@@ -1,0 +1,89 @@
+import { FadesIn } from "fades.slint";
+import { Colours, Sizes, Space, Type } from "tokens.slint";
+import { Dismiss } from "button.slint";
+import { Icon } from "icon.slint";
+import { Icons } from "icons.slint";
+import { Words } from "words.slint";
+
+// The toast on screen now. The line of them is in Rust, in `toasts.rs`.
+export global Toasts {
+    // Empty when there's none.
+    in property <string> text;
+    in property <bool> bad;
+    in property <int> waiting;
+    callback dismiss();
+    // Someone is on it, or has just left it.
+    callback hold(on: bool);
+}
+
+// One line at the bottom centre of whatever holds it.
+export component ToastView inherits Rectangle {
+    private property <bool> in-use: over.has-hover || close.in-use;
+    // Everything in it but its words.
+    private property <length> around: Sizes.line + Space.wide + Sizes.toast-sign + Space.normal + Space.wide + close.width + Space.normal
+        + (Toasts.waiting > 0 ? more.preferred-width + Space.wide : 0px);
+
+    init => {
+        // One that went away under the mouse never said the mouse had left.
+        Toasts.hold(false);
+    }
+    changed in-use => { Toasts.hold(root.in-use); }
+
+    box := FadesIn {
+        y: parent.height - self.height - Sizes.toast-above;
+        width: min(root.width - 2 * Space.page, root.around + words.preferred-width);
+        height: Sizes.toast;
+        border-radius: Sizes.toast-corner;
+        border-width: Sizes.line;
+        border-color: Colours.line;
+        background: Colours.raised;
+        drop-shadow-color: Colours.shadow;
+        drop-shadow-offset-y: Sizes.toast-shadow-down;
+        drop-shadow-blur: Sizes.toast-shadow-blur;
+
+        // Said out loud when it changes, without taking the keyboard.
+        Rectangle {
+            accessible-role: AccessibleRole.text;
+            accessible-label: Toasts.waiting > 0 ? @tr("{}, {} more waiting", Toasts.text, Toasts.waiting) : Toasts.text;
+            accessible-live-region: Toasts.bad ? AccessibleLiveness.assertive : AccessibleLiveness.polite;
+        }
+
+        over := TouchArea { }
+
+        sign := Rectangle {
+            x: Sizes.line + Space.wide;
+            width: Sizes.toast-sign;
+            height: self.width;
+            border-radius: self.width / 2;
+            background: Toasts.bad ? Colours.bad-tint : Colours.ok-tint;
+            Icon {
+                shape: Toasts.bad ? Icons.alert : Icons.check;
+                size: Sizes.icon-tag;
+                color: Toasts.bad ? Colours.bad : Colours.ok;
+            }
+        }
+
+        words := Words {
+            x: sign.x + sign.width + Space.normal;
+            width: box.width - root.around;
+            text: Toasts.text;
+            style: Type.field;
+            overflow: elide;
+        }
+
+        more := Words {
+            x: close.x - Space.wide - self.width;
+            visible: Toasts.waiting > 0;
+            text: "+" + Toasts.waiting;
+            style: Type.small;
+            color: Colours.text-muted;
+        }
+
+        close := Dismiss {
+            x: parent.width - self.width - Space.normal;
+            name: @tr("Dismiss");
+            leaves-the-keyboard: true;
+            clicked => { Toasts.dismiss(); }
+        }
+    }
+}

@@ -1,0 +1,207 @@
+import { Colours, Sizes, Space, Type } from "tokens.slint";
+import { Button, ButtonKind, IconButton } from "button.slint";
+import { Face, FaceSize, RoomTile } from "faces.slint";
+import { FadesIn } from "fades.slint";
+import { Floating, Panel } from "floating.slint";
+import { Icons } from "icons.slint";
+import { Toasts, ToastView } from "toast.slint";
+import { Words } from "words.slint";
+
+// Asks before doing something. It goes straight inside the window, and covers it.
+// What's written inside it is its content. Its first field starts with the keyboard.
+export component Dialog inherits Rectangle {
+    in property <string> title;
+    // One line on what will happen.
+    in property <string> effect;
+    in property <string> action;
+    in property <ButtonKind> kind: ButtonKind.bad;
+    // Until what it needs is filled in.
+    in property <bool> action-off;
+    // The keyboard starts on the action. If it can't be undone, on Cancel.
+    in property <bool> can-be-undone;
+    // Whose, or which room, it is about.
+    in property <string> face;
+    in property <string> room;
+    out property <bool> is-open: pop.is-open;
+    callback confirmed();
+    callback cancelled();
+
+    private property <bool> wanted;
+    private property <bool> menu-open: Floating.menu-open;
+
+    x: 0;
+    y: 0;
+    width: 100%;
+    height: 100%;
+
+    public function open() {
+        if Floating.menu-open {
+            // The menu gives the keyboard back first, or it would take it from here.
+            root.wanted = true;
+            Floating.close-menu += 1;
+        } else {
+            root.show-now();
+        }
+    }
+
+    public function close() {
+        root.wanted = false;
+        pop.close();
+        Floating.dialog-open = false;
+        Floating.field-starts = false;
+    }
+
+    function show-now() {
+        root.wanted = false;
+        Floating.typed = false;
+        Floating.field-starts = true;
+        Floating.dialog-open = true;
+        pop.show();
+    }
+
+    function cancel() {
+        root.close();
+        root.cancelled();
+    }
+
+    changed menu-open => {
+        if root.wanted && !root.menu-open {
+            root.show-now();
+        }
+    }
+
+    pop := PopupWindow {
+        x: 0;
+        y: 0;
+        width: root.width;
+        height: root.height;
+        close-policy: no-auto-close;
+
+        FadesIn {
+            background: Colours.scrim;
+
+            FocusScope {
+                // It only hears the keys of what's inside it.
+                focus-on-click: false;
+                focus-on-tab-navigation: false;
+                key-pressed(event) => {
+                    if event.text == Key.Escape {
+                        root.cancel();
+                        return accept;
+                    }
+                    reject
+                }
+
+                TouchArea {
+                    clicked => {
+                        if !Floating.typed {
+                            root.cancel();
+                        }
+                    }
+                }
+
+                Panel {
+                    width: Sizes.dialog;
+                    height: box.preferred-height;
+                    border-radius: Sizes.dialog-corner;
+                    accessible-role: groupbox;
+                    accessible-label: root.title;
+                    accessible-description: root.effect;
+
+                    // A click on the panel isn't a click outside.
+                    TouchArea { }
+
+                    box := VerticalLayout {
+                        header := HorizontalLayout {
+                            padding: Sizes.dialog-side + Sizes.line;
+                            padding-top: Sizes.dialog-top + Sizes.line;
+                            padding-bottom: Sizes.dialog-under;
+                            spacing: Sizes.dialog-gap;
+                            if root.face != "": VerticalLayout {
+                                alignment: center;
+                                Face { initials: root.face; size: FaceSize.medium; accessible-role: none; }
+                            }
+                            if root.room != "": VerticalLayout {
+                                alignment: center;
+                                RoomTile { initials: root.room; size: FaceSize.medium; accessible-role: none; }
+                            }
+                            VerticalLayout {
+                                alignment: center;
+                                spacing: Space.hair;
+                                horizontal-stretch: 1;
+                                Words { text: root.title; style: Type.dialog-title; overflow: elide; }
+                                Text {
+                                    text: root.effect;
+                                    wrap: word-wrap;
+                                    line-height-factor: Type.small-wrapped-line;
+                                    color: Colours.text-muted;
+                                    font-family: Type.small.family; // own value: the only text of a piece that wraps
+                                    font-size: Type.small.size; // own value: the same
+                                    accessible-role: AccessibleRole.none;
+                                }
+                            }
+                            // Its place; the × itself comes last, after the buttons.
+                            Rectangle { width: Sizes.icon-button; }
+                        }
+
+                        VerticalLayout {
+                            padding-left: Sizes.dialog-side + Sizes.line;
+                            padding-right: Sizes.dialog-side + Sizes.line;
+                            padding-bottom: content.preferred-height > 0 ? Sizes.dialog-side : 0px;
+                            content := VerticalLayout {
+                                spacing: Sizes.dialog-under;
+                                @children
+                            }
+                        }
+
+                        Rectangle {
+                            height: Sizes.dialog-foot;
+                            border-bottom-left-radius: Sizes.dialog-corner;
+                            border-bottom-right-radius: Sizes.dialog-corner;
+                            background: Colours.footer;
+                            Rectangle { y: 0; height: Sizes.line; background: Colours.line; }
+                            HorizontalLayout {
+                                alignment: end;
+                                spacing: Space.snug;
+                                padding-right: Sizes.dialog-side + Sizes.line;
+                                VerticalLayout { alignment: center; cancel := Button { text: @tr("Cancel"); clicked => { root.cancel(); } } }
+                                VerticalLayout {
+                                    alignment: center;
+                                    action := Button {
+                                        text: root.action;
+                                        kind: root.kind;
+                                        off: root.action-off;
+                                        clicked => {
+                                            root.close();
+                                            root.confirmed();
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                    }
+
+                    IconButton {
+                        x: parent.width - self.width - Sizes.dialog-side - Sizes.line;
+                        y: Sizes.dialog-top + Sizes.line + (header.height - Sizes.dialog-top - Sizes.line - Sizes.dialog-under - self.height) / 2;
+                        icon: Icons.close;
+                        name: @tr("Close");
+                        clicked => { root.cancel(); }
+                    }
+                }
+
+                init => {
+                    if Floating.field-starts {
+                        if root.can-be-undone {
+                            action.focus();
+                        } else {
+                            cancel.focus();
+                        }
+                    }
+                }
+            }
+
+            if Toasts.text != "": ToastView { }
+        }
+    }
+}

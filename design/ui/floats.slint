@@ -1,0 +1,87 @@
+// The window the tests use for what floats: a menu, a dialog, and the toasts over them.
+import {
+    Above, Button, Dialog, Entry, EntryKind, Field, Icons, PopMenu, OpensAt
+} from "design.slint";
+
+export component Floats inherits Window {
+    // What was used, and with what result.
+    callback did(what: string);
+    // Where the menu's button is.
+    in property <length> button-x: 300px;
+    in property <length> button-y: 200px;
+    in property <OpensAt> opens-at;
+    in property <bool> can-be-undone;
+    in-out property <string> typed;
+    in-out property <bool> glow: true;
+    public function open-dialog() { dialog.open(); }
+    public function open-asking() { asking.open(); }
+    preferred-width: 1280px;
+    preferred-height: 720px;
+
+    // For a right-click.
+    TouchArea {
+        x: 600px;
+        y: 0;
+        width: 680px;
+        height: 100%;
+        pointer-event(event) => {
+            if event.kind == PointerEventKind.down && event.button == PointerEventButton.right {
+                pointed.open-at(self.mouse-x, self.mouse-y);
+            }
+        }
+        pointed := PopMenu {
+            name: "Here";
+            entries: [{ kind: EntryKind.action, id: "here", text: "Do it here" }];
+            chosen(id) => { root.did(id); }
+        }
+    }
+
+    field := Field { x: 20px; y: 20px; width: 260px; name: "Word"; }
+    before := Button { x: 20px; y: 100px; text: "Before"; clicked => { root.did("before"); } }
+    opener := Button {
+        x: root.button-x;
+        y: root.button-y;
+        width: 100px;
+        text: "More";
+        clicked => { menu.open(); }
+        menu := PopMenu {
+            name: "More for this";
+            opens-at: root.opens-at;
+            person: "Rafa";
+            person-initials: "RA";
+            person-code: "R7FA-0NX3";
+            entries: [
+                { kind: EntryKind.action, id: "copy", text: "Copy text", icon: Icons.copy },
+                { kind: EntryKind.action, id: "never", text: "Not now", off: true },
+                { kind: EntryKind.option, title: "Quality", id: "auto", text: "Auto", on: true, note: "1080p now" },
+                { kind: EntryKind.toggle, id: "glow", text: "Stage glow", under: "colours around it", on: root.glow },
+                { kind: EntryKind.action, line: true, id: "delete", text: "Delete…", icon: Icons.trash, bad: true },
+            ];
+            chosen(id) => {
+                root.did(id);
+                if id == "glow" { root.glow = !root.glow; }
+                if id == "delete" { dialog.open(); }
+            }
+        }
+    }
+    dialog := Dialog {
+        title: "Delete Sofá?";
+        effect: "Its chat, events, roles and invites are deleted for everyone. This cannot be undone.";
+        action: "Delete room";
+        room: "So";
+        can-be-undone: root.can-be-undone;
+        confirmed => { root.did("deleted"); }
+        cancelled => { root.did("cancelled"); }
+    }
+    asking := Dialog {
+        title: "Delete it?";
+        effect: "This cannot be undone.";
+        action: "Delete room";
+        action-off: root.typed != "Sofá";
+        confirmed => { root.did("deleted"); }
+        cancelled => { root.did("cancelled"); }
+        Field { name: "Type Sofá to confirm"; text <=> root.typed; }
+    }
+
+    Above { }
+}

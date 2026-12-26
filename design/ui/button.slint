@@ -4,8 +4,8 @@ import { Icons, Shape } from "icons.slint";
 import { Pose, Press } from "press.slint";
 import { Words } from "words.slint";
 
-// main: the one thing to do here. plain: everything else. live: starts sharing.
-export enum ButtonKind { main, plain, live }
+// main: the one thing to do here. plain: everything else. live: starts sharing. bad: takes something away.
+export enum ButtonKind { main, plain, live, bad }
 
 export component Button inherits Rectangle {
     in property <string> text;
@@ -16,7 +16,8 @@ export component Button inherits Rectangle {
     callback clicked();
 
     private property <Shades> shades: root.kind == ButtonKind.main ? Colours.white-shades
-        : root.kind == ButtonKind.live ? Colours.live-shades : Colours.raised-shades;
+        : root.kind == ButtonKind.live ? Colours.live-shades
+        : root.kind == ButtonKind.bad ? Colours.bad-shades : Colours.raised-shades;
 
     height: root.big ? Sizes.button-big : Sizes.button;
     min-width: words.preferred-width + 2 * (root.big ? Sizes.button-big-side : Sizes.button-side);
@@ -37,7 +38,8 @@ export component Button inherits Rectangle {
     words := Words {
         text: root.text;
         style: root.big ? Type.button-big : Type.button;
-        color: root.kind == ButtonKind.main ? Colours.ink : root.kind == ButtonKind.live ? Colours.on-live : Colours.text;
+        color: root.kind == ButtonKind.main ? Colours.ink : root.kind == ButtonKind.live ? Colours.on-live
+            : root.kind == ButtonKind.bad ? Colours.on-bad : Colours.text;
     }
 
     press := Press {
@@ -108,7 +110,10 @@ export component Dismiss inherits Rectangle {
     // Inside a round end, such as a tag's, it's a circle that follows it.
     in property <bool> round;
     in property <bool> off;
+    // A click on it leaves the keyboard where it is.
+    in property <bool> leaves-the-keyboard;
     in property <Pose> pose;
+    out property <bool> in-use: press.pointed || press.has-focus;
     callback clicked();
 
     width: root.size;
@@ -134,6 +139,7 @@ export component Dismiss inherits Rectangle {
 
     press := Press {
         off: root.off;
+        leaves-the-keyboard: root.leaves-the-keyboard;
         pose: root.pose;
         corner: root.border-radius;
         // Its outline stays inside the round end too.

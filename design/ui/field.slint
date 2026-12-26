@@ -1,5 +1,7 @@
 import { Colours, Shades, Sizes, Space, TextStyle, Type } from "tokens.slint";
-import { Pose, Ring } from "press.slint";
+import { Floating } from "floating.slint";
+import { PopMenu } from "menu.slint";
+import { Keyboard, Pose, Ring } from "press.slint";
 import { Words } from "words.slint";
 
 // The box a person writes in, and the one line of text inside it. It's outlined for as long as they write.
@@ -27,11 +29,51 @@ component Writing inherits Rectangle {
     background: Colours.shade(Colours.raised-shades, (over.has-hover && !root.off) || root.pose == Pose.pointed, root.pose == Pose.pressed);
     forward-focus: input;
 
+    init => {
+        if Floating.field-starts {
+            Floating.field-starts = false;
+            input.focus();
+        }
+    }
+
+    function show-menu(x: length, y: length) {
+        input.focus();
+        menu.open-at(x, y);
+    }
+
+    menu := PopMenu {
+        name: @tr("Text");
+        wide: Sizes.menu-text;
+        entries: [
+            { id: "cut", text: @tr("Cut"), off: !input.has-selection || root.takes == InputType.password },
+            { id: "copy", text: @tr("Copy"), off: !input.has-selection || root.takes == InputType.password },
+            { id: "paste", text: @tr("Paste") },
+            { id: "all", text: @tr("Select all"), line: true, off: input.text == "" },
+        ];
+        chosen(id) => {
+            if id == "cut" {
+                input.cut();
+            } else if id == "copy" {
+                input.copy();
+            } else if id == "paste" {
+                input.paste();
+            } else {
+                input.select-all();
+            }
+        }
+    }
+
     // The empty part of the box counts as the text.
     over := TouchArea {
         enabled: !root.off;
         mouse-cursor: MouseCursor.text;
         clicked => { input.focus(); }
+        pointer-event(event) => {
+            if event.kind == PointerEventKind.down && event.button == PointerEventButton.right {
+                Keyboard.in-use = false;
+                root.show-menu(self.mouse-x, self.mouse-y);
+            }
+        }
 
         inside := Rectangle {
             x: Sizes.field-side;
@@ -73,10 +115,20 @@ component Writing inherits Rectangle {
                     }
                 }
                 accepted => { root.accepted(); }
-                edited => { root.edited(); }
-                key-pressed(event) => { root.key(event) }
+                edited => {
+                    Floating.typed = true;
+                    root.edited();
+                }
+                key-pressed(event) => {
+                    if event.text == Key.Menu || (event.text == Key.F10 && event.modifiers.shift) {
+                        Keyboard.in-use = true;
+                        root.show-menu(Sizes.field-side, root.height);
+                        return accept;
+                    }
+                    root.key(event)
+                }
                 changed has-focus => {
-                    if !self.has-focus {
+                    if !self.has-focus && !menu.is-open {
                         root.left();
                     }
                 }

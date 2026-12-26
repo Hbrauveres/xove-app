@@ -33,11 +33,18 @@ export global Colours {
     out property <color> warning: #f0b232;
     out property <color> bad: #f23f43;
     out property <color> on-bad: #ffffff;
+    out property <Shades> bad-shades: { rest: #f23f43, pointed: #f65f62, pressed: #cc2f33 };
+    out property <color> ok-tint: #43b58129;
+    out property <color> bad-tint: #f23f4329;
     out property <color> away: #80848e;
     out property <color> face: #3a3a43;
     out property <color> logo: #ebebec;
     out property <color> logo-red: #ef4b4b;
     out property <color> none: transparent;
+    // Over the window while a dialog is open, the shadow under what floats, and the strip of a dialog's buttons.
+    out property <color> scrim: #06060899;
+    out property <color> shadow: #00000080;
+    out property <color> footer: #ffffff05;
 
     // One shade lighter when pointed at, one shade darker when pressed.
     out property <Shades> raised-shades: { rest: #1e1e22, pointed: #29292e, pressed: #17171a };
@@ -70,19 +77,25 @@ export global Type {
 
     out property <TextStyle> title: { family: root.display, size: 30px, weight: 800 };
     out property <TextStyle> heading: { family: root.display, size: 20px, weight: 700 };
+    out property <TextStyle> dialog-title: { family: root.display, size: 19px, weight: 800 };
     out property <TextStyle> subheading: { family: root.body, size: 15px, weight: 600 };
     out property <TextStyle> text: { family: root.body, size: 14px, weight: 400 };
     out property <TextStyle> small: { family: root.body, size: 12px, weight: 400 };
+    // For small text of more than one line: the design's 1.4 of its size, as part of the font's own line.
+    out property <float> small-wrapped-line: 1.077;
     out property <TextStyle> field: { family: root.body, size: 13px, weight: 400 };
+    out property <TextStyle> field-strong: { family: root.body, size: 13px, weight: 600 };
     out property <TextStyle> number: { family: root.mono, size: 13px, weight: 500 };
     out property <TextStyle> control: { family: root.body, size: 13px, weight: 500 };
     out property <TextStyle> button: { family: root.body, size: 14px, weight: 600 };
     out property <TextStyle> button-big: { family: root.body, size: 15px, weight: 600 };
+    out property <TextStyle> code: { family: root.mono, size: 11px, weight: 500 };
     out property <TextStyle> label: { family: root.mono, size: 11px, weight: 500, spacing: 0.88px };
     out property <TextStyle> chip: { family: root.mono, size: 11px, weight: 500, spacing: 0.55px };
     out property <TextStyle> count: { family: root.body, size: 10px, weight: 600 };
     out property <TextStyle> badge: { family: root.body, size: 11px, weight: 600 };
     out property <TextStyle> face: { family: root.body, size: 12px, weight: 600 };
+    out property <TextStyle> face-medium: { family: root.body, size: 13px, weight: 600 };
     out property <TextStyle> face-large: { family: root.body, size: 15px, weight: 600 };
     out property <TextStyle> face-huge: { family: root.body, size: 30px, weight: 600 };
 }
@@ -95,6 +108,11 @@ export global Space {
     out property <length> normal: 10px;
     out property <length> wide: 12px;
     out property <length> page: 24px;
+}
+
+export global Motion {
+    // Whatever floats fades in. Slint skips it when Windows shows no animations.
+    out property <duration> fade: 100ms;
 }
 
 export global Sizes {
@@ -150,9 +168,37 @@ export global Sizes {
     out property <length> count-wide: 18px;
     out property <length> count-side: 5px;
     out property <length> face: 32px;
+    out property <length> face-medium: 40px;
     out property <length> face-large: 44px;
     out property <length> face-huge: 96px;
     out property <length> tile-corner: 5px;
+    out property <length> tile-corner-medium: 10px;
+
+    out property <length> menu: 220px;
+    out property <length> menu-text: 160px;
+    out property <length> menu-corner: 14px;
+    out property <length> menu-row: 34px;
+    out property <length> menu-option: 32px;
+    out property <length> menu-two-lines: 51px;
+    out property <length> menu-title: 25px;
+    out property <length> menu-line: 9px;
+    out property <length> menu-person: 48px;
+    out property <length> menu-value: 20px;
+    out property <length> dialog: 460px;
+    out property <length> dialog-corner: 20px;
+    out property <length> dialog-side: 24px;
+    out property <length> dialog-top: 22px;
+    out property <length> dialog-under: 20px;
+    out property <length> dialog-foot: 74px;
+    out property <length> dialog-gap: 14px;
+    out property <length> toast: 42px;
+    out property <length> toast-corner: 12px;
+    out property <length> toast-sign: 20px;
+    out property <length> toast-above: 28px;
+    out property <length> float-shadow-down: 30px;
+    out property <length> float-shadow-blur: 80px;
+    out property <length> toast-shadow-down: 12px;
+    out property <length> toast-shadow-blur: 32px;
 
     out property <length> logo: 36px;
     // This size puts the ends of its lines on whole pixels.

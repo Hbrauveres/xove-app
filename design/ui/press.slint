@@ -33,6 +33,8 @@ export component Press inherits Rectangle {
     in property <length> ring-gap: Sizes.ring-gap;
     // Off for a part of a bigger piece that has the keyboard itself.
     in property <bool> alone: true;
+    // A click on it leaves the keyboard where it is.
+    in property <bool> leaves-the-keyboard;
     out property <bool> pointed: root.pose == Pose.pointed || (!root.off && touch.has-hover);
     out property <bool> pressed: root.pose == Pose.pressed || (!root.off && (touch.pressed || root.held));
     out property <bool> has-focus: keys.has-focus;
@@ -57,7 +59,7 @@ export component Press inherits Rectangle {
         pointer-event(event) => {
             if event.kind == PointerEventKind.down {
                 Keyboard.in-use = false;
-                if root.alone {
+                if root.alone && !root.leaves-the-keyboard {
                     keys.focus();
                 }
             }

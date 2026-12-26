@@ -1,0 +1,9 @@
+import { Motion } from "tokens.slint";
+
+// Fades in as soon as it's there.
+export component FadesIn inherits Rectangle {
+    private property <float> shown: 0;
+    opacity: root.shown;
+    init => { root.shown = 1; }
+    animate shown { duration: Motion.fade; easing: ease-out; }
+}

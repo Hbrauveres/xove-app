@@ -4,6 +4,27 @@ import { Pose, Press } from "press.slint";
 import { Words } from "words.slint";
 import { Count } from "marks.slint";
 
+// How a toggle looks, for one alone or in a menu's row.
+export component ToggleShape inherits Rectangle {
+    in property <bool> on;
+    in property <bool> pointed;
+    in property <bool> pressed;
+
+    width: Sizes.toggle;
+    height: Sizes.toggle-tall;
+    border-radius: self.height / 2;
+    background: Colours.shade(root.on ? Colours.white-shades : Colours.high-shades, root.pointed, root.pressed);
+
+    Rectangle {
+        x: root.on ? parent.width - self.width - Sizes.toggle-gap : Sizes.toggle-gap;
+        width: Sizes.toggle-knob;
+        height: Sizes.toggle-knob;
+        border-radius: self.width / 2;
+        background: root.on ? Colours.ink : Colours.text-mid;
+        animate x { duration: 120ms; easing: ease-out; }
+    }
+}
+
 // On or off, and it takes effect at once.
 export component Toggle inherits Rectangle {
     in property <string> name;
@@ -16,7 +37,6 @@ export component Toggle inherits Rectangle {
     height: Sizes.toggle-tall;
     opacity: root.off ? Sizes.off : 1;
     border-radius: self.height / 2;
-    background: Colours.shade(root.on ? Colours.white-shades : Colours.high-shades, press.pointed, press.pressed);
     forward-focus: press;
 
     // What Windows' own toggles say. Slint has a kind for them, but tells Windows the keyboard can't reach it.
@@ -27,13 +47,10 @@ export component Toggle inherits Rectangle {
     accessible-checked: root.on;
     accessible-action-default => { press.act(); }
 
-    Rectangle {
-        x: root.on ? parent.width - self.width - Sizes.toggle-gap : Sizes.toggle-gap;
-        width: Sizes.toggle-knob;
-        height: Sizes.toggle-knob;
-        border-radius: self.width / 2;
-        background: root.on ? Colours.ink : Colours.text-mid;
-        animate x { duration: 120ms; easing: ease-out; }
+    ToggleShape {
+        on: root.on;
+        pointed: press.pointed;
+        pressed: press.pressed;
     }
 
     press := Press {
