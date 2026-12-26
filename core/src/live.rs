@@ -1,8 +1,8 @@
 //! Following the API: one connection that brings every change, opened again whenever it's cut.
 use crate::{
     api::{Incoming, Problem},
-    event,
-    now::{Link, Me, Now, Seat},
+    event::{self, Event},
+    now::{Access, Link, Me, Now, Seat},
 };
 use eventsource_stream::Eventsource;
 use futures_util::StreamExt;
@@ -82,6 +82,7 @@ pub fn start<S: Server>(server: S) -> (Core, impl Future<Output = ()> + Send) {
         server,
         tell,
         asked,
+        forgotten: false,
         leaving: false,
         video: None,
         tries: 0,
@@ -111,6 +112,8 @@ struct Follower<S> {
     server: S,
     tell: watch::Sender<Now>,
     asked: mpsc::UnboundedReceiver<Ask>,
+    /// The API no longer knows of the seat I had. It shows as mine until the API answers, so the video stays.
+    forgotten: bool,
     /// I gave my place up, and the API hasn't been told yet.
     leaving: bool,
     video: Option<String>,
@@ -174,10 +177,10 @@ impl<S: Server> Follower<S> {
                     };
                     let heard = event::read(&message.event, &message.data);
                     if let Some(event) = heard.map_err(|_| Problem::NotReached)? {
-                        if matches!(event, event::Event::Snapshot(_)) {
+                        if matches!(event, Event::Snapshot(_)) {
                             self.tries = 0;
                         }
-                        self.change(|now| *now = std::mem::take(now).after(event));
+                        self.hear(event);
                     }
                 }
                 ask = self.asked.recv() => self.asked_live(ask.ok_or(End::Dropped)?).await?,
@@ -199,7 +202,8 @@ impl<S: Server> Follower<S> {
                     }
                     Err(Problem::SignedOut) => return Err(Problem::SignedOut.into()),
                     Err(Problem::Refused(why)) => {
-                        self.change(|now| now.entered = false);
+                        self.forgotten = false;
+                        self.change(|now| (now.entered, now.seat) = (false, Seat::Out));
                         self.seat_problem(why);
                     }
                     Err(_) => {
@@ -212,10 +216,26 @@ impl<S: Server> Follower<S> {
         }
     }
 
+    fn hear(&mut self, event: Event) {
+        let was = self.tell.borrow().clone();
+        let seat = match &event {
+            Event::Snapshot(whole) => Some(whole.seat.unwrap_or_default()),
+            Event::Seat(seat) => Some(*seat),
+            _ => None,
+        };
+        if let Some(seat) = seat {
+            self.forgotten = was.entered && was.seat == Seat::In && seat == Seat::Out;
+        }
+        let now = was.after(event);
+        self.forgotten &= now.me.as_ref().is_some_and(|me| me.access == Access::Member);
+        let seat = if self.forgotten { Seat::In } else { now.seat };
+        self.change(|then| *then = Now { seat, ..now });
+    }
+
     /// With the full picture in hand, and only when the person asked to be in.
     fn needs_seat(&self) -> bool {
         let now = self.tell.borrow();
-        now.entered && now.link == Link::Live && now.seat == Seat::Out
+        now.entered && now.link == Link::Live && (now.seat == Seat::Out || self.forgotten)
     }
 
     /// What an ask changes before the API hears of it. Entering and leaving are told to it as soon as it can be.
@@ -243,7 +263,7 @@ impl<S: Server> Follower<S> {
         Ok(())
     }
 
-    fn answered(&self, answer: Result<Seat, Problem>) -> Result<(), End> {
+    fn answered(&mut self, answer: Result<Seat, Problem>) -> Result<(), End> {
         match answer {
             Ok(seat) => self.seat(seat),
             Err(Problem::SignedOut) => return Err(Problem::SignedOut.into()),
@@ -253,7 +273,8 @@ impl<S: Server> Follower<S> {
         Ok(())
     }
 
-    fn seat(&self, seat: Seat) {
+    fn seat(&mut self, seat: Seat) {
+        self.forgotten = false;
         self.change(|now| (now.seat, now.seat_problem) = (seat, None));
     }
 
@@ -369,6 +390,8 @@ mod tests {
         }
         async fn enter(&self, video: Option<&str>) -> Result<Seat, Problem> {
             self.note(&format!("enter {}", video.unwrap_or("-")));
+            // As a real one: time enough for whoever looks to see what the app shows meanwhile.
+            tokio::time::sleep(Duration::from_millis(1)).await;
             self.seat()
         }
         async fn accept(&self) -> Result<Seat, Problem> {
@@ -408,7 +431,7 @@ mod tests {
 
     /// Lets this much of the made-up clock pass.
     async fn pass(seconds: u64) {
-        tokio::time::sleep(Duration::from_millis(seconds * 1000 + 1)).await;
+        tokio::time::sleep(Duration::from_millis(seconds * 1000 + 5)).await;
     }
 
     fn taken(core: &Core) -> Option<u32> {
@@ -574,13 +597,18 @@ mod tests {
         pass(1).await;
         assert_eq!(api.asked("enter"), ["enter -"]);
 
-        // It restarted, and doesn't: it's told I'm still in the video room.
+        // It restarted, and doesn't: it's told I'm still in the video room, which nothing makes me leave.
+        let mut news = core.now();
+        let work = tokio::spawn(async move {
+            let _ = news.wait_for(|now| now.seat != Seat::In).await;
+        });
         let restarted = api.will_connect();
         drop(again);
         api.will_seat(Ok(Seat::In));
         picture(&restarted, 0, "null");
         pass(1).await;
         assert_eq!(api.asked("enter"), ["enter -", "enter PA_1"]);
+        assert!(!work.is_finished(), "my seat never looked lost");
         assert_eq!(core.now().borrow().seat, Seat::In);
     }
 
