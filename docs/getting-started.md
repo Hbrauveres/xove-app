@@ -23,6 +23,14 @@ cd xove-app
 
 A window opens and says it can't reach the API. The terminal prints the same lines as they change. Next, give it something to reach.
 
+## See the buttons, fields and icons
+
+```bash
+./run pieces
+```
+
+It opens a page with every piece the app's screens are made of. It needs no API, no video server and no internet. What they are and their rules: [How it looks](design.md).
+
 ## The API and the video server
 
 Run both as [`xove-api`'s Getting started](https://github.com/Hbrauveres/xove-api/blob/main/docs/getting-started.md) says: steps 1 to 3 for the API, step 4 for the video server. The window finds the API by itself, within 30 seconds, and says "Signed out".
