@@ -1,0 +1,44 @@
+import { Colours, Sizes } from "tokens.slint";
+import { Drawing } from "icon.slint";
+
+component Mark inherits Drawing {
+    width: 100%;
+    height: 100%;
+    grid: 208.57;
+    grid-x: -34.79;
+    grid-y: -31.29;
+    thickness: 10;
+    color: Colours.logo;
+    cap: LineCap.butt;
+    join: LineJoin.miter;
+}
+
+component Asleep inherits Mark {
+    grid: 234;
+    grid-x: -28;
+    grid-y: -64;
+}
+
+// Xovê's mark. Asleep, it says that nobody is sharing.
+export component Logo {
+    in property <length> size: Sizes.logo;
+    in property <bool> asleep;
+    width: root.size;
+    height: root.size;
+    accessible-role: image;
+    accessible-label: root.asleep ? @tr("Xovê, asleep: nobody is sharing") : @tr("Xovê");
+
+    if !root.asleep: Mark { lines: "M31 5H5V31M31 141H5V115M108 141H134V115M25 73a45 45 0 1 0 90 0a45 45 0 1 0 -90 0z"; }
+    if !root.asleep: Mark { lines: "M108 5H134V31"; color: Colours.logo-red; }
+    if !root.asleep: Mark { lines: "M40.6 73a29.4 29.4 0 1 0 58.8 0a29.4 29.4 0 1 0 -58.8 0z"; color: Colours.logo-red; solid: true; }
+
+    if root.asleep: Asleep { lines: "M31 5H5V31M31 141H5V115M108 141H134V115M25 73a45 45 0 1 0 90 0a45 45 0 1 0 -90 0z"; }
+    if root.asleep: Asleep { lines: "M50 78C56 88 84 88 90 78"; color: Colours.live; cap: LineCap.round; }
+    if root.asleep: Asleep {
+        lines: "M117 -51H136L117 -32H136M153 -25H172L153 -6H172M123 1H142L123 20H142";
+        color: Colours.live;
+        thickness: 7;
+        cap: LineCap.round;
+        join: LineJoin.round;
+    }
+}

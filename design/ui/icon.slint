@@ -1,0 +1,45 @@
+import { Shape, Icons } from "icons.slint";
+import { Colours, Sizes } from "tokens.slint";
+
+// A shape drawn on a grid of its own, at any size. The line's thickness is on that grid too.
+export component Drawing {
+    in property <string> lines;
+    in property <float> grid: Sizes.icon-grid;
+    in property <float> grid-x;
+    in property <float> grid-y;
+    in property <float> thickness: Sizes.icon-line;
+    in property <brush> color: Colours.text;
+    in property <bool> solid;
+    in property <LineCap> cap: LineCap.round;
+    in property <LineJoin> join: LineJoin.round;
+    private property <length> stroke: root.solid ? 0px : root.width * root.thickness / root.grid;
+
+    // Slint fits the grid inside the line's thickness, so the path is that much bigger.
+    Path {
+        x: -root.stroke / 2;
+        y: -root.stroke / 2;
+        width: root.width + root.stroke;
+        height: root.height + root.stroke;
+        viewbox-x: root.grid-x;
+        viewbox-y: root.grid-y;
+        viewbox-width: root.grid;
+        viewbox-height: root.grid;
+        commands: root.lines;
+        fill: root.solid ? root.color : Colours.none;
+        stroke: root.solid ? Colours.none : root.color;
+        stroke-width: root.stroke;
+        stroke-line-cap: root.cap;
+        stroke-line-join: root.join;
+    }
+}
+
+export component Icon inherits Drawing {
+    in property <Shape> shape;
+    in property <length> size: Sizes.icon;
+    in property <float> line: Sizes.icon-line;
+    lines: root.shape.lines;
+    solid: root.shape.solid;
+    thickness: root.shape.line > 0 ? root.shape.line : root.line;
+    width: root.size;
+    height: root.size;
+}

@@ -1,0 +1,111 @@
+import { Colours, Sizes } from "tokens.slint";
+
+// Holds a piece in one state, for the page that shows them all.
+export enum Pose { free, pointed, pressed, keyboard }
+
+// Whether the person is moving with the keyboard: only then is the outline shown.
+export global Keyboard {
+    in-out property <bool> in-use;
+}
+
+// The outline around what the keyboard is on.
+export component Ring inherits Rectangle {
+    in property <length> corner;
+    in property <length> gap: Sizes.ring-gap;
+    private property <length> out: Sizes.ring + root.gap;
+
+    Rectangle {
+        x: -root.out;
+        y: -root.out;
+        width: root.width + 2 * root.out;
+        height: root.height + 2 * root.out;
+        border-radius: root.corner + root.out;
+        border-width: Sizes.ring;
+        border-color: Colours.white;
+    }
+}
+
+// What every piece that can be pressed does with the mouse and the keyboard. It draws only the outline.
+export component Press inherits Rectangle {
+    in property <bool> off;
+    in property <Pose> pose;
+    in property <length> corner;
+    in property <length> ring-gap: Sizes.ring-gap;
+    // Off for a part of a bigger piece that has the keyboard itself.
+    in property <bool> alone: true;
+    out property <bool> pointed: root.pose == Pose.pointed || (!root.off && touch.has-hover);
+    out property <bool> pressed: root.pose == Pose.pressed || (!root.off && (touch.pressed || root.held));
+    out property <bool> has-focus: keys.has-focus;
+    out property <bool> ringed: root.pose == Pose.keyboard || (keys.has-focus && Keyboard.in-use);
+    private property <bool> held;
+
+    callback done();
+    // The keys a piece adds to Space and Enter.
+    callback key(event: KeyEvent) -> EventResult;
+    key(event) => { reject }
+
+    public function act() {
+        if !root.off {
+            root.done();
+        }
+    }
+
+    forward-focus: keys;
+
+    touch := TouchArea {
+        enabled: !root.off;
+        pointer-event(event) => {
+            if event.kind == PointerEventKind.down {
+                Keyboard.in-use = false;
+                if root.alone {
+                    keys.focus();
+                }
+            }
+        }
+        clicked => { root.act(); }
+    }
+
+    keys := FocusScope {
+        // No size: the mouse is the area's above.
+        width: 0;
+        height: 0;
+        enabled: !root.off && root.alone;
+        focus-gained(reason) => {
+            if reason == FocusReason.tab-navigation {
+                Keyboard.in-use = true;
+            }
+        }
+        focus-lost(reason) => { root.held = false; }
+        key-pressed(event) => {
+            // One that goes off while it has the keyboard keeps it, and would still hear the keys.
+            if root.off {
+                return reject;
+            }
+            if event.text == Key.Space || event.text == Key.Return {
+                Keyboard.in-use = true;
+                if !event.repeat {
+                    root.held = true;
+                    root.act();
+                }
+                return accept;
+            }
+            let answer = root.key(event);
+            if answer == EventResult.accept {
+                Keyboard.in-use = true;
+            }
+            answer
+        }
+        key-released(event) => {
+            if root.held && (event.text == Key.Space || event.text == Key.Return) {
+                root.held = false;
+                return accept;
+            }
+            reject
+        }
+    }
+
+    if root.ringed: Ring {
+        corner: root.corner;
+        gap: root.ring-gap;
+    }
+}

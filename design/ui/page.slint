@@ -1,0 +1,288 @@
+// Every piece in every state, to compare with the design. For whoever builds the app: `./run pieces`.
+import {
+    Badge, Button, ButtonKind, Check, Chip, Choice, Colours, Count, Dismiss, Dropdown, Face, FaceSize, Field, Icon, IconButton,
+    IconButtonKind, Icons, Label, Logo, NumberField, Pick, Pill, Pose, RoomTile, Sizes, Space, Suggestion, Tag, TextStyle,
+    Toggle, Type, Typing, Words
+} from "design.slint";
+export { Bench } from "bench.slint";
+
+component Group inherits VerticalLayout {
+    in property <string> name;
+    alignment: start;
+    spacing: Space.snug;
+    Label { name: root.name; }
+    HorizontalLayout {
+        alignment: start;
+        spacing: Space.wide;
+        @children
+    }
+}
+
+// Pieces of different heights, on one middle line.
+component Middle inherits VerticalLayout {
+    alignment: center;
+    @children
+}
+
+component Sheet inherits VerticalLayout {
+    width: 520px;
+    alignment: start;
+    spacing: 32px;
+    @children
+}
+
+component Pieces inherits HorizontalLayout {
+    spacing: 40px;
+    Sheet {
+        Group {
+            name: "Button";
+            Middle { Button { text: "Save"; kind: ButtonKind.main; } }
+            Middle { Button { text: "Cancel"; } }
+            Middle { Button { text: "Join now"; kind: ButtonKind.main; big: true; } }
+        }
+        Group {
+            name: "Share";
+            Middle { Button { text: "Screen"; kind: ButtonKind.live; } }
+            Middle { IconButton { icon: Icons.go-live; name: "Share my screen"; kind: IconButtonKind.live; } }
+        }
+        Group {
+            name: "Icon button";
+            Middle { IconButton { icon: Icons.chevron-left; name: "Back"; kind: IconButtonKind.plain; } }
+            Middle { mic := IconButton { icon: Icons.mic; name: "Mic"; can-be-on: true; on: true; clicked => { mic.on = !mic.on; } } }
+            Middle { IconButton { icon: Icons.tiles; name: "Chat tools"; kind: IconButtonKind.square; } }
+            Middle { Dismiss { name: "Dismiss"; } }
+        }
+        Group {
+            name: "Field";
+            Field { name: "Word or phrase"; empty-text: "Add a word or phrase"; hint: "Enter"; width: 260px; }
+            NumberField { name: "Seats"; value: 20; least: 1; }
+        }
+        Group {
+            name: "Dropdown, the arrow at the far right";
+            Middle { Dropdown { name: "Speaker"; options: ["Headset (USB)", "Screen", "Desk speakers"]; width: 260px; } }
+            Middle { Dropdown { name: "Role"; options: ["Moderator", "Member"]; small: true; } }
+        }
+        Group {
+            name: "Face";
+            Middle { Face { initials: "AN"; name: "Ana"; } }
+            Middle { Face { initials: "HB"; name: "Hugo"; size: FaceSize.large; } }
+            Middle { RoomTile { initials: "So"; name: "Sofá"; } }
+        }
+    }
+    Sheet {
+        Group {
+            name: "Toggle";
+            Toggle { name: "Start with Windows"; on: true; }
+            Toggle { name: "Keep in the tray"; }
+        }
+        Group {
+            name: "Choice";
+            Choice { name: "Slow mode"; options: [{ text: "Off" }, { text: "5 s" }, { text: "30 s" }, { text: "1 min" }]; }
+            Choice { name: "Messages"; options: [{ text: "Stays" }, { text: "Quick" }]; }
+        }
+        Group {
+            name: "Multiple choice";
+            Pick { text: "Invite link"; on: true; }
+            Pick { text: "Password"; }
+        }
+        Group {
+            name: "Check";
+            Check { name: "Can share"; on: true; }
+            Check { name: "Can invite"; }
+        }
+        Group {
+            name: "Pill";
+            Pill { text: "Remove"; }
+            Pill { text: "Chat"; can-be-on: true; on: true; }
+        }
+        Group {
+            name: "Chip";
+            Chip { text: "Live"; live: true; }
+            Chip { text: "Standard"; }
+        }
+        Group {
+            name: "Count, badge";
+            Middle { Choice { name: "Lists"; options: [{ text: "People", count: 24 }]; } }
+            Middle { Badge { number: 3; name: "3 notifications"; } }
+        }
+        Group {
+            name: "Typed tag, suggestion";
+            Tag { text: "watch party"; }
+            Suggestion { text: "game launch"; }
+        }
+    }
+    Sheet {
+        Group {
+            name: "Someone is typing";
+            Typing { name: "Marina"; }
+        }
+        Group {
+            name: "Xovê, awake and asleep";
+            Middle { Logo { } }
+            Middle { Logo { size: 96px; } }
+            Middle { Logo { asleep: true; size: 48px; } }
+            Middle { Logo { asleep: true; size: 96px; } }
+        }
+        Group {
+            name: "The left bar's icons, with a thinner line";
+            Icon { shape: Icons.bell; size: 21px; line: Sizes.icon-line-bar; }
+            Icon { shape: Icons.coffee; size: 21px; }
+            Icon { shape: Icons.shield; size: 21px; line: Sizes.icon-line-bar; }
+            Icon { shape: Icons.settings; size: 21px; line: Sizes.icon-line-bar; }
+        }
+        Group {
+            name: "Favorite and my room";
+            Icon { shape: Icons.star-solid; size: 9px; color: Colours.text-mid; }
+            Icon { shape: Icons.crown-solid; size: 9px; color: Colours.text-mid; }
+            Icon { shape: Icons.star-solid; size: 36px; color: Colours.text-mid; }
+            Icon { shape: Icons.crown-solid; size: 36px; color: Colours.text-mid; }
+        }
+    }
+}
+
+struct State { name: string, pose: Pose, off: bool }
+
+global States {
+    out property <[State]> each: [
+        { name: "At rest", pose: Pose.free },
+        { name: "Pointed at", pose: Pose.pointed },
+        { name: "Pressed", pose: Pose.pressed },
+        { name: "Keyboard", pose: Pose.keyboard },
+        { name: "Off", pose: Pose.free, off: true },
+    ];
+}
+
+component Cell inherits Rectangle {
+    width: 142px;
+    HorizontalLayout {
+        alignment: start;
+        VerticalLayout {
+            alignment: center;
+            @children
+        }
+    }
+}
+
+component StateRow inherits HorizontalLayout {
+    in property <string> name;
+    height: 66px;
+    Words { width: 150px; text: root.name; style: Type.small; color: Colours.text-muted; }
+    @children
+}
+
+component StateNames inherits HorizontalLayout {
+    height: 30px;
+    padding-left: 150px;
+    for state in States.each: Cell { Label { name: state.name; } }
+}
+
+component InEveryState inherits HorizontalLayout {
+    spacing: 40px;
+    VerticalLayout {
+        alignment: start;
+        StateNames { }
+        StateRow { name: "Button, main"; for s in States.each: Cell { Button { text: "Save"; kind: ButtonKind.main; pose: s.pose; off: s.off; } } }
+        StateRow { name: "Button, big"; for s in States.each: Cell { Button { text: "Join now"; kind: ButtonKind.main; big: true; pose: s.pose; off: s.off; } } }
+        StateRow { name: "Button, plain"; for s in States.each: Cell { Button { text: "Cancel"; pose: s.pose; off: s.off; } } }
+        StateRow { name: "Button, share"; for s in States.each: Cell { Button { text: "Screen"; kind: ButtonKind.live; pose: s.pose; off: s.off; } } }
+        StateRow { name: "Icon button, clear"; for s in States.each: Cell { IconButton { name: "Settings"; pose: s.pose; off: s.off; } } }
+        StateRow { name: "Icon button, plain"; for s in States.each: Cell { IconButton { name: "Back"; icon: Icons.chevron-left; kind: IconButtonKind.plain; pose: s.pose; off: s.off; } } }
+        StateRow { name: "Icon button, on"; for s in States.each: Cell { IconButton { name: "Mic"; icon: Icons.mic; can-be-on: true; on: true; pose: s.pose; off: s.off; } } }
+        StateRow { name: "Icon button, square"; for s in States.each: Cell { IconButton { name: "Chat tools"; icon: Icons.tiles; kind: IconButtonKind.square; pose: s.pose; off: s.off; } } }
+        StateRow { name: "Icon button, share"; for s in States.each: Cell { IconButton { name: "Share"; icon: Icons.go-live; kind: IconButtonKind.live; pose: s.pose; off: s.off; } } }
+        StateRow { name: "Dismiss"; for s in States.each: Cell { Dismiss { name: "Dismiss"; pose: s.pose; off: s.off; } } }
+        StateRow { name: "Pill"; for s in States.each: Cell { Pill { text: "Remove"; pose: s.pose; off: s.off; } } }
+        StateRow { name: "Pill, on"; for s in States.each: Cell { Pill { text: "Chat"; can-be-on: true; on: true; pose: s.pose; off: s.off; } } }
+    }
+    VerticalLayout {
+        alignment: start;
+        StateNames { }
+        StateRow { name: "Field"; for s in States.each: Cell { Field { width: 126px; name: "Word"; empty-text: "Add a word"; pose: s.pose; off: s.off; } } }
+        StateRow { name: "Number field"; for s in States.each: Cell { NumberField { name: "Seats"; value: 20; pose: s.pose; off: s.off; } } }
+        StateRow { name: "Dropdown"; for s in States.each: Cell { Dropdown { width: 126px; name: "Speaker"; options: ["Headset", "Screen"]; pose: s.pose; off: s.off; } } }
+        StateRow { name: "Dropdown, small"; for s in States.each: Cell { Dropdown { width: 126px; small: true; name: "Role"; options: ["Moderator", "Member"]; pose: s.pose; off: s.off; } } }
+        StateRow { name: "Toggle, on"; for s in States.each: Cell { Toggle { name: "Tray"; on: true; pose: s.pose; off: s.off; } } }
+        StateRow { name: "Toggle, not on"; for s in States.each: Cell { Toggle { name: "Tray"; pose: s.pose; off: s.off; } } }
+        StateRow { name: "Choice"; for s in States.each: Cell { Choice { name: "Messages"; options: [{ text: "Stays" }, { text: "Quick" }]; pose: s.pose; off: s.off; } } }
+        StateRow { name: "Multiple choice, on"; for s in States.each: Cell { Pick { text: "Invite link"; on: true; pose: s.pose; off: s.off; } } }
+        StateRow { name: "Multiple choice, not on"; for s in States.each: Cell { Pick { text: "Password"; pose: s.pose; off: s.off; } } }
+        StateRow { name: "Check, on"; for s in States.each: Cell { Check { name: "Can share"; on: true; pose: s.pose; off: s.off; } } }
+        StateRow { name: "Check, not on"; for s in States.each: Cell { Check { name: "Can share"; pose: s.pose; off: s.off; } } }
+        StateRow { name: "Tag"; for s in States.each: Cell { Tag { text: "watch party"; pose: s.pose; off: s.off; } } }
+        StateRow { name: "Suggestion"; for s in States.each: Cell { Suggestion { text: "game launch"; pose: s.pose; off: s.off; } } }
+    }
+}
+
+component EveryIcon inherits Rectangle {
+    private property <int> across: 14;
+    for icon[index] in Icons.all-of-them: VerticalLayout {
+        x: mod(index, root.across) * 130px;
+        y: floor(index / root.across) * 90px;
+        width: 120px;
+        height: 70px;
+        alignment: start;
+        spacing: Space.normal;
+        HorizontalLayout { alignment: center; Icon { shape: icon.shape; size: 20px; } }
+        Words { text: icon.name; style: Type.small; color: Colours.text-muted; horizontal-alignment: center; }
+    }
+}
+
+component ColoursAndText inherits HorizontalLayout {
+    spacing: 80px;
+    VerticalLayout {
+        alignment: start;
+        spacing: Space.normal;
+        for swatch in [
+            { name: "ground", color: Colours.ground }, { name: "panel", color: Colours.panel }, { name: "raised", color: Colours.raised },
+            { name: "high", color: Colours.high }, { name: "line", color: Colours.line }, { name: "face", color: Colours.face },
+            { name: "text", color: Colours.text }, { name: "text-mid", color: Colours.text-mid }, { name: "text-muted", color: Colours.text-muted },
+            { name: "white", color: Colours.white }, { name: "live", color: Colours.live }, { name: "ok", color: Colours.ok },
+            { name: "warning", color: Colours.warning }, { name: "bad", color: Colours.bad }, { name: "away", color: Colours.away },
+        ]: HorizontalLayout {
+            spacing: Space.wide;
+            Rectangle { width: 120px; height: 40px; border-radius: 8px; border-width: 1px; border-color: Colours.line; background: swatch.color; }
+            Words { text: swatch.name; }
+        }
+    }
+    VerticalLayout {
+        alignment: start;
+        spacing: 18px;
+        for sample in [
+            { name: "title", style: Type.title }, { name: "heading", style: Type.heading }, { name: "subheading", style: Type.subheading },
+            { name: "text", style: Type.text }, { name: "small", style: Type.small }, { name: "field", style: Type.field },
+            { name: "number", style: Type.number }, { name: "control", style: Type.control }, { name: "button", style: Type.button },
+            { name: "button-big", style: Type.button-big }, { name: "label", style: Type.label }, { name: "count", style: Type.count },
+        ]: HorizontalLayout {
+            Words { width: 140px; text: sample.name; style: Type.small; color: Colours.text-muted; }
+            Words { text: "Sofá, sessão às 20h: ação, você, Xovê 0123456789"; style: sample.style; }
+        }
+    }
+}
+
+export component Page inherits Window {
+    in-out property <int> view;
+    title: "Xovê's pieces";
+    background: Colours.ground;
+    preferred-width: 1920px;
+    preferred-height: 1080px;
+
+    Choice {
+        x: Space.page;
+        y: Space.page;
+        width: self.preferred-width;
+        name: "What to show";
+        options: [{ text: "Pieces" }, { text: "In every state" }, { text: "Icons" }, { text: "Colours and text" }];
+        chosen <=> root.view;
+    }
+
+    Rectangle {
+        x: Space.page;
+        y: 90px;
+        width: parent.width - 2 * Space.page;
+        height: parent.height - self.y - Space.page;
+        if root.view == 0: HorizontalLayout { alignment: start; Pieces { } }
+        if root.view == 1: HorizontalLayout { alignment: start; InEveryState { } }
+        if root.view == 2: EveryIcon { }
+        if root.view == 3: HorizontalLayout { alignment: start; ColoursAndText { } }
+    }
+}

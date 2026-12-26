@@ -11,6 +11,7 @@
 
 - `core` has no Windows code and no window, and never depends on `app`.
 - Tests are independent: each makes its own data and passes alone and in any order.
+- Colours, text styles, icons and controls come from `design/`, never written in a window ([How it looks](docs/design.md)).
 - The app shows and prints no token, cookie or key.
 - What a person sees or hears is tried on a real PC; everything else has a test, in `core` when it's a rule.
 - An ignored finding (a lint, a vulnerability, a scan's rule) has its reason written next to it.

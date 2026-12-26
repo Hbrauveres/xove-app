@@ -10,6 +10,7 @@
 | --- | --- |
 | `core/` | What Xovê does, with no window and no Windows code: the calls to the API, the events it sends, the room they describe, my seat in it, and the connection that keeps all of it current |
 | `app/` | The program: its window ([Slint](https://slint.dev)) and the connection to the video server ([LiveKit](https://livekit.io)) |
+| `design/` | How it looks: the colours, text, icons and small pieces every window uses, and a page that shows them ([How it looks](docs/design.md)). The app's window doesn't use them yet |
 | `tools/` | A test token for a video server on your own PC |
 | `run` | Builds the app on Windows and opens it, from WSL |
 
@@ -28,6 +29,7 @@ Nothing is asked on a timer. `core/src/live.rs` opens the API's event stream, wh
 
 ```bash
 ./run          # build it and open the window
+./run pieces   # the page with every button, field and icon
 ./run test     # the tests
 ```
 

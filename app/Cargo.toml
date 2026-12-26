@@ -10,7 +10,7 @@ workspace = true
 
 [dependencies]
 livekit = "0.15.0"
-slint = { version = "1.19.1", default-features = false, features = ["std", "compat-1-2", "backend-winit", "renderer-femtovg-wgpu"] }
+slint = { version = "1.19.1", default-features = false, features = ["std", "compat-1-2", "backend-winit", "renderer-femtovg-wgpu", "accessibility"] }
 tokio = { version = "1", features = ["macros", "rt-multi-thread", "sync", "time"] }
 xove-core = { path = "../core" }
 

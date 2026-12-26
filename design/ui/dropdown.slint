@@ -1,0 +1,223 @@
+import { Colours, Sizes, Space, Type } from "tokens.slint";
+import { Icon } from "icon.slint";
+import { Icons } from "icons.slint";
+import { Keyboard, Pose, Press } from "press.slint";
+import { Words } from "words.slint";
+
+export component Dropdown inherits Rectangle {
+    in property <string> name;
+    in property <[string]> options;
+    in-out property <int> chosen;
+    // As small as a pill, for a row of a list.
+    in property <bool> small;
+    in property <bool> off;
+    in property <Pose> pose;
+    out property <bool> open: list.is-open;
+    callback changed-to(index: int);
+
+    // The row the keyboard or the mouse is on, while it's open.
+    private property <int> at;
+    private property <int> most-rows: 8;
+    private property <int> rows: min(root.options.length, root.most-rows);
+
+    height: root.small ? Sizes.pill : Sizes.field;
+    min-width: root.small ? Sizes.dropdown-pill : Sizes.number-field;
+    preferred-width: root.small ? max(Sizes.dropdown-pill, words.preferred-width + 2 * Sizes.field-side + Space.normal + Sizes.icon-small) : Sizes.field-wide;
+    horizontal-stretch: root.small ? 0 : 1;
+    opacity: root.off ? Sizes.off : 1;
+    border-radius: root.small ? self.height / 2 : Sizes.field-corner;
+    border-width: Sizes.line;
+    border-color: Colours.line;
+    background: Colours.shade(Colours.raised-shades, press.pointed, press.pressed);
+    forward-focus: press;
+
+    function choose(index: int) {
+        if index >= 0 && index < root.options.length && index != root.chosen {
+            root.chosen = index;
+            root.changed-to(index);
+        }
+    }
+
+    function show() {
+        if root.options.length > 0 {
+            root.at = clamp(root.chosen, 0, root.options.length - 1);
+            list.show();
+        }
+    }
+
+    changed off => {
+        if root.off {
+            list.close();
+        }
+    }
+
+    function move(to: int) {
+        root.at = clamp(to, 0, root.options.length - 1);
+    }
+
+    accessible-role: combobox;
+    accessible-label: root.name;
+    accessible-value: root.options[root.chosen];
+    accessible-enabled: !root.off;
+    accessible-expandable: true;
+    accessible-expanded: root.open;
+    accessible-action-expand => { press.act(); }
+    accessible-action-default => { press.act(); }
+
+    words := Words {
+        x: Sizes.field-side;
+        width: parent.width - 2 * Sizes.field-side - Space.normal - Sizes.icon-small;
+        text: root.options[root.chosen];
+        style: root.small ? Type.control : Type.field;
+        overflow: elide;
+    }
+
+    Icon {
+        x: parent.width - self.width - Sizes.field-side;
+        shape: Icons.chevron-down;
+        size: Sizes.icon-small;
+        color: Colours.text-mid;
+    }
+
+    press := Press {
+        off: root.off;
+        pose: root.pose;
+        corner: root.border-radius;
+        done => { root.show(); }
+        key(event) => {
+            if (event.text == Key.DownArrow && event.modifiers.alt) || event.text == Key.F4 {
+                root.show();
+                return accept;
+            }
+            if event.text == Key.DownArrow {
+                root.choose(min(root.chosen + 1, root.options.length - 1));
+                return accept;
+            }
+            if event.text == Key.UpArrow {
+                root.choose(min(root.chosen, root.options.length) - 1);
+                return accept;
+            }
+            if event.text == Key.Home {
+                root.choose(0);
+                return accept;
+            }
+            if event.text == Key.End {
+                root.choose(root.options.length - 1);
+                return accept;
+            }
+            reject
+        }
+    }
+
+    list := PopupWindow {
+        x: 0;
+        y: root.height + Space.tiny;
+        width: root.width;
+        height: root.rows * Sizes.list-row + 2 * Space.tiny;
+        close-policy: close-on-click-outside;
+        forward-focus: list-keys;
+
+        // Around what takes the keys, so a screen reader hears the row the arrows are on.
+        Rectangle {
+            border-radius: Sizes.list-corner;
+            border-width: Sizes.line;
+            border-color: Colours.line;
+            background: Colours.panel;
+            accessible-role: AccessibleRole.list;
+            accessible-label: root.name;
+            accessible-item-count: root.options.length;
+            accessible-delegate-focus: root.at;
+
+            list-keys := FocusScope {
+                // Scrolls as little as it takes to have the keyboard's row in sight. Never for the mouse, whose row
+                // is in sight already: the list would slide under it.
+                function follow() {
+                    let top = root.at * Sizes.list-row;
+                    if top < -scroll.content-y {
+                        scroll.content-y = -top;
+                    } else if top + Sizes.list-row > scroll.height - scroll.content-y {
+                        scroll.content-y = scroll.height - top - Sizes.list-row;
+                    }
+                }
+
+                init => { self.follow(); }
+                key-pressed(event) => {
+                    Keyboard.in-use = true;
+                    if event.text == Key.Escape || event.text == Key.Tab || event.text == Key.Backtab {
+                        list.close();
+                    } else if event.text == Key.Return || event.text == Key.Space {
+                        // Not the repeats of the press that opened it.
+                        if !event.repeat {
+                            root.choose(root.at);
+                            list.close();
+                        }
+                    } else if event.text == Key.DownArrow {
+                        root.move(root.at + 1);
+                    } else if event.text == Key.UpArrow {
+                        root.move(root.at - 1);
+                    } else if event.text == Key.Home {
+                        root.move(0);
+                    } else if event.text == Key.End {
+                        root.move(root.options.length - 1);
+                    }
+                    self.follow();
+                    accept
+                }
+
+                scroll := Flickable {
+                    x: Space.tiny;
+                    y: Space.tiny;
+                    width: parent.width - 2 * Space.tiny;
+                    height: parent.height - 2 * Space.tiny;
+                    content-width: self.width;
+                    content-height: root.options.length * Sizes.list-row;
+
+                    for option[index] in root.options: row := Rectangle {
+                        y: index * Sizes.list-row;
+                        height: Sizes.list-row;
+                        border-radius: Sizes.list-row-corner;
+                        background: touch.pressed ? Colours.raised : index == root.at ? Colours.high : Colours.none;
+
+                        accessible-role: list-item;
+                        accessible-label: option;
+                        accessible-item-index: index;
+                        accessible-item-selectable: true;
+                        accessible-item-selected: index == root.chosen;
+                        accessible-action-default => { touch.clicked(); }
+
+                        Words {
+                            x: Space.snug;
+                            width: parent.width - 2 * Space.snug - Space.normal - Sizes.icon-small;
+                            text: option;
+                            style: Type.field;
+                            overflow: elide;
+                        }
+
+                        if index == root.chosen: Icon {
+                            x: parent.width - self.width - Space.snug;
+                            shape: Icons.check;
+                            size: Sizes.icon-small;
+                        }
+
+                        touch := TouchArea {
+                            changed has-hover => {
+                                if self.has-hover {
+                                    root.at = index;
+                                }
+                            }
+                            pointer-event(event) => {
+                                if event.kind == PointerEventKind.down {
+                                    Keyboard.in-use = false;
+                                }
+                            }
+                            clicked => {
+                                root.choose(index);
+                                list.close();
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
