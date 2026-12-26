@@ -1,5 +1,8 @@
 //! Calls to the API.
-use crate::{addresses::Addresses, cookies::Cookies};
+use crate::{
+    addresses::{Addresses, is_this_pc},
+    cookies::Cookies,
+};
 use reqwest::{Client, StatusCode};
 use std::{sync::Arc, time::Duration};
 use url::Url;
@@ -23,13 +26,16 @@ pub struct Api {
 
 impl Api {
     pub fn new(addresses: &Addresses) -> Result<Self, reqwest::Error> {
-        let client = Client::builder()
+        let mut client = Client::builder()
             .user_agent(concat!("xove-app/", env!("CARGO_PKG_VERSION")))
             .cookie_provider(Arc::new(Cookies::default()))
-            .timeout(PATIENCE)
-            .build()?;
+            .timeout(PATIENCE);
+        if is_this_pc(&addresses.api) {
+            // A proxy would carry the session, unencrypted, off this PC.
+            client = client.no_proxy();
+        }
         Ok(Self {
-            client,
+            client: client.build()?,
             address: addresses.api.clone(),
         })
     }

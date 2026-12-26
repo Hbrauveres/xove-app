@@ -19,7 +19,7 @@ cd xove-app
 ./run
 ```
 
-`run` copies the source to `%LOCALAPPDATA%\xove-app-build` on Windows and builds it there, because Windows is slow on WSL's disk. The first build downloads LiveKit's video library and takes several minutes; later ones take seconds.
+`run` copies the source to `%LOCALAPPDATA%\xove-app-build` on Windows and builds it there, because Windows is slow on WSL's disk. The first build downloads LiveKit's video library and takes several minutes; later ones take seconds. Close the window before running it again: Windows can't replace a program that's open.
 
 A window opens and says it can't reach the API and that it has no test token. The terminal prints the same lines as they change. Next, give it something to reach.
 
@@ -33,7 +33,7 @@ The video server wants a token. Signing in will bring a real one; until then, ma
 XOVE_LIVEKIT_TOKEN=$(tools/dev-token) ./run
 ```
 
-It lasts an hour and can only join, not send or watch. `dev-token` refuses to sign when `LIVEKIT_URL` isn't this PC, so a real server's keys are never used by mistake.
+It lasts an hour and can only join, not send or watch. One window at a time: a second one with a test token takes the first one's place. `dev-token` refuses to sign when `LIVEKIT_URL` isn't this PC, so a real server's keys are never used by mistake.
 
 The window then says "Connected over UDP". To see it over TCP, start the video server as "Video over TCP" in the same page says.
 

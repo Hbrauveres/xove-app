@@ -17,6 +17,8 @@ fn log(name: &str, line: &str, last: &mut String) {
 }
 
 const BETWEEN_CHECKS: Duration = Duration::from_secs(5);
+/// How long closing the window may wait for the goodbye.
+const LEAVING: Duration = Duration::from_secs(1);
 
 fn main() -> Result<(), Box<dyn Error>> {
     let addresses = Addresses::from_settings(|name| std::env::var(name).ok())?;
@@ -43,18 +45,24 @@ fn main() -> Result<(), Box<dyn Error>> {
         }
     });
     let show = window.as_weak();
-    work.spawn(video::stay_connected(
+    let (close, closing) = tokio::sync::oneshot::channel::<()>();
+    let closing = async { closing.await.unwrap_or(()) };
+    let mut last = String::new();
+    let video = work.spawn(video::stay_connected(
         addresses.livekit.to_string(),
         token,
+        closing,
         move |video| {
             let line = status::video_line(&video);
-            println!("Video server: {line}");
+            log("Video server", &line, &mut last);
             let _ = show.upgrade_in_event_loop(move |w| w.set_video_status(line.into()));
         },
     ));
 
     window.run()?;
     // The video server is told we left, instead of finding out by itself.
-    work.shutdown_timeout(Duration::from_secs(1));
+    drop(close);
+    let _ = work.block_on(async { tokio::time::timeout(LEAVING, video).await });
+    work.shutdown_background();
     Ok(())
 }

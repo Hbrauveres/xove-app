@@ -5,9 +5,13 @@ import hmac
 import json
 import unittest
 from importlib.machinery import SourceFileLoader
+from importlib.util import module_from_spec, spec_from_loader
 from pathlib import Path
 
-token = SourceFileLoader("dev_token", str(Path(__file__).parent / "dev-token")).load_module().token
+loader = SourceFileLoader("dev_token", str(Path(__file__).parent / "dev-token"))
+module = module_from_spec(spec_from_loader("dev_token", loader))
+loader.exec_module(module)
+token = module.token
 LOCAL = {"LIVEKIT_URL": "ws://localhost:7880", "LIVEKIT_API_KEY": "a-key", "LIVEKIT_API_SECRET": "a-made-up-secret"}
 
 

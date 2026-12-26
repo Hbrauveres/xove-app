@@ -6,29 +6,48 @@ use xove_core::status::{Route, Video, without_token};
 const BETWEEN_TRIES: Duration = Duration::from_secs(5);
 const BETWEEN_LOOKS: Duration = Duration::from_secs(1);
 
-/// Joins and stays joined, trying again for as long as the app runs. `tell` hears every change.
-pub async fn stay_connected(address: String, token: String, tell: impl Fn(Video)) {
+/// Joins and stays joined, trying again until `closing`; then leaves, so the video server knows at once.
+/// `tell` hears every change.
+pub async fn stay_connected(
+    address: String,
+    token: String,
+    closing: impl Future<Output = ()>,
+    mut tell: impl FnMut(Video),
+) {
     if token.is_empty() {
         return tell(Video::NoToken);
     }
+    tokio::pin!(closing);
     tell(Video::Connecting);
     loop {
         let mut options = RoomOptions::default();
         options.auto_subscribe = false;
-        let why = match Room::connect(&address, &token, options).await {
-            Ok((room, _events)) => {
-                follow(&room, &tell).await;
-                String::new()
+        let joined = tokio::select! {
+            joined = Room::connect(&address, &token, options) => joined,
+            () = &mut closing => return,
+        };
+        let why = match joined {
+            Ok((room, _)) => {
+                tokio::select! {
+                    () = follow(&room, &mut tell) => String::new(),
+                    () = &mut closing => {
+                        let _ = room.close().await;
+                        return;
+                    }
+                }
             }
             Err(e) => without_token(&e.to_string(), &token),
         };
         tell(Video::NotReached(why));
-        tokio::time::sleep(BETWEEN_TRIES).await;
+        tokio::select! {
+            () = tokio::time::sleep(BETWEEN_TRIES) => {}
+            () = &mut closing => return,
+        }
     }
 }
 
 /// Until the connection ends for good.
-async fn follow(room: &Room, tell: &impl Fn(Video)) {
+async fn follow(room: &Room, tell: &mut impl FnMut(Video)) {
     let mut last = None;
     loop {
         let now = match room.connection_state() {
