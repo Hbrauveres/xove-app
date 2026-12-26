@@ -1,3 +1,4 @@
+import { FadesIn } from "motion.slint";
 import { Colours, Sizes } from "tokens.slint";
 
 // Holds a piece in one state, for the page that shows them all.
@@ -14,7 +15,7 @@ export component Ring inherits Rectangle {
     in property <length> gap: Sizes.ring-gap;
     private property <length> out: Sizes.ring + root.gap;
 
-    Rectangle {
+    FadesIn {
         x: -root.out;
         y: -root.out;
         width: root.width + 2 * root.out;

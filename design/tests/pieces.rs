@@ -32,6 +32,8 @@ struct Open {
 impl Open {
     fn new() -> Self {
         i_slint_backend_testing::init_no_event_loop();
+        // What moves gets there at once: only the tests about moving need to see it on its way.
+        i_slint_backend_testing::set_motion_preference(MotionPreference::Reduced);
         let window = Bench::new().unwrap();
         let did: Rc<RefCell<Vec<String>>> = Rc::default();
         let log = did.clone();
@@ -41,6 +43,12 @@ impl Open {
             .window()
             .dispatch_event(WindowEvent::WindowActiveChanged(true));
         Self { window, did }
+    }
+
+    fn send(&self, event: WindowEvent) {
+        self.window.window().dispatch_event(event);
+        // What watches a value hears about it a moment later.
+        (0..4).for_each(|_| i_slint_backend_testing::mock_elapsed_time(Duration::ZERO));
     }
 
     fn piece(&self, name: &str) -> ElementHandle {
@@ -54,12 +62,8 @@ impl Open {
 
     fn key(&self, key: impl Into<SharedString>) {
         let text = key.into();
-        self.window
-            .window()
-            .dispatch_event(WindowEvent::KeyPressed { text: text.clone() });
-        self.window
-            .window()
-            .dispatch_event(WindowEvent::KeyReleased { text });
+        self.send(WindowEvent::KeyPressed { text: text.clone() });
+        self.send(WindowEvent::KeyReleased { text });
     }
 
     fn write(&self, text: &str) {
@@ -74,31 +78,23 @@ impl Open {
     }
 
     fn point(&self, position: LogicalPosition) {
-        self.window
-            .window()
-            .dispatch_event(WindowEvent::PointerMoved { position });
+        self.send(WindowEvent::PointerMoved { position });
     }
 
     fn click_at(&self, position: LogicalPosition) {
         let button = PointerEventButton::Left;
         self.point(position);
-        self.window
-            .window()
-            .dispatch_event(WindowEvent::PointerPressed { position, button });
-        self.window
-            .window()
-            .dispatch_event(WindowEvent::PointerReleased { position, button });
+        self.send(WindowEvent::PointerPressed { position, button });
+        self.send(WindowEvent::PointerReleased { position, button });
     }
 
     fn click(&self, name: &str) {
         self.click_at(self.middle(name));
     }
 
-    /// Where a row of the open Speaker list is. Slint gives its place inside the list, which opens just under.
+    /// Where a row of the open Speaker list is.
     fn row(&self, name: &str) -> LogicalPosition {
-        let (row, dropdown) = (self.middle(name), self.piece("Speaker"));
-        let (at, gap) = (dropdown.absolute_position(), 4.0);
-        LogicalPosition::new(at.x + row.x, at.y + dropdown.size().height + gap + row.y)
+        self.middle(name)
     }
 
     fn click_row(&self, name: &str) {
@@ -108,7 +104,7 @@ impl Open {
     /// Held down until Windows repeats it, and let go.
     fn hold(&self, key: Key) {
         let text: SharedString = key.into();
-        let send = |event| self.window.window().dispatch_event(event);
+        let send = |event| self.send(event);
         send(WindowEvent::KeyPressed { text: text.clone() });
         (0..3).for_each(|_| send(WindowEvent::KeyPressRepeated { text: text.clone() }));
         send(WindowEvent::KeyReleased { text });

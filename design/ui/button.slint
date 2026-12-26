@@ -1,4 +1,4 @@
-import { Colours, Shades, Sizes, Type } from "tokens.slint";
+import { Colours, Motion, Shades, Sizes, Type } from "tokens.slint";
 import { Icon } from "icon.slint";
 import { Icons, Shape } from "icons.slint";
 import { Pose, Press } from "press.slint";
@@ -28,6 +28,7 @@ export component Button inherits Rectangle {
     border-width: Sizes.line;
     border-color: root.kind == ButtonKind.plain ? Colours.line : Colours.none;
     background: Colours.shade(root.shades, press.pointed, press.pressed);
+    animate background { duration: Motion.touch; }
     forward-focus: press;
 
     accessible-role: button;
@@ -79,6 +80,7 @@ export component IconButton inherits Rectangle {
         : root.kind == IconButtonKind.live ? Colours.live
         : root.kind == IconButtonKind.clear ? Colours.none : Colours.line;
     background: Colours.shade(root.shades, press.pointed, press.pressed);
+    animate background { duration: Motion.touch; }
     forward-focus: press;
 
     accessible-role: button;
@@ -121,6 +123,7 @@ export component Dismiss inherits Rectangle {
     opacity: root.off ? Sizes.off : 1;
     border-radius: root.round ? self.height / 2 : Sizes.dismiss-corner;
     background: Colours.shade(Colours.clear-shades, press.pointed, press.pressed);
+    animate background { duration: Motion.touch; }
     forward-focus: press;
 
     accessible-role: button;
@@ -166,6 +169,7 @@ export component Pill inherits Rectangle {
     border-width: Sizes.line;
     border-color: Colours.line;
     background: Colours.shade(root.on ? Colours.high-shades : Colours.raised-shades, press.pointed, press.pressed);
+    animate background { duration: Motion.touch; }
     forward-focus: press;
 
     accessible-role: button;

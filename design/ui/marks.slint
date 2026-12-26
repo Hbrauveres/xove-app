@@ -1,4 +1,4 @@
-import { Colours, Sizes, Space, Type } from "tokens.slint";
+import { Colours, Motion, Sizes, Space, Type } from "tokens.slint";
 import { Dismiss } from "button.slint";
 import { Pose, Press } from "press.slint";
 import { Words } from "words.slint";
@@ -108,6 +108,7 @@ export component Suggestion inherits Rectangle {
     opacity: root.off ? Sizes.off : 1;
     border-radius: self.height / 2;
     background: Colours.shade(Colours.clear-shades, press.pointed, press.pressed);
+    animate background { duration: Motion.touch; }
     forward-focus: press;
     accessible-role: button;
     accessible-label: @tr("Add {}", root.text);

@@ -1,8 +1,9 @@
 import { Colours, Sizes, Space, Type } from "tokens.slint";
-import { Face } from "faces.slint";
-import { Floating, Panel } from "floating.slint";
+import { Initials } from "faces.slint";
 import { Icon } from "icon.slint";
 import { Icons, Shape } from "icons.slint";
+import { Mark } from "motion.slint";
+import { OpensAt, Popover } from "popover.slint";
 import { Keyboard } from "press.slint";
 import { ToggleShape } from "switches.slint";
 import { Words } from "words.slint";
@@ -33,9 +34,6 @@ export struct Entry {
     title: string,
 }
 
-// below: under what it's in, or over it when there's no room. beside: at its right, or its left.
-export enum OpensAt { below, beside }
-
 component Line inherits Rectangle {
     height: Sizes.menu-line;
     Rectangle {
@@ -48,8 +46,20 @@ component Row inherits Rectangle {
     in property <Entry> entry;
     in property <int> index;
     in property <bool> at;
+    // Where it is among the rows, for the highlight to go there.
+    in property <length> rows-top;
+    out property <bool> pressed: touch.pressed;
     callback pointed();
     callback used();
+    callback marked(y: length, height: length);
+
+    function mark() {
+        if root.at {
+            root.marked(root.absolute-position.y - root.rows-top, root.height);
+        }
+    }
+    init => { self.mark(); }
+    changed at => { self.mark(); }
 
     private property <color> ink: root.entry.bad ? Colours.bad : Colours.text;
     private property <bool> has-mark: root.entry.kind == EntryKind.option || root.entry.icon.lines != "";
@@ -60,8 +70,6 @@ component Row inherits Rectangle {
 
     height: root.entry.under != "" ? Sizes.menu-two-lines : root.entry.kind == EntryKind.option ? Sizes.menu-option : Sizes.menu-row;
     opacity: root.entry.off ? Sizes.off : 1;
-    border-radius: Sizes.list-row-corner;
-    background: touch.pressed ? Colours.raised : root.at ? Colours.high : Colours.none;
 
     accessible-role: list-item;
     accessible-label: root.entry.text;
@@ -144,6 +152,72 @@ component Row inherits Rectangle {
     }
 }
 
+// All the rows, under the person when there's one.
+component Rows inherits VerticalLayout {
+    in property <[Entry]> entries;
+    in property <string> person;
+    in property <string> person-initials;
+    in property <string> person-code;
+    in property <int> at;
+    callback measured(height: length);
+    callback marked(y: length, height: length);
+    callback pointed(index: int);
+    callback pressing(on: bool);
+    callback used(index: int);
+
+    padding: Space.small + Sizes.line;
+    init => { root.measured(self.preferred-height); }
+    changed preferred-height => { root.measured(self.preferred-height); }
+
+    if root.person != "": Rectangle {
+        height: Sizes.menu-person;
+        accessible-role: AccessibleRole.text;
+        accessible-label: root.person;
+        accessible-description: root.person-code;
+        Initials {
+            x: Space.normal;
+            y: Space.snug;
+            initials: root.person-initials;
+        }
+        VerticalLayout {
+            x: 2 * Space.normal + Sizes.face;
+            y: Space.snug;
+            width: parent.width - self.x - Space.normal;
+            height: Sizes.face;
+            alignment: center;
+            Words { text: root.person; style: Type.field-strong; overflow: elide; }
+            Words { text: root.person-code; style: Type.code; color: Colours.text-muted; }
+        }
+    }
+    if root.person != "": Line { }
+
+    for entry[index] in root.entries: VerticalLayout {
+        if entry.line: Line { }
+        if entry.title != "": Rectangle {
+            height: Sizes.menu-title;
+            accessible-role: AccessibleRole.text;
+            accessible-label: entry.title;
+            Words {
+                x: Space.normal;
+                y: Space.small;
+                text: entry.title;
+                style: Type.small;
+                color: Colours.text-muted;
+            }
+        }
+        Row {
+            entry: entry;
+            index: index;
+            at: index == root.at;
+            rows-top: root.absolute-position.y;
+            marked(y, height) => { root.marked(y, height); }
+            changed pressed => { root.pressing(self.pressed); }
+            pointed => { root.pointed(index); }
+            used => { root.used(index); }
+        }
+    }
+}
+
 // Goes inside what opens it, and takes its size: the menu opens around that.
 export component PopMenu inherits Rectangle {
     in property <string> name;
@@ -159,18 +233,17 @@ export component PopMenu inherits Rectangle {
 
     // The row the keyboard or the mouse is on. None when the mouse opened it.
     private property <int> at: -1;
+    private property <bool> pressed;
     private property <length> tall;
-    // At a point, and not around what it's in.
-    private property <bool> at-point;
+    private property <length> mark-y;
+    private property <length> mark-height;
     private property <length> point-x;
     private property <length> point-y;
-    // Waits for the menu that's open to close.
-    private property <bool> wanted;
-    private property <int> asked-to-close: Floating.close-menu;
+    private property <bool> at-point;
 
     public function open() {
         root.at-point = false;
-        root.show();
+        pop.open();
     }
 
     // For a right-click: where the pointer is, inside what the menu is in.
@@ -178,30 +251,10 @@ export component PopMenu inherits Rectangle {
         root.at-point = true;
         root.point-x = x;
         root.point-y = y;
-        root.show();
+        pop.open();
     }
 
-    public function close() {
-        root.wanted = false;
-        pop.close();
-        Floating.menu-open = false;
-    }
-
-    function show() {
-        if Floating.menu-open {
-            root.wanted = true;
-            Floating.close-menu += 1;
-        } else {
-            root.show-now();
-        }
-    }
-
-    function show-now() {
-        root.wanted = false;
-        root.at = Keyboard.in-use ? root.usable(0, 1) : -1;
-        Floating.menu-open = true;
-        pop.show();
-    }
+    public function close() { pop.close(); }
 
     // Slint has no loops, and a function can't use itself: each of these does the one before it twice.
     pure function past-1(index: int, by: int) -> int {
@@ -225,130 +278,72 @@ export component PopMenu inherits Rectangle {
     }
 
     function use(index: int) {
-        if index >= 0 && index < root.entries.length && !root.entries[index].off {
+        if pop.is-open && index >= 0 && index < root.entries.length && !root.entries[index].off {
             let entry = root.entries[index];
             if entry.kind != EntryKind.toggle {
-                root.close();
+                pop.close();
             }
             root.chosen(entry.id);
         }
     }
 
-    changed is-open => {
-        if !root.is-open && !root.wanted {
-            Floating.menu-open = false;
-        }
-    }
-    changed asked-to-close => {
-        if root.is-open {
-            root.close();
-        }
-        if root.wanted {
-            root.show-now();
-        }
-    }
-
-    pop := PopupWindow {
-        private property <length> right: root.width + Space.tiny;
-        private property <length> left: -root.wide - Space.tiny;
-        private property <length> under: root.height + Space.tiny;
-        private property <length> over: -root.tall - Space.tiny;
-
-        // Slint moves it back in when it would still cross the window's edge.
-        x: root.at-point ? root.point-x
-            : root.opens-at == OpensAt.below ? 0px
-            : root.absolute-position.x + self.right + root.wide <= Floating.width ? self.right : self.left;
-        y: root.at-point ? root.point-y
-            : root.opens-at == OpensAt.beside ? 0px
-            : root.absolute-position.y + self.under + root.tall <= Floating.height ? self.under : self.over;
-        width: root.wide;
-        height: root.tall;
-        close-policy: close-on-click-outside;
-        forward-focus: keys;
-
-        Panel {
-            border-radius: Sizes.menu-corner;
-            accessible-role: AccessibleRole.list;
-            accessible-label: root.name;
-            accessible-item-count: root.entries.length;
-            accessible-delegate-focus: root.at;
-
-            keys := FocusScope {
-                key-pressed(event) => {
-                    Keyboard.in-use = true;
-                    if event.text == Key.Escape || event.text == Key.Tab || event.text == Key.Backtab {
-                        root.close();
-                    } else if event.text == Key.Return || event.text == Key.Space {
-                        // Not the repeats of the press that opened it.
-                        if !event.repeat {
-                            root.use(root.at);
-                        }
-                    } else if event.text == Key.DownArrow {
-                        root.move(root.usable(root.at + 1, 1));
-                    } else if event.text == Key.UpArrow {
-                        root.move(root.usable((root.at < 0 ? root.entries.length : root.at) - 1, -1));
-                    } else if event.text == Key.Home {
-                        root.move(root.usable(0, 1));
-                    } else if event.text == Key.End {
-                        root.move(root.usable(root.entries.length - 1, -1));
-                    }
-                    accept
+    pop := Popover {
+        width: 100%;
+        height: 100%;
+        name: root.name;
+        wide: root.wide;
+        tall: root.tall;
+        opens-at: root.at-point ? OpensAt.point : root.opens-at;
+        point-x: root.point-x;
+        point-y: root.point-y;
+        count: root.entries.length;
+        at: root.at;
+        opening => { root.at = Keyboard.in-use ? root.usable(0, 1) : -1; }
+        key(event) => {
+            Keyboard.in-use = true;
+            if event.text == Key.Return || event.text == Key.Space {
+                // Not the repeats of the press that opened it.
+                if !event.repeat {
+                    root.use(root.at);
                 }
-
-                rows := VerticalLayout {
-                    y: 0;
-                    height: self.preferred-height;
-                    padding: Space.small + Sizes.line;
-                    init => { root.tall = self.preferred-height; }
-
-                    if root.person != "": Rectangle {
-                        height: Sizes.menu-person;
-                        accessible-role: AccessibleRole.text;
-                        accessible-label: root.person;
-                        accessible-description: root.person-code;
-                        Face {
-                            x: Space.normal;
-                            y: Space.snug;
-                            initials: root.person-initials;
-                            // Its name is beside it.
-                            accessible-role: AccessibleRole.none;
-                        }
-                        VerticalLayout {
-                            x: 2 * Space.normal + Sizes.face;
-                            y: Space.snug;
-                            width: parent.width - self.x - Space.normal;
-                            height: Sizes.face;
-                            alignment: center;
-                            Words { text: root.person; style: Type.field-strong; overflow: elide; }
-                            Words { text: root.person-code; style: Type.code; color: Colours.text-muted; }
-                        }
-                    }
-                    if root.person != "": Line { }
-
-                    for entry[index] in root.entries: VerticalLayout {
-                        if entry.line: Line { }
-                        if entry.title != "": Rectangle {
-                            height: Sizes.menu-title;
-                            accessible-role: AccessibleRole.text;
-                            accessible-label: entry.title;
-                            Words {
-                                x: Space.normal;
-                                y: Space.small;
-                                text: entry.title;
-                                style: Type.small;
-                                color: Colours.text-muted;
-                            }
-                        }
-                        Row {
-                            entry: entry;
-                            index: index;
-                            at: index == root.at;
-                            pointed => { root.at = index; }
-                            used => { root.use(index); }
-                        }
-                    }
-                }
+            } else if event.text == Key.DownArrow {
+                root.move(root.usable(root.at + 1, 1));
+            } else if event.text == Key.UpArrow {
+                root.move(root.usable((root.at < 0 ? root.entries.length : root.at) - 1, -1));
+            } else if event.text == Key.Home {
+                root.move(root.usable(0, 1));
+            } else if event.text == Key.End {
+                root.move(root.usable(root.entries.length - 1, -1));
             }
+        }
+
+        Mark {
+            x: Space.small + Sizes.line;
+            y: root.mark-y;
+            width: root.wide - 2 * self.x;
+            height: root.mark-height;
+            on: root.at >= 0;
+            background: root.pressed ? Colours.raised : Colours.high;
+            border-radius: Sizes.list-row-corner;
+        }
+
+        Rows {
+            y: 0;
+            width: root.wide;
+            height: self.preferred-height;
+            entries: root.entries;
+            person: root.person;
+            person-initials: root.person-initials;
+            person-code: root.person-code;
+            at: root.at;
+            measured(height) => { root.tall = height; }
+            marked(y, height) => {
+                root.mark-y = y;
+                root.mark-height = height;
+            }
+            pointed(index) => { root.at = index; }
+            pressing(on) => { root.pressed = on; }
+            used(index) => { root.use(index); }
         }
     }
 }

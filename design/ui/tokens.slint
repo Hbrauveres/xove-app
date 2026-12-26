@@ -34,8 +34,6 @@ export global Colours {
     out property <color> bad: #f23f43;
     out property <color> on-bad: #ffffff;
     out property <Shades> bad-shades: { rest: #f23f43, pointed: #f65f62, pressed: #cc2f33 };
-    out property <color> ok-tint: #43b58129;
-    out property <color> bad-tint: #f23f4329;
     out property <color> away: #80848e;
     out property <color> face: #3a3a43;
     out property <color> logo: #ebebec;
@@ -45,6 +43,13 @@ export global Colours {
     out property <color> scrim: #06060899;
     out property <color> shadow: #00000080;
     out property <color> footer: #ffffff05;
+    // A toast, lit from above, its edge, and the ones waiting behind it, each darker.
+    out property <color> toast-top: #2c2c32;
+    out property <color> toast-bottom: #222227;
+    out property <color> toast-edge: #ffffff1f;
+    out property <color> toast-next: #232328;
+    out property <color> toast-after: #1b1b1f;
+    out property <color> toast-behind-edge: #ffffff1a;
 
     // One shade lighter when pointed at, one shade darker when pressed.
     out property <Shades> raised-shades: { rest: #1e1e22, pointed: #29292e, pressed: #17171a };
@@ -87,6 +92,7 @@ export global Type {
     out property <TextStyle> field-strong: { family: root.body, size: 13px, weight: 600 };
     out property <TextStyle> number: { family: root.mono, size: 13px, weight: 500 };
     out property <TextStyle> control: { family: root.body, size: 13px, weight: 500 };
+    out property <TextStyle> toast: { family: root.body, size: 14px, weight: 500 };
     out property <TextStyle> button: { family: root.body, size: 14px, weight: 600 };
     out property <TextStyle> button-big: { family: root.body, size: 15px, weight: 600 };
     out property <TextStyle> code: { family: root.mono, size: 11px, weight: 500 };
@@ -111,8 +117,13 @@ export global Space {
 }
 
 export global Motion {
-    // Whatever floats fades in. Slint skips it when Windows shows no animations.
-    out property <duration> fade: 100ms;
+    // Nothing appears, leaves or changes from one moment to the next. Slint skips all of it when Windows shows no
+    // animations. A colour answering the mouse; something arriving; leaving; a highlight or a toast changing place.
+    out property <duration> touch: 100ms;
+    out property <duration> arrive: 200ms;
+    out property <duration> leave: 130ms;
+    out property <duration> glide: 160ms;
+    out property <duration> pile: 280ms;
 }
 
 export global Sizes {
@@ -191,10 +202,20 @@ export global Sizes {
     out property <length> dialog-under: 20px;
     out property <length> dialog-foot: 74px;
     out property <length> dialog-gap: 14px;
-    out property <length> toast: 42px;
-    out property <length> toast-corner: 12px;
-    out property <length> toast-sign: 20px;
+    out property <length> toast: 52px;
+    out property <length> toast-least: 280px;
+    out property <length> toast-corner: 16px;
+    out property <length> toast-side: 14px;
+    out property <length> toast-sign: 22px;
+    // How far each one waiting shows over the one in front, and how much narrower it is.
+    out property <length> toast-peek: 8px;
+    out property <length> toast-narrower: 28px;
+    // How far it rises when it arrives, and sinks when it leaves.
+    out property <length> toast-sinks: 26px;
     out property <length> toast-above: 28px;
+    // How far from its place something starts when it arrives.
+    out property <length> arrive-from: 8px;
+    out property <length> dialog-arrive-from: 16px;
     out property <length> float-shadow-down: 30px;
     out property <length> float-shadow-blur: 80px;
     out property <length> toast-shadow-down: 12px;
@@ -209,6 +230,7 @@ export global Sizes {
     // The design's grid for icons, and its line on that grid.
     out property <float> icon-grid: 24;
     out property <float> icon-line: 1.8;
+    out property <float> icon-line-strong: 3;
     // The icons of the left bar are a little bigger, so their line is thinner.
     out property <float> icon-line-bar: 1.5;
 

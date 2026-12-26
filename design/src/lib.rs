@@ -2,7 +2,7 @@
 //! and the tests need to open them, and the line of toasts.
 mod toasts;
 
-pub use toasts::{OnScreen, ToastLine};
+pub use toasts::{Card, ToastLine, follow};
 
 slint::include_modules!();
 
@@ -10,14 +10,33 @@ slint::include_modules!();
 macro_rules! toasts_of {
     ($name:ident, $window:ty) => {
         pub fn $name(window: &$window) -> ToastLine {
-            use slint::{ComponentHandle, Global};
+            use slint::{ComponentHandle, Global, ModelRc, VecModel};
+            use std::rc::Rc;
+            let cards: Rc<VecModel<ToastCard>> = Rc::default();
+            Toasts::get(window).set_cards(ModelRc::from(cards.clone()));
             let shown = window.as_weak();
-            let line = ToastLine::new(move |on_screen| {
+            let line = ToastLine::new(move |pile| {
+                follow(
+                    &cards,
+                    pile,
+                    |card| card.id,
+                    |card| ToastCard {
+                        id: card.id,
+                        text: card.text.as_str().into(),
+                        bad: card.bad,
+                        place: card.place,
+                    },
+                );
                 if let Some(window) = shown.upgrade() {
                     let toasts = Toasts::get(&window);
-                    toasts.set_text(on_screen.text.into());
-                    toasts.set_bad(on_screen.bad);
-                    toasts.set_waiting(on_screen.waiting as i32);
+                    let front = pile.iter().find(|card| card.place == 0);
+                    toasts.set_text(
+                        front
+                            .map(|card| card.text.as_str().into())
+                            .unwrap_or_default(),
+                    );
+                    toasts.set_bad(front.is_some_and(|card| card.bad));
+                    toasts.set_waiting(pile.iter().filter(|card| card.place > 0).count() as i32);
                 }
             });
             let toasts = Toasts::get(window);

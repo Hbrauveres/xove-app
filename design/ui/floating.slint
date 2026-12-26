@@ -1,4 +1,3 @@
-import { FadesIn } from "fades.slint";
 import { Colours, Sizes } from "tokens.slint";
 import { Toasts, ToastView } from "toast.slint";
 
@@ -9,6 +8,8 @@ export global Floating {
     in-out property <length> height;
     in-out property <bool> menu-open;
     in-out property <bool> dialog-open;
+    // A dialog is on its way out. The next one waits, or the keyboard would go back to the wrong place.
+    in-out property <bool> dialog-leaving;
     // Counts up to ask the open menu to close.
     in-out property <int> close-menu;
     // The first field to appear in the dialog that's opening takes the keyboard.
@@ -18,7 +19,7 @@ export global Floating {
 }
 
 // The solid panel of a menu or a dialog, with its shadow.
-export component Panel inherits FadesIn {
+export component Panel inherits Rectangle {
     border-width: Sizes.line;
     border-color: Colours.line;
     background: Colours.panel;
@@ -43,5 +44,5 @@ export component Above inherits Rectangle {
     changed height => { self.measure(); }
 
     // An open dialog covers this, so it shows the toast itself.
-    if Toasts.text != "" && !Floating.dialog-open: ToastView { }
+    if Toasts.cards.length > 0 && !Floating.dialog-open: ToastView { }
 }

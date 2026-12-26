@@ -3,16 +3,17 @@ import { Words } from "words.slint";
 
 export enum FaceSize { normal, medium, large, huge }
 
-component Initials inherits Rectangle {
+// Silent: for a face beside its own name, which a screen reader would hear twice.
+export component Initials inherits Rectangle {
     in property <string> initials;
-    in property <string> name;
     in property <FaceSize> size;
     width: root.size == FaceSize.huge ? Sizes.face-huge : root.size == FaceSize.large ? Sizes.face-large
         : root.size == FaceSize.medium ? Sizes.face-medium : Sizes.face;
     height: self.width;
+    // A person is round, a room is square.
+    in property <bool> square;
+    border-radius: !root.square ? self.width / 2 : root.size == FaceSize.medium ? Sizes.tile-corner-medium : Sizes.tile-corner;
     background: Colours.face;
-    accessible-role: image;
-    accessible-label: root.name;
     Words {
         text: root.initials;
         style: root.size == FaceSize.huge ? Type.face-huge : root.size == FaceSize.large ? Type.face-large
@@ -22,10 +23,15 @@ component Initials inherits Rectangle {
 
 // A person: round.
 export component Face inherits Initials {
-    border-radius: self.width / 2;
+    in property <string> name;
+    accessible-role: image;
+    accessible-label: root.name;
 }
 
 // A room: square.
 export component RoomTile inherits Initials {
-    border-radius: self.size == FaceSize.medium ? Sizes.tile-corner-medium : Sizes.tile-corner;
+    in property <string> name;
+    square: true;
+    accessible-role: image;
+    accessible-label: root.name;
 }

@@ -1,7 +1,6 @@
-import { Colours, Sizes, Space, Type } from "tokens.slint";
+import { Colours, Motion, Sizes, Space, Type } from "tokens.slint";
 import { Button, ButtonKind, IconButton } from "button.slint";
-import { Face, FaceSize, RoomTile } from "faces.slint";
-import { FadesIn } from "fades.slint";
+import { FaceSize, Initials } from "faces.slint";
 import { Floating, Panel } from "floating.slint";
 import { Icons } from "icons.slint";
 import { Toasts, ToastView } from "toast.slint";
@@ -22,12 +21,21 @@ export component Dialog inherits Rectangle {
     // Whose, or which room, it is about.
     in property <string> face;
     in property <string> room;
-    out property <bool> is-open: pop.is-open;
+    out property <bool> is-open: pop.is-open && !root.leaving;
     callback confirmed();
     callback cancelled();
 
     private property <bool> wanted;
-    private property <bool> menu-open: Floating.menu-open;
+    private property <bool> leaving;
+    // The menu that's open, or the dialog before this one, gives the keyboard back first.
+    private property <bool> busy: Floating.menu-open || Floating.dialog-leaving;
+
+    // From 0, gone, to 1, in its place.
+    private property <float> shown: 0;
+    animate shown {
+        duration: root.leaving ? Motion.leave : Motion.arrive;
+        easing: root.leaving ? ease-in-quad : ease-out-quart;
+    }
 
     x: 0;
     y: 0;
@@ -35,8 +43,7 @@ export component Dialog inherits Rectangle {
     height: 100%;
 
     public function open() {
-        if Floating.menu-open {
-            // The menu gives the keyboard back first, or it would take it from here.
+        if root.busy {
             root.wanted = true;
             Floating.close-menu += 1;
         } else {
@@ -46,9 +53,11 @@ export component Dialog inherits Rectangle {
 
     public function close() {
         root.wanted = false;
-        pop.close();
-        Floating.dialog-open = false;
-        Floating.field-starts = false;
+        if pop.is-open {
+            root.leaving = true;
+            Floating.dialog-leaving = true;
+            root.shown = 0;
+        }
     }
 
     function show-now() {
@@ -57,15 +66,35 @@ export component Dialog inherits Rectangle {
         Floating.field-starts = true;
         Floating.dialog-open = true;
         pop.show();
+        root.shown = 1;
     }
 
     function cancel() {
-        root.close();
-        root.cancelled();
+        if !root.leaving {
+            root.close();
+            root.cancelled();
+        }
     }
 
-    changed menu-open => {
-        if root.wanted && !root.menu-open {
+    function confirm() {
+        if !root.leaving {
+            root.close();
+            root.confirmed();
+        }
+    }
+
+    changed shown => {
+        if root.leaving && root.shown == 0 {
+            pop.close();
+            root.leaving = false;
+            Floating.dialog-open = false;
+            Floating.field-starts = false;
+            Floating.dialog-leaving = false;
+        }
+    }
+
+    changed busy => {
+        if root.wanted && !root.busy {
             root.show-now();
         }
     }
@@ -77,8 +106,11 @@ export component Dialog inherits Rectangle {
         height: root.height;
         close-policy: no-auto-close;
 
-        FadesIn {
-            background: Colours.scrim;
+        Rectangle {
+            Rectangle {
+                background: Colours.scrim;
+                opacity: root.shown;
+            }
 
             FocusScope {
                 // It only hears the keys of what's inside it.
@@ -101,12 +133,13 @@ export component Dialog inherits Rectangle {
                 }
 
                 Panel {
+                    y: (parent.height - self.height) / 2 + (1 - root.shown) * Sizes.dialog-arrive-from;
+                    opacity: root.shown;
                     width: Sizes.dialog;
                     height: box.preferred-height;
                     border-radius: Sizes.dialog-corner;
                     accessible-role: groupbox;
                     accessible-label: root.title;
-                    accessible-description: root.effect;
 
                     // A click on the panel isn't a click outside.
                     TouchArea { }
@@ -119,11 +152,11 @@ export component Dialog inherits Rectangle {
                             spacing: Sizes.dialog-gap;
                             if root.face != "": VerticalLayout {
                                 alignment: center;
-                                Face { initials: root.face; size: FaceSize.medium; accessible-role: none; }
+                                Initials { initials: root.face; size: FaceSize.medium; }
                             }
                             if root.room != "": VerticalLayout {
                                 alignment: center;
-                                RoomTile { initials: root.room; size: FaceSize.medium; accessible-role: none; }
+                                Initials { initials: root.room; square: true; size: FaceSize.medium; }
                             }
                             VerticalLayout {
                                 alignment: center;
@@ -137,7 +170,10 @@ export component Dialog inherits Rectangle {
                                     color: Colours.text-muted;
                                     font-family: Type.small.family; // own value: the only text of a piece that wraps
                                     font-size: Type.small.size; // own value: the same
-                                    accessible-role: AccessibleRole.none;
+                                    // Said when it opens, after what has the keyboard.
+                                    accessible-role: AccessibleRole.text;
+                                    accessible-label: root.effect;
+                                    accessible-live-region: polite;
                                 }
                             }
                             // Its place; the × itself comes last, after the buttons.
@@ -171,10 +207,7 @@ export component Dialog inherits Rectangle {
                                         text: root.action;
                                         kind: root.kind;
                                         off: root.action-off;
-                                        clicked => {
-                                            root.close();
-                                            root.confirmed();
-                                        }
+                                        clicked => { root.confirm(); }
                                     }
                                 }
                             }
@@ -201,7 +234,7 @@ export component Dialog inherits Rectangle {
                 }
             }
 
-            if Toasts.text != "": ToastView { }
+            if Toasts.cards.length > 0: ToastView { }
         }
     }
 }

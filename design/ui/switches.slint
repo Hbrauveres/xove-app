@@ -1,5 +1,6 @@
-import { Colours, Sizes, Space, Type } from "tokens.slint";
+import { Colours, Motion, Sizes, Space, Type } from "tokens.slint";
 import { Drawing } from "icon.slint";
+import { Mark } from "motion.slint";
 import { Pose, Press } from "press.slint";
 import { Words } from "words.slint";
 import { Count } from "marks.slint";
@@ -14,6 +15,7 @@ export component ToggleShape inherits Rectangle {
     height: Sizes.toggle-tall;
     border-radius: self.height / 2;
     background: Colours.shade(root.on ? Colours.white-shades : Colours.high-shades, root.pointed, root.pressed);
+    animate background { duration: Motion.touch; }
 
     Rectangle {
         x: root.on ? parent.width - self.width - Sizes.toggle-gap : Sizes.toggle-gap;
@@ -21,7 +23,8 @@ export component ToggleShape inherits Rectangle {
         height: Sizes.toggle-knob;
         border-radius: self.width / 2;
         background: root.on ? Colours.ink : Colours.text-mid;
-        animate x { duration: 120ms; easing: ease-out; }
+        animate x { duration: Motion.glide; easing: ease-out-quart; }
+        animate background { duration: Motion.glide; }
     }
 }
 
@@ -78,6 +81,8 @@ export component Choice inherits Rectangle {
     in property <bool> off;
     in property <Pose> pose;
     callback changed-to(index: int);
+    private property <length> mark-x;
+    private property <length> mark-width;
 
     function choose(index: int) {
         if !root.off && index >= 0 && index < root.options.length && index != root.chosen {
@@ -128,17 +133,36 @@ export component Choice inherits Rectangle {
         }
     }
 
+    Mark {
+        x: root.mark-x;
+        width: root.mark-width;
+        height: Sizes.choice-part;
+        border-radius: self.height / 2;
+        on: root.chosen >= 0 && root.chosen < root.options.length;
+    }
+
     parts := HorizontalLayout {
         padding: Sizes.line + Sizes.toggle-gap;
         spacing: Space.hair;
 
         for option[index] in root.options: part := Rectangle {
             private property <bool> is-chosen: index == root.chosen;
+            function mark() {
+                if self.is-chosen {
+                    root.mark-x = part.x;
+                    root.mark-width = part.width;
+                }
+            }
+            init => { self.mark(); }
+            changed is-chosen => { self.mark(); }
+            changed x => { self.mark(); }
+            changed width => { self.mark(); }
             height: Sizes.choice-part;
             border-radius: self.height / 2;
-            background: Colours.shade(self.is-chosen ? Colours.high-shades : Colours.clear-shades,
+            background: Colours.shade(Colours.clear-shades,
                 !self.is-chosen && (touch.pointed || root.pose == Pose.pointed),
                 !self.is-chosen && (touch.pressed || root.pose == Pose.pressed));
+            animate background { duration: Motion.touch; }
 
             accessible-role: tab;
             accessible-label: option.text;
@@ -197,6 +221,7 @@ export component Pick inherits Rectangle {
     border-width: Sizes.line;
     border-color: root.on ? Colours.none : Colours.line;
     background: Colours.shade(root.on ? Colours.high-shades : Colours.clear-shades, press.pointed, press.pressed);
+    animate background { duration: Motion.touch; }
     forward-focus: press;
 
     accessible-role: checkbox;
@@ -258,6 +283,7 @@ export component Check inherits Rectangle {
     border-width: root.on ? 0px : Sizes.line;
     border-color: press.pointed ? Colours.text-muted : Colours.line;
     background: Colours.shade(root.on ? Colours.white-shades : Colours.clear-shades, press.pointed, press.pressed);
+    animate background { duration: Motion.touch; }
     forward-focus: press;
 
     accessible-role: checkbox;

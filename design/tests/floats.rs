@@ -23,9 +23,16 @@ struct Open {
 
 impl Open {
     fn new() -> Self {
+        // What moves gets there at once: only the tests about moving need to see it on its way.
+        Self::moving(MotionPreference::Reduced)
+    }
+
+    fn moving(preference: MotionPreference) -> Self {
         // Once for each thread, and a test can open more than one window.
         thread_local!(static READY: () = i_slint_backend_testing::init_no_event_loop());
         READY.with(|()| ());
+        // It counts for a window opened after it's known.
+        i_slint_backend_testing::set_motion_preference(preference);
         let window = Floats::new().unwrap();
         let did: Rc<RefCell<Vec<String>>> = Rc::default();
         let log = did.clone();
@@ -45,7 +52,7 @@ impl Open {
 
     /// What watches a value hears about it a moment later.
     fn settle(&self) {
-        (0..3).for_each(|_| mock_elapsed_time(Duration::ZERO));
+        (0..6).for_each(|_| mock_elapsed_time(Duration::ZERO));
     }
 
     fn size(&self, width: f32, height: f32) {
@@ -89,13 +96,18 @@ impl Open {
         WindowInner::from_pub(self.window.window()).active_popups().len()
     }
 
-    /// Where what floats on top begins. Slint gives the place of what's inside it from there.
-    fn popup_at(&self) -> (f32, f32) {
+    /// Where the panel of what's open begins, and its size.
+    fn panel(&self, name: &str) -> (f32, f32, f32, f32) {
         let popups = WindowInner::from_pub(self.window.window()).active_popups();
-        match popups.last().map(|popup| &popup.location) {
-            Some(PopupWindowLocation::ChildWindow(at)) => (at.x, at.y),
-            _ => panic!("nothing is open"),
-        }
+        // Slint gives the place of what's inside from where the popup begins: the window's corner.
+        let corner = popups.last().map(|popup| match &popup.location {
+            PopupWindowLocation::ChildWindow(at) => (at.x, at.y),
+            PopupWindowLocation::TopLevel(_) => panic!("a window of its own"),
+        });
+        assert_eq!(corner, Some((0.0, 0.0)));
+        let panel = self.piece(name);
+        let (at, size) = (panel.absolute_position(), panel.size());
+        (at.x, at.y, size.width, size.height)
     }
 
     fn middle(&self, name: &str) -> LogicalPosition {
@@ -103,12 +115,6 @@ impl Open {
         let (at, size) = (piece.absolute_position(), piece.size());
         assert!(size.width > 0.0 && size.height > 0.0, "{name} has no size");
         LogicalPosition::new(at.x + size.width / 2.0, at.y + size.height / 2.0)
-    }
-
-    /// The middle of something inside what's open.
-    fn inside(&self, name: &str) -> LogicalPosition {
-        let ((x, y), middle) = (self.popup_at(), self.middle(name));
-        LogicalPosition::new(x + middle.x, y + middle.y)
     }
 
     fn point(&self, position: LogicalPosition) {
@@ -123,10 +129,6 @@ impl Open {
 
     fn click(&self, name: &str) {
         self.click_at(self.middle(name), PointerEventButton::Left);
-    }
-
-    fn click_inside(&self, name: &str) {
-        self.click_at(self.inside(name), PointerEventButton::Left);
     }
 
     fn right_click(&self, name: &str) {
@@ -199,17 +201,16 @@ fn a_menu_is_all_in_the_window_wherever_it_opens() {
                     (x, y)
                 );
                 open.click("More");
-                let size = open.piece(MENU).size();
-                let (left, top) = open.popup_at();
-                let case = format!("{width} × {height}, {opens_at:?} {x}, {y}: {left}, {top}, {size:?}");
-                assert!(size.height > 200.0, "{case}");
+                let (left, top, wide, tall) = open.panel(MENU);
+                let case =
+                    format!("{width} × {height}, {opens_at:?} {x}, {y}: {left}, {top}, {wide} × {tall}");
+                assert!(tall > 200.0, "{case}");
                 assert!(
-                    left >= 0.0 && top >= 0.0 && left + size.width <= width && top + size.height <= height,
+                    left >= 0.0 && top >= 0.0 && left + wide <= width && top + tall <= height,
                     "{case}"
                 );
                 // And it doesn't cover what opened it.
-                let apart =
-                    left >= x + 100.0 || left + size.width <= x || top >= y + 40.0 || top + size.height <= y;
+                let apart = left >= x + 100.0 || left + wide <= x || top >= y + 40.0 || top + tall <= y;
                 assert!(apart, "{case}");
             }
         }
@@ -221,13 +222,14 @@ fn a_menu_opens_at_the_pointer_and_stays_in() {
     let open = Open::new();
     let right = PointerEventButton::Right;
     open.click_at(LogicalPosition::new(700.0, 300.0), right);
-    assert_eq!(open.popup_at(), (700.0, 300.0));
-    open.click_inside("Do it here");
+    let (x, y, ..) = open.panel("Here");
+    assert_eq!((x, y), (700.0, 300.0));
+    open.click("Do it here");
     assert_eq!((open.did(), open.popups()), (vec!["here".to_owned()], 0));
 
     open.click_at(LogicalPosition::new(1275.0, 715.0), right);
-    let (size, (x, y)) = (open.piece("Here").size(), open.popup_at());
-    assert_eq!((x + size.width, y + size.height), (1280.0, 720.0));
+    let (x, y, wide, tall) = open.panel("Here");
+    assert_eq!((x + wide, y + tall), (1280.0, 720.0));
 }
 
 #[test]
@@ -287,14 +289,14 @@ fn a_menu_opened_with_the_mouse_has_no_row_marked_and_enter_does_nothing() {
 fn the_mouse_uses_a_menu() {
     let open = Open::new();
     open.click("More");
-    open.click_inside("Not now");
+    open.click("Not now");
     assert_eq!((open.popups(), open.did()), (1, vec![]), "it's off");
     // A toggle changes, and the menu stays.
     assert_eq!(open.piece("Stage glow").accessible_checked(), Some(true));
-    open.click_inside("Stage glow");
+    open.click("Stage glow");
     assert_eq!((open.popups(), open.did()), (1, vec!["glow".to_owned()]));
     assert_eq!(open.piece("Stage glow").accessible_checked(), Some(false));
-    open.click_inside("Copy text");
+    open.click("Copy text");
     assert_eq!((open.popups(), open.did()), (0, vec!["copy".to_owned()]));
 }
 
@@ -344,7 +346,7 @@ fn a_field_has_its_own_menu() {
         ["Cut", "Copy", "Paste", "Select all"].map(can),
         [false, false, true, true]
     );
-    open.click_inside("Select all");
+    open.click("Select all");
     // The text stays selected while the menu is open, and the keyboard is back in the field.
     open.with(Key::Shift, Key::F10);
     assert_eq!(
@@ -358,7 +360,7 @@ fn a_field_has_its_own_menu() {
     open.key(Key::Return);
     assert_eq!(open.typed("Word"), "sofá");
     open.right_click("Word");
-    open.click_inside("Paste");
+    open.click("Paste");
     open.write("!");
     assert_eq!(open.typed("Word"), "sofásofá!");
 }
@@ -427,7 +429,7 @@ fn a_dialog_is_left_without_doing_anything() {
     let open = Open::new();
     for name in ["Cancel", "Close"] {
         open.window.invoke_open_dialog();
-        open.click_inside(name);
+        open.click(name);
         assert_eq!(
             (open.popups(), open.did()),
             (0, vec!["cancelled".to_owned()]),
@@ -457,18 +459,18 @@ fn a_dialog_that_asks_for_something_waits_for_it() {
     open.window.invoke_open_asking();
     open.write("Sof");
     assert_eq!(open.piece("Delete room").accessible_enabled(), Some(false));
-    open.click_inside("Delete room");
+    open.click("Delete room");
     open.click_at(outside, PointerEventButton::Left);
     assert_eq!(
         (open.popups(), open.did(), open.typed(field)),
         (1, vec![], "Sof".to_owned())
     );
-    open.click_inside(field);
+    open.click(field);
     open.write("á");
     // Enter in the field doesn't delete either.
     open.key(Key::Return);
     assert_eq!((open.popups(), open.did()), (1, vec![]));
-    open.click_inside("Delete room");
+    open.click("Delete room");
     assert_eq!((open.popups(), open.did()), (0, vec!["deleted".to_owned()]));
 }
 
@@ -492,12 +494,15 @@ fn a_screen_reader_is_told_what_a_dialog_asks() {
     open.window.invoke_open_dialog();
     let dialog = open.piece(DIALOG);
     assert_eq!(dialog.accessible_role(), Some(AccessibleRole::Groupbox));
-    assert!(
-        dialog
-            .accessible_description()
-            .unwrap()
-            .contains("cannot be undone")
-    );
+    // On its own, so it's said when the dialog opens.
+    let effect = "Its chat, events, roles and invites are deleted for everyone. This cannot be undone.";
+    assert_eq!(open.piece(effect).accessible_role(), Some(AccessibleRole::Text));
+    // The room's square is beside its name: it isn't one more thing to hear.
+    let square = ElementQuery::from_root(&open.window)
+        .match_inherits("Initials")
+        .find_first()
+        .unwrap();
+    assert_eq!(square.accessible_role(), Some(AccessibleRole::None));
 }
 
 #[test]
@@ -525,6 +530,42 @@ fn toasts_wait_their_turn() {
     assert_eq!(open.toast().as_deref(), Some("No connection"));
     open.wait(0.2);
     assert_eq!(open.toast(), None);
+}
+
+/// Each toast of the pile, from the back to the front: where its top is, how wide it is, and how much it shows.
+fn pile(open: &Open) -> Vec<(f32, f32, f32)> {
+    let cards = ElementQuery::from_root(&open.window)
+        .match_inherits("Card")
+        .find_all();
+    let all = cards.iter().map(|card| {
+        (
+            card.absolute_position().y,
+            card.size().width,
+            card.computed_opacity(),
+        )
+    });
+    all.collect()
+}
+
+#[test]
+fn the_ones_waiting_show_behind_the_toast_and_at_most_two() {
+    let open = Open::new();
+    let front = 720.0 - 28.0 - 52.0;
+    let places = [(front - 16.0, 224.0), (front - 8.0, 252.0), (front, 280.0)];
+    for (text, shown) in [("one", 1), ("two", 2), ("three", 3), ("four", 3)] {
+        open.toasts.good(text);
+        open.settle();
+        let seen: Vec<_> = pile(&open)
+            .into_iter()
+            .filter(|(.., opacity)| *opacity > 0.0)
+            .map(|(top, width, _)| (top, width))
+            .collect();
+        assert_eq!(seen, places[3 - shown..], "{text}");
+    }
+    // The one that leaves is taken away once it's gone.
+    open.click("Dismiss");
+    open.wait(0.4);
+    assert_eq!(pile(&open).len(), 3);
 }
 
 #[test]
@@ -574,35 +615,126 @@ fn a_toast_shows_over_a_dialog_once() {
     assert_eq!((open.toast(), open.popups()), (None, 1));
 }
 
-#[test]
-fn what_floats_fades_only_when_windows_shows_animations() {
-    for (preference, fades) in [
-        (MotionPreference::NoPreference, true),
-        (MotionPreference::Reduced, false),
-    ] {
-        let seen = std::thread::spawn(move || {
-            Open::new();
-            i_slint_backend_testing::set_motion_preference(preference);
-            // The preference counts for a window opened after it's known.
-            let open = Open::new();
-            let shown = |name: &str| {
-                let found = ElementQuery::from_root(&open.window)
-                    .match_inherits(name)
-                    .find_all();
-                found.first().map(ElementHandle::computed_opacity).unwrap()
-            };
-            open.click("More");
-            let menu = shown("Panel");
-            open.wait(0.2);
-            let menu_after = shown("Panel");
-            open.key(Key::Escape);
-            open.window.invoke_open_dialog();
-            let dialog = shown("FadesIn");
-            open.wait(0.2);
-            (menu, menu_after, dialog, shown("FadesIn"))
-        });
-        let (menu, menu_after, dialog, dialog_after) = seen.join().unwrap();
-        assert_eq!((menu_after, dialog_after), (1.0, 1.0));
-        assert_eq!((menu < 1.0, dialog < 1.0), (fades, fades), "{preference:?}");
+/// The values something goes through in the next half second.
+fn on_its_way<T: PartialEq>(open: &Open, value: impl Fn(&Open) -> T) -> Vec<T> {
+    let mut seen = vec![value(open)];
+    for _ in 0..50 {
+        open.wait(0.01);
+        let now = value(open);
+        if seen.last() != Some(&now) {
+            seen.push(now);
+        }
     }
+    seen
+}
+
+/// How much the panel on top shows, or nothing when none is open.
+fn shown(open: &Open) -> Option<f32> {
+    let panels = ElementQuery::from_root(&open.window)
+        .match_inherits("Panel")
+        .find_all();
+    panels.last().map(ElementHandle::computed_opacity)
+}
+
+fn only_goes(up: bool, values: &[f32]) -> bool {
+    values.len() > 4 && values.windows(2).all(|two| (two[0] < two[1]) == up)
+}
+
+#[test]
+fn a_menu_and_a_dialog_arrive_and_leave() {
+    let open = Open::moving(MotionPreference::NoPreference);
+    open.click("More");
+    let arriving: Vec<f32> = on_its_way(&open, shown).into_iter().flatten().collect();
+    assert!(
+        only_goes(true, &arriving) && arriving.last() == Some(&1.0),
+        "{arriving:?}"
+    );
+    // What was chosen happens at once, while the menu leaves; then the dialog arrives.
+    open.click("Copy text");
+    assert_eq!(open.did(), ["copy"]);
+    let leaving = on_its_way(&open, shown);
+    assert_eq!(leaving.last(), Some(&None));
+    let leaving: Vec<f32> = leaving.into_iter().flatten().collect();
+    assert!(only_goes(false, &leaving), "{leaving:?}");
+
+    open.window.invoke_open_dialog();
+    let arriving: Vec<f32> = on_its_way(&open, shown).into_iter().flatten().collect();
+    assert!(
+        only_goes(true, &arriving) && arriving.last() == Some(&1.0),
+        "{arriving:?}"
+    );
+    // Twice on the way out counts once.
+    open.key(Key::Escape);
+    open.key(Key::Return);
+    open.wait(0.3);
+    assert_eq!((open.did(), open.popups()), (vec!["cancelled".to_owned()], 0));
+}
+
+#[test]
+fn the_highlight_goes_from_one_row_to_the_next() {
+    let open = Open::moving(MotionPreference::NoPreference);
+    let mark = |open: &Open| {
+        let marks = ElementQuery::from_root(&open.window)
+            .match_inherits("Mark")
+            .find_all();
+        let mark = marks.last().unwrap();
+        (
+            mark.absolute_position().x,
+            mark.absolute_position().y,
+            mark.size(),
+        )
+    };
+    let row = |name: &str| {
+        let row = open.piece(name);
+        (row.absolute_position().x, row.absolute_position().y, row.size())
+    };
+    open.menu_with_the_keyboard();
+    open.wait(0.5);
+    // The first time, it's there from the beginning.
+    assert_eq!(mark(&open), row("Copy text"));
+    open.key(Key::DownArrow);
+    let way = on_its_way(&open, mark);
+    assert!(way.len() > 4, "{way:?}");
+    assert_eq!(way.last(), Some(&row("Auto")));
+}
+
+#[test]
+fn the_next_toast_comes_to_the_front() {
+    let open = Open::moving(MotionPreference::NoPreference);
+    open.toasts.good("Saved");
+    let alone = on_its_way(&open, |open| pile(open)[0]);
+    let first: Vec<f32> = alone.iter().map(|(.., opacity)| *opacity).collect();
+    assert!(only_goes(true, &first), "it arrives: {first:?}");
+    open.toasts.good("Link copied");
+    open.wait(0.5);
+    open.click("Dismiss");
+    // From the back: the next one, then the one that leaves.
+    let tops: Vec<f32> = on_its_way(&open, |open| pile(open)[0].0);
+    assert!(only_goes(true, &tops), "it comes forward: {tops:?}");
+    assert_eq!((pile(&open).len(), pile(&open)[0]), (1, *alone.last().unwrap()));
+}
+
+#[test]
+fn a_toast_already_there_doesnt_arrive_again_over_a_dialog() {
+    let open = Open::moving(MotionPreference::NoPreference);
+    open.toasts.good("Saved");
+    let before = on_its_way(&open, pile).pop().unwrap();
+    open.window.invoke_open_dialog();
+    open.settle();
+    assert_eq!(pile(&open), before);
+}
+
+#[test]
+fn nothing_moves_when_windows_shows_no_animations() {
+    let open = Open::new();
+    open.click("More");
+    assert_eq!(on_its_way(&open, shown), [Some(1.0)]);
+    open.key(Key::Escape);
+    assert_eq!(on_its_way(&open, shown), [None]);
+    open.window.invoke_open_dialog();
+    open.settle();
+    assert_eq!(on_its_way(&open, shown), [Some(1.0)]);
+    open.toasts.good("Saved");
+    open.settle();
+    assert_eq!(on_its_way(&open, pile).len(), 1);
 }

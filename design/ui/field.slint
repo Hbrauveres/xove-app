@@ -1,4 +1,4 @@
-import { Colours, Shades, Sizes, Space, TextStyle, Type } from "tokens.slint";
+import { Colours, Motion, Shades, Sizes, Space, TextStyle, Type } from "tokens.slint";
 import { Floating } from "floating.slint";
 import { PopMenu } from "menu.slint";
 import { Keyboard, Pose, Ring } from "press.slint";
@@ -27,6 +27,7 @@ component Writing inherits Rectangle {
     border-width: Sizes.line;
     border-color: Colours.line;
     background: Colours.shade(Colours.raised-shades, (over.has-hover && !root.off) || root.pose == Pose.pointed, root.pose == Pose.pressed);
+    animate background { duration: Motion.touch; }
     forward-focus: input;
 
     init => {
