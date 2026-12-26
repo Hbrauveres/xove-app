@@ -30,9 +30,9 @@ export component Dropdown inherits Rectangle {
     opacity: root.off ? Sizes.off : 1;
     border-radius: root.small ? self.height / 2 : Sizes.field-corner;
     border-width: Sizes.line;
-    border-color: Colours.line;
+    border-color: press.pointed || root.open ? Colours.line-lit : Colours.line;
     background: Colours.shade(Colours.raised-shades, press.pointed, press.pressed);
-    animate background { duration: Motion.touch; }
+    animate background, border-color, opacity { duration: Motion.touch; }
     forward-focus: press;
 
     function choose(index: int) {
@@ -80,7 +80,10 @@ export component Dropdown inherits Rectangle {
         x: parent.width - self.width - Sizes.field-side;
         shape: Icons.chevron-down;
         size: Sizes.icon-small;
-        color: Colours.text-mid;
+        color: press.pointed || root.open ? Colours.text : Colours.text-mid;
+        // It turns towards the list while that's open.
+        transform-rotation: root.open ? 180deg : 0deg;
+        animate transform-rotation { duration: Motion.arrive; easing: ease-out-quart; }
     }
 
     press := Press {

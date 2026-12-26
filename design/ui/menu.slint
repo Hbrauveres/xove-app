@@ -134,6 +134,8 @@ component Row inherits Rectangle {
     if root.entry.kind == EntryKind.toggle: ToggleShape {
         x: parent.width - self.width - Space.normal;
         on: root.entry.on;
+        pointed: touch.has-hover;
+        pressed: touch.pressed;
     }
 
     touch := TouchArea {
@@ -323,7 +325,9 @@ export component PopMenu inherits Rectangle {
             width: root.wide - 2 * self.x;
             height: root.mark-height;
             on: root.at >= 0;
-            background: root.pressed ? Colours.raised : Colours.high;
+            background: root.entries[root.at].bad
+                ? Colours.shade(Colours.bad-veil-shades, false, root.pressed)
+                : Colours.shade(Colours.high-shades, false, root.pressed);
             border-radius: Sizes.list-row-corner;
         }
 

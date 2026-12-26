@@ -1,7 +1,7 @@
 import { Colours, Motion, Shades, Sizes, Type } from "tokens.slint";
 import { Icon } from "icon.slint";
 import { Icons, Shape } from "icons.slint";
-import { Pose, Press } from "press.slint";
+import { Body, Pose, Press } from "press.slint";
 import { Words } from "words.slint";
 
 // main: the one thing to do here. plain: everything else. live: starts sharing. bad: takes something away.
@@ -25,16 +25,21 @@ export component Button inherits Rectangle {
     horizontal-stretch: 0;
     opacity: root.off ? Sizes.off : 1;
     border-radius: self.height / 2;
-    border-width: Sizes.line;
-    border-color: root.kind == ButtonKind.plain ? Colours.line : Colours.none;
-    background: Colours.shade(root.shades, press.pointed, press.pressed);
-    animate background { duration: Motion.touch; }
+    animate opacity { duration: Motion.touch; }
     forward-focus: press;
 
     accessible-role: button;
     accessible-label: root.text;
     accessible-enabled: !root.off;
     accessible-action-default => { press.act(); }
+
+    Body {
+        border-radius: root.border-radius;
+        border-width: Sizes.line;
+        border-color: root.kind != ButtonKind.plain ? Colours.none : press.pointed ? Colours.line-lit : Colours.line;
+        background: Colours.shade(root.shades, press.pointed, press.pressed);
+        transform-scale: press.scale;
+    }
 
     words := Words {
         text: root.text;
@@ -75,12 +80,7 @@ export component IconButton inherits Rectangle {
     height: self.width;
     opacity: root.off ? Sizes.off : 1;
     border-radius: root.kind == IconButtonKind.square ? Sizes.square-corner : self.width / 2;
-    border-width: Sizes.line;
-    border-color: root.on ? Colours.veil-line
-        : root.kind == IconButtonKind.live ? Colours.live
-        : root.kind == IconButtonKind.clear ? Colours.none : Colours.line;
-    background: Colours.shade(root.shades, press.pointed, press.pressed);
-    animate background { duration: Motion.touch; }
+    animate opacity { duration: Motion.touch; }
     forward-focus: press;
 
     accessible-role: button;
@@ -90,10 +90,22 @@ export component IconButton inherits Rectangle {
     accessible-checked: root.on;
     accessible-action-default => { press.act(); }
 
+    Body {
+        border-radius: root.border-radius;
+        border-width: Sizes.line;
+        border-color: root.on ? Colours.veil-line
+            : root.kind == IconButtonKind.live ? Colours.live
+            : root.kind == IconButtonKind.clear ? Colours.none
+            : press.pointed ? Colours.line-lit : Colours.line;
+        background: Colours.shade(root.shades, press.pointed, press.pressed);
+        transform-scale: press.scale;
+    }
+
     Icon {
         shape: root.icon;
         size: root.icon-size;
         line: root.line;
+        transform-scale: press.scale;
         color: root.kind == IconButtonKind.live ? Colours.live : Colours.text;
     }
 
@@ -122,8 +134,7 @@ export component Dismiss inherits Rectangle {
     height: root.size;
     opacity: root.off ? Sizes.off : 1;
     border-radius: root.round ? self.height / 2 : Sizes.dismiss-corner;
-    background: Colours.shade(Colours.clear-shades, press.pointed, press.pressed);
-    animate background { duration: Motion.touch; }
+    animate opacity { duration: Motion.touch; }
     forward-focus: press;
 
     accessible-role: button;
@@ -131,18 +142,26 @@ export component Dismiss inherits Rectangle {
     accessible-enabled: !root.off;
     accessible-action-default => { press.act(); }
 
+    Body {
+        border-radius: root.border-radius;
+        background: Colours.shade(Colours.clear-shades, press.pointed, press.pressed);
+        transform-scale: press.scale;
+    }
+
     // Drawn, not written: a letter × sits below the middle of its line.
     Icon {
         x: (parent.width - self.width) / 2;
         y: (parent.height - self.height) / 2;
+        transform-scale: press.scale;
         shape: Icons.close;
         size: root.round ? Sizes.icon-tag : Sizes.icon-small;
-        color: Colours.text-mid;
+        color: press.pointed ? Colours.text : Colours.text-mid;
     }
 
     press := Press {
         off: root.off;
         leaves-the-keyboard: root.leaves-the-keyboard;
+        gives: Motion.gives-small;
         pose: root.pose;
         corner: root.border-radius;
         // Its outline stays inside the round end too.
@@ -166,10 +185,7 @@ export component Pill inherits Rectangle {
     horizontal-stretch: 0;
     opacity: root.off ? Sizes.off : 1;
     border-radius: self.height / 2;
-    border-width: Sizes.line;
-    border-color: Colours.line;
-    background: Colours.shade(root.on ? Colours.high-shades : Colours.raised-shades, press.pointed, press.pressed);
-    animate background { duration: Motion.touch; }
+    animate opacity { duration: Motion.touch; }
     forward-focus: press;
 
     accessible-role: button;
@@ -178,6 +194,14 @@ export component Pill inherits Rectangle {
     accessible-checkable: root.can-be-on;
     accessible-checked: root.on;
     accessible-action-default => { press.act(); }
+
+    Body {
+        border-radius: root.border-radius;
+        border-width: Sizes.line;
+        border-color: press.pointed ? Colours.line-lit : Colours.line;
+        background: Colours.shade(root.on ? Colours.high-shades : Colours.raised-shades, press.pointed, press.pressed);
+        transform-scale: press.scale;
+    }
 
     words := Words {
         text: root.text;

@@ -1,6 +1,6 @@
 import { Colours, Motion, Sizes, Space, Type } from "tokens.slint";
 import { Dismiss } from "button.slint";
-import { Pose, Press } from "press.slint";
+import { Body, Pose, Press } from "press.slint";
 import { Words } from "words.slint";
 
 // A word about what it sits on. Red only when that is live.
@@ -107,13 +107,18 @@ export component Suggestion inherits Rectangle {
     horizontal-stretch: 0;
     opacity: root.off ? Sizes.off : 1;
     border-radius: self.height / 2;
-    background: Colours.shade(Colours.clear-shades, press.pointed, press.pressed);
-    animate background { duration: Motion.touch; }
+    animate opacity { duration: Motion.touch; }
     forward-focus: press;
     accessible-role: button;
     accessible-label: @tr("Add {}", root.text);
     accessible-enabled: !root.off;
     accessible-action-default => { press.act(); }
+
+    Body {
+        border-radius: root.border-radius;
+        background: Colours.shade(Colours.clear-shades, press.pointed, press.pressed);
+        transform-scale: press.scale;
+    }
 
     Path {
         width: 100%;
@@ -121,7 +126,9 @@ export component Suggestion inherits Rectangle {
         viewbox-width: self.width / 1px;
         viewbox-height: self.height / 1px;
         fit: preserve;
-        stroke: Colours.line;
+        transform-scale: press.scale;
+        stroke: press.pointed ? Colours.line-lit : Colours.line;
+        animate stroke { duration: Motion.touch; }
         stroke-width: root.line;
         stroke-dash-array: [3px, 3px]; // own value: Slint takes only plain numbers here
         MoveTo { x: (root.curve + root.line / 2) / 1px; y: root.line / 2 / 1px; }
@@ -147,7 +154,7 @@ export component Suggestion inherits Rectangle {
     words := Words {
         text: "+ " + root.text;
         style: Type.small;
-        color: Colours.text-mid;
+        color: press.pointed ? Colours.text : Colours.text-mid;
     }
 
     press := Press {

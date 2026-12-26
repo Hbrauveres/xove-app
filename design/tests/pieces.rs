@@ -233,6 +233,52 @@ fn the_outline_is_only_for_the_keyboard() {
 }
 
 #[test]
+fn the_mouse_never_brings_an_outline() {
+    let open = Open::new();
+    for name in [
+        "Save", "Mic", "Tray", "Speaker", "Password", "Agree", "Word", "Seats",
+    ] {
+        open.click(name);
+        assert_eq!(open.outlines().len(), 0, "{name}");
+        open.key(Key::Escape);
+    }
+    // Writing in a field that was clicked isn't moving with the keyboard.
+    open.click("Word");
+    open.write("hello");
+    assert_eq!(open.outlines().len(), 0);
+}
+
+#[test]
+fn a_field_reached_with_the_keyboard_is_outlined_until_the_mouse_is_used() {
+    let open = Open::new();
+    open.tab_to("Word");
+    assert!(open.outlined("Word"));
+    open.write("hello");
+    assert!(open.outlined("Word"));
+    let position = open.middle("Save");
+    open.send(WindowEvent::PointerMoved { position });
+    assert_eq!(open.outlines().len(), 0);
+    // The mouse is still there, but the person is back to the keyboard.
+    open.key(Key::Tab);
+    assert_eq!(open.outlines().len(), 1);
+}
+
+#[test]
+fn a_press_at_the_very_edge_counts_while_the_button_gives() {
+    let open = Open::new();
+    i_slint_backend_testing::set_motion_preference(MotionPreference::NoPreference);
+    let save = open.piece("Save");
+    let (at, size) = (save.absolute_position(), save.size());
+    let position = LogicalPosition::new(at.x + 0.5, at.y + size.height / 2.0);
+    let button = PointerEventButton::Left;
+    open.send(WindowEvent::PointerMoved { position });
+    open.send(WindowEvent::PointerPressed { position, button });
+    i_slint_backend_testing::mock_elapsed_time(Duration::from_millis(300));
+    open.send(WindowEvent::PointerReleased { position, button });
+    assert_eq!(open.did(), ["Save"]);
+}
+
+#[test]
 fn a_row_clicked_after_the_arrows_leaves_no_outline() {
     let open = Open::new();
     open.click("Speaker");
@@ -426,7 +472,7 @@ fn the_arrows_choose_and_stop_at_the_ends() {
 fn a_field_takes_what_is_written() {
     let open = Open::new();
     open.click("Word");
-    assert!(open.outlined("Word"), "writing is using the keyboard");
+    assert_eq!(open.outlines().len(), 0, "a click never outlines");
     open.write("ação");
     open.key(Key::Return);
     assert_eq!(open.did(), ["Word: ação"]);
