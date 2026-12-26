@@ -1,0 +1,28 @@
+// The first window: which services the app reaches. For whoever builds the app; the real one replaces it.
+component Service inherits VerticalLayout {
+    in property <string> name;
+    in property <string> address;
+    in property <string> status;
+    spacing: 2px;
+    Text { text: root.name; font-weight: 600; font-size: 15px; color: #ffffff; }
+    Text { text: root.status; font-size: 15px; color: #ffffff; wrap: word-wrap; }
+    Text { text: root.address; font-size: 13px; color: #a6a6ad; }
+}
+
+export component FirstWindow inherits Window {
+    in property <string> api-address;
+    in property <string> api-status;
+    in property <string> video-address;
+    in property <string> video-status;
+    title: "Xovê";
+    background: #0b0b0d;
+    preferred-width: 480px;
+    preferred-height: 240px;
+    VerticalLayout {
+        padding: 24px;
+        spacing: 24px;
+        alignment: start;
+        Service { name: "API"; address: root.api-address; status: root.api-status; }
+        Service { name: "Video server"; address: root.video-address; status: root.video-status; }
+    }
+}
