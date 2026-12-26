@@ -21,13 +21,32 @@ cd xove-app
 
 `run` copies the source to `%LOCALAPPDATA%\xove-app-build` on Windows and builds it there, because Windows is slow on WSL's disk. The first build downloads LiveKit's video library and takes several minutes; later ones take seconds. Close the window before running it again: Windows can't replace a program that's open.
 
-A window opens and says it can't reach the API and that it has no test token. The terminal prints the same lines as they change. Next, give it something to reach.
+A window opens and says it can't reach the API. The terminal prints the same lines as they change. Next, give it something to reach.
 
 ## The API and the video server
 
-Run both as [`xove-api`'s Getting started](https://github.com/Hbrauveres/xove-api/blob/main/docs/getting-started.md) says: steps 1 to 3 for the API, step 4 for the video server. The window finds the API by itself within 5 seconds.
+Run both as [`xove-api`'s Getting started](https://github.com/Hbrauveres/xove-api/blob/main/docs/getting-started.md) says: steps 1 to 3 for the API, step 4 for the video server. The window finds the API by itself, within 30 seconds, and says "Signed out".
 
-The video server wants a token. Signing in will bring a real one; until then, make a test one, in a terminal with the settings the API runs with (`LIVEKIT_URL`, `LIVEKIT_API_KEY`, `LIVEKIT_API_SECRET`):
+## Your session
+
+Signing in from the app isn't built yet. Until then, it can borrow the session of a browser on the same PC:
+
+1. Run [`xove-web`](https://github.com/Hbrauveres/xove-web) against the same API, and sign in there.
+2. In the browser's developer tools, under Application, Cookies, copy the value of `XOVE_SESSION`.
+3. In the terminal, `read -rs` takes it without showing it or leaving it in the history:
+
+   ```bash
+   read -rs XOVE_SESSION && export XOVE_SESSION     # paste, then Enter
+   ./run
+   ```
+
+The window then shows who you are and what is live. **Enter the room** takes a seat, joins the video room without sending or watching anything, and shows who is here. One account is in the video room once: entering here takes the place of your browser's tab, and the other way around. Use a second account to see someone else arrive.
+
+The session is who you are to the API: never share it. The app takes it only for an API on this PC. `unset XOVE_SESSION` when you're done.
+
+## The video server alone
+
+To try only the video server, with no session, make a test token in a terminal with the settings the API runs with (`LIVEKIT_URL`, `LIVEKIT_API_KEY`, `LIVEKIT_API_SECRET`):
 
 ```bash
 XOVE_LIVEKIT_TOKEN=$(tools/dev-token) ./run
@@ -43,9 +62,10 @@ The window then says "Connected over UDP". To see it over TCP, start the video s
 | --- | --- | --- |
 | `XOVE_API_URL` | The API's address, `http://` or `https://` | `http://localhost:8080` |
 | `XOVE_LIVEKIT_URL` | The video server's address, `ws://` or `wss://` | `ws://localhost:7880` |
-| `XOVE_LIVEKIT_TOKEN` | The test token | none: the video server isn't tried |
+| `XOVE_LIVEKIT_TOKEN` | A test token for the video server | none: it's joined with your seat |
+| `XOVE_SESSION` | A session copied from a browser, for an API on this PC only | none: signed out |
 
-`run` hands these three from the WSL terminal to the app.
+`run` hands these four from the WSL terminal to the app.
 
 **The session cookie.** The API marks it `Secure`. As browsers do, the app accepts it over plain `http` only from this PC (`localhost`, `127.0.0.1`, `::1`); from anywhere else it takes `https`.
 

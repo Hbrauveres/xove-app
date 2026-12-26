@@ -1,68 +1,150 @@
-//! Xovê for Windows. For now, a window that says which services it reaches.
+//! Xovê for Windows. For now, a window that says what the app knows, in plain text.
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 mod video;
 
-use slint::ComponentHandle;
+use slint::{ComponentHandle, Weak};
 use std::{error::Error, time::Duration};
-use xove_core::{addresses::Addresses, api::Api, status};
+use tokio::sync::watch;
+use video::Pass;
+use xove_core::{
+    addresses::Addresses,
+    api::Api,
+    live::{self, Core},
+    now::{Link, Now, Seat},
+    status::{self, Video},
+};
 
 slint::include_modules!();
 
 /// Also in the terminal that opened it, each time it changes.
 fn log(name: &str, line: &str, last: &mut String) {
     if last != line {
-        println!("{name}: {line}");
+        println!("{name}: {}", line.replace('\n', "; "));
         *last = line.to_owned();
     }
 }
 
-const BETWEEN_CHECKS: Duration = Duration::from_secs(5);
 /// How long closing the window may wait for the goodbye.
 const LEAVING: Duration = Duration::from_secs(1);
 
+fn setting(name: &str) -> Option<String> {
+    let value = std::env::var(name).ok()?.trim().to_owned();
+    (!value.is_empty()).then_some(value)
+}
+
 fn main() -> Result<(), Box<dyn Error>> {
-    let addresses = Addresses::from_settings(|name| std::env::var(name).ok())?;
-    let token = std::env::var("XOVE_LIVEKIT_TOKEN")
-        .unwrap_or_default()
-        .trim()
-        .to_owned();
+    let addresses = Addresses::from_settings(setting)?;
     let api = Api::new(&addresses)?;
+    if let Some(session) = setting("XOVE_SESSION") {
+        api.use_test_session(&session)?;
+    }
+    let (core, following) = live::start(api.clone());
 
     let window = FirstWindow::new()?;
     window.set_api_address(addresses.api.as_str().into());
-    window.set_api_status(status::api_line(None).into());
     window.set_video_address(addresses.livekit.as_str().into());
+    window.set_video_status(status::video_line(&Video::NotInRoom).into());
+    let asks = core.clone();
+    window.on_enter(move || asks.enter());
+    let asks = core.clone();
+    window.on_accept(move || asks.accept());
+    let asks = core.clone();
+    window.on_turn_down(move || asks.turn_down());
 
     let work = tokio::runtime::Runtime::new()?;
-    let show = window.as_weak();
-    work.spawn(async move {
-        let mut last = String::new();
-        loop {
-            let line = status::api_line(Some(api.health().await));
-            log("API", line, &mut last);
-            let _ = show.upgrade_in_event_loop(move |w| w.set_api_status(line.into()));
-            tokio::time::sleep(BETWEEN_CHECKS).await;
-        }
-    });
-    let show = window.as_weak();
-    let (close, closing) = tokio::sync::oneshot::channel::<()>();
-    let closing = async { closing.await.unwrap_or(()) };
-    let mut last = String::new();
-    let video = work.spawn(video::stay_connected(
-        addresses.livekit.to_string(),
-        token,
-        closing,
-        move |video| {
-            let line = status::video_line(&video);
-            log("Video server", &line, &mut last);
-            let _ = show.upgrade_in_event_loop(move |w| w.set_video_status(line.into()));
-        },
-    ));
+    work.spawn(following);
+    work.spawn(show_now(core.now(), window.as_weak()));
+    let (close, closing) = watch::channel(false);
+    let video = match setting("XOVE_LIVEKIT_TOKEN") {
+        Some(token) => work.spawn(video::stay_connected(
+            Pass::Test {
+                address: addresses.livekit.to_string(),
+                token,
+            },
+            closed(closing),
+            show_video(core, window.as_weak()),
+        )),
+        None => work.spawn(video_with_seat(api, core, closing, window.as_weak())),
+    };
 
     window.run()?;
     // The video server is told we left, instead of finding out by itself.
-    drop(close);
+    let _ = close.send(true);
     let _ = work.block_on(async { tokio::time::timeout(LEAVING, video).await });
     work.shutdown_background();
     Ok(())
+}
+
+async fn closed(mut closing: watch::Receiver<bool>) {
+    let _ = closing.wait_for(|closing| *closing).await;
+}
+
+async fn show_now(mut news: watch::Receiver<Now>, window: Weak<FirstWindow>) {
+    let mut last: [String; 5] = Default::default();
+    loop {
+        let now = news.borrow_and_update().clone();
+        let lines = [
+            ("API", status::link_line(now.link).to_owned()),
+            ("Signed in", status::me_line(&now)),
+            ("Seat", status::seat_line(&now)),
+            ("Here", status::people_line(&now)),
+            ("Live", status::streams_line(&now)),
+        ];
+        for ((name, line), last) in lines.iter().zip(&mut last) {
+            log(name, line, last);
+        }
+        let _ = window.upgrade_in_event_loop(move |w| {
+            let [api, me, seat, people, streams] = lines.map(|(_, line)| line.into());
+            w.set_api_status(api);
+            w.set_me(me);
+            w.set_seat(seat);
+            w.set_people(people);
+            w.set_streams(streams);
+            let offered = matches!(now.seat, Seat::Offered { .. });
+            w.set_can_enter(now.link != Link::SignedOut && !now.entered);
+            w.set_can_accept(offered);
+            w.set_can_turn_down(offered || matches!(now.seat, Seat::Waiting { .. }));
+        });
+        if news.changed().await.is_err() {
+            return;
+        }
+    }
+}
+
+/// In the video room while I have a seat I asked for here; out of it otherwise.
+async fn video_with_seat(api: Api, core: Core, closing: watch::Receiver<bool>, window: Weak<FirstWindow>) {
+    let seated = |now: &Now| now.entered && now.seat == Seat::In;
+    let mut news = core.now();
+    let mut show = show_video(core, window);
+    loop {
+        show(Video::NotInRoom, None);
+        tokio::select! {
+            seat = news.wait_for(seated) => if seat.is_err() { return },
+            () = closed(closing.clone()) => return,
+        }
+        let mut until = news.clone();
+        let left = async {
+            tokio::select! {
+                _ = until.wait_for(|now| !seated(now)) => {}
+                () = closed(closing.clone()) => {}
+            }
+        };
+        video::stay_connected(Pass::Seat(api.clone()), left, &mut show).await;
+        // Taken over by another Xovê of mine: nothing to do until this seat ends.
+        tokio::select! {
+            gone = news.wait_for(|now| !seated(now)) => if gone.is_err() { return },
+            () = closed(closing.clone()) => return,
+        }
+    }
+}
+
+/// Shows each change to the video connection, and tells the core which connection it is.
+fn show_video(core: Core, window: Weak<FirstWindow>) -> impl FnMut(Video, Option<String>) {
+    let mut last = String::new();
+    move |video, connection| {
+        core.video(connection);
+        let line = status::video_line(&video);
+        log("Video server", &line, &mut last);
+        let _ = window.upgrade_in_event_loop(move |w| w.set_video_status(line.into()));
+    }
 }

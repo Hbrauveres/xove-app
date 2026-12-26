@@ -6,6 +6,9 @@ use reqwest::header::HeaderValue;
 use std::sync::Mutex;
 use url::Url;
 
+/// The session's cookie. Its value is who I am: never printed, logged or shown.
+const SESSION: &str = "XOVE_SESSION";
+
 #[derive(Default)]
 pub struct Cookies(Mutex<CookieStore>);
 
@@ -40,12 +43,33 @@ impl reqwest::cookie::CookieStore for Cookies {
     }
 }
 
+impl Cookies {
+    /// One cookie's value, as it would be sent to `url`.
+    pub fn value(&self, name: &str, url: &Url) -> Option<String> {
+        let store = self.0.lock().unwrap();
+        store
+            .get_request_values(&as_trusted(url))
+            .find_map(|(n, value)| (n == name).then(|| value.to_owned()))
+    }
+
+    /// Keeps a session as if `url` had just given it.
+    pub fn put_session(&self, value: &str, url: &Url) {
+        let cookie = RawCookie::build((SESSION, value.to_owned()))
+            .path("/")
+            .secure(true)
+            .http_only(true)
+            .build();
+        let mut store = self.0.lock().unwrap();
+        store.store_response_cookies(std::iter::once(cookie), &as_trusted(url));
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
     use reqwest::cookie::CookieStore as _;
 
-    const SESSION: &str = "XOVE_SESSION=abc; Path=/; Max-Age=2592000; Secure; HttpOnly; SameSite=Lax";
+    const GIVEN: &str = "XOVE_SESSION=abc; Path=/; Max-Age=2592000; Secure; HttpOnly; SameSite=Lax";
 
     fn given(cookie: &'static str, from: &str) -> Cookies {
         let cookies = Cookies::default();
@@ -70,7 +94,7 @@ mod tests {
             "http://[::1]:8080/api/me",
         ] {
             assert_eq!(
-                sent(&given(SESSION, at), at).as_deref(),
+                sent(&given(GIVEN, at), at).as_deref(),
                 Some("XOVE_SESSION=abc"),
                 "{at}"
             );
@@ -83,7 +107,7 @@ mod tests {
             ("http://xove.example/api/me", "https://xove.example/api/me"),
             ("http://192.168.0.4/api/me", "https://192.168.0.4/api/me"),
         ] {
-            let cookies = given(SESSION, from);
+            let cookies = given(GIVEN, from);
             assert_eq!(
                 (sent(&cookies, from), sent(&cookies, safe)),
                 (None, None),
@@ -94,7 +118,7 @@ mod tests {
 
     #[test]
     fn a_session_from_https_never_goes_out_over_http() {
-        let cookies = given(SESSION, "https://xove.example/api/me");
+        let cookies = given(GIVEN, "https://xove.example/api/me");
         assert_eq!(
             sent(&cookies, "https://xove.example/api/me").as_deref(),
             Some("XOVE_SESSION=abc")
@@ -105,7 +129,7 @@ mod tests {
     #[test]
     fn a_session_stays_with_its_own_address() {
         assert_eq!(
-            sent(&given(SESSION, "http://localhost:8080/"), "https://xove.example/"),
+            sent(&given(GIVEN, "http://localhost:8080/"), "https://xove.example/"),
             None
         );
     }

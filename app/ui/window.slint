@@ -1,12 +1,14 @@
-// The first window: which services the app reaches. For whoever builds the app; the real one replaces it.
-component Service inherits VerticalLayout {
+// The first window: what the app knows, in plain text. For whoever builds the app; the real screens replace it.
+import { Button, ScrollView } from "std-widgets.slint";
+
+component Part inherits VerticalLayout {
     in property <string> name;
+    in property <string> says;
     in property <string> address;
-    in property <string> status;
     spacing: 2px;
     Text { text: root.name; font-weight: 600; font-size: 15px; color: #ffffff; }
-    Text { text: root.status; font-size: 15px; color: #ffffff; wrap: word-wrap; }
-    Text { text: root.address; font-size: 13px; color: #a6a6ad; }
+    Text { text: root.says; font-size: 15px; color: #ffffff; wrap: word-wrap; }
+    if root.address != "": Text { text: root.address; font-size: 13px; color: #a6a6ad; }
 }
 
 export component FirstWindow inherits Window {
@@ -14,15 +16,38 @@ export component FirstWindow inherits Window {
     in property <string> api-status;
     in property <string> video-address;
     in property <string> video-status;
+    in property <string> me;
+    in property <string> seat;
+    in property <string> people;
+    in property <string> streams;
+    in property <bool> can-enter;
+    in property <bool> can-accept;
+    in property <bool> can-turn-down;
+    callback enter();
+    callback accept();
+    callback turn-down();
     title: "Xovê";
     background: #0b0b0d;
     preferred-width: 480px;
-    preferred-height: 240px;
-    VerticalLayout {
-        padding: 24px;
-        spacing: 24px;
-        alignment: start;
-        Service { name: "API"; address: root.api-address; status: root.api-status; }
-        Service { name: "Video server"; address: root.video-address; status: root.video-status; }
+    preferred-height: 640px;
+    ScrollView {
+        VerticalLayout {
+            padding: 24px;
+            spacing: 24px;
+            alignment: start;
+            Part { name: "API"; says: root.api-status; address: root.api-address; }
+            Part { name: "Video server"; says: root.video-status; address: root.video-address; }
+            Part { name: "Signed in"; says: root.me; }
+            Part { name: "Seat"; says: root.seat; }
+            HorizontalLayout {
+                spacing: 8px;
+                alignment: start;
+                if root.can-enter: Button { text: "Enter the room"; clicked => { root.enter(); } }
+                if root.can-accept: Button { text: "Accept"; clicked => { root.accept(); } }
+                if root.can-turn-down: Button { text: "Turn down"; clicked => { root.turn-down(); } }
+            }
+            Part { name: "Here"; says: root.people; }
+            Part { name: "Live"; says: root.streams; }
+        }
     }
 }

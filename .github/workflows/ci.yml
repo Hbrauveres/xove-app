@@ -1,6 +1,7 @@
 # Commit checks, on every commit: the code is right, clean and safe.
 #
 #   1 · Build and test      on Windows: formatting, build, tests, lints
+#   1 · Core on Linux       the core's tests again: it has no Windows code, and this keeps it so
 #   1 · Vulnerability scan  Trivy on the libraries in Cargo.lock
 #   1 · SAST                Semgrep on the source code
 #
@@ -69,6 +70,31 @@ jobs:
 
       - name: Lints
         run: cargo clippy --workspace --all-targets --locked -- --deny warnings
+
+  core-on-linux:
+    name: 1 · Core on Linux
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    env:
+      CARGO_PROFILE_DEV_DEBUG: 0
+      CARGO_INCREMENTAL: 0
+      CARGO_TERM_COLOR: always
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      - name: Install the Rust version in rust-toolchain.toml
+        run: rustup toolchain install
+
+      - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: |
+            ~/.cargo/registry/index
+            ~/.cargo/registry/cache
+            target
+          key: cargo-core-linux-${{ hashFiles('Cargo.lock', '**/Cargo.toml', 'rust-toolchain.toml', '.cargo/config.toml') }}
+
+      - name: The core's tests
+        run: cargo test --package xove-core --locked
 
   vuln-scan:
     name: 1 · Vulnerability scan

@@ -4,7 +4,7 @@
 #   ./run test         the tests
 #   ./run check        formatting and lints
 # Windows can't build quickly from WSL's disk, so the source is copied to %LOCALAPPDATA%\xove-app-build first.
-# The app reads XOVE_API_URL, XOVE_LIVEKIT_URL and XOVE_LIVEKIT_TOKEN: docs/getting-started.md.
+# The app reads XOVE_API_URL, XOVE_LIVEKIT_URL, XOVE_LIVEKIT_TOKEN and XOVE_SESSION: docs/getting-started.md.
 set -euo pipefail
 cd "$(dirname "$0")"
 fail() { echo "run: $*" >&2; exit 1; }
@@ -27,7 +27,7 @@ case "${1:-open}" in
   open)
     "$cargo" build --package xove
     keep_lock
-    export WSLENV="XOVE_API_URL:XOVE_LIVEKIT_URL:XOVE_LIVEKIT_TOKEN${WSLENV:+:$WSLENV}"
+    export WSLENV="XOVE_API_URL:XOVE_LIVEKIT_URL:XOVE_LIVEKIT_TOKEN:XOVE_SESSION${WSLENV:+:$WSLENV}"
     exec ./target/debug/xove.exe
     ;;
   test)
