@@ -1,0 +1,44 @@
+#!/usr/bin/env bash
+# Builds the app on Windows and opens it, from a terminal in WSL.
+#   ./run              build and open the window
+#   ./run test         the tests
+#   ./run check        formatting and lints
+# Windows can't build quickly from WSL's disk, so the source is copied to %LOCALAPPDATA%\xove-app-build first.
+# The app reads XOVE_API_URL, XOVE_LIVEKIT_URL and XOVE_LIVEKIT_TOKEN: docs/getting-started.md.
+set -euo pipefail
+cd "$(dirname "$0")"
+fail() { echo "run: $*" >&2; exit 1; }
+
+command -v cmd.exe > /dev/null || fail "this runs in WSL on Windows, and Windows' programs can't be reached from here"
+command -v rsync > /dev/null || fail "rsync is missing: sudo apt install rsync"
+windows() { (cd /mnt/c && cmd.exe /d /c "echo %$1%" 2> /dev/null) | tr -d '\r'; }
+cargo="$(wslpath "$(windows USERPROFILE)")/.cargo/bin/cargo.exe"
+[ -x "$cargo" ] || fail "Rust isn't installed on Windows: see docs/getting-started.md"
+build="$(wslpath "$(windows LOCALAPPDATA)")/xove-app-build"
+
+mkdir -p "$build"
+[ -d "$build/target" ] || echo "First build: it downloads LiveKit's video library and takes several minutes."
+rsync -rt --delete --exclude /target --exclude /.git --exclude __pycache__ ./ "$build/"
+cd "$build"
+# Cargo.lock comes back, so the versions built here are the ones committed.
+keep_lock() { cp -f "$build/Cargo.lock" "$OLDPWD/Cargo.lock" 2> /dev/null || true; }
+
+case "${1:-open}" in
+  open)
+    "$cargo" build --package xove
+    keep_lock
+    export WSLENV="XOVE_API_URL:XOVE_LIVEKIT_URL:XOVE_LIVEKIT_TOKEN${WSLENV:+:$WSLENV}"
+    exec ./target/debug/xove.exe
+    ;;
+  test)
+    shift
+    "$cargo" test --workspace "$@"
+    keep_lock
+    ;;
+  check)
+    "$cargo" fmt --all --check
+    "$cargo" clippy --workspace --all-targets -- --deny warnings
+    keep_lock
+    ;;
+  *) fail "unknown command '$1' (nothing, test or check)" ;;
+esac

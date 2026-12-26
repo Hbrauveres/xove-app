@@ -1,0 +1,17 @@
+[package]
+name = "xove-core"
+description = "What Xovê does, with no window and no Windows code: the API, events and the room"
+version.workspace = true
+edition.workspace = true
+publish.workspace = true
+
+[lints]
+workspace = true
+
+[dependencies]
+cookie_store = "0.22"
+reqwest = { version = "0.12", default-features = false, features = ["rustls-tls", "cookies"] }
+url = "2"
+
+[dev-dependencies]
+tokio = { version = "1", features = ["io-util", "macros", "net", "rt", "time"] }
