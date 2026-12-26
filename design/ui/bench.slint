@@ -1,0 +1,42 @@
+// The window the tests use: one of each piece that can be used, in reading order, then the same ones off.
+import {
+    Button, ButtonKind, Check, Choice, Dismiss, Dropdown, Field, IconButton, Icons, NumberField, Pick, Pill, Suggestion,
+    Tag, Toggle, Typing
+} from "design.slint";
+
+export component Bench inherits Window {
+    // What was used, and with what result.
+    callback did(what: string);
+    width: 800px;
+    height: 1400px;
+
+    VerticalLayout {
+        alignment: start;
+        spacing: 8px;
+        padding: 8px;
+
+        for off in [false, true]: HorizontalLayout {
+            alignment: start;
+            VerticalLayout {
+                alignment: start;
+                spacing: 8px;
+                private property <string> end: off ? ", off" : "";
+                Button { text: "Save" + end; kind: ButtonKind.main; off: off; clicked => { root.did(self.text); } }
+                IconButton { name: "Mic" + end; icon: Icons.mic; can-be-on: true; on: true; off: off; clicked => { root.did(self.name); } }
+                Dismiss { name: "Close" + end; off: off; clicked => { root.did(self.name); } }
+                Pill { text: "Remove" + end; off: off; clicked => { root.did(self.text); } }
+                Field { name: "Word" + end; empty-text: "Add a word"; hint: "Enter"; width: 260px; off: off; accepted => { root.did(self.name + ": " + self.text); } }
+                NumberField { name: "Seats" + end; value: 20; least: 1; most: 21; off: off; changed-to(value) => { root.did(self.name + ": " + value); } }
+                Dropdown { name: "Speaker" + end; options: ["Headset", "Screen", "Desk"]; width: 260px; off: off; changed-to(index) => { root.did(self.name + ": " + index); } }
+                Toggle { name: "Tray" + end; off: off; changed-to(on) => { root.did(self.name + (on ? ": on" : ": off")); } }
+                Choice { name: "Slow mode" + end; options: [{ text: "Off" + end }, { text: "5 s" + end }, { text: "30 s" + end, count: 4 }]; off: off; changed-to(index) => { root.did(self.name + ": " + index); } }
+                Pick { text: "Password" + end; off: off; changed-to(on) => { root.did(self.text + (on ? ": on" : ": off")); } }
+                Check { name: "Agree" + end; off: off; changed-to(on) => { root.did(self.name + (on ? ": on" : ": off")); } }
+                Tag { text: "party" + end; off: off; removed => { root.did("removed " + self.text); } }
+                Suggestion { text: "launch" + end; off: off; clicked => { root.did("added " + self.text); } }
+            }
+        }
+
+        Typing { name: "Marina"; }
+    }
+}

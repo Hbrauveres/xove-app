@@ -1,0 +1,23 @@
+import { Colours, Type, TextStyle } from "tokens.slint";
+
+// Text in one of the design's styles. Silent for a screen reader: the piece around it says its own name.
+export component Words inherits Text {
+    in property <TextStyle> style: Type.text;
+    font-family: style.family;
+    font-size: style.size;
+    font-weight: style.weight;
+    letter-spacing: style.spacing;
+    color: Colours.text;
+    vertical-alignment: center;
+    accessible-role: none;
+}
+
+// A section's name, in small capitals.
+export component Label inherits Words {
+    in property <string> name;
+    text: name.to-uppercase();
+    style: Type.label;
+    color: Colours.text-muted;
+    accessible-role: AccessibleRole.text;
+    accessible-label: name;
+}

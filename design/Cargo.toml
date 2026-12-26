@@ -1,0 +1,24 @@
+[package]
+name = "xove-design"
+description = "How Xovê looks: its colours, text, icons and small pieces, and a page that shows them all"
+version.workspace = true
+edition.workspace = true
+publish.workspace = true
+
+[[bin]]
+name = "pieces"
+path = "src/main.rs"
+
+[lints]
+workspace = true
+
+[dependencies]
+png = "0.18"
+slint = { version = "1.19.1", default-features = false, features = ["std", "compat-1-2", "backend-winit", "renderer-femtovg-wgpu", "accessibility"] }
+
+[build-dependencies]
+slint-build = "1.19.1"
+
+[dev-dependencies]
+# Slint's own test tool has no promise of staying the same between versions: it moves only with Slint.
+i-slint-backend-testing = "=1.19.1"

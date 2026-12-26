@@ -1,0 +1,183 @@
+import { Colours, Shades, Sizes, Space, TextStyle, Type } from "tokens.slint";
+import { Pose, Ring } from "press.slint";
+import { Words } from "words.slint";
+
+// The box a person writes in, and the one line of text inside it. It's outlined for as long as they write.
+component Writing inherits Rectangle {
+    in-out property <string> text <=> input.text;
+    in property <string> empty-text;
+    in property <TextStyle> style: Type.field;
+    in property <InputType> takes;
+    in property <bool> centred;
+    in property <length> end-space;
+    in property <bool> off;
+    in property <Pose> pose;
+    out property <bool> has-focus: input.has-focus;
+    callback accepted();
+    callback edited();
+    callback left();
+    callback key(event: KeyEvent) -> EventResult;
+    key(event) => { reject }
+
+    height: Sizes.field;
+    opacity: root.off ? Sizes.off : 1;
+    border-radius: Sizes.field-corner;
+    border-width: Sizes.line;
+    border-color: Colours.line;
+    background: Colours.shade(Colours.raised-shades, (over.has-hover && !root.off) || root.pose == Pose.pointed, root.pose == Pose.pressed);
+    forward-focus: input;
+
+    // The empty part of the box counts as the text.
+    over := TouchArea {
+        enabled: !root.off;
+        mouse-cursor: MouseCursor.text;
+        clicked => { input.focus(); }
+
+        inside := Rectangle {
+            x: Sizes.field-side;
+            width: parent.width - 2 * Sizes.field-side - root.end-space;
+            clip: true;
+
+            if input.text == "" && input.preedit-text == "": Words {
+                width: 100%;
+                text: root.empty-text;
+                style: root.style;
+                color: Colours.text-muted;
+                overflow: elide;
+                horizontal-alignment: root.centred ? TextHorizontalAlignment.center : TextHorizontalAlignment.left;
+            }
+
+            input := TextInput {
+                private property <length> slide;
+                x: min(0px, max(parent.width - self.width, self.slide));
+                width: max(parent.width, self.preferred-width + Sizes.caret);
+                height: 100%;
+                enabled: !root.off;
+                input-type: root.takes;
+                font-family: root.style.family;
+                font-size: root.style.size;
+                font-weight: root.style.weight;
+                color: Colours.text;
+                selection-background-color: Colours.selection;
+                selection-foreground-color: Colours.text;
+                text-cursor-width: Sizes.caret;
+                vertical-alignment: center;
+                horizontal-alignment: root.centred ? TextHorizontalAlignment.center : TextHorizontalAlignment.left;
+                accessible-role: none;
+                // A long text slides, so the caret is always in sight.
+                cursor-position-changed(at) => {
+                    if at.x + self.slide < 0 {
+                        self.slide = -at.x;
+                    } else if at.x + self.slide > parent.width - Sizes.caret {
+                        self.slide = parent.width - Sizes.caret - at.x;
+                    }
+                }
+                accepted => { root.accepted(); }
+                edited => { root.edited(); }
+                key-pressed(event) => { root.key(event) }
+                changed has-focus => {
+                    if !self.has-focus {
+                        root.left();
+                    }
+                }
+            }
+        }
+    }
+
+    if input.has-focus || root.pose == Pose.keyboard: Ring {
+        corner: root.border-radius;
+    }
+}
+
+export component Field inherits Writing {
+    // What goes here, for a screen reader; the empty text goes away on the first letter.
+    in property <string> name;
+    // At the end, a word on what to do, like "Enter".
+    in property <string> hint;
+
+    end-space: root.hint == "" ? 0px : hint-words.preferred-width + Space.snug;
+    accessible-role: text-input;
+    accessible-label: root.name;
+    accessible-value: root.text;
+    accessible-placeholder-text: root.empty-text;
+    accessible-description: root.hint;
+    accessible-enabled: !root.off;
+    accessible-action-set-value(value) => {
+        if !root.off {
+            root.text = value;
+            root.edited();
+        }
+    }
+
+    hint-words := Words {
+        x: parent.width - self.width - Sizes.field-side;
+        text: root.hint;
+        style: Type.small;
+        color: Colours.text-muted;
+    }
+}
+
+export component NumberField inherits Writing {
+    in property <string> name;
+    in-out property <int> value;
+    in property <int> least: 0;
+    in property <int> most: 100;
+    callback changed-to(value: int);
+
+    function take(number: int) {
+        let right = clamp(number, root.least, root.most);
+        if right != root.value {
+            root.value = right;
+            root.changed-to(right);
+        }
+        root.text = root.value;
+    }
+
+    // What isn't a number, or nothing at all, gives back the last one.
+    function settle() {
+        root.take(root.text.is-float() ? round(root.text.to-float()) : root.value);
+    }
+
+    public function step(by: int) {
+        if !root.off {
+            root.settle();
+            root.take(root.value + by);
+        }
+    }
+
+    init => { root.text = root.value; }
+    changed value => { root.text = root.value; }
+
+    width: Sizes.number-field;
+    centred: true;
+    style: Type.number;
+    takes: InputType.number;
+    accepted => { root.settle(); }
+    left => { root.settle(); }
+    key(event) => {
+        if event.text == Key.UpArrow {
+            root.step(1);
+            return accept;
+        }
+        if event.text == Key.DownArrow {
+            root.step(-1);
+            return accept;
+        }
+        reject
+    }
+
+    accessible-role: spinbox;
+    accessible-label: root.name;
+    accessible-value: root.value;
+    accessible-value-minimum: root.least;
+    accessible-value-maximum: root.most;
+    accessible-value-step: 1;
+    accessible-enabled: !root.off;
+    accessible-action-increment => { root.step(1); }
+    accessible-action-decrement => { root.step(-1); }
+    accessible-action-set-value(value) => {
+        if !root.off && value.is-float() {
+            root.take(round(value.to-float()));
+        }
+    }
+}

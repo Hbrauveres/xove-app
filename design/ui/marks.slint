@@ -1,0 +1,157 @@
+import { Colours, Sizes, Space, Type } from "tokens.slint";
+import { Dismiss } from "button.slint";
+import { Pose, Press } from "press.slint";
+import { Words } from "words.slint";
+
+// A word about what it sits on. Red only when that is live.
+export component Chip inherits Rectangle {
+    in property <string> text;
+    in property <bool> live;
+    height: Sizes.chip;
+    min-width: words.preferred-width + 2 * Space.snug;
+    preferred-width: self.min-width;
+    horizontal-stretch: 0;
+    border-radius: self.height / 2;
+    background: root.live ? Colours.live : Colours.high;
+    accessible-role: AccessibleRole.text;
+    accessible-label: root.text;
+    words := Words {
+        text: root.text.to-uppercase();
+        style: Type.chip;
+        color: root.live ? Colours.on-live : Colours.text;
+    }
+}
+
+// How many, beside a name.
+export component Count inherits Rectangle {
+    in property <int> number;
+    height: Sizes.count;
+    min-width: max(Sizes.count-wide, words.preferred-width + 2 * Sizes.count-side);
+    preferred-width: self.min-width;
+    horizontal-stretch: 0;
+    border-radius: self.height / 2;
+    background: Colours.high;
+    accessible-role: AccessibleRole.text;
+    accessible-label: root.number;
+    words := Words {
+        text: root.number;
+        style: Type.count;
+    }
+}
+
+// How many are waiting to be seen.
+export component Badge inherits Rectangle {
+    in property <int> number;
+    // What they are, for a screen reader: "3 notifications".
+    in property <string> name;
+    height: Sizes.chip;
+    min-width: max(Sizes.chip, words.preferred-width + 2 * Sizes.count-side);
+    preferred-width: self.min-width;
+    horizontal-stretch: 0;
+    border-radius: self.height / 2;
+    background: Colours.bad;
+    accessible-role: AccessibleRole.text;
+    accessible-label: root.name == "" ? root.number : root.name;
+    words := Words {
+        text: root.number;
+        style: Type.badge;
+        color: Colours.on-bad;
+    }
+}
+
+// A word someone typed, with a × to take it away.
+export component Tag inherits Rectangle {
+    in property <string> text;
+    in property <bool> off;
+    in property <Pose> pose;
+    callback removed();
+    height: Sizes.tag;
+    min-width: Sizes.tag-side + words.preferred-width + Space.hair + Sizes.tag-dismiss + Sizes.tag-end;
+    preferred-width: self.min-width;
+    horizontal-stretch: 0;
+    opacity: root.off ? Sizes.off : 1;
+    border-radius: self.height / 2;
+    border-width: Sizes.line;
+    border-color: Colours.line;
+    forward-focus: remove;
+    accessible-role: AccessibleRole.text;
+    accessible-label: root.text;
+    words := Words {
+        x: Sizes.tag-side;
+        text: root.text;
+        style: Type.small;
+    }
+    remove := Dismiss {
+        x: parent.width - self.width - Sizes.tag-end;
+        size: Sizes.tag-dismiss;
+        name: @tr("Remove {}", root.text);
+        off: root.off;
+        pose: root.pose;
+        clicked => { root.removed(); }
+    }
+}
+
+// A word that can be added with one press.
+export component Suggestion inherits Rectangle {
+    in property <string> text;
+    in property <bool> off;
+    in property <Pose> pose;
+    callback clicked();
+    private property <length> line: Sizes.line;
+    private property <length> curve: (root.height - root.line) / 2;
+
+    height: Sizes.tag;
+    min-width: words.preferred-width + 2 * Sizes.tag-side;
+    preferred-width: self.min-width;
+    horizontal-stretch: 0;
+    opacity: root.off ? Sizes.off : 1;
+    border-radius: self.height / 2;
+    background: Colours.shade(Colours.clear-shades, press.pointed, press.pressed);
+    forward-focus: press;
+    accessible-role: button;
+    accessible-label: @tr("Add {}", root.text);
+    accessible-enabled: !root.off;
+    accessible-action-default => { press.act(); }
+
+    Path {
+        width: 100%;
+        height: 100%;
+        viewbox-width: self.width / 1px;
+        viewbox-height: self.height / 1px;
+        fit: preserve;
+        stroke: Colours.line;
+        stroke-width: root.line;
+        stroke-dash-array: [3px, 3px]; // own value: Slint takes only plain numbers here
+        MoveTo { x: (root.curve + root.line / 2) / 1px; y: root.line / 2 / 1px; }
+        LineTo { x: (root.width - root.curve - root.line / 2) / 1px; y: root.line / 2 / 1px; }
+        ArcTo {
+            x: (root.width - root.curve - root.line / 2) / 1px;
+            y: (root.height - root.line / 2) / 1px;
+            radius-x: root.curve / 1px;
+            radius-y: root.curve / 1px;
+            sweep: true;
+        }
+        LineTo { x: (root.curve + root.line / 2) / 1px; y: (root.height - root.line / 2) / 1px; }
+        ArcTo {
+            x: (root.curve + root.line / 2) / 1px;
+            y: root.line / 2 / 1px;
+            radius-x: root.curve / 1px;
+            radius-y: root.curve / 1px;
+            sweep: true;
+        }
+        Close { }
+    }
+
+    words := Words {
+        text: "+ " + root.text;
+        style: Type.small;
+        color: Colours.text-mid;
+    }
+
+    press := Press {
+        off: root.off;
+        pose: root.pose;
+        corner: root.border-radius;
+        done => { root.clicked(); }
+    }
+}

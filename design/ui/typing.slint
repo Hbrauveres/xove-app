@@ -1,0 +1,70 @@
+import { Colours, Sizes, Space, Type } from "tokens.slint";
+import { Words } from "words.slint";
+
+// One strip: it lights up at its own moments, as keys being hit, and fades.
+component Strip {
+    // The moments, as parts of one turn, and how long each takes to fade.
+    in property <[float]> hits;
+    in property <float> fade;
+    in property <duration> turn;
+    // Where in its turn it begins, so two people typing never move together.
+    in property <float> start;
+    private property <float> clock: 0;
+    private property <float> now: mod(root.clock + root.start, 1);
+    private property <float> light: root.clock >= 1 ? 0 : max(root.lit(0), root.lit(1), root.lit(2), root.lit(3));
+
+    pure function lit(index: int) -> float {
+        let since = root.now - root.hits[index];
+        index < root.hits.length && since >= 0 && since < root.fade ? pow(1 - since / root.fade, 2) : 0
+    }
+
+    // It never arrives. When Windows shows no animations it's there at once, and dark.
+    init => { root.clock = 1; }
+    animate clock { duration: root.turn; iteration-count: -1; }
+
+    width: Sizes.typing-strip;
+    height: Sizes.typing-tall;
+
+    Rectangle {
+        width: Sizes.typing-glow;
+        opacity: root.light;
+        background: @linear-gradient(0deg, Colours.live.with-alpha(0.95) 0%, Colours.live.with-alpha(0.35) 45%, Colours.live.with-alpha(0) 100%);
+    }
+
+    Rectangle {
+        y: parent.height - self.height;
+        height: Sizes.line-thick;
+        opacity: 0.4 + 0.6 * root.light;
+        background: Colours.live;
+    }
+}
+
+export component Typing {
+    in property <string> name;
+    // Any number: it moves where each strip begins.
+    in property <float> start;
+    height: Sizes.typing-row;
+    preferred-width: Sizes.typing-wide + Space.normal + words.preferred-width;
+    horizontal-stretch: 0;
+    accessible-role: AccessibleRole.text;
+    accessible-label: words.text;
+    accessible-live-region: polite;
+
+    HorizontalLayout {
+        x: (Sizes.typing-wide - self.width) / 2;
+        y: -Sizes.line;
+        width: self.preferred-width;
+        height: Sizes.typing-tall;
+        spacing: Sizes.typing-gap;
+        Strip { turn: 2900ms; fade: 0.09; hits: [0.03, 0.31, 0.40, 0.74]; start: mod(root.start + 0.3, 1); }
+        Strip { turn: 3700ms; fade: 0.07; hits: [0.14, 0.22, 0.58, 0.86]; start: mod(root.start * 1.7 + 0.35, 1); }
+        Strip { turn: 2300ms; fade: 0.11; hits: [0.08, 0.47, 0.63]; start: mod(root.start * 2.3 + 0.2, 1); }
+    }
+
+    words := Words {
+        x: Sizes.typing-wide + Space.normal;
+        text: @tr("{} is typing", root.name);
+        style: Type.small;
+        color: Colours.text-muted;
+    }
+}

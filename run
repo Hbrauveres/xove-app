@@ -3,6 +3,7 @@
 #   ./run              build and open the window
 #   ./run test         the tests
 #   ./run check        formatting and lints
+#   ./run pieces       the page with every button, field and icon; with --pictures <folder>, saves it as pictures
 # Windows can't build quickly from WSL's disk, so the source is copied to %LOCALAPPDATA%\xove-app-build first.
 # The app reads XOVE_API_URL, XOVE_LIVEKIT_URL, XOVE_LIVEKIT_TOKEN and XOVE_SESSION: docs/getting-started.md.
 set -euo pipefail
@@ -40,5 +41,15 @@ case "${1:-open}" in
     "$cargo" clippy --workspace --all-targets -- --deny warnings
     keep_lock
     ;;
-  *) fail "unknown command '$1' (nothing, test or check)" ;;
+  pieces)
+    shift
+    if [ "${1:-}" = --pictures ]; then
+      [ -d "${2:-}" ] || fail "--pictures needs a folder that exists"
+      set -- --pictures "$(wslpath -w "$(cd "$OLDPWD" && realpath "$2")")"
+    fi
+    "$cargo" build --package xove-design
+    keep_lock
+    exec ./target/debug/pieces.exe "$@"
+    ;;
+  *) fail "unknown command '$1' (nothing, test, check or pieces)" ;;
 esac

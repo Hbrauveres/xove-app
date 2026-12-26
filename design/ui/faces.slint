@@ -1,0 +1,29 @@
+import { Colours, Sizes, Type } from "tokens.slint";
+import { Words } from "words.slint";
+
+export enum FaceSize { normal, large, huge }
+
+component Initials inherits Rectangle {
+    in property <string> initials;
+    in property <string> name;
+    in property <FaceSize> size;
+    width: root.size == FaceSize.huge ? Sizes.face-huge : root.size == FaceSize.large ? Sizes.face-large : Sizes.face;
+    height: self.width;
+    background: Colours.face;
+    accessible-role: image;
+    accessible-label: root.name;
+    Words {
+        text: root.initials;
+        style: root.size == FaceSize.huge ? Type.face-huge : root.size == FaceSize.large ? Type.face-large : Type.face;
+    }
+}
+
+// A person: round.
+export component Face inherits Initials {
+    border-radius: self.width / 2;
+}
+
+// A room: square.
+export component RoomTile inherits Initials {
+    border-radius: Sizes.tile-corner;
+}

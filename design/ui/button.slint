@@ -1,0 +1,176 @@
+import { Colours, Shades, Sizes, Type } from "tokens.slint";
+import { Icon } from "icon.slint";
+import { Icons, Shape } from "icons.slint";
+import { Pose, Press } from "press.slint";
+import { Words } from "words.slint";
+
+// main: the one thing to do here. plain: everything else. live: starts sharing.
+export enum ButtonKind { main, plain, live }
+
+export component Button inherits Rectangle {
+    in property <string> text;
+    in property <ButtonKind> kind: ButtonKind.plain;
+    in property <bool> big;
+    in property <bool> off;
+    in property <Pose> pose;
+    callback clicked();
+
+    private property <Shades> shades: root.kind == ButtonKind.main ? Colours.white-shades
+        : root.kind == ButtonKind.live ? Colours.live-shades : Colours.raised-shades;
+
+    height: root.big ? Sizes.button-big : Sizes.button;
+    min-width: words.preferred-width + 2 * (root.big ? Sizes.button-big-side : Sizes.button-side);
+    preferred-width: self.min-width;
+    horizontal-stretch: 0;
+    opacity: root.off ? Sizes.off : 1;
+    border-radius: self.height / 2;
+    border-width: Sizes.line;
+    border-color: root.kind == ButtonKind.plain ? Colours.line : Colours.none;
+    background: Colours.shade(root.shades, press.pointed, press.pressed);
+    forward-focus: press;
+
+    accessible-role: button;
+    accessible-label: root.text;
+    accessible-enabled: !root.off;
+    accessible-action-default => { press.act(); }
+
+    words := Words {
+        text: root.text;
+        style: root.big ? Type.button-big : Type.button;
+        color: root.kind == ButtonKind.main ? Colours.ink : root.kind == ButtonKind.live ? Colours.on-live : Colours.text;
+    }
+
+    press := Press {
+        off: root.off;
+        pose: root.pose;
+        corner: root.border-radius;
+        done => { root.clicked(); }
+    }
+}
+
+// clear: no edge until it's pointed at. plain: with an edge. square: a tool beside a field. live: starts sharing.
+export enum IconButtonKind { clear, plain, square, live }
+
+export component IconButton inherits Rectangle {
+    in property <Shape> icon: Icons.settings;
+    // What it does: nobody sees it written, a screen reader says it.
+    in property <string> name;
+    in property <IconButtonKind> kind: IconButtonKind.clear;
+    // For one that stays on, like the mic.
+    in property <bool> can-be-on;
+    in property <bool> on;
+    in property <float> line: Sizes.icon-line;
+    in property <length> icon-size: root.kind == IconButtonKind.square || root.kind == IconButtonKind.live ? Sizes.icon-large : Sizes.icon;
+    in property <bool> off;
+    in property <Pose> pose;
+    callback clicked();
+
+    private property <Shades> shades: root.on ? Colours.veil-shades
+        : root.kind == IconButtonKind.clear ? Colours.clear-shades : Colours.raised-shades;
+
+    width: root.kind == IconButtonKind.square || root.kind == IconButtonKind.live ? Sizes.button : Sizes.icon-button;
+    height: self.width;
+    opacity: root.off ? Sizes.off : 1;
+    border-radius: root.kind == IconButtonKind.square ? Sizes.square-corner : self.width / 2;
+    border-width: root.kind == IconButtonKind.live ? Sizes.line-thick : Sizes.line;
+    border-color: root.on ? Colours.veil-line
+        : root.kind == IconButtonKind.live ? Colours.live
+        : root.kind == IconButtonKind.clear ? Colours.none : Colours.line;
+    background: Colours.shade(root.shades, press.pointed, press.pressed);
+    forward-focus: press;
+
+    accessible-role: button;
+    accessible-label: root.name;
+    accessible-enabled: !root.off;
+    accessible-checkable: root.can-be-on;
+    accessible-checked: root.on;
+    accessible-action-default => { press.act(); }
+
+    Icon {
+        shape: root.icon;
+        size: root.icon-size;
+        line: root.line;
+        color: root.kind == IconButtonKind.live ? Colours.live : Colours.text;
+    }
+
+    press := Press {
+        off: root.off;
+        pose: root.pose;
+        corner: root.border-radius;
+        done => { root.clicked(); }
+    }
+}
+
+// The × that closes or takes away what it sits on.
+export component Dismiss inherits Rectangle {
+    in property <string> name;
+    in property <length> size: Sizes.dismiss;
+    in property <bool> off;
+    in property <Pose> pose;
+    callback clicked();
+
+    width: root.size;
+    height: root.size;
+    opacity: root.off ? Sizes.off : 1;
+    border-radius: Sizes.dismiss-corner;
+    background: Colours.shade(Colours.clear-shades, press.pointed, press.pressed);
+    forward-focus: press;
+
+    accessible-role: button;
+    accessible-label: root.name;
+    accessible-enabled: !root.off;
+    accessible-action-default => { press.act(); }
+
+    Words {
+        text: "×";
+        style: root.size < Sizes.dismiss ? Type.small : Type.dismiss;
+        color: Colours.text-mid;
+    }
+
+    press := Press {
+        off: root.off;
+        pose: root.pose;
+        corner: root.border-radius;
+        done => { root.clicked(); }
+    }
+}
+
+// A small button, for a row of them or beside a name.
+export component Pill inherits Rectangle {
+    in property <string> text;
+    in property <bool> can-be-on;
+    in property <bool> on;
+    in property <bool> off;
+    in property <Pose> pose;
+    callback clicked();
+
+    height: Sizes.pill;
+    min-width: words.preferred-width + 2 * Sizes.pill-side;
+    preferred-width: self.min-width;
+    horizontal-stretch: 0;
+    opacity: root.off ? Sizes.off : 1;
+    border-radius: self.height / 2;
+    border-width: Sizes.line;
+    border-color: Colours.line;
+    background: Colours.shade(root.on ? Colours.high-shades : Colours.raised-shades, press.pointed, press.pressed);
+    forward-focus: press;
+
+    accessible-role: button;
+    accessible-label: root.text;
+    accessible-enabled: !root.off;
+    accessible-checkable: root.can-be-on;
+    accessible-checked: root.on;
+    accessible-action-default => { press.act(); }
+
+    words := Words {
+        text: root.text;
+        style: Type.control;
+    }
+
+    press := Press {
+        off: root.off;
+        pose: root.pose;
+        corner: root.border-radius;
+        done => { root.clicked(); }
+    }
+}
