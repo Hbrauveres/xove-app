@@ -105,6 +105,8 @@ export component IconButton inherits Rectangle {
 export component Dismiss inherits Rectangle {
     in property <string> name;
     in property <length> size: Sizes.dismiss;
+    // Inside a round end, such as a tag's, it's a circle that follows it.
+    in property <bool> round;
     in property <bool> off;
     in property <Pose> pose;
     callback clicked();
@@ -112,7 +114,7 @@ export component Dismiss inherits Rectangle {
     width: root.size;
     height: root.size;
     opacity: root.off ? Sizes.off : 1;
-    border-radius: Sizes.dismiss-corner;
+    border-radius: root.round ? self.height / 2 : Sizes.dismiss-corner;
     background: Colours.shade(Colours.clear-shades, press.pointed, press.pressed);
     forward-focus: press;
 
@@ -121,9 +123,12 @@ export component Dismiss inherits Rectangle {
     accessible-enabled: !root.off;
     accessible-action-default => { press.act(); }
 
-    Words {
-        text: "×";
-        style: root.size < Sizes.dismiss ? Type.small : Type.dismiss;
+    // Drawn, not written: a letter × sits below the middle of its line.
+    Icon {
+        x: (parent.width - self.width) / 2;
+        y: (parent.height - self.height) / 2;
+        shape: Icons.close;
+        size: Sizes.icon-small;
         color: Colours.text-mid;
     }
 
@@ -131,8 +136,8 @@ export component Dismiss inherits Rectangle {
         off: root.off;
         pose: root.pose;
         corner: root.border-radius;
-        // A small one sits against a word: its outline hugs it.
-        ring-gap: root.size < Sizes.dismiss ? 0px : Sizes.ring-gap;
+        // Its outline stays inside the round end too.
+        ring-gap: root.round ? 0px : Sizes.ring-gap;
         done => { root.clicked(); }
     }
 }

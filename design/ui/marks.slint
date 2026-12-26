@@ -66,7 +66,7 @@ export component Tag inherits Rectangle {
     in property <Pose> pose;
     callback removed();
     height: Sizes.tag;
-    min-width: Sizes.tag-side + words.preferred-width + Space.hair + Sizes.tag-dismiss + Sizes.tag-end;
+    min-width: Sizes.tag-side + words.preferred-width + Space.tiny + Sizes.tag-dismiss + Sizes.tag-end;
     preferred-width: self.min-width;
     horizontal-stretch: 0;
     opacity: root.off ? Sizes.off : 1;
@@ -84,6 +84,7 @@ export component Tag inherits Rectangle {
     remove := Dismiss {
         x: parent.width - self.width - Sizes.tag-end;
         size: Sizes.tag-dismiss;
+        round: true;
         name: @tr("Remove {}", root.text);
         off: root.off;
         pose: root.pose;
