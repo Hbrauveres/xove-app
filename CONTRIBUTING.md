@@ -4,12 +4,15 @@
 2. Branch from an up-to-date `main`: `feat/…`, `fix/…`, `docs/…`, `ci/…`, `chore/…`.
 3. Make the change **with its tests**, and run `./run test` and `./run check` ([Getting started](docs/getting-started.md)).
 4. Commit with [Conventional Commits](https://www.conventionalcommits.org/) and the area in parentheses: `feat(app): say which route the video takes`.
-5. Open a pull request. It's **squash-merged**: its title becomes the one commit on `main`, so it must be a conventional commit too.
+5. Push. **Every push runs the commit checks** on GitHub: formatting, build, tests and lints on Windows, a scan of the libraries and one of the code. They don't open the app: say in the pull request what you tried by hand, on which PC.
+6. Open a pull request. It merges only when the checks pass. It's **squash-merged**: its title becomes the one commit on `main`, so it must be a conventional commit too.
 
 ## Rules that don't bend
 
 - `core` has no Windows code and no window, and never depends on `app`.
 - Tests are independent: each makes its own data and passes alone and in any order.
 - The app shows and prints no token, cookie or key.
+- What a person sees or hears is tried on a real PC; everything else has a test, in `core` when it's a rule.
+- An ignored finding (a lint, a vulnerability, a scan's rule) has its reason written next to it.
 - No secrets, server details or personal data in code, config or docs.
 - The docs change in the same pull request as the behaviour they describe.

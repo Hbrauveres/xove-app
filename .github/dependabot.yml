@@ -1,0 +1,22 @@
+# Weekly pull requests that bump outdated dependencies. The checks test each one; a bump of the window's or the
+# video's libraries is also opened on a real PC before it's merged.
+# A new version waits 7 days before it's proposed, so a compromised release has
+# time to be caught and pulled (security updates don't wait).
+version: 2
+updates:
+  - package-ecosystem: cargo
+    directory: /
+    schedule: { interval: weekly }
+    cooldown: { default-days: 7 }
+    groups: { cargo: { patterns: ["*"] } }
+
+  - package-ecosystem: rust-toolchain
+    directory: /
+    schedule: { interval: weekly }
+    cooldown: { default-days: 7 }
+
+  - package-ecosystem: github-actions
+    directory: /
+    schedule: { interval: weekly }
+    cooldown: { default-days: 7 }
+    groups: { github-actions: { patterns: ["*"] } }

@@ -8,7 +8,7 @@ The app runs on Windows, and everything else (this source, the API, the video se
 | --- | --- | --- |
 | Windows 11 with WSL 2 | A Linux distribution, with `git`, `rsync` and Python 3 | The source, `run` and the test token |
 | Windows | [Visual Studio's Build Tools](https://visualstudio.microsoft.com/visual-cpp-build-tools/), with "Desktop development with C++" | LiveKit's video library is linked with them |
-| Windows | [Rust](https://rustup.rs), the default `x86_64-pc-windows-msvc` | Builds the app |
+| Windows | [Rust](https://rustup.rs), the default `x86_64-pc-windows-msvc` | Builds the app. The version is in `rust-toolchain.toml`; the first `./run` installs it by itself |
 | Windows | Docker Desktop, with its WSL integration on | The video server, and the API's database |
 
 ## Open the app
