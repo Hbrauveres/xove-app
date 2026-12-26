@@ -128,7 +128,7 @@ export component Dismiss inherits Rectangle {
         x: (parent.width - self.width) / 2;
         y: (parent.height - self.height) / 2;
         shape: Icons.close;
-        size: Sizes.icon-small;
+        size: root.round ? Sizes.icon-tag : Sizes.icon-small;
         color: Colours.text-mid;
     }
 
