@@ -279,6 +279,8 @@ mod tests {
     #[test]
     fn a_proxy_never_carries_the_session_of_an_api_on_this_pc() {
         let nobody = "http://127.0.0.1:9";
+        // Only this test starting itself again: no protection depends on the path.
+        // nosemgrep: rust.lang.security.current-exe.current-exe
         let run = std::process::Command::new(std::env::current_exe().unwrap())
             .args([
                 "--exact",
