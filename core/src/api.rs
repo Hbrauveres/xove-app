@@ -28,11 +28,16 @@ impl Api {
             .cookie_provider(Arc::new(Cookies::default()))
             .timeout(PATIENCE)
             .build()?;
-        Ok(Self { client, address: addresses.api.clone() })
+        Ok(Self {
+            client,
+            address: addresses.api.clone(),
+        })
     }
 
     pub async fn health(&self) -> Health {
-        let Ok(url) = self.address.join("/api/health") else { return Health::NotReached };
+        let Ok(url) = self.address.join("/api/health") else {
+            return Health::NotReached;
+        };
         match self.client.get(url).send().await.map(|answer| answer.status()) {
             Ok(status) if status.is_success() => Health::Up,
             Ok(StatusCode::SERVICE_UNAVAILABLE) => Health::Unwell,
@@ -63,8 +68,7 @@ mod tests {
             }
             asked
         });
-        let addresses =
-            Addresses::from_settings(|n| (n == "XOVE_API_URL").then(|| address.clone())).unwrap();
+        let addresses = Addresses::from_settings(|n| (n == "XOVE_API_URL").then(|| address.clone())).unwrap();
         (Api::new(&addresses).unwrap(), asked)
     }
 
@@ -89,12 +93,19 @@ mod tests {
 
     #[tokio::test]
     async fn the_session_goes_back_with_the_next_call() {
-        let (api, asked) =
-            api(vec!["200 OK\r\nSet-Cookie: XOVE_SESSION=abc; Path=/; Secure; HttpOnly", "200 OK"]).await;
+        let (api, asked) = api(vec![
+            "200 OK\r\nSet-Cookie: XOVE_SESSION=abc; Path=/; Secure; HttpOnly",
+            "200 OK",
+        ])
+        .await;
         api.health().await;
         api.health().await;
         let asked = asked.await.unwrap();
         assert!(!asked[0].contains("XOVE_SESSION"));
-        assert!(asked[1].to_lowercase().contains("cookie: xove_session=abc"), "{}", asked[1]);
+        assert!(
+            asked[1].to_lowercase().contains("cookie: xove_session=abc"),
+            "{}",
+            asked[1]
+        );
     }
 }

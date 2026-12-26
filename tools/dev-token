@@ -1,0 +1,44 @@
+#!/usr/bin/env python3
+"""A LiveKit test token for the video server on this PC, valid for an hour:
+
+  XOVE_LIVEKIT_TOKEN=$(tools/dev-token) ./run
+
+Signed with LIVEKIT_API_KEY and LIVEKIT_API_SECRET, the pair the local API and video server use, for the room
+LIVEKIT_ROOM (xove by default). It may only join: it can't send or receive anything.
+"""
+import base64
+import hashlib
+import hmac
+import json
+import os
+import sys
+import time
+from urllib.parse import urlsplit
+
+THIS_PC = ("localhost", "127.0.0.1", "::1")
+
+
+def part(data):
+    return base64.urlsafe_b64encode(data).rstrip(b"=")
+
+
+def token(settings, now):
+    """Raises ValueError with what to fix."""
+    # The keys in this terminal could be a real server's: never sign with those.
+    if urlsplit(settings.get("LIVEKIT_URL", "")).hostname not in THIS_PC:
+        raise ValueError("LIVEKIT_URL must be this PC's video server, for example ws://localhost:7880")
+    key, secret = settings.get("LIVEKIT_API_KEY"), settings.get("LIVEKIT_API_SECRET")
+    if not key or not secret:
+        raise ValueError("set LIVEKIT_API_KEY and LIVEKIT_API_SECRET, the pair of the video server on this PC")
+    grant = {"roomJoin": True, "room": settings.get("LIVEKIT_ROOM") or "xove", "canPublish": False,
+             "canPublishData": False, "canSubscribe": False}
+    claims = {"iss": key, "sub": "xove-app-dev", "nbf": now - 60, "exp": now + 3600, "video": grant}
+    body = b".".join(part(json.dumps(p, separators=(",", ":")).encode()) for p in ({"alg": "HS256", "typ": "JWT"}, claims))
+    return (body + b"." + part(hmac.new(secret.encode(), body, hashlib.sha256).digest())).decode()
+
+
+if __name__ == "__main__":
+    try:
+        print(token(os.environ, int(time.time())))
+    except ValueError as e:
+        sys.exit(f"dev-token: {e}")

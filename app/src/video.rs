@@ -47,20 +47,26 @@ async fn follow(room: &Room, tell: &impl Fn(Video)) {
 /// The route in use: the chosen pair of addresses, and the protocol of our side of it.
 async fn route(room: &Room) -> Option<Route> {
     let stats = room.get_stats().await.ok()?;
-    [stats.publisher_stats, stats.subscriber_stats].iter().find_map(|stats| {
-        let chosen = stats.iter().find_map(|s| match s {
-            RtcStats::Transport(t) if !t.transport.selected_candidate_pair_id.is_empty() => {
-                Some(&t.transport.selected_candidate_pair_id)
-            }
-            _ => None,
-        })?;
-        let ours = stats.iter().find_map(|s| match s {
-            RtcStats::CandidatePair(p) if &p.rtc.id == chosen => Some(&p.candidate_pair.local_candidate_id),
-            _ => None,
-        })?;
-        stats.iter().find_map(|s| match s {
-            RtcStats::LocalCandidate(c) if &c.rtc.id == ours => Route::from_protocol(&c.local_candidate.protocol),
-            _ => None,
+    [stats.publisher_stats, stats.subscriber_stats]
+        .iter()
+        .find_map(|stats| {
+            let chosen = stats.iter().find_map(|s| match s {
+                RtcStats::Transport(t) if !t.transport.selected_candidate_pair_id.is_empty() => {
+                    Some(&t.transport.selected_candidate_pair_id)
+                }
+                _ => None,
+            })?;
+            let ours = stats.iter().find_map(|s| match s {
+                RtcStats::CandidatePair(p) if &p.rtc.id == chosen => {
+                    Some(&p.candidate_pair.local_candidate_id)
+                }
+                _ => None,
+            })?;
+            stats.iter().find_map(|s| match s {
+                RtcStats::LocalCandidate(c) if &c.rtc.id == ours => {
+                    Route::from_protocol(&c.local_candidate.protocol)
+                }
+                _ => None,
+            })
         })
-    })
 }

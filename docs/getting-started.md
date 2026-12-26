@@ -1,0 +1,58 @@
+# Getting started
+
+The app runs on Windows, and everything else (this source, the API, the video server) sits in WSL on the same PC. You work in a WSL terminal; `run` does the Windows side.
+
+## Prerequisites
+
+| Where | What | Why |
+| --- | --- | --- |
+| Windows 11 with WSL 2 | A Linux distribution, with `git`, `rsync` and Python 3 | The source, `run` and the test token |
+| Windows | [Visual Studio's Build Tools](https://visualstudio.microsoft.com/visual-cpp-build-tools/), with "Desktop development with C++" | LiveKit's video library is linked with them |
+| Windows | [Rust](https://rustup.rs), the default `x86_64-pc-windows-msvc` | Builds the app |
+| Windows | Docker Desktop, with its WSL integration on | The video server, and the API's database |
+
+## Open the app
+
+```bash
+git clone https://github.com/Hbrauveres/xove-app.git
+cd xove-app
+./run
+```
+
+`run` copies the source to `%LOCALAPPDATA%\xove-app-build` on Windows and builds it there, because Windows is slow on WSL's disk. The first build downloads LiveKit's video library and takes several minutes; later ones take seconds.
+
+A window opens and says it can't reach the API and that it has no test token. The terminal prints the same lines as they change. Next, give it something to reach.
+
+## The API and the video server
+
+Run both as [`xove-api`'s Getting started](https://github.com/Hbrauveres/xove-api/blob/main/docs/getting-started.md) says: steps 1 to 3 for the API, step 4 for the video server. The window finds the API by itself within 5 seconds.
+
+The video server wants a token. Signing in will bring a real one; until then, make a test one, in a terminal with the settings the API runs with (`LIVEKIT_URL`, `LIVEKIT_API_KEY`, `LIVEKIT_API_SECRET`):
+
+```bash
+XOVE_LIVEKIT_TOKEN=$(tools/dev-token) ./run
+```
+
+It lasts an hour and can only join, not send or watch. `dev-token` refuses to sign when `LIVEKIT_URL` isn't this PC, so a real server's keys are never used by mistake.
+
+The window then says "Connected over UDP". To see it over TCP, start the video server as "Video over TCP" in the same page says.
+
+## Settings
+
+| Name | Meaning | Default |
+| --- | --- | --- |
+| `XOVE_API_URL` | The API's address, `http://` or `https://` | `http://localhost:8080` |
+| `XOVE_LIVEKIT_URL` | The video server's address, `ws://` or `wss://` | `ws://localhost:7880` |
+| `XOVE_LIVEKIT_TOKEN` | The test token | none: the video server isn't tried |
+
+`run` hands these three from the WSL terminal to the app.
+
+**The session cookie.** The API marks it `Secure`. As browsers do, the app accepts it over plain `http` only from this PC (`localhost`, `127.0.0.1`, `::1`); from anywhere else it takes `https`.
+
+## Tests
+
+```bash
+./run test                             # the app's
+./run check                            # formatting and lints
+python3 -m unittest discover tools     # the test token's
+```

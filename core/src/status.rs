@@ -50,7 +50,11 @@ pub fn video_line(video: &Video) -> String {
 
 /// `text` without the token: LiveKit's errors can carry the whole address, token included.
 pub fn without_token(text: &str, token: &str) -> String {
-    if token.is_empty() { text.into() } else { text.replace(token, "[token]") }
+    if token.is_empty() {
+        text.into()
+    } else {
+        text.replace(token, "[token]")
+    }
 }
 
 #[cfg(test)]
@@ -73,8 +77,14 @@ mod tests {
 
     #[test]
     fn a_lost_video_server_says_why_when_it_is_known() {
-        assert_eq!(video_line(&Video::NotReached("refused".into())), "Not reached. Trying again (refused)");
-        assert_eq!(video_line(&Video::NotReached(String::new())), "Not reached. Trying again");
+        assert_eq!(
+            video_line(&Video::NotReached("refused".into())),
+            "Not reached. Trying again (refused)"
+        );
+        assert_eq!(
+            video_line(&Video::NotReached(String::new())),
+            "Not reached. Trying again"
+        );
     }
 
     #[test]
