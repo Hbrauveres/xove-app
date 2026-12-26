@@ -1,5 +1,8 @@
 //! What the window says about each service, in plain words.
-use crate::api::Health;
+use crate::{
+    now::{Access, Link, Now, Seat},
+    room::{Kind, Settings},
+};
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Route {
@@ -20,25 +23,113 @@ impl Route {
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum Video {
-    NoToken,
+    NotInRoom,
     Connecting,
     /// The route is unknown for the first moment.
     Connected(Option<Route>),
     NotReached(String),
+    /// Another Xovê of mine took this one's place.
+    TakenOver,
 }
 
-pub fn api_line(health: Option<Health>) -> &'static str {
-    match health {
-        None => "Connecting",
-        Some(Health::Up) => "Reached",
-        Some(Health::Unwell) => "Reached, but it reports a problem",
-        Some(Health::NotReached) => "Not reached. Trying again",
+pub fn link_line(link: Link) -> &'static str {
+    match link {
+        Link::Connecting => "Connecting",
+        Link::Live => "Connected",
+        Link::Cut => "Not reached. Trying again",
+        Link::TooMany => "Too many Xovês are open with this account. Trying again",
+        Link::SignedOut => "Signed out",
     }
+}
+
+pub fn me_line(now: &Now) -> String {
+    let Some(me) = &now.me else {
+        return "Nobody yet".into();
+    };
+    match me.access {
+        Access::Member => me.name.clone(),
+        Access::Pending => format!("{}, waiting to be let in", me.name),
+        Access::Declined | Access::None => format!("{}, not a member", me.name),
+    }
+}
+
+pub fn seat_line(now: &Now) -> String {
+    let seat = match now.seat {
+        Seat::Out => "Not in the room".into(),
+        Seat::In => "In the room".into(),
+        Seat::Waiting { place } => format!("In the queue, place {place}"),
+        Seat::Offered { seconds } => format!("A seat is held for {seconds} seconds"),
+        Seat::Unknown => "Unknown".into(),
+    };
+    match &now.seat_problem {
+        None => seat,
+        Some(why) => format!("{seat}. {why}"),
+    }
+}
+
+/// How full the room is, then who is here, one per line. Out of date while the connection is lost.
+pub fn people_line(now: &Now) -> String {
+    let Some(room) = &now.room else {
+        return "Unknown".into();
+    };
+    let mut lines = Vec::new();
+    if let Some(s) = room.seats {
+        let waiting = if s.waiting > 0 {
+            format!(", {} waiting", s.waiting)
+        } else {
+            String::new()
+        };
+        lines.push(format!("{} of {} seats taken{waiting}", s.taken, s.total));
+    }
+    lines.extend(room.here.iter().map(|p| p.name.clone()));
+    dated(now, lines)
+}
+
+/// Each live stream with who watches it, one per line.
+pub fn streams_line(now: &Now) -> String {
+    let Some(room) = &now.room else {
+        return "Unknown".into();
+    };
+    let mut lines: Vec<_> = room
+        .streams
+        .iter()
+        .map(|s| {
+            let kind = match s.kind {
+                Kind::Screen => "screen",
+                Kind::Camera => "camera",
+            };
+            let watchers: Vec<_> = room
+                .watching
+                .iter()
+                .filter(|w| (&w.sharer_code, w.kind) == (&s.code, s.kind))
+                .map(|w| room.name_of(&w.code).unwrap_or(&w.code))
+                .collect();
+            let watched = if watchers.is_empty() {
+                String::new()
+            } else {
+                format!(", watched by {}", watchers.join(", "))
+            };
+            let Settings { quality, mode } = &s.settings;
+            format!("{}: {kind}, {quality}, {mode}{watched}", s.name)
+        })
+        .collect();
+    if lines.is_empty() {
+        lines.push("Nothing".into());
+    }
+    dated(now, lines)
+}
+
+fn dated(now: &Now, mut lines: Vec<String>) -> String {
+    if now.link != Link::Live {
+        lines.insert(0, "Out of date".into());
+    }
+    lines.join("\n")
 }
 
 pub fn video_line(video: &Video) -> String {
     match video {
-        Video::NoToken => "Not tried: no test token".into(),
+        Video::NotInRoom => "Not in the room".into(),
+        Video::TakenOver => "Joined from another Xovê".into(),
         Video::Connecting => "Connecting".into(),
         Video::Connected(None) => "Connected".into(),
         Video::Connected(Some(Route::Udp)) => "Connected over UDP".into(),
@@ -60,11 +151,49 @@ pub fn without_token(text: &str, token: &str) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::event;
+
+    fn now() -> Now {
+        let whole = r#"{"me":{"code":"ANA","name":"Ana","picture":null,"status":"MEMBER"},"seat":{"status":"in"},
+            "room":{"free":5,"seats":{"total":20,"taken":2,"waiting":1},
+              "streams":[{"kind":"screen","code":"BIA","name":"Bia","picture":null,"since":"2026-12-26T10:00:00Z",
+                "settings":{"quality":"1080p","mode":"smooth"}}],
+              "watching":[{"code":"ANA","sharerCode":"BIA","kind":"screen"}],
+              "here":[{"code":"ANA","name":"Ana","picture":null,"since":"2026-12-26T09:00:00Z"},
+                {"code":"BIA","name":"Bia","picture":null,"since":"2026-12-26T09:01:00Z"}]}}"#;
+        Now::default().after(event::read("snapshot", whole).unwrap().unwrap())
+    }
 
     #[test]
-    fn a_lost_api_says_it_tries_again() {
-        assert_eq!(api_line(Some(Health::Up)), "Reached");
-        assert_eq!(api_line(Some(Health::NotReached)), "Not reached. Trying again");
+    fn the_room_reads_in_plain_words() {
+        let now = now();
+        assert_eq!(
+            (me_line(&now), seat_line(&now)),
+            ("Ana".into(), "In the room".into())
+        );
+        assert_eq!(people_line(&now), "2 of 20 seats taken, 1 waiting\nAna\nBia");
+        assert_eq!(streams_line(&now), "Bia: screen, 1080p, smooth, watched by Ana");
+    }
+
+    #[test]
+    fn a_lost_connection_says_the_room_is_out_of_date() {
+        let cut = Now {
+            link: Link::Cut,
+            ..now()
+        };
+        assert_eq!(link_line(cut.link), "Not reached. Trying again");
+        assert!(people_line(&cut).starts_with("Out of date\n"));
+        assert!(streams_line(&cut).starts_with("Out of date\n"));
+    }
+
+    #[test]
+    fn someone_who_is_not_a_member_reads_as_such() {
+        let mut now = now();
+        now.me.as_mut().unwrap().access = Access::Pending;
+        now.room = None;
+        assert_eq!(me_line(&now), "Ana, waiting to be let in");
+        assert_eq!(people_line(&now), "Unknown");
+        assert_eq!(me_line(&Now::signed_out()), "Nobody yet");
     }
 
     #[test]

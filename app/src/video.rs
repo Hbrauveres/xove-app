@@ -1,44 +1,90 @@
 //! The connection to the video server.
-use livekit::{ConnectionState, Room, RoomOptions, webrtc::stats::RtcStats};
+use livekit::{ConnectionState, DisconnectReason, Room, RoomEvent, RoomOptions, webrtc::stats::RtcStats};
 use std::time::Duration;
-use xove_core::status::{Route, Video, without_token};
+use tokio::sync::mpsc::UnboundedReceiver;
+use xove_core::{
+    api::{Api, Problem, VideoPass},
+    live::Core,
+    status::{Route, Video, without_token},
+};
 
 const BETWEEN_TRIES: Duration = Duration::from_secs(5);
 const BETWEEN_LOOKS: Duration = Duration::from_secs(1);
 
-/// Joins and stays joined, trying again until `closing`; then leaves, so the video server knows at once.
-/// `tell` hears every change.
-pub async fn stay_connected(
-    address: String,
-    token: String,
-    closing: impl Future<Output = ()>,
-    mut tell: impl FnMut(Video),
-) {
-    if token.is_empty() {
-        return tell(Video::NoToken);
+/// Where the address and the token come from.
+pub enum Pass {
+    /// A test token, which only joins.
+    Test { address: String, token: String },
+    /// The API, for someone with a seat: a new one each try, because they last an hour.
+    Seat(Api, Core),
+}
+
+impl Pass {
+    async fn get(&self) -> Result<VideoPass, Problem> {
+        match self {
+            Self::Test { address, token } => Ok(VideoPass {
+                url: address.clone(),
+                token: token.clone(),
+            }),
+            Self::Seat(api, _) => api.video_pass().await,
+        }
     }
+}
+
+/// Joins and stays joined, trying again until `closing`; then leaves, so the video server knows at once.
+/// `tell` hears every change, with this connection's id while there is one.
+pub async fn stay_connected(
+    pass: Pass,
+    closing: impl Future<Output = ()>,
+    mut tell: impl FnMut(Video, Option<String>),
+) {
     tokio::pin!(closing);
-    tell(Video::Connecting);
+    tell(Video::Connecting, None);
     loop {
-        let mut options = RoomOptions::default();
-        options.auto_subscribe = false;
+        let join = async {
+            let VideoPass { url, token } = pass.get().await.map_err(|problem| match problem {
+                Problem::SignedOut => None,
+                Problem::Refused(why) => Some(why),
+                Problem::TooMany | Problem::NotReached => Some(String::new()),
+            })?;
+            let mut options = RoomOptions::default();
+            options.auto_subscribe = false;
+            Room::connect(&url, &token, options)
+                .await
+                .map_err(|e| Some(without_token(&e.to_string(), &token)))
+        };
         let joined = tokio::select! {
-            joined = Room::connect(&address, &token, options) => joined,
+            joined = join => joined,
             () = &mut closing => return,
         };
         let why = match joined {
-            Ok((room, _)) => {
+            Ok((room, mut events)) => {
                 tokio::select! {
-                    () = follow(&room, &mut tell) => String::new(),
+                    ended = follow(&room, &mut events, &mut tell) => {
+                        if ended == DisconnectReason::DuplicateIdentity {
+                            // Joining again would push the other one out, and it would do the same.
+                            if let Pass::Seat(_, core) = &pass {
+                                core.taken_over();
+                            }
+                            return tell(Video::TakenOver, None);
+                        }
+                        String::new()
+                    }
                     () = &mut closing => {
                         let _ = room.close().await;
                         return;
                     }
                 }
             }
-            Err(e) => without_token(&e.to_string(), &token),
+            Err(Some(why)) => why,
+            Err(None) => {
+                if let Pass::Seat(_, core) = &pass {
+                    core.session_ended();
+                }
+                return tell(Video::NotInRoom, None);
+            }
         };
-        tell(Video::NotReached(why));
+        tell(Video::NotReached(why), None);
         tokio::select! {
             () = tokio::time::sleep(BETWEEN_TRIES) => {}
             () = &mut closing => return,
@@ -46,20 +92,36 @@ pub async fn stay_connected(
     }
 }
 
-/// Until the connection ends for good.
-async fn follow(room: &Room, tell: &mut impl FnMut(Video)) {
+/// Until the connection ends for good, and why it did.
+async fn follow(
+    room: &Room,
+    events: &mut UnboundedReceiver<RoomEvent>,
+    tell: &mut impl FnMut(Video, Option<String>),
+) -> DisconnectReason {
     let mut last = None;
+    // Kept while it reconnects: it often comes back as the same connection, with no news of a join.
+    let id = || Some(room.local_participant().sid().to_string());
+    let mut looks = tokio::time::interval(BETWEEN_LOOKS);
     loop {
-        let now = match room.connection_state() {
-            ConnectionState::Connected => Video::Connected(route(room).await),
-            ConnectionState::Reconnecting => Video::NotReached(String::new()),
-            ConnectionState::Disconnected => return,
-        };
-        if last.as_ref() != Some(&now) {
-            tell(now.clone());
-            last = Some(now);
+        tokio::select! {
+            event = events.recv() => match event {
+                Some(RoomEvent::Disconnected { reason }) => return reason,
+                Some(_) => {}
+                None => return DisconnectReason::UnknownReason,
+            },
+            _ = looks.tick() => {
+                let now = match room.connection_state() {
+                    ConnectionState::Connected => (Video::Connected(route(room).await), id()),
+                    ConnectionState::Reconnecting => (Video::NotReached(String::new()), id()),
+                    // Its event, with the reason, is on its way.
+                    ConnectionState::Disconnected => continue,
+                };
+                if last.as_ref() != Some(&now) {
+                    tell(now.0.clone(), now.1.clone());
+                    last = Some(now);
+                }
+            }
         }
-        tokio::time::sleep(BETWEEN_LOOKS).await;
     }
 }
 

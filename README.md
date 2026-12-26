@@ -2,18 +2,27 @@
 
 [Xovê](https://xove.app) is a private place where invited friends share their screens and cameras and watch each other. This is its desktop app: a Windows program written in Rust, with no web page inside.
 
-**It's just starting.** For now it opens one plain window that says whether it reaches Xovê's API and its video server, and over which route.
+**It's just starting.** For now it opens one plain window that says, in text, what it knows: who is signed in, who is in the room and what is live, as it changes. Signing in from the app, and its real screens, come next.
 
 ## The parts
 
 | Folder | Holds |
 | --- | --- |
-| `core/` | What Xovê does, with no window and no Windows code: the API's address and health, the session cookie, what the window says |
+| `core/` | What Xovê does, with no window and no Windows code: the calls to the API, the events it sends, the room they describe, my seat in it, and the connection that keeps all of it current |
 | `app/` | The program: its window ([Slint](https://slint.dev)) and the connection to the video server ([LiveKit](https://livekit.io)) |
 | `tools/` | A test token for a video server on your own PC |
 | `run` | Builds the app on Windows and opens it, from WSL |
 
-`core` never depends on `app`, so its rules are tested without a window.
+`core` never depends on `app`, so its rules are tested without a window, on Windows and on Linux.
+
+## How it knows what's happening
+
+Nothing is asked on a timer. `core/src/live.rs` opens the API's event stream, which starts with a full picture and then says each change; the contract is [xove-api's Events](https://github.com/Hbrauveres/xove-api/blob/main/docs/events.md). All of it lands in one place, `Now` (`core/src/now.rs`), which the window reads.
+
+- **A cut** (or a minute of silence) keeps the last picture, marked as out of date, and tries again after 1, 2, 4… seconds, at most 30. The next full picture replaces everything.
+- **An ended session** says "signed out" and stops asking.
+- **A seat** is asked for only when the person enters, and again only if the API forgot it.
+- **What this version doesn't know** in an event is ignored.
 
 ## Run it
 
