@@ -20,12 +20,8 @@ fn main() -> Result<(), Box<dyn Error>> {
     };
 
     let failed: Rc<RefCell<Option<Box<dyn Error>>>> = Rc::default();
-    let scale = page.window().scale_factor();
-    page.window().set_size(PhysicalSize::new(
-        (1920.0 * scale) as u32,
-        (1080.0 * scale) as u32,
-    ));
-    take(page.as_weak(), folder, 0, failed.clone());
+    let (first, errors) = (page.as_weak(), failed.clone());
+    Timer::single_shot(DRAWN, move || take(first, folder, 0, errors));
     page.run()?;
     failed.take().map_or(Ok(()), Err)
 }
@@ -38,6 +34,12 @@ fn take(page: slint::Weak<Page>, folder: PathBuf, view: usize, failed: Rc<RefCel
     };
     if let Some(page) = page.upgrade() {
         page.set_view(view as i32);
+        // Only an open window knows its screen's scale, so it's here and not before.
+        let scale = page.window().scale_factor();
+        page.window().set_size(PhysicalSize::new(
+            (1920.0 * scale) as u32,
+            (1080.0 * scale) as u32,
+        ));
     }
     Timer::single_shot(DRAWN, move || {
         let Some(open) = page.upgrade() else { return };

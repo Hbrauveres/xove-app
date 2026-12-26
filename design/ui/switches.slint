@@ -19,7 +19,8 @@ export component Toggle inherits Rectangle {
     background: Colours.shade(root.on ? Colours.white-shades : Colours.high-shades, press.pointed, press.pressed);
     forward-focus: press;
 
-    accessible-role: switch;
+    // What Windows' own toggles say. Slint has a kind for them, but tells Windows the keyboard can't reach it.
+    accessible-role: button;
     accessible-label: root.name;
     accessible-enabled: !root.off;
     accessible-checkable: true;

@@ -11,7 +11,8 @@ export global Keyboard {
 // The outline around what the keyboard is on.
 export component Ring inherits Rectangle {
     in property <length> corner;
-    private property <length> out: Sizes.ring + Sizes.ring-gap;
+    in property <length> gap: Sizes.ring-gap;
+    private property <length> out: Sizes.ring + root.gap;
 
     Rectangle {
         x: -root.out;
@@ -29,6 +30,7 @@ export component Press inherits Rectangle {
     in property <bool> off;
     in property <Pose> pose;
     in property <length> corner;
+    in property <length> ring-gap: Sizes.ring-gap;
     // Off for a part of a bigger piece that has the keyboard itself.
     in property <bool> alone: true;
     out property <bool> pointed: root.pose == Pose.pointed || (!root.off && touch.has-hover);
@@ -98,5 +100,6 @@ export component Press inherits Rectangle {
 
     if root.ringed: Ring {
         corner: root.corner;
+        gap: root.ring-gap;
     }
 }

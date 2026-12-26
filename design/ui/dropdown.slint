@@ -117,36 +117,50 @@ export component Dropdown inherits Rectangle {
         close-policy: close-on-click-outside;
         forward-focus: list-keys;
 
-        list-keys := FocusScope {
-            focus-lost(reason) => { root.open = false; }
-            key-pressed(event) => {
-                Keyboard.in-use = true;
-                if event.text == Key.Escape || event.text == Key.Tab || event.text == Key.Backtab {
-                    root.hide();
-                } else if event.text == Key.Return || event.text == Key.Space {
-                    root.choose(root.at);
-                    root.hide();
-                } else if event.text == Key.DownArrow {
-                    root.move(root.at + 1);
-                } else if event.text == Key.UpArrow {
-                    root.move(root.at - 1);
-                } else if event.text == Key.Home {
-                    root.move(0);
-                } else if event.text == Key.End {
-                    root.move(root.options.length - 1);
-                }
-                accept
-            }
+        // Around what takes the keys, so a screen reader hears the row the arrows are on.
+        Rectangle {
+            border-radius: Sizes.list-corner;
+            border-width: Sizes.line;
+            border-color: Colours.line;
+            background: Colours.panel;
+            accessible-role: AccessibleRole.list;
+            accessible-label: root.name;
+            accessible-item-count: root.options.length;
+            accessible-delegate-focus: root.at;
 
-            Rectangle {
-                border-radius: Sizes.list-corner;
-                border-width: Sizes.line;
-                border-color: Colours.line;
-                background: Colours.panel;
-                accessible-role: AccessibleRole.list;
-                accessible-label: root.name;
-                accessible-item-count: root.options.length;
-                accessible-delegate-focus: root.at;
+            list-keys := FocusScope {
+                // Scrolls as little as it takes to have the keyboard's row in sight. Never for the mouse, whose row
+                // is in sight already: the list would slide under it.
+                function follow() {
+                    let top = root.at * Sizes.list-row;
+                    if top < -scroll.content-y {
+                        scroll.content-y = -top;
+                    } else if top + Sizes.list-row > scroll.height - scroll.content-y {
+                        scroll.content-y = scroll.height - top - Sizes.list-row;
+                    }
+                }
+
+                init => { self.follow(); }
+                focus-lost(reason) => { root.open = false; }
+                key-pressed(event) => {
+                    Keyboard.in-use = true;
+                    if event.text == Key.Escape || event.text == Key.Tab || event.text == Key.Backtab {
+                        root.hide();
+                    } else if event.text == Key.Return || event.text == Key.Space {
+                        root.choose(root.at);
+                        root.hide();
+                    } else if event.text == Key.DownArrow {
+                        root.move(root.at + 1);
+                    } else if event.text == Key.UpArrow {
+                        root.move(root.at - 1);
+                    } else if event.text == Key.Home {
+                        root.move(0);
+                    } else if event.text == Key.End {
+                        root.move(root.options.length - 1);
+                    }
+                    self.follow();
+                    accept
+                }
 
                 scroll := Flickable {
                     x: Space.tiny;
@@ -155,8 +169,6 @@ export component Dropdown inherits Rectangle {
                     height: parent.height - 2 * Space.tiny;
                     content-width: self.width;
                     content-height: root.options.length * Sizes.list-row;
-                    // The row the keyboard is on stays in sight.
-                    content-y: -max(0, root.at - root.rows + 1) * Sizes.list-row;
 
                     for option[index] in root.options: row := Rectangle {
                         y: index * Sizes.list-row;

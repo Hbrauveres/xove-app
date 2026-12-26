@@ -131,6 +131,8 @@ export component Dismiss inherits Rectangle {
         off: root.off;
         pose: root.pose;
         corner: root.border-radius;
+        // A small one sits against a word: its outline hugs it.
+        ring-gap: root.size < Sizes.dismiss ? 0px : Sizes.ring-gap;
         done => { root.clicked(); }
     }
 }

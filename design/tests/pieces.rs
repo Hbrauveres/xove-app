@@ -16,7 +16,7 @@ const PIECES: [(&str, AccessibleRole); 13] = [
     ("Word", AccessibleRole::TextInput),
     ("Seats", AccessibleRole::Spinbox),
     ("Speaker", AccessibleRole::Combobox),
-    ("Tray", AccessibleRole::Switch),
+    ("Tray", AccessibleRole::Button),
     ("Slow mode", AccessibleRole::TabList),
     ("Password", AccessibleRole::Checkbox),
     ("Agree", AccessibleRole::Checkbox),
@@ -44,14 +44,9 @@ impl Open {
     }
 
     fn piece(&self, name: &str) -> ElementHandle {
-        // Not the silent words inside a piece, nor an open list, which has its dropdown's name.
+        // One only: the words inside a piece are silent. An open list has its dropdown's name.
         let mut found: Vec<_> = ElementHandle::find_by_accessible_label(&self.window, name)
-            .filter(|piece| {
-                !matches!(
-                    piece.accessible_role(),
-                    None | Some(AccessibleRole::None | AccessibleRole::List)
-                )
-            })
+            .filter(|piece| piece.accessible_role() != Some(AccessibleRole::List))
             .collect();
         assert_eq!(found.len(), 1, "pieces named {name}");
         found.remove(0)
@@ -368,7 +363,6 @@ fn a_dropdown_opens_its_list_and_gives_the_keyboard_back() {
     open.key(Key::Space);
     open.key(Key::DownArrow);
     open.key(Key::DownArrow);
-    open.key(Key::DownArrow);
     open.key(Key::Return);
     assert_eq!(
         (expanded(), open.did()),
@@ -394,6 +388,43 @@ fn a_dropdown_is_chosen_with_the_mouse() {
     ));
     assert_eq!(open.did(), ["Speaker: 2"]);
     assert_eq!(open.piece("Speaker").accessible_expanded(), Some(false));
+}
+
+#[test]
+fn a_long_list_follows_the_keyboard_and_stays_still_under_the_mouse() {
+    let open = Open::new();
+    let inside = |name: &str| {
+        let list = ElementHandle::find_by_accessible_label(&open.window, "Speaker")
+            .find(|piece| piece.accessible_role() == Some(AccessibleRole::List))
+            .unwrap();
+        let top = list.absolute_position().y;
+        // One that's scrolled out of sight isn't found.
+        ElementHandle::find_by_accessible_label(&open.window, name)
+            .next()
+            .is_some_and(|row| {
+                let y = row.absolute_position().y;
+                y >= top && y + row.size().height <= top + list.size().height
+            })
+    };
+    open.tab_to("Speaker");
+    open.key(Key::Return);
+    assert!(inside("Headset") && !inside("Last"));
+    open.key(Key::End);
+    assert!(inside("Last") && !inside("Headset"));
+    // Up inside what's in sight moves nothing; at the top it scrolls by one.
+    open.key(Key::UpArrow);
+    assert!(inside("Last"));
+
+    let dropdown = open.piece("Speaker");
+    let (at, row) = (dropdown.absolute_position(), open.middle("6"));
+    let before = open.piece("6").absolute_position().y;
+    open.point(LogicalPosition::new(
+        at.x + row.x,
+        at.y + dropdown.size().height + 4.0 + row.y,
+    ));
+    assert_eq!(open.piece("6").absolute_position().y, before);
+    open.key(Key::Home);
+    assert!(inside("Headset"));
 }
 
 #[test]
