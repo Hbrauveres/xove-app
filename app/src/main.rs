@@ -42,7 +42,6 @@ fn main() -> Result<(), Box<dyn Error>> {
 
     let window = FirstWindow::new()?;
     window.set_api_address(addresses.api.as_str().into());
-    window.set_video_address(addresses.livekit.as_str().into());
     window.set_video_status(status::video_line(&Video::NotInRoom).into());
     let asks = core.clone();
     window.on_enter(move || asks.enter());
@@ -56,14 +55,18 @@ fn main() -> Result<(), Box<dyn Error>> {
     work.spawn(show_now(core.now(), window.as_weak()));
     let (close, closing) = watch::channel(false);
     let video = match setting("XOVE_LIVEKIT_TOKEN") {
-        Some(token) => work.spawn(video::stay_connected(
-            Pass::Test {
-                address: addresses.livekit.to_string(),
-                token,
-            },
-            closed(closing),
-            show_video(core, window.as_weak()),
-        )),
+        Some(token) => {
+            window.set_video_address(addresses.livekit.as_str().into());
+            let address = addresses.livekit.to_string();
+            let mut show = show_video(window.as_weak());
+            // Not mine as far as the API knows, so the core isn't told of it.
+            let tell = move |video, _| show(video);
+            work.spawn(video::stay_connected(
+                Pass::Test { address, token },
+                closed(closing),
+                tell,
+            ))
+        }
         None => work.spawn(video_with_seat(api, core, closing, window.as_weak())),
     };
 
@@ -115,9 +118,8 @@ async fn show_now(mut news: watch::Receiver<Now>, window: Weak<FirstWindow>) {
 async fn video_with_seat(api: Api, core: Core, closing: watch::Receiver<bool>, window: Weak<FirstWindow>) {
     let seated = |now: &Now| now.entered && now.seat == Seat::In;
     let mut news = core.now();
-    let mut show = show_video(core, window);
+    let mut show = show_video(window);
     loop {
-        show(Video::NotInRoom, None);
         tokio::select! {
             seat = news.wait_for(seated) => if seat.is_err() { return },
             () = closed(closing.clone()) => return,
@@ -129,8 +131,18 @@ async fn video_with_seat(api: Api, core: Core, closing: watch::Receiver<bool>, w
                 () = closed(closing.clone()) => {}
             }
         };
-        video::stay_connected(Pass::Seat(api.clone()), left, &mut show).await;
-        // Taken over by another Xovê of mine: nothing to do until this seat ends.
+        let mut last = Video::Connecting;
+        let tell = |video: Video, connection| {
+            core.video(connection);
+            last = video.clone();
+            show(video);
+        };
+        video::stay_connected(Pass::Seat(api.clone(), core.clone()), left, tell).await;
+        if last != Video::TakenOver {
+            core.video(None);
+            show(Video::NotInRoom);
+        }
+        // It ended by itself: the core has been told why, and says when it's over.
         tokio::select! {
             gone = news.wait_for(|now| !seated(now)) => if gone.is_err() { return },
             () = closed(closing.clone()) => return,
@@ -138,11 +150,9 @@ async fn video_with_seat(api: Api, core: Core, closing: watch::Receiver<bool>, w
     }
 }
 
-/// Shows each change to the video connection, and tells the core which connection it is.
-fn show_video(core: Core, window: Weak<FirstWindow>) -> impl FnMut(Video, Option<String>) {
+fn show_video(window: Weak<FirstWindow>) -> impl FnMut(Video) {
     let mut last = String::new();
-    move |video, connection| {
-        core.video(connection);
+    move |video| {
         let line = status::video_line(&video);
         log("Video server", &line, &mut last);
         let _ = window.upgrade_in_event_loop(move |w| w.set_video_status(line.into()));

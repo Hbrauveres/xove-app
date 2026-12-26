@@ -33,6 +33,8 @@ enum Ask {
     Accept,
     TurnDown,
     Video(Option<String>),
+    TakenOver,
+    SessionEnded,
 }
 
 /// What the screens hold: what is known, and what a person can ask for. Following ends when the last one is dropped.
@@ -68,6 +70,16 @@ impl Core {
         self.ask(Ask::Video(connection));
     }
 
+    /// Another Xovê of mine took the video room: this one steps back until the person enters again.
+    pub fn taken_over(&self) {
+        self.ask(Ask::TakenOver);
+    }
+
+    /// The API refused the session somewhere else: nothing more is asked with it.
+    pub fn session_ended(&self) {
+        self.ask(Ask::SessionEnded);
+    }
+
     fn ask(&self, ask: Ask) {
         // Signed out, nobody listens any more, and there's nothing to ask.
         let _ = self.asks.send(ask);
@@ -84,6 +96,7 @@ pub fn start<S: Server>(server: S) -> (Core, impl Future<Output = ()> + Send) {
         asked,
         forgotten: false,
         leaving: false,
+        accepting: false,
         video: None,
         tries: 0,
     };
@@ -114,8 +127,10 @@ struct Follower<S> {
     asked: mpsc::UnboundedReceiver<Ask>,
     /// The API no longer knows of the seat I had. It shows as mine until the API answers, so the video stays.
     forgotten: bool,
-    /// I gave my place up, and the API hasn't been told yet.
+    /// I gave my place up, and the API hasn't answered yet.
     leaving: bool,
+    /// I took the seat held for me, and the API hasn't answered yet.
+    accepting: bool,
     video: Option<String>,
     /// Failed connections in a row.
     tries: u32,
@@ -141,8 +156,12 @@ impl<S: Server> Follower<S> {
                     () = sleep_until(again) => break,
                     ask = self.asked.recv() => match ask {
                         None => return,
+                        Some(Ask::SessionEnded) => {
+                            self.tell.send_replace(Now::signed_out());
+                            return;
+                        }
                         // Kept until the API can be asked.
-                        Some(ask) => self.keep(&ask),
+                        Some(ask) => self.keep(ask),
                     }
                 }
             }
@@ -167,8 +186,8 @@ impl<S: Server> Follower<S> {
                 .map(|part| part.unwrap_or(Err(Problem::NotReached)))
                 .eventsource()
         );
-        let mut seat_tries = 0;
-        let mut seat_again = None;
+        let mut asked_tries = 0;
+        let mut ask_again = None;
         loop {
             tokio::select! {
                 message = messages.next() => {
@@ -183,53 +202,84 @@ impl<S: Server> Follower<S> {
                         self.hear(event);
                     }
                 }
-                ask = self.asked.recv() => self.asked_live(ask.ok_or(End::Dropped)?).await?,
-                () = sleep_until(seat_again.unwrap_or_else(Instant::now)), if seat_again.is_some() => {
-                    seat_again = None;
+                ask = self.asked.recv() => match ask.ok_or(End::Dropped)? {
+                    Ask::SessionEnded => return Err(Problem::SignedOut.into()),
+                    ask => {
+                        // Something new is asked at once, whatever the last one waits for.
+                        if !matches!(ask, Ask::Video(_)) {
+                            (asked_tries, ask_again) = (0, None);
+                        }
+                        self.keep(ask);
+                    }
+                },
+                () = sleep_until(ask_again.unwrap_or_else(Instant::now)), if ask_again.is_some() => {
+                    ask_again = None;
                 }
             }
-            let live = self.tell.borrow().link == Link::Live;
-            if self.leaving && live {
-                self.leaving = false;
-                let answer = self.server.turn_down().await.map(|()| Seat::Out);
-                self.answered(answer)?;
-            }
-            if seat_again.is_none() && self.needs_seat() {
-                match self.server.enter(self.video.as_deref()).await {
-                    Ok(seat) => {
-                        seat_tries = 0;
-                        self.seat(seat);
-                    }
+            if ask_again.is_none() && self.tell.borrow().link == Link::Live {
+                match self.speak().await {
+                    Ok(()) => asked_tries = 0,
                     Err(Problem::SignedOut) => return Err(Problem::SignedOut.into()),
-                    Err(Problem::Refused(why)) => {
-                        self.forgotten = false;
-                        self.change(|now| (now.entered, now.seat) = (false, Seat::Out));
-                        self.seat_problem(why);
-                    }
                     Err(_) => {
-                        seat_again = Some(Instant::now() + wait(seat_tries));
-                        seat_tries += 1;
-                        self.seat_problem(NO_ANSWER.into());
+                        self.change(|now| now.seat_problem = Some(NO_ANSWER.into()));
+                        ask_again = Some(Instant::now() + wait(asked_tries));
+                        asked_tries += 1;
                     }
                 }
             }
         }
     }
 
+    /// Asks the API what it hasn't answered yet. A no is an answer; anything else is asked again later.
+    async fn speak(&mut self) -> Result<(), Problem> {
+        if self.leaving {
+            let answer = refusable(self.server.turn_down().await)?;
+            self.leaving = false;
+            // It gives up a place or an offer; a seat I already have stays.
+            let had = self.tell.borrow().seat;
+            self.answered(answer.map(|()| if had == Seat::In { had } else { Seat::Out }));
+        }
+        if self.accepting && self.tell.borrow().seat != Seat::In {
+            let answer = refusable(self.server.accept().await)?;
+            if answer.is_ok() {
+                self.change(|now| now.entered = true);
+            }
+            self.answered(answer);
+        }
+        self.accepting = false;
+        if self.needs_seat() {
+            let answer = refusable(self.server.enter(self.video.as_deref()).await)?;
+            self.forgotten = false;
+            if answer.is_err() {
+                self.change(|now| (now.entered, now.seat) = (false, Seat::Out));
+            }
+            self.answered(answer);
+        }
+        Ok(())
+    }
+
     fn hear(&mut self, event: Event) {
         let was = self.tell.borrow().clone();
-        let seat = match &event {
+        let seat_said = match &event {
             Event::Snapshot(whole) => Some(whole.seat.unwrap_or_default()),
             Event::Seat(seat) => Some(*seat),
             _ => None,
         };
-        if let Some(seat) = seat {
+        if let Some(seat) = seat_said {
             self.forgotten = was.entered && was.seat == Seat::In && seat == Seat::Out;
         }
         let now = was.after(event);
         self.forgotten &= now.me.as_ref().is_some_and(|me| me.access == Access::Member);
         let seat = if self.forgotten { Seat::In } else { now.seat };
-        self.change(|then| *then = Now { seat, ..now });
+        // Where I stand is known again, whatever wasn't answered.
+        let seat_problem = now.seat_problem.filter(|_| seat_said.is_none());
+        self.change(|then| {
+            *then = Now {
+                seat,
+                seat_problem,
+                ..now
+            }
+        });
     }
 
     /// With the full picture in hand, and only when the person asked to be in.
@@ -238,48 +288,26 @@ impl<S: Server> Follower<S> {
         now.entered && now.link == Link::Live && (now.seat == Seat::Out || self.forgotten)
     }
 
-    /// What an ask changes before the API hears of it. Entering and leaving are told to it as soon as it can be.
-    fn keep(&mut self, ask: &Ask) {
+    /// What an ask changes before the API hears of it. The API is told as soon as it can be.
+    fn keep(&mut self, ask: Ask) {
         match ask {
             Ask::Enter | Ask::TurnDown => {
                 let entered = matches!(ask, Ask::Enter);
-                self.leaving = !entered;
+                (self.leaving, self.accepting) = (!entered, false);
                 self.change(|now| (now.entered, now.seat_problem) = (entered, None));
             }
-            Ask::Video(connection) => self.video.clone_from(connection),
-            Ask::Accept => {}
+            Ask::Accept => (self.accepting, self.leaving) = (true, false),
+            Ask::Video(connection) => self.video = connection,
+            Ask::TakenOver => self.change(|now| now.entered = false),
+            Ask::SessionEnded => unreachable!("it ends the following"),
         }
     }
 
-    async fn asked_live(&mut self, ask: Ask) -> Result<(), End> {
-        self.keep(&ask);
-        if matches!(ask, Ask::Accept) {
-            let answer = self.server.accept().await;
-            if answer.is_ok() {
-                self.change(|now| now.entered = true);
-            }
-            self.answered(answer)?;
-        }
-        Ok(())
-    }
-
-    fn answered(&mut self, answer: Result<Seat, Problem>) -> Result<(), End> {
-        match answer {
-            Ok(seat) => self.seat(seat),
-            Err(Problem::SignedOut) => return Err(Problem::SignedOut.into()),
-            Err(Problem::Refused(why)) => self.seat_problem(why),
-            Err(_) => self.seat_problem(NO_ANSWER.into()),
-        }
-        Ok(())
-    }
-
-    fn seat(&mut self, seat: Seat) {
-        self.forgotten = false;
-        self.change(|now| (now.seat, now.seat_problem) = (seat, None));
-    }
-
-    fn seat_problem(&self, why: String) {
-        self.change(|now| now.seat_problem = Some(why));
+    fn answered(&self, answer: Result<Seat, String>) {
+        self.change(|now| match answer {
+            Ok(seat) => (now.seat, now.seat_problem) = (seat, None),
+            Err(why) => now.seat_problem = Some(why),
+        });
     }
 
     /// Whoever looks hears of it only when something is different.
@@ -289,6 +317,15 @@ impl<S: Server> Follower<S> {
             change(now);
             *now != before
         });
+    }
+}
+
+/// A no, in the API's words, apart from not getting an answer.
+fn refusable<T>(answer: Result<T, Problem>) -> Result<Result<T, String>, Problem> {
+    match answer {
+        Ok(yes) => Ok(Ok(yes)),
+        Err(Problem::Refused(why)) => Ok(Err(why)),
+        Err(problem) => Err(problem),
     }
 }
 
@@ -313,6 +350,7 @@ mod tests {
         born: Instant,
         asked: Vec<(u64, String)>,
         me: VecDeque<Problem>,
+        turned_down: VecDeque<Problem>,
         streams: VecDeque<Result<Incoming, Problem>>,
         seats: VecDeque<Result<Seat, Problem>>,
     }
@@ -323,6 +361,7 @@ mod tests {
                 born: Instant::now(),
                 asked: Vec::new(),
                 me: VecDeque::new(),
+                turned_down: VecDeque::new(),
                 streams: VecDeque::new(),
                 seats: VecDeque::new(),
             })))
@@ -400,7 +439,10 @@ mod tests {
         }
         async fn turn_down(&self) -> Result<(), Problem> {
             self.note("turn down");
-            Ok(())
+            match self.0.lock().unwrap().turned_down.pop_front() {
+                Some(problem) => Err(problem),
+                None => Ok(()),
+            }
         }
     }
 
@@ -684,6 +726,130 @@ mod tests {
             (now.seat_problem.as_deref(), now.entered),
             (Some("Members only"), false)
         );
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn someone_who_is_not_a_member_is_told_so_and_still_followed() {
+        let api = MadeUp::new();
+        let line = api.will_connect();
+        let (core, _work) = following(&api);
+        let pending = ME.replace("MEMBER", "PENDING");
+        say(
+            &line,
+            "snapshot",
+            &format!(r#"{{"me":{pending},"seat":null,"room":null,"admin":null}}"#),
+        );
+        pass(0).await;
+        let now = core.now().borrow().clone();
+        assert_eq!((now.me.unwrap().access, now.room), (Access::Pending, None));
+        // Let in: the API says so, then sends the whole picture.
+        say(&line, "access.updated", r#"{"status":"MEMBER"}"#);
+        picture(&line, 1, "null");
+        pass(0).await;
+        assert_eq!(taken(&core), Some(1));
+        assert_eq!(api.asked(""), ["me", "events"]);
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn a_session_refused_elsewhere_ends_everything() {
+        for cut in [false, true] {
+            let api = MadeUp::new();
+            let line = api.will_connect();
+            let (core, work) = following(&api);
+            picture(&line, 1, IN);
+            pass(0).await;
+            if cut {
+                drop(line);
+                pass(0).await;
+            }
+            core.session_ended();
+            pass(300).await;
+            assert_eq!(*core.now().borrow(), Now::signed_out());
+            assert!(work.is_finished());
+            assert_eq!(api.asked("me").len(), 1);
+        }
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn an_offer_accepted_during_a_cut_is_taken_once_back() {
+        let api = MadeUp::new();
+        let line = api.will_connect();
+        let (core, _work) = following(&api);
+        let offer = r#"{"status":"offered","until":"2026-12-26T12:00:00Z","seconds":60}"#;
+        picture(&line, 20, offer);
+        pass(0).await;
+        let back = api.will_connect();
+        drop(line);
+        pass(0).await;
+        core.accept();
+        api.will_seat(Err(Problem::Refused("No offer: it ran out".into())));
+        picture(&back, 20, offer);
+        pass(1).await;
+        assert_eq!(api.asked("accept").len(), 1);
+        let now = core.now().borrow().clone();
+        assert_eq!(now.seat_problem.as_deref(), Some("No offer: it ran out"));
+        // The API's word on where I stand settles it.
+        say(&back, "seat.updated", r#"{"status":"waiting","place":4}"#);
+        pass(50).await;
+        let now = core.now().borrow().clone();
+        assert_eq!((now.seat, now.seat_problem), (Seat::Waiting { place: 4 }, None));
+        assert_eq!(api.asked("accept").len(), 1);
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn turning_down_is_told_until_answered_and_entering_takes_it_back() {
+        let api = MadeUp::new();
+        let line = api.will_connect();
+        let (core, _work) = following(&api);
+        let waiting = r#"{"status":"waiting","place":2}"#;
+        picture(&line, 20, waiting);
+        pass(0).await;
+        api.0.lock().unwrap().turned_down.push_back(Problem::NotReached);
+        core.turn_down();
+        pass(0).await;
+        assert_eq!(core.now().borrow().seat, Seat::Waiting { place: 2 });
+        pass(1).await;
+        assert_eq!(
+            (core.now().borrow().seat, api.asked("turn down").len()),
+            (Seat::Out, 2)
+        );
+
+        // Both during one cut: the last one counts, and nothing is said before the full picture.
+        let back = api.will_connect();
+        drop(line);
+        pass(0).await;
+        core.turn_down();
+        core.enter();
+        pass(2).await;
+        // Connected by now, with the picture still to come.
+        core.turn_down();
+        pass(0).await;
+        core.enter();
+        pass(0).await;
+        assert_eq!((api.asked("turn down").len(), api.asked("enter").len()), (2, 0));
+        api.will_seat(Ok(Seat::In));
+        picture(&back, 1, "null");
+        pass(0).await;
+        assert_eq!((api.asked("turn down").len(), api.asked("enter").len()), (2, 1));
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn taken_over_it_waits_for_the_person_to_enter_again() {
+        let api = MadeUp::new();
+        let line = api.will_connect();
+        let (core, _work) = following(&api);
+        picture(&line, 0, "null");
+        api.will_seat(Ok(Seat::In));
+        core.enter();
+        pass(0).await;
+        core.taken_over();
+        pass(0).await;
+        let now = core.now().borrow().clone();
+        assert_eq!((now.seat, now.entered), (Seat::In, false));
+        core.enter();
+        pass(0).await;
+        assert!(core.now().borrow().entered);
+        assert_eq!(api.asked("enter").len(), 1, "the seat is still mine");
     }
 
     #[tokio::test(start_paused = true)]

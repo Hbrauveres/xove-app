@@ -249,7 +249,6 @@ mod tests {
             ("409 Conflict", said),
             ("403 Forbidden", ""),
             ("503 Service Unavailable", said),
-            ("302 Found\r\nLocation: http://127.0.0.1:1/", ""),
             ("200 OK", "<html>"),
         ])
         .await;
@@ -260,10 +259,42 @@ mod tests {
             Problem::Refused("The API refused it (403)".into()),
             Problem::NotReached,
             Problem::NotReached,
-            Problem::NotReached,
         ] {
             assert_eq!(api.accept().await, Err(expected));
         }
+    }
+
+    #[tokio::test]
+    async fn it_is_never_sent_to_another_address() {
+        let elsewhere = TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let to = elsewhere.local_addr().unwrap();
+        let head = format!("307 Temporary Redirect\r\nLocation: http://{to}/");
+        let (api, _) = api(vec![(head.leak(), "")]).await;
+        assert_eq!(api.me().await, Err(Problem::NotReached));
+        let called = timeout(Duration::from_millis(50), elsewhere.accept()).await;
+        assert!(called.is_err(), "the other address was called");
+    }
+
+    /// The settings of the system are the whole program's, so another test runs in a program of its own.
+    #[test]
+    fn a_proxy_never_carries_the_session_of_an_api_on_this_pc() {
+        let nobody = "http://127.0.0.1:9";
+        let run = std::process::Command::new(std::env::current_exe().unwrap())
+            .args([
+                "--exact",
+                "api::tests::the_session_and_the_token_go_back_with_what_is_asked",
+            ])
+            .envs([
+                ("HTTP_PROXY", nobody),
+                ("http_proxy", nobody),
+                ("ALL_PROXY", nobody),
+            ])
+            .env_remove("NO_PROXY")
+            .env_remove("no_proxy")
+            .output()
+            .unwrap();
+        let said = String::from_utf8_lossy(&run.stdout);
+        assert!(run.status.success() && said.contains("1 passed"), "{said}");
     }
 
     #[tokio::test]

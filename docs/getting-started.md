@@ -40,7 +40,7 @@ Signing in from the app isn't built yet. Until then, it can borrow the session o
    ./run
    ```
 
-The window then shows who you are and what is live. **Enter the room** takes a seat, joins the video room without sending or watching anything, and shows who is here. One account is in the video room once: entering here takes the place of your browser's tab, and the other way around. Use a second account to see someone else arrive.
+The window then shows who you are and what is live. **Enter the room** takes a seat, joins the video room without sending or watching anything, and shows who is here. One account is in the video room once: entering here takes the place of your browser's tab, and the other way around. Whoever was pushed out can enter again. Use a second account to see someone else arrive.
 
 The session is who you are to the API: never share it. The app takes it only for an API on this PC. `unset XOVE_SESSION` when you're done.
 
@@ -61,11 +61,13 @@ The window then says "Connected over UDP". To see it over TCP, start the video s
 | Name | Meaning | Default |
 | --- | --- | --- |
 | `XOVE_API_URL` | The API's address, `http://` or `https://` | `http://localhost:8080` |
-| `XOVE_LIVEKIT_URL` | The video server's address, `ws://` or `wss://` | `ws://localhost:7880` |
+| `XOVE_LIVEKIT_URL` | The video server's address for a test token (with a seat, the API gives it), `ws://` or `wss://` | `ws://localhost:7880` |
 | `XOVE_LIVEKIT_TOKEN` | A test token for the video server | none: it's joined with your seat |
 | `XOVE_SESSION` | A session copied from a browser, for an API on this PC only | none: signed out |
 
 `run` hands these four from the WSL terminal to the app.
+
+**A proxy.** With `HTTP_PROXY` set on Windows, the API on this PC is still reached directly, but the video library goes through the proxy, even to this PC. Unset it to try the video.
 
 **The session cookie.** The API marks it `Secure`. As browsers do, the app accepts it over plain `http` only from this PC (`localhost`, `127.0.0.1`, `::1`); from anywhere else it takes `https`.
 

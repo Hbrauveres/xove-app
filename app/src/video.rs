@@ -4,6 +4,7 @@ use std::time::Duration;
 use tokio::sync::mpsc::UnboundedReceiver;
 use xove_core::{
     api::{Api, Problem, VideoPass},
+    live::Core,
     status::{Route, Video, without_token},
 };
 
@@ -15,20 +16,17 @@ pub enum Pass {
     /// A test token, which only joins.
     Test { address: String, token: String },
     /// The API, for someone with a seat: a new one each try, because they last an hour.
-    Seat(Api),
+    Seat(Api, Core),
 }
 
 impl Pass {
-    async fn get(&self) -> Result<VideoPass, String> {
+    async fn get(&self) -> Result<VideoPass, Problem> {
         match self {
             Self::Test { address, token } => Ok(VideoPass {
                 url: address.clone(),
                 token: token.clone(),
             }),
-            Self::Seat(api) => api.video_pass().await.map_err(|problem| match problem {
-                Problem::Refused(why) => why,
-                _ => String::new(),
-            }),
+            Self::Seat(api, _) => api.video_pass().await,
         }
     }
 }
@@ -44,12 +42,16 @@ pub async fn stay_connected(
     tell(Video::Connecting, None);
     loop {
         let join = async {
-            let VideoPass { url, token } = pass.get().await?;
+            let VideoPass { url, token } = pass.get().await.map_err(|problem| match problem {
+                Problem::SignedOut => None,
+                Problem::Refused(why) => Some(why),
+                Problem::TooMany | Problem::NotReached => Some(String::new()),
+            })?;
             let mut options = RoomOptions::default();
             options.auto_subscribe = false;
             Room::connect(&url, &token, options)
                 .await
-                .map_err(|e| without_token(&e.to_string(), &token))
+                .map_err(|e| Some(without_token(&e.to_string(), &token)))
         };
         let joined = tokio::select! {
             joined = join => joined,
@@ -61,6 +63,9 @@ pub async fn stay_connected(
                     ended = follow(&room, &mut events, &mut tell) => {
                         if ended == DisconnectReason::DuplicateIdentity {
                             // Joining again would push the other one out, and it would do the same.
+                            if let Pass::Seat(_, core) = &pass {
+                                core.taken_over();
+                            }
                             return tell(Video::TakenOver, None);
                         }
                         String::new()
@@ -71,7 +76,13 @@ pub async fn stay_connected(
                     }
                 }
             }
-            Err(why) => why,
+            Err(Some(why)) => why,
+            Err(None) => {
+                if let Pass::Seat(_, core) = &pass {
+                    core.session_ended();
+                }
+                return tell(Video::NotInRoom, None);
+            }
         };
         tell(Video::NotReached(why), None);
         tokio::select! {
@@ -88,6 +99,8 @@ async fn follow(
     tell: &mut impl FnMut(Video, Option<String>),
 ) -> DisconnectReason {
     let mut last = None;
+    // Kept while it reconnects: it often comes back as the same connection, with no news of a join.
+    let id = || Some(room.local_participant().sid().to_string());
     let mut looks = tokio::time::interval(BETWEEN_LOOKS);
     loop {
         tokio::select! {
@@ -98,11 +111,8 @@ async fn follow(
             },
             _ = looks.tick() => {
                 let now = match room.connection_state() {
-                    ConnectionState::Connected => {
-                        let id = room.local_participant().sid().to_string();
-                        (Video::Connected(route(room).await), Some(id))
-                    }
-                    ConnectionState::Reconnecting => (Video::NotReached(String::new()), None),
+                    ConnectionState::Connected => (Video::Connected(route(room).await), id()),
+                    ConnectionState::Reconnecting => (Video::NotReached(String::new()), id()),
                     // Its event, with the reason, is on its way.
                     ConnectionState::Disconnected => continue,
                 };

@@ -256,6 +256,7 @@ mod tests {
                 json!({ "status": "waiting", "place": 2 }),
                 with("/seat", json!({ "status": "waiting", "place": 2 })),
             ),
+            // Who is here comes off with the full picture the API sends right after.
             (
                 "seat.updated",
                 json!({ "status": "out" }),
