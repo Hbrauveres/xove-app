@@ -194,7 +194,7 @@ export component Pick inherits Rectangle {
         width: Sizes.pick-mark;
         height: Sizes.pick-mark;
         border-radius: self.width / 2;
-        border-width: root.on ? 0px : Sizes.line-thick;
+        border-width: root.on ? 0px : Sizes.line;
         border-color: press.pointed ? Colours.text-muted : Colours.line;
         background: root.on ? Colours.white : Colours.none;
 
@@ -238,7 +238,7 @@ export component Check inherits Rectangle {
     height: Sizes.check;
     opacity: root.off ? Sizes.off : 1;
     border-radius: Sizes.check-corner;
-    border-width: root.on ? 0px : Sizes.line-thick;
+    border-width: root.on ? 0px : Sizes.line;
     border-color: press.pointed ? Colours.text-muted : Colours.line;
     background: Colours.shade(root.on ? Colours.white-shades : Colours.clear-shades, press.pointed, press.pressed);
     forward-focus: press;
