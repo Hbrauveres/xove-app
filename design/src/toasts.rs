@@ -23,6 +23,9 @@ pub struct Card {
     pub place: i32,
 }
 
+/// Puts the pile in a window.
+type Draw = Box<dyn Fn(&[Card])>;
+
 /// One for each window. A copy is the same line.
 #[derive(Clone)]
 pub struct ToastLine(Rc<Inner>);
@@ -35,7 +38,7 @@ struct Inner {
     timer: Timer,
     /// Someone is on it. It may still be so for the next one, under the same mouse.
     held: Cell<bool>,
-    draw: Box<dyn Fn(&[Card])>,
+    draw: Draw,
 }
 
 impl ToastLine {
