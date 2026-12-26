@@ -72,7 +72,7 @@ export component IconButton inherits Rectangle {
     height: self.width;
     opacity: root.off ? Sizes.off : 1;
     border-radius: root.kind == IconButtonKind.square ? Sizes.square-corner : self.width / 2;
-    border-width: root.kind == IconButtonKind.live ? Sizes.line : Sizes.line;
+    border-width: Sizes.line;
     border-color: root.on ? Colours.veil-line
         : root.kind == IconButtonKind.live ? Colours.live
         : root.kind == IconButtonKind.clear ? Colours.none : Colours.line;

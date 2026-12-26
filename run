@@ -7,6 +7,9 @@
 # Windows can't build quickly from WSL's disk, so the source is copied to %LOCALAPPDATA%\xove-app-build first.
 # The app reads XOVE_API_URL, XOVE_LIVEKIT_URL, XOVE_LIVEKIT_TOKEN and XOVE_SESSION: docs/getting-started.md.
 set -euo pipefail
+# Read before leaving the folder this was called from.
+pictures=""
+[ "${2:-}" != --pictures ] || [ -z "${3:-}" ] || pictures="$(realpath -m -- "$3")"
 cd "$(dirname "$0")"
 fail() { echo "run: $*" >&2; exit 1; }
 
@@ -44,11 +47,12 @@ case "${1:-open}" in
   pieces)
     shift
     if [ "${1:-}" = --pictures ]; then
-      [ -d "${2:-}" ] || fail "--pictures needs a folder that exists"
-      set -- --pictures "$(wslpath -w "$(cd "$OLDPWD" && realpath "$2")")"
+      [ -d "$pictures" ] || fail "--pictures needs a folder that exists"
+      set -- --pictures "$(wslpath -w "$pictures")"
     fi
     "$cargo" build --package xove-design
     keep_lock
+    export WSLENV="SLINT_SCALE_FACTOR${WSLENV:+:$WSLENV}"
     exec ./target/debug/pieces.exe "$@"
     ;;
   *) fail "unknown command '$1' (nothing, test, check or pieces)" ;;

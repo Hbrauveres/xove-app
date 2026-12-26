@@ -11,7 +11,7 @@ Every colour, text style, icon and small piece of the app is made once, in `desi
 
 | In `design/ui/` | Holds |
 | --- | --- |
-| `tokens.slint` | The named values: `Colours`, `Type`, `Space`, `Sizes`. The only file where a value may be written |
+| `tokens.slint` | The named values: `Colours`, `Type`, `Space`, `Sizes`. The only file where a piece's colour, text style or size may be written |
 | `words.slint` | Text in one of those styles, and the small label above a group |
 | `icons.slint`, `icon.slint` | Every icon as lines on a 24 × 24 grid, and what draws them |
 | `press.slint` | What anything pressable does with the mouse and the keyboard |
@@ -32,7 +32,7 @@ The fonts are in `design/fonts/`, with their licences, and go inside the program
   | Reached with the keyboard | A 2 px white outline, only while the keyboard is in use. A field has it whenever it's being written in |
   | Off | Faded, and it doesn't react |
 
-- **Red means live,** and only that. The keyboard's outline is never red. Errors have their own red, `bad`.
+- **Red means live,** and only that. The keyboard's outline is never red. Errors, and the badge that counts what's waiting, have their own red, `bad`.
 - **Icons have one line, 1.8 on their grid,** with round ends; 1.5 in the left bar, where they're bigger. The coffee cup has so much detail that it brings its own.
 - **A sign is drawn, not written.** The × is an icon: as a letter it sits below the middle.
 - **Things that overlap don't cross.** What's behind stops before what's in front, as in the `people` icon.
@@ -48,8 +48,8 @@ Every piece says what it is, its name and its state. The words and icons inside 
 
 ## Adding a piece
 
-1. Its values go in `tokens.slint`, with a name. A test fails on any value written elsewhere.
+1. Its values go in `tokens.slint`, with a name. A test fails on a colour, text style or size written in a piece.
 2. If it can be pressed, it uses `Press`, which brings the states, the keys and the outline.
 3. It's exported from `design.slint` and shown on the page, in every state.
 4. `design/tests/pieces.rs` says what it does with the mouse and the keyboard, and what a screen reader hears.
-5. Look at it on a PC at 100%, 125%, 150% and 200%. `SLINT_SCALE_FACTOR` sets the scale for one program.
+5. Look at it on a PC at 100%, 125%, 150% and 200%. `SLINT_SCALE_FACTOR` sets the scale for this page alone: `SLINT_SCALE_FACTOR=1.5 ./run pieces`.

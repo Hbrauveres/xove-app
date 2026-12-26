@@ -92,11 +92,11 @@ export component Choice inherits Rectangle {
         corner: root.border-radius;
         key(event) => {
             if event.text == Key.RightArrow || event.text == Key.DownArrow {
-                root.choose(root.chosen + 1);
+                root.choose(min(root.chosen + 1, root.options.length - 1));
                 return accept;
             }
             if event.text == Key.LeftArrow || event.text == Key.UpArrow {
-                root.choose(root.chosen - 1);
+                root.choose(min(root.chosen, root.options.length) - 1);
                 return accept;
             }
             if event.text == Key.Home {

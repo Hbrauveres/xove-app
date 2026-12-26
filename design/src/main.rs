@@ -8,6 +8,8 @@ const VIEWS: [&str; 4] = ["pieces", "states", "icons", "colours"];
 const DRAWN: Duration = Duration::from_millis(400);
 
 fn main() -> Result<(), Box<dyn Error>> {
+    // Read for what the page should do, never for a security decision.
+    // nosemgrep: rust.lang.security.args.args
     let mut arguments = std::env::args().skip(1);
     let folder = match (arguments.next().as_deref(), arguments.next()) {
         (None, _) => None,

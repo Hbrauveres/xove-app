@@ -182,6 +182,7 @@ component InEveryState inherits HorizontalLayout {
         alignment: start;
         StateNames { }
         StateRow { name: "Button, main"; for s in States.each: Cell { Button { text: "Save"; kind: ButtonKind.main; pose: s.pose; off: s.off; } } }
+        StateRow { name: "Button, big"; for s in States.each: Cell { Button { text: "Join now"; kind: ButtonKind.main; big: true; pose: s.pose; off: s.off; } } }
         StateRow { name: "Button, plain"; for s in States.each: Cell { Button { text: "Cancel"; pose: s.pose; off: s.off; } } }
         StateRow { name: "Button, share"; for s in States.each: Cell { Button { text: "Screen"; kind: ButtonKind.live; pose: s.pose; off: s.off; } } }
         StateRow { name: "Icon button, clear"; for s in States.each: Cell { IconButton { name: "Settings"; pose: s.pose; off: s.off; } } }
@@ -199,6 +200,7 @@ component InEveryState inherits HorizontalLayout {
         StateRow { name: "Field"; for s in States.each: Cell { Field { width: 126px; name: "Word"; empty-text: "Add a word"; pose: s.pose; off: s.off; } } }
         StateRow { name: "Number field"; for s in States.each: Cell { NumberField { name: "Seats"; value: 20; pose: s.pose; off: s.off; } } }
         StateRow { name: "Dropdown"; for s in States.each: Cell { Dropdown { width: 126px; name: "Speaker"; options: ["Headset", "Screen"]; pose: s.pose; off: s.off; } } }
+        StateRow { name: "Dropdown, small"; for s in States.each: Cell { Dropdown { width: 126px; small: true; name: "Role"; options: ["Moderator", "Member"]; pose: s.pose; off: s.off; } } }
         StateRow { name: "Toggle, on"; for s in States.each: Cell { Toggle { name: "Tray"; on: true; pose: s.pose; off: s.off; } } }
         StateRow { name: "Toggle, not on"; for s in States.each: Cell { Toggle { name: "Tray"; pose: s.pose; off: s.off; } } }
         StateRow { name: "Choice"; for s in States.each: Cell { Choice { name: "Messages"; options: [{ text: "Stays" }, { text: "Quick" }]; pose: s.pose; off: s.off; } } }

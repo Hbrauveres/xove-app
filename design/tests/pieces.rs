@@ -1,7 +1,7 @@
 //! What each piece does with the mouse, the keyboard and a screen reader. Nothing is drawn.
 use i_slint_backend_testing::{AccessibleRole, ElementHandle, ElementQuery, MotionPreference};
 use slint::{
-    ComponentHandle, LogicalPosition, SharedString,
+    ComponentHandle, LogicalPosition, ModelRc, SharedString, VecModel,
     platform::{Key, PointerEventButton, WindowEvent},
 };
 use std::{cell::RefCell, rc::Rc, time::Duration};
@@ -94,6 +94,26 @@ impl Open {
         self.click_at(self.middle(name));
     }
 
+    /// Where a row of the open Speaker list is. Slint gives its place inside the list, which opens just under.
+    fn row(&self, name: &str) -> LogicalPosition {
+        let (row, dropdown) = (self.middle(name), self.piece("Speaker"));
+        let (at, gap) = (dropdown.absolute_position(), 4.0);
+        LogicalPosition::new(at.x + row.x, at.y + dropdown.size().height + gap + row.y)
+    }
+
+    fn click_row(&self, name: &str) {
+        self.click_at(self.row(name));
+    }
+
+    /// Held down until Windows repeats it, and let go.
+    fn hold(&self, key: Key) {
+        let text: SharedString = key.into();
+        let send = |event| self.window.window().dispatch_event(event);
+        send(WindowEvent::KeyPressed { text: text.clone() });
+        (0..3).for_each(|_| send(WindowEvent::KeyPressRepeated { text: text.clone() }));
+        send(WindowEvent::KeyReleased { text });
+    }
+
     /// The keyboard goes to it, from the top, as a person would.
     fn tab_to(&self, name: &str) {
         let turn = PIECES.iter().position(|(piece, _)| *piece == name).unwrap();
@@ -166,6 +186,12 @@ fn a_screen_reader_can_use_them() {
         open.piece(name).invoke_accessible_default_action();
     }
     open.piece("Seats").invoke_accessible_increment_action();
+    open.piece("Word").set_accessible_value("hello");
+    assert_eq!(open.piece("Word").accessible_value().as_deref(), Some("hello"));
+    open.piece("Seats").set_accessible_value("5");
+    assert_eq!(open.piece("Seats").accessible_value().as_deref(), Some("5"));
+    open.piece("Speaker").invoke_accessible_expand_action();
+    assert_eq!(open.piece("Speaker").accessible_expanded(), Some(true));
     let expected = [
         "Save",
         "Tray: on",
@@ -175,6 +201,7 @@ fn a_screen_reader_can_use_them() {
         "added launch",
         "Slow mode: 1",
         "Seats: 21",
+        "Seats: 5",
     ];
     assert_eq!(open.did(), expected);
 }
@@ -201,6 +228,21 @@ fn the_outline_is_only_for_the_keyboard() {
     open.key(Key::Tab);
     assert!(open.outlined("Mic"));
     open.click("Remove");
+    assert_eq!(open.outlines().len(), 0);
+    // A click on a part of a bigger piece is a click too.
+    (0..3).for_each(|_| open.key(Key::Tab));
+    assert!(open.outlined("Speaker"));
+    open.click("30 s");
+    assert_eq!(open.outlines().len(), 0);
+}
+
+#[test]
+fn a_row_clicked_after_the_arrows_leaves_no_outline() {
+    let open = Open::new();
+    open.click("Speaker");
+    open.key(Key::DownArrow);
+    open.click_row("Desk");
+    assert_eq!(open.did(), ["Speaker: 2"]);
     assert_eq!(open.outlines().len(), 0);
 }
 
@@ -255,16 +297,17 @@ fn space_and_enter_use_each_one() {
 fn a_key_held_down_counts_once() {
     let open = Open::new();
     open.tab_to("Tray");
-    let text: SharedString = Key::Space.into();
-    open.window
-        .window()
-        .dispatch_event(WindowEvent::KeyPressed { text: text.clone() });
-    for _ in 0..3 {
-        open.window
-            .window()
-            .dispatch_event(WindowEvent::KeyPressRepeated { text: text.clone() });
-    }
+    open.hold(Key::Space);
     assert_eq!(open.did(), ["Tray: on"]);
+}
+
+#[test]
+fn a_key_held_down_opens_a_list_and_leaves_it_open() {
+    let open = Open::new();
+    open.tab_to("Speaker");
+    open.hold(Key::Space);
+    assert_eq!(open.piece("Speaker").accessible_expanded(), Some(true));
+    assert_eq!(open.did(), [""; 0]);
 }
 
 #[test]
@@ -290,10 +333,80 @@ fn one_that_is_off_does_nothing() {
         open.click(name);
         open.key(Key::Space);
         open.key(Key::DownArrow);
+        open.write("7");
         piece.invoke_accessible_default_action();
         piece.invoke_accessible_increment_action();
+        piece.invoke_accessible_expand_action();
+        piece.set_accessible_value("7");
         assert_eq!(open.did(), [""; 0], "{name}");
     }
+    let value = |name: &str| open.piece(name).accessible_value().map(String::from);
+    assert_eq!(value("Word, off").as_deref(), Some(""));
+    assert_eq!(value("Seats, off").as_deref(), Some("20"));
+    assert_eq!(open.piece("Speaker, off").accessible_expanded(), Some(false));
+}
+
+#[test]
+fn one_that_goes_off_while_in_use_stops_reacting() {
+    for name in ["Save", "Word", "Seats", "Speaker", "Tray", "Slow mode"] {
+        let did = std::thread::spawn(move || {
+            let open = Open::new();
+            open.tab_to(name);
+            open.window.set_all_off(true);
+            for key in [
+                Key::DownArrow,
+                Key::RightArrow,
+                Key::End,
+                Key::F4,
+                Key::Space,
+                Key::Return,
+            ] {
+                open.key(key);
+            }
+            assert_eq!(open.piece("Speaker").accessible_expanded(), Some(false));
+            open.did()
+        });
+        assert_eq!(did.join().unwrap(), [""; 0], "{name}");
+    }
+}
+
+#[test]
+fn a_list_closes_when_its_dropdown_goes_off() {
+    let open = Open::new();
+    open.click("Speaker");
+    open.window.set_all_off(true);
+    i_slint_backend_testing::mock_elapsed_time(Duration::from_millis(50));
+    assert_eq!(open.piece("Speaker").accessible_expanded(), Some(false));
+    let rows = ElementHandle::find_by_accessible_label(&open.window, "Desk").count();
+    assert_eq!(rows, 0, "the list is still there");
+}
+
+#[test]
+fn a_list_is_still_open_after_going_to_another_window_and_back() {
+    let open = Open::new();
+    open.click("Speaker");
+    for active in [false, true] {
+        open.window
+            .window()
+            .dispatch_event(WindowEvent::WindowActiveChanged(active));
+        assert_eq!(open.piece("Speaker").accessible_expanded(), Some(true));
+    }
+    open.key(Key::End);
+    open.key(Key::Return);
+    assert_eq!(open.did(), ["Speaker: 11"]);
+    assert_eq!(open.piece("Speaker").accessible_expanded(), Some(false));
+}
+
+#[test]
+fn a_choice_that_no_longer_exists_doesnt_hold_the_arrows() {
+    let open = Open::new();
+    open.tab_to("Speaker");
+    open.key(Key::End);
+    let left = [SharedString::from("Headset"), SharedString::from("Screen")];
+    open.window
+        .set_speakers(ModelRc::new(VecModel::from_slice(&left)));
+    open.key(Key::UpArrow);
+    assert_eq!(open.did(), ["Speaker: 11", "Speaker: 1"]);
 }
 
 #[test]
@@ -342,6 +455,15 @@ fn a_number_stays_between_its_ends() {
     (0..4).for_each(|_| open.key(Key::Backspace));
     open.key(Key::Tab);
     assert_eq!((open.did(), shown()), (vec![], "21".to_owned()));
+    // It's back in the box too: the next digit goes after it.
+    open.key(Key::Backtab);
+    open.key(Key::End);
+    open.key(Key::Backspace);
+    open.key(Key::Return);
+    assert_eq!(
+        (open.did(), shown()),
+        (vec!["Seats: 2".to_owned()], "2".to_owned())
+    );
 }
 
 #[test]
@@ -379,13 +501,7 @@ fn a_dropdown_opens_its_list_and_gives_the_keyboard_back() {
 fn a_dropdown_is_chosen_with_the_mouse() {
     let open = Open::new();
     open.click("Speaker");
-    // The row's place is given inside the list, which opens just under the dropdown.
-    let (row, dropdown) = (open.middle("Desk"), open.piece("Speaker"));
-    let (at, gap) = (dropdown.absolute_position(), 4.0);
-    open.click_at(LogicalPosition::new(
-        at.x + row.x,
-        at.y + dropdown.size().height + gap + row.y,
-    ));
+    open.click_row("Desk");
     assert_eq!(open.did(), ["Speaker: 2"]);
     assert_eq!(open.piece("Speaker").accessible_expanded(), Some(false));
 }
@@ -415,13 +531,8 @@ fn a_long_list_follows_the_keyboard_and_stays_still_under_the_mouse() {
     open.key(Key::UpArrow);
     assert!(inside("Last"));
 
-    let dropdown = open.piece("Speaker");
-    let (at, row) = (dropdown.absolute_position(), open.middle("6"));
     let before = open.piece("6").absolute_position().y;
-    open.point(LogicalPosition::new(
-        at.x + row.x,
-        at.y + dropdown.size().height + 4.0 + row.y,
-    ));
+    open.point(open.row("6"));
     assert_eq!(open.piece("6").absolute_position().y, before);
     open.key(Key::Home);
     assert!(inside("Headset"));
