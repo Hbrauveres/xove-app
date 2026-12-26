@@ -1,0 +1,6 @@
+# Vulnerabilities the checks' scan should skip, one ID per line,
+# written as the scan prints it (CVE-… or GHSA-…).
+# Only add one when there's no fix yet AND it doesn't affect Xovê, and always
+# write why and when to check again, e.g.:
+#
+# CVE-2026-00000  # not reachable: we don't use X. Recheck 2027-01-01.

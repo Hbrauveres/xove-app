@@ -1,0 +1,115 @@
+# Commit checks, on every commit: the code is right, clean and safe.
+#
+#   1 · Build and test      on Windows: formatting, build, tests, lints
+#   1 · Vulnerability scan  Trivy on the libraries in Cargo.lock
+#   1 · SAST                Semgrep on the source code
+#
+# What a person sees or hears (the window, video, sound) isn't here: it's tried on a
+# real PC, while developing and before each version.
+#
+# On `main` too, after a merge: a new branch can reuse the libraries built there, and
+# GitHub gives it no other branch's.
+
+name: Commit checks
+
+on:
+  push:
+    branches: ["**"] # not tags: their commit was already checked on main
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: checks-${{ github.ref }}
+  # A new commit on a branch cancels the older run; a run going on main is never stopped.
+  cancel-in-progress: ${{ github.ref != 'refs/heads/main' }}
+
+env:
+  # Google's copy of Docker Hub: the same images, with no sign-in and so no secret.
+  TRIVY_IMAGE: mirror.gcr.io/aquasec/trivy:0.74.0
+  SEMGREP_IMAGE: mirror.gcr.io/semgrep/semgrep:1.177.0
+
+jobs:
+  build-and-test:
+    name: 1 · Build and test
+    runs-on: windows-2025
+    timeout-minutes: 45
+    env:
+      # Nobody debugs or rebuilds here, and what's saved between runs gets much smaller.
+      CARGO_PROFILE_DEV_DEBUG: 0
+      CARGO_INCREMENTAL: 0
+      CARGO_TERM_COLOR: always
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      - name: Install the Rust version in rust-toolchain.toml
+        run: rustup toolchain install
+
+      - name: Formatting
+        run: cargo fmt --all --check
+
+      - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: |
+            ~/.cargo/registry/index
+            ~/.cargo/registry/cache
+            target
+          # No fallback to an older key: libraries no longer used would pile up in it.
+          key: cargo-${{ hashFiles('Cargo.lock', '**/Cargo.toml', 'rust-toolchain.toml', '.cargo/config.toml') }}
+
+      - name: Build
+        run: cargo build --workspace --locked
+
+      - name: Tests
+        run: cargo test --workspace --locked
+
+      - name: The token script's tests
+        run: python -m unittest discover tools
+
+      - name: Lints
+        run: cargo clippy --workspace --all-targets --locked -- --deny warnings
+
+  vuln-scan:
+    name: 1 · Vulnerability scan
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      - name: Today's date (the vulnerability database is cached per day)
+        id: date
+        run: echo "day=$(date -u +%F)" >> "$GITHUB_OUTPUT"
+
+      - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ~/.cache/trivy
+          key: trivy-db-${{ steps.date.outputs.day }}
+          restore-keys: trivy-db-
+
+      - name: Scan the libraries
+        # HIGH and CRITICAL only, and only when a fixed version exists: those are the ones we can act on.
+        run: |
+          echo "Libraries in Cargo.lock: $(grep -c '^name = ' Cargo.lock)"
+          docker run --rm \
+            -v "$GITHUB_WORKSPACE:/src:ro" \
+            -v "$HOME/.cache/trivy:/root/.cache/trivy" \
+            "$TRIVY_IMAGE" fs --scanners vuln \
+            --severity HIGH,CRITICAL --ignore-unfixed --exit-code 1 \
+            --ignorefile /src/.trivyignore --no-progress /src
+
+  sast:
+    name: 1 · SAST
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      - name: Semgrep
+        # The rule left out is for JavaScript, which isn't used here. It flags every "ws://" as unsafe, and the only
+        # ones are the video server's address on the developer's own PC.
+        run: |
+          docker run --rm -v "$GITHUB_WORKSPACE:/src" -w /src "$SEMGREP_IMAGE" \
+            semgrep scan --metrics=off --error \
+            --config p/default --config p/rust --config p/secrets \
+            --exclude-rule javascript.lang.security.detect-insecure-websocket.detect-insecure-websocket
