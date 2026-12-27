@@ -127,13 +127,14 @@ fn shared(a: Rect, b: Rect) -> (i32, i32) {
 }
 
 /// Each server's Xovê has its own file: two of them can be open side by side.
-pub fn file(local: &Path, name: &str) -> PathBuf {
+/// Where a server's Xovê keeps its files.
+pub fn folder(local: &Path, name: &str) -> PathBuf {
     // An address can have what a folder's name can't, such as [::1].
     let folder = name.replace(
         |letter: char| !letter.is_alphanumeric() && !"-.".contains(letter),
         "_",
     );
-    local.join("Xove").join(folder).join("window.json")
+    local.join("Xove").join(folder)
 }
 
 /// Nothing when there's no file, or when what's in it can't be a window.
@@ -283,7 +284,7 @@ mod tests {
 
     #[test]
     fn each_server_has_its_file_in_a_folder_windows_accepts() {
-        let at = |name| file(Path::new("local"), name);
+        let at = |name| folder(Path::new("local"), name).join("window.json");
         let is = |folder: &str| Path::new("local").join("Xove").join(folder).join("window.json");
         assert_eq!(at("api.example"), is("api.example"));
         assert_eq!(at("[::1]"), is("___1_"));
@@ -292,7 +293,7 @@ mod tests {
     #[test]
     fn what_is_written_is_what_is_read() {
         let folder = Path::new(env!("OUT_DIR")).join(format!("place-{}", std::process::id()));
-        let file = file(&folder, "localhost");
+        let file = super::folder(&folder, "localhost").join("window.json");
         assert_eq!(read(&file), None);
         for x in [-300, 40] {
             let was = Saved {

@@ -5,7 +5,7 @@
 #   ./run check        formatting and lints
 #   ./run pieces       the page with every button, field and icon; with --pictures <folder>, saves it as pictures
 # Windows can't build quickly from WSL's disk, so the source is copied to %LOCALAPPDATA%\xove-app-build first.
-# The app reads XOVE_API_URL, XOVE_LIVEKIT_URL, XOVE_LIVEKIT_TOKEN and XOVE_SESSION: docs/getting-started.md.
+# The app reads XOVE_API_URL, XOVE_LIVEKIT_URL, XOVE_LIVEKIT_TOKEN, XOVE_SESSION and XOVE_CRASH: docs/getting-started.md.
 set -euo pipefail
 # Read before leaving the folder this was called from.
 pictures=""
@@ -31,7 +31,7 @@ case "${1:-open}" in
   open)
     "$cargo" build --profile look --package xove
     keep_lock
-    export WSLENV="XOVE_API_URL:XOVE_LIVEKIT_URL:XOVE_LIVEKIT_TOKEN:XOVE_SESSION${WSLENV:+:$WSLENV}"
+    export WSLENV="XOVE_API_URL:XOVE_LIVEKIT_URL:XOVE_LIVEKIT_TOKEN:XOVE_SESSION:XOVE_CRASH${WSLENV:+:$WSLENV}"
     exec ./target/look/xove.exe
     ;;
   test)

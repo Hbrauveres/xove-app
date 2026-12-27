@@ -3,6 +3,7 @@ use crate::{
     AppWindow, WindowButton,
     frame::{Bar, Button, Frame, News, screens},
     place::{self, Saved},
+    watch,
 };
 use slint::{
     BackendSelector, CloseRequestResponse, ComponentHandle, PhysicalSize, Timer, TimerMode,
@@ -11,7 +12,7 @@ use slint::{
         winit::{
             event::{ElementState, WindowEvent},
             keyboard::{Key, NamedKey},
-            window::Window,
+            window::{UserAttentionType, Window},
         },
     },
 };
@@ -22,12 +23,28 @@ const SETTLED: Duration = Duration::from_millis(500);
 
 /// With Direct3D, before the first window. Vulkan, which Slint picks first, stretches the last frame over the new size
 /// while the window is resized, and stops for up to 90 ms at a step.
-pub fn draw_with_direct3d() -> Result<(), slint::PlatformError> {
-    BackendSelector::new().require_d3d().select()
+///
+/// A window that isn't `active` opens without taking the keyboard from the program in use.
+pub fn draw_with_direct3d(active: bool) -> Result<(), slint::PlatformError> {
+    BackendSelector::new()
+        .require_d3d()
+        .with_winit_window_attributes_hook(move |window| window.with_active(active))
+        .select()
+}
+
+/// How the window comes to the screen.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Opens {
+    /// The person has just opened it.
+    AsUsual,
+    /// It comes back to someone who was using it.
+    InFront,
+    /// Another program is in use: it stays behind, and its button in the taskbar blinks.
+    Behind,
 }
 
 /// Shows it once it's ready, in its place, when the event loop starts. `file` remembers that place.
-pub fn open(window: &AppWindow, file: Option<PathBuf>) -> Result<(), slint::EventLoopError> {
+pub fn open(window: &AppWindow, file: Option<PathBuf>, how: Opens) -> Result<(), slint::EventLoopError> {
     let window = window.as_weak();
     slint::spawn_local(async move {
         let Some(window) = window.upgrade() else { return };
@@ -54,7 +71,23 @@ pub fn open(window: &AppWindow, file: Option<PathBuf>) -> Result<(), slint::Even
             let _ = slint::quit_event_loop();
         }
         if let Some(frame) = frame {
-            Timer::single_shot(Duration::ZERO, move || frame.cover(false));
+            let window = window.as_weak();
+            Timer::single_shot(Duration::ZERO, move || {
+                frame.cover(false);
+                if how == Opens::InFront {
+                    frame.come_forward();
+                }
+                // Windows can refuse it the front.
+                if how != Opens::AsUsual
+                    && !frame.is_in_front()
+                    && let Some(window) = window.upgrade()
+                {
+                    let blinks = Some(UserAttentionType::Informational);
+                    window
+                        .window()
+                        .with_winit_window(|under: &Window| under.request_user_attention(blinks));
+                }
+            });
         }
     })?;
     Ok(())
@@ -131,6 +164,12 @@ fn dress(window: &AppWindow, under: &Window, file: Option<PathBuf>) -> Option<Fr
                 window.set_filled(!window.get_filled());
             }
             return EventResult::PreventDefault;
+        }
+        if let WindowEvent::Focused(yes) = event {
+            watch::in_front(*yes);
+            if let Some(window) = weak.upgrade() {
+                window.set_in_use(*yes);
+            }
         }
         EventResult::Propagate
     });

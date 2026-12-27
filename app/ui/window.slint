@@ -1,6 +1,6 @@
 // The app's window: its title bar, and for now what the app knows, in plain text. The real screens replace that part.
 import { ScrollView } from "std-widgets.slint";
-import { Above, Button, Colours, FillsScreen, Floating, Keyboard, Sizes, Space, TitleBar, Type, WindowButton, Words } from "@design";
+import { Above, Alone, Button, ButtonKind, Colours, FillsScreen, Floating, Keyboard, Motion, Sizes, Space, TitleBar, Type, WindowButton, Words } from "@design";
 
 component Part inherits VerticalLayout {
     in property <string> name;
@@ -12,7 +12,18 @@ component Part inherits VerticalLayout {
     if root.address != "": Words { text: root.address; style: Type.small; color: Colours.text-muted; }
 }
 
+// What fills the window under its bar.
+export enum Showing { opening, no-connection, too-many, crashed, app }
+
 export component AppWindow inherits Window {
+    in property <Showing> showing: Showing.opening;
+    // To the next try to connect. During a try, less than 0.
+    in property <int> seconds: -1;
+    // Someone is using this window, and not another program's.
+    in property <bool> in-use;
+    callback try-now();
+    callback open-again();
+
     in property <string> api-address;
     in property <string> api-status;
     in property <string> video-address;
@@ -42,6 +53,14 @@ export component AppWindow inherits Window {
         Floating.close-menu += 1;
     }
 
+    // Why there's no app to show. It stays while that screen leaves.
+    private property <Showing> reason: root.showing;
+    changed showing => {
+        if root.showing != Showing.app {
+            root.reason = root.showing;
+        }
+    }
+
     title: "Xovê";
     background: Colours.ground;
     forward-focus: keys;
@@ -49,7 +68,7 @@ export component AppWindow inherits Window {
     keys := FillsScreen {
         on <=> root.filled;
         // The bar comes after it, so Tab gets to the window's buttons last.
-        ScrollView {
+        if root.showing == Showing.app: ScrollView {
             y: root.full-screen ? 0px : bar.height;
             height: parent.height - self.y;
             VerticalLayout {
@@ -71,11 +90,37 @@ export component AppWindow inherits Window {
                 Part { name: "Live"; says: root.streams; }
             }
         }
+        alone := Alone {
+            y: root.full-screen ? 0px : bar.height;
+            height: parent.height - self.y;
+            private property <bool> crashed: root.reason == Showing.crashed;
+            private property <string> retrying: root.seconds < 0 ? @tr("Connecting") : @tr("Retrying in {} s.", root.seconds);
+            title: self.crashed ? @tr("Something went wrong") : root.reason == Showing.too-many ? @tr("Too many open") : @tr("Connection lost");
+            line: self.crashed ? @tr("Xovê closed unexpectedly.")
+                : root.reason == Showing.too-many && root.seconds >= 0 ? @tr("Close Xovê on another device. {}", self.retrying) : self.retrying;
+            action: self.crashed ? @tr("Open again") : @tr("Try now");
+            kind: self.crashed ? ButtonKind.main : ButtonKind.plain;
+            off: root.showing == Showing.app || (!self.crashed && root.seconds < 0);
+            quiet: root.reason == Showing.opening;
+            trying: !self.crashed;
+            in-use: root.in-use;
+            opacity: root.showing == Showing.app ? 0 : 1;
+            visible: self.opacity > 0;
+            animate opacity { duration: Motion.arrive; easing: ease-out; }
+            done => {
+                if self.crashed {
+                    root.open-again();
+                } else {
+                    root.try-now();
+                }
+            }
+        }
         bar := TitleBar {
             x: 0;
             y: 0;
             width: parent.width;
             visible: !root.full-screen;
+            named: root.showing != Showing.app;
             maximized: root.maximized;
             pointed: root.bar-pointed;
             pressed: root.bar-pressed;

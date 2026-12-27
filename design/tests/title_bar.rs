@@ -176,3 +176,15 @@ fn escape_closes_what_is_open_first() {
     open.key(Key::Escape);
     assert!(!open.window.get_filled());
 }
+
+#[test]
+fn xoves_name_is_there_only_when_asked() {
+    let open = Open::new();
+    assert!(open.all("Xovê").is_empty());
+    open.window.set_named(true);
+    open.send(WindowEvent::WindowActiveChanged(true));
+    let name = open.piece("Xovê");
+    let (at, size) = (name.absolute_position(), name.size());
+    // On the bar's middle line, as the buttons.
+    assert_eq!((at.x, at.y + size.height / 2.0), (12.0, 18.0));
+}

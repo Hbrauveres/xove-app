@@ -1,15 +1,25 @@
 //! Xovê for Windows. For now, its window says what the app knows, in plain text.
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
+mod crash;
 mod frame;
 mod one;
+mod opening;
 mod place;
 mod video;
+mod watch;
 mod window;
 
+use one::First;
 use slint::{ComponentHandle, Weak};
-use std::{error::Error, path::Path, time::Duration};
-use tokio::sync::watch;
+use std::{
+    cell::Cell,
+    error::Error,
+    path::{Path, PathBuf},
+    rc::Rc,
+    time::Duration,
+};
 use video::Pass;
+use window::Opens;
 use xove_core::{
     addresses::Addresses,
     api::Api,
@@ -37,6 +47,15 @@ fn setting(name: &str) -> Option<String> {
 }
 
 fn main() -> Result<(), Box<dyn Error>> {
+    watch::end_with_any_error();
+    // The hidden copy only goes on after a crash.
+    let ended = match watch::whose() {
+        Some(number) => match watch::wait(number) {
+            Some(ended) => Some(ended),
+            None => return Ok(()),
+        },
+        None => None,
+    };
     let addresses = Addresses::from_settings(setting)?;
     // Each server's Xovê is a program of its own: two of them can be open side by side.
     let host = addresses.api.host_str().unwrap_or("Xovê");
@@ -44,7 +63,13 @@ fn main() -> Result<(), Box<dyn Error>> {
         .api
         .port()
         .map_or(host.to_owned(), |port| format!("{host}:{port}"));
-    let mut only = match one::first(&name) {
+    let folder = setting("LOCALAPPDATA").map(|local| place::folder(Path::new(&local), &name));
+    if let (Some(ended), Some(folder)) = (&ended, &folder)
+        && let Err(error) = ended.crash.write(&folder.join("crash.txt"))
+    {
+        eprintln!("The crash wasn't saved: {error}");
+    }
+    let only = match one::first(&name) {
         Ok(Some(only)) => Some(only),
         Ok(None) => {
             println!("Xovê is already open: it's in front now.");
@@ -56,13 +81,69 @@ fn main() -> Result<(), Box<dyn Error>> {
             None
         }
     };
-    let api = Api::new(&addresses)?;
+    let place = folder.map(|folder| folder.join("window.json"));
+    match ended {
+        Some(ended) => crash_screen(only, place, ended.was_in_front),
+        None => app(&addresses, only, place),
+    }
+}
+
+/// After a crash: a window that says so and waits, and nothing else.
+fn crash_screen(
+    only: Option<First>,
+    place: Option<PathBuf>,
+    was_in_front: bool,
+) -> Result<(), Box<dyn Error>> {
+    window::draw_with_direct3d(was_in_front)?;
+    let window = AppWindow::new()?;
+    window.set_showing(Showing::Crashed);
+    let again = Rc::new(Cell::new(false));
+    let asked = again.clone();
+    window.on_open_again(move || {
+        asked.set(true);
+        let _ = slint::quit_event_loop();
+    });
+    watch::crash_on_purpose(true);
+    let how = if was_in_front {
+        Opens::InFront
+    } else {
+        Opens::Behind
+    };
+    show(&window, only, place, how)?;
+    if again.get() {
+        watch::open_again()?;
+    }
+    Ok(())
+}
+
+/// The window, until it's closed. From then on, opening Xovê opens a new one.
+fn show(
+    window: &AppWindow,
+    mut only: Option<First>,
+    place: Option<PathBuf>,
+    how: Opens,
+) -> Result<(), Box<dyn Error>> {
+    window::open(window, place, how)?;
+    let shown = window.as_weak();
+    if let Some(only) = &mut only {
+        only.listen(move || {
+            let _ = shown.upgrade_in_event_loop(|window| window::come_forward(&window));
+        });
+    }
+    Ok(slint::run_event_loop()?)
+}
+
+fn app(addresses: &Addresses, only: Option<First>, place: Option<PathBuf>) -> Result<(), Box<dyn Error>> {
+    if let Err(error) = watch::start() {
+        eprintln!("Nobody watches for a crash: {error}");
+    }
+    let api = Api::new(addresses)?;
     if let Some(session) = setting("XOVE_SESSION") {
         api.use_test_session(&session)?;
     }
     let (core, following) = live::start(api.clone());
 
-    window::draw_with_direct3d()?;
+    window::draw_with_direct3d(true)?;
     let window = AppWindow::new()?;
     window.set_api_address(addresses.api.as_str().into());
     window.set_video_status(status::video_line(&Video::NotInRoom).into());
@@ -73,10 +154,20 @@ fn main() -> Result<(), Box<dyn Error>> {
     let asks = core.clone();
     window.on_turn_down(move || asks.turn_down());
 
+    let asks = core.clone();
+    window.on_try_now(move || asks.try_now());
+
     let work = tokio::runtime::Runtime::new()?;
     work.spawn(following);
     work.spawn(show_now(core.now(), window.as_weak()));
-    let (close, closing) = watch::channel(false);
+    let shown = window.as_weak();
+    work.spawn(opening::follow(core.now(), move |showing, seconds| {
+        let _ = shown.upgrade_in_event_loop(move |window| {
+            window.set_seconds(seconds.map_or(-1, |seconds| seconds as i32));
+            window.set_showing(showing);
+        });
+    }));
+    let (close, closing) = tokio::sync::watch::channel(false);
     let video = match setting("XOVE_LIVEKIT_TOKEN") {
         Some(token) => {
             window.set_video_address(addresses.livekit.as_str().into());
@@ -93,17 +184,8 @@ fn main() -> Result<(), Box<dyn Error>> {
         None => work.spawn(video_with_seat(api, core, closing, window.as_weak())),
     };
 
-    let place = setting("LOCALAPPDATA").map(|local| place::file(Path::new(&local), &name));
-    window::open(&window, place)?;
-    let shown = window.as_weak();
-    if let Some(only) = &mut only {
-        only.listen(move || {
-            let _ = shown.upgrade_in_event_loop(|window| window::come_forward(&window));
-        });
-    }
-    slint::run_event_loop()?;
-    // From here on, opening Xovê opens a new one.
-    drop(only);
+    watch::crash_on_purpose(false);
+    show(&window, only, place, Opens::AsUsual)?;
     // The video server is told we left, instead of finding out by itself.
     let _ = close.send(true);
     let _ = work.block_on(async { tokio::time::timeout(LEAVING, video).await });
@@ -111,11 +193,11 @@ fn main() -> Result<(), Box<dyn Error>> {
     Ok(())
 }
 
-async fn closed(mut closing: watch::Receiver<bool>) {
+async fn closed(mut closing: tokio::sync::watch::Receiver<bool>) {
     let _ = closing.wait_for(|closing| *closing).await;
 }
 
-async fn show_now(mut news: watch::Receiver<Now>, window: Weak<AppWindow>) {
+async fn show_now(mut news: tokio::sync::watch::Receiver<Now>, window: Weak<AppWindow>) {
     let mut last: [String; 5] = Default::default();
     loop {
         let now = news.borrow_and_update().clone();
@@ -148,7 +230,12 @@ async fn show_now(mut news: watch::Receiver<Now>, window: Weak<AppWindow>) {
 }
 
 /// In the video room while I have a seat I asked for here; out of it otherwise.
-async fn video_with_seat(api: Api, core: Core, closing: watch::Receiver<bool>, window: Weak<AppWindow>) {
+async fn video_with_seat(
+    api: Api,
+    core: Core,
+    closing: tokio::sync::watch::Receiver<bool>,
+    window: Weak<AppWindow>,
+) {
     let seated = |now: &Now| now.entered && now.seat == Seat::In;
     let mut news = core.now();
     let mut show = show_video(window);

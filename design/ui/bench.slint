@@ -1,6 +1,6 @@
 // The window the tests use: one of each piece that can be used, in reading order, then the same ones off.
 import {
-    Above, Button, ButtonKind, Check, Choice, Dialog, Dismiss, Dropdown, Field, FillsScreen, IconButton, Icons, Logo, NumberField, Pick,
+    Above, Alone, Button, ButtonKind, Check, Choice, Dialog, Dismiss, Dropdown, Field, FillsScreen, IconButton, Icons, Logo, NumberField, Pick,
     Pill, PopMenu, Suggestion, Tag, TitleBar, Toggle, Typing, WindowButton
 } from "design.slint";
 
@@ -59,6 +59,7 @@ export component Topped inherits Window {
     in property <string> where;
     in property <string> tile;
     in property <bool> large;
+    in property <bool> named;
     in property <WindowButton> pointed;
     in property <bool> pressed;
     public function ask() { dialog.open(); }
@@ -81,6 +82,7 @@ export component Topped inherits Window {
             where: root.where;
             tile: root.tile;
             maximized: root.large;
+            named: root.named;
             pointed: root.pointed;
             pressed: root.pressed;
             used(button) => {
@@ -90,4 +92,27 @@ export component Topped inherits Window {
     }
     dialog := Dialog { title: "Delete Sofá?"; action: "Delete room"; confirmed => { root.did("deleted"); } }
     Above { }
+}
+
+// A window with nothing but the screen for when Xovê can't go on.
+export component Stopped inherits Window {
+    callback did(what: string);
+    in property <string> line: "Retrying in 8 s.";
+    in property <bool> off;
+    in property <bool> quiet;
+    in property <bool> in-use;
+    out property <bool> moving: alone.moving;
+    preferred-width: 1280px;
+    preferred-height: 720px;
+
+    alone := Alone {
+        title: "Connection lost";
+        line: root.line;
+        action: "Try now";
+        off: root.off;
+        quiet: root.quiet;
+        trying: true;
+        in-use: root.in-use;
+        done => { root.did("try now"); }
+    }
 }

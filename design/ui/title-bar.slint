@@ -1,5 +1,6 @@
 import { Colours, Motion, Shades, Sizes, Space, Type } from "tokens.slint";
 import { FaceSize, RoomTile } from "faces.slint";
+import { Wordmark } from "logo.slint";
 import { Press } from "press.slint";
 import { Words } from "words.slint";
 
@@ -95,6 +96,8 @@ export component TitleBar inherits Rectangle {
     // Where the person is: a room, with its tile, or a page. Empty before they're anywhere.
     in property <string> where;
     in property <string> tile;
+    // Xovê's name at the left, on a screen that shows it nowhere else.
+    in property <bool> named;
     in property <bool> maximized;
     // The button that Windows says the mouse is on, and whether it's held.
     in property <WindowButton> pointed;
@@ -102,6 +105,14 @@ export component TitleBar inherits Rectangle {
     callback used(button: WindowButton);
 
     height: Sizes.title-bar;
+
+    Wordmark {
+        x: Sizes.word-side;
+        y: (parent.height - self.height) / 2;
+        opacity: root.named ? 1 : 0;
+        visible: self.opacity > 0;
+        animate opacity { duration: Motion.arrive; easing: ease-out; }
+    }
 
     if root.where != "": HorizontalLayout {
         // In the middle of the window, not of what the buttons leave.

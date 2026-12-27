@@ -102,6 +102,42 @@ component Sleeper {
     }
 }
 
+// The mark's lines, with as much light as it's given. Around them there's the empty edge of the logo's square.
+export component Sign {
+    in property <float> light: 1;
+    // How much of that square the lines take, from top to bottom.
+    out property <float> part: 146 / 208.57;
+    height: self.width;
+
+    Mark { lines: "M31 5H5V31M31 141H5V115M108 141H134V115M25 73a45 45 0 1 0 90 0a45 45 0 1 0 -90 0z"; color: Colours.logo.with-alpha(root.light); answers: 0ms; }
+    Mark { lines: "M108 5H134V31"; color: Colours.logo-red.with-alpha(root.light); answers: 0ms; }
+    Mark { lines: "M40.6 73a29.4 29.4 0 1 0 58.8 0a29.4 29.4 0 1 0 -58.8 0z"; color: Colours.logo-red.with-alpha(root.light); answers: 0ms; solid: true; }
+}
+
+component Letters inherits Mark {
+    grid: 472;
+    grid-x: 0;
+    grid-y: -186;
+}
+
+// Xovê's whole name.
+export component Wordmark {
+    height: Sizes.word;
+    width: self.height * 472 / 166;
+    accessible-role: image;
+    accessible-label: @tr("Xovê");
+
+    Rectangle {
+        width: 100%;
+        height: self.width;
+
+        Letters { lines: "M29 -28H5V-4M29 128H5V104M443 128H467V104M36.75 3.3L117.25 96.7M36.75 96.7L117.25 3.3M439 5H376V95H439M376 50H432M146 50a45 45 0 1 0 90 0a45 45 0 1 0 -90 0z"; }
+        Letters { lines: "M263.7 0H274.2L306 96.1L337.8 0H348.3L315.2 100H296.8z"; solid: true; }
+        Letters { lines: "M443 -28H467V-4"; color: Colours.logo-red; }
+        Letters { lines: "M161.6 50a29.4 29.4 0 1 0 58.8 0a29.4 29.4 0 1 0 -58.8 0z"; color: Colours.logo-red; solid: true; }
+    }
+}
+
 // Xovê's mark. Asleep, it says that nobody is sharing.
 export component Logo {
     in property <length> size: Sizes.logo;
@@ -111,9 +147,7 @@ export component Logo {
     accessible-role: image;
     accessible-label: root.asleep ? @tr("Xovê, asleep: nobody is sharing") : @tr("Xovê");
 
-    if !root.asleep: Mark { lines: "M31 5H5V31M31 141H5V115M108 141H134V115M25 73a45 45 0 1 0 90 0a45 45 0 1 0 -90 0z"; }
-    if !root.asleep: Mark { lines: "M108 5H134V31"; color: Colours.logo-red; }
-    if !root.asleep: Mark { lines: "M40.6 73a29.4 29.4 0 1 0 58.8 0a29.4 29.4 0 1 0 -58.8 0z"; color: Colours.logo-red; solid: true; }
+    if !root.asleep: Sign { width: 100%; }
 
     if root.asleep: Sleeper {
         width: 100%;
