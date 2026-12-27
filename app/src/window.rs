@@ -1,8 +1,8 @@
 //! The window on the screen: Windows' frame with Xovê's bar, its place, full screen, and coming forward.
 use crate::{
-    AppWindow, WindowButton,
+    AppWindow, Showing, WindowButton,
     frame::{Bar, Button, Frame, News, screens},
-    place::{self, Saved},
+    place::{self, Rect, Saved},
     watch,
 };
 use slint::{
@@ -24,8 +24,9 @@ const SETTLED: Duration = Duration::from_millis(500);
 /// With Direct3D, before the first window. Vulkan, which Slint picks first, stretches the last frame over the new size
 /// while the window is resized, and stops for up to 90 ms at a step.
 ///
-/// A window that isn't `active` opens without taking the keyboard from the program in use.
-pub fn draw_with_direct3d(active: bool) -> Result<(), slint::PlatformError> {
+/// One that opens behind doesn't take the keyboard from the program in use.
+pub fn draw_with_direct3d(how: Opens) -> Result<(), slint::PlatformError> {
+    let active = matches!(how, Opens::AsUsual | Opens::InFront);
     BackendSelector::new()
         .require_d3d()
         .with_winit_window_attributes_hook(move |window| window.with_active(active))
@@ -39,8 +40,10 @@ pub enum Opens {
     AsUsual,
     /// It comes back to someone who was using it.
     InFront,
-    /// Another program is in use: it stays behind, and its button in the taskbar blinks.
+    /// Another program is in use: it stays behind.
     Behind,
+    /// It was only in the taskbar, and stays there.
+    Minimized,
 }
 
 /// Shows it once it's ready, in its place, when the event loop starts. `file` remembers that place.
@@ -48,11 +51,18 @@ pub fn open(window: &AppWindow, file: Option<PathBuf>, how: Opens) -> Result<(),
     let window = window.as_weak();
     slint::spawn_local(async move {
         let Some(window) = window.upgrade() else { return };
+        let mut place = place::open_at(file.as_deref().and_then(place::read), &screens());
+        // Maximizing brings a window to the front, over what the person is doing. So behind it only gets that size, and
+        // is maximized, with this place to go back to, once it's used.
+        let later: Rc<Cell<Option<Rect>>> = Rc::default();
+        if matches!(how, Opens::Behind | Opens::Minimized) {
+            later.set(place.filter(|place| place.maximized).map(|place| place.seen));
+            place = place.map(|place| place.not_maximized(&screens()));
+        }
         let frame = match window.window().winit_window().await {
-            Ok(under) => dress(&window, &under, file.clone()),
+            Ok(under) => dress(&window, &under, file, later),
             Err(_) => None,
         };
-        let place = place::open_at(file.as_deref().and_then(place::read), &screens());
         if let (Some(frame), Some(place)) = (frame, place) {
             frame.cover(true);
             // Twice: going to a screen of another scale changes the size Windows gives it.
@@ -67,20 +77,25 @@ pub fn open(window: &AppWindow, file: Option<PathBuf>, how: Opens) -> Result<(),
             }
         }
         if let Err(error) = window.show() {
-            eprintln!("The window can't be shown: {error}");
-            let _ = slint::quit_event_loop();
+            watch::failed(&error);
         }
         if let Some(frame) = frame {
+            match how {
+                Opens::Behind => frame.go_behind(),
+                Opens::Minimized => frame.minimize(),
+                Opens::AsUsual | Opens::InFront => {}
+            }
             let window = window.as_weak();
             Timer::single_shot(Duration::ZERO, move || {
                 frame.cover(false);
                 if how == Opens::InFront {
                     frame.come_forward();
                 }
-                // Windows can refuse it the front.
-                if how != Opens::AsUsual
+                // Its button in the taskbar blinks only for someone who has something to read. Windows can refuse it
+                // the front.
+                if let Some(window) = window.upgrade()
+                    && window.get_showing() == Showing::Crashed
                     && !frame.is_in_front()
-                    && let Some(window) = window.upgrade()
                 {
                     let blinks = Some(UserAttentionType::Informational);
                     window
@@ -94,7 +109,12 @@ pub fn open(window: &AppWindow, file: Option<PathBuf>, how: Opens) -> Result<(),
 }
 
 /// Puts Xovê's bar on it, and has it remember where it is.
-fn dress(window: &AppWindow, under: &Window, file: Option<PathBuf>) -> Option<Frame> {
+fn dress(
+    window: &AppWindow,
+    under: &Window,
+    file: Option<PathBuf>,
+    maximize_later: Rc<Cell<Option<Rect>>>,
+) -> Option<Frame> {
     let behind = window.get_behind();
     let bar = Bar {
         behind: [behind.red(), behind.green(), behind.blue()],
@@ -103,8 +123,12 @@ fn dress(window: &AppWindow, under: &Window, file: Option<PathBuf>) -> Option<Fr
     };
     let known: Rc<Cell<Option<Frame>>> = Rc::default();
     let save = {
-        let (known, last) = (known.clone(), Cell::new(None));
+        let (known, last, only_looks) = (known.clone(), Cell::new(None), maximize_later.clone());
         move || {
+            // Not a place to remember.
+            if only_looks.get().is_some() {
+                return;
+            }
             let Some((frame, file)) = known.get().zip(file.as_ref()) else {
                 return;
             };
@@ -128,6 +152,7 @@ fn dress(window: &AppWindow, under: &Window, file: Option<PathBuf>) -> Option<Fr
 
     let (weak, later) = (window.as_weak(), save.clone());
     let timer = settled.clone();
+    let (this, minimized) = (Frame::of(under)?, Cell::new(false));
     let frame = Frame::take(under, bar, move |news| {
         let Some(window) = weak.upgrade() else { return };
         match news {
@@ -137,6 +162,10 @@ fn dress(window: &AppWindow, under: &Window, file: Option<PathBuf>) -> Option<Fr
             }
             News::BarPressed => window.invoke_bar_was_pressed(),
             News::Moved => {
+                let now = this.is_minimized();
+                if minimized.replace(now) != now {
+                    watch::minimized(now);
+                }
                 let save = later.clone();
                 timer.start(TimerMode::SingleShot, SETTLED, move || save());
             }
@@ -167,6 +196,10 @@ fn dress(window: &AppWindow, under: &Window, file: Option<PathBuf>) -> Option<Fr
         }
         if let WindowEvent::Focused(yes) = event {
             watch::in_front(*yes);
+            if *yes && let Some(seen) = maximize_later.take() {
+                // Not inside Windows' own message about it.
+                Timer::single_shot(Duration::ZERO, move || frame.maximize(seen));
+            }
             if let Some(window) = weak.upgrade() {
                 window.set_in_use(*yes);
             }

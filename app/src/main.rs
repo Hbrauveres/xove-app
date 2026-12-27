@@ -19,6 +19,7 @@ use std::{
     time::Duration,
 };
 use video::Pass;
+use watch::Stage;
 use window::Opens;
 use xove_core::{
     addresses::Addresses,
@@ -50,7 +51,7 @@ fn main() -> Result<(), Box<dyn Error>> {
     watch::end_with_any_error();
     // The hidden copy only goes on after a crash.
     let ended = match watch::whose() {
-        Some(number) => match watch::wait(number) {
+        Some(watched) => match watch::wait(watched) {
             Some(ended) => Some(ended),
             None => return Ok(()),
         },
@@ -82,36 +83,44 @@ fn main() -> Result<(), Box<dyn Error>> {
         }
     };
     let place = folder.map(|folder| folder.join("window.json"));
-    match ended {
-        Some(ended) => crash_screen(only, place, ended.was_in_front),
-        None => app(&addresses, only, place),
+    let how = match &ended {
+        None => Opens::AsUsual,
+        Some(ended) if ended.was_minimized => Opens::Minimized,
+        Some(ended) if ended.was_in_front => Opens::InFront,
+        Some(_) => Opens::Behind,
+    };
+    if ended.as_ref().is_some_and(|ended| ended.again) {
+        return crash_screen(only, place, how);
     }
+    // After a crash it opens again by itself, and says nothing: it's in the file.
+    let restarted = ended.is_some();
+    let api = Api::new(&addresses)?;
+    if let Some(session) = setting("XOVE_SESSION") {
+        api.use_test_session(&session)?;
+    }
+    if let Err(error) = watch::start(restarted) {
+        eprintln!("Nobody watches for a crash: {error}");
+    }
+    watch::crash_on_purpose(if restarted { Stage::Restarted } else { Stage::First });
+    // To the person it's a crash too: the window is gone. The screen's driver can cause it.
+    app(&addresses, api, only, place, how).or_else(|error| watch::failed(&*error))
 }
 
-/// After a crash: a window that says so and waits, and nothing else.
-fn crash_screen(
-    only: Option<First>,
-    place: Option<PathBuf>,
-    was_in_front: bool,
-) -> Result<(), Box<dyn Error>> {
-    window::draw_with_direct3d(was_in_front)?;
+/// After a second crash in a row: a window that says so and waits, and nothing else.
+fn crash_screen(only: Option<First>, place: Option<PathBuf>, how: Opens) -> Result<(), Box<dyn Error>> {
+    window::draw_with_direct3d(how)?;
     let window = AppWindow::new()?;
     window.set_showing(Showing::Crashed);
     let again = Rc::new(Cell::new(false));
     let asked = again.clone();
-    window.on_open_again(move || {
+    window.on_reopen(move || {
         asked.set(true);
         let _ = slint::quit_event_loop();
     });
-    watch::crash_on_purpose(true);
-    let how = if was_in_front {
-        Opens::InFront
-    } else {
-        Opens::Behind
-    };
+    watch::crash_on_purpose(Stage::CrashScreen);
     show(&window, only, place, how)?;
     if again.get() {
-        watch::open_again()?;
+        watch::reopen()?;
     }
     Ok(())
 }
@@ -133,17 +142,16 @@ fn show(
     Ok(slint::run_event_loop()?)
 }
 
-fn app(addresses: &Addresses, only: Option<First>, place: Option<PathBuf>) -> Result<(), Box<dyn Error>> {
-    if let Err(error) = watch::start() {
-        eprintln!("Nobody watches for a crash: {error}");
-    }
-    let api = Api::new(addresses)?;
-    if let Some(session) = setting("XOVE_SESSION") {
-        api.use_test_session(&session)?;
-    }
+fn app(
+    addresses: &Addresses,
+    api: Api,
+    only: Option<First>,
+    place: Option<PathBuf>,
+    how: Opens,
+) -> Result<(), Box<dyn Error>> {
     let (core, following) = live::start(api.clone());
 
-    window::draw_with_direct3d(true)?;
+    window::draw_with_direct3d(how)?;
     let window = AppWindow::new()?;
     window.set_api_address(addresses.api.as_str().into());
     window.set_video_status(status::video_line(&Video::NotInRoom).into());
@@ -184,8 +192,7 @@ fn app(addresses: &Addresses, only: Option<First>, place: Option<PathBuf>) -> Re
         None => work.spawn(video_with_seat(api, core, closing, window.as_weak())),
     };
 
-    watch::crash_on_purpose(false);
-    show(&window, only, place, Opens::AsUsual)?;
+    show(&window, only, place, how)?;
     // The video server is told we left, instead of finding out by itself.
     let _ = close.send(true);
     let _ = work.block_on(async { tokio::time::timeout(LEAVING, video).await });
@@ -276,5 +283,75 @@ fn show_video(window: Weak<AppWindow>) -> impl FnMut(Video) {
         let line = status::video_line(&video);
         log("Video server", &line, &mut last);
         let _ = window.upgrade_in_event_loop(move |w| w.set_video_status(line.into()));
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use i_slint_backend_testing::{
+        ElementHandle, MotionPreference, mock_elapsed_time, set_motion_preference,
+    };
+
+    fn says(window: &AppWindow, words: &str) -> bool {
+        ElementHandle::find_by_accessible_label(window, words)
+            .next()
+            .is_some()
+    }
+
+    #[test]
+    fn a_first_try_that_works_never_says_the_connection_was_lost() {
+        i_slint_backend_testing::init_no_event_loop();
+        // While one screen fades into the other is when it could be seen.
+        set_motion_preference(MotionPreference::NoPreference);
+        let window = AppWindow::new().unwrap();
+        window.show().unwrap();
+        mock_elapsed_time(Duration::from_millis(100));
+        assert!(says(&window, "Xovê") && !says(&window, "Connection lost"));
+        window.set_showing(Showing::App);
+        for _ in 0..20 {
+            mock_elapsed_time(Duration::from_millis(20));
+            assert!(!says(&window, "Connection lost") && !says(&window, "Try now"));
+        }
+    }
+
+    #[test]
+    fn each_reason_has_its_own_words() {
+        i_slint_backend_testing::init_no_event_loop();
+        let window = AppWindow::new().unwrap();
+        window.show().unwrap();
+        for (showing, seconds, words) in [
+            (
+                Showing::NoConnection,
+                8,
+                ["Connection lost", "Retrying in 8 s.", "Try now"],
+            ),
+            (
+                Showing::NoConnection,
+                -1,
+                ["Connection lost", "Connecting", "Try now"],
+            ),
+            (
+                Showing::TooMany,
+                3,
+                [
+                    "Too many open",
+                    "Close Xovê on another device. Retrying in 3 s.",
+                    "Try now",
+                ],
+            ),
+            (
+                Showing::Crashed,
+                -1,
+                ["Something went wrong", "Xovê closed unexpectedly.", "Reopen Xovê"],
+            ),
+        ] {
+            window.set_seconds(seconds);
+            window.set_showing(showing);
+            (0..10).for_each(|_| mock_elapsed_time(Duration::from_millis(50)));
+            for words in words {
+                assert!(says(&window, words), "{showing:?}: {words}");
+            }
+        }
     }
 }

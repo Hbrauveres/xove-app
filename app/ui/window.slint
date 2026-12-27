@@ -22,7 +22,7 @@ export component AppWindow inherits Window {
     // Someone is using this window, and not another program's.
     in property <bool> in-use;
     callback try-now();
-    callback open-again();
+    callback reopen();
 
     in property <string> api-address;
     in property <string> api-status;
@@ -53,8 +53,8 @@ export component AppWindow inherits Window {
         Floating.close-menu += 1;
     }
 
-    // Why there's no app to show. It stays while that screen leaves.
-    private property <Showing> reason: root.showing;
+    // Why there's no app to show. It stays while that screen leaves, so it never follows `showing` to the app.
+    private property <Showing> reason: Showing.opening;
     changed showing => {
         if root.showing != Showing.app {
             root.reason = root.showing;
@@ -98,7 +98,7 @@ export component AppWindow inherits Window {
             title: self.crashed ? @tr("Something went wrong") : root.reason == Showing.too-many ? @tr("Too many open") : @tr("Connection lost");
             line: self.crashed ? @tr("Xovê closed unexpectedly.")
                 : root.reason == Showing.too-many && root.seconds >= 0 ? @tr("Close Xovê on another device. {}", self.retrying) : self.retrying;
-            action: self.crashed ? @tr("Open again") : @tr("Try now");
+            action: self.crashed ? @tr("Reopen Xovê") : @tr("Try now");
             kind: self.crashed ? ButtonKind.main : ButtonKind.plain;
             off: root.showing == Showing.app || (!self.crashed && root.seconds < 0);
             quiet: root.reason == Showing.opening;
@@ -109,7 +109,7 @@ export component AppWindow inherits Window {
             animate opacity { duration: Motion.arrive; easing: ease-out; }
             done => {
                 if self.crashed {
-                    root.open-again();
+                    root.reopen();
                 } else {
                     root.try-now();
                 }

@@ -2,6 +2,8 @@
 use std::{fs, io, path::Path};
 use windows_sys::Win32::System::SystemInformation::GetLocalTime;
 
+/// How many crashes the file keeps.
+const KEPT: usize = 20;
 /// Longer than any error needs, and short enough that nothing else fits.
 const LONGEST: usize = 300;
 
@@ -29,12 +31,23 @@ impl Crash {
         )
     }
 
-    /// In place of the last one.
+    /// After the ones before it, leaving out the oldest.
     pub fn write(&self, file: &Path) -> io::Result<()> {
         if let Some(folder) = file.parent() {
             fs::create_dir_all(folder)?;
         }
-        fs::write(file, self.text(&now()))
+        let before = fs::read(file).unwrap_or_default();
+        let before = String::from_utf8_lossy(&before);
+        let before: Vec<&str> = before
+            .split("\r\n\r\n")
+            .filter(|one| !one.trim().is_empty())
+            .collect();
+        let mut all: String = before[before.len().saturating_sub(KEPT - 1)..]
+            .iter()
+            .map(|one| format!("{}\r\n\r\n", one.trim_end()))
+            .collect();
+        all.push_str(&self.text(&now()));
+        fs::write(file, all)
     }
 }
 
@@ -121,18 +134,28 @@ mod tests {
     }
 
     #[test]
-    fn the_next_crash_takes_the_place_of_the_last() {
+    fn the_last_twenty_are_kept_in_order() {
         let folder = Path::new(env!("OUT_DIR")).join("crash-test");
         let _ = fs::remove_dir_all(&folder);
         let file = folder.join("crash.txt");
-        let crash = |error: &str| Crash {
-            error: Some(error.into()),
-            ..Crash::default()
-        };
-        crash("the first, and a long one").write(&file).unwrap();
-        crash("second").write(&file).unwrap();
+        for number in 1..=22 {
+            let error = Some(format!("number {number}"));
+            Crash {
+                error,
+                ..Crash::default()
+            }
+            .write(&file)
+            .unwrap();
+        }
         let text = fs::read_to_string(&file).unwrap();
-        assert!(text.contains("Error: second") && !text.contains("first"));
+        let errors: Vec<_> = text
+            .lines()
+            .filter_map(|line| line.strip_prefix("Error: number "))
+            .collect();
+        let last: Vec<_> = (3..=22).map(|number| number.to_string()).collect();
+        assert_eq!(errors, last);
+        // One empty line between two.
+        assert_eq!(text.split("\r\n\r\n").count(), 20);
         assert_eq!(fs::read_dir(&folder).unwrap().count(), 1);
     }
 }

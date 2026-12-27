@@ -6,6 +6,8 @@ fn main() {
     let config = slint_build::CompilerConfiguration::new()
         .with_library_paths(HashMap::from([("design".to_owned(), design)]))
         // The fonts go inside the program.
-        .embed_resources(slint_build::EmbedResourcesKind::EmbedFiles);
+        .embed_resources(slint_build::EmbedResourcesKind::EmbedFiles)
+        // The tests find a piece by its name. The version people get has none of it.
+        .with_debug_info(std::env::var_os("CARGO_CFG_DEBUG_ASSERTIONS").is_some());
     slint_build::compile_with_config("ui/window.slint", config).expect("ui/window.slint");
 }

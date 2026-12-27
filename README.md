@@ -2,7 +2,7 @@
 
 [Xovê](https://xove.app) is a private place where invited friends share their screens and cameras and watch each other. This is its desktop app: a Windows program written in Rust, with no web page inside.
 
-**It's just starting.** For now its window says, in plain text, what it knows: who is signed in, who is in the room and what is live, as it changes. Signing in from the app, and its real screens, come next.
+**It's just starting.** For now it opens, says when there's no connection, and then its window says, in plain text, what it knows: who is signed in, who is in the room and what is live, as it changes. Signing in from the app, and its real screens, come next.
 
 ## The parts
 
@@ -23,6 +23,7 @@ Nothing is asked on a timer. `core/src/live.rs` opens the API's event stream, wh
 - **A cut** (or a minute of silence) keeps the last picture, marked as out of date, and tries again after 1, 2, 4… seconds, at most 30. The next full picture replaces everything.
 - **An ended session** says "signed out" and stops asking.
 - **A seat** is asked for only when the person enters, and again only if the API forgot it.
+- **While it opens** (`Now::opening`), the window says that there's no connection, and when it tries again. Once it has loaded, a cut never brings that screen back.
 - **What this version doesn't know** in an event is ignored.
 
 ## The window
@@ -33,6 +34,14 @@ It's a normal Windows window whose title bar is drawn by Xovê, so moving, snapp
 - `app/src/place.rs` has the rules for where it opens, and `app/src/one.rs` keeps it to one at a time for each API.
 - `app/src/window.rs` joins them to the screen's drawing. It's drawn with Direct3D: Vulkan stretches the picture and stops while the window is resized.
 - When an edge is pulled outward, the new size is drawn before the window has it, so nothing empty shows.
+
+## When it crashes
+
+It opens again by itself about a second later, where it was, and says nothing. When it was behind another program or in the taskbar, it comes back there. If it crashes again within a minute, opening it once more wouldn't help: then a screen says so, and waits for "Reopen Xovê".
+
+A program that crashed can't do any of that, so a second, hidden copy of Xovê waits for the first one to end (`app/src/watch.rs`). It takes about 4 MB and no processor. When Xovê ended by an error, that copy becomes the new Xovê. Closing Xovê, or ending it from the Task Manager, brings nothing back.
+
+Each crash is written on the PC, in `crash.txt`, and sent to nobody (`app/src/crash.rs`): the time, the error, and where in the code. The last 20 are kept. An error in any thread ends the program, so there's never a window that looks alive and isn't.
 
 ## Run it
 

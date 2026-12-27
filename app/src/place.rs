@@ -67,6 +67,21 @@ pub fn open_at(saved: Option<Saved>, screens: &[Screen]) -> Option<Place> {
     )
 }
 
+impl Place {
+    /// Looking the same, for when Windows mustn't be asked to maximize it.
+    pub fn not_maximized(self, screens: &[Screen]) -> Self {
+        let on = |screen: &&Screen| {
+            let (width, height) = shared(self.seen, screen.free);
+            i64::from(width) * i64::from(height)
+        };
+        let free = screens.iter().max_by_key(on).map(|screen| screen.free);
+        Self {
+            seen: free.filter(|_| self.maximized).unwrap_or(self.seen),
+            maximized: false,
+        }
+    }
+}
+
 fn first_time(screen: &Screen) -> Rect {
     let least = smallest(screen);
     let part = |whole: i32, least: i32, free: i32| ((f64::from(whole) * FIRST) as i32).max(least).min(free);
@@ -126,8 +141,7 @@ fn shared(a: Rect, b: Rect) -> (i32, i32) {
     )
 }
 
-/// Each server's Xovê has its own file: two of them can be open side by side.
-/// Where a server's Xovê keeps its files.
+/// Where a server's Xovê keeps its files. Each has its own: two of them can be open side by side.
 pub fn folder(local: &Path, name: &str) -> PathBuf {
     // An address can have what a folder's name can't, such as [::1].
     let folder = name.replace(
@@ -275,6 +289,19 @@ mod tests {
         };
         let same = [screen(0, 0, 3840, 2160, 1.0)];
         assert_eq!(open_at(Some(past), &same), open_at(None, &same));
+    }
+
+    #[test]
+    fn behind_another_program_it_only_looks_maximized() {
+        let screens = [full_hd(), screen(1920, 0, 2560, 1440, 1.0)];
+        let seen = rect(2000, 100, 1300, 800);
+        let place = |maximized| Place { seen, maximized }.not_maximized(&screens);
+        let same = |seen| Place {
+            seen,
+            maximized: false,
+        };
+        assert_eq!(place(true), same(screens[1].free));
+        assert_eq!(place(false), same(seen));
     }
 
     #[test]
