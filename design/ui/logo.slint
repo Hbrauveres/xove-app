@@ -1,4 +1,4 @@
-import { Colours, Sizes } from "tokens.slint";
+import { Colours, Motion, Sizes } from "tokens.slint";
 import { Drawing } from "icon.slint";
 
 component Mark inherits Drawing {
@@ -19,6 +19,89 @@ component Asleep inherits Mark {
     grid-y: -64;
 }
 
+// One z of someone sleeping, on its way up the zigzag: born small beside the eye, and gone past the top.
+component Zed inherits Drawing {
+    // One part of the logo's grid.
+    in property <length> unit;
+    // Where it is: 0 is where it's born, 1 to 3 are the logo's own places, and at 4 it's gone.
+    in property <float> way;
+    private property <[{ x: float, y: float, size: float }]> places: [
+        { x: 106, y: 22, size: 0.6 },
+        { x: 123, y: 1, size: 1 },
+        { x: 153, y: -25, size: 1 },
+        { x: 117, y: -51, size: 1 },
+        { x: 146, y: -72, size: 1 },
+    ];
+    private property <int> last: min(floor(root.way), 3);
+    private property <float> part: root.way - root.last;
+    private property <float> size: root.between(root.places[root.last].size, root.places[root.last + 1].size);
+    out property <float> light: min(1, root.way, 4 - root.way);
+
+    pure function between(from: float, to: float) -> float {
+        from + (to - from) * root.part
+    }
+
+    // The z is 19 wide, and its line needs a little room around it.
+    grid: 26;
+    grid-x: -3.5;
+    grid-y: -3.5;
+    lines: "M0 0H19L0 19H19";
+    thickness: 7;
+    // It fades in its colour. With `opacity`, Slint would move it one whole pixel at a time, and it's too slow for that.
+    color: Colours.live.with-alpha(root.light);
+    answers: 0ms;
+    x: root.unit * (root.between(root.places[root.last].x, root.places[root.last + 1].x) + 28 - 3.5 * root.size);
+    y: root.unit * (root.between(root.places[root.last].y, root.places[root.last + 1].y) + 64 - 3.5 * root.size);
+    width: root.unit * 26 * root.size;
+    height: self.width;
+}
+
+// Asleep: the eye rises and sinks with each breath, and with each breath out every z goes one place up. Both follow one
+// clock, whose turn is as many breaths as there are zeds.
+component Sleeper {
+    private property <length> unit: root.width / 234;
+    private property <float> clock: 0;
+    // It never arrives. When Windows shows no animations it's there at once, and nothing moves.
+    private property <float> breaths: root.clock >= 1 ? 0 : 4 * root.clock;
+    private property <float> turn: mod(root.breaths, 1);
+    // In within a third of it, a moment full, and a long way out, almost up to the next one.
+    private property <float> full: 0.32;
+    private property <float> out: 0.36;
+    private property <float> rest: 0.98;
+    private property <float> letting-go: (root.turn - root.out) / (root.rest - root.out);
+    private property <float> breath: root.turn < root.full ? root.soft(root.turn / root.full) : 1 - root.soft(root.letting-go);
+
+    // From 0 to 1, slow at both ends.
+    pure function soft(way: float) -> float {
+        (1 - cos(clamp(way, 0, 1) * 0.5turn)) / 2
+    }
+
+    // How far the z at this place is to the next one. The highest goes first, so each finds its new place free, and they
+    // never line up or touch.
+    pure function step(place: float) -> float {
+        root.soft((root.letting-go - (3 - place) * 0.16) / 0.52)
+    }
+
+    init => { root.clock = 1; }
+    animate clock { duration: 4 * Motion.breath; iteration-count: -1; }
+
+    Asleep { lines: "M31 5H5V31M31 141H5V115M108 141H134V115"; }
+
+    eye := Rectangle {
+        y: -root.breath * 7 * root.unit;
+        width: 100%;
+        height: 100%;
+        Asleep { lines: "M25 73a45 45 0 1 0 90 0a45 45 0 1 0 -90 0z"; }
+        Asleep { lines: "M50 78C56 88 84 88 90 78"; color: Colours.live; cap: LineCap.round; }
+    }
+
+    for index in 4: Zed {
+        private property <float> place: mod(index + floor(root.breaths), 4);
+        unit: root.unit;
+        way: self.place + root.step(self.place);
+    }
+}
+
 // Xovê's mark. Asleep, it says that nobody is sharing.
 export component Logo {
     in property <length> size: Sizes.logo;
@@ -32,13 +115,8 @@ export component Logo {
     if !root.asleep: Mark { lines: "M108 5H134V31"; color: Colours.logo-red; }
     if !root.asleep: Mark { lines: "M40.6 73a29.4 29.4 0 1 0 58.8 0a29.4 29.4 0 1 0 -58.8 0z"; color: Colours.logo-red; solid: true; }
 
-    if root.asleep: Asleep { lines: "M31 5H5V31M31 141H5V115M108 141H134V115M25 73a45 45 0 1 0 90 0a45 45 0 1 0 -90 0z"; }
-    if root.asleep: Asleep { lines: "M50 78C56 88 84 88 90 78"; color: Colours.live; cap: LineCap.round; }
-    if root.asleep: Asleep {
-        lines: "M117 -51H136L117 -32H136M153 -25H172L153 -6H172M123 1H142L123 20H142";
-        color: Colours.live;
-        thickness: 7;
-        cap: LineCap.round;
-        join: LineJoin.round;
+    if root.asleep: Sleeper {
+        width: 100%;
+        height: 100%;
     }
 }

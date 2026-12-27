@@ -14,18 +14,25 @@ export component ToggleShape inherits Rectangle {
     width: Sizes.toggle;
     height: Sizes.toggle-tall;
     border-radius: self.height / 2;
-    background: Colours.shade(root.on ? Colours.white-shades : Colours.high-shades, root.pointed, root.pressed);
-    animate background { duration: Motion.touch; }
 
-    Rectangle {
-        x: root.on ? parent.width - self.width - Sizes.toggle-gap : Sizes.toggle-gap;
+    // How far it is from off to on. Everything about it follows this one, so nothing gets there before the rest.
+    private property <float> at: root.on ? 1 : 0;
+    private property <length> stretch: root.pressed ? Sizes.toggle-stretch : 0px;
+    private property <color> track-off: Colours.shade(Colours.high-shades, root.pointed, root.pressed);
+    private property <color> track-on: Colours.shade(Colours.white-shades, root.pointed, root.pressed);
+    private property <color> knob-off: root.pointed ? Colours.text : Colours.text-mid;
+    animate at, stretch { duration: Motion.flip; easing: ease-in-out-quad; }
+    animate track-off, track-on, knob-off { duration: Motion.touch; }
+    background: root.track-on.mix(root.track-off, root.at);
+
+    knob := Rectangle {
         // It stretches towards where it's going while it's pressed.
-        width: Sizes.toggle-knob + (root.pressed ? Sizes.toggle-stretch : 0px);
+        x: Sizes.toggle-gap + root.at * (parent.width - self.width - 2 * Sizes.toggle-gap);
+        width: Sizes.toggle-knob + root.stretch;
         height: Sizes.toggle-knob;
         border-radius: self.height / 2;
-        background: root.on ? Colours.ink : root.pointed ? Colours.text : Colours.text-mid;
-        animate x, width { duration: Motion.glide; easing: ease-out-quart; }
-        animate background { duration: Motion.glide; }
+        // Quickly, halfway: any slower and it would be the same grey as what's behind it.
+        background: Colours.ink.mix(root.knob-off, clamp(6 * root.at - 2.5, 0, 1));
     }
 }
 

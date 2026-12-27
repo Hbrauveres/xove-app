@@ -715,6 +715,32 @@ fn the_next_toast_comes_to_the_front() {
 }
 
 #[test]
+fn the_close_of_a_toast_leaves_with_it() {
+    let open = Open::moving(MotionPreference::NoPreference);
+    open.toasts.good("Saved");
+    // It arrives.
+    on_its_way(&open, pile);
+    let tops = |kind: &str| -> Vec<f32> {
+        let found = ElementQuery::from_root(&open.window)
+            .match_inherits(kind)
+            .find_all();
+        found.iter().map(|one| one.absolute_position().y).collect()
+    };
+    let (card, close) = (tops("Card"), tops("DismissShape"));
+    let inside = close[0] - card[0];
+    open.click("Dismiss");
+    let mut sunk = 0.0;
+    for _ in 0..20 {
+        open.wait(0.01);
+        let (card_now, close_now) = (tops("Card"), tops("DismissShape"));
+        assert_eq!((card_now.len(), close_now.len()), (1, 1));
+        assert!((close_now[0] - card_now[0] - inside).abs() < 0.01);
+        sunk = card_now[0] - card[0];
+    }
+    assert!(sunk > 10.0, "{sunk}");
+}
+
+#[test]
 fn a_toast_already_there_doesnt_arrive_again_over_a_dialog() {
     let open = Open::moving(MotionPreference::NoPreference);
     open.toasts.good("Saved");

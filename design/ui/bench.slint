@@ -1,6 +1,6 @@
 // The window the tests use: one of each piece that can be used, in reading order, then the same ones off.
 import {
-    Above, Button, ButtonKind, Check, Choice, Dismiss, Dropdown, Field, IconButton, Icons, NumberField, Pick, Pill, Suggestion,
+    Above, Button, ButtonKind, Check, Choice, Dismiss, Dropdown, Field, IconButton, Icons, Logo, NumberField, Pick, Pill, Suggestion,
     Tag, Toggle, Typing
 } from "design.slint";
 
@@ -45,4 +45,9 @@ export component Bench inherits Window {
     }
 
     Above { }
+}
+
+// The sleeping logo alone.
+export component Sleeping inherits Window {
+    Logo { asleep: true; size: 96px; }
 }

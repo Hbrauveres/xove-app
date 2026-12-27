@@ -13,7 +13,9 @@ export component Drawing {
     in property <LineCap> cap: LineCap.round;
     in property <LineJoin> join: LineJoin.round;
     private property <brush> ink: root.color;
-    animate ink { duration: Motion.touch; }
+    // How long a change of colour takes. None for one that changes all the time by itself.
+    in property <duration> answers: Motion.touch;
+    animate ink { duration: root.answers; }
     private property <length> stroke: root.solid ? 0px : root.width * root.thickness / root.grid;
 
     // Slint fits the grid inside the line's thickness, so the path is that much bigger.
