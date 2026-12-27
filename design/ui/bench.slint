@@ -3,6 +3,7 @@ import {
     Above, Alone, Button, ButtonKind, Card, CardButton, CardCode, CardOr, CardPerson, CardWords, Check, Choice, Dialog, Dismiss, Dropdown, Field, FillsScreen, IconButton, Icons, Logo, NumberField, Pick,
     Pill, PopMenu, Suggestion, Tag, TitleBar, Toggle, Typing, WindowButton
 } from "design.slint";
+import { Backdrop } from "scene.slint";
 
 export component Bench inherits Window {
     // What was used, and with what result.
@@ -152,4 +153,11 @@ export component Coded inherits Window {
         boxes := CardCode { name: "Invite code"; large: root.large; accepted => { root.did(self.code); } }
         Field { name: "Note"; }
     }
+}
+
+// Nothing but the background, to be measured.
+export component Behind inherits Window {
+    preferred-width: 1920px;
+    preferred-height: 1080px;
+    Backdrop { }
 }

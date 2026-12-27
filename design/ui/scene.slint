@@ -1,0 +1,19 @@
+// The background of the screens before Xovê is open. It's drawn on the graphics card (`design/src/scene/`): this shows it.
+import { Colours } from "tokens.slint";
+
+// Set from Rust. Without a graphics card there's no picture, and the window has its plain colour.
+export global Scene {
+    in property <image> picture;
+}
+
+export component Backdrop inherits Rectangle {
+    background: Colours.ground;
+    Image {
+        width: 100%;
+        height: 100%;
+        source: Scene.picture;
+        // It's drawn at the window's own size, so it's never stretched but for the one frame of a change.
+        image-fit: fill;
+        image-rendering: pixelated;
+    }
+}

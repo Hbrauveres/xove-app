@@ -4,11 +4,13 @@ mod ambilight;
 mod banner;
 mod code;
 mod drawn_banner;
+mod scene;
 mod toasts;
 
 pub use ambilight::Picture;
 pub use banner::{banner, banner_of};
 pub use drawn_banner::{Spot, colour, drawn, from_code};
+pub use scene::{Background, Look};
 pub use toasts::{Card, ToastLine, follow};
 
 slint::include_modules!();
@@ -83,3 +85,9 @@ macro_rules! codes_of {
 
 codes_of!(codes_of_page, Page);
 codes_of!(codes_of_coded, Coded);
+
+/// Puts the background behind a window of this crate. The app does the same with its own.
+pub fn background_of_behind(window: &Behind) -> Background {
+    use slint::Global;
+    Background::behind(window, |window, picture| Scene::get(window).set_picture(picture))
+}

@@ -1,5 +1,7 @@
 //! Opens the page with every piece. With `--pictures <folder>` it saves a picture of each view there and closes; a word
-//! after that takes only the ones whose names start with it.
+//! after that takes only the ones whose names start with it. With `--measure` it measures the background.
+mod measure;
+
 use slint::{ComponentHandle, Image, PhysicalSize, Rgb8Pixel, SharedPixelBuffer, Timer};
 use std::{
     cell::RefCell, collections::VecDeque, error::Error, fs::File, path::PathBuf, rc::Rc, time::Duration,
@@ -39,8 +41,9 @@ fn main() -> Result<(), Box<dyn Error>> {
     let mut arguments = std::env::args().skip(1);
     let folder = match (arguments.next().as_deref(), arguments.next()) {
         (None, _) => None,
+        (Some("--measure"), picture) => return measure::run(picture.map(PathBuf::from)),
         (Some("--pictures"), Some(folder)) => Some(PathBuf::from(folder)),
-        _ => return Err("only `--pictures <folder> [name]` is known".into()),
+        _ => return Err("only `--pictures <folder> [name]` and `--measure` are known".into()),
     };
     let named = arguments.next().unwrap_or_default();
     let wanted: Vec<_> = PICTURES
@@ -122,7 +125,7 @@ fn take(
     }
     Timer::single_shot(DRAWN, move || {
         let Some(shown) = page.upgrade() else { return };
-        if let Err(error) = save(&shown, folder.join(format!("{name}.png"))) {
+        if let Err(error) = save(shown.window(), folder.join(format!("{name}.png"))) {
             *failed.borrow_mut() = Some(error);
             let _ = slint::quit_event_loop();
             return;
@@ -131,8 +134,8 @@ fn take(
     });
 }
 
-fn save(page: &Page, path: PathBuf) -> Result<(), Box<dyn Error>> {
-    let picture = page.window().take_snapshot()?;
+fn save(window: &slint::Window, path: PathBuf) -> Result<(), Box<dyn Error>> {
+    let picture = window.take_snapshot()?;
     let mut file = png::Encoder::new(File::create(path)?, picture.width(), picture.height());
     file.set_color(png::ColorType::Rgba);
     file.set_depth(png::BitDepth::Eight);
