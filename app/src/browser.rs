@@ -38,3 +38,23 @@ pub fn open(address: &Url, failed: impl FnOnce(io::Error) + Send + 'static) {
         }
     });
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn only_a_web_address_is_opened() {
+        for other in [
+            "file:///C:/Windows/notepad.exe",
+            "xove-dev://signed-in",
+            "ms-settings:",
+        ] {
+            let (tell, told) = std::sync::mpsc::channel();
+            open(&Url::parse(other).unwrap(), move |error| {
+                tell.send(error.kind()).unwrap()
+            });
+            assert_eq!(told.try_recv(), Ok(io::ErrorKind::InvalidInput), "{other}");
+        }
+    }
+}

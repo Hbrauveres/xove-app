@@ -108,6 +108,7 @@ pub fn start<D: Door>(
         tell,
         out,
         under_way: None,
+        tabs: 0,
     };
     (Desk { asks, step }, to_do, work.run())
 }
@@ -141,6 +142,8 @@ struct Work<D> {
     tell: watch::Sender<Step>,
     out: mpsc::UnboundedSender<Do>,
     under_way: Option<UnderWay>,
+    /// Opened in the browser and not heard of since. Only the newest is waited for.
+    tabs: u32,
 }
 
 impl<D: Door> Work<D> {
@@ -150,6 +153,7 @@ impl<D: Door> Work<D> {
             let ask = tokio::select! {
                 ask = self.asked.recv() => ask,
                 () = sleep_until(until.unwrap_or_else(Instant::now)), if until.is_some() => {
+                    self.tabs = 0;
                     self.fail(Failed::TooLate);
                     continue;
                 }
@@ -160,19 +164,23 @@ impl<D: Door> Work<D> {
                     let one = UnderWay::new();
                     self.send(Do::OpenBrowser(self.door.address(&one.challenge(), another)));
                     self.under_way = Some(one);
+                    self.tabs += 1;
                     self.tell.send_replace(Step::Browser);
                 }
                 Some(Ask::Cancel) => self.over(),
                 Some(Ask::Link(link)) => {
                     self.send(Do::ComeForward);
                     let answer = read(&link, &self.scheme);
+                    if answer.is_some() {
+                        self.tabs = self.tabs.saturating_sub(1);
+                    }
                     // One it isn't waiting for only brings it forward.
                     if self.under_way.is_none() {
                         continue;
                     }
                     match answer {
                         None => {}
-                        Some(Err(why)) => self.fail(why),
+                        Some(Err(why)) => self.failed_in_a_tab(why),
                         Some(Ok(code)) => self.finish(&code).await,
                     }
                 }
@@ -181,13 +189,14 @@ impl<D: Door> Work<D> {
     }
 
     async fn finish(&mut self, code: &str) {
-        let Some(one) = self.under_way.take() else { return };
+        let Some(one) = &self.under_way else { return };
         self.tell.send_replace(Step::Finishing);
         let answer = self.door.trade(code, &one.secret).await;
         // What was asked meanwhile was for the one that has just ended.
         while self.asked.try_recv().is_ok() {}
         match answer {
             Ok(()) => {
+                (self.under_way, self.tabs) = (None, 0);
                 self.core.signed_in().await;
                 // Until there's something else to show, so no other screen comes for a moment.
                 let ready =
@@ -198,8 +207,17 @@ impl<D: Door> Work<D> {
             Err(Problem::NotReached) => self.fail(Failed::NotReached),
             Err(Problem::TooMany) => self.fail(Failed::TooManyTries),
             // The code was used, too old, or for another secret.
-            Err(Problem::Refused(_) | Problem::SignedOut) => self.fail(Failed::NotCompleted),
+            Err(Problem::Refused(_) | Problem::SignedOut) => self.failed_in_a_tab(Failed::NotCompleted),
         }
+    }
+
+    /// A link doesn't say which tab it's from. With more than one open, it may be an older one, and the newest goes on.
+    fn failed_in_a_tab(&mut self, why: Failed) {
+        if self.tabs == 0 {
+            return self.fail(why);
+        }
+        self.tell.send_replace(Step::Browser);
+        self.send(Do::Say(why));
     }
 
     fn fail(&mut self, why: Failed) {
@@ -407,6 +425,67 @@ mod tests {
         here.link(&format!("xove-dev://signed-in?code={CODE}")).await;
         let secret = here.door.traded.lock().unwrap()[0].1.clone();
         assert_eq!(BASE64_URL_SAFE_NO_PAD.encode(Sha256::digest(secret)), newest);
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn an_older_tab_that_fails_leaves_the_newest_one_alone() {
+        for (older, canceled) in [("error=login-failed", false), ("code=", false), ("code=", true)] {
+            let mut here = here().await;
+            here.desk.start(false);
+            if canceled {
+                here.desk.cancel();
+            }
+            here.desk.start(false);
+            pass(0).await;
+            let (_, newest) = (here.opened(), here.opened());
+            let used = Err(Problem::Refused("Used".into()));
+            let code = if older == "code=" {
+                here.door.answers.lock().unwrap().push_back(used.clone());
+                CODE
+            } else {
+                ""
+            };
+            here.link(&format!("xove-dev://signed-in?{older}{code}")).await;
+            pass(0).await;
+            assert_eq!(here.to_do.try_recv(), Ok(Do::Say(Failed::NotCompleted)));
+            assert_eq!(here.step(), Step::Browser);
+
+            let line = here.api.will_connect();
+            here.link(&format!("xove-dev://signed-in?code={CODE}")).await;
+            picture(&line, 1, "null");
+            pass(0).await;
+            assert_eq!(here.core.now().borrow().link, Link::Live);
+            let secret = here.door.traded.lock().unwrap().last().unwrap().1.clone();
+            assert_eq!(BASE64_URL_SAFE_NO_PAD.encode(Sha256::digest(secret)), newest);
+        }
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn another_account_canceled_changes_nothing_and_done_takes_its_place() {
+        let mut here = here().await;
+        here.api.will_say_who(Ok(serde_json::from_str(
+            r#"{"code":"BBBBBBBB","name":"Bia","picture":null,"status":"MEMBER","confirm":true}"#,
+        )
+        .unwrap()));
+        here.api.has_session("bias");
+        here.core.signed_in().await;
+        pass(0).await;
+        assert!(here.core.now().borrow().asks_who());
+        here.desk.start(true);
+        here.desk.cancel();
+        pass(0).await;
+        assert!(here.core.now().borrow().asks_who() && here.step() == Step::None);
+
+        here.desk.start(true);
+        pass(0).await;
+        here.opened();
+        here.opened();
+        let line = here.api.will_connect();
+        here.link(&format!("xove-dev://signed-in?code={CODE}")).await;
+        picture(&line, 1, "null");
+        pass(0).await;
+        let me = here.core.now().borrow().me.clone().unwrap();
+        assert_eq!((me.name.as_str(), me.confirm), ("Ana", false));
     }
 
     #[tokio::test(start_paused = true)]

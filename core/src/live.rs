@@ -6,7 +6,7 @@ use crate::{
 };
 use eventsource_stream::Eventsource;
 use futures_util::StreamExt;
-use std::{pin::pin, time::Duration};
+use std::{collections::VecDeque, pin::pin, time::Duration};
 use tokio::{
     sync::{mpsc, oneshot, watch},
     time::{Instant, sleep_until},
@@ -18,7 +18,7 @@ const LONGEST_WAIT: Duration = Duration::from_secs(30);
 const SILENCE: Duration = Duration::from_secs(60);
 
 /// What following needs from the API. The tests have one of their own.
-pub trait Server: Send + Sync + 'static {
+pub trait Server: Clone + Send + Sync + 'static {
     fn me(&self) -> impl Future<Output = Result<Me, Problem>> + Send;
     fn events(&self) -> impl Future<Output = Result<Incoming, Problem>> + Send;
     /// Asks for a seat, or a place in the queue. `video` is my connection to the video room, when I'm already in it.
@@ -28,8 +28,8 @@ pub trait Server: Send + Sync + 'static {
     fn turn_down(&self) -> impl Future<Output = Result<(), Problem>> + Send;
     /// "It's me", when the API asks.
     fn confirm(&self) -> impl Future<Output = Result<(), Problem>> + Send;
-    /// Ends the session, here and at the API.
-    fn sign_out(&self) -> impl Future<Output = ()> + Send;
+    /// Ends the session: here at once, and at the API when what it gives back is done.
+    fn sign_out(&self) -> impl Future<Output = ()> + Send + 'static;
     /// The session everything is asked with. It's who I am: never printed or shown.
     fn session(&self) -> Option<String>;
     /// Drops a session the API no longer takes.
@@ -47,6 +47,8 @@ enum Ask {
     SignedIn(oneshot::Sender<()>),
     ItsMe,
     SignOut,
+    /// Answered once what was asked before it is done.
+    Settled(oneshot::Sender<()>),
     /// Not to wait until this moment.
     TryNow(Instant),
 }
@@ -110,6 +112,13 @@ impl Core {
         self.ask(Ask::SignOut);
     }
 
+    /// Waits until the API was told of a sign out asked before this.
+    pub async fn settled(&self) {
+        let (tell, told) = oneshot::channel();
+        self.ask(Ask::Settled(tell));
+        let _ = told.await;
+    }
+
     /// Tries to connect at once, instead of at the next try. During a try there's nothing to hurry.
     pub fn try_now(&self) {
         let again = self.now.borrow().again;
@@ -131,12 +140,14 @@ pub fn start<S: Server>(server: S) -> (Core, impl Future<Output = ()> + Send) {
         server,
         tell,
         asked,
+        held: VecDeque::new(),
         forgotten: false,
         leaving: false,
         accepting: false,
         video: None,
         tries: 0,
         session: None,
+        had_none: false,
     };
     (Core { now, asks }, follower.run())
 }
@@ -166,6 +177,8 @@ struct Follower<S> {
     server: S,
     tell: watch::Sender<Now>,
     asked: mpsc::UnboundedReceiver<Ask>,
+    /// Asked during a call, and looked at after it.
+    held: VecDeque<Ask>,
     /// The API no longer knows of the seat I had. It shows as mine until the API answers, so the video stays.
     forgotten: bool,
     /// I gave my place up, and the API hasn't answered yet.
@@ -177,6 +190,8 @@ struct Follower<S> {
     tries: u32,
     /// The one this connection was made with. A no for an older one says nothing about the one there is now.
     session: Option<String>,
+    /// The no before this one was for having no session. One the API made for that isn't someone signed in.
+    had_none: bool,
 }
 
 impl<S: Server> Follower<S> {
@@ -192,8 +207,10 @@ impl<S: Server> Follower<S> {
                 Some(End::Dropped) => return,
                 Some(End::SignedIn(tell)) => self.start_over(tell),
                 Some(End::SignedOut) => {
+                    // Whoever hears of it finds no session any more.
+                    let goodbye = self.server.sign_out();
                     self.tell.send_replace(Now::signed_out(false));
-                    self.server.sign_out().await;
+                    goodbye.await;
                     if !self.wait_for_a_session().await {
                         return;
                     }
@@ -202,10 +219,12 @@ impl<S: Server> Follower<S> {
                     let ended = self.server.session();
                     if ended != self.session {
                         // The no was for the session before it.
+                        self.had_none = self.session.is_none();
                         continue;
                     }
                     self.server.forget();
-                    self.tell.send_replace(Now::signed_out(ended.is_some()));
+                    self.tell
+                        .send_replace(Now::signed_out(ended.is_some() && !self.had_none));
                     if !self.wait_for_a_session().await {
                         return;
                     }
@@ -222,7 +241,7 @@ impl<S: Server> Follower<S> {
         loop {
             tokio::select! {
                 () = sleep_until(again) => break,
-                ask = self.asked.recv() => match ask {
+                ask = self.next_ask() => match ask {
                     Some(Ask::TryNow(when)) if when == again => break,
                     // Kept until the API can be asked.
                     ask => if let Err(end) = self.keep_or_end(ask) {
@@ -238,12 +257,13 @@ impl<S: Server> Follower<S> {
     /// False when nobody is interested any more.
     async fn wait_for_a_session(&mut self) -> bool {
         loop {
-            match self.asked.recv().await {
+            match self.next_ask().await {
                 None => return false,
                 Some(Ask::SignedIn(tell)) => {
                     self.start_over(tell);
                     return true;
                 }
+                Some(Ask::Settled(tell)) => drop(tell.send(())),
                 // Signed out, there's nothing to ask.
                 Some(_) => {}
             }
@@ -252,7 +272,8 @@ impl<S: Server> Follower<S> {
 
     fn start_over(&mut self, tell: oneshot::Sender<()>) {
         (self.forgotten, self.leaving, self.accepting) = (false, false, false);
-        (self.video, self.tries) = (None, 0);
+        (self.video, self.tries, self.had_none) = (None, 0, false);
+        self.held.clear();
         self.tell.send_replace(Now::default());
         let _ = tell.send(());
     }
@@ -268,7 +289,9 @@ impl<S: Server> Follower<S> {
     async fn follow_until_it_ends(&mut self) -> Result<End, End> {
         // It also gives the token the API wants back with everything asked of it.
         self.session = self.server.session();
-        let me = self.server.me().await?;
+        let server = self.server.clone();
+        let me = self.during(server.me()).await??;
+        self.had_none = false;
         // The API may have renewed it.
         self.session = self.server.session();
         let asks_who = me.confirm;
@@ -282,7 +305,7 @@ impl<S: Server> Follower<S> {
             // Not in yet: following the events is being here.
             self.wait_for_who().await?;
         }
-        let parts = self.server.events().await?;
+        let parts = self.during(server.events()).await??;
         let mut messages = pin!(
             tokio_stream::StreamExt::timeout(parts, SILENCE)
                 .map(|part| part.unwrap_or(Err(Problem::NotReached)))
@@ -304,7 +327,7 @@ impl<S: Server> Follower<S> {
                         self.hear(event);
                     }
                 }
-                ask = self.asked.recv() => {
+                ask = self.next_ask() => {
                     // Something new is asked at once, whatever the last one waits for.
                     if !matches!(ask, Some(Ask::Video(_) | Ask::TryNow(_))) {
                         (asked_tries, ask_again) = (0, None);
@@ -318,12 +341,12 @@ impl<S: Server> Follower<S> {
             if ask_again.is_none() && self.tell.borrow().link == Link::Live {
                 match self.speak().await {
                     Ok(()) => asked_tries = 0,
-                    Err(Problem::SignedOut) => return Err(Problem::SignedOut.into()),
-                    Err(_) => {
+                    Err(End::Failed(Problem::NotReached | Problem::TooMany | Problem::Refused(_))) => {
                         self.change(|now| now.seat_problem = Some(NO_ANSWER.into()));
                         ask_again = Some(Instant::now() + wait(asked_tries));
                         asked_tries += 1;
                     }
+                    Err(end) => return Err(end),
                 }
             }
         }
@@ -331,31 +354,28 @@ impl<S: Server> Follower<S> {
 
     async fn wait_for_who(&mut self) -> Result<(), End> {
         loop {
-            match self.asked.recv().await {
+            match self.next_ask().await {
                 Some(Ask::ItsMe) => break,
                 ask => self.keep_or_end(ask)?,
             }
         }
-        self.server.confirm().await?;
-        self.change(|now| {
-            if let Some(me) = &mut now.me {
-                me.confirm = false;
-            }
-        });
-        Ok(())
+        // The card stays until there's something else to show.
+        let server = self.server.clone();
+        Ok(self.during(server.confirm()).await??)
     }
 
     /// Asks the API what it hasn't answered yet. A no is an answer; anything else is asked again later.
-    async fn speak(&mut self) -> Result<(), Problem> {
+    async fn speak(&mut self) -> Result<(), End> {
+        let server = self.server.clone();
         if self.leaving {
-            let answer = refusable(self.server.turn_down().await)?;
+            let answer = refusable(self.during(server.turn_down()).await?)?;
             self.leaving = false;
             // It gives up a place or an offer; a seat I already have stays.
             let had = self.tell.borrow().seat;
             self.answered(answer.map(|()| if had == Seat::In { had } else { Seat::Out }));
         }
         if self.accepting && self.tell.borrow().seat != Seat::In {
-            let answer = refusable(self.server.accept().await)?;
+            let answer = refusable(self.during(server.accept()).await?)?;
             if answer.is_ok() {
                 self.change(|now| now.entered = true);
             }
@@ -363,7 +383,8 @@ impl<S: Server> Follower<S> {
         }
         self.accepting = false;
         if self.needs_seat() {
-            let answer = refusable(self.server.enter(self.video.as_deref()).await)?;
+            let video = self.video.clone();
+            let answer = refusable(self.during(server.enter(video.as_deref())).await?)?;
             self.forgotten = false;
             if answer.is_err() {
                 self.change(|now| (now.entered, now.seat) = (false, Seat::Out));
@@ -371,6 +392,27 @@ impl<S: Server> Follower<S> {
             self.answered(answer);
         }
         Ok(())
+    }
+
+    async fn next_ask(&mut self) -> Option<Ask> {
+        match self.held.pop_front() {
+            Some(ask) => Some(ask),
+            None => self.asked.recv().await,
+        }
+    }
+
+    /// A call's answer. What ends the following doesn't wait for it: with no network that takes a while.
+    async fn during<T>(&mut self, call: impl Future<Output = T>) -> Result<T, End> {
+        let mut call = pin!(call);
+        loop {
+            tokio::select! {
+                answer = &mut call => return Ok(answer),
+                ask = self.asked.recv() => match ask {
+                    None | Some(Ask::SessionEnded | Ask::SignedIn(_) | Ask::SignOut) => self.keep_or_end(ask)?,
+                    Some(ask) => self.held.push_back(ask),
+                }
+            }
+        }
     }
 
     fn hear(&mut self, event: Event) {
@@ -430,6 +472,7 @@ impl<S: Server> Follower<S> {
             Ask::TakenOver => self.change(|now| now.entered = false),
             // For a wait that's already over, or a question already answered.
             Ask::TryNow(_) | Ask::ItsMe => {}
+            Ask::Settled(tell) => drop(tell.send(())),
             Ask::SessionEnded | Ask::SignedIn(_) | Ask::SignOut => unreachable!("they end the following"),
         }
     }
@@ -483,6 +526,10 @@ pub(crate) mod tests {
         asked: Vec<(u64, String)>,
         me: VecDeque<Result<Me, Problem>>,
         confirmed: VecDeque<Problem>,
+        /// Who I am takes as long as a call may.
+        slow: bool,
+        /// Comes with the next answer about who I am.
+        gives_session: Option<String>,
         session: Option<String>,
         turned_down: VecDeque<Problem>,
         streams: VecDeque<Result<Incoming, Problem>>,
@@ -496,6 +543,8 @@ pub(crate) mod tests {
                 asked: Vec::new(),
                 me: VecDeque::new(),
                 confirmed: VecDeque::new(),
+                slow: false,
+                gives_session: None,
                 session: Some("first".into()),
                 turned_down: VecDeque::new(),
                 streams: VecDeque::new(),
@@ -521,7 +570,7 @@ pub(crate) mod tests {
             self.0.lock().unwrap().me.push_back(answer);
         }
 
-        fn has_session(&self, session: &str) {
+        pub(crate) fn has_session(&self, session: &str) {
             self.0.lock().unwrap().session = Some(session.into());
         }
 
@@ -561,6 +610,16 @@ pub(crate) mod tests {
     impl Server for MadeUp {
         async fn me(&self) -> Result<Me, Problem> {
             self.note("me");
+            let (slow, given) = {
+                let mut s = self.0.lock().unwrap();
+                (s.slow, s.gives_session.take())
+            };
+            if slow {
+                tokio::time::sleep(Duration::from_secs(10)).await;
+            }
+            if given.is_some() {
+                self.0.lock().unwrap().session = given;
+            }
             match self.0.lock().unwrap().me.pop_front() {
                 Some(answer) => answer,
                 None => Ok(serde_json::from_str(ME).unwrap()),
@@ -592,9 +651,13 @@ pub(crate) mod tests {
             self.note("confirm");
             self.0.lock().unwrap().confirmed.pop_front().map_or(Ok(()), Err)
         }
-        async fn sign_out(&self) {
-            self.note("sign out");
+        fn sign_out(&self) -> impl Future<Output = ()> + Send + 'static {
             self.forget();
+            let api = self.clone();
+            async move {
+                tokio::time::sleep(Duration::from_millis(100)).await;
+                api.note("sign out");
+            }
         }
         fn session(&self) -> Option<String> {
             self.0.lock().unwrap().session.clone()
@@ -1110,7 +1173,11 @@ pub(crate) mod tests {
         assert_eq!(core.now().borrow().opening(), Opening::WhoIsIt);
         core.its_me();
         pass(0).await;
-        assert_eq!(core.now().borrow().opening(), Opening::First);
+        assert_eq!(
+            core.now().borrow().opening(),
+            Opening::WhoIsIt,
+            "until there's something to show"
+        );
         picture(&line, 1, "null");
         pass(0).await;
         assert_eq!(core.now().borrow().opening(), Opening::Done);
@@ -1183,8 +1250,9 @@ pub(crate) mod tests {
 
     #[tokio::test(start_paused = true)]
     async fn signing_out_works_at_any_moment_and_says_nothing_ended() {
-        for moment in ["live", "cut", "asked who"] {
+        for moment in ["live", "cut", "asked who", "during a try"] {
             let api = MadeUp::new();
+            api.0.lock().unwrap().slow = moment == "during a try";
             if moment == "asked who" {
                 api.will_say_who(who(true));
             }
@@ -1197,6 +1265,12 @@ pub(crate) mod tests {
                 pass(0).await;
             }
             core.sign_out();
+            let mut news = core.now();
+            news.wait_for(|now| now.link == Link::SignedOut).await.unwrap();
+            assert_eq!(api.session(), None, "{moment}: gone before anyone hears of it");
+            assert!(api.asked("sign out").is_empty());
+            core.settled().await;
+            assert_eq!(api.asked("sign out").len(), 1, "{moment}");
             pass(100).await;
             assert_eq!(*core.now().borrow(), Now::signed_out(false), "{moment}");
             assert_eq!(api.asked("sign out").len(), 1);
@@ -1212,6 +1286,32 @@ pub(crate) mod tests {
         let (core, _work) = following(&api);
         pass(0).await;
         assert_eq!(*core.now().borrow(), Now::signed_out(false));
+
+        // Nor when the API's no brings a session of nobody.
+        let api = MadeUp::new();
+        api.forget();
+        api.0.lock().unwrap().gives_session = Some("nobody".into());
+        api.will_say_who(Err(Problem::SignedOut));
+        api.will_say_who(Err(Problem::SignedOut));
+        let (core, _work) = following(&api);
+        pass(0).await;
+        assert_eq!(*core.now().borrow(), Now::signed_out(false));
+        assert_eq!(api.session(), None);
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn what_is_asked_during_a_call_is_done_after_it() {
+        let api = MadeUp::new();
+        api.0.lock().unwrap().slow = true;
+        let line = api.will_connect();
+        let (core, _work) = following(&api);
+        pass(1).await;
+        core.enter();
+        core.settled().await;
+        api.will_seat(Ok(Seat::In));
+        picture(&line, 1, "null");
+        pass(0).await;
+        assert_eq!(core.now().borrow().seat, Seat::In);
     }
 
     #[tokio::test(start_paused = true)]

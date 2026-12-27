@@ -86,9 +86,10 @@ pub fn been_here(file: &Path) -> bool {
 pub async fn follow(mut news: watch::Receiver<Now>, api: Api, file: PathBuf, kept: impl Fn()) {
     let mut last = read(&file);
     loop {
-        news.borrow_and_update();
+        let known = news.borrow_and_update().me.is_some();
         let session = api.session();
-        if session != last {
+        // Only one that's someone's: the API said whose.
+        if session != last && (known || session.is_none()) {
             if let Err(error) = write(&file, session.as_deref()) {
                 eprintln!("The session wasn't saved: {error}");
             }
@@ -122,6 +123,13 @@ mod tests {
         assert!(!been_here(&file));
         assert!(api.use_session("my-session"));
         tell.send_replace(Now::default());
+        tokio::time::sleep(std::time::Duration::from_millis(20)).await;
+        assert!(!file.exists() && !been_here(&file), "nobody's yet");
+        let me = r#"{"code":"A","name":"Ana","picture":null,"status":"MEMBER"}"#;
+        tell.send_replace(Now {
+            me: serde_json::from_str(me).ok(),
+            ..Now::default()
+        });
         noted.recv().await.unwrap();
         assert_eq!(read(&file).as_deref(), Some("my-session"));
         assert!(been_here(&file));

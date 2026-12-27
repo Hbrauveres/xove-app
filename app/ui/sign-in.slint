@@ -37,7 +37,8 @@ export component SignIn inherits Card {
     banner: root.shown == Step.is-this-you ? root.person.banner : { };
 
     function follow() {
-        if !root.on || root.shown == root.step {
+        // Out of sight, or only now coming: there's nothing to see leave.
+        if !root.on || root.opacity < 0.1 || root.shown == root.step {
             root.shown = root.step;
             root.leaving = false;
         } else {

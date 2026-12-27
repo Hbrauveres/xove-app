@@ -100,7 +100,9 @@ fn act(
 }
 
 async fn say(toasts: ToastLine, mut words: UnboundedReceiver<&'static str>, mut news: watch::Receiver<Now>) {
-    let mut link = news.borrow_and_update().link;
+    // It may have ended before this started to look.
+    let mut link = Link::Connecting;
+    news.mark_changed();
     loop {
         tokio::select! {
             said = words.recv() => match said {
@@ -170,4 +172,26 @@ pub fn toasts(window: &AppWindow) -> ToastLine {
     toasts.on_dismiss(move || dismissed.dismiss());
     toasts.on_hold(move |on| held.hold(on));
     line
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[tokio::test]
+    async fn a_session_that_ended_before_anyone_looked_is_still_said() {
+        i_slint_backend_testing::init_no_event_loop();
+        for (ended, said) in [(true, 1), (false, 0)] {
+            let shown: Rc<std::cell::RefCell<Vec<String>>> = Rc::default();
+            let seen = shown.clone();
+            let toasts = ToastLine::new(move |pile| {
+                *seen.borrow_mut() = pile.iter().map(|card| card.text.clone()).collect();
+            });
+            let (_news, now) = watch::channel(Now::signed_out(ended));
+            let (_tell, words) = tokio::sync::mpsc::unbounded_channel();
+            let saying = say(toasts, words, now);
+            let _ = tokio::time::timeout(std::time::Duration::from_millis(50), saying).await;
+            assert_eq!(shown.borrow().len(), said);
+        }
+    }
 }

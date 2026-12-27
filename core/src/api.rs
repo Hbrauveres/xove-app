@@ -125,7 +125,11 @@ impl Api {
 
     fn request(&self, method: Method, path: &str) -> Result<RequestBuilder, Problem> {
         let url = self.address.join(path).map_err(|_| Problem::NotReached)?;
-        Ok(self.client.request(method, url))
+        // Without it the API makes a session of nobody for each no, to remember what a page wanted.
+        Ok(self
+            .client
+            .request(method, url)
+            .header("X-Requested-With", "XMLHttpRequest"))
     }
 
     async fn post(&self, path: &str, body: Option<Value>) -> Result<Response, Problem> {
@@ -176,19 +180,26 @@ impl Server for Api {
         self.post("/api/me/confirm", None).await.map(drop)
     }
 
-    async fn sign_out(&self) {
+    fn sign_out(&self) -> impl Future<Output = ()> + Send + 'static {
         let token = self.cookies.value("XSRF-TOKEN", &self.address);
         let session = self.session();
         // First, so a new sign-in can't be mixed up with this one.
         self.forget();
-        if let (Some(session), Some(token), Ok(url)) = (session, token, self.address.join("/api/auth/logout"))
-        {
+        let all = (session, token, self.address.join("/api/auth/logout"));
+        let call = if let (Some(session), Some(token), Ok(url)) = all {
             let call = self
                 .apart
                 .post(url)
                 .header("Cookie", format!("XOVE_SESSION={session}; XSRF-TOKEN={token}"))
                 .header("X-XSRF-TOKEN", token);
-            let _ = call.timeout(GOODBYE).send().await;
+            Some(call.timeout(GOODBYE))
+        } else {
+            None
+        };
+        async move {
+            if let Some(call) = call {
+                let _ = call.send().await;
+            }
         }
     }
 

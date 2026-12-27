@@ -142,16 +142,30 @@ pub async fn listen(name: String, given: impl Fn(String)) -> io::Result<()> {
             .reject_remote_clients(true)
             .create(&pipe)
     };
-    let mut door = open(true)?;
+    let mut door = made(|| open(true)).await?;
     loop {
-        door.connect().await?;
+        if door.connect().await.is_err() {
+            door = made(|| open(false)).await?;
+            continue;
+        }
         let caller = door;
         // Before this one is heard, so there's always one to call.
-        door = open(false)?;
+        door = made(|| open(false)).await?;
         if let Ok(Some(link)) = timeout(PATIENCE, hear(caller)).await {
             given(link);
         }
     }
+}
+
+/// A Xovê that's still closing holds the name for a moment.
+async fn made(open: impl Fn() -> io::Result<NamedPipeServer>) -> io::Result<NamedPipeServer> {
+    for _ in 0..TRIES {
+        if let Ok(door) = open() {
+            return Ok(door);
+        }
+        tokio::time::sleep(Duration::from_millis(250)).await;
+    }
+    open()
 }
 
 async fn hear(caller: NamedPipeServer) -> Option<String> {
@@ -204,5 +218,27 @@ mod tests {
         });
         handed.await.unwrap();
         listening.abort();
+    }
+
+    #[tokio::test]
+    async fn it_waits_for_the_one_before_it_to_be_gone() {
+        let name = format!("test link after {}", std::process::id());
+        let before = tokio::spawn(listen(name.clone(), |_| ()));
+        tokio::time::sleep(Duration::from_millis(100)).await;
+        let (tell, told) = mpsc::channel();
+        let after = tokio::spawn(listen(name.clone(), move |link| tell.send(link).unwrap()));
+        tokio::time::sleep(Duration::from_millis(100)).await;
+        before.abort();
+        let _ = before.await;
+        tokio::task::spawn_blocking(move || {
+            hand_over(&name, "xove-dev://a").unwrap();
+            assert_eq!(
+                told.recv_timeout(Duration::from_secs(5)).as_deref(),
+                Ok("xove-dev://a")
+            );
+        })
+        .await
+        .unwrap();
+        after.abort();
     }
 }

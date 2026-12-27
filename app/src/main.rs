@@ -222,6 +222,7 @@ fn app(
         },
     ));
     let (close, closing) = tokio::sync::watch::channel(false);
+    let leaving = core.clone();
     let video = match setting("XOVE_LIVEKIT_TOKEN") {
         Some(token) => {
             window.set_video_address(addresses.livekit.as_str().into());
@@ -242,7 +243,9 @@ fn app(
     watch::closed();
     // The video server is told we left, instead of finding out by itself.
     let _ = close.send(true);
-    let _ = work.block_on(async { tokio::time::timeout(LEAVING, video).await });
+    // And the API of a sign out that was just asked.
+    let left = async { tokio::join!(video, leaving.settled()) };
+    let _ = work.block_on(async { tokio::time::timeout(LEAVING, left).await });
     work.shutdown_background();
     Ok(())
 }
@@ -521,6 +524,22 @@ mod tests {
         let (face, foot) = (edges("Hugo Barros").0, edges("Use another account").1);
         let middle = f32::midpoint(face - 36.0, foot + 30.0);
         assert!((middle - f32::midpoint(36.0, 720.0)).abs() <= 1.0, "{middle}");
+    }
+
+    #[test]
+    fn signed_out_the_step_from_before_never_comes_back() {
+        let window = signing_in();
+        set_motion_preference(MotionPreference::NoPreference);
+        window.set_showing(Showing::Browser);
+        settle();
+        window.set_showing(Showing::App);
+        settle();
+        window.set_showing(Showing::SignIn);
+        for _ in 0..60 {
+            mock_elapsed_time(Duration::from_millis(8));
+            assert!(!says(&window, "Continue in your browser"));
+        }
+        assert!(says(&window, "Continue with Google"));
     }
 
     #[test]
