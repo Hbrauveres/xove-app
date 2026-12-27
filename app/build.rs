@@ -10,4 +10,10 @@ fn main() {
         // The tests find a piece by its name. The version people get has none of it.
         .with_debug_info(std::env::var_os("CARGO_CFG_DEBUG_ASSERTIONS").is_some());
     slint_build::compile_with_config("ui/window.slint", config).expect("ui/window.slint");
+    // What Windows and the browsers call the program, as in "Open Xovê?". Without it they say "xove.exe".
+    if std::env::var_os("CARGO_CFG_WINDOWS").is_some() {
+        let mut about = winresource::WindowsResource::new();
+        about.set("FileDescription", "Xovê").set("ProductName", "Xovê");
+        about.compile().expect("the name inside the program");
+    }
 }

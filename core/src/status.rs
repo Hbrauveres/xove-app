@@ -193,7 +193,7 @@ mod tests {
         now.room = None;
         assert_eq!(me_line(&now), "Ana, waiting to be let in");
         assert_eq!(people_line(&now), "Unknown");
-        assert_eq!(me_line(&Now::signed_out()), "Nobody yet");
+        assert_eq!(me_line(&Now::signed_out(true)), "Nobody yet");
     }
 
     #[test]

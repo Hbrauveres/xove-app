@@ -1,10 +1,15 @@
 //! Xovê for Windows. For now, its window says what the app knows, in plain text.
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
+mod browser;
 mod crash;
 mod frame;
+mod link;
 mod one;
 mod opening;
+mod person;
 mod place;
+mod saved;
+mod signing;
 mod video;
 mod watch;
 mod window;
@@ -22,10 +27,11 @@ use video::Pass;
 use watch::Stage;
 use window::Opens;
 use xove_core::{
-    addresses::Addresses,
+    addresses::{Addresses, link_of},
     api::Api,
     live::{self, Core},
     now::{Link, Now, Seat},
+    sign_in,
     status::{self, Video},
 };
 
@@ -57,7 +63,12 @@ fn main() -> Result<(), Box<dyn Error>> {
         },
         None => None,
     };
-    let addresses = Addresses::from_settings(setting)?;
+    // Windows started this one for a link. It's for the Xovê that registered it, whatever this one's settings say.
+    let linked = link::opened();
+    let addresses = Addresses::from_settings(|name| match &linked {
+        Some(linked) if name == "XOVE_API_URL" => Some(linked.api.clone()),
+        _ => setting(name),
+    })?;
     // Each server's Xovê is a program of its own: two of them can be open side by side.
     let host = addresses.api.host_str().unwrap_or("Xovê");
     let name = addresses
@@ -77,6 +88,11 @@ fn main() -> Result<(), Box<dyn Error>> {
     let only = match one::first(&name) {
         Ok(Some(only)) => Some(only),
         Ok(None) => {
+            if let Some(linked) = &linked
+                && let Err(error) = link::hand_over(&name, &linked.link)
+            {
+                eprintln!("The open Xovê didn't take the link: {error}");
+            }
             println!("Xovê is already open: it's in front now.");
             return Ok(());
         }
@@ -86,6 +102,7 @@ fn main() -> Result<(), Box<dyn Error>> {
             None
         }
     };
+    let session = folder.as_ref().map(|folder| folder.join("session"));
     let place = folder.map(|folder| folder.join("window.json"));
     let how = match &ended {
         None => Opens::AsUsual,
@@ -102,12 +119,28 @@ fn main() -> Result<(), Box<dyn Error>> {
     if let Some(session) = setting("XOVE_SESSION") {
         api.use_test_session(&session)?;
     }
+    // A borrowed one is never kept, nor takes the place of the one that is.
+    let session = session.filter(|_| setting("XOVE_SESSION").is_none());
+    if let Some(kept) = session.as_deref().and_then(saved::read) {
+        api.use_session(&kept);
+    }
+    let scheme = link_of(&addresses.api);
+    if let Err(error) =
+        watch::this_program().and_then(|program| link::register(scheme, &program, addresses.api.as_str()))
+    {
+        eprintln!("The browser can't open Xovê when a sign-in is over: {error}");
+    }
     if let Err(error) = watch::start(restarted) {
         eprintln!("Nobody watches for a crash: {error}");
     }
     watch::crash_on_purpose(if restarted { Stage::Restarted } else { Stage::First });
     // To the person it's a crash too: the window is gone. The screen's driver can cause it.
-    app(&addresses, api, only, place, how).or_else(|error| watch::failed(&*error))
+    let mine = signing::Mine {
+        name,
+        scheme,
+        session,
+    };
+    app(&addresses, api, only, place, how, mine).or_else(|error| watch::failed(&*error))
 }
 
 /// After a second crash in a row: a window that says so and waits, and nothing else.
@@ -152,6 +185,7 @@ fn app(
     only: Option<First>,
     place: Option<PathBuf>,
     how: Opens,
+    mine: signing::Mine,
 ) -> Result<(), Box<dyn Error>> {
     let (core, following) = live::start(api.clone());
 
@@ -173,13 +207,22 @@ fn app(
     work.spawn(following);
     work.spawn(show_now(core.now(), window.as_weak()));
     let shown = window.as_weak();
-    work.spawn(opening::follow(core.now(), move |showing, seconds| {
-        let _ = shown.upgrade_in_event_loop(move |window| {
-            window.set_seconds(seconds.map_or(-1, |seconds| seconds as i32));
-            window.set_showing(showing);
-        });
-    }));
+    let (desk, to_do, signing) = sign_in::start(api.clone(), core.clone(), mine.scheme.into());
+    work.spawn(signing);
+    let ready = signing::connect(&window, &work, &api, &core, &desk, to_do, mine);
+    work.spawn(opening::follow(
+        core.now(),
+        desk.step(),
+        ready,
+        move |showing, seconds| {
+            let _ = shown.upgrade_in_event_loop(move |window| {
+                window.set_seconds(seconds.map_or(-1, |seconds| seconds as i32));
+                window.set_showing(showing);
+            });
+        },
+    ));
     let (close, closing) = tokio::sync::watch::channel(false);
+    let leaving = core.clone();
     let video = match setting("XOVE_LIVEKIT_TOKEN") {
         Some(token) => {
             window.set_video_address(addresses.livekit.as_str().into());
@@ -200,7 +243,9 @@ fn app(
     watch::closed();
     // The video server is told we left, instead of finding out by itself.
     let _ = close.send(true);
-    let _ = work.block_on(async { tokio::time::timeout(LEAVING, video).await });
+    // And the API of a sign out that was just asked.
+    let left = async { tokio::join!(video, leaving.settled()) };
+    let _ = work.block_on(async { tokio::time::timeout(LEAVING, left).await });
     work.shutdown_background();
     Ok(())
 }
@@ -358,5 +403,291 @@ mod tests {
                 assert!(says(&window, words), "{showing:?}: {words}");
             }
         }
+    }
+
+    /// Everything on the way: what leaves, then what arrives.
+    fn settle() {
+        (0..20).for_each(|_| mock_elapsed_time(Duration::from_millis(50)));
+    }
+
+    fn press(window: &AppWindow, name: &str) {
+        let found: Vec<_> = ElementHandle::find_by_accessible_label(window, name).collect();
+        assert_eq!(found.len(), 1, "{name}");
+        found[0].invoke_accessible_default_action();
+    }
+
+    fn hugo() -> Person {
+        Person {
+            name: "Hugo Barros".into(),
+            first_name: "Hugo".into(),
+            initials: "HB".into(),
+            tag: "CZ7Z-YB3S".into(),
+            email: "hugo@example.com".into(),
+            ..Person::default()
+        }
+    }
+
+    fn signing_in() -> AppWindow {
+        i_slint_backend_testing::init_no_event_loop();
+        let window = AppWindow::new().unwrap();
+        window.set_person(hugo());
+        window.show().unwrap();
+        window.set_showing(Showing::SignIn);
+        settle();
+        window
+    }
+
+    #[test]
+    fn each_step_of_signing_in_says_what_to_do_and_only_that() {
+        let window = signing_in();
+        let steps: [(Showing, &[&str]); 3] = [
+            (
+                Showing::SignIn,
+                &[
+                    "Start sharing on Xovê",
+                    "Sign in to continue.",
+                    "Continue with Google",
+                ],
+            ),
+            (
+                Showing::Browser,
+                &["Continue in your browser", "Open browser", "Cancel"],
+            ),
+            (
+                Showing::IsThisYou,
+                &[
+                    "Is this you?",
+                    "Hugo Barros",
+                    "CZ7Z-YB3S",
+                    "hugo@example.com",
+                    "Continue as Hugo",
+                    "Use another account",
+                ],
+            ),
+        ];
+        for (showing, _) in steps {
+            window.set_showing(showing);
+            settle();
+            for (other, words) in &steps {
+                for words in *words {
+                    assert_eq!(says(&window, words), *other == showing, "{showing:?}: {words}");
+                }
+            }
+            assert!(!says(&window, "Connection lost"));
+        }
+        window.set_showing(Showing::App);
+        settle();
+        assert!(!says(&window, "Is this you?") && says(&window, "Sign out"));
+        window.set_showing(Showing::NoConnection);
+        settle();
+        assert!(says(&window, "Connection lost") && !says(&window, "Is this you?"));
+    }
+
+    #[test]
+    fn one_step_leaves_before_the_next_one_comes() {
+        let window = signing_in();
+        set_motion_preference(MotionPreference::NoPreference);
+        window.set_showing(Showing::Browser);
+        for _ in 0..40 {
+            mock_elapsed_time(Duration::from_millis(10));
+            let both = says(&window, "Continue with Google") && says(&window, "Open browser");
+            assert!(!both);
+        }
+        assert!(says(&window, "Open browser"));
+        // Changed its mind halfway: it's back to where it was.
+        window.set_showing(Showing::SignIn);
+        mock_elapsed_time(Duration::from_millis(30));
+        window.set_showing(Showing::Browser);
+        settle();
+        assert!(says(&window, "Open browser") && !says(&window, "Continue with Google"));
+    }
+
+    #[test]
+    fn nothing_scrolls_while_the_card_grows_to_its_next_step() {
+        let window = signing_in();
+        set_motion_preference(MotionPreference::NoPreference);
+        window.window().set_size(slint::LogicalSize::new(1280.0, 720.0));
+        settle();
+        // The keyboard goes to the step's button when the card is still as small as the one before.
+        window.set_showing(Showing::IsThisYou);
+        // As often as a screen draws.
+        (0..100).for_each(|_| mock_elapsed_time(Duration::from_millis(8)));
+        let edges = |name| {
+            let found = ElementHandle::find_by_accessible_label(&window, name)
+                .next()
+                .unwrap();
+            let top = found.absolute_position().y;
+            (top, top + found.size().height)
+        };
+        // The card is in the middle of what's under the bar, and what's in it keeps its distance from both its ends:
+        // `card-top` over the face, which has the person's name, and `card-under`.
+        let (face, foot) = (edges("Hugo Barros").0, edges("Use another account").1);
+        let middle = f32::midpoint(face - 36.0, foot + 30.0);
+        assert!((middle - f32::midpoint(36.0, 720.0)).abs() <= 1.0, "{middle}");
+    }
+
+    #[test]
+    fn signed_out_the_step_from_before_never_comes_back() {
+        let window = signing_in();
+        set_motion_preference(MotionPreference::NoPreference);
+        window.set_showing(Showing::Browser);
+        settle();
+        window.set_showing(Showing::App);
+        settle();
+        window.set_showing(Showing::SignIn);
+        for _ in 0..60 {
+            mock_elapsed_time(Duration::from_millis(8));
+            assert!(!says(&window, "Continue in your browser"));
+        }
+        assert!(says(&window, "Continue with Google"));
+    }
+
+    #[test]
+    fn whoever_was_here_before_is_welcomed_back() {
+        let window = signing_in();
+        window.set_been_here(true);
+        settle();
+        assert!(says(&window, "Welcome back to Xovê") && !says(&window, "Start sharing on Xovê"));
+    }
+
+    #[test]
+    fn each_button_asks_for_its_own_thing() {
+        let window = signing_in();
+        let asked: Rc<std::cell::RefCell<Vec<&str>>> = Rc::default();
+        let note = |what: &'static str| {
+            let asked = asked.clone();
+            move || asked.borrow_mut().push(what)
+        };
+        let (google, another) = (note("google"), note("another"));
+        window.on_sign_in(move |other| if other { another() } else { google() });
+        window.on_cancel_sign_in(note("cancel"));
+        window.on_its_me(note("me"));
+        window.on_sign_out(note("out"));
+        press(&window, "Continue with Google");
+        window.set_showing(Showing::Browser);
+        settle();
+        press(&window, "Open browser");
+        press(&window, "Cancel");
+        window.set_showing(Showing::Finishing);
+        settle();
+        press(&window, "Cancel");
+        assert_eq!(
+            *asked.borrow(),
+            ["google", "google", "cancel"],
+            "nothing to press on the way back"
+        );
+        window.set_showing(Showing::IsThisYou);
+        settle();
+        press(&window, "Use another account");
+        press(&window, "Continue as Hugo");
+        settle();
+        press(&window, "Continue as Hugo");
+        assert_eq!(asked.borrow()[3..], ["another", "me"], "once");
+        window.set_showing(Showing::App);
+        settle();
+        press(&window, "Sign out");
+        assert_eq!(asked.borrow()[5..], ["out"]);
+    }
+
+    #[test]
+    fn enter_presses_what_each_step_is_for() {
+        use slint::platform::{Key, WindowEvent};
+        let window = signing_in();
+        let asked = Rc::new(Cell::new(0));
+        let (google, me) = (asked.clone(), asked.clone());
+        window.on_sign_in(move |_| google.set(google.get() + 1));
+        window.on_its_me(move || me.set(me.get() + 10));
+        let enter = || {
+            let text: slint::SharedString = Key::Return.into();
+            window
+                .window()
+                .dispatch_event(WindowEvent::KeyPressed { text: text.clone() });
+            window.window().dispatch_event(WindowEvent::KeyReleased { text });
+            settle();
+        };
+        enter();
+        assert_eq!(asked.get(), 1);
+        window.set_showing(Showing::IsThisYou);
+        settle();
+        enter();
+        assert_eq!(asked.get(), 11);
+    }
+
+    /// Each step as it's really drawn, to look at. `XOVE_PICTURES` is a folder that exists.
+    #[test]
+    #[ignore = "needs a graphics card and a screen, and a folder for the pictures"]
+    fn pictures_of_signing_in() {
+        use slint::winit_030::winit::platform::windows::EventLoopBuilderExtWindows;
+        let Some(folder) = setting("XOVE_PICTURES").map(PathBuf::from) else {
+            panic!("XOVE_PICTURES isn't set");
+        };
+        let mut events = slint::winit_030::winit::event_loop::EventLoop::with_user_event();
+        events.with_any_thread(true);
+        slint::BackendSelector::new()
+            .require_d3d()
+            .with_winit_event_loop_builder(events)
+            .select()
+            .unwrap();
+        let window = AppWindow::new().unwrap();
+        let mut person = hugo();
+        let picture = xove_design::drawn(&xove_design::from_code("CZ7ZYB3S")).unwrap();
+        let [banner, light] = xove_design::banner_of(&picture)
+            .unwrap()
+            .map(slint::Image::from_rgba8_premultiplied);
+        person.banner = Banner {
+            picture: banner,
+            light,
+        };
+        window.set_person(person);
+        let toasts = signing::toasts(&window);
+        let shown = window.as_weak();
+        slint::spawn_local(async move {
+            let window = shown.unwrap();
+            let wait = |millis| {
+                let (tell, told) = tokio::sync::oneshot::channel();
+                slint::Timer::single_shot(Duration::from_millis(millis), move || {
+                    let _ = tell.send(());
+                });
+                told
+            };
+            for (size, [wide, tall]) in [
+                ("full-hd", [1920.0, 1080.0]),
+                ("smallest", [1280.0, 720.0]),
+                ("large", [2560.0, 1360.0]),
+            ] {
+                let scale = window.window().scale_factor();
+                window.window().set_size(slint::PhysicalSize::new(
+                    (wide * scale) as u32,
+                    (tall * scale) as u32,
+                ));
+                for (name, showing) in [
+                    ("sign-in", Showing::SignIn),
+                    ("browser", Showing::Browser),
+                    ("is-this-you", Showing::IsThisYou),
+                    ("failed", Showing::SignIn),
+                ] {
+                    window.set_been_here(name == "failed");
+                    if name == "failed" {
+                        toasts.bad(signing::words_for(sign_in::Failed::NotCompleted));
+                    }
+                    window.set_showing(showing);
+                    let _ = wait(900).await;
+                    let picture = window.window().take_snapshot().unwrap();
+                    image::save_buffer(
+                        folder.join(format!("{name}-{size}.png")),
+                        picture.as_bytes(),
+                        picture.width(),
+                        picture.height(),
+                        image::ColorType::Rgba8,
+                    )
+                    .unwrap();
+                    toasts.dismiss();
+                }
+            }
+            let _ = slint::quit_event_loop();
+        })
+        .unwrap();
+        window.show().unwrap();
+        slint::run_event_loop().unwrap();
     }
 }

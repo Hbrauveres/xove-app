@@ -5,7 +5,9 @@ import { Dots } from "dots.slint";
 import { Face, FaceSize } from "faces.slint";
 import { Sign, Wordmark } from "logo.slint";
 import { Scrolls } from "scroll.slint";
-import { Colours, Sizes, Space, Type } from "tokens.slint";
+import { GoogleMark } from "google.slint";
+import { Colours, Motion, Sizes, Space, Type } from "tokens.slint";
+import { Press } from "press.slint";
 import { Words } from "words.slint";
 
 // A person's banner across the card's top, and the light it gives behind it. `banner` in Rust makes both from one
@@ -15,6 +17,10 @@ export struct Banner { picture: image, light: image }
 export component Card inherits Rectangle {
     in property <Banner> banner;
     in property <bool> in-use;
+    // How much of what's in the card shows, for one step to leave before the next one comes. The card itself stays.
+    in property <float> seen: 1;
+    // Its height goes from one step's to the next's, instead of jumping. Only then: a window being resized never waits.
+    in property <bool> changing;
     out property <bool> moving: dots.moving;
     // For what's inside: the window is as big as full HD.
     out property <bool> large: root.width >= Sizes.large-width && root.height >= Sizes.large-height;
@@ -41,7 +47,9 @@ export component Card inherits Rectangle {
         y: Math.floor((parent.height - self.height) / 2 / 1phx) * 1phx;
         width: root.wide;
         // It stays whole in the window, and what doesn't fit scrolls inside it.
-        height: min(inside.whole, root.height - 2 * Sizes.card-room);
+        private property <length> whole: min(inside.whole, root.height - 2 * Sizes.card-room);
+        height: self.whole;
+        animate height { duration: root.changing ? Motion.glide : 0ms; easing: ease-out-quart; }
         private property <length> light-x: -(Sizes.light-width - 1) / 2 * self.width;
         private property <length> light-y: -Sizes.light-over * self.width;
 
@@ -61,6 +69,7 @@ export component Card inherits Rectangle {
             height: Sizes.light-height * card.width;
             source: root.banner.light;
             image-fit: fill;
+            opacity: root.seen;
         }
         Rectangle {
             border-radius: root.corner;
@@ -69,39 +78,46 @@ export component Card inherits Rectangle {
             background: Colours.card;
         }
 
-        inside := Scrolls {
-            x: 0;
-            y: 0;
-            width: 100%;
-            height: 100%;
-            corner: root.corner;
-            round: root.has-banner;
-            Rectangle {
-                height: all.preferred-height;
+        Rectangle {
+            border-radius: root.corner;
+            clip: root.changing;
 
-                if root.has-banner: Image {
-                    // Over the card's edge: a dark line would part it from its light.
-                    x: 0;
-                    y: 0;
-                    width: 100%;
-                    height: root.large ? Sizes.card-banner-large : Sizes.card-banner;
-                    source: root.banner.picture;
-                    image-fit: fill;
-                }
+            inside := Scrolls {
+                x: 0;
+                y: 0;
+                width: 100%;
+                // At once, and not as the card grows to it: it never scrolls on the way.
+                height: card.whole;
+                corner: root.corner;
+                round: root.has-banner;
+                Rectangle {
+                    height: all.preferred-height;
+                    opacity: root.seen;
 
-                all := VerticalLayout {
-                    x: 0;
-                    y: 0;
-                    width: 100%;
-                    alignment: start;
-                    padding-left: root.large ? Sizes.card-side-large : Sizes.card-side;
-                    padding-right: self.padding-left;
-                    // Over a banner, what's first starts inside it.
-                    padding-top: root.has-banner ? (root.large ? Sizes.card-face-down-large : Sizes.card-face-down)
-                        : root.large ? Sizes.card-top-large : Sizes.card-top;
-                    padding-bottom: root.large ? Sizes.card-under-large : Sizes.card-under;
-                    spacing: root.large ? Sizes.card-gap-large : Sizes.card-gap;
-                    @children
+                    if root.has-banner: Image {
+                        // Over the card's edge: a dark line would part it from its light.
+                        x: 0;
+                        y: 0;
+                        width: 100%;
+                        height: root.large ? Sizes.card-banner-large : Sizes.card-banner;
+                        source: root.banner.picture;
+                        image-fit: fill;
+                    }
+
+                    all := VerticalLayout {
+                        x: 0;
+                        y: 0;
+                        width: 100%;
+                        alignment: start;
+                        padding-left: root.large ? Sizes.card-side-large : Sizes.card-side;
+                        padding-right: self.padding-left;
+                        // Over a banner, what's first starts inside it.
+                        padding-top: root.has-banner ? (root.large ? Sizes.card-face-down-large : Sizes.card-face-down)
+                            : root.large ? Sizes.card-top-large : Sizes.card-top;
+                        padding-bottom: root.large ? Sizes.card-under-large : Sizes.card-under;
+                        spacing: root.large ? Sizes.card-gap-large : Sizes.card-gap;
+                        @children
+                    }
                 }
             }
         }
@@ -114,6 +130,7 @@ export component CardPerson inherits VerticalLayout {
     in property <string> name;
     in property <string> initials;
     in property <string> tag;
+    in property <image> picture;
     alignment: start;
     spacing: Space.small;
     padding-bottom: Space.wide;
@@ -124,6 +141,7 @@ export component CardPerson inherits VerticalLayout {
         face := Face {
             name: root.name;
             initials: root.initials;
+            picture: root.picture;
             size: root.large ? FaceSize.card-large : FaceSize.card;
             // Keeps the face apart from the banner.
             Rectangle {
@@ -167,30 +185,28 @@ component CardText inherits Text {
     accessible-label: root.text;
 }
 
-// What the card is about: Xovê's mark, unless it's a person's card, the title and what it explains. They're close to each
+// What the card is about, in its middle: Xovê's mark, unless it's a person's card, the title and what it explains. They're close to each
 // other, and what's under them keeps its distance.
 export component CardWords inherits VerticalLayout {
     in property <bool> large;
     in property <bool> mark;
-    in property <bool> centred;
     in property <string> title;
     in property <string> text;
-    private property <TextHorizontalAlignment> side: root.centred ? TextHorizontalAlignment.center : TextHorizontalAlignment.left;
     alignment: start;
     padding-bottom: root.large ? Sizes.card-part-gap-large : Sizes.card-part-gap;
 
     if root.mark: Rectangle {
         height: (root.large ? Sizes.card-mark-large : Sizes.card-mark) + (root.large ? Sizes.card-mark-gap-large : Sizes.card-mark-gap);
-        // Its lines start where the words do, without the empty edge around them.
+        // Placed by its lines, without the empty edge around them.
         sign := Sign {
-            x: root.centred ? (parent.width - self.width) / 2 : -self.edge-x;
+            x: (parent.width - self.width) / 2;
             y: -self.edge-y;
             width: (root.large ? Sizes.card-mark-large : Sizes.card-mark) / self.part;
         }
     }
-    CardTitle { text: root.title; large: root.large; horizontal-alignment: root.side; }
+    CardTitle { text: root.title; large: root.large; horizontal-alignment: center; }
     Rectangle { height: root.large ? Sizes.card-words-gap-large : Sizes.card-words-gap; }
-    CardText { text: root.text; large: root.large; horizontal-alignment: root.side; }
+    CardText { text: root.text; large: root.large; horizontal-alignment: center; }
 }
 
 // A code to write, with its name over it.
@@ -221,6 +237,52 @@ export component CardButton inherits Button {
     style: root.large ? Type.card-button-large : Type.button;
     height: root.large ? Sizes.card-button-large : Sizes.card-button;
     border-radius: root.large ? Sizes.card-piece-corner-large : Sizes.card-piece-corner;
+}
+
+// Google asks for its own mark, in its own colours, beside the words.
+export component GoogleButton inherits CardButton {
+    private property <length> mark: root.large ? Sizes.google-large : Sizes.google;
+    mark-space: self.mark + Space.snug;
+    GoogleMark { x: root.mark-x; width: root.mark; }
+}
+
+// A question with its answer beside it, in the middle of the card.
+export component CardFoot inherits VerticalLayout {
+    in property <bool> large;
+    in property <string> question;
+    in property <string> action;
+    in property <bool> off;
+    callback clicked();
+    alignment: start;
+    padding-top: Space.small;
+    HorizontalLayout {
+        alignment: center;
+        spacing: Space.small;
+        Words {
+            text: root.question;
+            style: root.large ? Type.card-text-large : Type.card-text;
+            color: Colours.text-mid;
+            accessible-role: AccessibleRole.text;
+            accessible-label: self.text;
+        }
+        answer := Rectangle {
+            width: words.preferred-width;
+            height: words.preferred-height;
+            opacity: root.off ? Sizes.off : 1;
+            accessible-role: button;
+            accessible-label: root.action;
+            accessible-enabled: !root.off;
+            accessible-action-default => { press.act(); }
+            words := Words { text: root.action; style: root.large ? Type.card-text-large : Type.card-text; }
+            Rectangle {
+                y: parent.height - self.height;
+                height: Sizes.line;
+                background: press.pointed ? Colours.text : Colours.line-lit;
+                animate background { duration: Motion.touch; }
+            }
+            press := Press { off: root.off; corner: Sizes.check-corner; done => { root.clicked(); } }
+        }
+    }
 }
 
 // Between two ways to go on.

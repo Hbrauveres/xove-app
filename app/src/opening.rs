@@ -1,30 +1,54 @@
-//! What the window shows until the app has something to show: the first try to connect, and the wait for the next one.
+//! What the window shows: the first try to connect, the wait for the next one, signing in, or the app.
 use crate::Showing;
 use std::time::Duration;
 use tokio::{
-    sync::watch,
+    sync::watch::{self, error::RecvError},
     time::{Instant, sleep, sleep_until},
 };
-use xove_core::now::{Now, Opening};
+use xove_core::{
+    now::{Me, Now, Opening},
+    sign_in::Step,
+};
 
 /// A try is seen for at least this long. One that fails at once would make the words flicker.
 const SEEN: Duration = Duration::from_millis(500);
 
-/// Says what to show, each time it changes, until the app takes over. The seconds are those left to the next try, and
-/// none during one.
-pub async fn follow(mut news: watch::Receiver<Now>, mut show: impl FnMut(Showing, Option<u32>)) {
+/// Says what to show, each time it changes. The seconds are those left to the next try, and none during one.
+/// `ready` is who the card that asks "Is this you?" has been made for: until it's them, what shows stays.
+pub async fn follow(
+    mut news: watch::Receiver<Now>,
+    mut steps: watch::Receiver<Step>,
+    mut ready: watch::Receiver<Option<Me>>,
+    mut show: impl FnMut(Showing, Option<u32>),
+) {
     let mut trying_since = None;
+    let mut last = Showing::Opening;
     loop {
-        let (showing, again) = match news.borrow_and_update().opening() {
-            Opening::First => (Showing::Opening, None),
-            Opening::Lost { again } => (Showing::NoConnection, again),
-            Opening::TooMany { again } => (Showing::TooMany, again),
-            Opening::Done => return show(Showing::App, None),
+        let step = *steps.borrow_and_update();
+        let (opening, me) = {
+            let now = news.borrow_and_update();
+            (now.opening(), now.me.clone())
         };
+        let made = me.is_some() && *ready.borrow_and_update() == me;
+        let (showing, again) = match (step, opening) {
+            (Step::Browser, _) => (Showing::Browser, None),
+            (Step::Finishing, _) => (Showing::Finishing, None),
+            (_, Opening::First) => (Showing::Opening, None),
+            (_, Opening::Lost { again }) => (Showing::NoConnection, again),
+            (_, Opening::TooMany { again }) => (Showing::TooMany, again),
+            (_, Opening::SignedOut) => (Showing::SignIn, None),
+            (_, Opening::WhoIsIt) if made => (Showing::IsThisYou, None),
+            (_, Opening::WhoIsIt) => (last, None),
+            (_, Opening::Done) => (Showing::App, None),
+        };
+        last = showing;
         let next = match again {
             None => {
-                if showing != Showing::Opening {
+                // A try is only seen where it's waited for.
+                if matches!(showing, Showing::NoConnection | Showing::TooMany) {
                     trying_since.get_or_insert_with(Instant::now);
+                } else {
+                    trying_since = None;
                 }
                 show(showing, None);
                 None
@@ -44,15 +68,27 @@ pub async fn follow(mut news: watch::Receiver<Now>, mut show: impl FnMut(Showing
         let changed = async {
             match next {
                 Some(next) => tokio::select! {
-                    changed = news.changed() => changed,
+                    changed = any(&mut news, &mut steps, &mut ready) => changed,
                     () = sleep(next.max(Duration::from_millis(1))) => Ok(()),
                 },
-                None => news.changed().await,
+                None => any(&mut news, &mut steps, &mut ready).await,
             }
         };
         if changed.await.is_err() {
             return;
         }
+    }
+}
+
+async fn any(
+    news: &mut watch::Receiver<Now>,
+    steps: &mut watch::Receiver<Step>,
+    ready: &mut watch::Receiver<Option<Me>>,
+) -> Result<(), RecvError> {
+    tokio::select! {
+        changed = news.changed() => changed,
+        changed = steps.changed() => changed,
+        changed = ready.changed() => changed,
     }
 }
 
@@ -66,9 +102,21 @@ mod tests {
 
     /// What was shown and when, in tenths of a second.
     fn watched(news: watch::Receiver<Now>) -> Seen {
+        let (step, steps) = watch::channel(Step::None);
+        let (made, ready) = watch::channel(None);
+        // As long as the test.
+        std::mem::forget((step, made));
+        watched_all(news, steps, ready)
+    }
+
+    fn watched_all(
+        news: watch::Receiver<Now>,
+        steps: watch::Receiver<Step>,
+        ready: watch::Receiver<Option<Me>>,
+    ) -> Seen {
         let (seen, start) = (Seen::default(), Instant::now());
         let list = seen.clone();
-        tokio::spawn(follow(news, move |showing, seconds| {
+        tokio::spawn(follow(news, steps, ready, move |showing, seconds| {
             let at = (start.elapsed().as_millis() + 50) / 100;
             let mut list = list.lock().unwrap();
             if list.last().is_none_or(|(_, a, b)| (*a, *b) != (showing, seconds)) {
@@ -128,8 +176,12 @@ mod tests {
             ..cut(Link::Live, None)
         });
         pass(100).await;
-        // Whatever happens later, it isn't told.
-        assert!(tell.send(cut(Link::Cut, Some(1))).is_err());
+        // A connection lost later leaves the app where it is.
+        tell.send_replace(Now {
+            loaded: true,
+            ..cut(Link::Cut, Some(1))
+        });
+        pass(100).await;
         assert_eq!(
             *seen.lock().unwrap(),
             [(0, Showing::TooMany, Some(1)), (1, Showing::App, None)]
@@ -137,10 +189,51 @@ mod tests {
     }
 
     #[tokio::test(start_paused = true)]
-    async fn signed_out_has_something_to_show() {
-        let (_tell, news) = watch::channel(Now::signed_out());
-        let seen = watched(news);
-        pass(10).await;
-        assert_eq!(*seen.lock().unwrap(), [(0, Showing::App, None)]);
+    async fn a_sign_in_from_its_start_to_the_app_and_out_again() {
+        let me: Me = serde_json::from_str(
+            r#"{"code":"A","name":"Ana","picture":null,"status":"MEMBER","confirm":true}"#,
+        )
+        .unwrap();
+        let (tell, news) = watch::channel(Now::signed_out(false));
+        let (step, steps) = watch::channel(Step::None);
+        let (made, ready) = watch::channel(None);
+        let seen = watched_all(news, steps, ready);
+        pass(100).await;
+        step.send_replace(Step::Browser);
+        pass(100).await;
+        step.send_replace(Step::Finishing);
+        pass(100).await;
+        // The app starts to follow, and finds who it is.
+        tell.send_replace(Now::default());
+        pass(100).await;
+        tell.send_replace(Now {
+            me: Some(me.clone()),
+            ..Now::default()
+        });
+        step.send_replace(Step::None);
+        pass(100).await;
+        // Until the card is made, the one before it stays.
+        made.send_replace(Some(me.clone()));
+        pass(100).await;
+        tell.send_replace(Now {
+            loaded: true,
+            me: Some(me),
+            ..cut(Link::Live, None)
+        });
+        pass(100).await;
+        tell.send_replace(Now::signed_out(true));
+        pass(100).await;
+        use Showing::{App, Browser, Finishing, IsThisYou, SignIn};
+        assert_eq!(
+            *seen.lock().unwrap(),
+            [
+                (0, SignIn, None),
+                (1, Browser, None),
+                (2, Finishing, None),
+                (5, IsThisYou, None),
+                (6, App, None),
+                (7, SignIn, None),
+            ]
+        );
     }
 }

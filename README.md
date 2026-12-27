@@ -2,7 +2,7 @@
 
 [Xovê](https://xove.app) is a private place where invited friends share their screens and cameras and watch each other. This is its desktop app: a Windows program written in Rust, with no web page inside.
 
-**It's just starting.** For now it opens, says when there's no connection, and then its window says, in plain text, what it knows: who is signed in, who is in the room and what is live, as it changes. Signing in from the app, and its real screens, come next.
+**It's just starting.** For now you sign in with your own browser, and then its window says, in plain text, what it knows: who is signed in, who is in the room and what is live, as it changes. Its real screens come next.
 
 ## The parts
 
@@ -21,10 +21,24 @@
 Nothing is asked on a timer. `core/src/live.rs` opens the API's event stream, which starts with a full picture and then says each change; the contract is [xove-api's Events](https://github.com/Hbrauveres/xove-api/blob/main/docs/events.md). All of it lands in one place, `Now` (`core/src/now.rs`), which the window reads.
 
 - **A cut** (or a minute of silence) keeps the last picture, marked as out of date, and tries again after 1, 2, 4… seconds, at most 30. The next full picture replaces everything.
-- **An ended session** says "signed out" and stops asking.
+- **An ended session** goes back to signing in and stops asking. A new one starts from nothing, in the same window.
+- **"Is this you?"** comes first when the API asks for it. The events aren't followed before the answer, because following them is being here.
 - **A seat** is asked for only when the person enters, and again only if the API forgot it.
 - **While it opens** (`Now::opening`), the window says that there's no connection, and when it tries again. Once it has loaded, a cut never brings that screen back.
 - **What this version doesn't know** in an event is ignored.
+
+## Signing in
+
+It happens in the person's own browser, where they're already signed in to Google, and never inside the app.
+
+1. The app makes a secret, keeps it in memory, and opens the browser at the API with only the secret's fingerprint (`core/src/sign_in.rs`).
+2. The browser ends on a page of the API, which opens a link of the app's own, as in `xove://`, with a code.
+3. Windows starts a second Xovê for the link. It hands the link to the one that's open and ends (`app/src/link.rs`).
+4. The open one trades the code and the secret for a session of its own. The browser's session is another one, and neither ends the other.
+
+A code without the secret is worth nothing, so it doesn't matter who else sees the link. Links are believed only while a sign-in is under way, for ten minutes at most; any other only brings the window forward. A link doesn't say which tab of the browser it's from, so when more than one was opened, one that fails leaves the newest going. Each time it opens, Xovê tells Windows that it opens these links, for this person only. The browser asks before it opens it, and calls it by the name written in the program (`app/build.rs`): "Open Xovê?".
+
+The session is kept in a small file that Windows encrypts for the person's account (`app/src/saved.rs`): on another PC, or for another person, it can't be read. Signing out, or a session that ended, deletes it. An empty file beside it, `been-here`, only says that someone has signed in on this PC, for the words of the card.
 
 ## The window
 

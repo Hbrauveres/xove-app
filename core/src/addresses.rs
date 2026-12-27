@@ -29,6 +29,11 @@ impl Addresses {
     }
 }
 
+/// The name of the links that open the app of this API, as in `xove://`. The API is told the same one.
+pub fn link_of(api: &Url) -> &'static str {
+    if is_this_pc(api) { "xove-dev" } else { "xove" }
+}
+
 /// Whether an address is this PC itself, so nothing sent to it crosses a network.
 pub fn is_this_pc(url: &Url) -> bool {
     match url.host() {

@@ -14,8 +14,15 @@ export component Initials inherits Rectangle {
     // A person is round, a room is square.
     in property <bool> square;
     border-radius: !root.square ? self.width / 2 : root.size == FaceSize.medium ? Sizes.tile-corner-medium : Sizes.tile-corner;
+    // Instead of the initials, when there's one.
+    in property <image> picture;
     background: Colours.face;
-    Words {
+    if root.picture.width > 0: Rectangle {
+        border-radius: root.border-radius;
+        clip: true;
+        Image { width: 100%; height: 100%; source: root.picture; image-fit: cover; }
+    }
+    if root.picture.width == 0: Words {
         text: root.initials;
         style: root.size == FaceSize.huge ? Type.face-huge : root.size == FaceSize.large ? Type.face-large
             : root.size == FaceSize.medium ? Type.face-medium : root.size == FaceSize.tiny ? Type.face-tiny

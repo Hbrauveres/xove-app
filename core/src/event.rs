@@ -5,7 +5,7 @@ use crate::{
 };
 use serde::{Deserialize, de::DeserializeOwned};
 
-#[derive(Clone, Debug, PartialEq, Eq)]
+#[derive(Clone, Debug, PartialEq)]
 pub enum Event {
     /// Everything I may see now: it replaces all that was known.
     Snapshot(Box<Snapshot>),
@@ -14,7 +14,7 @@ pub enum Event {
     Access(Access),
 }
 
-#[derive(Clone, Debug, PartialEq, Eq, Deserialize)]
+#[derive(Clone, Debug, PartialEq, Deserialize)]
 pub struct Snapshot {
     pub me: Me,
     /// None with no seat and no place, or for someone who isn't a member.

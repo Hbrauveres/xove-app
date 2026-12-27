@@ -4,6 +4,7 @@ use crate::{
     cookies::Cookies,
     live::Server,
     now::{Me, Seat},
+    sign_in::Door,
 };
 use bytes::Bytes;
 use futures_util::StreamExt;
@@ -16,6 +17,12 @@ use url::Url;
 
 /// How long a call may take before the API counts as not reached.
 const PATIENCE: Duration = Duration::from_secs(10);
+
+/// Signing out waits less: the app is signed out whatever the answer.
+const GOODBYE: Duration = Duration::from_secs(3);
+
+/// The API takes photos of up to 5 MB, and gives smaller cuts of them.
+const LARGEST_PICTURE: usize = 8 * 1024 * 1024;
 
 /// Why a call failed. It never carries an address, a session or a token.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -43,6 +50,8 @@ pub struct VideoPass {
 #[derive(Clone)]
 pub struct Api {
     client: Client,
+    /// Keeps no cookies: what it's answered never changes who is signed in.
+    apart: Client,
     cookies: Arc<Cookies>,
     address: Url,
 }
@@ -50,17 +59,21 @@ pub struct Api {
 impl Api {
     pub fn new(addresses: &Addresses) -> Result<Self, reqwest::Error> {
         let cookies = Arc::new(Cookies::default());
-        let mut client = Client::builder()
-            .user_agent(concat!("xove-app/", env!("CARGO_PKG_VERSION")))
-            .cookie_provider(cookies.clone())
-            // The API never sends a call elsewhere; whoever does isn't the API.
-            .redirect(redirect::Policy::none());
-        if is_this_pc(&addresses.api) {
-            // A proxy would carry the session, unencrypted, off this PC.
-            client = client.no_proxy();
-        }
+        let client = || {
+            let client = Client::builder()
+                .user_agent(concat!("xove-app/", env!("CARGO_PKG_VERSION")))
+                // The API never sends a call elsewhere; whoever does isn't the API.
+                .redirect(redirect::Policy::none());
+            if is_this_pc(&addresses.api) {
+                // A proxy would carry the session, unencrypted, off this PC.
+                client.no_proxy()
+            } else {
+                client
+            }
+        };
         Ok(Self {
-            client: client.build()?,
+            client: client().cookie_provider(cookies.clone()).build()?,
+            apart: client().build()?,
             cookies,
             address: addresses.api.clone(),
         })
@@ -71,12 +84,38 @@ impl Api {
         if !is_this_pc(&self.address) {
             return Err("XOVE_SESSION only works with an API on this PC".into());
         }
-        let clean = |c: char| c.is_ascii_graphic() && !matches!(c, '"' | ',' | ';' | '\\');
-        if session.is_empty() || !session.chars().all(clean) {
+        if !self.use_session(session) {
             return Err("XOVE_SESSION must be the cookie's value alone".into());
         }
-        self.cookies.put_session(session, &self.address);
         Ok(())
+    }
+
+    /// Goes on with a session this app had before. False when it can't be one.
+    pub fn use_session(&self, session: &str) -> bool {
+        let clean = |c: char| c.is_ascii_graphic() && !matches!(c, '"' | ',' | ';' | '\\');
+        let good = !session.is_empty() && session.chars().all(clean);
+        if good {
+            self.cookies.put_session(session, &self.address);
+        }
+        good
+    }
+
+    /// A person's picture or banner, from the address the API gave for it.
+    pub async fn picture(&self, path: &str) -> Result<Bytes, Problem> {
+        // Never another server's: the session goes with it.
+        if !path.starts_with("/api/") {
+            return Err(Problem::NotReached);
+        }
+        let call = self.request(Method::GET, path)?.timeout(PATIENCE);
+        let mut answer = answered(call.send().await).await?;
+        let mut whole = Vec::new();
+        while let Some(part) = answer.chunk().await.map_err(|_| Problem::NotReached)? {
+            if whole.len() + part.len() > LARGEST_PICTURE {
+                return Err(Problem::NotReached);
+            }
+            whole.extend_from_slice(&part);
+        }
+        Ok(whole.into())
     }
 
     /// The way into the video room. Only for someone with a seat.
@@ -86,7 +125,11 @@ impl Api {
 
     fn request(&self, method: Method, path: &str) -> Result<RequestBuilder, Problem> {
         let url = self.address.join(path).map_err(|_| Problem::NotReached)?;
-        Ok(self.client.request(method, url))
+        // Without it the API makes a session of nobody for each no, to remember what a page wanted.
+        Ok(self
+            .client
+            .request(method, url)
+            .header("X-Requested-With", "XMLHttpRequest"))
     }
 
     async fn post(&self, path: &str, body: Option<Value>) -> Result<Response, Problem> {
@@ -102,7 +145,64 @@ impl Api {
     }
 }
 
+impl Door for Api {
+    fn address(&self, challenge: &str, another: bool) -> Url {
+        let mut url = self.address.clone();
+        url.set_path("/api/oauth2/authorization/google");
+        url.query_pairs_mut()
+            .clear()
+            .append_pair("next", "app")
+            .append_pair("challenge", challenge);
+        if another {
+            url.query_pairs_mut().append_pair("choose", "1");
+        }
+        url
+    }
+
+    async fn trade(&self, code: &str, secret: &str) -> Result<(), Problem> {
+        let body = json!({ "code": code, "secret": secret });
+        self.post("/api/auth/app/session", Some(body)).await?;
+        // Whoever says yes without a session isn't the API.
+        self.session().map(drop).ok_or(Problem::NotReached)
+    }
+}
+
 impl Server for Api {
+    fn session(&self) -> Option<String> {
+        self.cookies.session(&self.address)
+    }
+
+    fn forget(&self) {
+        self.cookies.clear();
+    }
+
+    async fn confirm(&self) -> Result<(), Problem> {
+        self.post("/api/me/confirm", None).await.map(drop)
+    }
+
+    fn sign_out(&self) -> impl Future<Output = ()> + Send + 'static {
+        let token = self.cookies.value("XSRF-TOKEN", &self.address);
+        let session = self.session();
+        // First, so a new sign-in can't be mixed up with this one.
+        self.forget();
+        let all = (session, token, self.address.join("/api/auth/logout"));
+        let call = if let (Some(session), Some(token), Ok(url)) = all {
+            let call = self
+                .apart
+                .post(url)
+                .header("Cookie", format!("XOVE_SESSION={session}; XSRF-TOKEN={token}"))
+                .header("X-XSRF-TOKEN", token);
+            Some(call.timeout(GOODBYE))
+        } else {
+            None
+        };
+        async move {
+            if let Some(call) = call {
+                let _ = call.send().await;
+            }
+        }
+    }
+
     async fn me(&self) -> Result<Me, Problem> {
         let call = self.request(Method::GET, "/api/me")?.timeout(PATIENCE);
         read(answered(call.send().await).await?).await
@@ -236,6 +336,75 @@ mod tests {
             assert!(
                 asked.contains("xove_session=new") && asked.contains("x-xsrf-token: xt"),
                 "{asked}"
+            );
+        }
+    }
+
+    #[tokio::test]
+    async fn a_sign_in_is_opened_traded_confirmed_and_signed_out() {
+        let (api, asked) = api(vec![
+            (
+                "204 No Content\r\nSet-Cookie: XOVE_SESSION=mine; Path=/; Secure; HttpOnly",
+                "",
+            ),
+            ("200 OK\r\nSet-Cookie: XSRF-TOKEN=xt; Path=/", ANA),
+            ("204 No Content", ""),
+            (
+                "204 No Content\r\nSet-Cookie: XOVE_SESSION=stray; Path=/; Secure",
+                "",
+            ),
+        ])
+        .await;
+        let url = api.address("finger_print", false);
+        assert_eq!(url.path(), "/api/oauth2/authorization/google");
+        assert_eq!(url.query(), Some("next=app&challenge=finger_print"));
+        assert!(api.address("x", true).as_str().ends_with("&choose=1"));
+
+        assert_eq!(api.trade("the-code", "the-secret").await, Ok(()));
+        assert_eq!(api.session().as_deref(), Some("mine"));
+        api.me().await.unwrap();
+        assert_eq!(api.confirm().await, Ok(()));
+        api.sign_out().await;
+        assert_eq!(api.session(), None, "whatever the answer brings");
+
+        let asked = asked.await.unwrap();
+        assert!(asked[0].starts_with("post /api/auth/app/session "));
+        assert!(asked[0].contains(r#"{"code":"the-code","secret":"the-secret"}"#));
+        for (asked, start) in asked[2..]
+            .iter()
+            .zip(["post /api/me/confirm ", "post /api/auth/logout "])
+        {
+            assert!(asked.starts_with(start), "{asked}");
+            assert!(
+                asked.contains("xove_session=mine") && asked.contains("x-xsrf-token: xt"),
+                "{asked}"
+            );
+        }
+    }
+
+    #[tokio::test]
+    async fn a_trade_without_a_session_is_not_one() {
+        let (api, _) = api(vec![("204 No Content", "")]).await;
+        assert_eq!(api.trade("code", "secret").await, Err(Problem::NotReached));
+    }
+
+    #[tokio::test]
+    async fn a_picture_comes_only_from_the_api() {
+        let (api, _) = api(vec![("200 OK\r\nContent-Type: image/png", "bytes")]).await;
+        assert_eq!(
+            &api.picture("/api/people/A/picture?v=1").await.unwrap()[..],
+            b"bytes"
+        );
+        for elsewhere in [
+            "https://xove.example/api/a.png",
+            "//xove.example/api/a.png",
+            "",
+            "a.png",
+        ] {
+            assert_eq!(
+                api.picture(elsewhere).await,
+                Err(Problem::NotReached),
+                "{elsewhere}"
             );
         }
     }

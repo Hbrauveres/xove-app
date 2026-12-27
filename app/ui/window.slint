@@ -1,6 +1,7 @@
 // The app's window: its title bar, and for now what the app knows, in plain text. The real screens replace that part.
 import { ScrollView } from "std-widgets.slint";
-import { Above, Alone, Button, ButtonKind, Colours, FillsScreen, Floating, Keyboard, Motion, Sizes, Space, TitleBar, Type, WindowButton, Words } from "@design";
+import { Person, SignIn, Step } from "sign-in.slint";
+import { Above, Alone, Banner, Button, ButtonKind, Colours, FillsScreen, Floating, Keyboard, Motion, Sizes, Space, TitleBar, ToastCard, ToastKind, Toasts, Type, WindowButton, Words } from "@design";
 
 component Part inherits VerticalLayout {
     in property <string> name;
@@ -13,7 +14,10 @@ component Part inherits VerticalLayout {
 }
 
 // What fills the window under its bar.
-export enum Showing { opening, no-connection, too-many, crashed, app }
+// finishing: back from the browser, and the session is on its way.
+export enum Showing { opening, no-connection, too-many, crashed, sign-in, browser, finishing, is-this-you, app }
+
+export { Banner, Person, ToastCard, ToastKind, Toasts }
 
 export component AppWindow inherits Window {
     in property <Showing> showing: Showing.opening;
@@ -23,6 +27,21 @@ export component AppWindow inherits Window {
     in property <bool> in-use;
     callback try-now();
     callback reopen();
+
+    in property <Person> person;
+    in property <bool> been-here;
+    // `another` asks Google which account, even with only one signed in there.
+    callback sign-in(another: bool);
+    callback cancel-sign-in();
+    callback its-me();
+    callback sign-out();
+    private property <bool> on-card: root.showing == Showing.sign-in || root.showing == Showing.browser
+        || root.showing == Showing.finishing || root.showing == Showing.is-this-you;
+    private property <bool> on-alone: !root.on-card && root.showing != Showing.app;
+    // Said it's them, and the API hasn't answered yet.
+    private property <bool> going;
+    // As `reason`: it stays while the card leaves.
+    private property <Step> step;
 
     in property <string> api-address;
     in property <string> api-status;
@@ -56,8 +75,13 @@ export component AppWindow inherits Window {
     // Why there's no app to show. It stays while that screen leaves, so it never follows `showing` to the app.
     private property <Showing> reason: Showing.opening;
     changed showing => {
-        if root.showing != Showing.app {
+        root.going = false;
+        if root.on-alone {
             root.reason = root.showing;
+        }
+        if root.on-card {
+            root.step = root.showing == Showing.sign-in ? Step.sign-in
+                : root.showing == Showing.is-this-you ? Step.is-this-you : Step.browser;
         }
     }
 
@@ -78,6 +102,10 @@ export component AppWindow inherits Window {
                 Part { name: "API"; says: root.api-status; address: root.api-address; }
                 Part { name: "Video server"; says: root.video-status; address: root.video-address; }
                 Part { name: "Signed in"; says: root.me; }
+                HorizontalLayout {
+                    alignment: start;
+                    Button { text: "Sign out"; clicked => { root.sign-out(); } }
+                }
                 Part { name: "Seat"; says: root.seat; }
                 HorizontalLayout {
                     spacing: Space.snug;
@@ -100,11 +128,11 @@ export component AppWindow inherits Window {
                 : root.reason == Showing.too-many && root.seconds >= 0 ? @tr("Close Xovê on another device. {}", self.retrying) : self.retrying;
             action: self.crashed ? @tr("Reopen Xovê") : @tr("Try now");
             kind: self.crashed ? ButtonKind.main : ButtonKind.plain;
-            off: root.showing == Showing.app || (!self.crashed && root.seconds < 0);
+            off: !root.on-alone || (!self.crashed && root.seconds < 0);
             quiet: root.reason == Showing.opening;
             trying: !self.crashed;
             in-use: root.in-use;
-            opacity: root.showing == Showing.app ? 0 : 1;
+            opacity: root.on-alone ? 1 : 0;
             visible: self.opacity > 0;
             animate opacity { duration: Motion.arrive; easing: ease-out; }
             done => {
@@ -113,6 +141,26 @@ export component AppWindow inherits Window {
                 } else {
                     root.try-now();
                 }
+            }
+        }
+        SignIn {
+            y: root.full-screen ? 0px : bar.height;
+            height: parent.height - self.y;
+            on: root.on-card;
+            step: root.step;
+            person: root.person;
+            been-here: root.been-here;
+            busy: root.showing == Showing.finishing || root.going;
+            in-use: root.in-use;
+            opacity: self.on ? 1 : 0;
+            visible: self.opacity > 0;
+            animate opacity { duration: Motion.arrive; easing: ease-out; }
+            google => { root.sign-in(false); }
+            another => { root.sign-in(true); }
+            cancel => { root.cancel-sign-in(); }
+            its-me => {
+                root.going = true;
+                root.its-me();
             }
         }
         bar := TitleBar {

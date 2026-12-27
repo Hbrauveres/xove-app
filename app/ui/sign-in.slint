@@ -1,0 +1,133 @@
+// Signing in, waiting for the browser and "Is this you?": one card, and what's in it changes.
+import { Banner, ButtonKind, Card, CardButton, CardFoot, CardPerson, CardWords, GoogleButton, Motion, Sizes } from "@design";
+
+export enum Step { sign-in, browser, is-this-you }
+
+export struct Person {
+    name: string,
+    first-name: string,
+    initials: string,
+    tag: string,
+    email: string,
+    picture: image,
+    banner: Banner,
+}
+
+export component SignIn inherits Card {
+    in property <Step> step;
+    in property <Person> person;
+    // Someone has signed in on this PC before.
+    in property <bool> been-here;
+    // The window shows this card, and not something else.
+    in property <bool> on;
+    // An answer is on its way, so there's nothing to press.
+    in property <bool> busy;
+    callback google();
+    callback another();
+    callback cancel();
+    callback its-me();
+
+    // What's in the card. It leaves before the next step comes.
+    private property <Step> shown;
+    private property <bool> leaving;
+    private property <bool> ready: root.on && !root.leaving && !root.busy;
+    seen: root.leaving ? 0 : 1;
+    animate seen { duration: root.leaving ? Motion.leave : Motion.arrive; easing: ease-out; }
+    changing: grows.running;
+    banner: root.shown == Step.is-this-you ? root.person.banner : { };
+
+    function follow() {
+        // Out of sight, or only now coming: there's nothing to see leave.
+        if !root.on || root.opacity < 0.1 || root.shown == root.step {
+            root.shown = root.step;
+            root.leaving = false;
+        } else {
+            root.leaving = true;
+        }
+    }
+    init => { root.shown = root.step; }
+    changed step => { root.follow(); }
+    changed on => {
+        if root.on {
+            root.shown = root.step;
+            root.leaving = false;
+        }
+    }
+
+    Timer {
+        interval: Motion.leave;
+        running: root.leaving;
+        triggered => {
+            grows.running = true;
+            root.shown = root.step;
+            root.leaving = false;
+        }
+    }
+    grows := Timer {
+        interval: Motion.too-long;
+        running: false;
+        triggered => { self.running = false; }
+    }
+
+    if root.shown == Step.sign-in: VerticalLayout {
+        alignment: start;
+        spacing: root.large ? Sizes.card-gap-large : Sizes.card-gap;
+        CardWords {
+            mark: true;
+            title: root.been-here ? @tr("Welcome back to Xovê") : @tr("Start sharing on Xovê");
+            text: @tr("Sign in to continue.");
+            large: root.large;
+        }
+        google := GoogleButton {
+            text: @tr("Continue with Google");
+            large: root.large;
+            off: !root.ready;
+            clicked => { root.google(); }
+        }
+        // Space and Enter press it, without looking for it first.
+        private property <bool> ready: root.ready;
+        changed ready => { if self.ready { google.focus(); } }
+        init => { if root.on { google.focus(); } }
+    }
+    if root.shown == Step.browser: VerticalLayout {
+        alignment: start;
+        spacing: root.large ? Sizes.card-gap-large : Sizes.card-gap;
+        CardWords {
+            mark: true;
+            title: @tr("Continue in your browser");
+            text: @tr("Sign in there, and Xovê comes back.");
+            large: root.large;
+        }
+        again := CardButton { text: @tr("Open browser"); large: root.large; off: !root.ready; clicked => { root.google(); } }
+        wait := CardButton { text: @tr("Cancel"); large: root.large; off: !root.ready; clicked => { root.cancel(); } }
+    }
+    if root.shown == Step.is-this-you: VerticalLayout {
+        alignment: start;
+        spacing: root.large ? Sizes.card-gap-large : Sizes.card-gap;
+        CardPerson {
+            name: root.person.name;
+            initials: root.person.initials;
+            tag: root.person.tag;
+            picture: root.person.picture;
+            large: root.large;
+        }
+        CardWords { title: @tr("Is this you?"); text: root.person.email; large: root.large; }
+        me := CardButton {
+            text: @tr("Continue as {}", root.person.first-name);
+            kind: ButtonKind.main;
+            large: root.large;
+            off: !root.ready;
+            clicked => { root.its-me(); }
+        }
+        CardFoot {
+            question: @tr("Not you?");
+            action: @tr("Use another account");
+            large: root.large;
+            off: !root.ready;
+            clicked => { root.another(); }
+        }
+        private property <bool> ready: root.ready;
+        changed ready => { if self.ready { me.focus(); } }
+        init => { if root.on { me.focus(); } }
+    }
+}
