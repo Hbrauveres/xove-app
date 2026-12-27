@@ -47,7 +47,7 @@ fn stands_out(strip: &[[u8; 3]]) -> u8 {
 
 #[test]
 #[ignore = "needs a graphics card and a screen"]
-fn the_card_hides_the_dots_and_lets_the_light_through() {
+fn the_card_hides_the_dots_and_its_light_is_even() {
     let folder = Path::new(env!("CARGO_TARGET_TMPDIR"));
     let status = Command::new(env!("CARGO_BIN_EXE_pieces"))
         .arg("--pictures")
@@ -82,4 +82,16 @@ fn the_card_hides_the_dots_and_lets_the_light_through() {
     assert!(more(&right, 0, 1), "no coral at the right: {:?}", right[0]);
     let under = lit.strip(inside, [0.62, 0.66]);
     assert!(!more(&under, 2, 1), "the light goes too far down: {:?}", under[0]);
+
+    // As far from the card's edge, its light is as bright beside the corner as along the side.
+    let bright = |across: f32, down: f32| {
+        let (across, down) = (across / 1920.0, down / 1080.0);
+        let strip = lit.strip([across - 0.0016, across + 0.0016], [down - 0.0028, down + 0.0028]);
+        strip.iter().map(|colour| u32::from(colour[0])).sum::<u32>() / strip.len() as u32
+    };
+    let (corner, side) = (bright(1192.7, 262.3), bright(1205.0, 344.0));
+    assert!(
+        corner.abs_diff(side) <= 6,
+        "the corner is at {corner} and the side at {side}"
+    );
 }

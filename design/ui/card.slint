@@ -45,16 +45,8 @@ export component Card inherits Rectangle {
         private property <length> light-x: -(Sizes.light-width - 1) / 2 * self.width;
         private property <length> light-y: -Sizes.light-over * self.width;
 
-        // From back to front: the light, a solid shape that hides the dots, the light again, only inside that
-        // shape, and the card.
-        if root.has-banner: Image {
-            x: card.light-x;
-            y: card.light-y;
-            width: Sizes.light-width * card.width;
-            height: Sizes.light-height * card.width;
-            source: root.banner.light;
-            image-fit: fill;
-        }
+        // From back to front: a solid shape that hides the dots, with the shadow, then the light, and the card. Over the
+        // light, the shadow would dim it along the sides and leave the corners bright.
         Rectangle {
             border-radius: root.corner;
             background: Colours.ground;
@@ -62,17 +54,13 @@ export component Card inherits Rectangle {
             drop-shadow-offset-y: root.large ? Sizes.card-shadow-down-large : Sizes.card-shadow-down;
             drop-shadow-blur: root.large ? Sizes.card-shadow-blur-large : Sizes.card-shadow-blur;
         }
-        if root.has-banner: Rectangle {
-            border-radius: root.corner;
-            clip: true;
-            Image {
-                x: card.light-x;
-                y: card.light-y;
-                width: Sizes.light-width * card.width;
-                height: Sizes.light-height * card.width;
-                source: root.banner.light;
-                image-fit: fill;
-            }
+        if root.has-banner: Image {
+            x: card.light-x;
+            y: card.light-y;
+            width: Sizes.light-width * card.width;
+            height: Sizes.light-height * card.width;
+            source: root.banner.light;
+            image-fit: fill;
         }
         Rectangle {
             border-radius: root.corner;
