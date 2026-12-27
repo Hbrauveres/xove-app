@@ -92,6 +92,9 @@ const FLICKERS: [f32; 3] = [5.5, 5.93, 7.83];
 const FLICKER: f32 = 0.16;
 const DARK: f32 = 0.12;
 const BRIGHT: f32 = 0.9;
+/// The logo's squares come in from its middle, and leave the same way, faster: this much of the way each second.
+const LOGO_COMES: f32 = 1.9;
+const LOGO_LEAVES: f32 = 3.4;
 /// The banner comes in a little less than a second.
 const BANNER_WHOLE: f32 = 1.3;
 
@@ -118,6 +121,12 @@ pub struct Moves {
     trying: f32,
     /// The logo's light, from 0 to 1.
     pub lit: f32,
+    /// This screen has the logo.
+    has_logo: bool,
+    /// It's leaving its place on the last screen, to come in on this one.
+    logo_leaves: bool,
+    /// How much of the logo has come, from 0 to 1.
+    pub logo_came: f32,
     has_banner: bool,
     pub banner_came: f32,
     /// Windows shows no animations.
@@ -138,6 +147,9 @@ impl Moves {
             turn: 0.0,
             trying: 0.0,
             lit: 1.0,
+            has_logo: true,
+            logo_leaves: false,
+            logo_came: 0.0,
             has_banner: false,
             banner_came: 0.0,
             still: false,
@@ -158,6 +170,8 @@ impl Moves {
         self.look = self.next;
         self.turn = 0.0;
         self.lit = self.light_of(false);
+        self.logo_leaves = false;
+        self.logo_came = self.logo_goes_to();
         self.banner_came = if self.has_banner { BANNER_WHOLE } else { 0.0 };
     }
 
@@ -199,7 +213,26 @@ impl Moves {
         self.still
     }
 
-    pub fn become_like(&mut self, look: Look) {
+    /// None of these screens is shown: the logo comes in again with the next one.
+    pub fn leave(&mut self) {
+        self.logo_leaves = false;
+        self.logo_came = 0.0;
+    }
+
+    /// The logo is where it's going, all there or not at all.
+    pub fn logo_is_settled(&self) -> bool {
+        !self.logo_leaves && self.logo_came == self.logo_goes_to()
+    }
+
+    fn logo_goes_to(&self) -> f32 {
+        if self.has_logo { 1.0 } else { 0.0 }
+    }
+
+    /// The screen that's shown now, by its lines, and whether it has the logo.
+    pub fn become_like(&mut self, look: Look, has_logo: bool) {
+        // The logo is at another height on each screen, so it leaves one and comes in on the next.
+        self.logo_leaves |= self.next != look && self.logo_came > 0.0;
+        self.has_logo = has_logo;
         self.next = look;
         if self.still {
             self.settle();
@@ -254,6 +287,12 @@ impl Moves {
             3.5
         };
         self.lit += (self.light_of(flickers) - self.lit) * part(quick);
+        if self.has_logo && !self.logo_leaves {
+            self.logo_came = (self.logo_came + by * LOGO_COMES).min(1.0);
+        } else {
+            self.logo_came = (self.logo_came - by * LOGO_LEAVES).max(0.0);
+            self.logo_leaves &= self.logo_came > 0.0;
+        }
         // When the work ends, the corners close first.
         if self.mood == Mood::Working || self.turn > 0.0 {
             let turned = self.turn + by / OPENS_IN;
@@ -309,7 +348,7 @@ mod tests {
     fn it_moves_the_same_on_a_slow_and_on_a_fast_screen() {
         let [slow, fast] = [30.0, 144.0].map(|a_second| {
             let mut moves = Moves::new(Look::SIGN_IN);
-            moves.become_like(QUIET);
+            moves.become_like(QUIET, true);
             moves.point(Some([300.0, 200.0]));
             run(&mut moves, 1.0, a_second);
             moves
@@ -369,7 +408,7 @@ mod tests {
         moves.keep_still(true);
         moves.point(Some([300.0, 200.0]));
         moves.press();
-        moves.become_like(QUIET);
+        moves.become_like(QUIET, true);
         moves.advance(Duration::from_millis(40));
         assert_eq!((moves.time, moves.under_mouse, moves.look), (BEGINS, 0.0, QUIET));
         assert_eq!(moves.waves(), [[0.0; 4]; PRESSES]);
@@ -430,5 +469,43 @@ mod tests {
         );
         moves.feel(Mood::Working);
         assert_eq!((moves.lit, moves.open()), (1.0, 0.0));
+    }
+
+    #[test]
+    fn the_logo_leaves_one_screen_and_comes_in_on_the_next() {
+        let mut moves = Moves::new(Look::OPENING);
+        assert_eq!(moves.logo_came, 0.0);
+        run(&mut moves, 0.3, 60.0);
+        assert!((0.3..0.8).contains(&moves.logo_came) && !moves.logo_is_settled());
+        run(&mut moves, 0.4, 60.0);
+        assert!(moves.logo_came == 1.0 && moves.logo_is_settled());
+
+        moves.become_like(Look::SIGN_IN, true);
+        assert!(!moves.logo_is_settled());
+        run(&mut moves, 0.2, 60.0);
+        assert!(moves.logo_came < 0.5, "it leaves first");
+        run(&mut moves, 1.0, 60.0);
+        assert!(moves.logo_came == 1.0 && moves.logo_is_settled());
+
+        // Where a person's face takes its place, it leaves and stays away.
+        moves.become_like(Look::PERSON, false);
+        run(&mut moves, 1.0, 60.0);
+        assert!(moves.logo_came == 0.0 && moves.logo_is_settled());
+        moves.become_like(Look::SIGN_IN, true);
+        run(&mut moves, 1.0, 60.0);
+        assert_eq!(moves.logo_came, 1.0);
+        moves.leave();
+        assert_eq!(moves.logo_came, 0.0);
+    }
+
+    #[test]
+    fn the_logo_is_there_at_once_when_windows_shows_no_animations() {
+        let mut moves = Moves::new(Look::OPENING);
+        moves.keep_still(true);
+        assert_eq!(moves.logo_came, 1.0);
+        moves.become_like(Look::PERSON, false);
+        assert_eq!(moves.logo_came, 0.0);
+        moves.become_like(Look::SIGN_IN, true);
+        assert!(moves.logo_came == 1.0 && moves.logo_is_settled());
     }
 }

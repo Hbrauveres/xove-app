@@ -22,8 +22,8 @@ fn edge(point: u32) -> f32 {
 }
 
 /// The logo with squares of `point` of the screen's points. `open` is how far its corners are, and `light` how bright
-/// it is, both from 0 to 1.
-pub fn logo(point: u32, open: f32, light: f32) -> Picture {
+/// it is, both from 0 to 1. `came` is how much of it has come, from its middle outwards.
+pub fn logo(point: u32, open: f32, light: f32, came: f32) -> Picture {
     let side = PICTURE * point;
     let mut picture = Picture::new(side, side);
     // A quarter of a step at a time: smoother can't be seen.
@@ -35,6 +35,8 @@ pub fn logo(point: u32, open: f32, light: f32) -> Picture {
         let Some((colour, solid)) = square(at, open, light) else {
             continue;
         };
+        let here = (came * 1.8 - at[0].hypot(at[1]) / TALL).clamp(0.0, 1.0);
+        let solid = solid * here * here * (3.0 - 2.0 * here);
         let last = |along: u32| point > 1 && along % point == point - 1;
         let solid = if last(x) || last(y) {
             solid * edge(point)
@@ -100,7 +102,7 @@ mod tests {
 
     #[test]
     fn it_has_its_lens_its_ring_and_one_red_corner() {
-        let logo = logo(3, 0.0, 1.0);
+        let logo = logo(3, 0.0, 1.0, 1.0);
         let is = |column, row| {
             let point = at(&logo, 3, column, row);
             (point.a > 100).then_some(if point.g < 128 { "red" } else { "white" })
@@ -116,7 +118,7 @@ mod tests {
 
     #[test]
     fn both_sides_are_the_same_but_for_the_red() {
-        let logo = logo(3, 0.6, 1.0);
+        let logo = logo(3, 0.6, 1.0, 1.0);
         for row in -17..=17 {
             for column in 1..=17 {
                 let [left, right] = [-column, column].map(|column| at(&logo, 3, column, row).a);
@@ -127,14 +129,14 @@ mod tests {
 
     #[test]
     fn the_corners_open_and_the_rest_stays() {
-        let [closed, open] = [0.0, 1.0].map(|open| logo(3, open, 1.0));
+        let [closed, open] = [0.0, 1.0].map(|open| logo(3, open, 1.0, 1.0));
         assert_eq!(at(&closed, 3, 0, 8), at(&open, 3, 0, 8));
         assert!(at(&closed, 3, -13, -13).a < at(&open, 3, -13, -13).a);
     }
 
     #[test]
     fn without_light_it_can_still_be_seen() {
-        let dark = logo(3, 0.0, 0.0);
+        let dark = logo(3, 0.0, 0.0, 1.0);
         assert!((30..60).contains(&at(&dark, 3, 0, 0).a));
         assert!(at(&dark, 3, 8, 0).a > 120);
     }
@@ -142,5 +144,15 @@ mod tests {
     #[test]
     fn its_squares_are_whole_points_at_every_size() {
         assert_eq!([48.0, 72.0, 96.0, 144.0].map(point_for), [2, 3, 4, 6]);
+    }
+
+    #[test]
+    fn it_comes_from_its_middle_outwards() {
+        let [none, half, whole] = [0.0, 0.4, 1.0].map(|came| logo(3, 1.0, 1.0, came));
+        assert!(none.as_slice().iter().all(|point| point.a == 0));
+        let solid = |picture: &Picture, column, row| at(picture, 3, column, row).a;
+        assert!(solid(&half, 0, 0) > 200, "the lens is there");
+        assert!(solid(&half, 12, -12) < 60, "and the corners are still to come");
+        assert!(solid(&whole, 12, -12) > 200);
     }
 }

@@ -32,6 +32,8 @@ pub struct Wanted {
     pub still: bool,
     pub look: Look,
     pub mood: Mood,
+    /// The screen has Xovê's logo.
+    pub marked: bool,
     /// Whose account it is, while that's asked.
     pub banner: Option<Image>,
     /// How many of Slint's pixels one of the drawing's is.
@@ -61,8 +63,8 @@ struct Inner {
     /// When it last moved.
     last: Cell<Option<Instant>>,
     banner: RefCell<Option<Image>>,
-    /// The logo as it was drawn: its square, its corners and its light.
-    mark: Cell<Option<(u32, u8, u8)>>,
+    /// The logo as it was drawn: its square, its corners, its light and how much of it has come.
+    mark: Cell<Option<(u32, u8, u8, u8)>>,
     on_frame: RefCell<Option<Box<dyn FnMut()>>>,
 }
 
@@ -120,16 +122,20 @@ impl Background {
 
     fn draw(&self, card: &mut Card, window: &Window, wanted: Wanted) -> Option<Drawn> {
         let this = &self.0;
-        this.moving.set(wanted.shown && wanted.in_use && !wanted.still);
+        let mut moves = this.moves.borrow_mut();
         if !wanted.shown {
+            this.moving.set(false);
             this.last.set(None);
+            moves.leave();
             return None;
         }
-        let mut moves = this.moves.borrow_mut();
         if moves.is_still() != wanted.still {
             moves.keep_still(wanted.still);
         }
-        moves.become_like(wanted.look);
+        moves.become_like(wanted.look, wanted.marked);
+        // The browser takes the window's place just as its screen comes: the logo isn't left half there.
+        let moving = !wanted.still && (wanted.in_use || !moves.logo_is_settled());
+        this.moving.set(moving);
         moves.feel(wanted.mood);
         self.follow_banner(card, &mut moves, wanted.banner);
         let now = Instant::now();
@@ -174,12 +180,15 @@ impl Background {
         let part = |of: f32| (of * 255.0).round() as u8;
         // As many steps as can be seen: the corners have 28, and the light more.
         let open = (moves.open() * 28.0).round() / 28.0;
-        let mark = (point, part(open), part(moves.lit));
+        let mark = (point, part(open), part(moves.lit), part(moves.logo_came));
         if self.0.mark.replace(Some(mark)) == Some(mark) {
             return None;
         }
         Some(Image::from_rgba8_premultiplied(logo::logo(
-            point, open, moves.lit,
+            point,
+            open,
+            moves.lit,
+            moves.logo_came,
         )))
     }
 
@@ -236,6 +245,7 @@ macro_rules! background_of {
                         MarkMood::Trying => $crate::Mood::Trying,
                         MarkMood::Out => $crate::Mood::Out,
                     },
+                    marked: scene.get_place() != Place::Person,
                     banner: (scene.get_place() == Place::Person && banner.size().width > 0).then_some(banner),
                     part: scene.get_part(),
                 }
