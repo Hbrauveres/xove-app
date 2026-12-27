@@ -45,13 +45,9 @@ export global Colours {
     out property <color> scrim: #06060899;
     out property <color> shadow: #00000080;
     out property <color> footer: #ffffff05;
-    // A toast, lit from above, its edge, and the ones waiting behind it, each darker.
-    out property <color> toast-top: #2c2c32;
-    out property <color> toast-bottom: #222227;
-    out property <color> toast-edge: #ffffff1f;
-    out property <color> toast-next: #232328;
-    out property <color> toast-after: #1b1b1f;
-    out property <color> toast-behind-edge: #ffffff1a;
+    // The toasts waiting behind the one in front, each darker.
+    out property <color> toast-next: #111114;
+    out property <color> toast-after: #0e0e10;
 
     // One shade lighter when pointed at, one shade darker when pressed.
     out property <Shades> raised-shades: { rest: #1e1e22, pointed: #323239, pressed: #17171a };
@@ -223,7 +219,7 @@ export global Sizes {
     out property <length> toast-corner: 16px;
     out property <length> toast-side: 14px;
     out property <length> toast-sign: 22px;
-    out property <length> toast-glow: 34px;
+    out property <length> toast-glow: 50px;
     // How far each one waiting shows over the one in front, and how much narrower it is.
     out property <length> toast-peek: 8px;
     out property <length> toast-narrower: 28px;

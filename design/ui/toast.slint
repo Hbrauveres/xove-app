@@ -30,7 +30,7 @@ export global Toasts {
     in-out property <int> arrived;
 }
 
-// What a toast is about, told by its shape as much as by its colour: a circle, a triangle, an octagon.
+// What a toast is about, told by its shape as much as by its colour: a check, a triangle, a cross.
 component Sign {
     in property <ToastKind> kind;
     private property <color> color: root.kind == ToastKind.good ? Colours.ok : root.kind == ToastKind.warning ? Colours.warning : Colours.bad;
@@ -41,7 +41,8 @@ component Sign {
         width: Sizes.toast-glow;
         height: Sizes.toast-glow;
         border-radius: self.width / 2;
-        background: root.color.with-alpha(0.16);
+        // Light, not a disc: it's gone before its own edge, which is at 70% because Slint counts to the corners.
+        background: @radial-gradient(circle, root.color.with-alpha(0.42) 0%, root.color.with-alpha(0.3) 30%, root.color.with-alpha(0.13) 43%, root.color.with-alpha(0.04) 56%, root.color.with-alpha(0) 69%);
     }
 
     Drawing {
@@ -49,9 +50,8 @@ component Sign {
         height: 100%;
         solid: true;
         color: root.color;
-        lines: root.kind == ToastKind.good ? "M1 12a11 11 0 1 0 22 0a11 11 0 1 0 -22 0z"
-            : root.kind == ToastKind.warning ? "M9.8 2.6Q12 -1 14.2 2.6L23.3 18.2Q25.2 22 21 22H3Q-1.2 22 .7 18.2Z"
-            : "M8.7 .8H15.3Q16.5 .8 17.4 1.7L22.3 6.6Q23.2 7.5 23.2 8.7V15.3Q23.2 16.5 22.3 17.4L17.4 22.3Q16.5 23.2 15.3 23.2H8.7Q7.5 23.2 6.6 22.3L1.7 17.4Q.8 16.5 .8 15.3V8.7Q.8 7.5 1.7 6.6L6.6 1.7Q7.5 .8 8.7 .8Z";
+        lines: root.kind == ToastKind.warning ? "M9.8 2.6Q12 -1 14.2 2.6L23.3 18.2Q25.2 22 21 22H3Q-1.2 22 .7 18.2Z"
+            : "M1 12a11 11 0 1 0 22 0a11 11 0 1 0 -22 0z";
     }
 
     Drawing {
@@ -61,7 +61,7 @@ component Sign {
         color: root.kind == ToastKind.warning ? Colours.ink : Colours.on-bad;
         lines: root.kind == ToastKind.good ? "M7.2 12.4l3.3 3.3 6.4-7"
             : root.kind == ToastKind.warning ? "M12 8.2v5M12 17.4v.1"
-            : "M12 6.6v6M12 17.1v.1";
+            : "M8.2 8.2l7.6 7.6M15.8 8.2l-7.6 7.6";
     }
 }
 
@@ -83,10 +83,6 @@ component Card inherits Rectangle {
     private property <float> far: clamp(root.at - 1, 0, 1);
     animate at { duration: Motion.pile; easing: ease-out-quart; }
 
-    pure function shade(front: color, next: color, after: color) -> color {
-        after.mix(next.mix(front, root.behind), root.far)
-    }
-
     init => {
         // From below when it's the front one, from behind the pile when it waits.
         root.at = root.card.place;
@@ -102,8 +98,8 @@ component Card inherits Rectangle {
     opacity: root.at < 0 ? 1 + root.at : clamp(3 - root.at, 0, 1);
     border-radius: Sizes.toast-corner;
     border-width: Sizes.line;
-    border-color: Colours.toast-behind-edge.mix(Colours.toast-edge, root.behind);
-    background: @linear-gradient(180deg, root.shade(Colours.toast-top, Colours.toast-next, Colours.toast-after) 0%, root.shade(Colours.toast-bottom, Colours.toast-next, Colours.toast-after) 100%);
+    border-color: Colours.line;
+    background: Colours.toast-after.mix(Colours.toast-next.mix(Colours.panel, root.behind), root.far);
     drop-shadow-color: Colours.shadow;
     drop-shadow-offset-y: Sizes.toast-shadow-down;
     drop-shadow-blur: Sizes.toast-shadow-blur;
