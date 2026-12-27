@@ -517,7 +517,6 @@ mod tests {
                 &[
                     "Continue in your browser",
                     "Complete sign-in to return to Xovê.",
-                    "Open browser",
                     "Cancel",
                 ],
             ),
@@ -558,16 +557,16 @@ mod tests {
         window.set_showing(Showing::Browser);
         for _ in 0..40 {
             mock_elapsed_time(Duration::from_millis(10));
-            let both = says(&window, "Continue with Google") && says(&window, "Open browser");
+            let both = says(&window, "Continue with Google") && says(&window, "Cancel");
             assert!(!both);
         }
-        assert!(says(&window, "Open browser"));
+        assert!(says(&window, "Cancel"));
         // Changed its mind halfway: it's back to where it was.
         window.set_showing(Showing::SignIn);
         mock_elapsed_time(Duration::from_millis(30));
         window.set_showing(Showing::Browser);
         settle();
-        assert!(says(&window, "Open browser") && !says(&window, "Continue with Google"));
+        assert!(says(&window, "Cancel") && !says(&window, "Continue with Google"));
     }
 
     #[test]
@@ -621,6 +620,47 @@ mod tests {
     }
 
     #[test]
+    fn the_browser_is_opened_again_only_after_it_had_its_time() {
+        let window = signing_in();
+        let opened = Rc::new(Cell::new(0));
+        let count = opened.clone();
+        window.on_sign_in(move |_| count.set(count.get() + 1));
+        window.set_showing(Showing::Browser);
+        let again = |seconds: u32| {
+            (0..seconds * 10).for_each(|_| mock_elapsed_time(Duration::from_millis(100)));
+            assert_eq!(says(&window, "Browser didn't open?"), says(&window, "Open again"));
+            says(&window, "Open again")
+        };
+        let cancel = || {
+            let found = ElementHandle::find_by_accessible_label(&window, "Cancel").next();
+            found.unwrap().absolute_position().y
+        };
+        assert!(!again(2));
+        let before = cancel();
+        assert!(again(2));
+        assert_eq!(cancel(), before, "nothing jumps");
+        press(&window, "Open again");
+        assert_eq!(opened.get(), 1);
+        assert!(!again(2), "it's opening once more");
+        assert!(again(2));
+    }
+
+    #[test]
+    fn a_double_click_on_google_doesnt_cancel_the_sign_in() {
+        let window = signing_in();
+        let cancelled = Rc::new(Cell::new(0));
+        let count = cancelled.clone();
+        window.on_cancel_sign_in(move || count.set(count.get() + 1));
+        window.set_showing(Showing::Browser);
+        (0..4).for_each(|_| mock_elapsed_time(Duration::from_millis(50)));
+        press(&window, "Cancel");
+        assert_eq!(cancelled.get(), 0);
+        settle();
+        press(&window, "Cancel");
+        assert_eq!(cancelled.get(), 1);
+    }
+
+    #[test]
     fn each_button_asks_for_its_own_thing() {
         let window = signing_in();
         let asked: Rc<std::cell::RefCell<Vec<&str>>> = Rc::default();
@@ -636,7 +676,8 @@ mod tests {
         press(&window, "Continue with Google");
         window.set_showing(Showing::Browser);
         settle();
-        press(&window, "Open browser");
+        (0..4).for_each(|_| settle());
+        press(&window, "Open again");
         press(&window, "Cancel");
         window.set_showing(Showing::Finishing);
         settle();
@@ -732,7 +773,7 @@ mod tests {
                         toasts.bad(signing::words_for(sign_in::Failed::NotCompleted));
                     }
                     window.set_showing(showing);
-                    let _ = wait(1300).await;
+                    let _ = wait(if showing == Showing::Browser { 3800 } else { 1300 }).await;
                     let picture = window.window().take_snapshot().unwrap();
                     image::save_buffer(
                         folder.join(format!("{name}-{size}.png")),

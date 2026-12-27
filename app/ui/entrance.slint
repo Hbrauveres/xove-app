@@ -1,6 +1,6 @@
 // Every screen before Xovê is open: opening, signing in, waiting for the browser, "Is this you?" and why it can't go on.
 // It's one column, and what's in it changes.
-import { ButtonKind, Column, ColumnActions, ColumnButton, ColumnFoot, ColumnPerson, ColumnWords, GoogleButton, MarkMood, Motion, Place } from "@design";
+import { ButtonKind, Column, ColumnActions, ColumnButton, ColumnFoot, ColumnPerson, ColumnSmallButton, ColumnWords, GoogleButton, MarkMood, Motion, Place } from "@design";
 
 export enum Step { opening, sign-in, browser, is-this-you, stopped }
 
@@ -117,8 +117,42 @@ export component Entrance inherits Column {
             text: @tr("Complete sign-in to return to Xovê.");
         }
         ColumnActions {
-            ColumnButton { text: @tr("Open browser"); off: !root.ready; clicked => { root.google(); } }
-            ColumnFoot { action: @tr("Cancel"); off: !root.ready; clicked => { root.cancel(); } }
+            ColumnSmallButton {
+                // It's where "Continue with Google" was: the second click of two isn't for it.
+                private property <bool> settled;
+                text: @tr("Cancel");
+                off: !root.ready;
+                clicked => {
+                    if self.settled {
+                        root.cancel();
+                    }
+                }
+                Timer {
+                    interval: Motion.second-click;
+                    running: !parent.settled;
+                    triggered => { parent.settled = true; }
+                }
+            }
+            // The browser opens by itself, and what's next is there. This is only for when it didn't: it comes once the
+            // browser had its time, so nobody presses it on the way and opens two. Its place is kept from the start.
+            ColumnFoot {
+                private property <bool> late;
+                question: @tr("Browser didn't open?");
+                action: @tr("Open again");
+                off: !root.ready || !self.late;
+                opacity: self.late ? 1 : 0;
+                visible: self.opacity > 0;
+                animate opacity { duration: Motion.arrive; easing: ease-out; }
+                clicked => {
+                    self.late = false;
+                    root.google();
+                }
+                Timer {
+                    interval: Motion.browser-opens;
+                    running: !parent.late;
+                    triggered => { parent.late = true; }
+                }
+            }
         }
     }
     if root.shown == Step.is-this-you: VerticalLayout {

@@ -104,6 +104,7 @@ export global Type {
     out property <TextStyle> column-title: { family: root.body, size: 30px, weight: 600, spacing: -0.3px };
     out property <TextStyle> column-text: { family: root.body, size: 18px, weight: 400 };
     out property <TextStyle> column-button: { family: root.body, size: 17px, weight: 600 };
+    out property <TextStyle> column-small-button: { family: root.body, size: 16px, weight: 600 };
     out property <TextStyle> column-foot: { family: root.body, size: 16px, weight: 400 };
     out property <TextStyle> column-name: { family: root.body, size: 19px, weight: 600 };
     out property <TextStyle> column-tag: { family: root.mono, size: 16px, weight: 500 };
@@ -171,6 +172,10 @@ export global Motion {
     // One calm breath, in and out.
     out property <duration> breath: 4500ms;
     out property <duration> pile: 280ms;
+    // As long as Windows waits for the second click of two.
+    out property <duration> second-click: 500ms;
+    // How long a browser may take to open, before there's a way to open it again.
+    out property <duration> browser-opens: 3s;
     // The caret of a code, on and off, as Windows' own.
     out property <duration> blink: 530ms;
 }
@@ -200,6 +205,8 @@ export global Sizes {
     out property <length> column-part-gap: 36px;
     out property <length> column-gap: 18px;
     out property <length> column-button: 54px;
+    out property <length> column-small-button: 42px;
+    out property <length> column-small-width: 104px;
     out property <length> column-corner: 12px;
     out property <length> google: 22px;
     // A banner, how far under its top the face starts, the gap under it, and the one under the person's #tag.

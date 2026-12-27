@@ -1,7 +1,7 @@
 // Every piece in every state, to compare with the design. For whoever builds the app: `./run pieces`.
 import {
     Above, Badge, Button, ButtonKind, Check, Chip, Choice, Colours, Count, Dialog, Dismiss, Dropdown, Entry, EntryKind, Face, FaceSize, Field, Icon, IconButton,
-    Column, ColumnActions, ColumnButton, ColumnCode, ColumnFoot, ColumnPerson, ColumnWords, GoogleButton, IconButtonKind, Icons, Label, Logo, NumberField, OpensAt, Pick, Pill, Place, PopMenu, Pose, RoomTile, Sizes, Space, Suggestion, Tag, TextStyle, TitleBar, Wordmark,
+    Column, ColumnActions, ColumnButton, ColumnCode, ColumnFoot, ColumnPerson, ColumnSmallButton, ColumnWords, GoogleButton, IconButtonKind, Icons, Label, Logo, NumberField, OpensAt, Pick, Pill, Place, PopMenu, Pose, RoomTile, Sizes, Space, Suggestion, Tag, TextStyle, TitleBar, Wordmark,
     ToastKind, Toggle, Type, Typing, Words
 } from "design.slint";
 export { Behind, Bench, Coded, Columned, Sleeping, Topped } from "bench.slint";
@@ -424,7 +424,7 @@ component Columns inherits Column {
         ColumnActions {
             GoogleButton { text: "Continue with Google"; kind: ButtonKind.main; }
             ColumnButton { text: "Open browser"; }
-            ColumnFoot { action: "Cancel"; }
+            ColumnSmallButton { text: "Cancel"; }
             ColumnCode { name: "Invite code"; }
         }
     }

@@ -181,6 +181,23 @@ export component ColumnButton inherits Button {
     border-radius: Sizes.column-corner * Scene.part;
 }
 
+// For what isn't the next step, when that one is somewhere else: only as wide as it needs, so it doesn't call.
+export component ColumnSmallButton inherits HorizontalLayout {
+    in property <string> text;
+    in property <bool> off;
+    callback clicked();
+    alignment: center;
+    Button {
+        text: root.text;
+        off: root.off;
+        style: Type.sized(Type.column-small-button, Scene.part);
+        width: max(self.preferred-width, Sizes.column-small-width * Scene.part);
+        height: Sizes.column-small-button * Scene.part;
+        border-radius: Sizes.column-corner * Scene.part;
+        clicked => { root.clicked(); }
+    }
+}
+
 // Google asks for its own mark, in its own colours, beside the words.
 export component GoogleButton inherits ColumnButton {
     private property <length> mark: Sizes.google * Scene.part;
