@@ -11,13 +11,16 @@ Every colour, text style, icon and small piece of the app is made once, in `desi
 
 | In `design/ui/` | Holds |
 | --- | --- |
-| `tokens.slint` | The named values: `Colours`, `Type`, `Space`, `Sizes`. The only file where a piece's colour, text style or size may be written |
+| `tokens.slint` | The named values: `Colours`, `Type`, `Space`, `Sizes`, and `Motion`, how long everything that moves takes. The only file where a piece's colour, text style or size may be written |
 | `words.slint` | Text in one of those styles, and the small label above a group |
 | `icons.slint`, `icon.slint` | Every icon as lines on a 24 × 24 grid, and what draws them |
-| `press.slint` | What anything pressable does with the mouse and the keyboard |
+| `press.slint` | What anything pressable does with the mouse and the keyboard, and the shape that dips under a press |
+| `motion.slint` | What fades in, and the highlight that glides |
 | `button.slint`, `field.slint`, `dropdown.slint`, `switches.slint` | The pieces to press, fill in and choose |
+| `floating.slint`, `popover.slint` | What everything that floats shares: the panel, `Above`, and how a menu or a list opens, stays inside the window and leaves |
+| `menu.slint`, `dialog.slint`, `toast.slint` | The three pieces that float. The line of toasts, and how long each stays, is in `design/src/toasts.rs` |
 | `marks.slint`, `faces.slint`, `typing.slint`, `logo.slint` | Chips, counts, badges and tags; people and rooms; "is typing"; the logo |
-| `page.slint`, `bench.slint` | The page above, and the window the tests use. Not for the app |
+| `page.slint`, `bench.slint`, `floats.slint` | The page above, and the windows the tests use. Not for the app |
 
 The fonts are in `design/fonts/`, with their licences, and go inside the program: IBM Plex Sans for text, IBM Plex Mono for labels and numbers, Bricolage Grotesque for titles.
 
@@ -27,9 +30,10 @@ The fonts are in `design/fonts/`, with their licences, and go inside the program
 
   | State | Look |
   | --- | --- |
-  | Pointed at | One shade lighter; white pieces, one shade darker |
-  | Pressed | One shade darker. Nothing moves or grows |
-  | Reached with the keyboard | A 2 px white outline, only while the keyboard is in use. A field has it whenever it's being written in |
+  | Pointed at | It lights up: its fill, its edge and its quieter words. White pieces get darker |
+  | Pressed | Darker, and its shape dips and springs back. Its words stay still: Slint cuts letters while they change size |
+  | Reached with the keyboard | A 2 px white outline. **Only the keyboard brings it:** a click never does, not even in a field, and it goes when the mouse gets to a piece |
+  | Being written in | A field stays lit |
   | Off | Faded, and it doesn't react |
 
 - **Red means live,** and only that. The keyboard's outline is never red. Errors, and the badge that counts what's waiting, have their own red, `bad`.
@@ -38,18 +42,39 @@ The fonts are in `design/fonts/`, with their licences, and go inside the program
 - **Things that overlap don't cross.** What's behind stops before what's in front, as in the `people` icon.
 - **Something inside a round end is round too,** at the same distance all around, as the × in a tag.
 - **Nothing is joined with "·".** Each value has its own place.
-- **Only "is typing" moves by itself,** and it stops when Windows shows no animations.
+- **Nothing appears, leaves or changes from one moment to the next.** What opens arrives from what opened it, and leaves the same way. A highlight glides to its next place. What's turned on grows in. The times are in `Motion`.
+- **Motion never makes anyone wait.** A choice acts at once, while its menu leaves.
+- **Only "is typing" and the sleeping logo move by themselves.** The window is drawn again for as long as they do, so don't add another lightly.
+- **Nothing moves when Windows shows no animations.** Slint skips `animate` by itself. What repeats for ever has to look right standing still.
+- **Something slow fades in its colour, not with `opacity`.** Slint moves what's half see-through by whole pixels, and slowly that stutters.
+- **Flat.** What floats is one solid colour with a thin edge and a soft shadow. Nothing is shaded to look raised, and nothing is see-through.
+
+## What floats
+
+A window that uses any of these ends with `Above { }`, its last piece. It tells the others how big the window is, and shows the toasts.
+
+- **A menu** (`PopMenu`) goes inside what opens it, and takes its rows as a list. `open()` opens it beside that, `open-at(x, y)` at the pointer. It flips to stay inside the window, and says what was chosen by its `id`. One is open at a time.
+- **A dialog** (`Dialog`) says what will happen before it does. `confirmed` is the only way anything changes: Cancel, the × and Escape close it. So does a click outside, unless something was typed. When it can't be undone, the keyboard starts on Cancel. What's written inside it, such as a field, goes under its title.
+- **A toast** says one line, without taking the keyboard. It comes from Rust, through the window's `ToastLine`:
+
+  | | Its sign | It stays |
+  | --- | --- | --- |
+  | `good` | A green circle with a check | 3 seconds |
+  | `warning` | A yellow triangle: it went on, but there's something to know | 6 seconds |
+  | `bad` | A red circle with a ×: it didn't work | 6 seconds |
+
+  The sign glows in its own shape. One shows at a time, and up to two of the ones waiting are piled behind it. It stays while the mouse or the keyboard is on it.
 
 ## The keyboard and screen readers
 
-Tab goes through the pieces in reading order. Space and Enter press; the arrows, Home and End move inside a choice or a list; Escape closes a list.
+Tab goes through the pieces in reading order. Space and Enter press; the arrows, Home and End move inside a choice or a list; Escape closes a list, a menu or a dialog, and the keyboard goes back to what opened it. Tab closes a menu, and stays inside a dialog.
 
-Every piece says what it is, its name and its state. The words and icons inside it are silent, so it's heard once. An icon button has no words, so it takes a `name`. A toggle tells Windows it's a button that's on or off, as Windows' own do: Slint's `switch` says the keyboard can't reach it.
+Every piece says what it is, its name and its state. The words and icons inside it are silent, so it's heard once. An icon button has no words, so it takes a `name`. A toggle tells Windows it's a button that's on or off, as Windows' own do: Slint's `switch` says the keyboard can't reach it. A dialog's explanation and each toast are said out loud when they appear.
 
 ## Adding a piece
 
 1. Its values go in `tokens.slint`, with a name. A test fails on a colour, text style or size written in a piece.
 2. If it can be pressed, it uses `Press`, which brings the states, the keys and the outline.
 3. It's exported from `design.slint` and shown on the page, in every state.
-4. `design/tests/pieces.rs` says what it does with the mouse and the keyboard, and what a screen reader hears.
+4. `design/tests/pieces.rs`, or `floats.rs` for what floats, says what it does with the mouse and the keyboard, and what a screen reader hears.
 5. Look at it on a PC at 100%, 125%, 150% and 200%. `SLINT_SCALE_FACTOR` sets the scale for this page alone: `SLINT_SCALE_FACTOR=1.5 ./run pieces`.

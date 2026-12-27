@@ -29,7 +29,7 @@ Nothing is asked on a timer. `core/src/live.rs` opens the API's event stream, wh
 
 ```bash
 ./run          # build it and open the window
-./run pieces   # the page with every button, field and icon
+./run pieces   # the page with every button, field, icon, menu, dialog and toast
 ./run test     # the tests
 ```
 
