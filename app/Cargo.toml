@@ -43,6 +43,7 @@ xove-design = { path = "../design" }
 [dev-dependencies]
 # As in `design`: it moves only with Slint.
 i-slint-backend-testing = "=1.19.1"
+tempfile = "3"
 tokio = { version = "1", features = ["test-util"] }
 
 [build-dependencies]

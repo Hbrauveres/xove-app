@@ -111,8 +111,9 @@ mod tests {
 
     #[tokio::test]
     async fn it_is_kept_as_it_changes_and_who_was_here_is_only_a_mark() {
-        let folder = std::env::temp_dir().join(format!("xove been here {}", std::process::id()));
-        let file = folder.join("session");
+        let folder = tempfile::tempdir().unwrap();
+        // Made when it is first needed.
+        let file = folder.path().join("xove").join("session");
         let addresses = xove_core::addresses::Addresses::from_settings(|_| None).unwrap();
         let api = Api::new(&addresses).unwrap();
         let (tell, news) = watch::channel(Now::default());
@@ -139,13 +140,13 @@ mod tests {
         following.await.unwrap();
         assert!(!file.exists() && been_here(&file));
         assert_eq!(fs::read(mark(&file)).unwrap(), b"");
-        fs::remove_dir_all(folder).unwrap();
     }
 
     #[test]
     fn it_comes_back_only_as_it_was_and_is_never_written_plainly() {
-        let folder = std::env::temp_dir().join(format!("xove saved {}", std::process::id()));
-        let file = folder.join("session");
+        let folder = tempfile::tempdir().unwrap();
+        // Made when it is first needed.
+        let file = folder.path().join("xove").join("session");
         assert_eq!(read(&file), None);
         write(&file, None).unwrap();
         write(&file, Some("my-session")).unwrap();
@@ -160,6 +161,5 @@ mod tests {
         assert_eq!(read(&file), None);
         write(&file, None).unwrap();
         assert!(!file.exists());
-        fs::remove_dir_all(folder).unwrap();
     }
 }
