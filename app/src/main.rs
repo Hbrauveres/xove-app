@@ -1306,14 +1306,13 @@ mod tests {
             let view = size.view(crop);
             let [width, height] = size.drawn(view.zoom).map(|side| side as f32);
             let part = |at: f64| (at / size.shape.width()) as f32;
-            editor.set_placed(Placed {
+            let zoom = view.zoom as f32;
+            let placed = Placed {
                 width,
                 height,
                 x: part(view.x),
                 y: part(view.y),
-            });
-            editor.set_zoom(view.zoom as f32);
-            editor.set_most(size.most() as f32);
+            };
             let used_before = slint::ModelRc::new(slint::VecModel::from(vec![
                 RecentPhoto {
                     picture: face.clone(),
@@ -1331,12 +1330,12 @@ mod tests {
                 });
                 told
             };
-            for (size, [wide, tall]) in [
+            for (window_size, [wide, tall]) in [
                 ("full-hd", [1920.0, 1080.0]),
                 ("smallest", [1280.0, 720.0]),
                 ("large", [2560.0, 1360.0]),
             ] {
-                if SIZES.iter().any(|one| only.contains(one)) && !only.contains(size) {
+                if SIZES.iter().any(|one| only.contains(one)) && !only.contains(window_size) {
                     continue;
                 }
                 let scale = window.window().scale_factor();
@@ -1398,6 +1397,9 @@ mod tests {
                     } else {
                         used_before.clone()
                     });
+                    editor.set_placed(placed.clone());
+                    editor.set_zoom(zoom);
+                    editor.set_most(size.most() as f32);
                     editor.set_changed_it(filled);
                     editor.set_in_use(filled);
                     mine.set_accounts(slint::ModelRc::default());
@@ -1454,7 +1456,7 @@ mod tests {
                     .await;
                     let picture = window.window().take_snapshot().unwrap();
                     image::save_buffer(
-                        folder.join(format!("{name}-{size}.png")),
+                        folder.join(format!("{name}-{window_size}.png")),
                         picture.as_bytes(),
                         picture.width(),
                         picture.height(),
