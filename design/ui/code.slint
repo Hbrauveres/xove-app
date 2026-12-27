@@ -5,31 +5,33 @@ import { Keyboard, Ring } from "press.slint";
 import { Colours, Motion, Sizes, Type } from "tokens.slint";
 import { Words } from "words.slint";
 
-export struct CodeEdit { code: string, caret: int }
+// What's in the boxes, with a space for an empty one between others, and the code by itself.
+export struct CodeEdit { boxes: string, code: string, caret: int }
 
 // What's done with the letters, in `design/src/code.rs`.
 export global Codes {
-    pure callback letters(code: string) -> [string];
-    pure callback written(code: string) -> string;
+    pure callback letters(boxes: string) -> [string];
+    pure callback written(boxes: string) -> string;
     callback edited(old: string, new: string, caret: int) -> CodeEdit;
 }
 
-// Underneath it's one ordinary field, which nobody sees: writing, deleting, selecting and pasting are the toolkit's own.
-// The boxes show what's in it.
+// Underneath it's one ordinary field, which nobody sees: selecting, copying and pasting are the toolkit's own. The boxes
+// show what's in it, and each keeps its letter: what's typed takes its place, and what's deleted leaves it empty.
 export component CodeBoxes inherits Rectangle {
     in property <bool> large;
     in property <string> name;
-    // Without its hyphen.
-    in-out property <string> code <=> input.text;
+    // Without its hyphen. It's shorter while a box is empty.
+    in-out property <string> code;
     callback accepted <=> input.accepted;
 
     private property <string> before: "";
-    private property <[string]> letters: Codes.letters(root.code);
-    private property <int> count: root.code.character-count;
+    private property <[string]> letters: Codes.letters(input.text);
+    private property <int> count: input.text.character-count;
     private property <int> caret: input.cursor-position-byte-offset;
     private property <int> first: min(input.cursor-position-byte-offset, input.anchor-position-byte-offset);
     private property <int> last: max(input.cursor-position-byte-offset, input.anchor-position-byte-offset);
-    // The box that's written in next.
+    private property <bool> selecting: input.has-focus && root.first != root.last;
+    // The box that's written in.
     private property <int> here: min(root.caret, 7);
     private property <length> gap: root.large ? Sizes.code-gap-large : Sizes.code-gap;
     private property <length> hyphen: root.large ? Sizes.code-hyphen-large : Sizes.code-hyphen;
@@ -53,18 +55,46 @@ export component CodeBoxes inherits Rectangle {
 
     accessible-role: text-input;
     accessible-label: root.name;
-    accessible-value: Codes.written(root.code);
+    accessible-value: Codes.written(input.text);
     accessible-placeholder-text: "XXXX-XXXX";
     accessible-action-set-value(value) => { root.take("", value, 10000); }
 
     function take(old: string, new: string, caret: int) {
         let edit = Codes.edited(old, new, caret);
+        input.text = edit.boxes;
+        root.before = edit.boxes;
+        root.last-code = edit.code;
         root.code = edit.code;
-        root.before = edit.code;
         input.set-selection-offsets(edit.caret, edit.caret);
         Floating.typed = true;
     }
-    changed code => { root.before = root.code; }
+    // From outside, such as a new try with nothing in it.
+    private property <string> last-code;
+    changed code => {
+        if root.code != root.last-code {
+            root.take("", root.code, 10000);
+        }
+    }
+    init => {
+        if root.code != "" {
+            root.take("", root.code, 10000);
+        }
+    }
+
+    // The caret blinks, and starts over wherever it goes, so it's always seen arriving.
+    private property <bool> blinked;
+    out property <bool> caret-shown: input.has-focus && !root.selecting && !root.blinked;
+    blink := Timer {
+        interval: Motion.blink;
+        running: input.has-focus && !root.selecting;
+        triggered => { root.blinked = !root.blinked; }
+    }
+    function arrived() {
+        root.blinked = false;
+        blink.restart();
+    }
+    changed caret => { root.arrived(); }
+    changed selecting => { root.arrived(); }
 
     input := TextInput {
         // With the outline, so what scrolls brings that into sight too.
@@ -84,6 +114,10 @@ export component CodeBoxes inherits Rectangle {
             if event.text == Key.Tab || event.text == Key.Backtab {
                 Keyboard.in-use = true;
             }
+            // In a box with a letter, it's that letter that goes. In an empty one, the letter before.
+            if event.text == Key.Backspace && !self.has-selection && root.caret < root.count && root.letters[root.caret] != "" {
+                self.set-selection-offsets(root.caret, root.caret + 1);
+            }
             reject
         }
     }
@@ -92,7 +126,8 @@ export component CodeBoxes inherits Rectangle {
         private property <string> letter: index < root.count ? root.letters[index] : "";
         // The one on its way out.
         private property <string> shown;
-        private property <bool> lit: (input.has-focus && index == root.here) || touch.has-hover;
+        private property <bool> active: input.has-focus && !root.selecting && index == root.here;
+        private property <bool> pointed: touch.has-hover && root.box-at(touch.mouse-x) == index;
         private property <bool> selected: input.has-focus && index >= root.first && index < root.last;
         changed letter => {
             if self.letter != "" {
@@ -104,9 +139,10 @@ export component CodeBoxes inherits Rectangle {
         width: root.box;
         border-radius: root.corner;
         border-width: Sizes.line;
-        border-color: self.lit ? Colours.line-lit : Colours.line;
-        background: self.selected ? Colours.selection : Colours.shade(Colours.raised-shades, self.lit, false);
-        animate background, border-color { duration: Motion.touch; }
+        border-color: self.active ? Colours.text-mid : self.pointed ? Colours.line-lit : Colours.line;
+        background: self.selected ? Colours.selection : Colours.shade(Colours.raised-shades, self.active || self.pointed, false);
+        // The one that's written in is marked at once: only what it leaves fades.
+        animate background, border-color { duration: self.active || self.selected ? 0ms : Motion.touch; }
 
         Words {
             width: 100%;
@@ -129,15 +165,14 @@ export component CodeBoxes inherits Rectangle {
         background: Colours.text-muted;
     }
 
-    // In the middle of an empty box, before a letter, or after the last one.
+    // In the middle of an empty box, or after a letter. It jumps from box to box.
     Rectangle {
-        private property <length> inset: root.large ? Sizes.code-caret-side-large : Sizes.code-caret-side;
-        x: root.left-of(root.here) + (root.caret > 7 ? root.box - self.inset : root.caret < root.count ? self.inset : Math.floor(root.box / 2 / 1phx) * 1phx);
-        width: Sizes.caret;
+        private property <bool> empty: root.caret >= root.count ? root.caret < 8 : root.letters[root.caret] == "";
+        x: root.left-of(root.here) + (self.empty ? Math.floor((root.box - self.width) / 2 / 1phx) * 1phx : root.box - (root.large ? Sizes.code-caret-side-large : Sizes.code-caret-side));
+        width: Sizes.code-caret;
         height: root.large ? Type.card-code-large.size : Type.card-code.size;
         background: Colours.text;
-        opacity: input.has-focus && root.first == root.last ? 1 : 0;
-        animate x, opacity { duration: Motion.touch; easing: ease-out; }
+        visible: root.caret-shown;
     }
 
     touch := TouchArea {
@@ -157,7 +192,12 @@ export component CodeBoxes inherits Rectangle {
                 } else if event.button == PointerEventButton.left {
                     self.from = min(at, root.count);
                     self.dragging = false;
-                    input.set-selection-offsets(event.modifiers.shift ? input.anchor-position-byte-offset : self.from, self.from);
+                    if event.modifiers.shift {
+                        let anchor = input.anchor-position-byte-offset;
+                        input.set-selection-offsets(anchor, self.from >= anchor ? self.from + 1 : self.from);
+                    } else {
+                        input.set-selection-offsets(self.from, self.from);
+                    }
                 }
             } else if event.kind == PointerEventKind.move && self.pressed && (self.dragging || at != self.from) {
                 // The box it started in is always part of it.
@@ -173,7 +213,7 @@ export component CodeBoxes inherits Rectangle {
 
     menu := TextMenu {
         selected: input.has-selection;
-        empty: root.code == "";
+        empty: input.text == "";
         chosen(id) => {
             if id == "cut" {
                 input.cut();

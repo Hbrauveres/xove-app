@@ -4,35 +4,41 @@
 const LENGTH: usize = 8;
 const HALF: usize = LENGTH / 2;
 
-/// The code after a change, and where the caret goes. `old` is the code before it, `new` what's in the field now, with
-/// the caret at this byte.
+/// What's in the boxes after a change, and the box the caret goes to. An empty box between others is a space, so every
+/// letter keeps its place. `old` is what was there, `new` what's in the field now, with the caret at this byte.
 ///
-/// A whole code pasted anywhere takes the place of what was there, also from inside a sentence. When it's full already,
-/// what's typed takes the place of what follows.
+/// What's typed takes the place of what's in the box, and what's deleted leaves its box empty. A whole code pasted
+/// anywhere fills them all, also from inside a sentence.
 pub fn edited(old: &str, new: &str, caret: usize) -> (String, usize) {
-    let caret = new.floor_char_boundary(caret);
-    let (before, after) = new.split_at(caret);
-    let kept = old.len().saturating_sub(after.len());
+    let (before, after) = new.split_at(new.floor_char_boundary(caret));
+    // Where what comes after the caret was, and goes on being.
+    let place = old.len().saturating_sub(after.len());
     let same = before
         .bytes()
-        .zip(old.bytes().take(kept))
+        .zip(old.bytes().take(place))
         .take_while(|(new, old)| new == old);
-    let added = &before[before.floor_char_boundary(same.count())..];
+    let (kept, added) = before.split_at(before.floor_char_boundary(same.count()));
     if let Some(code) = whole(added) {
         return (code, LENGTH);
     }
-    let mut code = tidy(before);
-    code.truncate(LENGTH);
-    let caret = code.len();
-    let after = tidy(after);
-    let over = (caret + after.len()).saturating_sub(LENGTH);
-    code.push_str(&after[over..]);
-    (code, caret)
+    let mut boxes = kept.to_owned() + &tidy(added);
+    boxes.truncate(LENGTH);
+    let caret = boxes.len();
+    boxes.extend(std::iter::repeat_n(' ', place.saturating_sub(caret)));
+    boxes.push_str(after.get(caret.saturating_sub(place)..).unwrap_or_default());
+    boxes.truncate(LENGTH);
+    (boxes.trim_end().into(), caret)
 }
 
-/// Each letter by itself.
-pub fn letters(code: &str) -> Vec<String> {
-    code.chars().map(String::from).collect()
+/// The code by itself. With an empty box, it's shorter.
+pub fn code(boxes: &str) -> String {
+    boxes.replace(' ', "")
+}
+
+/// What each box shows.
+pub fn letters(boxes: &str) -> Vec<String> {
+    let letters = boxes.chars();
+    letters.map(|letter| letter.to_string().trim().into()).collect()
 }
 
 /// As it's written for people and screen readers.
@@ -76,9 +82,10 @@ mod tests {
     #[test]
     fn typing_goes_in_capitals_and_skips_what_no_code_has() {
         assert_eq!(put("", 0..0, "k"), is("K", 1));
-        assert_eq!(put("ABCD", 4..4, "-"), is("ABCD", 4));
-        assert_eq!(put("ABCD", 4..4, "ç"), is("ABCD", 4));
-        assert_eq!(put("ABEF", 2..2, "c"), is("ABCEF", 3));
+        for skipped in ["-", " ", "ç"] {
+            assert_eq!(put("ABCD", 4..4, skipped), is("ABCD", 4));
+            assert_eq!(put("ABCD", 2..2, skipped), is("ABCD", 2));
+        }
     }
 
     #[test]
@@ -102,22 +109,33 @@ mod tests {
     }
 
     #[test]
-    fn a_part_goes_in_where_the_caret_is() {
-        assert_eq!(put("ABGH", 2..2, "cd-ef"), is("ABCDEFGH", 6));
-        assert_eq!(put("ABCDEFGH", 2..4, "xy"), is("ABXYEFGH", 4));
-    }
-
-    #[test]
-    fn when_its_full_typing_goes_over_what_follows() {
-        assert_eq!(put("ABCDEFGH", 2..2, "x"), is("ABXDEFGH", 3));
+    fn typing_takes_the_place_of_what_is_in_the_box() {
+        assert_eq!(put("ABCD", 1..1, "x"), is("AXCD", 2));
+        assert_eq!(put("ABBC", 2..2, "b"), is("ABBC", 3));
+        assert_eq!(put("A CD", 1..1, "b"), is("ABCD", 2));
         assert_eq!(put("ABCDEFGH", 8..8, "x"), is("ABCDEFGH", 8));
     }
 
     #[test]
-    fn deleting_brings_the_rest_closer() {
-        assert_eq!(edited("ABCD", "ABD", 2), is("ABD", 2));
-        assert_eq!(edited("AABB", "ABB", 1), is("ABB", 1));
-        assert_eq!(edited("ABCD", "", 0), is("", 0));
+    fn a_part_goes_over_the_boxes_from_the_caret() {
+        assert_eq!(put("ABGH", 2..2, "cd-ef"), is("ABCDEF", 6));
+        assert_eq!(put("ABCDEFGH", 2..4, "xy"), is("ABXYEFGH", 4));
+        assert_eq!(put("ABCDEFGH", 6..6, "xyz"), is("ABCDEFXY", 8));
+    }
+
+    #[test]
+    fn what_is_deleted_leaves_its_box_empty_and_the_rest_in_place() {
+        assert_eq!(put("ABCD", 2..3, ""), is("AB D", 2));
+        assert_eq!(put("AABB", 1..2, ""), is("A BB", 1));
+        assert_eq!(put("ABCDEFGH", 2..5, "x"), is("ABX  FGH", 3));
+        assert_eq!(put("ABCD", 3..4, ""), is("ABC", 3));
+        assert_eq!(put("ABCD", 0..4, ""), is("", 0));
+    }
+
+    #[test]
+    fn the_code_skips_the_empty_boxes() {
+        assert_eq!(code("AB  EFGH"), "ABEFGH");
+        assert_eq!(letters("A B"), ["A", "", "B"]);
     }
 
     #[test]

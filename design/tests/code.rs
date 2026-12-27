@@ -144,23 +144,57 @@ fn a_paste_fills_it_whole_whatever_was_there() {
     assert_eq!(open.code(), "K7QM2XP");
 }
 
+/// What a screen reader hears: also the empty boxes between others.
+fn heard(open: &Open) -> String {
+    open.piece("Invite code").accessible_value().unwrap().into()
+}
+
 #[test]
-fn it_is_deleted_a_letter_at_a_time_or_what_is_selected() {
+fn a_box_is_changed_alone_and_the_others_keep_their_letters() {
+    let open = Open::with("abcdefgh");
+    open.click_box(2);
+    open.write("x");
+    assert_eq!(open.code(), "ABXDEFGH");
+    // The next box is the one that's written in now.
+    open.key(Key::Backspace);
+    assert_eq!(heard(&open), "ABX -EFGH");
+    assert_eq!(open.code(), "ABXEFGH");
+    open.write("y");
+    assert_eq!(open.code(), "ABXYEFGH");
+}
+
+#[test]
+fn deleting_goes_back_a_box_at_a_time() {
     let open = Open::with("abcdefgh");
     open.key(Key::Backspace);
     open.key(Key::Backspace);
     assert_eq!(open.code(), "ABCDEF");
+    open.click_box(3);
+    // Its own letter, then the ones before.
+    open.key(Key::Backspace);
+    assert_eq!(heard(&open), "ABC -EF");
+    open.key(Key::Backspace);
+    assert_eq!(heard(&open), "AB  -EF");
     open.key(Key::Home);
     open.key(Key::Delete);
-    assert_eq!(open.code(), "BCDEF");
-    open.key(Key::RightArrow);
-    open.key(Key::Backspace);
-    assert_eq!(open.code(), "CDEF");
+    assert_eq!(heard(&open), " B  -EF");
     open.held(Key::Control, "a");
     open.key(Key::Backspace);
     assert_eq!(open.code(), "");
     open.write("x");
     assert_eq!(open.code(), "X");
+}
+
+#[test]
+fn the_arrows_go_from_box_to_box() {
+    let open = Open::with("abcdefgh");
+    open.key(Key::Home);
+    open.key(Key::RightArrow);
+    open.write("x");
+    open.key(Key::LeftArrow);
+    open.key(Key::LeftArrow);
+    open.write("y");
+    assert_eq!(open.code(), "YXCDEFGH");
 }
 
 #[test]
@@ -171,10 +205,9 @@ fn a_drag_selects_every_box_it_touches_both_ways() {
         open.write("abcdefgh");
         open.drag(from, to);
         open.write("x");
-        assert_eq!(open.code(), "ABXGH", "{from} to {to}");
-        // What was selected is gone, and writing goes on from there.
-        open.write("y");
-        assert_eq!(open.code(), "ABXYGH");
+        assert_eq!(heard(&open), "ABX -  GH", "{from} to {to}");
+        open.write("yzw");
+        assert_eq!(open.code(), "ABXYZWGH");
     }
 }
 
@@ -184,9 +217,21 @@ fn a_click_past_the_end_goes_to_the_end() {
     open.click_box(7);
     open.write("d");
     assert_eq!(open.code(), "ABCD");
-    open.click_box(1);
-    open.write("x");
-    assert_eq!(open.code(), "AXBCD");
+}
+
+#[test]
+fn the_window_can_fill_it_and_empty_it() {
+    let open = Open::with("abc");
+    open.window.set_code("k7qm-2xpa".into());
+    open.key(Key::End);
+    assert_eq!(
+        (open.code().as_str(), heard(&open).as_str()),
+        ("K7QM2XPA", "K7QM-2XPA")
+    );
+    open.window.set_code("".into());
+    open.key(Key::End);
+    open.write("z");
+    assert_eq!(open.code(), "Z");
 }
 
 #[test]
@@ -203,4 +248,24 @@ fn a_screen_reader_can_fill_it() {
     let open = Open::new();
     open.piece("Invite code").set_accessible_value("k7qm-2xpa");
     assert_eq!(open.code(), "K7QM2XPA");
+}
+
+#[test]
+fn the_caret_blinks_and_is_always_seen_arriving() {
+    let open = Open::with("abc");
+    let after = |time: u64| {
+        mock_elapsed_time(Duration::from_millis(time));
+        open.window.get_caret_shown()
+    };
+    assert!(after(0));
+    assert!(!after(540));
+    assert!(after(540));
+    assert!(!after(540));
+    // It goes to another box while it's off.
+    open.key(Key::LeftArrow);
+    assert!(after(0));
+    assert!(after(400));
+    // What's selected has no caret.
+    open.held(Key::Control, "a");
+    assert!(!after(0));
 }

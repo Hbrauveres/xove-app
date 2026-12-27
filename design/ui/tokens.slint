@@ -188,6 +188,8 @@ export global Motion {
     out property <duration> struggle: 6s;
     out property <duration> step: 100ms;
     out property <duration> goes-out: 600ms;
+    // The caret of a code, on and off, as Windows' own.
+    out property <duration> blink: 530ms;
 }
 
 export global Sizes {
@@ -264,7 +266,8 @@ export global Sizes {
     out property <length> code-dash: 6px;
     out property <length> code-dash-large: 8px;
     out property <length> code-dash-line: 2px;
-    out property <length> code-caret-side: 4px;
+    out property <length> code-caret: 2px;
+    out property <length> code-caret-side: 5px;
     out property <length> code-caret-side-large: 7px;
     // The least room between the card and the window's edge.
     out property <length> card-room: 24px;

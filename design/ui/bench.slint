@@ -142,7 +142,8 @@ export component Carded inherits Window {
 export component Coded inherits Window {
     callback did(what: string);
     in property <bool> large;
-    out property <string> code <=> boxes.code;
+    in-out property <string> code <=> boxes.code;
+    out property <bool> caret-shown: boxes.caret-shown;
     width: root.large ? 378px : 250px;
     height: 200px;
 

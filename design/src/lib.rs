@@ -61,15 +61,16 @@ macro_rules! codes_of {
         pub fn $name(window: &$window) {
             use slint::{Global, ModelRc, SharedString};
             let codes = Codes::get(window);
-            codes.on_letters(|code| {
-                let letters = code::letters(&code).into_iter().map(SharedString::from);
+            codes.on_letters(|boxes| {
+                let letters = code::letters(&boxes).into_iter().map(SharedString::from);
                 ModelRc::from(letters.collect::<Vec<_>>().as_slice())
             });
-            codes.on_written(|code| code::written(&code).into());
+            codes.on_written(|boxes| code::written(&boxes).into());
             codes.on_edited(|old, new, caret| {
-                let (code, caret) = code::edited(&old, &new, usize::try_from(caret).unwrap_or(0));
+                let (boxes, caret) = code::edited(&old, &new, usize::try_from(caret).unwrap_or(0));
                 CodeEdit {
-                    code: code.into(),
+                    code: code::code(&boxes).into(),
+                    boxes: boxes.into(),
                     caret: caret as i32,
                 }
             });
