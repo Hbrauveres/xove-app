@@ -20,10 +20,11 @@ Every colour, text style, icon and small piece of the app is made once, in `desi
 | `floating.slint`, `popover.slint` | What everything that floats shares: the panel, `Above`, and how a menu or a list opens, stays inside the window and leaves |
 | `menu.slint`, `dialog.slint`, `toast.slint` | The three pieces that float. The line of toasts, and how long each stays, is in `design/src/toasts.rs` |
 | `title-bar.slint` | The top of the window, with its three buttons, and what leaves full screen with Escape |
-| `marks.slint`, `faces.slint`, `typing.slint`, `logo.slint` | Chips, counts, badges and tags; people and rooms; "is typing"; the logo |
+| `alone.slint` | The screen for when Xovê can't go on, with its drifting dots |
+| `marks.slint`, `faces.slint`, `typing.slint`, `logo.slint` | Chips, counts, badges and tags; people and rooms; "is typing"; the logo, its sign alone, and Xovê's name |
 | `page.slint`, `bench.slint`, `floats.slint` | The page above, and the windows the tests use. Not for the app |
 
-The fonts are in `design/fonts/`, with their licences, and go inside the program: IBM Plex Sans for text, IBM Plex Mono for labels and numbers, Bricolage Grotesque for titles.
+The fonts are in `design/fonts/`, with their licences, and go inside the program: IBM Plex Sans for text, IBM Plex Mono for labels and numbers, Bricolage Grotesque for titles, and Inter Tight, extra light, for the big words when Xovê can't go on.
 
 ## The rules
 
@@ -46,7 +47,8 @@ The fonts are in `design/fonts/`, with their licences, and go inside the program
 - **Nothing is joined with "·".** Each value has its own place.
 - **Nothing appears, leaves or changes from one moment to the next.** What opens arrives from what opened it, and leaves the same way. A highlight glides to its next place. What's turned on grows in. The times are in `Motion`.
 - **Motion never makes anyone wait.** A choice acts at once, while its menu leaves.
-- **Only "is typing" and the sleeping logo move by themselves.** The window is drawn again for as long as they do, so don't add another lightly.
+- **Only "is typing", the sleeping logo and the screen for when Xovê can't go on move by themselves.** The window is drawn again for as long as they do, so don't add another lightly. That screen moves ten times a second, and only while its window is the one in use: about 5% of one processor core at 1920 × 1080, and nothing otherwise.
+- **What drifts slowly is drawn as lines.** Slint moves a picture by whole pixels, and a line by parts of one. The dots are very short lines.
 - **Nothing moves when Windows shows no animations.** Slint skips `animate` by itself. What repeats for ever has to look right standing still.
 - **Something slow fades in its colour, not with `opacity`.** Slint moves what's half see-through by whole pixels, and slowly that stutters.
 - **Flat.** What floats is one solid colour with a thin edge and a soft shadow, but a toast, which gives light and has none. Nothing is shaded to look raised, and nothing is see-through. Only a toast gives light.
@@ -77,6 +79,16 @@ A window that uses any of these ends with `Above { }`, its last piece. It tells 
 - **At the right, minimize, maximize and close,** each 46 px wide like Windows' own, with signs in lines of whole pixels at any display scale. × turns red when pointed at.
 - **In the app, Windows has the mouse over the bar,** or it couldn't show its layouts over maximize. So the window says which button is pointed at and pressed (`pointed`, `pressed`), and a press on the bar closes an open menu.
 - **`FillsScreen` goes around everything in the window.** Escape leaves full screen, after closing whatever is open.
+
+## When Xovê can't go on
+
+`Alone` fills the window with one message: no connection, too many open, or a second crash in a row. It's a sign, a title, a line and one button.
+
+- **The sign is lit while there's nothing to say yet** (`quiet`). When the words come, it goes out. While Xovê is trying again, it flickers like a lamp that almost comes on; after a crash it stays out.
+- **The keyboard starts on the button,** so Enter is enough. During a try the button is off, and the keyboard comes back to it after.
+- **It has two sizes,** for a window as big as full HD and for a smaller one. More of them would change the words' size while the window is resized.
+- **Xovê's name is at the bottom, in the middle.** These are the only screens with it: the title bar never has it.
+- **The logo is never drawn again to fit a size.** Made thicker, it isn't Xovê's logo; too small, its thin lines turn grey. `Wordmark` is 26 px high, and placed so its lines fall on whole pixels.
 
 ## The keyboard and screen readers
 

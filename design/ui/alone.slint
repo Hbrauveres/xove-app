@@ -1,0 +1,163 @@
+// The screen for when Xovê can't go on: a sign, a title, a line and a button, with nothing else in the window.
+import { Button, ButtonKind } from "button.slint";
+import { Sign, Wordmark } from "logo.slint";
+import { Colours, Motion, Sizes, Space, Type } from "tokens.slint";
+import { Words } from "words.slint";
+
+// The background: dots on a grid, fewer towards the bottom. `way` is how far they've gone to the next square.
+component Dots inherits Rectangle {
+    in property <float> way;
+    // As many as fit in the part where they can be seen, by pieces of 15.
+    private property <int> rows: ceil(root.height * Sizes.dots-end / Sizes.dots) + 1;
+    private property <length> piece: 15 * Sizes.dots;
+    private property <int> pieces: ceil(root.width / root.piece) + 1;
+    clip: true;
+
+    // Each dot is a line so short that only its round ends are seen: that moves by parts of a pixel, and a picture doesn't.
+    for index in root.rows * root.pieces: Path {
+        x: (root.way - 0.5) * Sizes.dots + mod(index, root.pieces) * root.piece - Sizes.dot / 2;
+        y: (root.way - 0.5 + floor(index / root.pieces)) * Sizes.dots - Sizes.dot / 2;
+        // Slint fits the grid inside the line's thickness, so each is that much bigger.
+        width: root.piece + Sizes.dot;
+        height: Sizes.dots + Sizes.dot;
+        viewbox-width: root.piece / 1px;
+        viewbox-height: Sizes.dots / 1px;
+        commands: "M0 0h.1m43.9 0h.1m43.9 0h.1m43.9 0h.1m43.9 0h.1m43.9 0h.1m43.9 0h.1m43.9 0h.1m43.9 0h.1m43.9 0h.1m43.9 0h.1m43.9 0h.1m43.9 0h.1m43.9 0h.1m43.9 0h.1";
+        stroke: Colours.dots;
+        stroke-width: Sizes.dot;
+        stroke-line-cap: round;
+    }
+
+    Rectangle {
+        background: @linear-gradient(180deg, Colours.ground.with-alpha(0) 0%, Colours.ground.with-alpha(0.5) 60%, Colours.ground 85%);
+    }
+
+    Rectangle {
+        y: 0;
+        height: Sizes.dots-top;
+        background: @linear-gradient(180deg, Colours.ground 0%, Colours.ground 45%, Colours.ground.with-alpha(0) 100%);
+    }
+}
+
+export component Alone inherits Rectangle {
+    in property <string> title;
+    in property <string> line;
+    in property <string> action;
+    in property <ButtonKind> kind: ButtonKind.plain;
+    in property <bool> off;
+    // Without its words: only the background, Xovê's name and the sign, lit, while there's nothing to say yet.
+    in property <bool> quiet;
+    // The sign tries to light up now and then. If not, its light is out.
+    in property <bool> trying;
+    // What moves by itself draws the window again, so only while someone is looking.
+    in property <bool> in-use;
+    // Whether it moves right now.
+    out property <bool> moving: root.in-use && root.visible && !root.still;
+    callback done();
+
+    private property <bool> large: root.width >= Sizes.large-width && root.height >= Sizes.large-height;
+    private property <duration> clock;
+    private property <float> beat: mod(root.clock / Motion.struggle, 1);
+    // It goes out slowly when the words arrive; a flash is at once.
+    private property <float> glow: root.quiet ? 1 : Sizes.sign-out;
+    animate glow { duration: Motion.goes-out; easing: ease-out; }
+    private property <float> light: root.lit ? max(root.glow, 0.9) : root.glow;
+    private property <bool> lit: root.trying && (root.flash(0.62) || root.flash(0.66) || root.flash(0.88));
+    pure function flash(from: float) -> bool {
+        root.beat >= from && root.beat < from + Motion.step / Motion.struggle
+    }
+    // When Windows shows no animations, this one arrives at once.
+    private property <float> probe: 0;
+    private property <bool> still;
+    animate probe { duration: Motion.touch; }
+
+    background: Colours.ground;
+    // Space and Enter press it, without looking for it first.
+    private property <bool> ready: !root.off && !root.quiet;
+    changed ready => {
+        if root.ready {
+            button.focus();
+        }
+    }
+    init => {
+        root.probe = 1;
+        root.still = root.probe >= 1;
+        if root.ready {
+            button.focus();
+        }
+    }
+
+    Timer {
+        interval: Motion.step;
+        running: root.moving;
+        triggered => { root.clock += Motion.step; }
+    }
+
+    Dots { way: mod(root.clock / Motion.drift, 1); }
+
+    // On a whole pixel, also in a window with an odd size.
+    Wordmark {
+        x: Math.floor((parent.width - self.width) / 2 / 1phx) * 1phx;
+        y: Math.floor((parent.height - self.height - Sizes.word-bottom) / 1phx) * 1phx;
+    }
+
+    // With a place and a size of its own, so the window isn't sized by what's in it.
+    VerticalLayout {
+        x: 0;
+        y: 0;
+        width: 100%;
+        height: 100%;
+        alignment: center;
+        spacing: root.large ? Sizes.alone-gap-large : Sizes.alone-gap;
+
+        HorizontalLayout {
+            alignment: center;
+            padding-bottom: root.large ? Sizes.sign-gap-large : Sizes.sign-gap;
+            Rectangle {
+                width: self.height;
+                height: root.large ? Sizes.sign-large : Sizes.sign;
+                Sign {
+                    width: parent.height / self.part;
+                    light: root.light;
+                }
+            }
+        }
+
+        VerticalLayout {
+            spacing: root.large ? Sizes.alone-gap-large : Sizes.alone-gap;
+            opacity: root.quiet ? 0 : 1;
+            visible: self.opacity > 0;
+            animate opacity { duration: Motion.arrive; easing: ease-out; }
+
+            Words {
+                text: root.title;
+                style: root.large ? Type.alone-large : Type.alone;
+                horizontal-alignment: center;
+                accessible-role: AccessibleRole.text;
+                accessible-label: root.title;
+            }
+
+            Words {
+                text: root.line;
+                style: root.large ? Type.text-large : Type.text;
+                color: Colours.text-mid;
+                horizontal-alignment: center;
+                accessible-role: AccessibleRole.text;
+                accessible-label: root.line;
+            }
+
+            HorizontalLayout {
+                alignment: center;
+                padding-top: Space.small;
+                button := Button {
+                    text: root.action;
+                    kind: root.kind;
+                    big: root.large;
+                    style: root.large ? Type.button-large : Type.button;
+                    off: root.off || root.quiet;
+                    clicked => { root.done(); }
+                }
+            }
+        }
+    }
+}

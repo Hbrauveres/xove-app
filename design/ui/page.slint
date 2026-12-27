@@ -1,10 +1,10 @@
 // Every piece in every state, to compare with the design. For whoever builds the app: `./run pieces`.
 import {
     Above, Badge, Button, ButtonKind, Check, Chip, Choice, Colours, Count, Dialog, Dismiss, Dropdown, Entry, EntryKind, Face, FaceSize, Field, Icon, IconButton,
-    IconButtonKind, Icons, Label, Logo, NumberField, OpensAt, Pick, Pill, PopMenu, Pose, RoomTile, Sizes, Space, Suggestion, Tag, TextStyle, TitleBar,
+    Alone, IconButtonKind, Icons, Label, Logo, NumberField, OpensAt, Pick, Pill, PopMenu, Pose, RoomTile, Sizes, Space, Suggestion, Tag, TextStyle, TitleBar, Wordmark,
     ToastKind, Toggle, Type, Typing, Words
 } from "design.slint";
-export { Bench, Sleeping, Topped } from "bench.slint";
+export { Bench, Sleeping, Stopped, Topped } from "bench.slint";
 export { Floats } from "floats.slint";
 export { ToastCard, ToastKind, Toasts } from "design.slint";
 
@@ -124,6 +124,22 @@ component Pieces inherits HorizontalLayout {
             Middle { Logo { size: 96px; } }
             Middle { Logo { asleep: true; size: 48px; } }
             Middle { Logo { asleep: true; size: 96px; } }
+            Middle { Wordmark { } }
+        }
+        Group {
+            name: "When Xovê can't go on";
+            Rectangle {
+                width: 520px;
+                height: 380px;
+                clip: true;
+                Alone {
+                    title: "Connection lost";
+                    line: "Retrying in 8 s.";
+                    action: "Try now";
+                    trying: true;
+                    in-use: true;
+                }
+            }
         }
         Group {
             name: "The left bar's icons, with a thinner line";

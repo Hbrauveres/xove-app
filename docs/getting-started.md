@@ -23,7 +23,7 @@ cd xove-app
 
 The window opens where it was closed. That's remembered in `%LOCALAPPDATA%\Xove\<the API's name>\window.json`; delete it to open as the first time. **F11** fills the screen, and F11 or Escape goes back.
 
-It says it can't reach the API. The terminal prints the same lines as they change. Next, give it something to reach.
+It says "Connection lost", and tries again by itself. The terminal prints the same lines as they change. Next, give it something to reach.
 
 ## See the buttons, fields and icons
 
@@ -35,7 +35,7 @@ It opens a page with every piece the app's screens are made of. It needs no API,
 
 ## The API and the video server
 
-Run both as [`xove-api`'s Getting started](https://github.com/Hbrauveres/xove-api/blob/main/docs/getting-started.md) says: steps 1 to 3 for the API, step 4 for the video server. The window finds the API by itself, within 30 seconds, and says "Signed out".
+Run both as [`xove-api`'s Getting started](https://github.com/Hbrauveres/xove-api/blob/main/docs/getting-started.md) says: steps 1 to 3 for the API, step 4 for the video server. The window finds the API by itself, within 30 seconds or when you press **Try now**, and says "Signed out".
 
 ## Your session
 
@@ -53,6 +53,24 @@ Signing in from the app isn't built yet. Until then, it can borrow the session o
 The window then shows who you are and what is live. **Enter the room** takes a seat, joins the video room without sending or watching anything, and shows who is here. One account is in the video room once: entering here takes the place of your browser's tab, and the other way around. Whoever was pushed out can enter again. Use a second account to see someone else arrive.
 
 The session is who you are to the API: never share it. The app takes it only for an API on this PC. `unset XOVE_SESSION` when you're done.
+
+## Crash it on purpose
+
+`XOVE_CRASH` crashes the app 5 seconds after it opens, to see what it does then. It exists only in what `./run` builds and in the tests, never in a release:
+
+```bash
+XOVE_CRASH=code ./run
+```
+
+| Value | What happens |
+| --- | --- |
+| `code` | An error in our own code. The app opens again by itself |
+| `memory` | The same, for a write to memory that isn't the app's |
+| `sudden` | The same, when Windows ends it at once and the app can't write a word |
+| `twice` | The app that opened by itself crashes too, so the screen for a crash comes |
+| `screen` | That screen crashes too: nothing stays open |
+
+What went wrong is in `%LOCALAPPDATA%\Xove\<the API's name>\crash.txt`, which holds the last 20 crashes. After one, the app has no borrowed session and no test token: those are never handed on, so run it again from the terminal.
 
 ## The video server alone
 
@@ -74,8 +92,9 @@ The window then says "Connected over UDP". To see it over TCP, start the video s
 | `XOVE_LIVEKIT_URL` | The video server's address for a test token (with a seat, the API gives it), `ws://` or `wss://` | `ws://localhost:7880` |
 | `XOVE_LIVEKIT_TOKEN` | A test token for the video server | none: it's joined with your seat |
 | `XOVE_SESSION` | A session copied from a browser, for an API on this PC only | none: signed out |
+| `XOVE_CRASH` | Crashes it on purpose, to see what it does then | none |
 
-`run` hands these four from the WSL terminal to the app.
+`run` hands these five from the WSL terminal to the app.
 
 **A proxy.** With `HTTP_PROXY` set on Windows, the API on this PC is still reached directly, but the video library goes through the proxy, even to this PC. Unset it to try the video.
 

@@ -35,6 +35,8 @@ enum Ask {
     Video(Option<String>),
     TakenOver,
     SessionEnded,
+    /// Not to wait until this moment.
+    TryNow(Instant),
 }
 
 /// What the screens hold: what is known, and what a person can ask for. Following ends when the last one is dropped.
@@ -78,6 +80,14 @@ impl Core {
     /// The API refused the session somewhere else: nothing more is asked with it.
     pub fn session_ended(&self) {
         self.ask(Ask::SessionEnded);
+    }
+
+    /// Tries to connect at once, instead of at the next try. During a try there's nothing to hurry.
+    pub fn try_now(&self) {
+        let again = self.now.borrow().again;
+        if let Some(again) = again {
+            self.ask(Ask::TryNow(again));
+        }
     }
 
     fn ask(&self, ask: Ask) {
@@ -148,8 +158,8 @@ impl<S: Server> Follower<S> {
                 End::Failed(Problem::TooMany) => Link::TooMany,
                 End::Failed(_) => Link::Cut,
             };
-            self.change(|now| now.link = link);
             let again = Instant::now() + wait(self.tries);
+            self.change(|now| (now.link, now.again) = (link, Some(again)));
             self.tries += 1;
             loop {
                 tokio::select! {
@@ -160,11 +170,13 @@ impl<S: Server> Follower<S> {
                             self.tell.send_replace(Now::signed_out());
                             return;
                         }
+                        Some(Ask::TryNow(when)) if when == again => break,
                         // Kept until the API can be asked.
                         Some(ask) => self.keep(ask),
                     }
                 }
             }
+            self.change(|now| now.again = None);
         }
     }
 
@@ -206,7 +218,7 @@ impl<S: Server> Follower<S> {
                     Ask::SessionEnded => return Err(Problem::SignedOut.into()),
                     ask => {
                         // Something new is asked at once, whatever the last one waits for.
-                        if !matches!(ask, Ask::Video(_)) {
+                        if !matches!(ask, Ask::Video(_) | Ask::TryNow(_)) {
                             (asked_tries, ask_again) = (0, None);
                         }
                         self.keep(ask);
@@ -299,6 +311,8 @@ impl<S: Server> Follower<S> {
             Ask::Accept => (self.accepting, self.leaving) = (true, false),
             Ask::Video(connection) => self.video = connection,
             Ask::TakenOver => self.change(|now| now.entered = false),
+            // For a wait that's already over.
+            Ask::TryNow(_) => {}
             Ask::SessionEnded => unreachable!("it ends the following"),
         }
     }
@@ -334,6 +348,7 @@ const NO_ANSWER: &str = "The API didn't answer";
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::now::Opening;
     use bytes::Bytes;
     use std::{
         collections::VecDeque,
@@ -581,6 +596,79 @@ mod tests {
     }
 
     #[tokio::test(start_paused = true)]
+    async fn opened_without_a_connection_it_says_when_it_tries_again() {
+        let api = MadeUp::new();
+        let (core, _work) = following(&api);
+        assert_eq!(core.now().borrow().opening(), Opening::First);
+        pass(0).await;
+        // Each wait is told as it is, and none is over 30 seconds.
+        for seconds in [1, 2, 4, 8, 16, 30, 30] {
+            let opening = core.now().borrow().opening();
+            let Opening::Lost { again: Some(again) } = opening else {
+                panic!("{opening:?} instead of a wait of {seconds}");
+            };
+            let left = again - Instant::now();
+            assert_eq!(left.as_millis().div_ceil(1000), seconds);
+            tokio::time::sleep(left + Duration::from_millis(5)).await;
+        }
+        let line = api.will_connect();
+        pass(30).await;
+        picture(&line, 1, "null");
+        pass(0).await;
+        assert_eq!(core.now().borrow().opening(), Opening::Done);
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn try_now_tries_once_and_the_waits_keep_growing() {
+        let api = MadeUp::new();
+        let (core, _work) = following(&api);
+        pass(10).await;
+        assert_eq!(api.when("events"), [0, 1, 3, 7]);
+        // Pressed twice, it's still one try.
+        core.try_now();
+        core.try_now();
+        pass(0).await;
+        assert_eq!(api.when("events")[4..], [10]);
+        pass(17).await;
+        assert_eq!(api.when("events")[5..], [26], "16 seconds after the last");
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn during_a_try_there_is_no_next_one() {
+        let api = MadeUp::new();
+        let (core, _work) = following(&api);
+        pass(0).await;
+        let line = api.will_connect();
+        core.try_now();
+        pass(0).await;
+        // Connected, and the API hasn't said anything yet.
+        assert_eq!(core.now().borrow().opening(), Opening::Lost { again: None });
+        core.try_now();
+        pass(0).await;
+        assert_eq!(api.when("events").len(), 2);
+        drop(line);
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn once_loaded_no_drop_is_an_opening_again() {
+        for (seat, end) in [("null", None), (IN, None), ("null", Some(Problem::TooMany))] {
+            let api = MadeUp::new();
+            let line = api.will_connect();
+            let (core, _work) = following(&api);
+            picture(&line, 1, seat);
+            pass(0).await;
+            if let Some(end) = end {
+                api.will_refuse(end);
+            }
+            drop(line);
+            for _ in 0..100 {
+                pass(1).await;
+                assert_eq!(core.now().borrow().opening(), Opening::Done);
+            }
+        }
+    }
+
+    #[tokio::test(start_paused = true)]
     async fn silence_is_a_cut_and_a_heartbeat_is_not() {
         let api = MadeUp::new();
         let line = api.will_connect();
@@ -604,6 +692,8 @@ mod tests {
         let (core, _work) = following(&api);
         pass(0).await;
         assert_eq!(link(&core), Link::TooMany);
+        let opening = core.now().borrow().opening();
+        assert!(matches!(opening, Opening::TooMany { again: Some(_) }));
         picture(&line, 1, "null");
         pass(1).await;
         assert_eq!(link(&core), Link::Live);

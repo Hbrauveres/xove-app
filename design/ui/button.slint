@@ -1,4 +1,4 @@
-import { Colours, Motion, Shades, Sizes, Type } from "tokens.slint";
+import { Colours, Motion, Shades, Sizes, TextStyle, Type } from "tokens.slint";
 import { Icon } from "icon.slint";
 import { Icons, Shape } from "icons.slint";
 import { Body, Pose, Press } from "press.slint";
@@ -11,6 +11,7 @@ export component Button inherits Rectangle {
     in property <string> text;
     in property <ButtonKind> kind: ButtonKind.plain;
     in property <bool> big;
+    in property <TextStyle> style: root.big ? Type.button-big : Type.button;
     in property <bool> off;
     in property <Pose> pose;
     callback clicked();
@@ -43,7 +44,7 @@ export component Button inherits Rectangle {
 
     words := Words {
         text: root.text;
-        style: root.big ? Type.button-big : Type.button;
+        style: root.style;
         color: root.kind == ButtonKind.main ? Colours.ink : root.kind == ButtonKind.live ? Colours.on-live
             : root.kind == ButtonKind.bad ? Colours.on-bad : Colours.text;
     }

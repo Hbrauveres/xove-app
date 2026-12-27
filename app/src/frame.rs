@@ -27,16 +27,17 @@ use windows_sys::Win32::{
             RemoveWindowSubclass, SHAppBarMessage, SetWindowSubclass,
         },
         WindowsAndMessaging::{
-            GWL_STYLE, GetClientRect, GetWindowLongW, GetWindowPlacement, GetWindowRect, HTBOTTOM,
-            HTBOTTOMLEFT, HTBOTTOMRIGHT, HTCAPTION, HTCLIENT, HTCLOSE, HTLEFT, HTMAXBUTTON, HTMINBUTTON,
-            HTRIGHT, HTTOP, HTTOPLEFT, HTTOPRIGHT, IsIconic, IsZoomed, MINMAXINFO, MONITORINFOF_PRIMARY,
-            NCCALCSIZE_PARAMS, PostMessageW, SC_CLOSE, SC_MAXIMIZE, SC_MINIMIZE, SC_RESTORE, SIZE_MAXIMIZED,
-            SIZE_RESTORED, SM_CXPADDEDBORDER, SM_CXSIZEFRAME, SM_CYSIZEFRAME, SW_RESTORE, SWP_FRAMECHANGED,
-            SWP_NOACTIVATE, SWP_NOMOVE, SWP_NOSIZE, SWP_NOZORDER, SendMessageW, SetForegroundWindow,
-            SetWindowPos, ShowWindow, WINDOWPLACEMENT, WINDOWPOS, WM_DPICHANGED, WM_ENTERSIZEMOVE,
-            WM_ERASEBKGND, WM_EXITSIZEMOVE, WM_GETMINMAXINFO, WM_NCCALCSIZE, WM_NCDESTROY, WM_NCHITTEST,
-            WM_NCLBUTTONDBLCLK, WM_NCLBUTTONDOWN, WM_NCLBUTTONUP, WM_NCMOUSELEAVE, WM_NCMOUSEMOVE, WM_SIZE,
-            WM_SYSCOMMAND, WM_WINDOWPOSCHANGED, WM_WINDOWPOSCHANGING, WS_CAPTION,
+            GWL_EXSTYLE, GWL_STYLE, GetClientRect, GetForegroundWindow, GetWindowLongW, GetWindowPlacement,
+            GetWindowRect, HTBOTTOM, HTBOTTOMLEFT, HTBOTTOMRIGHT, HTCAPTION, HTCLIENT, HTCLOSE, HTLEFT,
+            HTMAXBUTTON, HTMINBUTTON, HTRIGHT, HTTOP, HTTOPLEFT, HTTOPRIGHT, IsIconic, IsZoomed, MINMAXINFO,
+            MONITORINFOF_PRIMARY, NCCALCSIZE_PARAMS, PostMessageW, SC_CLOSE, SC_MAXIMIZE, SC_MINIMIZE,
+            SC_RESTORE, SIZE_MAXIMIZED, SIZE_RESTORED, SM_CXPADDEDBORDER, SM_CXSIZEFRAME, SM_CYSIZEFRAME,
+            SW_RESTORE, SW_SHOWMAXIMIZED, SW_SHOWMINNOACTIVE, SWP_FRAMECHANGED, SWP_NOACTIVATE, SWP_NOMOVE,
+            SWP_NOSIZE, SWP_NOZORDER, SendMessageW, SetForegroundWindow, SetWindowPlacement, SetWindowPos,
+            ShowWindow, WINDOWPLACEMENT, WINDOWPOS, WM_DPICHANGED, WM_ENTERSIZEMOVE, WM_ERASEBKGND,
+            WM_EXITSIZEMOVE, WM_GETMINMAXINFO, WM_NCCALCSIZE, WM_NCDESTROY, WM_NCHITTEST, WM_NCLBUTTONDBLCLK,
+            WM_NCLBUTTONDOWN, WM_NCLBUTTONUP, WM_NCMOUSELEAVE, WM_NCMOUSEMOVE, WM_SIZE, WM_SYSCOMMAND,
+            WM_WINDOWPOSCHANGED, WM_WINDOWPOSCHANGING, WS_CAPTION, WS_EX_TOPMOST,
         },
     },
 };
@@ -186,6 +187,57 @@ impl Frame {
         }
     }
 
+    /// Maximized in one step, and going back to `seen` afterwards.
+    pub fn maximize(self, seen: Rect) {
+        // SAFETY: calls on our own window, with room for their answers.
+        unsafe {
+            let Some(info) = monitor_info(MonitorFromWindow(self.0, MONITOR_DEFAULTTONEAREST)) else {
+                return;
+            };
+            // Counted from the free space's corner.
+            let (left, top) = (
+                seen.x - (info.rcWork.left - info.rcMonitor.left),
+                seen.y - (info.rcWork.top - info.rcMonitor.top),
+            );
+            let (x, y) = edges(self.0);
+            let mut placement: WINDOWPLACEMENT = std::mem::zeroed();
+            placement.length = size_of::<WINDOWPLACEMENT>() as u32;
+            placement.showCmd = SW_SHOWMAXIMIZED as u32;
+            placement.rcNormalPosition = RECT {
+                left: left - x,
+                top,
+                right: left + seen.width + x,
+                bottom: top + seen.height + y,
+            };
+            SetWindowPlacement(self.0, &placement);
+        }
+    }
+
+    pub fn is_minimized(self) -> bool {
+        // SAFETY: a question with nothing to keep alive.
+        unsafe { IsIconic(self.0) != 0 }
+    }
+
+    /// Right under the window in use, instead of over it.
+    pub fn go_behind(self) {
+        // SAFETY: calls on our own window, and a question about another one, which Windows answers also when it's gone.
+        unsafe {
+            let used = GetForegroundWindow();
+            // One that's always on top is over this one already, and what's put under it would be always on top too.
+            let on_top = GetWindowLongW(used, GWL_EXSTYLE) as u32 & WS_EX_TOPMOST != 0;
+            if !used.is_null() && used != self.0 && !on_top {
+                let same = SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE;
+                SetWindowPos(self.0, used, 0, 0, 0, 0, same);
+            }
+        }
+    }
+
+    /// Into the taskbar, leaving the program in use as it is.
+    pub fn minimize(self) {
+        // SAFETY: a call on our own window.
+        unsafe { ShowWindow(self.0, SW_SHOWMINNOACTIVE) };
+    }
+
     pub fn scale(self) -> f64 {
         // SAFETY: a question about our own window.
         f64::from(unsafe { GetDpiForWindow(self.0) }) / 96.0
@@ -202,6 +254,11 @@ impl Frame {
 
     pub fn press(self, button: Button) {
         press(self.0, button);
+    }
+
+    pub fn is_in_front(self) -> bool {
+        // SAFETY: a question with nothing to keep alive.
+        unsafe { GetForegroundWindow() == self.0 }
     }
 
     pub fn come_forward(self) {
