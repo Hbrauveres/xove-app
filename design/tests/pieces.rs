@@ -5,7 +5,7 @@ use slint::{
     platform::{Key, PointerEventButton, WindowEvent},
 };
 use std::{cell::RefCell, rc::Rc, time::Duration};
-use xove_design::Bench;
+use xove_design::{Bench, Sleeping};
 
 /// The ones that can be used, in reading order: name, and what a screen reader is told it is.
 const PIECES: [(&str, AccessibleRole); 13] = [
@@ -32,6 +32,8 @@ struct Open {
 impl Open {
     fn new() -> Self {
         i_slint_backend_testing::init_no_event_loop();
+        // What moves gets there at once: only the tests about moving need to see it on its way.
+        i_slint_backend_testing::set_motion_preference(MotionPreference::Reduced);
         let window = Bench::new().unwrap();
         let did: Rc<RefCell<Vec<String>>> = Rc::default();
         let log = did.clone();
@@ -41,6 +43,12 @@ impl Open {
             .window()
             .dispatch_event(WindowEvent::WindowActiveChanged(true));
         Self { window, did }
+    }
+
+    fn send(&self, event: WindowEvent) {
+        self.window.window().dispatch_event(event);
+        // What watches a value hears about it a moment later.
+        (0..4).for_each(|_| i_slint_backend_testing::mock_elapsed_time(Duration::ZERO));
     }
 
     fn piece(&self, name: &str) -> ElementHandle {
@@ -54,12 +62,8 @@ impl Open {
 
     fn key(&self, key: impl Into<SharedString>) {
         let text = key.into();
-        self.window
-            .window()
-            .dispatch_event(WindowEvent::KeyPressed { text: text.clone() });
-        self.window
-            .window()
-            .dispatch_event(WindowEvent::KeyReleased { text });
+        self.send(WindowEvent::KeyPressed { text: text.clone() });
+        self.send(WindowEvent::KeyReleased { text });
     }
 
     fn write(&self, text: &str) {
@@ -74,31 +78,23 @@ impl Open {
     }
 
     fn point(&self, position: LogicalPosition) {
-        self.window
-            .window()
-            .dispatch_event(WindowEvent::PointerMoved { position });
+        self.send(WindowEvent::PointerMoved { position });
     }
 
     fn click_at(&self, position: LogicalPosition) {
         let button = PointerEventButton::Left;
         self.point(position);
-        self.window
-            .window()
-            .dispatch_event(WindowEvent::PointerPressed { position, button });
-        self.window
-            .window()
-            .dispatch_event(WindowEvent::PointerReleased { position, button });
+        self.send(WindowEvent::PointerPressed { position, button });
+        self.send(WindowEvent::PointerReleased { position, button });
     }
 
     fn click(&self, name: &str) {
         self.click_at(self.middle(name));
     }
 
-    /// Where a row of the open Speaker list is. Slint gives its place inside the list, which opens just under.
+    /// Where a row of the open Speaker list is.
     fn row(&self, name: &str) -> LogicalPosition {
-        let (row, dropdown) = (self.middle(name), self.piece("Speaker"));
-        let (at, gap) = (dropdown.absolute_position(), 4.0);
-        LogicalPosition::new(at.x + row.x, at.y + dropdown.size().height + gap + row.y)
+        self.middle(name)
     }
 
     fn click_row(&self, name: &str) {
@@ -108,7 +104,7 @@ impl Open {
     /// Held down until Windows repeats it, and let go.
     fn hold(&self, key: Key) {
         let text: SharedString = key.into();
-        let send = |event| self.window.window().dispatch_event(event);
+        let send = |event| self.send(event);
         send(WindowEvent::KeyPressed { text: text.clone() });
         (0..3).for_each(|_| send(WindowEvent::KeyPressRepeated { text: text.clone() }));
         send(WindowEvent::KeyReleased { text });
@@ -234,6 +230,86 @@ fn the_outline_is_only_for_the_keyboard() {
     assert!(open.outlined("Speaker"));
     open.click("30 s");
     assert_eq!(open.outlines().len(), 0);
+}
+
+#[test]
+fn the_mouse_never_brings_an_outline() {
+    let open = Open::new();
+    for name in [
+        "Save", "Mic", "Tray", "Speaker", "Password", "Agree", "Word", "Seats",
+    ] {
+        open.click(name);
+        assert_eq!(open.outlines().len(), 0, "{name}");
+        open.key(Key::Escape);
+    }
+    // Writing in a field that was clicked isn't moving with the keyboard.
+    open.click("Word");
+    open.write("hello");
+    assert_eq!(open.outlines().len(), 0);
+}
+
+#[test]
+fn a_field_reached_with_the_keyboard_is_outlined_until_the_mouse_is_used() {
+    let open = Open::new();
+    open.tab_to("Word");
+    assert!(open.outlined("Word"));
+    open.write("hello");
+    assert!(open.outlined("Word"));
+    let position = open.middle("Save");
+    open.send(WindowEvent::PointerMoved { position });
+    assert_eq!(open.outlines().len(), 0);
+    // The mouse is still there, but the person is back to the keyboard.
+    open.key(Key::Tab);
+    assert_eq!(open.outlines().len(), 1);
+}
+
+#[test]
+fn a_press_at_the_very_edge_counts_while_the_button_gives() {
+    let open = Open::new();
+    i_slint_backend_testing::set_motion_preference(MotionPreference::NoPreference);
+    let save = open.piece("Save");
+    let (at, size) = (save.absolute_position(), save.size());
+    let position = LogicalPosition::new(at.x + 0.5, at.y + size.height / 2.0);
+    let button = PointerEventButton::Left;
+    open.send(WindowEvent::PointerMoved { position });
+    open.send(WindowEvent::PointerPressed { position, button });
+    i_slint_backend_testing::mock_elapsed_time(Duration::from_millis(300));
+    open.send(WindowEvent::PointerReleased { position, button });
+    assert_eq!(open.did(), ["Save"]);
+}
+
+#[test]
+fn a_toggle_slides_in_one_smooth_movement() {
+    let open = Open::new();
+    i_slint_backend_testing::set_motion_preference(MotionPreference::NoPreference);
+    let knob = || {
+        let mut knobs = ElementHandle::find_by_element_id(&open.window, "ToggleShape::knob");
+        // There's one more toggle, which is off.
+        let row = open.piece("Tray").absolute_position().y;
+        let here = |knob: &ElementHandle| (0.0..20.0).contains(&(knob.absolute_position().y - row));
+        knobs.find(here).unwrap().absolute_position().x
+    };
+    let position = open.middle("Tray");
+    let button = PointerEventButton::Left;
+    let mut way = vec![knob()];
+    open.send(WindowEvent::PointerMoved { position });
+    for step in 0..50 {
+        if step == 5 {
+            open.send(WindowEvent::PointerPressed { position, button });
+        } else if step == 13 {
+            open.send(WindowEvent::PointerReleased { position, button });
+        }
+        i_slint_backend_testing::mock_elapsed_time(Duration::from_millis(10));
+        way.push(knob());
+    }
+    let whole = way.last().unwrap() - way[0];
+    assert!(whole > 10.0, "{way:?}");
+    // It never goes back, and never jumps.
+    assert!(
+        way.windows(2)
+            .all(|two| (0.0..whole / 6.0).contains(&(two[1] - two[0]))),
+        "{way:?}"
+    );
 }
 
 #[test]
@@ -430,7 +506,7 @@ fn the_arrows_choose_and_stop_at_the_ends() {
 fn a_field_takes_what_is_written() {
     let open = Open::new();
     open.click("Word");
-    assert!(open.outlined("Word"), "writing is using the keyboard");
+    assert_eq!(open.outlines().len(), 0, "a click never outlines");
     open.write("ação");
     open.key(Key::Return);
     assert_eq!(open.did(), ["Word: ação"]);
@@ -571,5 +647,66 @@ fn typing_moves_only_when_windows_shows_animations() {
             changed
         });
         assert_eq!(moved.join().unwrap(), moves, "{preference:?}");
+    }
+}
+
+#[test]
+fn the_sleeping_logo_breathes_calmly_and_only_when_windows_shows_animations() {
+    i_slint_backend_testing::init_no_event_loop();
+    for (preference, moves) in [
+        (MotionPreference::NoPreference, true),
+        (MotionPreference::Reduced, false),
+    ] {
+        i_slint_backend_testing::set_motion_preference(preference);
+        let window = Sleeping::new().unwrap();
+        window.show().unwrap();
+        let eye = || {
+            let mut eyes = ElementHandle::find_by_element_id(&window, "Sleeper::eye");
+            eyes.next().unwrap().absolute_position().y
+        };
+        let zeds = || -> Vec<(f32, f32)> {
+            let all = ElementQuery::from_root(&window).match_inherits("Zed").find_all();
+            let one = |zed: &ElementHandle| {
+                let (at, size) = (zed.absolute_position(), zed.size());
+                (at.x + size.width / 2.0, at.y + size.height / 2.0)
+            };
+            all.iter().map(one).collect()
+        };
+        let (mut eyes, mut seen) = (vec![eye()], vec![zeds()]);
+        // One breath: it ends with each z where the next one was.
+        for _ in 0..90 {
+            i_slint_backend_testing::mock_elapsed_time(Duration::from_millis(50));
+            eyes.push(eye());
+            seen.push(zeds());
+        }
+        let near = |a: (f32, f32), b: (f32, f32)| (a.0 - b.0).abs() < 0.1 && (a.1 - b.1).abs() < 0.1;
+        let (first, last) = (&seen[0], &seen[90]);
+        assert_eq!(first.len(), 4);
+        // The zigzag: right, then left, each one higher.
+        assert!(first[1].0 < first[2].0 && first[3].0 < first[2].0);
+        assert!(first[1].1 > first[2].1 && first[2].1 > first[3].1);
+        for place in 0..3 {
+            let to = if moves { place + 1 } else { place };
+            assert!(near(last[place], first[to]), "{place}: {first:?} {last:?}");
+        }
+        let smooth = seen.windows(2).all(|two| {
+            (0..3).all(|z| {
+                (two[0][z].0 - two[1][z].0).abs() < 1.0 && (0.0..1.0).contains(&(two[0][z].1 - two[1][z].1))
+            })
+        });
+        assert!(smooth, "{seen:?}");
+        // They never touch on the way: each is about 9 wide and as tall, with its line.
+        let apart = |a: (f32, f32), b: (f32, f32)| (a.0 - b.0).abs() > 9.0 || (a.1 - b.1).abs() > 9.0;
+        assert!(
+            seen.iter().all(|z| apart(z[1], z[2]) && apart(z[2], z[3])),
+            "{seen:?}"
+        );
+        // The eye goes up and back, a little, and the way in is quicker than the way out.
+        let highest = eyes.iter().copied().fold(f32::MAX, f32::min);
+        assert_eq!((2.0..4.0).contains(&(eyes[0] - highest)), moves);
+        assert!((eyes[90] - eyes[0]).abs() < 0.1);
+        let ups = eyes.windows(2).filter(|two| two[1] < two[0]).count();
+        let downs = eyes.windows(2).filter(|two| two[1] > two[0]).count();
+        assert_eq!(ups * 3 < downs * 2, moves, "{ups} {downs}");
     }
 }

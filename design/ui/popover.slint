@@ -1,0 +1,184 @@
+import { Motion, Sizes, Space } from "tokens.slint";
+import { Keyboard } from "press.slint";
+import { Floating, Panel } from "floating.slint";
+
+// below: under what it's in, or over it when there's no room. beside: at its right, or its left. point: at a point of it.
+export enum OpensAt { below, beside, point }
+
+// A panel with rows, beside what opens it. It goes inside that, and takes its size.
+// What's written inside it measures from `wide` and `tall`: there, `parent` is still what opens it.
+// It arrives from what opened it, and leaves the same way. A click outside, Escape or Tab closes it.
+export component Popover inherits Rectangle {
+    in property <string> name;
+    in property <length> wide;
+    in property <length> tall;
+    in property <length> corner: Sizes.menu-corner;
+    in property <OpensAt> opens-at;
+    in property <length> point-x;
+    in property <length> point-y;
+    // For a screen reader: how many rows, and the one the keyboard is on.
+    in property <int> count;
+    in property <int> at;
+    // Not while it's leaving: by then it has done its work.
+    out property <bool> is-open: pop.is-open && !root.leaving;
+    // Just before it shows.
+    callback opening();
+    callback key(event: KeyEvent);
+
+    private property <bool> leaving;
+    // Waits for whatever is open to go.
+    private property <bool> wanted;
+    // Its turn to open. A later one takes its place.
+    private property <int> ticket;
+    private property <int> asked-to-close: Floating.close-menu;
+    private property <bool> busy: Floating.menu-open;
+
+    // From 0, gone, to 1, in its place.
+    private property <float> shown: 0;
+    animate shown {
+        duration: root.leaving ? Motion.leave : Motion.arrive;
+        easing: root.leaving ? ease-in-quad : ease-out-quart;
+    }
+
+    private property <length> from-left: root.absolute-position.x;
+    private property <length> from-top: root.absolute-position.y;
+    private property <bool> fits-under: root.from-top + root.height + Space.tiny + root.tall <= Floating.height;
+    private property <bool> fits-right: root.from-left + root.width + Space.tiny + root.wide <= Floating.width;
+    private property <length> ideal-x: root.from-left + (root.opens-at == OpensAt.point ? root.point-x
+        : root.opens-at == OpensAt.below ? 0px
+        : root.fits-right ? root.width + Space.tiny : -root.wide - Space.tiny);
+    private property <length> ideal-y: root.from-top + (root.opens-at == OpensAt.point ? root.point-y
+        : root.opens-at == OpensAt.beside ? 0px
+        : root.fits-under ? root.height + Space.tiny : -root.tall - Space.tiny);
+    // How far from its place it starts, towards what opened it.
+    private property <length> away: (1 - root.shown) * Sizes.arrive-from;
+    private property <length> away-x: root.opens-at != OpensAt.beside ? 0px : root.fits-right ? -root.away : root.away;
+    private property <length> away-y: root.opens-at == OpensAt.beside ? 0px
+        : root.opens-at == OpensAt.below && !root.fits-under ? root.away : -root.away;
+
+    public function open() {
+        if Floating.menu-open {
+            root.wanted = true;
+            Floating.close-menu += 1;
+            root.ticket = Floating.close-menu;
+        } else {
+            root.show-now();
+        }
+    }
+
+    public function close() {
+        root.wanted = false;
+        root.leave();
+    }
+
+    function show-now() {
+        root.wanted = false;
+        root.leaving = false;
+        root.opening();
+        Floating.menu-open = true;
+        pop.show();
+        root.shown = 1;
+    }
+
+    function leave() {
+        if pop.is-open {
+            root.leaving = true;
+            root.shown = 0;
+            // Nobody had seen it yet, or nothing moves here: no change of `shown` will come.
+            if root.shown == 0 {
+                root.gone();
+            }
+        }
+    }
+
+    function gone() {
+        pop.close();
+        root.leaving = false;
+        Floating.menu-open = false;
+    }
+
+    changed shown => {
+        if root.leaving && root.shown == 0 {
+            root.gone();
+        }
+    }
+    changed asked-to-close => {
+        // Unless it was this one that asked, and has already opened.
+        if root.wanted || root.ticket != Floating.close-menu {
+            root.leave();
+        }
+    }
+    changed busy => { root.take-turn(); }
+
+    function take-turn() {
+        if root.wanted && !Floating.menu-open {
+            if root.ticket == Floating.close-menu {
+                root.show-now();
+            } else {
+                root.wanted = false;
+            }
+        }
+    }
+
+    // What had the open one may be gone from the window, and it can't say so any more.
+    Timer {
+        interval: Motion.too-long;
+        running: root.wanted;
+        triggered => {
+            Floating.menu-open = false;
+            root.take-turn();
+        }
+    }
+
+    // As big as the window, so a click outside is heard here and nothing else hears it.
+    pop := PopupWindow {
+        x: -root.from-left;
+        y: -root.from-top;
+        width: Floating.width;
+        height: Floating.height;
+        close-policy: no-auto-close;
+        forward-focus: keys;
+
+        TouchArea {
+            pointer-event(event) => {
+                if event.kind == PointerEventKind.down {
+                    Keyboard.in-use = false;
+                    root.close();
+                }
+            }
+        }
+
+        Panel {
+            x: clamp(root.ideal-x, 0px, max(0px, Floating.width - root.wide)) + root.away-x;
+            y: clamp(root.ideal-y, 0px, max(0px, Floating.height - root.tall)) + root.away-y;
+            width: root.wide;
+            height: root.tall;
+            opacity: root.shown;
+            border-radius: root.corner;
+            accessible-role: AccessibleRole.list;
+            accessible-label: root.name;
+            accessible-item-count: root.count;
+            accessible-delegate-focus: root.at;
+
+            // The panel's own edge isn't outside.
+            TouchArea { }
+
+            keys := FocusScope {
+                key-pressed(event) => {
+                    if root.leaving {
+                        return accept;
+                    }
+                    if event.text == Key.Escape || event.text == Key.Tab || event.text == Key.Backtab {
+                        root.close();
+                    } else if event.text == Key.Return || event.text == Key.Space || event.text == Key.UpArrow
+                        || event.text == Key.DownArrow || event.text == Key.Home || event.text == Key.End {
+                        Keyboard.in-use = true;
+                        root.key(event);
+                    }
+                    accept
+                }
+                @children
+            }
+        }
+    }
+}

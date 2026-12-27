@@ -29,10 +29,10 @@ keep_lock() { cp -f "$build/Cargo.lock" "$OLDPWD/Cargo.lock" 2> /dev/null || tru
 
 case "${1:-open}" in
   open)
-    "$cargo" build --package xove
+    "$cargo" build --profile look --package xove
     keep_lock
     export WSLENV="XOVE_API_URL:XOVE_LIVEKIT_URL:XOVE_LIVEKIT_TOKEN:XOVE_SESSION${WSLENV:+:$WSLENV}"
-    exec ./target/debug/xove.exe
+    exec ./target/look/xove.exe
     ;;
   test)
     shift
@@ -50,10 +50,10 @@ case "${1:-open}" in
       [ -d "$pictures" ] || fail "--pictures needs a folder that exists"
       set -- --pictures "$(wslpath -w "$pictures")"
     fi
-    "$cargo" build --package xove-design
+    "$cargo" build --profile look --package xove-design
     keep_lock
     export WSLENV="SLINT_SCALE_FACTOR${WSLENV:+:$WSLENV}"
-    exec ./target/debug/pieces.exe "$@"
+    exec ./target/look/pieces.exe "$@"
     ;;
   *) fail "unknown command '$1' (nothing, test, check or pieces)" ;;
 esac

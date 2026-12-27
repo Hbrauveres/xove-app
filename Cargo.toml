@@ -9,3 +9,12 @@ publish = false
 
 [workspace.lints.clippy]
 all = "deny"
+
+# What `./run` opens: the libraries are built for speed, or the drawing can't keep up with what moves. Our own code still
+# builds as fast as in `dev`. The checks and the tests don't use it.
+[profile.look]
+inherits = "dev"
+
+[profile.look.package."*"]
+opt-level = 2
+debug = false

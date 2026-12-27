@@ -1,4 +1,4 @@
-import { Colours, Type, TextStyle } from "tokens.slint";
+import { Colours, Motion, Type, TextStyle } from "tokens.slint";
 
 // Text in one of the design's styles. A screen reader skips it: the piece around it says its own name.
 export component Words {
@@ -22,6 +22,7 @@ export component Words {
         font-weight: root.style.weight;
         letter-spacing: root.style.spacing;
         color: root.color;
+        animate color { duration: Motion.touch; }
         overflow: root.overflow;
         horizontal-alignment: root.horizontal-alignment;
         vertical-alignment: center;

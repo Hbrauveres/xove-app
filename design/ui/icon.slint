@@ -1,5 +1,5 @@
-import { Shape, Icons } from "icons.slint";
-import { Colours, Sizes } from "tokens.slint";
+import { Shape } from "icons.slint";
+import { Colours, Motion, Sizes } from "tokens.slint";
 
 // A shape drawn on a grid of its own, at any size. The line's thickness is on that grid too.
 export component Drawing {
@@ -12,6 +12,10 @@ export component Drawing {
     in property <bool> solid;
     in property <LineCap> cap: LineCap.round;
     in property <LineJoin> join: LineJoin.round;
+    private property <brush> ink: root.color;
+    // How long a change of colour takes. None for one that changes all the time by itself.
+    in property <duration> answers: Motion.touch;
+    animate ink { duration: root.answers; }
     private property <length> stroke: root.solid ? 0px : root.width * root.thickness / root.grid;
 
     // Slint fits the grid inside the line's thickness, so the path is that much bigger.
@@ -25,8 +29,8 @@ export component Drawing {
         viewbox-width: root.grid;
         viewbox-height: root.grid;
         commands: root.lines;
-        fill: root.solid ? root.color : Colours.none;
-        stroke: root.solid ? Colours.none : root.color;
+        fill: root.solid ? root.ink : Colours.none;
+        stroke: root.solid ? Colours.none : root.ink;
         stroke-width: root.stroke;
         stroke-line-cap: root.cap;
         stroke-line-join: root.join;

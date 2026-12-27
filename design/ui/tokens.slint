@@ -19,6 +19,8 @@ export global Colours {
     out property <color> raised: #1e1e22;
     out property <color> high: #29292e;
     out property <color> line: #303036;
+    // The edge of what the mouse is on, or of the field being written in.
+    out property <color> line-lit: #55555f;
     out property <color> text: #f1f0f2;
     out property <color> text-mid: #b9b7be;
     out property <color> text-muted: #8e8c94;
@@ -33,19 +35,42 @@ export global Colours {
     out property <color> warning: #f0b232;
     out property <color> bad: #f23f43;
     out property <color> on-bad: #ffffff;
+    out property <Shades> bad-shades: { rest: #f23f43, pointed: #f65f62, pressed: #cc2f33 };
     out property <color> away: #80848e;
     out property <color> face: #3a3a43;
     out property <color> logo: #ebebec;
     out property <color> logo-red: #ef4b4b;
     out property <color> none: transparent;
+    // Over the window while a dialog is open, the shadow under what floats, and the strip of a dialog's buttons.
+    out property <color> scrim: #06060899;
+    out property <color> shadow: #00000080;
+    out property <color> footer: #ffffff05;
+    // The toasts waiting behind the one in front, each darker.
+    out property <color> toast-next: #111114;
+    out property <color> toast-after: #0e0e10;
+    // A toast's neon, brighter than the same colours elsewhere: its light has to be seen over the dark.
+    out property <color> neon-note: #f1f0f2;
+    out property <color> neon-good: #1fe57a;
+    out property <color> neon-warning: #ffb31f;
+    out property <color> neon-bad: #ff2f3d;
+    // How much of its colour the tube keeps, the rest being white; its light, in and out; and how much
+    // of it the ones waiting lose.
+    out property <float> toast-tube: 0.74;
+    out property <float> toast-glow-wide: 0.38;
+    out property <float> toast-glow-near: 0.75;
+    out property <float> toast-glow-out: 0.6;
+    out property <float> toast-dims-next: 0.25;
+    out property <float> toast-dims-after: 0.25;
 
     // One shade lighter when pointed at, one shade darker when pressed.
-    out property <Shades> raised-shades: { rest: #1e1e22, pointed: #29292e, pressed: #17171a };
-    out property <Shades> high-shades: { rest: #29292e, pointed: #35353b, pressed: #1f1f23 };
+    out property <Shades> raised-shades: { rest: #1e1e22, pointed: #323239, pressed: #17171a };
+    out property <Shades> high-shades: { rest: #29292e, pointed: #404048, pressed: #1f1f23 };
     out property <Shades> live-shades: { rest: #e5243b, pointed: #f0445a, pressed: #c01a30 };
-    out property <Shades> clear-shades: { rest: transparent, pointed: #29292e, pressed: #17171a };
+    out property <Shades> clear-shades: { rest: transparent, pointed: #323239, pressed: #17171a };
     // Chosen, over anything: a veil of white.
     out property <Shades> veil-shades: { rest: #ffffff29, pointed: #ffffff3d, pressed: #ffffff1a };
+    // Under what takes something away, in a menu.
+    out property <Shades> bad-veil-shades: { rest: #f23f4329, pointed: #f23f433d, pressed: #f23f431a };
     out property <color> veil-line: #ffffff14;
     // White can't get lighter: it gets darker, and darker again.
     out property <Shades> white-shades: { rest: #f4f3f5, pointed: #dad9dc, pressed: #bebdc2 };
@@ -70,19 +95,26 @@ export global Type {
 
     out property <TextStyle> title: { family: root.display, size: 30px, weight: 800 };
     out property <TextStyle> heading: { family: root.display, size: 20px, weight: 700 };
+    out property <TextStyle> dialog-title: { family: root.display, size: 19px, weight: 800 };
     out property <TextStyle> subheading: { family: root.body, size: 15px, weight: 600 };
     out property <TextStyle> text: { family: root.body, size: 14px, weight: 400 };
     out property <TextStyle> small: { family: root.body, size: 12px, weight: 400 };
+    // For small text of more than one line: the design's 1.4 of its size, as part of the font's own line.
+    out property <float> small-wrapped-line: 1.077;
     out property <TextStyle> field: { family: root.body, size: 13px, weight: 400 };
+    out property <TextStyle> field-strong: { family: root.body, size: 13px, weight: 600 };
     out property <TextStyle> number: { family: root.mono, size: 13px, weight: 500 };
     out property <TextStyle> control: { family: root.body, size: 13px, weight: 500 };
+    out property <TextStyle> toast: { family: root.body, size: 14px, weight: 500 };
     out property <TextStyle> button: { family: root.body, size: 14px, weight: 600 };
     out property <TextStyle> button-big: { family: root.body, size: 15px, weight: 600 };
+    out property <TextStyle> code: { family: root.mono, size: 11px, weight: 500 };
     out property <TextStyle> label: { family: root.mono, size: 11px, weight: 500, spacing: 0.88px };
     out property <TextStyle> chip: { family: root.mono, size: 11px, weight: 500, spacing: 0.55px };
     out property <TextStyle> count: { family: root.body, size: 10px, weight: 600 };
     out property <TextStyle> badge: { family: root.body, size: 11px, weight: 600 };
     out property <TextStyle> face: { family: root.body, size: 12px, weight: 600 };
+    out property <TextStyle> face-medium: { family: root.body, size: 13px, weight: 600 };
     out property <TextStyle> face-large: { family: root.body, size: 15px, weight: 600 };
     out property <TextStyle> face-huge: { family: root.body, size: 30px, weight: 600 };
 }
@@ -95,6 +127,29 @@ export global Space {
     out property <length> normal: 10px;
     out property <length> wide: 12px;
     out property <length> page: 24px;
+}
+
+export global Motion {
+    // Nothing appears, leaves or changes from one moment to the next. Slint skips all of it when Windows shows no
+    // animations. A colour answering the mouse; something arriving; leaving; a highlight or a toast changing place.
+    out property <duration> touch: 140ms;
+    // Going down under a press is quicker than coming back, so even the shortest click is seen.
+    out property <duration> press: 50ms;
+    out property <duration> release: 220ms;
+    // How small a piece gets while it's pressed; a tiny one needs more to be seen.
+    out property <float> gives: 0.95;
+    out property <float> gives-small: 0.86;
+    // A check grows in from this.
+    out property <float> check-from: 0.4;
+    out property <duration> arrive: 200ms;
+    out property <duration> leave: 130ms;
+    // For waiting on what leaves: longer than `leave`.
+    out property <duration> too-long: 250ms;
+    out property <duration> glide: 160ms;
+    out property <duration> flip: 220ms;
+    // One calm breath, in and out.
+    out property <duration> breath: 4500ms;
+    out property <duration> pile: 280ms;
 }
 
 export global Sizes {
@@ -130,6 +185,7 @@ export global Sizes {
     out property <length> toggle: 34px;
     out property <length> toggle-tall: 20px;
     out property <length> toggle-knob: 14px;
+    out property <length> toggle-stretch: 3px;
     out property <length> toggle-gap: 3px;
     out property <length> choice: 33px;
     out property <length> choice-part: 25px;
@@ -150,9 +206,50 @@ export global Sizes {
     out property <length> count-wide: 18px;
     out property <length> count-side: 5px;
     out property <length> face: 32px;
+    out property <length> face-medium: 40px;
     out property <length> face-large: 44px;
     out property <length> face-huge: 96px;
     out property <length> tile-corner: 5px;
+    out property <length> tile-corner-medium: 10px;
+
+    out property <length> menu: 220px;
+    out property <length> menu-text: 160px;
+    out property <length> menu-corner: 14px;
+    out property <length> menu-row: 34px;
+    out property <length> menu-option: 32px;
+    out property <length> menu-two-lines: 51px;
+    out property <length> menu-title: 25px;
+    out property <length> menu-line: 9px;
+    out property <length> menu-person: 48px;
+    out property <length> menu-value: 20px;
+    out property <length> dialog: 460px;
+    out property <length> dialog-corner: 20px;
+    out property <length> dialog-side: 24px;
+    out property <length> dialog-top: 22px;
+    out property <length> dialog-under: 20px;
+    out property <length> dialog-foot: 74px;
+    out property <length> dialog-gap: 14px;
+    out property <length> toast: 52px;
+    out property <length> toast-least: 280px;
+    out property <length> toast-corner: 16px;
+    out property <length> toast-side: 14px;
+    out property <length> toast-sign: 18px;
+    // Its tube, and how far its light reaches.
+    out property <length> toast-tube: 2px;
+    out property <length> toast-glow-out: 22px;
+    out property <length> toast-glow-wide: 22px;
+    out property <length> toast-glow-near: 8px;
+    // How far each one waiting shows over the one in front, and how much narrower it is.
+    out property <length> toast-peek: 10px;
+    out property <length> toast-narrower: 28px;
+    // How far it rises when it arrives, and sinks when it leaves.
+    out property <length> toast-sinks: 26px;
+    out property <length> toast-above: 28px;
+    // How far from its place something starts when it arrives.
+    out property <length> arrive-from: 8px;
+    out property <length> dialog-arrive-from: 16px;
+    out property <length> float-shadow-down: 30px;
+    out property <length> float-shadow-blur: 80px;
 
     out property <length> logo: 36px;
     // This size puts the ends of its lines on whole pixels.
@@ -163,6 +260,7 @@ export global Sizes {
     // The design's grid for icons, and its line on that grid.
     out property <float> icon-grid: 24;
     out property <float> icon-line: 1.8;
+    out property <float> icon-line-strong: 3;
     // The icons of the left bar are a little bigger, so their line is thinner.
     out property <float> icon-line-bar: 1.5;
 

@@ -1,10 +1,12 @@
 // Every piece in every state, to compare with the design. For whoever builds the app: `./run pieces`.
 import {
-    Badge, Button, ButtonKind, Check, Chip, Choice, Colours, Count, Dismiss, Dropdown, Face, FaceSize, Field, Icon, IconButton,
-    IconButtonKind, Icons, Label, Logo, NumberField, Pick, Pill, Pose, RoomTile, Sizes, Space, Suggestion, Tag, TextStyle,
+    Above, Badge, Button, ButtonKind, Check, Chip, Choice, Colours, Count, Dialog, Dismiss, Dropdown, Entry, EntryKind, Face, FaceSize, Field, Icon, IconButton,
+    IconButtonKind, Icons, Label, Logo, NumberField, OpensAt, Pick, Pill, PopMenu, Pose, RoomTile, Sizes, Space, Suggestion, Tag, TextStyle, ToastKind,
     Toggle, Type, Typing, Words
 } from "design.slint";
-export { Bench } from "bench.slint";
+export { Bench, Sleeping } from "bench.slint";
+export { Floats } from "floats.slint";
+export { ToastCard, ToastKind, Toasts } from "design.slint";
 
 component Group inherits VerticalLayout {
     in property <string> name;
@@ -259,8 +261,164 @@ component ColoursAndText inherits HorizontalLayout {
     }
 }
 
+// The design's own examples of what floats. Each opens from its button, or by its number for a picture.
+component WhatFloats inherits HorizontalLayout {
+    in-out property <string> room-name;
+    in-out property <bool> glow: true;
+    in-out property <int> quality;
+    callback say(text: string, kind: ToastKind);
+    callback ask(index: int);
+
+    public function open-menu(index: int) {
+        if index == 0 { message.open(); }
+        if index == 1 { me.open(); }
+        if index == 2 { person.open(); }
+        if index == 3 { player.open(); }
+    }
+    public function close-menus() {
+        message.close();
+        me.close();
+        person.close();
+        player.close();
+    }
+
+    spacing: 40px;
+    Sheet {
+        Group {
+            name: "Menu, under what opens it";
+            Button {
+                text: "My message";
+                clicked => { message.open(); }
+                message := PopMenu {
+                    name: "More for this message";
+                    wide: 200px;
+                    entries: [
+                        { id: "copy", text: "Copy text", icon: Icons.copy },
+                        { id: "delete", text: "Delete…", icon: Icons.trash, bad: true },
+                    ];
+                    chosen(id) => {
+                        if id == "copy" { root.say("Text copied", ToastKind.good); } else { root.ask(2); }
+                    }
+                }
+            }
+            Button {
+                text: "A person";
+                clicked => { person.open(); }
+                person := PopMenu {
+                    name: "More for Rafa";
+                    wide: 260px;
+                    person: "Rafa";
+                    person-initials: "RA";
+                    person-code: "R7FA-0NX3";
+                    entries: [
+                        { id: "mute", text: "Mute for me", icon: Icons.sound-muted, note: "only you" },
+                        { id: "profile", text: "View profile", icon: Icons.person },
+                        { id: "mic", text: "Turn off mic", icon: Icons.mic-off, note: "everyone", line: true, title: "Moderation" },
+                        { id: "stream", text: "Mute their stream", icon: Icons.sound-muted, note: "everyone" },
+                        { id: "stop", text: "Stop their stream", icon: Icons.stop, off: true },
+                        { id: "time-out", text: "Time out…", icon: Icons.clock },
+                        { id: "ban", text: "Ban from Sofá…", icon: Icons.block, bad: true },
+                    ];
+                    chosen(id) => { if id == "ban" { root.ask(1); } }
+                }
+            }
+            Button {
+                text: "The player";
+                clicked => { player.open(); }
+                player := PopMenu {
+                    name: "Player settings";
+                    wide: 260px;
+                    entries: [
+                        { kind: EntryKind.option, id: "0", text: "Auto", note: "1080p now", title: "Quality, only for me", on: root.quality == 0 },
+                        { kind: EntryKind.option, id: "1", text: "1080p", note: "what Marina sends", on: root.quality == 1 },
+                        { kind: EntryKind.option, id: "2", text: "720p", on: root.quality == 2 },
+                        { kind: EntryKind.toggle, id: "glow", text: "Stage glow", under: "colours around the stream", icon: Icons.sliders, line: true, on: root.glow },
+                        { id: "send", text: "What I send", icon: Icons.screen, value: "1080p", line: true },
+                    ];
+                    chosen(id) => {
+                        if id == "glow" { root.glow = !root.glow; } else if id != "send" { root.quality = id.to-float(); }
+                    }
+                }
+            }
+        }
+        Group {
+            name: "Beside what opens it";
+            IconButton {
+                name: "Me";
+                icon: Icons.person;
+                kind: IconButtonKind.plain;
+                clicked => { me.open(); }
+                me := PopMenu {
+                    name: "Hugo";
+                    opens-at: OpensAt.beside;
+                    person: "Hugo";
+                    person-initials: "HB";
+                    person-code: "CZ7Z-YB3S";
+                    entries: [
+                        { id: "profile", text: "Profile", icon: Icons.person },
+                        { id: "settings", text: "Settings", icon: Icons.settings },
+                        { id: "out", text: "Sign out…", icon: Icons.sign-out, line: true },
+                    ];
+                    chosen(id) => { if id == "out" { root.ask(3); } }
+                }
+            }
+        }
+        Group {
+            name: "Right-click";
+            Field { name: "Some text"; text: "Right-click here"; width: 260px; }
+        }
+    }
+    Sheet {
+        Group {
+            name: "Dialog";
+            Button { text: "Delete a room"; clicked => { root.ask(0); } }
+            Button { text: "Remove a member"; clicked => { root.ask(1); } }
+        }
+        Group {
+            name: "";
+            Button { text: "Delete a message"; clicked => { root.ask(2); } }
+            Button { text: "Sign out"; clicked => { root.ask(3); } }
+        }
+    }
+    Sheet {
+        Group {
+            name: "Toast";
+            Button { text: "Just a note"; clicked => { root.say("Rafa joined the room", ToastKind.note); } }
+            Button { text: "Good news"; clicked => { root.say("Link copied", ToastKind.good); } }
+            Button { text: "Something to know"; clicked => { root.say("Your mic is off.", ToastKind.warning); } }
+            Button { text: "Bad news"; clicked => { root.say("Couldn't save. Try again.", ToastKind.bad); } }
+            Button {
+                text: "Three at once";
+                clicked => {
+                    root.say("Saved", ToastKind.good);
+                    root.say("Your mic is off.", ToastKind.warning);
+                    root.say("Couldn't save. Try again.", ToastKind.bad);
+                }
+            }
+        }
+    }
+}
+
 export component Page inherits Window {
     in-out property <int> view;
+    callback say(text: string, kind: ToastKind);
+
+    // One thing open at a time, for its picture: four menus, then four dialogs. Any other number closes them.
+    public function open-one(index: int) {
+        floating.close-menus();
+        room.close();
+        member.close();
+        message.close();
+        leaving.close();
+        if index < 4 { floating.open-menu(index); } else { root.ask(index - 4); }
+    }
+
+    function ask(index: int) {
+        if index == 0 { room.open(); }
+        if index == 1 { member.open(); }
+        if index == 2 { message.open(); }
+        if index == 3 { leaving.open(); }
+    }
     title: "Xovê's pieces";
     background: Colours.ground;
     preferred-width: 1920px;
@@ -271,7 +429,7 @@ export component Page inherits Window {
         y: Space.page;
         width: self.preferred-width;
         name: "What to show";
-        options: [{ text: "Pieces" }, { text: "In every state" }, { text: "Icons" }, { text: "Colours and text" }];
+        options: [{ text: "Pieces" }, { text: "In every state" }, { text: "Icons" }, { text: "Colours and text" }, { text: "Menus, dialogs and toasts" }];
         chosen <=> root.view;
     }
 
@@ -284,5 +442,49 @@ export component Page inherits Window {
         if root.view == 1: HorizontalLayout { alignment: start; InEveryState { } }
         if root.view == 2: EveryIcon { }
         if root.view == 3: HorizontalLayout { alignment: start; ColoursAndText { } }
+        HorizontalLayout {
+            visible: root.view == 4;
+            alignment: start;
+            floating := WhatFloats {
+                say(text, kind) => { root.say(text, kind); }
+                ask(index) => { root.ask(index); }
+            }
+        }
     }
+
+    room := Dialog {
+        private property <string> typed;
+        title: "Delete Sofá?";
+        effect: "Its chat, events, roles and invites are deleted for everyone. This cannot be undone.";
+        action: "Delete room";
+        action-off: self.typed != "Sofá";
+        room: "So";
+        confirmed => { root.say("Sofá was deleted.", ToastKind.good); }
+        VerticalLayout {
+            spacing: Space.snug;
+            Words { text: "Type Sofá to confirm"; style: Type.field-strong; color: Colours.text-mid; }
+            Field { name: "Type Sofá to confirm"; text <=> room.typed; }
+        }
+    }
+    member := Dialog {
+        title: "Remove Rafa from Sofá?";
+        effect: "Rafa leaves the room and loses its roles. A new invite is needed to return.";
+        action: "Remove";
+        face: "RA";
+        confirmed => { root.say("Rafa was removed.", ToastKind.good); }
+    }
+    message := Dialog {
+        title: "Delete this message?";
+        effect: "It is removed from the chat for everyone.";
+        action: "Delete";
+        confirmed => { root.say("Couldn't delete. Try again.", ToastKind.bad); }
+    }
+    leaving := Dialog {
+        title: "Sign out?";
+        effect: "You are signed out on this computer.";
+        action: "Sign out";
+        can-be-undone: true;
+    }
+
+    Above { }
 }

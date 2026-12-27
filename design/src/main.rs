@@ -1,9 +1,29 @@
 //! Opens the page with every piece. With `--pictures <folder>` it saves a picture of each view there and closes.
 use slint::{ComponentHandle, PhysicalSize, Timer};
 use std::{cell::RefCell, error::Error, fs::File, path::PathBuf, rc::Rc, time::Duration};
-use xove_design::Page;
+use xove_design::{Page, ToastKind, ToastLine, toasts_of_page};
 
-const VIEWS: [&str; 4] = ["pieces", "states", "icons", "colours"];
+/// A picture: its name, the view, and what's open over it (`Page.open-one`'s number).
+const PICTURES: [(&str, i32, i32); 17] = [
+    ("pieces", 0, NOTHING),
+    ("states", 1, NOTHING),
+    ("icons", 2, NOTHING),
+    ("colours", 3, NOTHING),
+    ("menu-message", 4, 0),
+    ("menu-me", 4, 1),
+    ("menu-person", 4, 2),
+    ("menu-player", 4, 3),
+    ("dialog-room", 4, 4),
+    ("dialog-member", 4, 5),
+    ("dialog-message", 4, 6),
+    ("dialog-sign-out", 4, 7),
+    ("toast", 4, NOTHING),
+    ("toast-note", 4, NOTHING),
+    ("toast-warning", 4, NOTHING),
+    ("toast-bad", 4, NOTHING),
+    ("toast-waiting", 4, NOTHING),
+];
+const NOTHING: i32 = -1;
 /// For a view to be drawn after it's chosen.
 const DRAWN: Duration = Duration::from_millis(400);
 
@@ -17,25 +37,53 @@ fn main() -> Result<(), Box<dyn Error>> {
         _ => return Err("only `--pictures <folder>` is known".into()),
     };
     let page = Page::new()?;
+    let toasts = toasts_of_page(&page);
+    let said = toasts.clone();
+    page.on_say(move |text, kind| match kind {
+        ToastKind::Note => said.note(text),
+        ToastKind::Good => said.good(text),
+        ToastKind::Warning => said.warning(text),
+        ToastKind::Bad => said.bad(text),
+    });
     let Some(folder) = folder else {
         return Ok(page.run()?);
     };
 
     let failed: Rc<RefCell<Option<Box<dyn Error>>>> = Rc::default();
     let (first, errors) = (page.as_weak(), failed.clone());
-    Timer::single_shot(DRAWN, move || take(first, folder, 0, errors));
+    Timer::single_shot(DRAWN, move || take(first, folder, 0, errors, toasts));
     page.run()?;
     failed.take().map_or(Ok(()), Err)
 }
 
 /// Each view in turn, then it closes.
-fn take(page: slint::Weak<Page>, folder: PathBuf, view: usize, failed: Rc<RefCell<Option<Box<dyn Error>>>>) {
-    let Some(name) = VIEWS.get(view) else {
+fn take(
+    page: slint::Weak<Page>,
+    folder: PathBuf,
+    index: usize,
+    failed: Rc<RefCell<Option<Box<dyn Error>>>>,
+    toasts: ToastLine,
+) {
+    let Some(&(name, view, open)) = PICTURES.get(index) else {
         let _ = slint::quit_event_loop();
         return;
     };
     if let Some(page) = page.upgrade() {
-        page.set_view(view as i32);
+        page.set_view(view);
+        page.invoke_open_one(open);
+        toasts.dismiss();
+        match name {
+            "toast" => toasts.good("Link copied"),
+            "toast-note" => toasts.note("Rafa joined the room"),
+            "toast-warning" => toasts.warning("Your mic is off."),
+            "toast-bad" => toasts.bad("Couldn't save. Try again."),
+            "toast-waiting" => {
+                toasts.good("Saved");
+                toasts.warning("Your mic is off.");
+                toasts.bad("Couldn't save. Try again.");
+            }
+            _ => {}
+        }
         // Only an open window knows its screen's scale, so it's here and not before.
         let scale = page.window().scale_factor();
         page.window().set_size(PhysicalSize::new(
@@ -44,13 +92,13 @@ fn take(page: slint::Weak<Page>, folder: PathBuf, view: usize, failed: Rc<RefCel
         ));
     }
     Timer::single_shot(DRAWN, move || {
-        let Some(open) = page.upgrade() else { return };
-        if let Err(error) = save(&open, folder.join(format!("{name}.png"))) {
+        let Some(shown) = page.upgrade() else { return };
+        if let Err(error) = save(&shown, folder.join(format!("{name}.png"))) {
             *failed.borrow_mut() = Some(error);
             let _ = slint::quit_event_loop();
             return;
         }
-        take(page, folder, view + 1, failed);
+        take(page, folder, index + 1, failed, toasts);
     });
 }
 

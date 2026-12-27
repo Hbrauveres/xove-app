@@ -1,0 +1,352 @@
+import { Colours, Sizes, Space, Type } from "tokens.slint";
+import { Initials } from "faces.slint";
+import { Icon } from "icon.slint";
+import { Icons, Shape } from "icons.slint";
+import { Mark } from "motion.slint";
+import { OpensAt, Popover } from "popover.slint";
+import { Keyboard } from "press.slint";
+import { ToggleShape } from "switches.slint";
+import { Words } from "words.slint";
+
+// action: does something. option: one of a few, with a check on the chosen one. toggle: on or off, and the menu stays.
+export enum EntryKind { action, option, toggle }
+
+// One row of a menu.
+export struct Entry {
+    kind: EntryKind,
+    // What `chosen` says when it's used.
+    id: string,
+    // A label that opens a dialog ends in "…".
+    text: string,
+    icon: Shape,
+    // Quiet, at the right.
+    note: string,
+    // In a small box at the right.
+    value: string,
+    // Under the text, on what a toggle does.
+    under: string,
+    on: bool,
+    // Red: it takes something away.
+    bad: bool,
+    off: bool,
+    // Over it: a line that starts a group, and the group's name.
+    line: bool,
+    title: string,
+}
+
+component Line inherits Rectangle {
+    height: Sizes.menu-line;
+    Rectangle {
+        height: Sizes.line;
+        background: Colours.line;
+    }
+}
+
+component Row inherits Rectangle {
+    in property <Entry> entry;
+    in property <int> index;
+    in property <bool> at;
+    // Where it is among the rows, for the highlight to go there.
+    in property <length> rows-top;
+    out property <bool> pressed: touch.pressed;
+    callback pointed();
+    callback used();
+    callback marked(y: length, height: length);
+
+    function mark() {
+        if root.at {
+            root.marked(root.absolute-position.y - root.rows-top, root.height);
+        }
+    }
+    init => { self.mark(); }
+    changed at => { self.mark(); }
+
+    private property <color> ink: root.entry.bad ? Colours.bad : Colours.text;
+    private property <bool> has-mark: root.entry.kind == EntryKind.option || root.entry.icon.lines != "";
+    private property <length> text-x: Space.normal + (root.has-mark ? Sizes.icon + Space.normal : 0px);
+    private property <length> end-wide: root.entry.kind == EntryKind.toggle ? Sizes.toggle
+        : root.entry.value != "" ? value.preferred-width + 2 * Space.small
+        : root.entry.note != "" ? note.preferred-width : 0px;
+
+    height: root.entry.under != "" ? Sizes.menu-two-lines : root.entry.kind == EntryKind.option ? Sizes.menu-option : Sizes.menu-row;
+    opacity: root.entry.off ? Sizes.off : 1;
+
+    accessible-role: list-item;
+    accessible-label: root.entry.text;
+    accessible-description: root.entry.under != "" ? root.entry.under : root.entry.value != "" ? root.entry.value : root.entry.note;
+    accessible-enabled: !root.entry.off;
+    accessible-item-index: root.index;
+    accessible-item-selectable: root.entry.kind == EntryKind.option;
+    accessible-item-selected: root.entry.kind == EntryKind.option && root.entry.on;
+    accessible-checkable: root.entry.kind == EntryKind.toggle;
+    accessible-checked: root.entry.kind == EntryKind.toggle && root.entry.on;
+    accessible-action-default => { root.used(); }
+
+    if root.has-mark: Icon {
+        x: Space.normal;
+        visible: root.entry.kind != EntryKind.option || root.entry.on;
+        shape: root.entry.kind == EntryKind.option ? Icons.check : root.entry.icon;
+        color: root.ink;
+    }
+
+    VerticalLayout {
+        x: root.text-x;
+        y: (parent.height - self.height) / 2;
+        width: parent.width - root.text-x - Space.normal - (root.end-wide > 0 ? root.end-wide + Space.normal : 0px);
+        height: self.preferred-height;
+        Words {
+            text: root.entry.text;
+            style: Type.field;
+            color: root.ink;
+            overflow: elide;
+        }
+        if root.entry.under != "": Words {
+            text: root.entry.under;
+            style: Type.small;
+            color: Colours.text-muted;
+            overflow: elide;
+        }
+    }
+
+    note := Words {
+        x: parent.width - self.width - Space.normal;
+        visible: root.entry.value == "" && root.entry.kind != EntryKind.toggle;
+        text: root.entry.note;
+        style: Type.small;
+        color: Colours.text-muted;
+    }
+
+    Rectangle {
+        x: parent.width - self.width - Space.normal;
+        width: value.preferred-width + 2 * Space.small;
+        height: Sizes.menu-value;
+        visible: root.entry.value != "" && root.entry.kind != EntryKind.toggle;
+        border-radius: Sizes.dismiss-corner;
+        border-width: Sizes.line;
+        border-color: Colours.line;
+        value := Words {
+            text: root.entry.value;
+            style: Type.code;
+            color: Colours.text-mid;
+        }
+    }
+
+    if root.entry.kind == EntryKind.toggle: ToggleShape {
+        x: parent.width - self.width - Space.normal;
+        on: root.entry.on;
+        pointed: touch.has-hover;
+        pressed: touch.pressed;
+    }
+
+    touch := TouchArea {
+        enabled: !root.entry.off;
+        changed has-hover => {
+            if self.has-hover {
+                root.pointed();
+            }
+        }
+        pointer-event(event) => {
+            if event.kind == PointerEventKind.down {
+                Keyboard.in-use = false;
+            }
+        }
+        clicked => { root.used(); }
+    }
+}
+
+// All the rows, under the person when there's one.
+component Rows inherits VerticalLayout {
+    in property <[Entry]> entries;
+    in property <string> person;
+    in property <string> person-initials;
+    in property <string> person-code;
+    in property <int> at;
+    callback measured(height: length);
+    callback marked(y: length, height: length);
+    callback pointed(index: int);
+    callback pressing(on: bool);
+    callback used(index: int);
+
+    padding: Space.small + Sizes.line;
+    init => { root.measured(self.preferred-height); }
+    changed preferred-height => { root.measured(self.preferred-height); }
+
+    if root.person != "": Rectangle {
+        height: Sizes.menu-person;
+        accessible-role: AccessibleRole.text;
+        accessible-label: root.person;
+        accessible-description: root.person-code;
+        Initials {
+            x: Space.normal;
+            y: Space.snug;
+            initials: root.person-initials;
+        }
+        VerticalLayout {
+            x: 2 * Space.normal + Sizes.face;
+            y: Space.snug;
+            width: parent.width - self.x - Space.normal;
+            height: Sizes.face;
+            alignment: center;
+            Words { text: root.person; style: Type.field-strong; overflow: elide; }
+            Words { text: root.person-code; style: Type.code; color: Colours.text-muted; }
+        }
+    }
+    if root.person != "": Line { }
+
+    for entry[index] in root.entries: VerticalLayout {
+        if entry.line: Line { }
+        if entry.title != "": Rectangle {
+            height: Sizes.menu-title;
+            accessible-role: AccessibleRole.text;
+            accessible-label: entry.title;
+            Words {
+                x: Space.normal;
+                y: Space.small;
+                text: entry.title;
+                style: Type.small;
+                color: Colours.text-muted;
+            }
+        }
+        Row {
+            entry: entry;
+            index: index;
+            at: index == root.at;
+            rows-top: root.absolute-position.y;
+            marked(y, height) => { root.marked(y, height); }
+            changed pressed => { root.pressing(self.pressed); }
+            pointed => { root.pointed(index); }
+            used => { root.used(index); }
+        }
+    }
+}
+
+// Goes inside what opens it, and takes its size: the menu opens around that.
+export component PopMenu inherits Rectangle {
+    in property <string> name;
+    in property <[Entry]> entries;
+    // At the top, when it's about someone.
+    in property <string> person;
+    in property <string> person-initials;
+    in property <string> person-code;
+    in property <OpensAt> opens-at;
+    in property <length> wide: Sizes.menu;
+    out property <bool> is-open: pop.is-open;
+    callback chosen(id: string);
+
+    // The row the keyboard or the mouse is on. None when the mouse opened it.
+    private property <int> at: -1;
+    private property <bool> pressed;
+    private property <length> tall;
+    private property <length> mark-y;
+    private property <length> mark-height;
+    private property <length> point-x;
+    private property <length> point-y;
+    private property <bool> at-point;
+
+    public function open() {
+        root.at-point = false;
+        pop.open();
+    }
+
+    // For a right-click: where the pointer is, inside what the menu is in.
+    public function open-at(x: length, y: length) {
+        root.at-point = true;
+        root.point-x = x;
+        root.point-y = y;
+        pop.open();
+    }
+
+    public function close() { pop.close(); }
+
+    // Slint has no loops, and a function can't use itself: each of these does the one before it twice.
+    pure function past-1(index: int, by: int) -> int {
+        index >= 0 && index < root.entries.length && root.entries[index].off ? index + by : index
+    }
+    pure function past-2(index: int, by: int) -> int { root.past-1(root.past-1(index, by), by) }
+    pure function past-4(index: int, by: int) -> int { root.past-2(root.past-2(index, by), by) }
+    pure function past-8(index: int, by: int) -> int { root.past-4(root.past-4(index, by), by) }
+    pure function past-16(index: int, by: int) -> int { root.past-8(root.past-8(index, by), by) }
+
+    // This row, or the first one after it that can be used, past up to 16 that can't. -1 when there's none.
+    pure function usable(from: int, by: int) -> int {
+        let to = root.past-16(from, by);
+        to >= 0 && to < root.entries.length && !root.entries[to].off ? to : -1
+    }
+
+    function move(to: int) {
+        if to >= 0 {
+            root.at = to;
+        }
+    }
+
+    function use(index: int) {
+        if pop.is-open && index >= 0 && index < root.entries.length && !root.entries[index].off {
+            let entry = root.entries[index];
+            if entry.kind != EntryKind.toggle {
+                pop.close();
+            }
+            root.chosen(entry.id);
+        }
+    }
+
+    pop := Popover {
+        width: 100%;
+        height: 100%;
+        name: root.name;
+        wide: root.wide;
+        tall: root.tall;
+        opens-at: root.at-point ? OpensAt.point : root.opens-at;
+        point-x: root.point-x;
+        point-y: root.point-y;
+        count: root.entries.length;
+        at: root.at;
+        opening => { root.at = Keyboard.in-use ? root.usable(0, 1) : -1; }
+        key(event) => {
+            if event.text == Key.Return || event.text == Key.Space {
+                // Not the repeats of the press that opened it.
+                if !event.repeat {
+                    root.use(root.at);
+                }
+            } else if event.text == Key.DownArrow {
+                root.move(root.usable(root.at + 1, 1));
+            } else if event.text == Key.UpArrow {
+                root.move(root.usable((root.at < 0 ? root.entries.length : root.at) - 1, -1));
+            } else if event.text == Key.Home {
+                root.move(root.usable(0, 1));
+            } else if event.text == Key.End {
+                root.move(root.usable(root.entries.length - 1, -1));
+            }
+        }
+
+        Mark {
+            x: Space.small + Sizes.line;
+            y: root.mark-y;
+            width: root.wide - 2 * self.x;
+            height: root.mark-height;
+            on: root.at >= 0;
+            background: root.entries[root.at].bad
+                ? Colours.shade(Colours.bad-veil-shades, false, root.pressed)
+                : Colours.shade(Colours.high-shades, false, root.pressed);
+            border-radius: Sizes.list-row-corner;
+        }
+
+        Rows {
+            y: 0;
+            width: root.wide;
+            height: self.preferred-height;
+            entries: root.entries;
+            person: root.person;
+            person-initials: root.person-initials;
+            person-code: root.person-code;
+            at: root.at;
+            measured(height) => { root.tall = height; }
+            marked(y, height) => {
+                root.mark-y = y;
+                root.mark-height = height;
+            }
+            pointed(index) => { root.at = index; }
+            pressing(on) => { root.pressed = on; }
+            used(index) => { root.use(index); }
+        }
+    }
+}

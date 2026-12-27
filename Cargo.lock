@@ -7372,6 +7372,7 @@ name = "xove-design"
 version = "0.0.0"
 dependencies = [
  "i-slint-backend-testing",
+ "i-slint-core",
  "png",
  "slint",
  "slint-build",

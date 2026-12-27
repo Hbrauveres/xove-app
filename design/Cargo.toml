@@ -22,3 +22,4 @@ slint-build = "1.19.1"
 [dev-dependencies]
 # Slint's own test tool has no promise of staying the same between versions: it moves only with Slint.
 i-slint-backend-testing = "=1.19.1"
+i-slint-core = "=1.19.1"

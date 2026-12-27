@@ -1,8 +1,40 @@
-import { Colours, Sizes, Space, Type } from "tokens.slint";
+import { Colours, Motion, Sizes, Space, Type } from "tokens.slint";
 import { Drawing } from "icon.slint";
-import { Pose, Press } from "press.slint";
+import { Mark } from "motion.slint";
+import { Body, Pose, Press } from "press.slint";
 import { Words } from "words.slint";
 import { Count } from "marks.slint";
+
+// How a toggle looks, for one alone or in a menu's row.
+export component ToggleShape inherits Rectangle {
+    in property <bool> on;
+    in property <bool> pointed;
+    in property <bool> pressed;
+
+    width: Sizes.toggle;
+    height: Sizes.toggle-tall;
+    border-radius: self.height / 2;
+
+    // How far it is from off to on. Everything about it follows this one, so nothing gets there before the rest.
+    private property <float> at: root.on ? 1 : 0;
+    private property <length> stretch: root.pressed ? Sizes.toggle-stretch : 0px;
+    private property <color> track-off: Colours.shade(Colours.high-shades, root.pointed, root.pressed);
+    private property <color> track-on: Colours.shade(Colours.white-shades, root.pointed, root.pressed);
+    private property <color> knob-off: root.pointed ? Colours.text : Colours.text-mid;
+    animate at, stretch { duration: Motion.flip; easing: ease-in-out-quad; }
+    animate track-off, track-on, knob-off { duration: Motion.touch; }
+    background: root.track-on.mix(root.track-off, root.at);
+
+    knob := Rectangle {
+        // It stretches towards where it's going while it's pressed.
+        x: Sizes.toggle-gap + root.at * (parent.width - self.width - 2 * Sizes.toggle-gap);
+        width: Sizes.toggle-knob + root.stretch;
+        height: Sizes.toggle-knob;
+        border-radius: self.height / 2;
+        // Quickly, halfway: any slower and it would be the same grey as what's behind it.
+        background: Colours.ink.mix(root.knob-off, clamp(6 * root.at - 2.5, 0, 1));
+    }
+}
 
 // On or off, and it takes effect at once.
 export component Toggle inherits Rectangle {
@@ -16,7 +48,6 @@ export component Toggle inherits Rectangle {
     height: Sizes.toggle-tall;
     opacity: root.off ? Sizes.off : 1;
     border-radius: self.height / 2;
-    background: Colours.shade(root.on ? Colours.white-shades : Colours.high-shades, press.pointed, press.pressed);
     forward-focus: press;
 
     // What Windows' own toggles say. Slint has a kind for them, but tells Windows the keyboard can't reach it.
@@ -27,13 +58,10 @@ export component Toggle inherits Rectangle {
     accessible-checked: root.on;
     accessible-action-default => { press.act(); }
 
-    Rectangle {
-        x: root.on ? parent.width - self.width - Sizes.toggle-gap : Sizes.toggle-gap;
-        width: Sizes.toggle-knob;
-        height: Sizes.toggle-knob;
-        border-radius: self.width / 2;
-        background: root.on ? Colours.ink : Colours.text-mid;
-        animate x { duration: 120ms; easing: ease-out; }
+    ToggleShape {
+        on: root.on;
+        pointed: press.pointed;
+        pressed: press.pressed;
     }
 
     press := Press {
@@ -61,6 +89,8 @@ export component Choice inherits Rectangle {
     in property <bool> off;
     in property <Pose> pose;
     callback changed-to(index: int);
+    private property <length> mark-x;
+    private property <length> mark-width;
 
     function choose(index: int) {
         if !root.off && index >= 0 && index < root.options.length && index != root.chosen {
@@ -77,6 +107,7 @@ export component Choice inherits Rectangle {
     border-radius: self.height / 2;
     border-width: Sizes.line;
     border-color: Colours.line;
+    animate opacity { duration: Motion.touch; }
     background: Colours.raised;
     forward-focus: press;
 
@@ -111,17 +142,36 @@ export component Choice inherits Rectangle {
         }
     }
 
+    Mark {
+        x: root.mark-x;
+        width: root.mark-width;
+        height: Sizes.choice-part;
+        border-radius: self.height / 2;
+        on: root.chosen >= 0 && root.chosen < root.options.length;
+    }
+
     parts := HorizontalLayout {
         padding: Sizes.line + Sizes.toggle-gap;
         spacing: Space.hair;
 
         for option[index] in root.options: part := Rectangle {
             private property <bool> is-chosen: index == root.chosen;
+            function mark() {
+                if self.is-chosen {
+                    root.mark-x = part.x;
+                    root.mark-width = part.width;
+                }
+            }
+            init => { self.mark(); }
+            changed is-chosen => { self.mark(); }
+            changed x => { self.mark(); }
+            changed width => { self.mark(); }
             height: Sizes.choice-part;
             border-radius: self.height / 2;
-            background: Colours.shade(self.is-chosen ? Colours.high-shades : Colours.clear-shades,
+            background: Colours.shade(Colours.clear-shades,
                 !self.is-chosen && (touch.pointed || root.pose == Pose.pointed),
                 !self.is-chosen && (touch.pressed || root.pose == Pose.pressed));
+            animate background { duration: Motion.touch; }
 
             accessible-role: tab;
             accessible-label: option.text;
@@ -140,7 +190,7 @@ export component Choice inherits Rectangle {
                 Words {
                     text: option.text;
                     style: Type.control;
-                    color: part.is-chosen ? Colours.text : Colours.text-mid;
+                    color: part.is-chosen || touch.pointed ? Colours.text : Colours.text-mid;
                 }
 
                 if option.count > 0: VerticalLayout {
@@ -163,6 +213,17 @@ export component Choice inherits Rectangle {
     }
 }
 
+// The sign of what's on: it grows in, and shrinks away.
+component Drawn inherits Drawing {
+    in property <bool> on;
+    width: 100%;
+    height: 100%;
+    opacity: root.on ? 1 : 0;
+    transform-scale: root.on ? 1 : Motion.check-from;
+    animate opacity { duration: Motion.touch; }
+    animate transform-scale { duration: Motion.release; easing: ease-out-back; }
+}
+
 // One of several that can be on together.
 export component Pick inherits Rectangle {
     in property <string> text;
@@ -177,9 +238,7 @@ export component Pick inherits Rectangle {
     horizontal-stretch: 0;
     opacity: root.off ? Sizes.off : 1;
     border-radius: self.height / 2;
-    border-width: Sizes.line;
-    border-color: root.on ? Colours.none : Colours.line;
-    background: Colours.shade(root.on ? Colours.high-shades : Colours.clear-shades, press.pointed, press.pressed);
+    animate opacity { duration: Motion.touch; }
     forward-focus: press;
 
     accessible-role: checkbox;
@@ -189,18 +248,26 @@ export component Pick inherits Rectangle {
     accessible-checked: root.on;
     accessible-action-default => { press.act(); }
 
+    Body {
+        border-radius: root.border-radius;
+        border-width: Sizes.line;
+        border-color: root.on ? Colours.none : press.pointed ? Colours.line-lit : Colours.line;
+        background: Colours.shade(root.on ? Colours.high-shades : Colours.clear-shades, press.pointed, press.pressed);
+        transform-scale: press.scale;
+    }
+
     Rectangle {
         x: Sizes.pick-left;
         width: Sizes.pick-mark;
         height: Sizes.pick-mark;
         border-radius: self.width / 2;
-        border-width: root.on ? 0px : Sizes.line;
-        border-color: press.pointed ? Colours.text-muted : Colours.line;
+        border-width: Sizes.line;
+        border-color: root.on ? Colours.white : press.pointed ? Colours.text-muted : Colours.line;
         background: root.on ? Colours.white : Colours.none;
+        animate background, border-color { duration: Motion.touch; }
 
-        if root.on: Drawing {
-            width: 100%;
-            height: 100%;
+        Drawn {
+            on: root.on;
             grid: 14;
             thickness: 1.8;
             lines: "M3.5 7.2l2.3 2.3 4.7-4.8";
@@ -212,7 +279,7 @@ export component Pick inherits Rectangle {
         x: Sizes.pick-left + Sizes.pick-mark + Sizes.pick-gap;
         text: root.text;
         style: Type.control;
-        color: root.on ? Colours.text : Colours.text-mid;
+        color: root.on || press.pointed ? Colours.text : Colours.text-mid;
     }
 
     press := Press {
@@ -238,9 +305,7 @@ export component Check inherits Rectangle {
     height: Sizes.check;
     opacity: root.off ? Sizes.off : 1;
     border-radius: Sizes.check-corner;
-    border-width: root.on ? 0px : Sizes.line;
-    border-color: press.pointed ? Colours.text-muted : Colours.line;
-    background: Colours.shade(root.on ? Colours.white-shades : Colours.clear-shades, press.pointed, press.pressed);
+    animate opacity { duration: Motion.touch; }
     forward-focus: press;
 
     accessible-role: checkbox;
@@ -250,9 +315,16 @@ export component Check inherits Rectangle {
     accessible-checked: root.on;
     accessible-action-default => { press.act(); }
 
-    if root.on: Drawing {
-        width: 100%;
-        height: 100%;
+    Body {
+        border-radius: root.border-radius;
+        border-width: Sizes.line;
+        border-color: root.on ? Colours.white : press.pointed ? Colours.text-muted : Colours.line;
+        background: Colours.shade(root.on ? Colours.white-shades : Colours.clear-shades, press.pointed, press.pressed);
+        transform-scale: press.scale;
+    }
+
+    Drawn {
+        on: root.on;
         grid: 18;
         thickness: 2;
         lines: "M4.05 8.71L7.59 12.24L13.95 5.88";
@@ -265,6 +337,7 @@ export component Check inherits Rectangle {
         off: root.off;
         pose: root.pose;
         corner: root.border-radius;
+        gives: Motion.gives-small;
         done => {
             root.on = !root.on;
             root.changed-to(root.on);
