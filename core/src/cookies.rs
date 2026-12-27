@@ -52,6 +52,16 @@ impl Cookies {
             .find_map(|(n, value)| (n == name).then(|| value.to_owned()))
     }
 
+    /// The session, as it would be sent to `url`.
+    pub fn session(&self, url: &Url) -> Option<String> {
+        self.value(SESSION, url)
+    }
+
+    /// Forgets everything: the session and the token that goes with it.
+    pub fn clear(&self) {
+        self.0.lock().unwrap().clear();
+    }
+
     /// Keeps a session as if `url` had just given it.
     pub fn put_session(&self, value: &str, url: &Url) {
         let cookie = RawCookie::build((SESSION, value.to_owned()))

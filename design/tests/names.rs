@@ -70,8 +70,14 @@ fn a_value_of_its_own_is_noticed() {
 
 #[test]
 fn every_piece_uses_only_the_named_values() {
-    // The names themselves, and the windows that show the pieces and aren't pieces.
-    let not_pieces = ["tokens.slint", "page.slint", "bench.slint", "floats.slint"];
+    // The names themselves, Google's mark in Google's colours, and the windows that show the pieces and aren't pieces.
+    let not_pieces = [
+        "google.slint",
+        "tokens.slint",
+        "page.slint",
+        "bench.slint",
+        "floats.slint",
+    ];
     let mut looked = 0;
     for file in fs::read_dir(ui()).unwrap().map(|file| file.unwrap().path()) {
         let name = file.file_name().unwrap().to_string_lossy().into_owned();

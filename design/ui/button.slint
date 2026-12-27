@@ -13,6 +13,9 @@ export component Button inherits Rectangle {
     in property <bool> big;
     // Its width comes from where it is, and words that are too long for it are cut with "…".
     in property <bool> cuts;
+    // Room for a mark right before the words. Whoever asks for it draws it, at `mark-x`.
+    in property <length> mark-space;
+    out property <length> mark-x: words.x - root.mark-space;
     in property <TextStyle> style: root.big ? Type.button-big : Type.button;
     in property <bool> off;
     in property <Pose> pose;
@@ -46,8 +49,10 @@ export component Button inherits Rectangle {
     }
 
     words := Words {
-        x: (parent.width - self.width) / 2;
-        width: root.cuts ? root.width - 2 * root.side : self.preferred-width;
+        x: (parent.width - self.width + root.mark-space) / 2;
+        width: !root.cuts ? self.preferred-width
+            : root.mark-space > 0px ? min(self.preferred-width + Sizes.line, root.width - 2 * root.side - root.mark-space)
+            : root.width - 2 * root.side;
         overflow: root.cuts ? TextOverflow.elide : TextOverflow.clip;
         horizontal-alignment: center;
         text: root.text;

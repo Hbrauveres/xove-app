@@ -1,0 +1,440 @@
+//! Signing in through the person's own browser: what it opens, which link answers it, and the session it brings.
+//!
+//! The app makes a secret and sends only its fingerprint through the browser. The link that comes back holds a code
+//! that's worth nothing without the secret, so it doesn't matter who else sees it.
+use crate::{api::Problem, live::Core, now::Link};
+use base64::{Engine, prelude::BASE64_URL_SAFE_NO_PAD};
+use sha2::{Digest, Sha256};
+use std::time::Duration;
+use tokio::{
+    sync::{mpsc, watch},
+    time::{Instant, sleep_until},
+};
+use url::Url;
+
+/// How long the browser may take. After it, the sign-in is over.
+const PATIENCE: Duration = Duration::from_secs(10 * 60);
+
+/// What signing in needs from the API. The tests have one of their own.
+pub trait Door: Send + Sync + 'static {
+    /// Where the browser goes. `another` asks which account, even with only one signed in there.
+    fn address(&self, challenge: &str, another: bool) -> Url;
+    /// The code and the secret, for a session of this app's own. The one it had is over.
+    fn trade(&self, code: &str, secret: &str) -> impl Future<Output = Result<(), Problem>> + Send;
+}
+
+/// How far a sign-in has come.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum Step {
+    /// None under way.
+    #[default]
+    None,
+    /// The person is in the browser.
+    Browser,
+    /// They're back, and the session is on its way.
+    Finishing,
+}
+
+/// Why a sign-in ended without one.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Failed {
+    /// Canceled at Google, or Google said no.
+    NotCompleted,
+    EmailNotVerified,
+    TooLate,
+    TooManyTries,
+    NotReached,
+}
+
+/// What the window has to do.
+#[derive(Debug, PartialEq, Eq)]
+pub enum Do {
+    OpenBrowser(Url),
+    ComeForward,
+    Say(Failed),
+}
+
+enum Ask {
+    Start { another: bool },
+    Cancel,
+    Link(String),
+}
+
+/// What the screens hold. The work ends when the last one is dropped.
+#[derive(Clone)]
+pub struct Desk {
+    asks: mpsc::UnboundedSender<Ask>,
+    step: watch::Receiver<Step>,
+}
+
+impl Desk {
+    pub fn step(&self) -> watch::Receiver<Step> {
+        self.step.clone()
+    }
+
+    /// Opens the browser. One that was under way is over.
+    pub fn start(&self, another: bool) {
+        self.ask(Ask::Start { another });
+    }
+
+    pub fn cancel(&self) {
+        self.ask(Ask::Cancel);
+    }
+
+    /// A link that opened Xovê. It can come from anywhere, so nothing in it is believed.
+    pub fn link(&self, link: String) {
+        self.ask(Ask::Link(link));
+    }
+
+    fn ask(&self, ask: Ask) {
+        let _ = self.asks.send(ask);
+    }
+}
+
+/// `scheme` is the name of this app's own links, as in `xove://`. The last part is the work, to run beside the window.
+pub fn start<D: Door>(
+    door: D,
+    core: Core,
+    scheme: String,
+) -> (Desk, mpsc::UnboundedReceiver<Do>, impl Future<Output = ()> + Send) {
+    let (asks, asked) = mpsc::unbounded_channel();
+    let (tell, step) = watch::channel(Step::None);
+    let (out, to_do) = mpsc::unbounded_channel();
+    let work = Work {
+        door,
+        core,
+        scheme,
+        asked,
+        tell,
+        out,
+        under_way: None,
+    };
+    (Desk { asks, step }, to_do, work.run())
+}
+
+/// Not printable, because of the secret.
+struct UnderWay {
+    secret: String,
+    until: Instant,
+}
+
+impl UnderWay {
+    fn new() -> Self {
+        let mut random = [0; 32];
+        getrandom::fill(&mut random).expect("Windows gives random numbers");
+        Self {
+            secret: BASE64_URL_SAFE_NO_PAD.encode(random),
+            until: Instant::now() + PATIENCE,
+        }
+    }
+
+    fn challenge(&self) -> String {
+        BASE64_URL_SAFE_NO_PAD.encode(Sha256::digest(&self.secret))
+    }
+}
+
+struct Work<D> {
+    door: D,
+    core: Core,
+    scheme: String,
+    asked: mpsc::UnboundedReceiver<Ask>,
+    tell: watch::Sender<Step>,
+    out: mpsc::UnboundedSender<Do>,
+    under_way: Option<UnderWay>,
+}
+
+impl<D: Door> Work<D> {
+    async fn run(mut self) {
+        loop {
+            let until = self.under_way.as_ref().map(|one| one.until);
+            let ask = tokio::select! {
+                ask = self.asked.recv() => ask,
+                () = sleep_until(until.unwrap_or_else(Instant::now)), if until.is_some() => {
+                    self.fail(Failed::TooLate);
+                    continue;
+                }
+            };
+            match ask {
+                None => return,
+                Some(Ask::Start { another }) => {
+                    let one = UnderWay::new();
+                    self.send(Do::OpenBrowser(self.door.address(&one.challenge(), another)));
+                    self.under_way = Some(one);
+                    self.tell.send_replace(Step::Browser);
+                }
+                Some(Ask::Cancel) => self.over(),
+                Some(Ask::Link(link)) => {
+                    self.send(Do::ComeForward);
+                    let answer = read(&link, &self.scheme);
+                    // One it isn't waiting for only brings it forward.
+                    if self.under_way.is_none() {
+                        continue;
+                    }
+                    match answer {
+                        None => {}
+                        Some(Err(why)) => self.fail(why),
+                        Some(Ok(code)) => self.finish(&code).await,
+                    }
+                }
+            }
+        }
+    }
+
+    async fn finish(&mut self, code: &str) {
+        let Some(one) = self.under_way.take() else { return };
+        self.tell.send_replace(Step::Finishing);
+        let answer = self.door.trade(code, &one.secret).await;
+        // What was asked meanwhile was for the one that has just ended.
+        while self.asked.try_recv().is_ok() {}
+        match answer {
+            Ok(()) => {
+                self.core.signed_in().await;
+                // Until there's something else to show, so no other screen comes for a moment.
+                let ready =
+                    |now: &crate::now::Now| now.loaded || now.asks_who() || now.link != Link::Connecting;
+                let _ = self.core.now().wait_for(ready).await;
+                self.over();
+            }
+            Err(Problem::NotReached) => self.fail(Failed::NotReached),
+            Err(Problem::TooMany) => self.fail(Failed::TooManyTries),
+            // The code was used, too old, or for another secret.
+            Err(Problem::Refused(_) | Problem::SignedOut) => self.fail(Failed::NotCompleted),
+        }
+    }
+
+    fn fail(&mut self, why: Failed) {
+        self.over();
+        self.send(Do::Say(why));
+    }
+
+    fn over(&mut self) {
+        self.under_way = None;
+        self.tell.send_replace(Step::None);
+    }
+
+    fn send(&self, what: Do) {
+        let _ = self.out.send(what);
+    }
+}
+
+/// The code in a link of ours, or why there's none. `None` for any other link.
+fn read(link: &str, scheme: &str) -> Option<Result<String, Failed>> {
+    let link = Url::parse(link).ok()?;
+    // Browsers may add the `/`.
+    let ours = link.scheme() == scheme
+        && link.host_str() == Some("signed-in")
+        && matches!(link.path(), "" | "/")
+        && link.port().is_none()
+        && link.username().is_empty();
+    if !ours {
+        return None;
+    }
+    let mut parts = link.query_pairs();
+    let (Some((name, value)), None) = (parts.next(), parts.next()) else {
+        return None;
+    };
+    let plain = |c: char| c.is_ascii_alphanumeric() || matches!(c, '-' | '_');
+    match &*name {
+        "code" if (16..=256).contains(&value.len()) && value.chars().all(plain) => {
+            Some(Ok(value.into_owned()))
+        }
+        "error" if value == "email-not-verified" => Some(Err(Failed::EmailNotVerified)),
+        "error" => Some(Err(Failed::NotCompleted)),
+        _ => None,
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::live::tests::{MadeUp, following, pass, picture};
+    use std::{
+        collections::VecDeque,
+        sync::{Arc, Mutex},
+    };
+
+    const CODE: &str = "abcdefghijklmnopqrstuvwxyz-_0123456789";
+
+    #[derive(Clone, Default)]
+    struct MadeUpDoor {
+        answers: Arc<Mutex<VecDeque<Result<(), Problem>>>>,
+        traded: Arc<Mutex<Vec<(String, String)>>>,
+    }
+
+    impl Door for MadeUpDoor {
+        fn address(&self, challenge: &str, another: bool) -> Url {
+            Url::parse(&format!("https://xove.example/{challenge}/{another}")).unwrap()
+        }
+        async fn trade(&self, code: &str, secret: &str) -> Result<(), Problem> {
+            tokio::time::sleep(Duration::from_millis(1)).await;
+            self.traded.lock().unwrap().push((code.into(), secret.into()));
+            self.answers.lock().unwrap().pop_front().unwrap_or(Ok(()))
+        }
+    }
+
+    struct Here {
+        desk: Desk,
+        to_do: mpsc::UnboundedReceiver<Do>,
+        door: MadeUpDoor,
+        api: MadeUp,
+        core: Core,
+    }
+
+    /// Signed out, with a sign-in ready to start.
+    async fn here() -> Here {
+        let api = MadeUp::new();
+        api.will_say_who(Err(Problem::SignedOut));
+        let (core, _) = following(&api);
+        let door = MadeUpDoor::default();
+        let (desk, to_do, work) = start(door.clone(), core.clone(), "xove-dev".into());
+        tokio::spawn(work);
+        pass(0).await;
+        Here {
+            desk,
+            to_do,
+            door,
+            api,
+            core,
+        }
+    }
+
+    impl Here {
+        fn step(&self) -> Step {
+            *self.desk.step().borrow()
+        }
+
+        /// The fingerprint the browser was given.
+        fn opened(&mut self) -> String {
+            match self.to_do.try_recv() {
+                Ok(Do::OpenBrowser(url)) => url.path_segments().unwrap().next().unwrap().to_owned(),
+                other => panic!("{other:?}"),
+            }
+        }
+
+        async fn link(&mut self, link: &str) {
+            self.desk.link(link.into());
+            pass(0).await;
+            assert_eq!(self.to_do.try_recv(), Ok(Do::ComeForward), "{link}");
+        }
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn the_browser_hands_back_and_the_app_is_signed_in() {
+        let mut here = here().await;
+        assert_eq!(here.core.now().borrow().link, Link::SignedOut);
+        here.desk.start(false);
+        pass(60).await;
+        let challenge = here.opened();
+        assert_eq!(here.step(), Step::Browser);
+
+        let line = here.api.will_connect();
+        here.link(&format!("xove-dev://signed-in?code={CODE}")).await;
+        assert_eq!(
+            here.step(),
+            Step::Finishing,
+            "until the app has something to show"
+        );
+        picture(&line, 1, "null");
+        pass(0).await;
+        assert_eq!(here.step(), Step::None);
+        assert_eq!(here.core.now().borrow().link, Link::Live);
+
+        let (code, secret) = here.door.traded.lock().unwrap()[0].clone();
+        assert_eq!(code, CODE);
+        assert_eq!(secret.len(), 43);
+        assert_eq!(BASE64_URL_SAFE_NO_PAD.encode(Sha256::digest(&secret)), challenge);
+        // The same link again, as a page that's loaded again would.
+        here.link(&format!("xove-dev://signed-in?code={CODE}")).await;
+        assert_eq!(here.door.traded.lock().unwrap().len(), 1);
+        assert!(here.to_do.try_recv().is_err());
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn each_failure_ends_it_and_says_why() {
+        for (link, answer, why) in [
+            ("error=login-failed", Ok(()), Failed::NotCompleted),
+            ("error=something-new", Ok(()), Failed::NotCompleted),
+            ("error=email-not-verified", Ok(()), Failed::EmailNotVerified),
+            ("code=", Err(Problem::NotReached), Failed::NotReached),
+            ("code=", Err(Problem::TooMany), Failed::TooManyTries),
+            (
+                "code=",
+                Err(Problem::Refused("Used".into())),
+                Failed::NotCompleted,
+            ),
+        ] {
+            let mut here = here().await;
+            here.door.answers.lock().unwrap().push_back(answer);
+            here.desk.start(false);
+            pass(0).await;
+            here.opened();
+            let code = if link == "code=" { CODE } else { "" };
+            here.link(&format!("xove-dev://signed-in/?{link}{code}")).await;
+            pass(0).await;
+            assert_eq!(here.to_do.try_recv(), Ok(Do::Say(why)));
+            assert_eq!(here.step(), Step::None);
+            assert_eq!(here.core.now().borrow().link, Link::SignedOut);
+        }
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn too_late_canceled_or_started_again() {
+        let mut here = here().await;
+        here.desk.start(true);
+        pass(599).await;
+        let first = here.opened();
+        assert_eq!(here.step(), Step::Browser);
+        pass(1).await;
+        assert_eq!(here.to_do.try_recv(), Ok(Do::Say(Failed::TooLate)));
+
+        here.desk.start(false);
+        pass(0).await;
+        assert_ne!(here.opened(), first, "each has a secret of its own");
+        here.desk.cancel();
+        pass(0).await;
+        assert_eq!(here.step(), Step::None);
+        // The browser goes on by itself, and nobody is waiting for it.
+        here.link(&format!("xove-dev://signed-in?code={CODE}")).await;
+        pass(700).await;
+        assert!(here.to_do.try_recv().is_err() && here.door.traded.lock().unwrap().is_empty());
+
+        // Started again: only the newest secret is ever sent.
+        here.desk.start(false);
+        here.desk.start(false);
+        pass(0).await;
+        let (_, newest) = (here.opened(), here.opened());
+        let _line = here.api.will_connect();
+        here.link(&format!("xove-dev://signed-in?code={CODE}")).await;
+        let secret = here.door.traded.lock().unwrap()[0].1.clone();
+        assert_eq!(BASE64_URL_SAFE_NO_PAD.encode(Sha256::digest(secret)), newest);
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn any_other_link_changes_nothing() {
+        let mut here = here().await;
+        here.desk.start(false);
+        pass(0).await;
+        here.opened();
+        for link in [
+            "".into(),
+            "xove-dev:".into(),
+            "xove-dev://".into(),
+            "xove-dev://signed-in".into(),
+            "xove-dev://signed-in?code=".into(),
+            "xove-dev://signed-in?code=short".into(),
+            format!("xove-dev://signed-in?code={CODE}%0d%0aX"),
+            format!("xove-dev://signed-in?code={CODE}&code={CODE}"),
+            format!("xove-dev://signed-in?code={CODE}&error=x"),
+            format!("xove-dev://signed-in/more?code={CODE}"),
+            format!("xove-dev://signed-out?code={CODE}"),
+            format!("xove-dev://me@signed-in?code={CODE}"),
+            format!("xove://signed-in?code={CODE}"),
+            format!("https://signed-in?code={CODE}"),
+            format!("xove-dev://signed-in?code={}", "a".repeat(5000)),
+        ] {
+            here.link(&link).await;
+            assert_eq!(here.step(), Step::Browser, "{link}");
+        }
+        assert!(here.door.traded.lock().unwrap().is_empty() && here.to_do.try_recv().is_err());
+    }
+}

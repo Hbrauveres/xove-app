@@ -46,7 +46,7 @@ const ON_PURPOSE: &str = "XOVE_CRASH";
 static COPY: Mutex<Option<(ChildStdin, u32)>> = Mutex::new(None);
 
 /// Windows says it, not whoever opened Xovê, and it decides nothing about what's allowed.
-fn this_program() -> io::Result<PathBuf> {
+pub fn this_program() -> io::Result<PathBuf> {
     // nosemgrep: rust.lang.security.current-exe.current-exe
     env::current_exe()
 }

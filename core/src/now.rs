@@ -19,13 +19,56 @@ pub enum Access {
 }
 
 /// Who is signed in.
-#[derive(Clone, Debug, PartialEq, Eq, Deserialize)]
+#[derive(Clone, Debug, PartialEq, Deserialize)]
+#[serde(rename_all = "camelCase")]
 pub struct Me {
     pub code: Code,
     pub name: String,
     pub picture: Option<String>,
     #[serde(rename = "status")]
     pub access: Access,
+    #[serde(default)]
+    pub email: String,
+    #[serde(flatten)]
+    pub banner: Banner,
+    /// "Is this you?" comes before going in.
+    #[serde(default)]
+    pub confirm: bool,
+}
+
+/// What someone's banner shows. Without a picture or colours of their own, it's drawn from their code.
+#[derive(Clone, Debug, Default, PartialEq, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct Banner {
+    #[serde(default, rename = "banner")]
+    pub picture: Option<String>,
+    #[serde(default, rename = "bannerColours")]
+    pub colours: Option<Colours>,
+    /// `colours`, when they show instead of a picture that's kept.
+    #[serde(default, rename = "bannerShows")]
+    pub shows: Option<String>,
+}
+
+#[derive(Clone, Debug, PartialEq, Deserialize)]
+pub struct Colours {
+    pub colours: Vec<Dot>,
+}
+
+/// One colour and its place, all out of 100.
+#[derive(Clone, Debug, PartialEq, Deserialize)]
+pub struct Dot {
+    pub colour: String,
+    pub x: f32,
+    pub y: f32,
+    pub strength: f32,
+}
+
+impl Banner {
+    /// The picture's address, when that's what shows.
+    pub fn shown_picture(&self) -> Option<&str> {
+        let colours = self.colours.is_some() && self.shows.as_deref() == Some("colours");
+        self.picture.as_deref().filter(|_| !colours)
+    }
 }
 
 /// Where I stand with the room.
@@ -64,7 +107,7 @@ pub enum Link {
     SignedOut,
 }
 
-#[derive(Clone, Debug, Default, PartialEq, Eq)]
+#[derive(Clone, Debug, Default, PartialEq)]
 pub struct Now {
     pub link: Link,
     /// None until the API says, and when signed out.
@@ -80,6 +123,8 @@ pub struct Now {
     pub again: Option<Instant>,
     /// It connected once, so there's something to show, whatever happens to the connection later.
     pub loaded: bool,
+    /// Signed out because the API no longer takes the session, not because the person asked.
+    pub session_ended: bool,
 }
 
 /// How far opening Xovê has come.
@@ -91,7 +136,11 @@ pub enum Opening {
     Lost { again: Option<Instant> },
     /// Too many Xovês are open for this person.
     TooMany { again: Option<Instant> },
-    /// There's something to show, now and until Xovê is closed.
+    /// Nobody is signed in.
+    SignedOut,
+    /// Someone is, and says it's them before going in.
+    WhoIsIt,
+    /// There's something to show, until they sign out.
     Done,
 }
 
@@ -99,19 +148,30 @@ impl Now {
     pub fn opening(&self) -> Opening {
         let again = self.again;
         match self.link {
+            Link::SignedOut => Opening::SignedOut,
             _ if self.loaded => Opening::Done,
-            Link::Live | Link::SignedOut => Opening::Done,
+            Link::Live => Opening::Done,
+            Link::Connecting if self.asks_who() => Opening::WhoIsIt,
             Link::Connecting => Opening::First,
             Link::Cut => Opening::Lost { again },
             Link::TooMany => Opening::TooMany { again },
         }
     }
 
+    /// Waiting for the person to say it's them.
+    pub fn asks_who(&self) -> bool {
+        self.link == Link::Connecting && self.me.as_ref().is_some_and(|me| me.confirm)
+    }
+
     pub fn after(mut self, event: Event) -> Self {
         match event {
             Event::Snapshot(whole) => {
                 (self.link, self.loaded) = (Link::Live, true);
-                self.me = Some(whole.me);
+                // Events come only after they've said so.
+                self.me = Some(Me {
+                    confirm: false,
+                    ..whole.me
+                });
                 self.seat = whole.seat.unwrap_or_default();
                 self.room = whole.room;
             }
@@ -136,9 +196,10 @@ impl Now {
         self
     }
 
-    pub fn signed_out() -> Self {
+    pub fn signed_out(session_ended: bool) -> Self {
         Self {
             link: Link::SignedOut,
+            session_ended,
             ..Self::default()
         }
     }

@@ -36,17 +36,18 @@ const EDGE: f32 = 12.0;
 
 /// What the card needs of this picture. None, when there's nothing to see in it or it can't be read.
 pub fn banner(from: &Image) -> Option<Banner> {
-    let from = from.to_rgba8_premultiplied()?;
+    let [picture, light] = banner_of(&from.to_rgba8_premultiplied()?)?.map(Image::from_rgba8_premultiplied);
+    Some(Banner { picture, light })
+}
+
+/// The same, as its two pictures, the banner and its light: they can be made away from the window.
+pub fn banner_of(from: &Picture) -> Option<[Picture; 2]> {
     if from.as_slice().iter().all(|point| point.a == 0) {
         return None;
     }
-    let shown = middle(&from);
+    let shown = middle(from);
     let light = light(&shown);
-    let shown = faded(shown);
-    Some(Banner {
-        picture: Image::from_rgba8_premultiplied(shown),
-        light: Image::from_rgba8_premultiplied(light),
-    })
+    Some([faded(shown), light])
 }
 
 /// The part of a picture that fills the banner: its middle, as wide or as tall as it can be. A big one is made smaller,

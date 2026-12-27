@@ -3,9 +3,12 @@
 mod ambilight;
 mod banner;
 mod code;
+mod drawn_banner;
 mod toasts;
 
-pub use banner::banner;
+pub use ambilight::Picture;
+pub use banner::{banner, banner_of};
+pub use drawn_banner::{Spot, colour, drawn, from_code};
 pub use toasts::{Card, ToastLine, follow};
 
 slint::include_modules!();
