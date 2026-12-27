@@ -23,7 +23,7 @@ pub struct Mine {
     pub session: Option<PathBuf>,
 }
 
-/// What it gives back says who the card that asks "Is this you?" is ready for.
+/// What it gives back says who the screen that asks "Is this you?" is ready for.
 pub fn connect(
     window: &AppWindow,
     work: &Runtime,

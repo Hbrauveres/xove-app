@@ -48,11 +48,12 @@ pub fn run(picture: Option<PathBuf>) -> Result<(), Box<dyn Error>> {
     }
     window.window().set_fullscreen(true);
 
-    let frames: Rc<RefCell<Vec<Instant>>> = Rc::default();
+    // When each began, and how long the one before it took to make.
+    let frames: Rc<RefCell<Vec<(Instant, Duration)>>> = Rc::default();
     let (seen, moved, started) = (frames.clone(), background.clone(), Instant::now());
     let (shown, mut pressed) = (window.as_weak(), 0);
-    background.on_frame(move || {
-        seen.borrow_mut().push(Instant::now());
+    background.on_frame(move |took| {
+        seen.borrow_mut().push((Instant::now(), took));
         let time = started.elapsed().as_secs_f32();
         moved.point(Some([
             960.0 + 700.0 * (time * 1.7).sin(),
@@ -91,18 +92,27 @@ pub fn run(picture: Option<PathBuf>) -> Result<(), Box<dyn Error>> {
 
     let size = window.window().size();
     let times = frames.take();
-    let mut gaps: Vec<f32> = times
+    let thousandths = |time: Duration| time.as_secs_f32() * 1000.0;
+    let (mut gaps, mut took): (Vec<f32>, Vec<f32>) = times
         .windows(2)
-        .filter(|pair| pair[0] > started + SETTLES)
-        .map(|pair| (pair[1] - pair[0]).as_secs_f32() * 1000.0)
-        .collect();
+        .filter(|pair| pair[0].0 > started + SETTLES)
+        .map(|pair| (thousandths(pair[1].0 - pair[0].0), thousandths(pair[1].1)))
+        .unzip();
     if gaps.is_empty() {
         return Err("nothing was drawn: is there a graphics card?".into());
     }
     let average = gaps.iter().sum::<f32>() / gaps.len() as f32;
     let late = gaps.iter().filter(|gap| **gap > average * 1.5).count();
+    // Late for what it took to make, and not for waiting on the screen or on other programs.
+    let ours = took
+        .iter()
+        .zip(&gaps)
+        .filter(|(took, gap)| **gap > average * 1.5 && **took > average);
+    let ours = ours.count();
     gaps.sort_by(f32::total_cmp);
-    let at = |part: f32| gaps[((gaps.len() - 1) as f32 * part) as usize];
+    took.sort_by(f32::total_cmp);
+    let of = |times: &[f32], part: f32| times[((times.len() - 1) as f32 * part) as usize];
+    let at = |part: f32| of(&gaps, part);
     println!(
         "{} x {}: {:.1} frames a second; a frame every {average:.2} ms, half under {:.2}, 99 in 100 under {:.2}, the slowest {:.2}; {late} of {} late",
         size.width,
@@ -112,6 +122,12 @@ pub fn run(picture: Option<PathBuf>) -> Result<(), Box<dyn Error>> {
         at(0.99),
         at(1.0),
         gaps.len(),
+    );
+    println!(
+        "making one took: half under {:.2} ms, 99 in 100 under {:.2}, the longest {:.2}; {ours} of the late ones were late for it",
+        of(&took, 0.5),
+        of(&took, 0.99),
+        of(&took, 1.0),
     );
     Ok(())
 }

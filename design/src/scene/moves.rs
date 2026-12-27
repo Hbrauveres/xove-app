@@ -127,8 +127,10 @@ pub struct Moves {
     logo_leaves: bool,
     /// How much of the logo has come, from 0 to 1.
     pub logo_came: f32,
-    has_banner: bool,
+    pub has_banner: bool,
     pub banner_came: f32,
+    /// None of these screens is shown.
+    away: bool,
     /// Windows shows no animations.
     still: bool,
 }
@@ -152,6 +154,7 @@ impl Moves {
             logo_came: 0.0,
             has_banner: false,
             banner_came: 0.0,
+            away: false,
             still: false,
         }
     }
@@ -213,8 +216,10 @@ impl Moves {
         self.still
     }
 
-    /// None of these screens is shown: the logo comes in again with the next one.
+    /// None of these screens is shown: the logo comes in again with the next one, and no wave waits for it.
     pub fn leave(&mut self) {
+        self.away = true;
+        self.presses.clear();
         self.logo_leaves = false;
         self.logo_came = 0.0;
     }
@@ -232,7 +237,14 @@ impl Moves {
             ]
             .into_iter()
             .all(near)
-            && (self.mood == Mood::Trying || near([self.lit, self.light_of(false)]))
+            && near([self.lit, self.light_of(false)])
+            && (self.mood == Mood::Working || self.turn == 0.0)
+    }
+
+    /// Whether it needs another frame. Behind another window only until the screen has come: the browser takes the
+    /// window's place just as its screen does, and it isn't left half there in the last one's colours.
+    pub fn go_on(&self, in_use: bool) -> bool {
+        !self.still && !self.away && (in_use || !self.has_come())
     }
 
     fn logo_goes_to(&self) -> f32 {
@@ -244,6 +256,7 @@ impl Moves {
         // The logo is at another height on each screen, so it leaves one and comes in on the next.
         self.logo_leaves |= self.next != look && self.logo_came > 0.0;
         self.has_logo = has_logo;
+        self.away = false;
         self.next = look;
         if self.still {
             self.settle();
@@ -262,7 +275,7 @@ impl Moves {
     }
 
     pub fn press(&mut self) {
-        let Some(at) = self.pointed.filter(|_| !self.still) else {
+        let Some(at) = self.pointed.filter(|_| !self.still && !self.away) else {
             return;
         };
         if self.presses.len() == PRESSES {
@@ -521,5 +534,54 @@ mod tests {
         assert_eq!(moves.logo_came, 0.0);
         moves.become_like(Look::SIGN_IN, true);
         assert!(moves.logo_came == 1.0 && moves.has_come());
+    }
+
+    #[test]
+    fn what_was_pressed_while_none_of_these_screens_was_shown_makes_no_wave() {
+        let mut moves = Moves::new(Look::SIGN_IN);
+        moves.point(Some([100.0, 100.0]));
+        moves.press();
+        moves.leave();
+        moves.press();
+        assert!(!moves.go_on(true));
+        moves.become_like(Look::SIGN_IN, true);
+        assert_eq!(moves.waves(), [[0.0; 4]; PRESSES]);
+        moves.press();
+        assert_ne!(moves.waves(), [[0.0; 4]; PRESSES]);
+    }
+
+    #[test]
+    fn behind_another_window_it_ends_what_was_coming_and_stops() {
+        let end = |moves: &mut Moves| {
+            let mut frames = 0;
+            while moves.go_on(false) {
+                run(moves, 1.0 / 60.0, 60.0);
+                frames += 1;
+                assert!(frames < 300, "it never stops");
+            }
+        };
+        let mut moves = Moves::new(Look::OPENING);
+        moves.feel(Mood::Working);
+        run(&mut moves, 1.5, 60.0);
+        moves.become_like(Look::SIGN_IN, true);
+        moves.feel(Mood::Calm);
+        assert!(moves.go_on(true) && moves.go_on(false));
+        end(&mut moves);
+        assert!(moves.open() == 0.0 && moves.logo_came == 1.0);
+        assert!(moves.go_on(true), "in use it always drifts");
+
+        // A try that failed: the light goes out again.
+        moves.become_like(Look::STOPPED, true);
+        moves.feel(Mood::Trying);
+        end(&mut moves);
+        moves.feel(Mood::Working);
+        run(&mut moves, 0.5, 60.0);
+        moves.feel(Mood::Trying);
+        assert!(moves.lit > 0.5);
+        end(&mut moves);
+        assert!((moves.lit - DARK).abs() < 0.01);
+
+        moves.keep_still(true);
+        assert!(!moves.go_on(true) && !moves.go_on(false));
     }
 }

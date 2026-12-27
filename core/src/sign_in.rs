@@ -497,15 +497,17 @@ mod tests {
         pass(0).await;
         assert!(here.core.now().borrow().asks_who());
         assert_eq!(here.step(), Step::Another, "not back to who it isn't");
+        here.desk.start();
+        pass(600).await;
+        assert_eq!(here.step(), Step::Another, "nor when it took too long");
+        while here.to_do.try_recv().is_ok() {}
 
         here.desk.start();
         pass(0).await;
-        for _ in 0..2 {
-            let Ok(Do::OpenBrowser(address)) = here.to_do.try_recv() else {
-                panic!("the browser didn't open");
-            };
-            assert!(address.path().ends_with("/true"), "Google asks which account");
-        }
+        let Ok(Do::OpenBrowser(address)) = here.to_do.try_recv() else {
+            panic!("the browser didn't open");
+        };
+        assert!(address.path().ends_with("/true"), "Google asks which account");
         let line = here.api.will_connect();
         here.link(&format!("xove-dev://signed-in?code={CODE}")).await;
         picture(&line, 1, "null");

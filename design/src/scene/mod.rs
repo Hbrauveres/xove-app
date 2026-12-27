@@ -16,7 +16,7 @@ use std::{
     cell::{Cell, RefCell},
     hash::{BuildHasher, RandomState},
     rc::Rc,
-    time::Instant,
+    time::{Duration, Instant},
 };
 
 /// The mark is this tall on a window 1920 wide.
@@ -50,6 +50,8 @@ pub struct Drawn {
 
 /// Does something with the window, while there's one.
 type WithWindow = Box<dyn Fn(&dyn Fn(&Window))>;
+/// Told before each frame how long the last one took to make.
+type OnFrame = Box<dyn FnMut(Duration)>;
 
 #[derive(Clone)]
 pub struct Background(Rc<Inner>);
@@ -65,7 +67,10 @@ struct Inner {
     banner: RefCell<Option<Image>>,
     /// The logo as it was drawn: its square, its corners, its light and how much of it has come.
     mark: Cell<Option<(u32, u8, u8, u8)>>,
-    on_frame: RefCell<Option<Box<dyn FnMut()>>>,
+    on_frame: RefCell<Option<OnFrame>>,
+    /// When this frame began, and how long the last one took to make.
+    began: Cell<Option<Instant>>,
+    took: Cell<Duration>,
 }
 
 impl Background {
@@ -90,6 +95,8 @@ impl Background {
             banner: RefCell::default(),
             mark: Cell::default(),
             on_frame: RefCell::default(),
+            began: Cell::default(),
+            took: Cell::default(),
         }));
         let (drawn, weak, mut card) = (this.clone(), window.as_weak(), None);
         // Other lines each time Xovê opens, and the same ones until it closes, even on a new card.
@@ -104,8 +111,9 @@ impl Background {
                 }
                 (RenderingState::RenderingTeardown, _) => card = None,
                 (RenderingState::BeforeRendering, _) => {
+                    drawn.0.began.set(Some(Instant::now()));
                     if let Some(told) = drawn.0.on_frame.borrow_mut().as_mut() {
-                        told();
+                        told(drawn.0.took.get());
                     }
                     if let (Some(card), Some(window)) = (&mut card, weak.upgrade()) {
                         let wanted = wanted(&window);
@@ -114,13 +122,19 @@ impl Background {
                         }
                     }
                 }
-                (RenderingState::AfterRendering, _) if drawn.0.moving.get() => drawn.again(),
+                (RenderingState::AfterRendering, _) => {
+                    let took = drawn.0.began.take().map(|began| began.elapsed());
+                    drawn.0.took.set(took.unwrap_or_default());
+                    if drawn.0.moving.get() {
+                        drawn.again();
+                    }
+                }
                 _ => {}
             });
         this
     }
 
-    fn draw(&self, card: &mut Card, window: &Window, wanted: Wanted) -> Option<Drawn> {
+    fn draw(&self, card: &mut Card, window: &Window, mut wanted: Wanted) -> Option<Drawn> {
         let this = &self.0;
         let mut moves = this.moves.borrow_mut();
         if !wanted.shown {
@@ -132,13 +146,16 @@ impl Background {
         if moves.is_still() != wanted.still {
             moves.keep_still(wanted.still);
         }
-        moves.become_like(wanted.look, wanted.marked);
-        // The browser takes the window's place just as its screen comes: it isn't left half there, in the last one's
-        // colours.
-        let moving = !wanted.still && (wanted.in_use || !moves.has_come());
-        this.moving.set(moving);
-        moves.feel(wanted.mood);
         self.follow_banner(card, &mut moves, wanted.banner);
+        // A person with no banner to show never gets the last one's.
+        let bare = !wanted.marked && !moves.has_banner;
+        let dropped = bare && card.drop_banner();
+        if bare {
+            wanted.look.person = 0.0;
+        }
+        moves.become_like(wanted.look, wanted.marked);
+        moves.feel(wanted.mood);
+        this.moving.set(moves.go_on(wanted.in_use));
         let now = Instant::now();
         if let Some(last) = this.last.replace(this.moving.get().then_some(now)) {
             moves.advance(now - last);
@@ -153,7 +170,7 @@ impl Background {
         let new = card.draw(room, &moves);
         Some(Drawn {
             lines: new.lines,
-            banner: new.banner,
+            banner: new.banner.or(dropped.then(Image::default)),
             mark: self.mark(logo::point_for(MARK * room.scale), &moves),
         })
     }
@@ -193,8 +210,8 @@ impl Background {
         )))
     }
 
-    /// Told before each frame, to measure them.
-    pub fn on_frame(&self, told: impl FnMut() + 'static) {
+    /// Told before each frame how long the last one took to make, to measure them.
+    pub fn on_frame(&self, told: impl FnMut(Duration) + 'static) {
         *self.0.on_frame.borrow_mut() = Some(Box::new(told));
     }
 

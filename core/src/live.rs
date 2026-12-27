@@ -359,7 +359,7 @@ impl<S: Server> Follower<S> {
                 ask => self.keep_or_end(ask)?,
             }
         }
-        // The card stays until there's something else to show.
+        // The screen stays until there's something else to show.
         let server = self.server.clone();
         Ok(self.during(server.confirm()).await??)
     }

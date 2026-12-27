@@ -1,7 +1,7 @@
 // The window the tests use: one of each piece that can be used, in reading order, then the same ones off.
 import {
     Above, Backdrop, Button, ButtonKind, Check, Choice, Column, ColumnButton, ColumnCode, ColumnFoot, ColumnPerson, ColumnWords, Dialog, Dismiss, Dropdown, Field, FillsScreen, IconButton, Icons, Logo, MarkMood, NumberField, Pick,
-    Pill, Place, PopMenu, SceneBanner, SceneMark, Suggestion, Tag, TitleBar, Toggle, Typing, WindowButton
+    Pill, Place, PopMenu, Scene, SceneBanner, SceneMark, Suggestion, Tag, TitleBar, Toggle, Typing, WindowButton
 } from "design.slint";
 
 export component Bench inherits Window {
@@ -97,7 +97,7 @@ export component Columned inherits Window {
     callback did(what: string);
     in property <int> lines: 3;
     in property <bool> in-use;
-    out property <bool> moving: column.moving;
+    out property <bool> still: Scene.still;
     out property <float> part: column.part;
     in property <string> person: "Hugo Barros";
     preferred-width: 1280px;

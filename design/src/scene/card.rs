@@ -199,6 +199,11 @@ impl Card {
         }
     }
 
+    /// The banner's picture is let go of. Whether there was one.
+    pub fn drop_banner(&mut self) -> bool {
+        self.banner.picture.take().is_some()
+    }
+
     /// Draws it all as it is now.
     pub fn draw(&mut self, room: Room, moves: &Moves) -> New {
         let bytes: Vec<u8> = values(room, moves)

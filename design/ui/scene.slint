@@ -47,8 +47,6 @@ export component Backdrop inherits Rectangle {
     in-out property <bool> in-use <=> Scene.in-use;
     in-out property <image> banner-of <=> Scene.banner-of;
     Measure { part: Scene.part-of(root.width, root.height); }
-    // Whether it moves right now.
-    out property <bool> moving: root.shown && root.in-use && !Scene.still;
 
     // When Windows shows no animations, this one arrives at once.
     private property <float> probe: 0;

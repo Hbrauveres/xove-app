@@ -106,7 +106,7 @@ Height lines, as on a map, in squares of 8 px. They drift slowly, sink under the
 - **A person's banner is in squares,** with their face over its lower edge (`ColumnPerson`). It fades out at its edges, and twice as fast around the face. The lines take its colours.
 - **It's drawn on the graphics card** (`scene.wgsl`, `card.rs`), through the connection Slint has with it, and Slint shows the picture as any other. That connection is a part of Slint that can change in any version, so Slint is held to one (`~1.19`). Where there's no graphics card, the background is one plain colour.
 - **A window needs `background_of!`** to have it: it follows the window's `Scene`, and gives it the pictures. The window tells it where the mouse is.
-- **`./run pieces --measure` says how it does:** it fills the screen for about 12 seconds, with a made-up mouse, and prints the frames a second and how many were late.
+- **`./run pieces --measure` says how it does:** it fills the screen for about 12 seconds, with a made-up mouse, and prints the frames a second, how many were late, and how many of those because of what they took to make: the others waited for the screen or for another program.
 
 - **Everyone has a banner.** Someone who never chose one has it drawn from their code (`from_code`, `drawn`), with the same numbers as the web app, so they look the same in both. A test holds the two together.
 

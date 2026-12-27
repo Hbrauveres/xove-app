@@ -28,7 +28,6 @@ export component Column inherits Rectangle {
     // Whether what's in it starts under Xovê's logo, and whether the next step does too.
     in property <bool> marked: true;
     in property <bool> stays-marked: root.marked;
-    out property <bool> moving: back.moving;
     out property <float> part: Scene.part;
 
     private property <length> room: Sizes.column-room * root.part;

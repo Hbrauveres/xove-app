@@ -199,20 +199,15 @@ fn it_grows_with_the_window_between_two_ends() {
 }
 
 #[test]
-fn the_lines_move_only_while_the_window_is_in_use() {
+fn the_lines_move_when_windows_shows_animations() {
     let open = Open::new(MotionPreference::NoPreference, 1280.0, 684.0, 3);
-    assert!(!open.window.get_moving());
-    open.window.set_in_use(true);
-    assert!(open.window.get_moving());
-    open.window.set_in_use(false);
-    assert!(!open.window.get_moving());
+    assert!(!open.window.get_still());
 }
 
 #[test]
-fn without_animations_the_lines_never_move() {
+fn the_lines_stand_still_when_windows_shows_no_animations() {
     let open = Open::new(MotionPreference::Reduced, 1280.0, 684.0, 3);
-    open.window.set_in_use(true);
-    assert!(!open.window.get_moving());
+    assert!(open.window.get_still());
 }
 
 #[test]

@@ -14,7 +14,7 @@ use xove_core::{
 const SEEN: Duration = Duration::from_millis(500);
 
 /// Says what to show, each time it changes. The seconds are those left to the next try, and none during one.
-/// `ready` is who the card that asks "Is this you?" has been made for: until it's them, what shows stays.
+/// `ready` is who the screen that asks "Is this you?" has been made for: until it's them, what shows stays.
 pub async fn follow(
     mut news: watch::Receiver<Now>,
     mut steps: watch::Receiver<Step>,
@@ -214,7 +214,7 @@ mod tests {
         });
         step.send_replace(Step::None);
         pass(100).await;
-        // Until the card is made, the one before it stays.
+        // Until the screen is made, the one before it stays.
         made.send_replace(Some(me.clone()));
         pass(100).await;
         for next in [Step::Another, Step::Browser, Step::Another, Step::None] {
