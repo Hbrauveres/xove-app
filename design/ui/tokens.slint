@@ -48,10 +48,19 @@ export global Colours {
     // The toasts waiting behind the one in front, each darker.
     out property <color> toast-next: #111114;
     out property <color> toast-after: #0e0e10;
-    // How much of its colour the edge of a toast has, and the light inside it.
-    out property <float> toast-edge: 0.75;
-    out property <float> toast-glow-wide: 0.34;
-    out property <float> toast-glow-near: 0.38;
+    // A toast's neon, brighter than the same colours elsewhere: its light has to be seen over the dark.
+    out property <color> neon-note: #f1f0f2;
+    out property <color> neon-good: #1fe57a;
+    out property <color> neon-warning: #ffb31f;
+    out property <color> neon-bad: #ff2f3d;
+    // How much of its colour the tube keeps, the rest being white; its light, in and out; and how much
+    // of it the ones waiting lose.
+    out property <float> toast-tube: 0.74;
+    out property <float> toast-glow-wide: 0.38;
+    out property <float> toast-glow-near: 0.75;
+    out property <float> toast-glow-out: 0.6;
+    out property <float> toast-dims-next: 0.25;
+    out property <float> toast-dims-after: 0.25;
 
     // One shade lighter when pointed at, one shade darker when pressed.
     out property <Shades> raised-shades: { rest: #1e1e22, pointed: #323239, pressed: #17171a };
@@ -225,11 +234,13 @@ export global Sizes {
     out property <length> toast-corner: 16px;
     out property <length> toast-side: 14px;
     out property <length> toast-sign: 18px;
-    // How far its light reaches.
+    // Its tube, and how far its light reaches.
+    out property <length> toast-tube: 2px;
+    out property <length> toast-glow-out: 22px;
     out property <length> toast-glow-wide: 22px;
-    out property <length> toast-glow-near: 7px;
+    out property <length> toast-glow-near: 8px;
     // How far each one waiting shows over the one in front, and how much narrower it is.
-    out property <length> toast-peek: 8px;
+    out property <length> toast-peek: 10px;
     out property <length> toast-narrower: 28px;
     // How far it rises when it arrives, and sinks when it leaves.
     out property <length> toast-sinks: 26px;
@@ -239,8 +250,6 @@ export global Sizes {
     out property <length> dialog-arrive-from: 16px;
     out property <length> float-shadow-down: 30px;
     out property <length> float-shadow-blur: 80px;
-    out property <length> toast-shadow-down: 12px;
-    out property <length> toast-shadow-blur: 32px;
 
     out property <length> logo: 36px;
     // This size puts the ends of its lines on whole pixels.

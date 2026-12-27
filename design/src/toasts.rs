@@ -8,7 +8,7 @@ use std::{
     time::Duration,
 };
 
-const GOOD: Duration = Duration::from_secs(3);
+const QUICK: Duration = Duration::from_secs(3);
 /// A warning and bad news take longer to read.
 const TO_READ: Duration = Duration::from_secs(6);
 /// For the one that left to finish leaving. Longer than `Motion.pile`, in `tokens.slint`.
@@ -53,6 +53,11 @@ impl ToastLine {
             held: Cell::default(),
             draw: Box::new(draw),
         }))
+    }
+
+    /// Says something that is neither good nor bad.
+    pub fn note(&self, text: impl Into<String>) {
+        self.add(text.into(), ToastKind::Note);
     }
 
     pub fn good(&self, text: impl Into<String>) {
@@ -142,7 +147,10 @@ impl ToastLine {
             return;
         };
         let line = Rc::downgrade(&self.0);
-        let time = if kind == ToastKind::Good { GOOD } else { TO_READ };
+        let time = match kind {
+            ToastKind::Note | ToastKind::Good => QUICK,
+            ToastKind::Warning | ToastKind::Bad => TO_READ,
+        };
         self.0.timer.start(slint::TimerMode::SingleShot, time, move || {
             if let Some(line) = line.upgrade() {
                 ToastLine(line).dismiss();

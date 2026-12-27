@@ -383,6 +383,7 @@ component WhatFloats inherits HorizontalLayout {
     Sheet {
         Group {
             name: "Toast";
+            Button { text: "Just a note"; clicked => { root.say("Rafa joined the room", ToastKind.note); } }
             Button { text: "Good news"; clicked => { root.say("Link copied", ToastKind.good); } }
             Button { text: "Something to know"; clicked => { root.say("Your mic is off.", ToastKind.warning); } }
             Button { text: "Bad news"; clicked => { root.say("Couldn't save. Try again.", ToastKind.bad); } }

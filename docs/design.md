@@ -47,7 +47,7 @@ The fonts are in `design/fonts/`, with their licences, and go inside the program
 - **Only "is typing" and the sleeping logo move by themselves.** The window is drawn again for as long as they do, so don't add another lightly.
 - **Nothing moves when Windows shows no animations.** Slint skips `animate` by itself. What repeats for ever has to look right standing still.
 - **Something slow fades in its colour, not with `opacity`.** Slint moves what's half see-through by whole pixels, and slowly that stutters.
-- **Flat.** What floats is one solid colour with a thin edge and a soft shadow. Nothing is shaded to look raised, and nothing is see-through. Only a toast has light inside it: its colour, the same all around.
+- **Flat.** What floats is one solid colour with a thin edge and a soft shadow, but a toast, which gives light and has none. Nothing is shaded to look raised, and nothing is see-through. Only a toast gives light.
 
 ## What floats
 
@@ -60,11 +60,12 @@ A window that uses any of these ends with `Above { }`, its last piece. It tells 
 
   | | Its colour and icon | It stays |
   | --- | --- | --- |
+  | `note` | White, a circle with an i: neither good nor bad | 3 seconds |
   | `good` | Green, a circle with a check | 3 seconds |
   | `warning` | Yellow, a triangle: it went on, but there's something to know | 6 seconds |
   | `bad` | Red, a circle with a ×: it didn't work | 6 seconds |
 
-  Its whole edge lights up in that colour and shines inwards; the icon is small and plain, for who can't tell the colours apart. Only the one in front is lit. One shows at a time, and up to two of the ones waiting are piled behind it. It stays while the mouse or the keyboard is on it.
+  It's neon: its edge is a lit tube, almost white, and its colour shines out and in, the same all around. The words are in the middle. The icon is small and white, and says the kind to who can't tell the colours apart. The ones waiting are lit too, less the further back they are. One shows at a time, and up to two of the ones waiting are piled behind it. It stays while the mouse or the keyboard is on it.
 
 ## The keyboard and screen readers
 

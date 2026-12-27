@@ -4,8 +4,8 @@ import { Icon } from "icon.slint";
 import { Icons } from "icons.slint";
 import { Words } from "words.slint";
 
-// good: it's done. warning: it went on, but there's something to know. bad: it didn't work.
-export enum ToastKind { good, warning, bad }
+// note: only says something. good: it's done. warning: it went on, but there's something to know. bad: it didn't work.
+export enum ToastKind { note, good, warning, bad }
 
 export struct ToastCard {
     // Counts up: each toast has its own.
@@ -35,10 +35,11 @@ export global Toasts {
 // front, and sinks as it fades on its way out.
 component Card inherits Rectangle {
     in property <ToastCard> card;
-    private property <color> tint: root.card.kind == ToastKind.good ? Colours.ok
-        : root.card.kind == ToastKind.warning ? Colours.warning : Colours.bad;
-    // How much of its light is on: all in front, none while it waits.
-    private property <float> lit: root.at < 0 ? 1 : 1 - root.behind;
+    private property <color> tint: root.card.kind == ToastKind.note ? Colours.neon-note
+        : root.card.kind == ToastKind.good ? Colours.neon-good
+        : root.card.kind == ToastKind.warning ? Colours.neon-warning : Colours.neon-bad;
+    // How much of its light is on: all in front, less the further back it waits.
+    private property <float> lit: 1 - Colours.toast-dims-next * root.behind - Colours.toast-dims-after * root.far;
     in property <length> front-width;
     in property <length> most;
     // What the mouse or the keyboard is doing to its ×.
@@ -47,7 +48,7 @@ component Card inherits Rectangle {
     in property <float> scale: 1;
     out property <length> own-width: min(root.most, max(Sizes.toast-least, root.around + words.preferred-width));
     // Everything in it but its words.
-    private property <length> around: 2 * Sizes.toast-side + Sizes.toast-sign + Space.snug + Space.wide + Sizes.dismiss;
+    private property <length> around: 2 * (Sizes.toast-side + Sizes.dismiss + Space.wide);
     private property <float> at: root.card.id > Toasts.arrived ? (root.card.place == 0 ? -1 : root.card.place + 1) : root.card.place;
     private property <float> behind: clamp(root.at, 0, 1);
     private property <float> far: clamp(root.at - 1, 0, 1);
@@ -67,25 +68,34 @@ component Card inherits Rectangle {
     height: Sizes.toast;
     opacity: root.at < 0 ? 1 + root.at : clamp(3 - root.at, 0, 1);
     border-radius: Sizes.toast-corner;
-    border-width: Sizes.line;
-    border-color: root.tint.mix(Colours.line, Colours.toast-edge * root.lit);
     background: Colours.toast-after.mix(Colours.toast-next.mix(Colours.panel, root.behind), root.far);
-    drop-shadow-color: Colours.shadow;
-    drop-shadow-offset-y: Sizes.toast-shadow-down;
-    drop-shadow-blur: Sizes.toast-shadow-blur;
 
-    // Its whole edge shines inwards: a wide soft light, and a short one that's stronger by the edge.
+    // Like a neon tube: its light goes a little way out, and further in. The panel is drawn over what's under it.
+    Rectangle {
+        width: 100%;
+        height: 100%;
+        border-radius: root.border-radius;
+        background: root.background;
+        drop-shadow-blur: Sizes.toast-glow-out;
+        drop-shadow-color: root.tint.with-alpha(Colours.toast-glow-out * root.lit);
+    }
     for light in [
         { reach: Sizes.toast-glow-wide, strength: Colours.toast-glow-wide },
         { reach: Sizes.toast-glow-near, strength: Colours.toast-glow-near },
     ]: Rectangle {
-        x: Sizes.line;
-        y: Sizes.line;
-        width: root.width - 2 * Sizes.line;
-        height: root.height - 2 * Sizes.line;
-        border-radius: root.border-radius - Sizes.line;
+        width: root.width;
+        height: root.height;
+        border-radius: root.border-radius;
         inner-shadow-blur: light.reach;
         inner-shadow-color: root.tint.with-alpha(light.strength * root.lit);
+    }
+    // The tube itself, almost white.
+    Rectangle {
+        width: 100%;
+        height: 100%;
+        border-radius: root.border-radius;
+        border-width: Sizes.toast-tube;
+        border-color: root.tint.mix(Colours.on-bad, Colours.toast-tube).mix(root.background, root.lit);
     }
 
     // What the one leaving says is gone before what the next one says shows, so they never cross. The × is part of it.
@@ -93,19 +103,20 @@ component Card inherits Rectangle {
         opacity: root.at < 0 ? clamp(1 + 3 * root.at, 0, 1) : clamp(1 - 3 * root.at, 0, 1);
 
         // The kind isn't told by its colour alone.
-        sign := Icon {
+        Icon {
             x: Sizes.toast-side;
             size: Sizes.toast-sign;
-            color: root.tint;
-            shape: root.card.kind == ToastKind.good ? Icons.done : root.card.kind == ToastKind.warning ? Icons.alert : Icons.failed;
+            shape: root.card.kind == ToastKind.note ? Icons.note
+                : root.card.kind == ToastKind.good ? Icons.done : root.card.kind == ToastKind.warning ? Icons.alert : Icons.failed;
         }
 
+        // In the middle of the toast, with the same room at both sides.
         words := Words {
-            x: sign.x + sign.width + Space.snug;
             width: root.own-width - root.around;
             text: root.card.text;
             style: Type.toast;
             overflow: elide;
+            horizontal-alignment: center;
         }
 
         DismissShape {

@@ -4,7 +4,7 @@ use std::{cell::RefCell, error::Error, fs::File, path::PathBuf, rc::Rc, time::Du
 use xove_design::{Page, ToastKind, ToastLine, toasts_of_page};
 
 /// A picture: its name, the view, and what's open over it (`Page.open-one`'s number).
-const PICTURES: [(&str, i32, i32); 16] = [
+const PICTURES: [(&str, i32, i32); 17] = [
     ("pieces", 0, NOTHING),
     ("states", 1, NOTHING),
     ("icons", 2, NOTHING),
@@ -18,6 +18,7 @@ const PICTURES: [(&str, i32, i32); 16] = [
     ("dialog-message", 4, 6),
     ("dialog-sign-out", 4, 7),
     ("toast", 4, NOTHING),
+    ("toast-note", 4, NOTHING),
     ("toast-warning", 4, NOTHING),
     ("toast-bad", 4, NOTHING),
     ("toast-waiting", 4, NOTHING),
@@ -39,6 +40,7 @@ fn main() -> Result<(), Box<dyn Error>> {
     let toasts = toasts_of_page(&page);
     let said = toasts.clone();
     page.on_say(move |text, kind| match kind {
+        ToastKind::Note => said.note(text),
         ToastKind::Good => said.good(text),
         ToastKind::Warning => said.warning(text),
         ToastKind::Bad => said.bad(text),
@@ -72,11 +74,14 @@ fn take(
         toasts.dismiss();
         match name {
             "toast" => toasts.good("Link copied"),
+            "toast-note" => toasts.note("Rafa joined the room"),
             "toast-warning" => toasts.warning("Your mic is off."),
             "toast-bad" => toasts.bad("Couldn't save. Try again."),
-            "toast-waiting" => ["Saved", "Link copied", "Text copied"]
-                .into_iter()
-                .for_each(|text| toasts.good(text)),
+            "toast-waiting" => {
+                toasts.good("Saved");
+                toasts.warning("Your mic is off.");
+                toasts.bad("Couldn't save. Try again.");
+            }
             _ => {}
         }
         // Only an open window knows its screen's scale, so it's here and not before.

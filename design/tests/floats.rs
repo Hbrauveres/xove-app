@@ -530,7 +530,14 @@ fn toasts_wait_their_turn() {
     assert_eq!(open.toast().as_deref(), Some("No connection"));
     open.wait(0.2);
     assert_eq!(open.toast(), None);
-    // A warning takes as long to read.
+    // A note is as quick as good news.
+    open.toasts.note("Rafa joined the room");
+    open.settle();
+    open.wait(2.9);
+    assert_eq!(open.toast().as_deref(), Some("Rafa joined the room"));
+    open.wait(0.2);
+    assert_eq!(open.toast(), None);
+    // A warning takes as long to read as bad news.
     open.toasts.warning("Your mic is off");
     open.wait(5.9);
     assert_eq!(open.toast().as_deref(), Some("Your mic is off"));
@@ -557,7 +564,7 @@ fn pile(open: &Open) -> Vec<(f32, f32, f32)> {
 fn the_ones_waiting_show_behind_the_toast_and_at_most_two() {
     let open = Open::new();
     let front = 720.0 - 28.0 - 52.0;
-    let places = [(front - 16.0, 224.0), (front - 8.0, 252.0), (front, 280.0)];
+    let places = [(front - 20.0, 224.0), (front - 10.0, 252.0), (front, 280.0)];
     for (text, shown) in [("one", 1), ("two", 2), ("three", 3), ("four", 3)] {
         open.toasts.good(text);
         open.settle();
@@ -896,6 +903,8 @@ fn toasts_dismissed_one_right_after_the_other_stay_the_same_ones() {
 fn the_same_message_again_has_its_whole_time() {
     let open = Open::new();
     open.toasts.bad("No connection");
+    // The view of the toasts starts the time when it appears.
+    open.settle();
     open.wait(5.0);
     open.toasts.bad("No connection");
     open.wait(5.0);
