@@ -1,7 +1,7 @@
 // The app's window: its title bar, and for now what the app knows, in plain text. The real screens replace that part.
 import { ScrollView } from "std-widgets.slint";
-import { Person, SignIn, Step } from "sign-in.slint";
-import { Above, Alone, Banner, Button, ButtonKind, Colours, FillsScreen, Floating, Keyboard, Motion, Sizes, Space, TitleBar, ToastCard, ToastKind, Toasts, Type, WindowButton, Words } from "@design";
+import { Entrance, Person, Step } from "entrance.slint";
+import { Above, Button, ButtonKind, Colours, FillsScreen, Floating, Keyboard, MarkMood, Motion, Place, Scene, Sizes, Space, TitleBar, ToastCard, ToastKind, Toasts, Type, WindowButton, Words } from "@design";
 
 component Part inherits VerticalLayout {
     in property <string> name;
@@ -17,7 +17,7 @@ component Part inherits VerticalLayout {
 // finishing: back from the browser, and the session is on its way.
 export enum Showing { opening, no-connection, too-many, crashed, sign-in, browser, finishing, is-this-you, app }
 
-export { Banner, Person, ToastCard, ToastKind, Toasts }
+export { MarkMood, Person, Place, Scene, ToastCard, ToastKind, Toasts }
 
 export component AppWindow inherits Window {
     in property <Showing> showing: Showing.opening;
@@ -30,18 +30,16 @@ export component AppWindow inherits Window {
 
     in property <Person> person;
     in property <bool> been-here;
-    // `another` asks Google which account, even with only one signed in there.
-    callback sign-in(another: bool);
+    callback sign-in();
+    // Whoever it's asked about, it's not them.
+    callback another-account();
     callback cancel-sign-in();
     callback its-me();
     callback sign-out();
-    private property <bool> on-card: root.showing == Showing.sign-in || root.showing == Showing.browser
-        || root.showing == Showing.finishing || root.showing == Showing.is-this-you;
-    private property <bool> on-alone: !root.on-card && root.showing != Showing.app;
     // Said it's them, and the API hasn't answered yet.
     private property <bool> going;
-    // As `reason`: it stays while the card leaves.
-    private property <Step> step;
+    // As `reason`: it stays while the last of these screens leaves.
+    private property <Step> step: Step.opening;
 
     in property <string> api-address;
     in property <string> api-status;
@@ -76,12 +74,14 @@ export component AppWindow inherits Window {
     private property <Showing> reason: Showing.opening;
     changed showing => {
         root.going = false;
-        if root.on-alone {
+        if root.showing == Showing.no-connection || root.showing == Showing.too-many || root.showing == Showing.crashed {
             root.reason = root.showing;
         }
-        if root.on-card {
-            root.step = root.showing == Showing.sign-in ? Step.sign-in
-                : root.showing == Showing.is-this-you ? Step.is-this-you : Step.browser;
+        if root.showing != Showing.app {
+            root.step = root.showing == Showing.opening ? Step.opening
+                : root.showing == Showing.sign-in ? Step.sign-in
+                : root.showing == Showing.browser || root.showing == Showing.finishing ? Step.browser
+                : root.showing == Showing.is-this-you ? Step.is-this-you : Step.stopped;
         }
     }
 
@@ -118,49 +118,43 @@ export component AppWindow inherits Window {
                 Part { name: "Live"; says: root.streams; }
             }
         }
-        alone := Alone {
-            y: root.full-screen ? 0px : bar.height;
-            height: parent.height - self.y;
+        Entrance {
             private property <bool> crashed: root.reason == Showing.crashed;
             private property <string> retrying: root.seconds < 0 ? @tr("Connecting") : @tr("Retrying in {} s.", root.seconds);
-            title: self.crashed ? @tr("Something went wrong") : root.reason == Showing.too-many ? @tr("Too many open") : @tr("Connection lost");
-            line: self.crashed ? @tr("Xovê closed unexpectedly.")
-                : root.reason == Showing.too-many && root.seconds >= 0 ? @tr("Close Xovê on another device. {}", self.retrying) : self.retrying;
-            action: self.crashed ? @tr("Reopen Xovê") : @tr("Try now");
-            kind: self.crashed ? ButtonKind.main : ButtonKind.plain;
-            off: !root.on-alone || (!self.crashed && root.seconds < 0);
-            quiet: root.reason == Showing.opening;
-            trying: !self.crashed;
-            in-use: root.in-use;
-            opacity: root.on-alone ? 1 : 0;
-            visible: self.opacity > 0;
-            animate opacity { duration: Motion.arrive; easing: ease-out; }
-            done => {
-                if self.crashed {
-                    root.reopen();
-                } else {
-                    root.try-now();
-                }
-            }
-        }
-        SignIn {
-            y: root.full-screen ? 0px : bar.height;
-            height: parent.height - self.y;
-            on: root.on-card;
+            width: 100%;
+            height: 100%;
+            bar: root.full-screen ? 0px : bar.height;
+            on: root.showing != Showing.app;
             step: root.step;
             person: root.person;
             been-here: root.been-here;
+            stop: {
+                title: self.crashed ? @tr("Something went wrong") : root.reason == Showing.too-many ? @tr("Too many open") : @tr("Connection lost"),
+                line: self.crashed ? @tr("Xovê closed unexpectedly.")
+                    : root.reason == Showing.too-many && root.seconds >= 0 ? @tr("Close Xovê on another device. {}", self.retrying) : self.retrying,
+                action: self.crashed ? @tr("Reopen Xovê") : @tr("Retry now"),
+                kind: self.crashed ? ButtonKind.main : ButtonKind.plain,
+                mood: self.crashed ? MarkMood.out : root.seconds < 0 ? MarkMood.working : MarkMood.trying,
+                off: !self.crashed && root.seconds < 0,
+            };
             busy: root.showing == Showing.finishing || root.going;
             in-use: root.in-use;
             opacity: self.on ? 1 : 0;
             visible: self.opacity > 0;
             animate opacity { duration: Motion.arrive; easing: ease-out; }
-            google => { root.sign-in(false); }
-            another => { root.sign-in(true); }
+            google => { root.sign-in(); }
+            another => { root.another-account(); }
             cancel => { root.cancel-sign-in(); }
             its-me => {
                 root.going = true;
                 root.its-me();
+            }
+            unstop => {
+                if self.crashed {
+                    root.reopen();
+                } else {
+                    root.try-now();
+                }
             }
         }
         bar := TitleBar {

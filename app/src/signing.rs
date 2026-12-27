@@ -23,7 +23,7 @@ pub struct Mine {
     pub session: Option<PathBuf>,
 }
 
-/// What it gives back says who the card that asks "Is this you?" is ready for.
+/// What it gives back says who the screen that asks "Is this you?" is ready for.
 pub fn connect(
     window: &AppWindow,
     work: &Runtime,
@@ -35,7 +35,9 @@ pub fn connect(
 ) -> watch::Receiver<Option<Me>> {
     let toasts = toasts(window);
     let asks = desk.clone();
-    window.on_sign_in(move |another| asks.start(another));
+    window.on_sign_in(move || asks.start());
+    let asks = desk.clone();
+    window.on_another_account(move || asks.another());
     let asks = desk.clone();
     window.on_cancel_sign_in(move || asks.cancel());
     let asks = core.clone();

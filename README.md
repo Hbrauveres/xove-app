@@ -38,7 +38,7 @@ It happens in the person's own browser, where they're already signed in to Googl
 
 A code without the secret is worth nothing, so it doesn't matter who else sees the link. Links are believed only while a sign-in is under way, for ten minutes at most; any other only brings the window forward. A link doesn't say which tab of the browser it's from, so when more than one was opened, one that fails leaves the newest going. Each time it opens, Xovê tells Windows that it opens these links, for this person only. The browser asks before it opens it, and calls it by the name written in the program (`app/build.rs`): "Open Xovê?".
 
-The session is kept in a small file that Windows encrypts for the person's account (`app/src/saved.rs`): on another PC, or for another person, it can't be read. Signing out, or a session that ended, deletes it. An empty file beside it, `been-here`, only says that someone has signed in on this PC, for the words of the card.
+The session is kept in a small file that Windows encrypts for the person's account (`app/src/saved.rs`): on another PC, or for another person, it can't be read. Signing out, or a session that ended, deletes it. An empty file beside it, `been-here`, only says that someone has signed in on this PC, for the words of the sign-in screen.
 
 ## The window
 
@@ -46,7 +46,7 @@ It's a normal Windows window whose title bar is drawn by Xovê, so moving, snapp
 
 - `app/src/frame.rs` is the only file that talks to Windows about it: which part is the bar, an edge or a button. It's checked by hand on a PC when Slint is updated.
 - `app/src/place.rs` has the rules for where it opens, and `app/src/one.rs` keeps it to one at a time for each API.
-- `app/src/window.rs` joins them to the screen's drawing. It's drawn with Direct3D: Vulkan stretches the picture and stops while the window is resized.
+- `app/src/window.rs` joins them to the screen's drawing, and puts the moving background behind the first screens ([How it looks](docs/design.md#the-first-screens)). It's drawn with Direct3D: Vulkan stretches the picture and stops while the window is resized.
 - When an edge is pulled outward, the new size is drawn before the window has it, so nothing empty shows.
 
 ## When it crashes

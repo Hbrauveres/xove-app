@@ -1,6 +1,6 @@
 //! The window on the screen: Windows' frame with Xovê's bar, its place, full screen, and coming forward.
 use crate::{
-    AppWindow, Showing, WindowButton,
+    AppWindow, MarkMood, Place, Scene, Showing, WindowButton,
     frame::{Bar, Button, Frame, News, screens},
     place::{self, Rect, Saved},
     watch,
@@ -10,13 +10,14 @@ use slint::{
     winit_030::{
         EventResult, WinitWindowAccessor,
         winit::{
-            event::{ElementState, WindowEvent},
+            event::{ElementState, MouseButton, WindowEvent},
             keyboard::{Key, NamedKey},
             window::{UserAttentionType, Window},
         },
     },
 };
 use std::{cell::Cell, path::PathBuf, rc::Rc, time::Duration};
+use xove_design::{Background, background_of};
 
 /// How long after it last moved its place is saved: a crash loses no more than that.
 const SETTLED: Duration = Duration::from_millis(500);
@@ -48,6 +49,7 @@ pub enum Opens {
 
 /// Shows it once it's ready, in its place, when the event loop starts. `file` remembers that place.
 pub fn open(window: &AppWindow, file: Option<PathBuf>, how: Opens) -> Result<(), slint::EventLoopError> {
+    let background = background_of!(window);
     let window = window.as_weak();
     slint::spawn_local(async move {
         let Some(window) = window.upgrade() else { return };
@@ -60,7 +62,7 @@ pub fn open(window: &AppWindow, file: Option<PathBuf>, how: Opens) -> Result<(),
             place = place.map(|place| place.not_maximized(&screens()));
         }
         let frame = match window.window().winit_window().await {
-            Ok(under) => dress(&window, &under, file, later),
+            Ok(under) => dress(&window, &under, file, later, background),
             Err(_) => None,
         };
         if let (Some(frame), Some(place)) = (frame, place) {
@@ -114,6 +116,7 @@ fn dress(
     under: &Window,
     file: Option<PathBuf>,
     maximize_later: Rc<Cell<Option<Rect>>>,
+    background: Background,
 ) -> Option<Frame> {
     let behind = window.get_behind();
     let bar = Bar {
@@ -182,7 +185,20 @@ fn dress(
     let before = save.clone();
     // F11 before Slint hears it: an open menu or dialog would keep it.
     let weak = window.as_weak();
-    window.window().on_winit_window_event(move |_, event| {
+    window.window().on_winit_window_event(move |under, event| {
+        match event {
+            WindowEvent::CursorMoved { position, .. } => {
+                let at = position.to_logical::<f32>(under.scale_factor().into());
+                background.point(Some([at.x, at.y]));
+            }
+            WindowEvent::CursorLeft { .. } => background.point(None),
+            WindowEvent::MouseInput {
+                state: ElementState::Pressed,
+                button: MouseButton::Left,
+                ..
+            } => background.press(),
+            _ => {}
+        }
         if let WindowEvent::KeyboardInput { event, .. } = event
             && event.logical_key == Key::Named(NamedKey::F11)
         {

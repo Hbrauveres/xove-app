@@ -1,7 +1,7 @@
 // The window the tests use: one of each piece that can be used, in reading order, then the same ones off.
 import {
-    Above, Alone, Button, ButtonKind, Card, CardButton, CardCode, CardOr, CardPerson, CardWords, Check, Choice, Dialog, Dismiss, Dropdown, Field, FillsScreen, IconButton, Icons, Logo, NumberField, Pick,
-    Pill, PopMenu, Suggestion, Tag, TitleBar, Toggle, Typing, WindowButton
+    Above, Backdrop, Button, ButtonKind, Check, Choice, Column, ColumnButton, ColumnCode, ColumnFoot, ColumnPerson, ColumnWords, Dialog, Dismiss, Dropdown, Field, FillsScreen, IconButton, Icons, Logo, MarkMood, NumberField, Pick,
+    Pill, Place, PopMenu, Scene, SceneBanner, SceneMark, Suggestion, Tag, TitleBar, Toggle, Typing, WindowButton
 } from "design.slint";
 
 export component Bench inherits Window {
@@ -92,49 +92,26 @@ export component Topped inherits Window {
     Above { }
 }
 
-// A window with nothing but the screen for when Xovê can't go on.
-export component Stopped inherits Window {
-    callback did(what: string);
-    in property <string> line: "Retrying in 8 s.";
-    in property <bool> off;
-    in property <bool> quiet;
-    in property <bool> in-use;
-    out property <bool> moving: alone.moving;
-    preferred-width: 1280px;
-    preferred-height: 720px;
-
-    alone := Alone {
-        title: "Connection lost";
-        line: root.line;
-        action: "Try now";
-        off: root.off;
-        quiet: root.quiet;
-        trying: true;
-        in-use: root.in-use;
-        done => { root.did("try now"); }
-    }
-}
-
-// The card of signing in, with more in it than a small window can show.
-export component Carded inherits Window {
+// The column of the first screens, with more in it than a small window can show.
+export component Columned inherits Window {
     callback did(what: string);
     in property <int> lines: 3;
     in property <bool> in-use;
-    out property <bool> moving: card.moving;
-    out property <bool> large: card.large;
+    out property <bool> still: Scene.still;
+    out property <float> part: column.part;
     in property <string> person: "Hugo Barros";
     preferred-width: 1280px;
     preferred-height: 720px;
 
-    card := Card {
+    column := Column {
         in-use: root.in-use;
-        CardWords { title: "Join Now"; text: "Xovê is invite only. Enter your invite code."; large: card.large; }
-        for line in root.lines: CardButton { text: "Button " + (line + 1); large: card.large; clicked => { root.did(self.text); } }
+        ColumnWords { title: "Ask to join"; text: "An admin will review your request."; }
+        for line in root.lines: ColumnButton { text: "Button " + (line + 1); clicked => { root.did(self.text); } }
         Field { name: "Note"; }
-        CardOr { large: card.large; }
-        CardPerson { name: root.person; initials: "HU"; tag: "CZ7Z-YB3S"; large: card.large; }
-        CardButton { text: "Continue as " + root.person; large: card.large; }
-        CardCode { name: "Invite code"; large: card.large; }
+        ColumnPerson { name: root.person; initials: "HU"; tag: "CZ7Z-YB3S"; }
+        ColumnButton { text: "Continue as " + root.person; }
+        ColumnFoot { question: "Not you?"; action: "Use another account"; clicked => { root.did(self.action); } }
+        ColumnCode { name: "Invite code"; }
     }
 }
 
@@ -149,7 +126,25 @@ export component Coded inherits Window {
 
     VerticalLayout {
         alignment: start;
-        boxes := CardCode { name: "Invite code"; large: root.large; accepted => { root.did(self.code); } }
+        boxes := ColumnCode { name: "Invite code"; large: root.large; accepted => { root.did(self.code); } }
         Field { name: "Note"; }
     }
+}
+
+// Nothing but the background, with the logo or a person's banner, to be measured and looked at.
+export component Behind inherits Window {
+    in property <Place> place: Place.sign-in;
+    in property <image> banner-of;
+    in property <bool> in-use: true;
+    preferred-width: 1920px;
+    preferred-height: 1080px;
+    Backdrop {
+        place: root.place;
+        mood: root.place == Place.opening ? MarkMood.working : root.place == Place.stopped ? MarkMood.trying : MarkMood.calm;
+        shown: true;
+        in-use: root.in-use;
+        banner-of: root.banner-of;
+    }
+    if root.place != Place.person: SceneMark { }
+    if root.place == Place.person: SceneBanner { }
 }

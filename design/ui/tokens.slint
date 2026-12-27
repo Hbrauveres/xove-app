@@ -5,7 +5,6 @@ import "../fonts/IBMPlexSans-SemiBold.ttf";
 import "../fonts/IBMPlexMono-Medium.ttf";
 import "../fonts/BricolageGrotesque-Bold.ttf";
 import "../fonts/BricolageGrotesque-ExtraBold.ttf";
-import "../fonts/InterTight-ExtraLight.ttf";
 
 // What a piece is filled with at rest, pointed at and pressed.
 export struct Shades {
@@ -27,11 +26,6 @@ export global Colours {
     out property <color> text-muted: #8e8c94;
     out property <color> white: #f4f3f5;
     out property <color> ink: #111113;
-    out property <color> dots: #ffffff1f;
-    // The card of signing in lets the light behind it through.
-    out property <color> card: #101013c7;
-    out property <color> card-line: #ffffff17;
-    out property <color> card-shadow: #00000099;
     out property <color> selection: #4a4a54;
     // Red is for what is live, and only that.
     out property <color> live: #e5243b;
@@ -97,35 +91,33 @@ export struct TextStyle {
 }
 
 export global Type {
+    // The same style, bigger or smaller.
+    public pure function sized(style: TextStyle, part: float) -> TextStyle {
+        { family: style.family, size: style.size * part, weight: style.weight, spacing: style.spacing * part }
+    }
+
     out property <string> body: "IBM Plex Sans";
     out property <string> mono: "IBM Plex Mono";
     out property <string> display: "Bricolage Grotesque";
-    // Only for the big titles of a screen that has nothing else.
-    out property <string> thin: "Inter Tight";
 
     out property <TextStyle> title-where: { family: root.body, size: 12px, weight: 500 };
-    out property <TextStyle> alone: { family: root.thin, size: 48px, weight: 200, spacing: -1.44px };
-    out property <TextStyle> alone-large: { family: root.thin, size: 65px, weight: 200, spacing: -1.95px };
-    out property <TextStyle> card-title: { family: root.body, size: 19px, weight: 600 };
-    out property <TextStyle> card-title-large: { family: root.body, size: 28px, weight: 600 };
-    out property <TextStyle> card-name: { family: root.body, size: 14px, weight: 600 };
-    out property <TextStyle> card-name-large: { family: root.body, size: 20px, weight: 600 };
-    out property <TextStyle> card-tag: { family: root.mono, size: 12px, weight: 500, spacing: 0.48px };
-    out property <TextStyle> card-tag-large: { family: root.mono, size: 18px, weight: 500, spacing: 0.72px };
-    out property <TextStyle> card-code: { family: root.mono, size: 16px, weight: 500 };
-    out property <TextStyle> card-code-large: { family: root.mono, size: 25px, weight: 500 };
-    out property <TextStyle> card-label-large: { family: root.body, size: 16px, weight: 400 };
-    out property <TextStyle> card-button-large: { family: root.body, size: 17px, weight: 600 };
-    out property <TextStyle> card-or: { family: root.mono, size: 11px, weight: 500, spacing: 0.9px };
-    out property <TextStyle> card-or-large: { family: root.mono, size: 14px, weight: 500, spacing: 1.1px };
-    out property <TextStyle> card-text: { family: root.body, size: 12px, weight: 400 };
-    out property <TextStyle> card-text-large: { family: root.body, size: 17px, weight: 400 };
+    out property <TextStyle> column-title: { family: root.body, size: 30px, weight: 600, spacing: -0.3px };
+    out property <TextStyle> column-text: { family: root.body, size: 18px, weight: 400 };
+    out property <TextStyle> column-button: { family: root.body, size: 17px, weight: 600 };
+    out property <TextStyle> column-small-button: { family: root.body, size: 16px, weight: 600 };
+    out property <TextStyle> column-foot: { family: root.body, size: 16px, weight: 400 };
+    out property <TextStyle> column-name: { family: root.body, size: 19px, weight: 600 };
+    out property <TextStyle> column-tag: { family: root.mono, size: 16px, weight: 500 };
+    // How tall their lines are, as parts of the size.
+    out property <float> column-title-line: 1.25;
+    out property <float> column-line: 1.4;
+    out property <TextStyle> code-box: { family: root.mono, size: 16px, weight: 500 };
+    out property <TextStyle> code-box-large: { family: root.mono, size: 25px, weight: 500 };
     out property <TextStyle> title: { family: root.display, size: 30px, weight: 800 };
     out property <TextStyle> heading: { family: root.display, size: 20px, weight: 700 };
     out property <TextStyle> dialog-title: { family: root.display, size: 19px, weight: 800 };
     out property <TextStyle> subheading: { family: root.body, size: 15px, weight: 600 };
     out property <TextStyle> text: { family: root.body, size: 14px, weight: 400 };
-    out property <TextStyle> text-large: { family: root.body, size: 19px, weight: 400 };
     out property <TextStyle> small: { family: root.body, size: 12px, weight: 400 };
     // For small text of more than one line: the design's 1.4 of its size, as part of the font's own line.
     out property <float> small-wrapped-line: 1.077;
@@ -135,7 +127,6 @@ export global Type {
     out property <TextStyle> control: { family: root.body, size: 13px, weight: 500 };
     out property <TextStyle> toast: { family: root.body, size: 14px, weight: 500 };
     out property <TextStyle> button: { family: root.body, size: 14px, weight: 600 };
-    out property <TextStyle> button-large: { family: root.body, size: 19px, weight: 600 };
     out property <TextStyle> button-big: { family: root.body, size: 15px, weight: 600 };
     out property <TextStyle> code: { family: root.mono, size: 11px, weight: 500 };
     out property <TextStyle> label: { family: root.mono, size: 11px, weight: 500, spacing: 0.88px };
@@ -146,8 +137,7 @@ export global Type {
     out property <TextStyle> face-tiny: { family: root.body, size: 8px, weight: 600 };
     out property <TextStyle> face-medium: { family: root.body, size: 13px, weight: 600 };
     out property <TextStyle> face-large: { family: root.body, size: 15px, weight: 600 };
-    out property <TextStyle> face-card: { family: root.body, size: 27px, weight: 600 };
-    out property <TextStyle> face-card-large: { family: root.body, size: 40px, weight: 600 };
+    out property <TextStyle> face-column: { family: root.body, size: 36px, weight: 600 };
     out property <TextStyle> face-huge: { family: root.body, size: 30px, weight: 600 };
 }
 
@@ -182,12 +172,10 @@ export global Motion {
     // One calm breath, in and out.
     out property <duration> breath: 4500ms;
     out property <duration> pile: 280ms;
-    // The dots of a screen that waits cross one square of their grid in this long, and its sign flickers once in this
-    // long. They move in steps: that slowly, more of them wouldn't be seen, and each one draws the window again.
-    out property <duration> drift: 22s;
-    out property <duration> struggle: 6s;
-    out property <duration> step: 100ms;
-    out property <duration> goes-out: 600ms;
+    // As long as Windows waits for the second click of two.
+    out property <duration> second-click: 500ms;
+    // How long a browser may take to open, before there's a way to open it again.
+    out property <duration> browser-opens: 3s;
     // The caret of a code, on and off, as Windows' own.
     out property <duration> blink: 530ms;
 }
@@ -203,58 +191,30 @@ export global Sizes {
     out property <length> window-sign: 10px;
     out property <float> title-where: 0.4;
     out property <length> face-tiny: 18px;
-    // A screen that has only a sign, a title, a line and a button. The second of each is for a window as big as a
-    // full HD screen.
-    out property <length> large-width: 1760px;
-    out property <length> large-height: 990px;
-    out property <length> sign: 84px;
-    out property <length> sign-large: 114px;
-    out property <length> sign-gap: 10px;
-    out property <length> sign-gap-large: 14px;
-    out property <length> alone-gap: 16px;
-    out property <length> alone-gap-large: 20px;
-    out property <float> sign-out: 0.16;
-    // Between two dots, how big one is, and how much of the height they reach.
-    out property <length> dots: 44px;
-    out property <length> dot: 3.2px;
-    out property <float> dots-end: 0.85;
-    out property <length> dots-top: 96px;
-    // The card of signing in, for a smaller window and for one as big as full HD: its sides, its corners, the room
-    // inside it, and its shadow.
-    out property <length> card: 306px;
-    out property <length> card-large: 462px;
-    out property <length> card-corner: 18px;
-    out property <length> card-corner-large: 27px;
-    out property <length> card-side: 28px;
-    out property <length> card-side-large: 42px;
-    out property <length> card-top: 37px;
-    out property <length> card-top-large: 55px;
-    out property <length> card-under: 30px;
-    out property <length> card-under-large: 45px;
-    out property <length> card-gap: 9px;
-    out property <length> card-gap-large: 14px;
-    out property <length> card-shadow-down: 27px;
-    out property <length> card-shadow-down-large: 41px;
-    out property <length> card-shadow-blur: 81px;
-    out property <length> card-shadow-blur-large: 122px;
-    // In it: Xovê's mark, the gap under it, the one under the first words, the one between a field and its label, and
-    // the height and corners of a button.
-    out property <length> google: 18px;
-    out property <length> google-large: 24px;
-    out property <length> card-mark: 42px;
-    out property <length> card-mark-large: 60px;
-    out property <length> card-mark-gap: 16px;
-    out property <length> card-mark-gap-large: 26px;
-    out property <length> card-words-gap: 4px;
-    out property <length> card-words-gap-large: 8px;
-    out property <length> card-part-gap: 14px;
-    out property <length> card-part-gap-large: 24px;
-    out property <length> card-label-gap: 7px;
-    out property <length> card-label-gap-large: 10px;
-    out property <length> card-button: 38px;
-    out property <length> card-button-large: 54px;
-    out property <length> card-piece-corner: 9px;
-    out property <length> card-piece-corner-large: 14px;
+    // The window the first screens are drawn for.
+    out property <length> drawn-width: 1920px;
+    out property <length> drawn-height: 1080px;
+    // Their column, in that window: `Scene.part` makes it smaller or bigger. Its width,
+    // the room around it for the keyboard's outline and a banner's edge, Xovê's logo and the gap under it, the gap
+    // between the title and its words, the one before what there's to do and between two of those, and a button.
+    out property <length> column: 440px;
+    out property <length> column-room: 24px;
+    out property <length> column-mark: 72px;
+    out property <length> column-mark-gap: 28px;
+    out property <length> column-words-gap: 10px;
+    out property <length> column-part-gap: 36px;
+    out property <length> column-gap: 18px;
+    out property <length> column-button: 54px;
+    out property <length> column-small-button: 42px;
+    out property <length> column-small-width: 104px;
+    out property <length> column-small-gap: 6px;
+    out property <length> column-corner: 12px;
+    out property <length> google: 22px;
+    // A banner, how far under its top the face starts, the gap under it, and the one under the person's #tag.
+    out property <length> column-banner: 132px;
+    out property <length> column-face-down: 78px;
+    out property <length> column-face-gap: 12px;
+    out property <length> column-tag-gap: 26px;
     // The boxes of a code: how tall, their corners, the gap between two, the room of the hyphen and its line, and how
     // far inside a box the caret is.
     out property <length> code: 40px;
@@ -271,34 +231,20 @@ export global Sizes {
     out property <length> code-caret: 2px;
     out property <length> code-caret-side: 5px;
     out property <length> code-caret-side-large: 7px;
-    // The least room between the card and the window's edge.
-    out property <length> card-room: 24px;
     // The bar of what scrolls, and how wide the part is that takes the mouse.
     out property <length> scroll-bar-least: 24px;
     out property <length> scroll-bar: 4px;
     out property <length> scroll-bar-touch: 14px;
-    // A person's banner on the card, how far under the card's top their face starts, and the ring around it.
-    out property <length> card-banner: 108px;
-    out property <length> card-banner-large: 163px;
-    out property <length> card-face-down: 73px;
-    out property <length> card-face-down-large: 110px;
-    out property <length> card-face-ring: 5px;
-    // The picture of the light behind the card, as parts of the card's width: its size, and how far it starts over
-    // the card's top. `design/src/banner.rs` draws it.
-    out property <float> light-width: 2.1618;
-    out property <float> light-height: 1.4412;
-    out property <float> light-over: 0.5074;
-    // Xovê's name: the size that keeps its thin lines clear, and the one for a window as big as full HD.
+    // Xovê's name: the size that keeps its thin lines clear, and the one for a window almost as big as full HD, from
+    // this part of it on.
+    out property <float> word-grows: 0.9;
     out property <length> word: 26px;
     out property <length> word-width: 74px;
     out property <length> word-large: 39px;
     out property <length> word-width-large: 111px;
-    // Its place at the top left, and at the bottom of the screen for when Xovê can't go on.
-    out property <length> word-left: 32px;
-    out property <length> word-left-large: 48px;
+    // Its place at the top left, in a window of 1920 by 1080.
+    out property <length> word-left: 48px;
     out property <length> word-top: 24px;
-    out property <length> word-top-large: 36px;
-    out property <length> word-bottom: 40px;
     // The keyboard's outline, and the gap between it and the piece.
     out property <length> ring: 2px;
     out property <length> ring-gap: 2px;
@@ -351,8 +297,7 @@ export global Sizes {
     out property <length> face-medium: 40px;
     out property <length> face-large: 44px;
     out property <length> face-huge: 96px;
-    out property <length> face-card: 72px;
-    out property <length> face-card-large: 109px;
+    out property <length> face-column: 104px;
     out property <length> tile-corner: 5px;
     out property <length> tile-corner-medium: 10px;
 

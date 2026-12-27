@@ -1,10 +1,12 @@
 //! Opens the page with every piece. With `--pictures <folder>` it saves a picture of each view there and closes; a word
-//! after that takes only the ones whose names start with it.
+//! after that takes only the ones whose names start with it. With `--measure` it measures the background.
+mod measure;
+
 use slint::{ComponentHandle, Image, PhysicalSize, Rgb8Pixel, SharedPixelBuffer, Timer};
 use std::{
     cell::RefCell, collections::VecDeque, error::Error, fs::File, path::PathBuf, rc::Rc, time::Duration,
 };
-use xove_design::{Page, ToastKind, ToastLine, banner, codes_of_page, toasts_of_page};
+use xove_design::{Page, ToastKind, ToastLine, background_of_page, codes_of_page, toasts_of_page};
 
 /// A picture: its name, the view, and what's open over it (`Page.open-one`'s number).
 const PICTURES: [(&str, i32, i32); 20] = [
@@ -12,9 +14,9 @@ const PICTURES: [(&str, i32, i32); 20] = [
     ("states", 1, NOTHING),
     ("icons", 2, NOTHING),
     ("colours", 3, NOTHING),
-    ("card", 5, NOTHING),
-    ("card-person", 6, NOTHING),
-    ("card-tall", 7, NOTHING),
+    ("first", 5, NOTHING),
+    ("first-person", 6, NOTHING),
+    ("first-tall", 7, NOTHING),
     ("menu-message", 4, 0),
     ("menu-me", 4, 1),
     ("menu-person", 4, 2),
@@ -31,7 +33,7 @@ const PICTURES: [(&str, i32, i32); 20] = [
 ];
 const NOTHING: i32 = -1;
 /// For a view to be drawn after it's chosen.
-const DRAWN: Duration = Duration::from_millis(400);
+const DRAWN: Duration = Duration::from_millis(1200);
 
 fn main() -> Result<(), Box<dyn Error>> {
     // Read for what the page should do, never for a security decision.
@@ -39,8 +41,9 @@ fn main() -> Result<(), Box<dyn Error>> {
     let mut arguments = std::env::args().skip(1);
     let folder = match (arguments.next().as_deref(), arguments.next()) {
         (None, _) => None,
+        (Some("--measure"), picture) => return measure::run(picture.map(PathBuf::from)),
         (Some("--pictures"), Some(folder)) => Some(PathBuf::from(folder)),
-        _ => return Err("only `--pictures <folder> [name]` is known".into()),
+        _ => return Err("only `--pictures <folder> [name]` and `--measure` are known".into()),
     };
     let named = arguments.next().unwrap_or_default();
     let wanted: Vec<_> = PICTURES
@@ -49,9 +52,8 @@ fn main() -> Result<(), Box<dyn Error>> {
         .collect();
     let page = Page::new()?;
     codes_of_page(&page);
-    if let Some(banner) = banner(&example()) {
-        page.set_banner(banner);
-    }
+    page.set_banner(example());
+    let _background = background_of_page(&page);
     let toasts = toasts_of_page(&page);
     let said = toasts.clone();
     page.on_say(move |text, kind| match kind {
@@ -122,7 +124,7 @@ fn take(
     }
     Timer::single_shot(DRAWN, move || {
         let Some(shown) = page.upgrade() else { return };
-        if let Err(error) = save(&shown, folder.join(format!("{name}.png"))) {
+        if let Err(error) = save(shown.window(), folder.join(format!("{name}.png"))) {
             *failed.borrow_mut() = Some(error);
             let _ = slint::quit_event_loop();
             return;
@@ -131,8 +133,8 @@ fn take(
     });
 }
 
-fn save(page: &Page, path: PathBuf) -> Result<(), Box<dyn Error>> {
-    let picture = page.window().take_snapshot()?;
+fn save(window: &slint::Window, path: PathBuf) -> Result<(), Box<dyn Error>> {
+    let picture = window.take_snapshot()?;
     let mut file = png::Encoder::new(File::create(path)?, picture.width(), picture.height());
     file.set_color(png::ColorType::Rgba);
     file.set_depth(png::BitDepth::Eight);

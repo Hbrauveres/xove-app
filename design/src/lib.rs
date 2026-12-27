@@ -1,14 +1,14 @@
 //! How Xovê looks. The pieces are in `ui/`, for any window to import from `ui/design.slint`; this is what the page
 //! and the tests need to open them, and the line of toasts.
 mod ambilight;
-mod banner;
 mod code;
 mod drawn_banner;
+mod scene;
 mod toasts;
 
-pub use ambilight::Picture;
-pub use banner::{banner, banner_of};
+pub use ambilight::{Grid, Picture, ambilight};
 pub use drawn_banner::{Spot, colour, drawn, from_code};
+pub use scene::{Background, Drawn, Look, Mood, Wanted, banner_squares};
 pub use toasts::{Card, ToastLine, follow};
 
 slint::include_modules!();
@@ -83,3 +83,13 @@ macro_rules! codes_of {
 
 codes_of!(codes_of_page, Page);
 codes_of!(codes_of_coded, Coded);
+
+/// The background of the page with every piece.
+pub fn background_of_page(window: &Page) -> Background {
+    background_of!(window)
+}
+
+/// The background behind the window that only has it, to be measured.
+pub fn background_of_behind(window: &Behind) -> Background {
+    background_of!(window)
+}

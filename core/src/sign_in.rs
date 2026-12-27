@@ -29,6 +29,8 @@ pub enum Step {
     /// None under way.
     #[default]
     None,
+    /// None under way, and whoever the API says it is, it's not them.
+    Another,
     /// The person is in the browser.
     Browser,
     /// They're back, and the session is on its way.
@@ -55,7 +57,8 @@ pub enum Do {
 }
 
 enum Ask {
-    Start { another: bool },
+    Start,
+    Another,
     Cancel,
     Link(String),
 }
@@ -73,8 +76,13 @@ impl Desk {
     }
 
     /// Opens the browser. One that was under way is over.
-    pub fn start(&self, another: bool) {
-        self.ask(Ask::Start { another });
+    pub fn start(&self) {
+        self.ask(Ask::Start);
+    }
+
+    /// "It's not me": back to the start, and Google asks which account from then on.
+    pub fn another(&self) {
+        self.ask(Ask::Another);
     }
 
     pub fn cancel(&self) {
@@ -109,6 +117,7 @@ pub fn start<D: Door>(
         out,
         under_way: None,
         tabs: 0,
+        another: false,
     };
     (Desk { asks, step }, to_do, work.run())
 }
@@ -144,6 +153,8 @@ struct Work<D> {
     under_way: Option<UnderWay>,
     /// Opened in the browser and not heard of since. Only the newest is waited for.
     tabs: u32,
+    /// Whoever the API says it is, it's not them: until another sign-in is done.
+    another: bool,
 }
 
 impl<D: Door> Work<D> {
@@ -160,12 +171,16 @@ impl<D: Door> Work<D> {
             };
             match ask {
                 None => return,
-                Some(Ask::Start { another }) => {
+                Some(Ask::Start) => {
                     let one = UnderWay::new();
-                    self.send(Do::OpenBrowser(self.door.address(&one.challenge(), another)));
+                    self.send(Do::OpenBrowser(self.door.address(&one.challenge(), self.another)));
                     self.under_way = Some(one);
                     self.tabs += 1;
                     self.tell.send_replace(Step::Browser);
+                }
+                Some(Ask::Another) => {
+                    self.another = true;
+                    self.over();
                 }
                 Some(Ask::Cancel) => self.over(),
                 Some(Ask::Link(link)) => {
@@ -196,7 +211,7 @@ impl<D: Door> Work<D> {
         while self.asked.try_recv().is_ok() {}
         match answer {
             Ok(()) => {
-                (self.under_way, self.tabs) = (None, 0);
+                (self.under_way, self.tabs, self.another) = (None, 0, false);
                 self.core.signed_in().await;
                 // Until there's something else to show, so no other screen comes for a moment.
                 let ready =
@@ -227,7 +242,8 @@ impl<D: Door> Work<D> {
 
     fn over(&mut self) {
         self.under_way = None;
-        self.tell.send_replace(Step::None);
+        self.tell
+            .send_replace(if self.another { Step::Another } else { Step::None });
     }
 
     fn send(&self, what: Do) {
@@ -340,7 +356,7 @@ mod tests {
     async fn the_browser_hands_back_and_the_app_is_signed_in() {
         let mut here = here().await;
         assert_eq!(here.core.now().borrow().link, Link::SignedOut);
-        here.desk.start(false);
+        here.desk.start();
         pass(60).await;
         let challenge = here.opened();
         assert_eq!(here.step(), Step::Browser);
@@ -383,7 +399,7 @@ mod tests {
         ] {
             let mut here = here().await;
             here.door.answers.lock().unwrap().push_back(answer);
-            here.desk.start(false);
+            here.desk.start();
             pass(0).await;
             here.opened();
             let code = if link == "code=" { CODE } else { "" };
@@ -398,14 +414,14 @@ mod tests {
     #[tokio::test(start_paused = true)]
     async fn too_late_canceled_or_started_again() {
         let mut here = here().await;
-        here.desk.start(true);
+        here.desk.start();
         pass(599).await;
         let first = here.opened();
         assert_eq!(here.step(), Step::Browser);
         pass(1).await;
         assert_eq!(here.to_do.try_recv(), Ok(Do::Say(Failed::TooLate)));
 
-        here.desk.start(false);
+        here.desk.start();
         pass(0).await;
         assert_ne!(here.opened(), first, "each has a secret of its own");
         here.desk.cancel();
@@ -417,8 +433,8 @@ mod tests {
         assert!(here.to_do.try_recv().is_err() && here.door.traded.lock().unwrap().is_empty());
 
         // Started again: only the newest secret is ever sent.
-        here.desk.start(false);
-        here.desk.start(false);
+        here.desk.start();
+        here.desk.start();
         pass(0).await;
         let (_, newest) = (here.opened(), here.opened());
         let _line = here.api.will_connect();
@@ -431,11 +447,11 @@ mod tests {
     async fn an_older_tab_that_fails_leaves_the_newest_one_alone() {
         for (older, canceled) in [("error=login-failed", false), ("code=", false), ("code=", true)] {
             let mut here = here().await;
-            here.desk.start(false);
+            here.desk.start();
             if canceled {
                 here.desk.cancel();
             }
-            here.desk.start(false);
+            here.desk.start();
             pass(0).await;
             let (_, newest) = (here.opened(), here.opened());
             let used = Err(Problem::Refused("Used".into()));
@@ -461,7 +477,7 @@ mod tests {
     }
 
     #[tokio::test(start_paused = true)]
-    async fn another_account_canceled_changes_nothing_and_done_takes_its_place() {
+    async fn another_account_canceled_goes_back_to_the_start_and_done_takes_its_place() {
         let mut here = here().await;
         here.api.will_say_who(Ok(serde_json::from_str(
             r#"{"code":"BBBBBBBB","name":"Bia","picture":null,"status":"MEMBER","confirm":true}"#,
@@ -471,27 +487,40 @@ mod tests {
         here.core.signed_in().await;
         pass(0).await;
         assert!(here.core.now().borrow().asks_who());
-        here.desk.start(true);
+        here.desk.another();
+        pass(0).await;
+        assert_eq!(here.step(), Step::Another);
+        here.desk.start();
+        pass(0).await;
+        assert_eq!(here.step(), Step::Browser);
         here.desk.cancel();
         pass(0).await;
-        assert!(here.core.now().borrow().asks_who() && here.step() == Step::None);
+        assert!(here.core.now().borrow().asks_who());
+        assert_eq!(here.step(), Step::Another, "not back to who it isn't");
+        here.desk.start();
+        pass(600).await;
+        assert_eq!(here.step(), Step::Another, "nor when it took too long");
+        while here.to_do.try_recv().is_ok() {}
 
-        here.desk.start(true);
+        here.desk.start();
         pass(0).await;
-        here.opened();
-        here.opened();
+        let Ok(Do::OpenBrowser(address)) = here.to_do.try_recv() else {
+            panic!("the browser didn't open");
+        };
+        assert!(address.path().ends_with("/true"), "Google asks which account");
         let line = here.api.will_connect();
         here.link(&format!("xove-dev://signed-in?code={CODE}")).await;
         picture(&line, 1, "null");
         pass(0).await;
         let me = here.core.now().borrow().me.clone().unwrap();
         assert_eq!((me.name.as_str(), me.confirm), ("Ana", false));
+        assert_eq!(here.step(), Step::None, "it's them now");
     }
 
     #[tokio::test(start_paused = true)]
     async fn any_other_link_changes_nothing() {
         let mut here = here().await;
-        here.desk.start(false);
+        here.desk.start();
         pass(0).await;
         here.opened();
         for link in [
