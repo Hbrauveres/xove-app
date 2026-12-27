@@ -77,7 +77,7 @@ pub struct New {
 }
 
 impl Card {
-    pub fn new(device: &wgpu::Device, queue: &wgpu::Queue) -> Self {
+    pub fn new(device: &wgpu::Device, queue: &wgpu::Queue, ground: u32) -> Self {
         let shader = device.create_shader_module(wgpu::include_wgsl!("scene.wgsl"));
         let pipeline = |entry: &str, paint: &str, blend| {
             device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
@@ -120,7 +120,7 @@ impl Card {
             queue,
             &described([NUMBERS, NUMBERS], wgpu::TextureFormat::R32Float, read),
             wgpu::util::TextureDataOrder::default(),
-            &numbers()
+            &numbers(ground)
                 .flat_map(|number| (f32::from(number) / 65_535.0).to_le_bytes())
                 .collect::<Vec<_>>(),
         );
@@ -317,12 +317,10 @@ fn described(
     }
 }
 
-/// The ground's numbers, the same ones every time, so its hills are always the approved ones. The sketch made them in
-/// JavaScript, which keeps only the first digits of a number this long, and so does this.
-fn numbers() -> impl Iterator<Item = u16> {
-    std::iter::successors(Some(9_u32), |last| {
-        let long = f64::from(*last) * 1_103_515_245.0 + 12_345.0;
-        Some((long as u64 & 0x7fff_ffff) as u32)
+/// The ground's numbers. Each `ground` has its own hills, all of the same kind.
+fn numbers(ground: u32) -> impl Iterator<Item = u16> {
+    std::iter::successors(Some(ground), |last| {
+        Some(last.wrapping_mul(1_103_515_245).wrapping_add(12_345) & 0x7fff_ffff)
     })
     .skip(1)
     .take((NUMBERS * NUMBERS) as usize)
@@ -334,11 +332,19 @@ mod tests {
     use super::*;
 
     #[test]
-    fn the_ground_is_the_approved_one() {
-        let made: Vec<u16> = numbers().collect();
-        assert_eq!(made[..4], [63730, 37764, 1892, 40388]);
-        assert_eq!(made.len(), 65_536);
-        assert_eq!(made.last(), Some(&13272));
+    fn each_ground_has_its_own_hills_of_the_same_kind() {
+        let made = |ground| numbers(ground).collect::<Vec<u16>>();
+        assert_eq!(made(9), made(9));
+        assert_ne!(made(9), made(10));
+        for ground in [0, 9, 10, 77_777, u32::MAX] {
+            let made = made(ground);
+            assert_eq!(made.len(), 65_536);
+            // As many low places as high ones.
+            for quarter in 0..4 {
+                let within = made.iter().filter(|number| **number / 16_384 == quarter).count();
+                assert!((15_000..18_000).contains(&within), "{ground}: {within}");
+            }
+        }
     }
 
     #[test]

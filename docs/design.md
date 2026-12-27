@@ -99,6 +99,7 @@ Before Xovê is open there's only a column in the middle of the window, with no 
 
 Height lines, as on a map, in squares of 8 px. They drift very slowly, sink under the mouse and answer a press with a wave.
 
+- **The lines are other ones each time Xovê opens,** and drift from there. They don't come out of the middle: that was tried, and looked worse.
 - **It's always dark and quiet around the words,** Xovê's name and the window's buttons.
 - **One height is red,** except when Xovê can't go on and when a person's colours take its place. Each screen has its own lines (`Look`), and one's turn slowly into the next one's.
 - **The logo is in squares too,** each a whole number of the screen's pixels, so they're all the same size (`logo.rs`). It's still, but while Xovê itself works its corners slowly open and close. When Xovê can't go on its light is out: it flickers now and then while Xovê is trying, and stays out after a crash.

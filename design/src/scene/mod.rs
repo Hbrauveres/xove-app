@@ -14,6 +14,7 @@ use moves::Moves;
 use slint::{ComponentHandle, GraphicsAPI, Image, RenderingState, Window};
 use std::{
     cell::{Cell, RefCell},
+    hash::{BuildHasher, RandomState},
     rc::Rc,
     time::Instant,
 };
@@ -89,12 +90,14 @@ impl Background {
             on_frame: RefCell::default(),
         }));
         let (drawn, weak, mut card) = (this.clone(), window.as_weak(), None);
+        // Other lines each time Xovê opens, and the same ones until it closes, even on a new card.
+        let ground = RandomState::new().hash_one(0) as u32;
         // Refused only where there's no graphics card, as in the tests.
         let _ = window
             .window()
             .set_rendering_notifier(move |state, api| match (state, api) {
                 (RenderingState::RenderingSetup, GraphicsAPI::WGPU30 { device, queue, .. }) => {
-                    card = Some(Card::new(device, queue));
+                    card = Some(Card::new(device, queue, ground));
                     drawn.0.banner.take();
                 }
                 (RenderingState::RenderingTeardown, _) => card = None,

@@ -9,7 +9,7 @@ const PRESS_LASTS: f32 = 3.0;
 pub const PRESSES: usize = 4;
 /// A window that was stopped for a while goes on from where it was, instead of jumping.
 const LONGEST_STEP: f32 = 0.05;
-/// Where the drift begins: a place in the ground that looks good standing still.
+/// Where the drift begins.
 const BEGINS: f32 = 8.0;
 
 /// How the lines are on one screen. Everything is measured as on a window 1920 wide.
