@@ -219,9 +219,20 @@ impl Moves {
         self.logo_came = 0.0;
     }
 
-    /// The logo is where it's going, all there or not at all.
-    pub fn logo_is_settled(&self) -> bool {
-        !self.logo_leaves && self.logo_came == self.logo_goes_to()
+    /// This screen has all come: its logo, its lines' colours and its light. What drifts never ends.
+    pub fn has_come(&self) -> bool {
+        let near = |[from, to]: [f32; 2]| (from - to).abs() < 0.01;
+        let [now, next] = [&self.look, &self.next];
+        !self.logo_leaves
+            && self.logo_came == self.logo_goes_to()
+            && [
+                [now.light, next.light],
+                [now.red, next.red],
+                [now.person, next.person],
+            ]
+            .into_iter()
+            .all(near)
+            && (self.mood == Mood::Trying || near([self.lit, self.light_of(false)]))
     }
 
     fn logo_goes_to(&self) -> f32 {
@@ -476,21 +487,24 @@ mod tests {
         let mut moves = Moves::new(Look::OPENING);
         assert_eq!(moves.logo_came, 0.0);
         run(&mut moves, 0.3, 60.0);
-        assert!((0.3..0.8).contains(&moves.logo_came) && !moves.logo_is_settled());
+        assert!((0.3..0.8).contains(&moves.logo_came) && !moves.has_come());
         run(&mut moves, 0.4, 60.0);
-        assert!(moves.logo_came == 1.0 && moves.logo_is_settled());
+        assert!(moves.logo_came == 1.0 && moves.has_come());
 
         moves.become_like(Look::SIGN_IN, true);
-        assert!(!moves.logo_is_settled());
+        assert!(!moves.has_come());
         run(&mut moves, 0.2, 60.0);
         assert!(moves.logo_came < 0.5, "it leaves first");
         run(&mut moves, 1.0, 60.0);
-        assert!(moves.logo_came == 1.0 && moves.logo_is_settled());
+        assert!(moves.logo_came == 1.0 && moves.has_come());
 
         // Where a person's face takes its place, it leaves and stays away.
         moves.become_like(Look::PERSON, false);
-        run(&mut moves, 1.0, 60.0);
-        assert!(moves.logo_came == 0.0 && moves.logo_is_settled());
+        run(&mut moves, 0.8, 60.0);
+        assert!(moves.logo_came == 0.0);
+        assert!(!moves.has_come(), "the person's colours are still coming");
+        run(&mut moves, 0.7, 60.0);
+        assert!(moves.has_come());
         moves.become_like(Look::SIGN_IN, true);
         run(&mut moves, 1.0, 60.0);
         assert_eq!(moves.logo_came, 1.0);
@@ -506,6 +520,6 @@ mod tests {
         moves.become_like(Look::PERSON, false);
         assert_eq!(moves.logo_came, 0.0);
         moves.become_like(Look::SIGN_IN, true);
-        assert!(moves.logo_came == 1.0 && moves.logo_is_settled());
+        assert!(moves.logo_came == 1.0 && moves.has_come());
     }
 }

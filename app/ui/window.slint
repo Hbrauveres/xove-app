@@ -30,8 +30,9 @@ export component AppWindow inherits Window {
 
     in property <Person> person;
     in property <bool> been-here;
-    // `another` asks Google which account, even with only one signed in there.
-    callback sign-in(another: bool);
+    callback sign-in();
+    // Whoever it's asked about, it's not them.
+    callback another-account();
     callback cancel-sign-in();
     callback its-me();
     callback sign-out();
@@ -141,8 +142,8 @@ export component AppWindow inherits Window {
             opacity: self.on ? 1 : 0;
             visible: self.opacity > 0;
             animate opacity { duration: Motion.arrive; easing: ease-out; }
-            google => { root.sign-in(false); }
-            another => { root.sign-in(true); }
+            google => { root.sign-in(); }
+            another => { root.another-account(); }
             cancel => { root.cancel-sign-in(); }
             its-me => {
                 root.going = true;

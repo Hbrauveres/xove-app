@@ -624,7 +624,7 @@ mod tests {
         let window = signing_in();
         let opened = Rc::new(Cell::new(0));
         let count = opened.clone();
-        window.on_sign_in(move |_| count.set(count.get() + 1));
+        window.on_sign_in(move || count.set(count.get() + 1));
         window.set_showing(Showing::Browser);
         let again = |seconds: u32| {
             (0..seconds * 10).for_each(|_| mock_elapsed_time(Duration::from_millis(100)));
@@ -668,8 +668,8 @@ mod tests {
             let asked = asked.clone();
             move || asked.borrow_mut().push(what)
         };
-        let (google, another) = (note("google"), note("another"));
-        window.on_sign_in(move |other| if other { another() } else { google() });
+        window.on_sign_in(note("google"));
+        window.on_another_account(note("another"));
         window.on_cancel_sign_in(note("cancel"));
         window.on_its_me(note("me"));
         window.on_sign_out(note("out"));
@@ -705,7 +705,7 @@ mod tests {
         let window = signing_in();
         let asked = Rc::new(Cell::new(0));
         let (google, me) = (asked.clone(), asked.clone());
-        window.on_sign_in(move |_| google.set(google.get() + 1));
+        window.on_sign_in(move || google.set(google.get() + 1));
         window.on_its_me(move || me.set(me.get() + 10));
         enter(&window);
         assert_eq!(asked.get(), 1);

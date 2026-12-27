@@ -37,6 +37,8 @@ pub async fn follow(
             (_, Opening::Lost { again }) => (Showing::NoConnection, again),
             (_, Opening::TooMany { again }) => (Showing::TooMany, again),
             (_, Opening::SignedOut) => (Showing::SignIn, None),
+            // It's not them: back to the start, and not to the same question.
+            (Step::Another, Opening::WhoIsIt) => (Showing::SignIn, None),
             (_, Opening::WhoIsIt) if made => (Showing::IsThisYou, None),
             (_, Opening::WhoIsIt) => (last, None),
             (_, Opening::Done) => (Showing::App, None),
@@ -215,6 +217,10 @@ mod tests {
         // Until the card is made, the one before it stays.
         made.send_replace(Some(me.clone()));
         pass(100).await;
+        for next in [Step::Another, Step::Browser, Step::Another, Step::None] {
+            step.send_replace(next);
+            pass(100).await;
+        }
         tell.send_replace(Now {
             loaded: true,
             me: Some(me),
@@ -231,8 +237,12 @@ mod tests {
                 (1, Browser, None),
                 (2, Finishing, None),
                 (5, IsThisYou, None),
-                (6, App, None),
-                (7, SignIn, None),
+                (6, SignIn, None),
+                (7, Browser, None),
+                (8, SignIn, None),
+                (9, IsThisYou, None),
+                (10, App, None),
+                (11, SignIn, None),
             ]
         );
     }

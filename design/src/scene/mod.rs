@@ -133,8 +133,9 @@ impl Background {
             moves.keep_still(wanted.still);
         }
         moves.become_like(wanted.look, wanted.marked);
-        // The browser takes the window's place just as its screen comes: the logo isn't left half there.
-        let moving = !wanted.still && (wanted.in_use || !moves.logo_is_settled());
+        // The browser takes the window's place just as its screen comes: it isn't left half there, in the last one's
+        // colours.
+        let moving = !wanted.still && (wanted.in_use || !moves.has_come());
         this.moving.set(moving);
         moves.feel(wanted.mood);
         self.follow_banner(card, &mut moves, wanted.banner);
