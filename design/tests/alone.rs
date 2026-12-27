@@ -55,7 +55,7 @@ impl Open {
 #[test]
 fn it_says_what_happened_and_enter_presses_its_button_at_once() {
     let open = Open::new(MotionPreference::Reduced, |_| {});
-    for words in ["Xovê", "Connection lost", "Retrying in 8 s.", "Try now"] {
+    for words in ["Connection lost", "Retrying in 8 s.", "Try now"] {
         assert!(open.says(words), "{words}");
     }
     open.key(Key::Return);

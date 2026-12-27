@@ -176,3 +176,24 @@ fn escape_closes_what_is_open_first() {
     open.key(Key::Escape);
     assert!(!open.window.get_filled());
 }
+
+#[test]
+fn xoves_name_holds_the_middle_until_the_person_is_somewhere() {
+    let open = Open::new();
+    let name = open.piece("Xovê");
+    let (at, size) = (name.absolute_position(), name.size());
+    let middle = (at.x + size.width / 2.0, at.y + size.height / 2.0);
+    assert!(
+        (middle.0 - 640.0).abs() < 0.1 && (middle.1 - 18.0).abs() < 0.1,
+        "{middle:?}"
+    );
+    // A room takes its place, and gives it back.
+    open.window.set_where("Sofá".into());
+    open.send(WindowEvent::WindowActiveChanged(true));
+    assert!(open.all("Xovê").is_empty());
+    open.piece("Sofá");
+    open.window.set_where("".into());
+    open.send(WindowEvent::WindowActiveChanged(true));
+    open.piece("Xovê");
+    assert!(open.all("Sofá").is_empty());
+}

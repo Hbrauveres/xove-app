@@ -1,5 +1,6 @@
 import { Colours, Motion, Shades, Sizes, Space, Type } from "tokens.slint";
 import { FaceSize, RoomTile } from "faces.slint";
+import { Wordmark } from "logo.slint";
 import { Press } from "press.slint";
 import { Words } from "words.slint";
 
@@ -92,7 +93,7 @@ component BarButton inherits Rectangle {
 
 // The top of the app's window. Dragging it is the window's work, not this one's.
 export component TitleBar inherits Rectangle {
-    // Where the person is: a room, with its tile, or a page. Empty before they're anywhere.
+    // Where the person is: a room, with its tile, or a page. Empty before they're anywhere: then it's Xovê's name.
     in property <string> where;
     in property <string> tile;
     in property <bool> maximized;
@@ -103,7 +104,18 @@ export component TitleBar inherits Rectangle {
 
     height: Sizes.title-bar;
 
-    if root.where != "": HorizontalLayout {
+    Wordmark {
+        x: (parent.width - self.width) / 2;
+        y: (parent.height - self.height) / 2;
+        opacity: root.where == "" ? 1 : 0;
+        visible: self.opacity > 0;
+        animate opacity { duration: Motion.arrive; easing: ease-out; }
+    }
+
+    HorizontalLayout {
+        opacity: root.where == "" ? 0 : 1;
+        visible: self.opacity > 0;
+        animate opacity { duration: Motion.arrive; easing: ease-out; }
         // In the middle of the window, not of what the buttons leave.
         x: (parent.width - self.width) / 2;
         width: min(self.preferred-width, parent.width * Sizes.title-where);
