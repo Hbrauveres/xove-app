@@ -35,24 +35,26 @@ It opens a page with every piece the app's screens are made of. It needs no API,
 
 ## The API and the video server
 
-Run both as [`xove-api`'s Getting started](https://github.com/Hbrauveres/xove-api/blob/main/docs/getting-started.md) says: steps 1 to 3 for the API, step 4 for the video server. The window finds the API by itself, within 30 seconds or when you press **Try now**, and says "Signed out".
+Run both as [`xove-api`'s Getting started](https://github.com/Hbrauveres/xove-api/blob/main/docs/getting-started.md) says: steps 1 to 3 for the API, step 4 for the video server. Give the API one more setting, `XOVE_APP_LINK=xove-dev`: the link that its last page opens, which is this app's when the API is on this PC. The window finds the API by itself, within 30 seconds or when you press **Try now**, and asks you to sign in.
 
-## Your session
+## Sign in
 
-Signing in from the app isn't built yet. Until then, it can borrow the session of a browser on the same PC:
+Press **Continue with Google**. Your browser opens; sign in there, and allow it to open Xovê. The app stays signed in, also after you close it, until you sign out.
 
-1. Run [`xove-web`](https://github.com/Hbrauveres/xove-web) against the same API, and sign in there.
-2. In the browser's developer tools, under Application, Cookies, copy the value of `XOVE_SESSION`.
-3. In the terminal, `read -rs` takes it without showing it or leaving it in the history:
-
-   ```bash
-   read -rs XOVE_SESSION && export XOVE_SESSION     # paste, then Enter
-   ./run
-   ```
+Nothing opens at the end? The API has another link: check `XOVE_APP_LINK`. The app that opens is the last one you ran.
 
 The window then shows who you are and what is live. **Enter the room** takes a seat, joins the video room without sending or watching anything, and shows who is here. One account is in the video room once: entering here takes the place of your browser's tab, and the other way around. Whoever was pushed out can enter again. Use a second account to see someone else arrive.
 
-The session is who you are to the API: never share it. The app takes it only for an API on this PC. `unset XOVE_SESSION` when you're done.
+### A second account
+
+The app keeps one session for each API. To try another account beside it, borrow the session of a browser on the same PC: sign in to [`xove-web`](https://github.com/Hbrauveres/xove-web) there, and copy the value of the `XOVE_SESSION` cookie from the developer tools. `read -rs` takes it without showing it or leaving it in the history:
+
+```bash
+read -rs XOVE_SESSION && export XOVE_SESSION     # paste, then Enter
+./run
+```
+
+The session is who you are to the API: never share it. The app takes a borrowed one only for an API on this PC, and never saves it. `unset XOVE_SESSION` when you're done.
 
 ## Crash it on purpose
 
@@ -70,7 +72,7 @@ XOVE_CRASH=code ./run
 | `twice` | The app that opened by itself crashes too, so the screen for a crash comes |
 | `screen` | That screen crashes too: nothing stays open |
 
-What went wrong is in `%LOCALAPPDATA%\Xove\<the API's name>\crash.txt`, which holds the last 20 crashes. After one, the app has no borrowed session and no test token: those are never handed on, so run it again from the terminal.
+What went wrong is in `%LOCALAPPDATA%\Xove\<the API's name>\crash.txt`, which holds the last 20 crashes. After one, the app is still signed in, but has no borrowed session and no test token: those are never handed on, so run it again from the terminal.
 
 ## The video server alone
 
@@ -91,7 +93,7 @@ The window then says "Connected over UDP". To see it over TCP, start the video s
 | `XOVE_API_URL` | The API's address, `http://` or `https://` | `http://localhost:8080` |
 | `XOVE_LIVEKIT_URL` | The video server's address for a test token (with a seat, the API gives it), `ws://` or `wss://` | `ws://localhost:7880` |
 | `XOVE_LIVEKIT_TOKEN` | A test token for the video server | none: it's joined with your seat |
-| `XOVE_SESSION` | A session copied from a browser, for an API on this PC only | none: signed out |
+| `XOVE_SESSION` | A session copied from a browser, for an API on this PC only | none: the one the app keeps |
 | `XOVE_CRASH` | Crashes it on purpose, to see what it does then | none |
 
 `run` hands these five from the WSL terminal to the app.
@@ -106,4 +108,11 @@ The window then says "Connected over UDP". To see it over TCP, start the video s
 ./run test                             # the app's
 ./run check                            # formatting and lints
 python3 -m unittest discover tools     # the test token's
+```
+
+To look at the sign-in screens without signing in, this saves a picture of each in a folder on Windows that exists. It opens a window for a few seconds:
+
+```bash
+export XOVE_PICTURES='C:\Users\you\Pictures\xove' WSLENV=XOVE_PICTURES
+./run test -p xove pictures -- --ignored
 ```
