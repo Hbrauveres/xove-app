@@ -4,6 +4,7 @@ use crate::{
     room::{Change, Code, Room},
 };
 use serde::Deserialize;
+use tokio::time::Instant;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Deserialize)]
 #[serde(rename_all = "UPPERCASE")]
@@ -75,13 +76,41 @@ pub struct Now {
     pub entered: bool,
     /// Why the last thing I asked about my seat failed, safe to show.
     pub seat_problem: Option<String>,
+    /// When the next try to connect is. None during a try, and while connected.
+    pub again: Option<Instant>,
+    /// It connected once, so there's something to show, whatever happens to the connection later.
+    pub loaded: bool,
+}
+
+/// How far opening Xovê has come.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Opening {
+    /// The first try.
+    First,
+    /// It failed. `again` is when the next try is, or none during it.
+    Lost { again: Option<Instant> },
+    /// Too many Xovês are open for this person.
+    TooMany { again: Option<Instant> },
+    /// There's something to show, now and until Xovê is closed.
+    Done,
 }
 
 impl Now {
+    pub fn opening(&self) -> Opening {
+        let again = self.again;
+        match self.link {
+            _ if self.loaded => Opening::Done,
+            Link::Live | Link::SignedOut => Opening::Done,
+            Link::Connecting => Opening::First,
+            Link::Cut => Opening::Lost { again },
+            Link::TooMany => Opening::TooMany { again },
+        }
+    }
+
     pub fn after(mut self, event: Event) -> Self {
         match event {
             Event::Snapshot(whole) => {
-                self.link = Link::Live;
+                (self.link, self.loaded) = (Link::Live, true);
                 self.me = Some(whole.me);
                 self.seat = whole.seat.unwrap_or_default();
                 self.room = whole.room;
