@@ -1,4 +1,4 @@
-// The height lines behind the first screens: a square for each place of a grid, bigger and brighter the nearer it is to
+// What's behind and around the words of the first screens. First the height lines: a square for each place of a grid, bigger and brighter the nearer it is to
 // a line. Everything is measured as on a screen 1920 wide, `scale` pixels to each.
 
 struct Scene {
@@ -14,12 +14,21 @@ struct Scene {
     // The ground under the mouse: less than 0 when it sinks.
     under_mouse: f32,
     mouse: vec2f,
+    // How much of the lines' colour is the person's own, from their banner.
+    person: f32,
+    // The banner: how many of its picture's points one of its own is, how much of it has come, how near the face it gets.
+    banner_scale: f32,
+    banner_came: f32,
+    face: f32,
     // The waves of the last presses: where, how far they've gone, how high they are.
     presses: array<vec4f, 4>,
 }
 
 @group(0) @binding(0) var<uniform> scene: Scene;
 @group(0) @binding(1) var numbers: texture_2d<f32>;
+@group(0) @binding(2) var tones: texture_2d<f32>;
+@group(0) @binding(3) var mixed: sampler;
+@group(0) @binding(4) var colours: texture_2d<f32>;
 
 const CELL = 8.0;
 const GROUND = vec3f(11.0, 11.0, 13.0) / 255.0;
@@ -52,6 +61,13 @@ struct Square {
     @location(2) @interpolate(flat) colour: vec4f,
 }
 
+// A pixel more on each side, for the soft edge.
+fn placed(made: Square, corner: u32, size: vec2f) -> vec4f {
+    let sides = vec2f(f32(corner & 1u), f32(corner >> 1u)) * 2.0 - 1.0;
+    let pixel = made.middle + sides * (made.reach + 1.0);
+    return vec4f(pixel / size * vec2f(2.0, -2.0) + vec2f(-1.0, 1.0), 0.0, 1.0);
+}
+
 @vertex
 fn square(@builtin(vertex_index) corner: u32, @builtin(instance_index) index: u32) -> Square {
     var made: Square;
@@ -66,7 +82,10 @@ fn square(@builtin(vertex_index) corner: u32, @builtin(instance_index) index: u3
     let at = from_middle + window / 2.0;
 
     let away = length((from_middle - vec2f(0.0, 18.0)) / scene.quiet);
-    let shown = (0.88 * smoothstep(0.75, 1.35, away) + 0.12 * smoothstep(0.55, 1.0, away)) * scene.light;
+    // Quiet too under Xovê's name and under the window's buttons.
+    let name = smoothstep(0.75, 1.35, length((at - vec2f(100.0, 81.0)) / vec2f(119.0, 81.0)));
+    let buttons = smoothstep(0.75, 1.35, length((at - vec2f(window.x - 67.0, 16.0)) / vec2f(96.0, 54.0)));
+    let shown = (0.88 * smoothstep(0.75, 1.35, away) + 0.12 * smoothstep(0.55, 1.0, away)) * scene.light * name * buttons;
     if shown < 0.035 { return made; }
 
     let drawn = from_middle + vec2f(960.0, 540.0);
@@ -89,19 +108,66 @@ fn square(@builtin(vertex_index) corner: u32, @builtin(instance_index) index: u3
 
     // One height in four is red.
     let red = select(0.0, scene.red, (i32(line) + 2) % 4 == 0);
-    made.colour = vec4f(mix(GREY, RED, red), light * 0.68);
+    let own = textureSampleLevel(tones, mixed, at / window, 0.0).rgb;
+    made.colour = vec4f(mix(mix(GREY, RED, red), own, scene.person), light * 0.68);
     made.middle = at * scene.scale;
     made.reach = (0.3 + 0.7 * light) * 9.8 * CELL / 12.0 / 2.0 * scene.scale;
-    // A pixel more on each side, for the soft edge.
-    let sides = vec2f(f32(corner & 1u), f32(corner >> 1u)) * 2.0 - 1.0;
-    let pixel = made.middle + sides * (made.reach + 1.0);
-    made.place = vec4f(pixel / scene.size * vec2f(2.0, -2.0) + vec2f(-1.0, 1.0), 0.0, 1.0);
+    made.place = placed(made, corner, scene.size);
     return made;
 }
 
 @fragment
 fn paint(square: Square) -> @location(0) vec4f {
     // How much of this pixel the square covers, so it moves by parts of a pixel.
+    let solid = solid_at(square);
+    return vec4f(square.colour.rgb * solid, solid);
+}
+
+// The same on a picture that isn't solid. Slint dims its colours by how solid they are, so here they're as they are.
+@fragment
+fn paint_apart(square: Square) -> @location(0) vec4f {
+    let solid = solid_at(square);
+    return vec4f(select(vec3f(0.0), square.colour.rgb, solid > 0.0), solid);
+}
+
+fn solid_at(square: Square) -> f32 {
     let covered = clamp(square.reach + 0.5 - abs(square.place.xy - square.middle), vec2f(0.0), vec2f(1.0));
-    return vec4f(square.colour.rgb, square.colour.a * covered.x * covered.y);
+    return square.colour.a * covered.x * covered.y;
+}
+
+// A person's banner in smaller squares. They shrink and fade at its edges, and twice as fast around the face, which is
+// over its lower edge.
+const BANNER = vec2f(440.0, 132.0);
+const SIDE = 4.0;
+const SQUARES = vec2i(109, 33);
+const MORE = 3;
+// The picture's own room around the banner, on each side.
+const ROOM = 14.0;
+
+@vertex
+fn banner_square(@builtin(vertex_index) corner: u32, @builtin(instance_index) index: u32) -> Square {
+    var made: Square;
+    made.place = vec4f(2.0, 2.0, 0.0, 1.0);
+
+    let across = u32(SQUARES.x + 2 * MORE);
+    let cell = vec2i(vec2u(index % across, index / across)) - MORE;
+    // From the banner's middle.
+    let at = (vec2f(cell - SQUARES / 2)) * SIDE;
+    let from_face = distance(at, vec2f(0.0, 64.0));
+    let past = abs(at) - vec2f(184.0, 30.0);
+    let outside = length(max(past, vec2f(0.0))) + min(max(past.x, past.y), 0.0) - 36.0;
+    let whole = min(1.0, min((11.0 - outside) / 24.0, (from_face - scene.face + 6.0) / 12.0));
+    if whole < 0.04 { return made; }
+    let full = whole * (whole * 0.35 + 0.65);
+    // It comes from the face outwards.
+    let came = smoothstep(0.0, 1.0, scene.banner_came * 2.0 - from_face / 260.0);
+    if came < 0.02 { return made; }
+
+    let breath = noise(at / 46.0 + 20.0 + vec2f(0.35, -0.22) * scene.time);
+    let colour = textureLoad(colours, clamp(cell, vec2i(0), SQUARES - 1), 0).rgb;
+    made.colour = vec4f(min(colour * 1.12, vec3f(1.0)), came * full);
+    made.middle = (at + BANNER / 2.0 + ROOM) * scene.banner_scale;
+    made.reach = SIDE * (0.3 + 0.7 * full) * (0.84 + 0.06 * breath) * came / 2.0 * scene.banner_scale;
+    made.place = placed(made, corner, (BANNER + 2.0 * ROOM) * scene.banner_scale);
+    return made;
 }

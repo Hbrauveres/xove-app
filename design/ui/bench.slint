@@ -3,7 +3,7 @@ import {
     Above, Alone, Button, ButtonKind, Card, CardButton, CardCode, CardOr, CardPerson, CardWords, Check, Choice, Dialog, Dismiss, Dropdown, Field, FillsScreen, IconButton, Icons, Logo, NumberField, Pick,
     Pill, PopMenu, Suggestion, Tag, TitleBar, Toggle, Typing, WindowButton
 } from "design.slint";
-import { Backdrop } from "scene.slint";
+import { Backdrop, MarkMood, Place, SceneBanner, SceneMark } from "scene.slint";
 
 export component Bench inherits Window {
     // What was used, and with what result.
@@ -155,9 +155,20 @@ export component Coded inherits Window {
     }
 }
 
-// Nothing but the background, to be measured.
+// Nothing but the background, with the logo or a person's banner, to be measured and looked at.
 export component Behind inherits Window {
+    in property <Place> place: Place.sign-in;
+    in property <image> banner-of;
+    in property <bool> in-use: true;
     preferred-width: 1920px;
     preferred-height: 1080px;
-    Backdrop { }
+    Backdrop {
+        place: root.place;
+        mood: root.place == Place.opening ? MarkMood.working : root.place == Place.stopped ? MarkMood.trying : MarkMood.calm;
+        shown: true;
+        in-use: root.in-use;
+        banner-of: root.banner-of;
+    }
+    if root.place != Place.person: SceneMark { }
+    if root.place == Place.person: SceneBanner { }
 }

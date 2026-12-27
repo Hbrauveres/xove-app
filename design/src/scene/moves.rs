@@ -1,5 +1,6 @@
 //! What moves in the background, worked out without a graphics card: how far the lines have drifted, the ground under
-//! the mouse, the waves of a press, and the way from one screen's lines to the next one's.
+//! the mouse, the waves of a press, the logo's corners and light, how much of the banner has come, and the way from one
+//! screen's lines to the next one's.
 use std::time::Duration;
 
 /// A wave is gone after this many seconds.
@@ -20,18 +21,37 @@ pub struct Look {
     pub light: f32,
     /// How much of the red line is red.
     pub red: f32,
+    /// How much of the lines' colour is the person's own, from their banner.
+    pub person: f32,
     pub speed: f32,
 }
 
 impl Look {
-    /// The lines of "Start sharing on Xovê", which the other screens are quieter than.
-    pub const SIGN_IN: Self = Self {
-        quiet: [384.0, 367.2],
-        lines: 7.5,
-        light: 1.0,
-        red: 1.0,
-        speed: 1.0,
+    pub const OPENING: Self = Self::of([0.21, 0.37], 6.8, 0.9, 1.2);
+    pub const SIGN_IN: Self = Self::of([0.2, 0.34], 7.5, 1.0, 1.0);
+    pub const BROWSER: Self = Self::of([0.22, 0.36], 6.5, 0.8, 1.0);
+    pub const PERSON: Self = Self {
+        red: 0.0,
+        person: 1.0,
+        ..Self::of([0.23, 0.46], 7.0, 0.95, 1.0)
     };
+    /// When Xovê can't go on: few lines, dim, slower and with no red.
+    pub const STOPPED: Self = Self {
+        red: 0.0,
+        ..Self::of([0.24, 0.4], 4.5, 0.42, 0.35)
+    };
+
+    /// `quiet` is in parts of a window of 1920 by 1080.
+    const fn of(quiet: [f32; 2], lines: f32, light: f32, speed: f32) -> Self {
+        Self {
+            quiet: [quiet[0] * 1920.0, quiet[1] * 1080.0],
+            lines,
+            light,
+            red: 1.0,
+            person: 0.0,
+            speed,
+        }
+    }
 
     fn towards(self, next: Self, part: f32) -> Self {
         let step = |from: f32, to: f32| from + (to - from) * part;
@@ -43,10 +63,35 @@ impl Look {
             lines: step(self.lines, next.lines),
             light: step(self.light, next.light),
             red: step(self.red, next.red),
+            person: step(self.person, next.person),
             speed: step(self.speed, next.speed),
         }
     }
 }
+
+/// What the logo says.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum Mood {
+    /// Lit, and still.
+    #[default]
+    Calm,
+    /// Xovê itself is working: the corners slowly open and close.
+    Working,
+    /// Out, and trying to come back: now and then it flickers.
+    Trying,
+    Out,
+}
+
+/// The corners open and close once in this many seconds.
+const OPENS_IN: f32 = 2.0;
+/// The light flickers three times in each of these, at these moments, for this long.
+const TRIES_EVERY: f32 = 8.9;
+const FLICKERS: [f32; 3] = [5.5, 5.93, 7.83];
+const FLICKER: f32 = 0.16;
+const DARK: f32 = 0.12;
+const BRIGHT: f32 = 0.9;
+/// The banner comes in a little less than a second.
+const BANNER_WHOLE: f32 = 1.3;
 
 #[derive(Clone, Copy, Debug, PartialEq)]
 struct Press {
@@ -65,6 +110,14 @@ pub struct Moves {
     /// How deep the hole is, from 0 to -1.33.
     pub under_mouse: f32,
     presses: Vec<Press>,
+    mood: Mood,
+    /// How far the corners are in opening and closing, from 0 to 1.
+    turn: f32,
+    trying: f32,
+    /// The logo's light, from 0 to 1.
+    pub lit: f32,
+    has_banner: bool,
+    pub banner_came: f32,
     /// Windows shows no animations.
     still: bool,
 }
@@ -79,6 +132,12 @@ impl Moves {
             pointed: None,
             under_mouse: 0.0,
             presses: Vec::new(),
+            mood: Mood::Calm,
+            turn: 0.0,
+            trying: 0.0,
+            lit: 1.0,
+            has_banner: false,
+            banner_came: 0.0,
             still: false,
         }
     }
@@ -86,10 +145,52 @@ impl Moves {
     pub fn keep_still(&mut self, still: bool) {
         self.still = still;
         if still {
-            self.look = self.next;
             self.under_mouse = 0.0;
             self.presses.clear();
+            self.settle();
         }
+    }
+
+    /// What it all comes to, at once.
+    fn settle(&mut self) {
+        self.look = self.next;
+        self.turn = 0.0;
+        self.lit = self.light_of(false);
+        self.banner_came = if self.has_banner { BANNER_WHOLE } else { 0.0 };
+    }
+
+    fn light_of(&self, flickers: bool) -> f32 {
+        match self.mood {
+            Mood::Calm | Mood::Working => 1.0,
+            Mood::Trying if flickers => BRIGHT,
+            Mood::Trying | Mood::Out => DARK,
+        }
+    }
+
+    pub fn feel(&mut self, mood: Mood) {
+        if self.mood != mood {
+            self.mood = mood;
+            self.trying = 0.0;
+        }
+        if self.still {
+            self.settle();
+        }
+    }
+
+    /// A person's banner is on the screen, or it left.
+    pub fn show_banner(&mut self, shown: bool) {
+        self.has_banner = shown;
+        if !shown {
+            self.banner_came = 0.0;
+        }
+        if self.still {
+            self.settle();
+        }
+    }
+
+    /// How far open the logo's corners are, from 0 to 1.
+    pub fn open(&self) -> f32 {
+        0.5 - 0.5 * (self.turn * std::f32::consts::TAU).cos()
     }
 
     pub fn is_still(&self) -> bool {
@@ -99,7 +200,7 @@ impl Moves {
     pub fn become_like(&mut self, look: Look) {
         self.next = look;
         if self.still {
-            self.look = look;
+            self.settle();
         }
     }
 
@@ -140,6 +241,31 @@ impl Moves {
         }
         let deep = if self.pointed.is_some() { -0.7 * 1.9 } else { 0.0 };
         self.under_mouse += (deep - self.under_mouse) * part(3.5);
+        self.trying = (self.trying + by) % TRIES_EVERY;
+        let flickers = FLICKERS
+            .iter()
+            .any(|at| (*at..at + FLICKER).contains(&self.trying));
+        // A flicker is quick. Any other change of the light isn't.
+        let quick = if self.mood == Mood::Trying && (flickers || self.trying > FLICKERS[0]) {
+            30.0
+        } else {
+            3.5
+        };
+        self.lit += (self.light_of(flickers) - self.lit) * part(quick);
+        // When the work ends, the corners close first.
+        if self.mood == Mood::Working || self.turn > 0.0 {
+            let turned = self.turn + by / OPENS_IN;
+            self.turn = if turned < 1.0 {
+                turned
+            } else if self.mood == Mood::Working {
+                turned - 1.0
+            } else {
+                0.0
+            };
+        }
+        if self.has_banner {
+            self.banner_came = (self.banner_came + by * 1.5).min(BANNER_WHOLE);
+        }
         for press in &mut self.presses {
             press.age += by;
         }
@@ -245,5 +371,62 @@ mod tests {
         moves.advance(Duration::from_millis(40));
         assert_eq!((moves.time, moves.under_mouse, moves.look), (BEGINS, 0.0, QUIET));
         assert_eq!(moves.waves(), [[0.0; 4]; PRESSES]);
+    }
+
+    #[test]
+    fn the_corners_move_only_while_it_works_and_close_before_they_stop() {
+        let mut moves = Moves::new(Look::OPENING);
+        run(&mut moves, 1.0, 100.0);
+        assert_eq!(moves.open(), 0.0);
+        moves.feel(Mood::Working);
+        run(&mut moves, 1.0, 100.0);
+        assert!(near(moves.open(), 1.0, 0.01));
+        moves.feel(Mood::Calm);
+        assert!(moves.open() > 0.9, "it doesn't jump");
+        run(&mut moves, 1.1, 100.0);
+        assert_eq!(moves.open(), 0.0);
+        run(&mut moves, 1.0, 100.0);
+        assert_eq!(moves.open(), 0.0);
+    }
+
+    #[test]
+    fn without_a_connection_the_light_goes_out_and_flickers_now_and_then() {
+        let mut moves = Moves::new(Look::STOPPED);
+        moves.feel(Mood::Trying);
+        run(&mut moves, 5.0, 100.0);
+        assert!(near(moves.lit, DARK, 0.01));
+        let mut brightest: f32 = 0.0;
+        for _ in 0..100 {
+            run(&mut moves, 0.01, 100.0);
+            brightest = brightest.max(moves.lit);
+        }
+        assert!(brightest > 0.8);
+        moves.feel(Mood::Working);
+        run(&mut moves, 2.0, 100.0);
+        assert!(near(moves.lit, 1.0, 0.01), "trying again brings it back");
+    }
+
+    #[test]
+    fn a_banner_comes_and_the_next_one_comes_again() {
+        let mut moves = Moves::new(Look::PERSON);
+        moves.show_banner(true);
+        run(&mut moves, 1.0, 100.0);
+        assert_eq!(moves.banner_came, BANNER_WHOLE);
+        moves.show_banner(false);
+        assert_eq!(moves.banner_came, 0.0);
+    }
+
+    #[test]
+    fn without_animations_the_logo_and_the_banner_are_whole_at_once() {
+        let mut moves = Moves::new(Look::SIGN_IN);
+        moves.keep_still(true);
+        moves.feel(Mood::Trying);
+        moves.show_banner(true);
+        assert_eq!(
+            (moves.lit, moves.open(), moves.banner_came),
+            (DARK, 0.0, BANNER_WHOLE)
+        );
+        moves.feel(Mood::Working);
+        assert_eq!((moves.lit, moves.open()), (1.0, 0.0));
     }
 }

@@ -1,0 +1,122 @@
+//! What the graphics card needs of a person's banner: one colour for each of its squares, and the colours it gives the
+//! lines. Both are worked out once.
+use crate::ambilight::{Picture, average};
+use slint::Rgba8Pixel;
+
+/// The banner's squares, in a shape of 440 by 132.
+pub const SQUARES: [usize; 2] = [109, 33];
+const SHAPE: [f32; 2] = [440.0, 132.0];
+/// The lines take their colours from a few places of the banner, mixed over a small picture that's stretched.
+const PLACES: [usize; 2] = [8, 4];
+pub const TONES: [usize; 2] = [32, 18];
+/// The darkest colour a line has: a dark banner still gives lines that can be seen.
+const LEAST: f32 = 205.0;
+
+/// The part of a picture that fills the banner, its middle, as `size` squares. None when there's nothing to see in it.
+pub fn squares(from: &Picture) -> Option<Picture> {
+    if from.as_slice().iter().all(|point| point.a == 0) {
+        return None;
+    }
+    let (wide, tall) = (from.width() as f32, from.height() as f32);
+    let scale = (wide / SHAPE[0]).min(tall / SHAPE[1]);
+    let size = SHAPE.map(|side| ((side * scale) as usize).max(1));
+    let first = [(wide as usize - size[0]) / 2, (tall as usize - size[1]) / 2];
+    Some(smaller(from, first, size, SQUARES))
+}
+
+fn smaller(from: &Picture, first: [usize; 2], size: [usize; 2], to: [usize; 2]) -> Picture {
+    let mut small = Picture::new(to[0] as u32, to[1] as u32);
+    let taken = |side: usize, at: usize| {
+        let start = at * size[side] / to[side];
+        // At least one point, also of a picture with less of them than squares.
+        let end = ((at + 1) * size[side] / to[side]).max(start + 1);
+        first[side] + start..first[side] + end
+    };
+    for (index, point) in small.make_mut_slice().iter_mut().enumerate() {
+        let (columns, rows) = (taken(0, index % to[0]), taken(1, index / to[0]));
+        let [r, g, b, a] = average(from, &columns, &rows).map(|part| (part * 255.0).round() as u8);
+        *point = Rgba8Pixel { r, g, b, a };
+    }
+    small
+}
+
+/// The colour of the lines at each part of the window: the nearer a place of the banner, the more of its colour.
+pub fn tones(squares: &Picture) -> Picture {
+    let places = smaller(squares, [0, 0], SQUARES, PLACES);
+    let mut tones = Picture::new(TONES[0] as u32, TONES[1] as u32);
+    let part = |at: usize, of: usize| (at as f32 + 0.5) / of as f32;
+    for (index, tone) in tones.make_mut_slice().iter_mut().enumerate() {
+        let at = [part(index % TONES[0], TONES[0]), part(index / TONES[0], TONES[1])];
+        let (mut colour, mut whole) = ([0.0; 3], 0.0);
+        for (index, place) in places.as_slice().iter().enumerate() {
+            let across = at[0] - part(index % PLACES[0], PLACES[0]);
+            let down = at[1] - part(index / PLACES[0], PLACES[1]);
+            let weight = 1.0 / (0.012 + across * across + down * down);
+            whole += weight;
+            for (sum, part) in colour.iter_mut().zip([place.r, place.g, place.b]) {
+                *sum += f32::from(part) * weight;
+            }
+        }
+        let colour = colour.map(|part| part / whole);
+        let brightest = colour.into_iter().fold(1.0, f32::max);
+        let brighter = (LEAST / brightest).max(1.0);
+        let [r, g, b] = colour.map(|part| (part * brighter).min(255.0).round() as u8);
+        *tone = Rgba8Pixel { r, g, b, a: 255 };
+    }
+    tones
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn halves(wide: u32, tall: u32, left: [u8; 3], right: [u8; 3]) -> Picture {
+        let mut picture = Picture::new(wide, tall);
+        for (index, point) in picture.make_mut_slice().iter_mut().enumerate() {
+            let [r, g, b] = if (index as u32 % wide) * 2 < wide {
+                left
+            } else {
+                right
+            };
+            *point = Rgba8Pixel { r, g, b, a: 255 };
+        }
+        picture
+    }
+
+    #[test]
+    fn a_picture_of_any_size_fills_it() {
+        for [wide, tall] in [[1500, 500], [40, 12], [300, 900], [1, 1]] {
+            let squares = squares(&halves(wide, tall, [200, 0, 0], [200, 0, 0])).unwrap();
+            let all = squares.as_slice().iter();
+            assert!(
+                all.clone().all(|point| point.r == 200 && point.a == 255),
+                "{wide} by {tall}"
+            );
+        }
+    }
+
+    #[test]
+    fn without_a_picture_there_are_none() {
+        assert!(squares(&Picture::new(12, 4)).is_none());
+    }
+
+    #[test]
+    fn the_lines_have_the_colours_of_their_own_side() {
+        let squares = squares(&halves(440, 132, [250, 20, 20], [20, 20, 250])).unwrap();
+        let tones = tones(&squares);
+        let row = &tones.as_slice()[TONES[0] * 9..][..TONES[0]];
+        assert!(row[1].r > row[1].b * 3 && row[30].b > row[30].r * 3);
+    }
+
+    #[test]
+    fn a_dark_banner_gives_lines_that_can_be_seen() {
+        let squares = squares(&halves(440, 132, [10, 5, 5], [5, 5, 10])).unwrap();
+        let brightest = |tone: &Rgba8Pixel| tone.r.max(tone.g).max(tone.b);
+        assert!(
+            tones(&squares)
+                .as_slice()
+                .iter()
+                .all(|tone| brightest(tone) >= 204)
+        );
+    }
+}

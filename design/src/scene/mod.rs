@@ -1,11 +1,14 @@
-//! The background of the screens before Xovê is open: slow height lines in small squares that answer the mouse. What
-//! moves is in `moves.rs`, and the drawing, on the graphics card, in `card.rs` and `scene.wgsl`.
+//! The background of the screens before Xovê is open: slow height lines in small squares that answer the mouse, with
+//! Xovê's logo and a person's banner in squares too. What moves is in `moves.rs`; the logo in `logo.rs`; the rest is
+//! drawn on the graphics card, by `card.rs` and `scene.wgsl`.
+mod banner;
 mod card;
+mod logo;
 mod moves;
 
-pub use moves::Look;
+pub use moves::{Look, Mood};
 
-use card::Card;
+use card::{Card, Room};
 use moves::Moves;
 use slint::{ComponentHandle, GraphicsAPI, Image, RenderingState, Window};
 use std::{
@@ -14,36 +17,61 @@ use std::{
     time::Instant,
 };
 
-/// What's drawn is measured on a window this big, and grows and shrinks with the real one between these two.
-const DRAWN: [f32; 2] = [1920.0, 1080.0];
-const SMALLEST: f32 = 2.0 / 3.0;
-const BIGGEST: f32 = 4.0 / 3.0;
+/// The mark is this tall on a window 1920 wide.
+const MARK: f32 = 72.0;
 
-/// How many of Slint's own pixels one of the drawing's is, in a window of this size in the same pixels.
-pub fn grown(width: f32, height: f32) -> f32 {
-    (width / DRAWN[0]).min(height / DRAWN[1]).clamp(SMALLEST, BIGGEST)
+/// What the window says of itself before each frame.
+pub struct Wanted {
+    /// One of these screens is what's shown. If not, nothing is drawn.
+    pub shown: bool,
+    /// The window is the one in use. Otherwise it stands still and asks for nothing.
+    pub in_use: bool,
+    /// Windows shows no animations.
+    pub still: bool,
+    pub look: Look,
+    pub mood: Mood,
+    /// Whose account it is, while that's asked.
+    pub banner: Option<Image>,
+    /// How many of Slint's pixels one of the drawing's is.
+    pub part: f32,
 }
 
-#[derive(Clone)]
-pub struct Background(Rc<Inner>);
+/// What it gives the window to show: only what's new.
+#[derive(Default)]
+pub struct Drawn {
+    pub lines: Option<Image>,
+    pub banner: Option<Image>,
+    pub mark: Option<Image>,
+}
 
 /// Does something with the window, while there's one.
 type WithWindow = Box<dyn Fn(&dyn Fn(&Window))>;
 
+#[derive(Clone)]
+pub struct Background(Rc<Inner>);
+
 struct Inner {
     window: WithWindow,
     moves: RefCell<Moves>,
-    /// The window is the one in use. Otherwise it stands still and asks for nothing.
-    in_use: Cell<bool>,
-    /// Whether it moved in the last frame, and when that was.
+    moving: Cell<bool>,
+    /// How many of Slint's pixels one of the drawing's is.
+    part: Cell<f32>,
+    /// When it last moved.
     last: Cell<Option<Instant>>,
+    banner: RefCell<Option<Image>>,
+    /// The logo as it was drawn: its square, its corners and its light.
+    mark: Cell<Option<(u32, u8, u8)>>,
     on_frame: RefCell<Option<Box<dyn FnMut()>>>,
 }
 
 impl Background {
-    /// `show` gets the picture to put behind everything. Without a graphics card it never does, and the window keeps
-    /// its plain colour.
-    pub fn behind<W: ComponentHandle + 'static>(window: &W, show: impl Fn(&W, Image) + 'static) -> Self {
+    /// Before each frame it asks what's `wanted`, and gives what's new to `show`. Without a graphics card it never does,
+    /// and the window keeps its plain colour. `background_of!` puts it behind a window.
+    pub fn behind<W: ComponentHandle + 'static>(
+        window: &W,
+        wanted: impl Fn(&W) -> Wanted + 'static,
+        show: impl Fn(&W, Drawn) + 'static,
+    ) -> Self {
         let weak = window.as_weak();
         let this = Self(Rc::new(Inner {
             window: Box::new(move |then| {
@@ -51,9 +79,12 @@ impl Background {
                     then(window.window());
                 }
             }),
-            moves: RefCell::new(Moves::new(Look::SIGN_IN)),
-            in_use: Cell::default(),
+            moves: RefCell::new(Moves::new(Look::OPENING)),
+            moving: Cell::default(),
+            part: Cell::new(1.0),
             last: Cell::default(),
+            banner: RefCell::default(),
+            mark: Cell::default(),
             on_frame: RefCell::default(),
         }));
         let (drawn, weak, mut card) = (this.clone(), window.as_weak(), None);
@@ -63,6 +94,7 @@ impl Background {
             .set_rendering_notifier(move |state, api| match (state, api) {
                 (RenderingState::RenderingSetup, GraphicsAPI::WGPU30 { device, queue, .. }) => {
                     card = Some(Card::new(device, queue));
+                    drawn.0.banner.take();
                 }
                 (RenderingState::RenderingTeardown, _) => card = None,
                 (RenderingState::BeforeRendering, _) => {
@@ -70,37 +102,81 @@ impl Background {
                         told();
                     }
                     if let (Some(card), Some(window)) = (&mut card, weak.upgrade()) {
-                        let (size, scale) = (window.window().size(), window.window().scale_factor());
-                        let part = grown(size.width as f32 / scale, size.height as f32 / scale) * scale;
-                        if let Some(picture) = drawn.draw(card, [size.width, size.height], part) {
-                            show(&window, picture);
+                        let wanted = wanted(&window);
+                        if let Some(new) = drawn.draw(card, window.window(), wanted) {
+                            show(&window, new);
                         }
                     }
                 }
-                (RenderingState::AfterRendering, _) if drawn.moves() => {
-                    (drawn.0.window)(&Window::request_redraw);
-                }
+                (RenderingState::AfterRendering, _) if drawn.0.moving.get() => drawn.again(),
                 _ => {}
             });
         this
     }
 
-    fn draw(&self, card: &mut Card, size: [u32; 2], scale: f32) -> Option<Image> {
-        let mut moves = self.0.moves.borrow_mut();
-        if self.0.in_use.get() {
-            let now = Instant::now();
-            if let Some(last) = self.0.last.replace(Some(now)) {
-                moves.advance(now - last);
-            }
-        } else {
-            self.0.last.set(None);
+    fn draw(&self, card: &mut Card, window: &Window, wanted: Wanted) -> Option<Drawn> {
+        let this = &self.0;
+        this.moving.set(wanted.shown && wanted.in_use && !wanted.still);
+        if !wanted.shown {
+            this.last.set(None);
+            return None;
         }
-        card.draw(size, scale, &moves)
+        let mut moves = this.moves.borrow_mut();
+        if moves.is_still() != wanted.still {
+            moves.keep_still(wanted.still);
+        }
+        moves.become_like(wanted.look);
+        moves.feel(wanted.mood);
+        self.follow_banner(card, &mut moves, wanted.banner);
+        let now = Instant::now();
+        if let Some(last) = this.last.replace(this.moving.get().then_some(now)) {
+            moves.advance(now - last);
+        }
+
+        let (size, scale) = (window.size(), window.scale_factor());
+        this.part.set(wanted.part);
+        let room = Room {
+            size: [size.width, size.height],
+            scale: wanted.part * scale,
+        };
+        let new = card.draw(room, &moves);
+        Some(Drawn {
+            lines: new.lines,
+            banner: new.banner,
+            mark: self.mark(logo::point_for(MARK * room.scale), &moves),
+        })
     }
 
-    /// Whether it asks for the next frame by itself.
-    pub fn moves(&self) -> bool {
-        self.0.in_use.get() && !self.0.moves.borrow().is_still()
+    /// Works out its colours when it's another one, or can't be shown.
+    fn follow_banner(&self, card: &Card, moves: &mut Moves, banner: Option<Image>) {
+        let mut last = self.0.banner.borrow_mut();
+        if *last == banner {
+            return;
+        }
+        let squares = banner
+            .as_ref()
+            .and_then(Image::to_rgba8_premultiplied)
+            .and_then(|picture| banner::squares(&picture));
+        moves.show_banner(false);
+        if let Some(squares) = &squares {
+            card.take_colours(squares);
+            moves.show_banner(true);
+        }
+        *last = banner;
+    }
+
+    /// The logo, when it isn't as it was.
+    fn mark(&self, point: u32, moves: &Moves) -> Option<Image> {
+        let part = |of: f32| (of * 255.0).round() as u8;
+        // As many steps as can be seen: the corners have 28, and the light more.
+        let open = (moves.open() * 28.0).round() / 28.0;
+        let mark = (point, part(open), part(moves.lit));
+        if self.0.mark.replace(Some(mark)) == Some(mark) {
+            return None;
+        }
+        Some(Image::from_rgba8_premultiplied(logo::logo(
+            point, open, moves.lit,
+        )))
     }
 
     /// Told before each frame, to measure them.
@@ -108,34 +184,13 @@ impl Background {
         *self.0.on_frame.borrow_mut() = Some(Box::new(told));
     }
 
-    pub fn use_it(&self, in_use: bool) {
-        if self.0.in_use.replace(in_use) != in_use {
-            self.again();
-        }
-    }
-
-    /// Windows shows no animations, or shows them again.
-    pub fn keep_still(&self, still: bool) {
-        self.0.moves.borrow_mut().keep_still(still);
-        self.again();
-    }
-
-    pub fn become_like(&self, look: Look) {
-        self.0.moves.borrow_mut().become_like(look);
-        self.again();
-    }
-
     /// Where the mouse is in the window, in Slint's pixels, or nothing when it left.
     pub fn point(&self, at: Option<[f32; 2]>) {
-        let part = Cell::new(1.0);
-        (self.0.window)(&|window: &Window| {
-            let (size, scale) = (window.size(), window.scale_factor());
-            part.set(grown(size.width as f32 / scale, size.height as f32 / scale));
-        });
+        let part = self.0.part.get();
         self.0
             .moves
             .borrow_mut()
-            .point(at.map(|at| at.map(|along| along / part.get())));
+            .point(at.map(|at| at.map(|along| along / part)));
     }
 
     /// A press where the mouse is.
@@ -143,23 +198,59 @@ impl Background {
         self.0.moves.borrow_mut().press();
     }
 
-    fn again(&self) {
+    /// Something changed that Slint can't see: it draws the window again.
+    pub fn again(&self) {
         (self.0.window)(&Window::request_redraw);
     }
 }
 
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn it_grows_with_the_window_between_its_two_ends() {
-        assert_eq!(grown(1920.0, 1080.0), 1.0);
-        assert_eq!(grown(2560.0, 1440.0), BIGGEST);
-        assert_eq!(grown(3840.0, 2160.0), BIGGEST);
-        assert_eq!(grown(1280.0, 720.0), SMALLEST);
-        assert_eq!(grown(800.0, 600.0), SMALLEST);
-        // The side with less room decides.
-        assert_eq!(grown(2560.0, 1080.0), 1.0);
-    }
+/// Puts the background behind a window that has `Scene`, `Place` and `Mood` from `scene.slint`: this crate's own, or the
+/// app's.
+#[macro_export]
+macro_rules! background_of {
+    ($window:expr) => {{
+        use slint::Global as _;
+        let background = $crate::Background::behind(
+            $window,
+            |window| {
+                let scene = Scene::get(window);
+                let banner = scene.get_banner_of();
+                $crate::Wanted {
+                    shown: scene.get_shown(),
+                    in_use: scene.get_in_use(),
+                    still: scene.get_still(),
+                    look: match scene.get_place() {
+                        Place::Opening => $crate::Look::OPENING,
+                        Place::SignIn => $crate::Look::SIGN_IN,
+                        Place::Browser => $crate::Look::BROWSER,
+                        Place::Person => $crate::Look::PERSON,
+                        Place::Stopped => $crate::Look::STOPPED,
+                    },
+                    mood: match scene.get_mood() {
+                        MarkMood::Calm => $crate::Mood::Calm,
+                        MarkMood::Working => $crate::Mood::Working,
+                        MarkMood::Trying => $crate::Mood::Trying,
+                        MarkMood::Out => $crate::Mood::Out,
+                    },
+                    banner: (scene.get_place() == Place::Person && banner.size().width > 0).then_some(banner),
+                    part: scene.get_part(),
+                }
+            },
+            |window, new| {
+                let scene = Scene::get(window);
+                if let Some(lines) = new.lines {
+                    scene.set_lines(lines);
+                }
+                if let Some(banner) = new.banner {
+                    scene.set_banner(banner);
+                }
+                if let Some(mark) = new.mark {
+                    scene.set_mark(mark);
+                }
+            },
+        );
+        let again = background.clone();
+        Scene::get($window).on_wake(move || again.again());
+        background
+    }};
 }

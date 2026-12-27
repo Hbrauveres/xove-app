@@ -2,7 +2,7 @@
 //! frames it reached. The mouse is made up: the real one isn't touched. With a file's name it only saves a picture.
 use slint::{ComponentHandle, Timer, TimerMode};
 use std::{cell::RefCell, error::Error, path::PathBuf, rc::Rc, time::Duration, time::Instant};
-use xove_design::{Behind, background_of_behind};
+use xove_design::{Behind, Place, background_of_behind};
 
 const SETTLES: Duration = Duration::from_secs(2);
 const LASTS: Duration = Duration::from_secs(8);
@@ -12,12 +12,20 @@ pub fn run(picture: Option<PathBuf>) -> Result<(), Box<dyn Error>> {
     slint::BackendSelector::new().require_d3d().select()?;
     let window = Behind::new()?;
     let background = background_of_behind(&window);
-    background.use_it(true);
+    window.set_banner_of(crate::example());
     if let Some(file) = picture {
-        background.keep_still(true);
+        let places = [
+            ("person", Place::Person),
+            ("sign-in", Place::SignIn),
+            ("stopped", Place::Stopped),
+        ];
+        let named = |name: &str| file.file_stem().is_some_and(|file| file == name);
+        if let Some((_, place)) = places.into_iter().find(|(name, _)| named(name)) {
+            window.set_place(place);
+        }
         let (shown, failed) = (window.as_weak(), Rc::new(RefCell::new(None)));
         let error = failed.clone();
-        Timer::single_shot(Duration::from_millis(600), move || {
+        Timer::single_shot(Duration::from_millis(2500), move || {
             let saved = shown.upgrade().map(|window| crate::save(window.window(), file));
             *error.borrow_mut() = saved.and_then(Result::err);
             let _ = slint::quit_event_loop();
@@ -29,7 +37,7 @@ pub fn run(picture: Option<PathBuf>) -> Result<(), Box<dyn Error>> {
 
     let frames: Rc<RefCell<Vec<Instant>>> = Rc::default();
     let (seen, moved, started) = (frames.clone(), background.clone(), Instant::now());
-    let mut pressed = 0;
+    let (shown, mut pressed) = (window.as_weak(), 0);
     background.on_frame(move || {
         seen.borrow_mut().push(Instant::now());
         let time = started.elapsed().as_secs_f32();
@@ -37,6 +45,11 @@ pub fn run(picture: Option<PathBuf>) -> Result<(), Box<dyn Error>> {
             960.0 + 700.0 * (time * 1.7).sin(),
             540.0 + 380.0 * (time * 2.3).cos(),
         ]));
+        if time > 6.0
+            && let Some(window) = shown.upgrade()
+        {
+            window.set_place(Place::Person);
+        }
         if time as u32 > pressed {
             pressed = time as u32;
             moved.press();
