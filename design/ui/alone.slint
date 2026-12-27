@@ -1,6 +1,6 @@
 // The screen for when Xovê can't go on: a sign, a title, a line and a button, with nothing else in the window.
 import { Button, ButtonKind } from "button.slint";
-import { Sign } from "logo.slint";
+import { Sign, Wordmark } from "logo.slint";
 import { Colours, Motion, Sizes, Space, Type } from "tokens.slint";
 import { Words } from "words.slint";
 
@@ -45,7 +45,7 @@ export component Alone inherits Rectangle {
     in property <string> action;
     in property <ButtonKind> kind: ButtonKind.plain;
     in property <bool> off;
-    // Without its words: only the background and the sign, lit, while there's nothing to say yet.
+    // Without its words: only the background, Xovê's name and the sign, lit, while there's nothing to say yet.
     in property <bool> quiet;
     // The sign tries to light up now and then. If not, its light is out.
     in property <bool> trying;
@@ -94,6 +94,12 @@ export component Alone inherits Rectangle {
     }
 
     Dots { way: mod(root.clock / Motion.drift, 1); }
+
+    Wordmark {
+        x: root.large ? Sizes.word-side-large : Sizes.word-side;
+        y: root.large ? Sizes.word-top-large : Sizes.word-top;
+        height: root.large ? Sizes.word-large : Sizes.word;
+    }
 
     // With a place and a size of its own, so the window isn't sized by what's in it.
     VerticalLayout {

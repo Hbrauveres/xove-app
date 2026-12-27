@@ -59,7 +59,6 @@ export component Topped inherits Window {
     in property <string> where;
     in property <string> tile;
     in property <bool> large;
-    in property <bool> named;
     in property <WindowButton> pointed;
     in property <bool> pressed;
     public function ask() { dialog.open(); }
@@ -82,7 +81,6 @@ export component Topped inherits Window {
             where: root.where;
             tile: root.tile;
             maximized: root.large;
-            named: root.named;
             pointed: root.pointed;
             pressed: root.pressed;
             used(button) => {
