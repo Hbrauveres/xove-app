@@ -75,6 +75,7 @@ impl ToastLine {
         };
         let id = gone.id;
         self.0.leaving.borrow_mut().push(Card { place: -1, ..gone });
+        // Whoever was on the last one isn't on what comes later: it would never leave.
         if self.0.line.borrow().is_empty() {
             self.0.held.set(false);
         }
@@ -99,11 +100,19 @@ impl ToastLine {
     fn add(&self, text: String, kind: ToastKind) {
         let first = {
             let mut line = self.0.line.borrow_mut();
-            // The same thing twice in a row is said once.
+            // The same thing twice in a row is said once, and has its whole time again.
             let again = line
                 .back()
                 .is_some_and(|last| last.text == text && last.kind == kind);
-            if text.is_empty() || again {
+            if text.is_empty() {
+                return;
+            }
+            if again {
+                let shows = line.len() == 1;
+                drop(line);
+                if shows {
+                    self.start();
+                }
                 return;
             }
             let id = self.0.last_id.get() + 1;
@@ -150,7 +159,7 @@ impl ToastLine {
             });
             let mut pile: Vec<Card> = waiting.collect();
             pile.reverse();
-            pile.extend(leaving.iter().cloned());
+            pile.extend(leaving.iter().rev().cloned());
             pile
         };
         (self.0.draw)(&pile);

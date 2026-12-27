@@ -770,3 +770,156 @@ fn nothing_moves_when_windows_shows_no_animations() {
     open.settle();
     assert_eq!(on_its_way(&open, pile).len(), 1);
 }
+
+#[test]
+fn a_menu_whose_piece_goes_away_doesnt_keep_the_next_ones_from_opening() {
+    for next in ["More", "dialog"] {
+        let open = Open::new();
+        open.window.set_with_row(true);
+        open.settle();
+        open.click("Row");
+        assert_eq!(open.popups(), 1);
+        open.window.set_with_row(false);
+        open.settle();
+        assert_eq!(open.popups(), 0);
+        if next == "dialog" {
+            open.window.invoke_open_dialog();
+        } else {
+            open.click(next);
+        }
+        open.settle();
+        open.wait(0.3);
+        open.settle();
+        assert_eq!(open.popups(), 1, "{next}");
+    }
+}
+
+#[test]
+fn a_field_that_appears_behind_a_dialog_doesnt_take_the_keyboard() {
+    let open = Open::new();
+    open.window.invoke_open_dialog();
+    open.settle();
+    open.window.set_late(true);
+    open.settle();
+    open.write("hello");
+    assert_eq!(open.typed("Late"), "");
+    open.key(Key::Return);
+    assert_eq!(open.did(), ["cancelled"]);
+}
+
+#[test]
+fn what_opens_and_closes_in_the_same_moment_leaves_nothing_behind() {
+    for preference in [MotionPreference::NoPreference, MotionPreference::Reduced] {
+        let open = Open::moving(preference);
+        open.window.invoke_open_and_close();
+        open.wait(0.5);
+        open.click("Before");
+        assert_eq!((open.popups(), open.did()), (0, vec!["before".to_owned()]));
+    }
+}
+
+#[test]
+fn a_click_outside_leaves_no_outline_even_after_the_arrows() {
+    let open = Open::new();
+    let outlines = || {
+        let rings = ElementQuery::from_root(&open.window)
+            .match_inherits("Ring")
+            .find_all();
+        rings.len()
+    };
+    open.click("More");
+    open.key(Key::DownArrow);
+    open.click_at(LogicalPosition::new(5.0, 700.0), PointerEventButton::Left);
+    assert_eq!((open.popups(), outlines()), (0, 0));
+    // A key that does nothing there isn't moving with the keyboard.
+    open.click("More");
+    open.key(Key::Shift);
+    open.key(Key::Escape);
+    assert_eq!((open.popups(), outlines()), (0, 0));
+    open.window.invoke_open_dialog();
+    open.settle();
+    open.key(Key::Tab);
+    assert_eq!(outlines(), 1);
+    open.click_at(LogicalPosition::new(5.0, 700.0), PointerEventButton::Left);
+    assert_eq!((open.popups(), outlines()), (0, 0));
+}
+
+#[test]
+fn a_second_dialog_waits_for_the_first() {
+    let open = Open::new();
+    open.window.invoke_open_asking();
+    open.settle();
+    open.write("So");
+    open.window.invoke_open_dialog();
+    open.window.invoke_open_asking();
+    open.settle();
+    assert_eq!(open.popups(), 1);
+    // What was typed in the first is still safe from a click outside.
+    open.click_at(LogicalPosition::new(5.0, 700.0), PointerEventButton::Left);
+    assert_eq!(open.typed("Type Sofá to confirm"), "So");
+    open.key(Key::Escape);
+    open.settle();
+    assert!(open.there("Delete Sofá?") && open.popups() == 1);
+}
+
+#[test]
+fn of_many_menus_asked_for_at_once_only_the_last_opens() {
+    for preference in [MotionPreference::NoPreference, MotionPreference::Reduced] {
+        let open = Open::moving(preference);
+        open.window.invoke_open_three();
+        open.settle();
+        open.wait(0.3);
+        open.wait(0.3);
+        assert!(open.there("Here") && open.popups() == 1);
+        open.key(Key::Escape);
+        open.wait(0.2);
+        open.wait(0.4);
+        assert_eq!(open.popups(), 0);
+    }
+}
+
+#[test]
+fn toasts_dismissed_one_right_after_the_other_stay_the_same_ones() {
+    let open = Open::new();
+    for text in ["one", "two", "three"] {
+        open.toasts.good(text);
+    }
+    open.settle();
+    open.click("Dismiss");
+    open.click("Dismiss");
+    assert_eq!(pile(&open).len(), 3);
+    open.wait(0.4);
+    assert_eq!(pile(&open).len(), 1);
+}
+
+#[test]
+fn the_same_message_again_has_its_whole_time() {
+    let open = Open::new();
+    open.toasts.bad("No connection");
+    open.wait(5.0);
+    open.toasts.bad("No connection");
+    open.wait(5.0);
+    assert_eq!(open.toast().as_deref(), Some("No connection"));
+    open.wait(1.1);
+    assert_eq!(open.toast(), None);
+}
+
+#[test]
+fn a_field_that_goes_off_closes_its_menu() {
+    let open = Open::new();
+    open.right_click("Word");
+    assert_eq!(open.popups(), 1);
+    open.window.set_field_off(true);
+    open.settle();
+    assert_eq!(open.popups(), 0);
+}
+
+#[test]
+fn what_is_dictated_in_a_dialog_is_as_safe_as_what_is_typed() {
+    let open = Open::new();
+    open.window.invoke_open_asking();
+    open.settle();
+    open.piece("Type Sofá to confirm").set_accessible_value("So");
+    open.click_at(LogicalPosition::new(5.0, 700.0), PointerEventButton::Left);
+    assert_eq!(open.popups(), 1);
+}

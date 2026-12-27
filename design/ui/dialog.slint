@@ -3,6 +3,7 @@ import { Button, ButtonKind, IconButton } from "button.slint";
 import { FaceSize, Initials } from "faces.slint";
 import { Floating, Panel } from "floating.slint";
 import { Icons } from "icons.slint";
+import { Keyboard } from "press.slint";
 import { Toasts, ToastView } from "toast.slint";
 import { Words } from "words.slint";
 
@@ -28,7 +29,7 @@ export component Dialog inherits Rectangle {
     private property <bool> wanted;
     private property <bool> leaving;
     // The menu that's open, or the dialog before this one, gives the keyboard back first.
-    private property <bool> busy: Floating.menu-open || Floating.dialog-leaving;
+    private property <bool> busy: Floating.menu-open || Floating.dialog-open;
 
     // From 0, gone, to 1, in its place.
     private property <float> shown: 0;
@@ -43,6 +44,9 @@ export component Dialog inherits Rectangle {
     height: 100%;
 
     public function open() {
+        if root.is-open {
+            return;
+        }
         if root.busy {
             root.wanted = true;
             Floating.close-menu += 1;
@@ -55,9 +59,18 @@ export component Dialog inherits Rectangle {
         root.wanted = false;
         if pop.is-open {
             root.leaving = true;
-            Floating.dialog-leaving = true;
             root.shown = 0;
+            // Nobody had seen it yet, or nothing moves here: no change of `shown` will come.
+            if root.shown == 0 {
+                root.gone();
+            }
         }
+    }
+
+    function gone() {
+        pop.close();
+        root.leaving = false;
+        Floating.dialog-open = false;
     }
 
     function show-now() {
@@ -66,6 +79,8 @@ export component Dialog inherits Rectangle {
         Floating.field-starts = true;
         Floating.dialog-open = true;
         pop.show();
+        // Its own field has appeared by now. One that appears later, behind it, doesn't take the keyboard.
+        Floating.field-starts = false;
         root.shown = 1;
     }
 
@@ -85,17 +100,25 @@ export component Dialog inherits Rectangle {
 
     changed shown => {
         if root.leaving && root.shown == 0 {
-            pop.close();
-            root.leaving = false;
-            Floating.dialog-open = false;
-            Floating.field-starts = false;
-            Floating.dialog-leaving = false;
+            root.gone();
         }
     }
 
-    changed busy => {
+    changed busy => { root.take-turn(); }
+
+    function take-turn() {
         if root.wanted && !root.busy {
             root.show-now();
+        }
+    }
+
+    // What had the open menu may be gone from the window, and it can't say so any more.
+    Timer {
+        interval: Motion.too-long;
+        running: root.wanted && !Floating.dialog-open;
+        triggered => {
+            Floating.menu-open = false;
+            root.take-turn();
         }
     }
 
@@ -125,6 +148,11 @@ export component Dialog inherits Rectangle {
                 }
 
                 TouchArea {
+                    pointer-event(event) => {
+                        if event.kind == PointerEventKind.down {
+                            Keyboard.in-use = false;
+                        }
+                    }
                     clicked => {
                         if !Floating.typed {
                             root.cancel();

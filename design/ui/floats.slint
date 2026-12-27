@@ -15,6 +15,12 @@ export component Floats inherits Window {
     in-out property <bool> glow: true;
     public function open-dialog() { dialog.open(); }
     public function open-asking() { asking.open(); }
+    public function open-and-close() { dialog.open(); dialog.close(); opener.menu(); opener.close(); }
+    public function open-three() { opener.menu(); pointed.open-at(10px, 10px); opener.menu(); pointed.open-at(10px, 10px); }
+    // A piece with a menu, and a field, that come and go.
+    in property <bool> with-row;
+    in property <bool> late;
+    in property <bool> field-off;
     preferred-width: 1280px;
     preferred-height: 720px;
 
@@ -36,13 +42,15 @@ export component Floats inherits Window {
         }
     }
 
-    field := Field { x: 20px; y: 20px; width: 260px; name: "Word"; }
+    field := Field { x: 20px; y: 20px; width: 260px; name: "Word"; off: root.field-off; }
     before := Button { x: 20px; y: 100px; text: "Before"; clicked => { root.did("before"); } }
     opener := Button {
         x: root.button-x;
         y: root.button-y;
         width: 100px;
         text: "More";
+        public function menu() { menu.open(); }
+        public function close() { menu.close(); }
         clicked => { menu.open(); }
         menu := PopMenu {
             name: "More for this";
@@ -64,6 +72,17 @@ export component Floats inherits Window {
             }
         }
     }
+    if root.with-row: Button {
+        x: 20px;
+        y: 300px;
+        text: "Row";
+        clicked => { its.open(); }
+        its := PopMenu {
+            name: "More for the row";
+            entries: [{ id: "row", text: "Use it" }];
+        }
+    }
+    if root.late: Field { x: 20px; y: 400px; width: 260px; name: "Late"; }
     dialog := Dialog {
         title: "Delete Sofá?";
         effect: "Its chat, events, roles and invites are deleted for everyone. This cannot be undone.";

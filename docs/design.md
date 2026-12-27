@@ -31,7 +31,7 @@ The fonts are in `design/fonts/`, with their licences, and go inside the program
   | State | Look |
   | --- | --- |
   | Pointed at | It lights up: its fill, its edge and its quieter words. White pieces get darker |
-  | Pressed | Darker, and its shape dips and springs back. Its words stay still: Slint cuts letters while they change size |
+  | Pressed | Darker. A button, a check or a tag also dips and springs back, and a toggle's knob stretches. Words stay still: Slint cuts letters while they change size |
   | Reached with the keyboard | A 2 px white outline. **Only the keyboard brings it:** a click never does, not even in a field, and it goes when the mouse gets to a piece |
   | Being written in | A field stays lit |
   | Off | Faded, and it doesn't react |
@@ -47,23 +47,24 @@ The fonts are in `design/fonts/`, with their licences, and go inside the program
 - **Only "is typing" and the sleeping logo move by themselves.** The window is drawn again for as long as they do, so don't add another lightly.
 - **Nothing moves when Windows shows no animations.** Slint skips `animate` by itself. What repeats for ever has to look right standing still.
 - **Something slow fades in its colour, not with `opacity`.** Slint moves what's half see-through by whole pixels, and slowly that stutters.
-- **Flat.** What floats is one solid colour with a thin edge and a soft shadow. Nothing is shaded to look raised, and nothing is see-through.
+- **Flat.** What floats is one solid colour with a thin edge and a soft shadow. Nothing is shaded to look raised, and nothing is see-through. Only a toast has light inside it: its colour, the same all around.
 
 ## What floats
 
 A window that uses any of these ends with `Above { }`, its last piece. It tells the others how big the window is, and shows the toasts.
 
+- **The window** needs room for the biggest of them, so give it a `min-width` and a `min-height`: they don't scroll.
 - **A menu** (`PopMenu`) goes inside what opens it, and takes its rows as a list. `open()` opens it beside that, `open-at(x, y)` at the pointer. It flips to stay inside the window, and says what was chosen by its `id`. One is open at a time.
-- **A dialog** (`Dialog`) says what will happen before it does. `confirmed` is the only way anything changes: Cancel, the × and Escape close it. So does a click outside, unless something was typed. When it can't be undone, the keyboard starts on Cancel. What's written inside it, such as a field, goes under its title.
+- **A dialog** (`Dialog`) goes straight inside the window, never in a row or behind an `if`. It says what will happen before it does. `confirmed` is the only way anything changes: Cancel, the × and Escape close it. So does a click outside, unless something was typed. When it can't be undone, the keyboard starts on Cancel. What's written inside it, such as a field, goes under its title.
 - **A toast** says one line, without taking the keyboard. It comes from Rust, through the window's `ToastLine`:
 
-  | | Its sign | It stays |
+  | | Its colour and icon | It stays |
   | --- | --- | --- |
-  | `good` | A green circle with a check | 3 seconds |
-  | `warning` | A yellow triangle: it went on, but there's something to know | 6 seconds |
-  | `bad` | A red circle with a ×: it didn't work | 6 seconds |
+  | `good` | Green, a circle with a check | 3 seconds |
+  | `warning` | Yellow, a triangle: it went on, but there's something to know | 6 seconds |
+  | `bad` | Red, a circle with a ×: it didn't work | 6 seconds |
 
-  The sign glows in its own shape. One shows at a time, and up to two of the ones waiting are piled behind it. It stays while the mouse or the keyboard is on it.
+  Its whole edge lights up in that colour and shines inwards; the icon is small and plain, for who can't tell the colours apart. Only the one in front is lit. One shows at a time, and up to two of the ones waiting are piled behind it. It stays while the mouse or the keyboard is on it.
 
 ## The keyboard and screen readers
 

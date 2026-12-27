@@ -139,7 +139,6 @@ export component Dropdown inherits Rectangle {
         at: root.at;
         opening => { root.follow(); }
         key(event) => {
-            Keyboard.in-use = true;
             if event.text == Key.Return || event.text == Key.Space {
                 // Not the repeats of the press that opened it.
                 if !event.repeat {
@@ -180,6 +179,7 @@ export component Dropdown inherits Rectangle {
                 height: Sizes.list-row;
                 border-radius: Sizes.list-row-corner;
                 background: touch.pressed ? Colours.raised : Colours.none;
+                animate background { duration: Motion.touch; }
 
                 accessible-role: list-item;
                 accessible-label: option;

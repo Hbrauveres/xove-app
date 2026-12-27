@@ -48,6 +48,10 @@ export global Colours {
     // The toasts waiting behind the one in front, each darker.
     out property <color> toast-next: #111114;
     out property <color> toast-after: #0e0e10;
+    // How much of its colour the edge of a toast has, and the light inside it.
+    out property <float> toast-edge: 0.75;
+    out property <float> toast-glow-wide: 0.34;
+    out property <float> toast-glow-near: 0.38;
 
     // One shade lighter when pointed at, one shade darker when pressed.
     out property <Shades> raised-shades: { rest: #1e1e22, pointed: #323239, pressed: #17171a };
@@ -130,6 +134,8 @@ export global Motion {
     out property <float> check-from: 0.4;
     out property <duration> arrive: 200ms;
     out property <duration> leave: 130ms;
+    // For waiting on what leaves: longer than `leave`.
+    out property <duration> too-long: 250ms;
     out property <duration> glide: 160ms;
     out property <duration> flip: 220ms;
     // One calm breath, in and out.
@@ -218,7 +224,10 @@ export global Sizes {
     out property <length> toast-least: 280px;
     out property <length> toast-corner: 16px;
     out property <length> toast-side: 14px;
-    out property <length> toast-sign: 22px;
+    out property <length> toast-sign: 18px;
+    // How far its light reaches.
+    out property <length> toast-glow-wide: 22px;
+    out property <length> toast-glow-near: 7px;
     // How far each one waiting shows over the one in front, and how much narrower it is.
     out property <length> toast-peek: 8px;
     out property <length> toast-narrower: 28px;

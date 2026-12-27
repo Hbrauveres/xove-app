@@ -106,7 +106,7 @@ fn every_icon_of_the_design_is_there() {
         mic-off monitor moon more-small panel people person picture plus poll reply screen search settings share \
         share-screen shield side-panel sliders sound sound-muted speaker star stop swap theatre tiles \
         coffee crown-solid star-solid \
-        alert sign-out trash";
+        alert done failed sign-out trash";
     let icons = fs::read_to_string(ui().join("icons.slint")).unwrap();
     for name in sheet.split_whitespace() {
         assert!(

@@ -1,4 +1,4 @@
-import { Colours, Motion, Shades, Sizes, Space, TextStyle, Type } from "tokens.slint";
+import { Colours, Motion, Sizes, Space, TextStyle, Type } from "tokens.slint";
 import { Floating } from "floating.slint";
 import { PopMenu } from "menu.slint";
 import { Keyboard, Pose, Ring } from "press.slint";
@@ -44,6 +44,12 @@ component Writing inherits Rectangle {
         menu.open-at(x, y);
     }
 
+    changed off => {
+        if root.off {
+            menu.close();
+        }
+    }
+
     menu := PopMenu {
         name: @tr("Text");
         wide: Sizes.menu-text;
@@ -54,6 +60,10 @@ component Writing inherits Rectangle {
             { id: "all", text: @tr("Select all"), line: true, off: input.text == "" },
         ];
         chosen(id) => {
+            if root.off {
+                return;
+            }
+            Floating.typed = Floating.typed || id == "cut" || id == "paste";
             if id == "cut" {
                 input.cut();
             } else if id == "copy" {
@@ -166,6 +176,7 @@ export component Field inherits Writing {
     accessible-action-set-value(value) => {
         if !root.off {
             root.text = value;
+            Floating.typed = true;
             root.edited();
         }
     }
@@ -189,6 +200,7 @@ export component NumberField inherits Writing {
         let right = clamp(number, root.least, root.most);
         if right != root.value {
             root.value = right;
+            Floating.typed = true;
             root.changed-to(right);
         }
         root.text = root.value;

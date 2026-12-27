@@ -302,7 +302,6 @@ export component PopMenu inherits Rectangle {
         at: root.at;
         opening => { root.at = Keyboard.in-use ? root.usable(0, 1) : -1; }
         key(event) => {
-            Keyboard.in-use = true;
             if event.text == Key.Return || event.text == Key.Space {
                 // Not the repeats of the press that opened it.
                 if !event.repeat {

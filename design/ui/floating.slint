@@ -8,8 +8,6 @@ export global Floating {
     in-out property <length> height;
     in-out property <bool> menu-open;
     in-out property <bool> dialog-open;
-    // A dialog is on its way out. The next one waits, or the keyboard would go back to the wrong place.
-    in-out property <bool> dialog-leaving;
     // Counts up to ask the open menu to close.
     in-out property <int> close-menu;
     // The first field to appear in the dialog that's opening takes the keyboard.

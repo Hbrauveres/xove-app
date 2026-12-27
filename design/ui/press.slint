@@ -61,8 +61,9 @@ export component Press inherits Rectangle {
     out property <bool> has-focus: keys.has-focus;
     out property <bool> ringed: root.pose == Pose.keyboard || (keys.has-focus && Keyboard.in-use);
     private property <bool> held;
-    // How big its shape is right now: it gives under a press, and springs back.
+    // How small its shape gets under a press.
     in property <float> gives: Motion.gives;
+    // How big it is right now: it gives, and springs back.
     out property <float> scale: root.pressed ? root.gives : 1;
     animate scale { duration: root.pressed ? Motion.press : Motion.release; easing: ease-out-quart; }
 
