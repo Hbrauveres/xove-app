@@ -1,15 +1,17 @@
 import { Colours, Sizes, Type } from "tokens.slint";
 import { Words } from "words.slint";
 
-export enum FaceSize { normal, medium, large, huge, tiny, card, card-large }
+export enum FaceSize { normal, medium, large, huge, tiny, column }
 
 // Silent: for a face beside its own name, which a screen reader would hear twice.
 export component Initials inherits Rectangle {
     in property <string> initials;
     in property <FaceSize> size;
-    width: root.size == FaceSize.huge ? Sizes.face-huge : root.size == FaceSize.large ? Sizes.face-large
+    // For one that grows with the window.
+    in property <float> part: 1;
+    width: root.part * (root.size == FaceSize.huge ? Sizes.face-huge : root.size == FaceSize.large ? Sizes.face-large
         : root.size == FaceSize.medium ? Sizes.face-medium : root.size == FaceSize.tiny ? Sizes.face-tiny
-        : root.size == FaceSize.card ? Sizes.face-card : root.size == FaceSize.card-large ? Sizes.face-card-large : Sizes.face;
+        : root.size == FaceSize.column ? Sizes.face-column : Sizes.face);
     height: self.width;
     // A person is round, a room is square.
     in property <bool> square;
@@ -24,9 +26,9 @@ export component Initials inherits Rectangle {
     }
     if root.picture.width == 0: Words {
         text: root.initials;
-        style: root.size == FaceSize.huge ? Type.face-huge : root.size == FaceSize.large ? Type.face-large
+        style: Type.sized(root.size == FaceSize.huge ? Type.face-huge : root.size == FaceSize.large ? Type.face-large
             : root.size == FaceSize.medium ? Type.face-medium : root.size == FaceSize.tiny ? Type.face-tiny
-            : root.size == FaceSize.card ? Type.face-card : root.size == FaceSize.card-large ? Type.face-card-large : Type.face;
+            : root.size == FaceSize.column ? Type.face-column : Type.face, root.part);
     }
 }
 

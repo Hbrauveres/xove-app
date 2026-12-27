@@ -6,6 +6,7 @@ mod card;
 mod logo;
 mod moves;
 
+pub use banner::squares as banner_squares;
 pub use moves::{Look, Mood};
 
 use card::{Card, Room};

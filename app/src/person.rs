@@ -1,5 +1,5 @@
-//! Whose account it is, on the card that asks: their name, picture and banner, made ready before the card shows them.
-use crate::{AppWindow, Banner, Person};
+//! Whose account it is, on the screen that asks: their name, picture and banner, made ready before it shows them.
+use crate::{AppWindow, Person};
 use slint::{Image, SharedPixelBuffer, Weak};
 use std::{io::Cursor, time::Duration};
 use tokio::{sync::watch, time::timeout};
@@ -7,9 +7,9 @@ use xove_core::{
     api::Api,
     now::{Me, Now},
 };
-use xove_design::{Picture, Spot, banner_of, colour, drawn, from_code};
+use xove_design::{Picture, Spot, banner_squares, colour, drawn, from_code};
 
-/// How long the card waits for the pictures. After it, the person is shown without them.
+/// How long the screen waits for the pictures. After it, the person is shown without them.
 const PATIENCE: Duration = Duration::from_secs(3);
 /// More points than the API ever gives a picture.
 const LARGEST: u32 = 4096;
@@ -37,7 +37,6 @@ pub async fn follow(
                 let image = |picture: Option<Picture>| {
                     picture.map(Image::from_rgba8_premultiplied).unwrap_or_default()
                 };
-                let [picture, light] = banner.map_or([None, None], |both| both.map(Some));
                 window.set_person(Person {
                     name: shown.name.as_str().into(),
                     first_name: first_name(&shown.name).into(),
@@ -45,10 +44,7 @@ pub async fn follow(
                     tag: tag(shown.code.as_str()).into(),
                     email: shown.email.as_str().into(),
                     picture: image(face),
-                    banner: Banner {
-                        picture: image(picture),
-                        light: image(light),
-                    },
+                    banner: image(banner),
                 });
             });
             if filled.is_err() {
@@ -62,7 +58,7 @@ pub async fn follow(
     }
 }
 
-async fn pictures(api: &Api, me: &Me) -> (Option<Picture>, Option<[Picture; 2]>) {
+async fn pictures(api: &Api, me: &Me) -> (Option<Picture>, Option<Picture>) {
     let get = async |path: Option<&str>| {
         let bytes = timeout(PATIENCE, api.picture(path?)).await.ok()?.ok()?;
         Some(bytes)
@@ -75,7 +71,7 @@ async fn pictures(api: &Api, me: &Me) -> (Option<Picture>, Option<[Picture; 2]>)
         let banner = banner
             .and_then(|bytes| decoded(&bytes, None))
             .or_else(|| drawn(&spots(&me)));
-        (face, banner.and_then(|picture| banner_of(&picture)))
+        (face, banner.and_then(|picture| banner_squares(&picture)))
     });
     made.await.unwrap_or_default()
 }

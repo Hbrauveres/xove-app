@@ -357,11 +357,14 @@ mod tests {
         let window = AppWindow::new().unwrap();
         window.show().unwrap();
         mock_elapsed_time(Duration::from_millis(100));
-        assert!(says(&window, "Xovê") && !says(&window, "Connection lost"));
+        for words in ["Xovê", "Entering Xovê", "Loading"] {
+            assert!(says(&window, words), "{words}");
+        }
+        assert!(!says(&window, "Connection lost"));
         window.set_showing(Showing::App);
         for _ in 0..20 {
             mock_elapsed_time(Duration::from_millis(20));
-            assert!(!says(&window, "Connection lost") && !says(&window, "Try now"));
+            assert!(!says(&window, "Connection lost") && !says(&window, "Retry now"));
         }
     }
 
@@ -374,12 +377,12 @@ mod tests {
             (
                 Showing::NoConnection,
                 8,
-                ["Connection lost", "Retrying in 8 s.", "Try now"],
+                ["Connection lost", "Retrying in 8 s.", "Retry now"],
             ),
             (
                 Showing::NoConnection,
                 -1,
-                ["Connection lost", "Connecting", "Try now"],
+                ["Connection lost", "Connecting", "Retry now"],
             ),
             (
                 Showing::TooMany,
@@ -387,7 +390,7 @@ mod tests {
                 [
                     "Too many open",
                     "Close Xovê on another device. Retrying in 3 s.",
-                    "Try now",
+                    "Retry now",
                 ],
             ),
             (
@@ -427,6 +430,66 @@ mod tests {
         }
     }
 
+    fn enter(window: &AppWindow) {
+        use slint::platform::{Key, WindowEvent};
+        let text: slint::SharedString = Key::Return.into();
+        window
+            .window()
+            .dispatch_event(WindowEvent::KeyPressed { text: text.clone() });
+        window.window().dispatch_event(WindowEvent::KeyReleased { text });
+        settle();
+    }
+
+    #[test]
+    fn a_lost_connection_is_tried_again_by_the_keyboard_and_waits_during_a_try() {
+        i_slint_backend_testing::init_no_event_loop();
+        let window = AppWindow::new().unwrap();
+        window.show().unwrap();
+        let tries = Rc::new(Cell::new(0));
+        let count = tries.clone();
+        window.on_try_now(move || count.set(count.get() + 1));
+        let mood = || Scene::get(&window).get_mood();
+        assert_eq!(mood(), MarkMood::Working, "opening");
+        window.set_seconds(8);
+        window.set_showing(Showing::NoConnection);
+        settle();
+        assert_eq!(mood(), MarkMood::Trying);
+        enter(&window);
+        assert_eq!(tries.get(), 1);
+        window.set_seconds(-1);
+        settle();
+        assert_eq!(mood(), MarkMood::Working, "its light comes back");
+        enter(&window);
+        assert_eq!(tries.get(), 1, "already trying");
+        window.set_seconds(15);
+        settle();
+        enter(&window);
+        assert_eq!((tries.get(), mood()), (2, MarkMood::Trying));
+        window.set_showing(Showing::Crashed);
+        settle();
+        assert_eq!(mood(), MarkMood::Out);
+    }
+
+    #[test]
+    fn the_lines_follow_the_screen_and_stop_with_the_last_one() {
+        let window = signing_in();
+        let scene = Scene::get(&window);
+        for (showing, place) in [
+            (Showing::SignIn, Place::SignIn),
+            (Showing::Browser, Place::Browser),
+            (Showing::Finishing, Place::Browser),
+            (Showing::IsThisYou, Place::Person),
+            (Showing::TooMany, Place::Stopped),
+        ] {
+            window.set_showing(showing);
+            settle();
+            assert_eq!((scene.get_shown(), scene.get_place()), (true, place));
+        }
+        window.set_showing(Showing::App);
+        settle();
+        assert!(!scene.get_shown());
+    }
+
     fn signing_in() -> AppWindow {
         i_slint_backend_testing::init_no_event_loop();
         let window = AppWindow::new().unwrap();
@@ -451,7 +514,12 @@ mod tests {
             ),
             (
                 Showing::Browser,
-                &["Continue in your browser", "Open browser", "Cancel"],
+                &[
+                    "Continue in your browser",
+                    "Complete sign-in to return to Xovê.",
+                    "Open browser",
+                    "Cancel",
+                ],
             ),
             (
                 Showing::IsThisYou,
@@ -503,12 +571,12 @@ mod tests {
     }
 
     #[test]
-    fn nothing_scrolls_while_the_card_grows_to_its_next_step() {
+    fn nothing_scrolls_while_the_column_grows_to_its_next_step() {
         let window = signing_in();
         set_motion_preference(MotionPreference::NoPreference);
         window.window().set_size(slint::LogicalSize::new(1280.0, 720.0));
         settle();
-        // The keyboard goes to the step's button when the card is still as small as the one before.
+        // The keyboard goes to the step's button when the column is still as small as the one before.
         window.set_showing(Showing::IsThisYou);
         // As often as a screen draws.
         (0..100).for_each(|_| mock_elapsed_time(Duration::from_millis(8)));
@@ -519,10 +587,12 @@ mod tests {
             let top = found.absolute_position().y;
             (top, top + found.size().height)
         };
-        // The card is in the middle of what's under the bar, and what's in it keeps its distance from both its ends:
-        // `card-top` over the face, which has the person's name, and `card-under`.
-        let (face, foot) = (edges("Hugo Barros").0, edges("Use another account").1);
-        let middle = f32::midpoint(face - 36.0, foot + 30.0);
+        // It's in the middle of what's under the bar. The banner starts this much over the face, in a window this small.
+        let (banner, foot) = (
+            edges("Hugo Barros").0 - 78.0 * 2.0 / 3.0,
+            edges("Use another account").1,
+        );
+        let middle = f32::midpoint(banner, foot);
         assert!((middle - f32::midpoint(36.0, 720.0)).abs() <= 1.0, "{middle}");
     }
 
@@ -591,25 +661,16 @@ mod tests {
 
     #[test]
     fn enter_presses_what_each_step_is_for() {
-        use slint::platform::{Key, WindowEvent};
         let window = signing_in();
         let asked = Rc::new(Cell::new(0));
         let (google, me) = (asked.clone(), asked.clone());
         window.on_sign_in(move |_| google.set(google.get() + 1));
         window.on_its_me(move || me.set(me.get() + 10));
-        let enter = || {
-            let text: slint::SharedString = Key::Return.into();
-            window
-                .window()
-                .dispatch_event(WindowEvent::KeyPressed { text: text.clone() });
-            window.window().dispatch_event(WindowEvent::KeyReleased { text });
-            settle();
-        };
-        enter();
+        enter(&window);
         assert_eq!(asked.get(), 1);
         window.set_showing(Showing::IsThisYou);
         settle();
-        enter();
+        enter(&window);
         assert_eq!(asked.get(), 11);
     }
 
@@ -631,15 +692,13 @@ mod tests {
         let window = AppWindow::new().unwrap();
         let mut person = hugo();
         let picture = xove_design::drawn(&xove_design::from_code("CZ7ZYB3S")).unwrap();
-        let [banner, light] = xove_design::banner_of(&picture)
-            .unwrap()
-            .map(slint::Image::from_rgba8_premultiplied);
-        person.banner = Banner {
-            picture: banner,
-            light,
-        };
+        let squares = xove_design::banner_squares(&picture).unwrap();
+        person.banner = slint::Image::from_rgba8_premultiplied(squares);
         window.set_person(person);
         let toasts = signing::toasts(&window);
+        window.set_seconds(8);
+        window.set_in_use(true);
+        let _background = xove_design::background_of!(&window);
         let shown = window.as_weak();
         slint::spawn_local(async move {
             let window = shown.unwrap();
@@ -661,17 +720,19 @@ mod tests {
                     (tall * scale) as u32,
                 ));
                 for (name, showing) in [
+                    ("opening", Showing::Opening),
                     ("sign-in", Showing::SignIn),
                     ("browser", Showing::Browser),
                     ("is-this-you", Showing::IsThisYou),
                     ("failed", Showing::SignIn),
+                    ("stopped", Showing::NoConnection),
                 ] {
                     window.set_been_here(name == "failed");
                     if name == "failed" {
                         toasts.bad(signing::words_for(sign_in::Failed::NotCompleted));
                     }
                     window.set_showing(showing);
-                    let _ = wait(900).await;
+                    let _ = wait(1300).await;
                     let picture = window.window().take_snapshot().unwrap();
                     image::save_buffer(
                         folder.join(format!("{name}-{size}.png")),

@@ -12,10 +12,14 @@ pub const TONES: [usize; 2] = [32, 18];
 /// The darkest colour a line has: a dark banner still gives lines that can be seen.
 const LEAST: f32 = 205.0;
 
-/// The part of a picture that fills the banner, its middle, as `size` squares. None when there's nothing to see in it.
+/// The part of a picture that fills the banner, its middle, as one colour for each of its squares: they can be made away from the window. None when there's nothing to see in it.
 pub fn squares(from: &Picture) -> Option<Picture> {
     if from.as_slice().iter().all(|point| point.a == 0) {
         return None;
+    }
+    // They already are its squares.
+    if [from.width(), from.height()] == SQUARES.map(|side| side as u32) {
+        return Some(from.clone());
     }
     let (wide, tall) = (from.width() as f32, from.height() as f32);
     let scale = (wide / SHAPE[0]).min(tall / SHAPE[1]);
@@ -93,6 +97,12 @@ mod tests {
                 "{wide} by {tall}"
             );
         }
+    }
+
+    #[test]
+    fn its_squares_stay_as_they_are() {
+        let once = squares(&halves(440, 132, [250, 20, 20], [20, 20, 250])).unwrap();
+        assert_eq!(squares(&once).unwrap().as_slice(), once.as_slice());
     }
 
     #[test]

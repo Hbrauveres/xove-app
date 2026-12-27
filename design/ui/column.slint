@@ -1,0 +1,248 @@
+// The screens before Xovê is open: one column in the middle of the window, over the height lines. Everything in it is
+// sized by `part`, so it grows and shrinks with the window.
+import { Button } from "button.slint";
+import { CodeBoxes } from "code.slint";
+import { Face, FaceSize } from "faces.slint";
+import { GoogleMark } from "google.slint";
+import { Wordmark } from "logo.slint";
+import { Press } from "press.slint";
+import { Backdrop, MarkMood, Place, Scene, SceneBanner, SceneMark } from "scene.slint";
+import { Scrolls } from "scroll.slint";
+import { Colours, Motion, Sizes, Space, Type } from "tokens.slint";
+import { Words } from "words.slint";
+
+export component Column inherits Rectangle {
+    // The lines behind it, what the logo says, and whose banner the lines take their colours from.
+    in property <Place> place;
+    in property <MarkMood> mood;
+    in property <image> banner-of;
+    in property <bool> in-use;
+    // The window's bar covers this much of its top.
+    in property <length> bar;
+    // What's in it leaves before the next step comes. The background and the logo stay.
+    in property <bool> leaving;
+    // Its height goes from one step's to the next's, instead of jumping. Only then: a window being resized never waits.
+    in property <bool> changing;
+    // Whether what's in it starts under Xovê's logo, and whether the next step does too.
+    in property <bool> marked: true;
+    in property <bool> stays-marked: root.marked;
+    out property <bool> moving: back.moving;
+    out property <float> part: Scene.part;
+
+    private property <length> room: Sizes.column-room * root.part;
+    private property <float> seen: root.leaving ? 0 : 1;
+    animate seen { duration: root.leaving ? Motion.leave : Motion.arrive; easing: ease-out; }
+
+    clip: true;
+
+    back := Backdrop {
+        width: 100%;
+        height: 100%;
+        place: root.place;
+        mood: root.mood;
+        shown: root.visible;
+        in-use: root.in-use;
+        banner-of: root.banner-of;
+    }
+
+    Wordmark {
+        x: Math.round(Sizes.word-left * root.part / 1phx) * 1phx;
+        y: root.bar + Math.round(Sizes.word-top * root.part / 1phx) * 1phx;
+        large: root.part >= Sizes.word-grows;
+    }
+
+    box := Rectangle {
+        private property <length> free: root.height - root.bar;
+        // It stays whole in the window, and what doesn't fit scrolls inside it.
+        private property <length> whole: min(inside.whole, self.free);
+        x: Math.floor((parent.width - self.width) / 2 / 1phx) * 1phx;
+        y: root.bar + Math.floor((self.free - self.height) / 2 / 1phx) * 1phx;
+        width: Sizes.column * root.part + 2 * root.room;
+        height: self.whole;
+        animate height { duration: root.changing ? Motion.glide : 0ms; easing: ease-out-quart; }
+
+        inside := Scrolls {
+            x: 0;
+            y: 0;
+            width: 100%;
+            // At once, and not as the column grows to it: it never scrolls on the way.
+            height: box.whole;
+            Rectangle {
+                height: all.preferred-height;
+
+                Rectangle {
+                    y: root.room;
+                    height: Sizes.column-mark * root.part;
+                    private property <bool> seen: root.marked && root.stays-marked;
+                    opacity: self.seen ? 1 : 0;
+                    animate opacity { duration: self.seen ? Motion.arrive : Motion.leave; easing: ease-out; }
+                    SceneMark { }
+                }
+
+                all := VerticalLayout {
+                    x: 0;
+                    // It rises a little as it comes, and only fades as it leaves.
+                    y: root.leaving ? 0px : (1 - root.seen) * Sizes.arrive-from;
+                    width: 100%;
+                    alignment: start;
+                    padding: root.room;
+                    padding-top: root.room + (root.marked ? (Sizes.column-mark + Sizes.column-mark-gap) * root.part : 0px);
+                    opacity: root.seen;
+                    @children
+                }
+            }
+        }
+    }
+}
+
+// Whose account it is: their banner with the face over its edge, the name and the #tag.
+export component ColumnPerson inherits VerticalLayout {
+    in property <string> name;
+    in property <string> initials;
+    in property <string> tag;
+    in property <image> picture;
+    private property <float> part: Scene.part;
+    alignment: start;
+    padding-bottom: Sizes.column-tag-gap * root.part;
+
+    Rectangle {
+        height: (Sizes.column-face-down + Sizes.face-column + Sizes.column-face-gap) * root.part;
+        SceneBanner { y: 0; }
+        Face {
+            y: Sizes.column-face-down * root.part;
+            name: root.name;
+            initials: root.initials;
+            picture: root.picture;
+            size: FaceSize.column;
+            part: root.part;
+        }
+    }
+    Words {
+        text: root.name;
+        style: Type.sized(Type.column-name, root.part);
+        height: self.style.size * Type.column-line;
+        horizontal-alignment: center;
+        overflow: elide;
+    }
+    Words {
+        text: root.tag;
+        style: Type.sized(Type.column-tag, root.part);
+        height: self.style.size * Type.column-line;
+        color: Colours.text-muted;
+        horizontal-alignment: center;
+        accessible-role: AccessibleRole.text;
+        accessible-label: root.tag;
+    }
+}
+
+// What the screen is about: its title and what explains it, close to each other.
+export component ColumnWords inherits VerticalLayout {
+    in property <string> title;
+    in property <string> text;
+    private property <float> part: Scene.part;
+    alignment: start;
+
+    Words {
+        text: root.title;
+        style: Type.sized(Type.column-title, root.part);
+        height: self.style.size * Type.column-title-line;
+        horizontal-alignment: center;
+        accessible-role: AccessibleRole.text;
+        accessible-label: root.title;
+    }
+    Rectangle { height: Sizes.column-words-gap * root.part; }
+    // In as many lines as it takes.
+    Text {
+        text: root.text;
+        wrap: word-wrap;
+        horizontal-alignment: center;
+        color: Colours.text-mid;
+        font-family: Type.column-text.family; // own value: `Words` has one line, and this wraps
+        font-size: Type.column-text.size * root.part; // own value: the same
+        line-height-factor: Type.small-wrapped-line;
+        accessible-role: AccessibleRole.text;
+        accessible-label: root.text;
+    }
+}
+
+// What there's to do, apart from the words over it.
+export component ColumnActions inherits VerticalLayout {
+    alignment: start;
+    padding-top: Sizes.column-part-gap * Scene.part;
+    spacing: Sizes.column-gap * Scene.part;
+    @children
+}
+
+// As wide as the column, whatever it says.
+export component ColumnButton inherits Button {
+    cuts: true;
+    style: Type.sized(Type.column-button, Scene.part);
+    height: Sizes.column-button * Scene.part;
+    border-radius: Sizes.column-corner * Scene.part;
+}
+
+// Google asks for its own mark, in its own colours, beside the words.
+export component GoogleButton inherits ColumnButton {
+    private property <length> mark: Sizes.google * Scene.part;
+    mark-space: self.mark + Space.snug;
+    GoogleMark { x: root.mark-x; width: root.mark; }
+}
+
+// The way out, under the button: a line to press, with a question before it or none.
+export component ColumnFoot inherits VerticalLayout {
+    in property <string> question;
+    in property <string> action;
+    in property <bool> off;
+    callback clicked();
+    alignment: start;
+    HorizontalLayout {
+        alignment: center;
+        spacing: Space.small;
+        if root.question != "": Words {
+            text: root.question;
+            style: Type.sized(Type.column-foot, Scene.part);
+            color: Colours.text-mid;
+            accessible-role: AccessibleRole.text;
+            accessible-label: self.text;
+        }
+        Rectangle {
+            width: words.preferred-width;
+            height: words.preferred-height;
+            opacity: root.off ? Sizes.off : 1;
+            animate opacity { duration: Motion.touch; }
+            accessible-role: button;
+            accessible-label: root.action;
+            accessible-enabled: !root.off;
+            accessible-action-default => { press.act(); }
+            words := Words { text: root.action; style: Type.sized(Type.column-foot, Scene.part); }
+            Rectangle {
+                y: parent.height - self.height;
+                height: Sizes.line;
+                background: press.pointed ? Colours.text : Colours.line-lit;
+                animate background { duration: Motion.touch; }
+            }
+            press := Press { off: root.off; corner: Sizes.check-corner; done => { root.clicked(); } }
+        }
+    }
+}
+
+// A code to write, with its name over it.
+export component ColumnCode inherits VerticalLayout {
+    in property <bool> large: Scene.part >= Sizes.word-grows;
+    in property <string> name;
+    in-out property <string> code <=> boxes.code;
+    out property <bool> caret-shown: boxes.caret-shown;
+    callback accepted <=> boxes.accepted;
+    alignment: start;
+    spacing: Space.small;
+
+    Words {
+        text: root.name;
+        style: root.large ? Type.column-foot : Type.small;
+        color: Colours.text-muted;
+    }
+    boxes := CodeBoxes {
+        name: root.name;
+        large: root.large;
+    }
+}

@@ -47,51 +47,33 @@ fn stands_out(strip: &[[u8; 3]]) -> u8 {
 
 #[test]
 #[ignore = "needs a graphics card and a screen"]
-fn the_card_hides_the_dots_and_its_light_is_even() {
+fn the_lines_leave_the_middle_quiet_and_take_the_banners_colours() {
     let folder = Path::new(env!("CARGO_TARGET_TMPDIR"));
     let status = Command::new(env!("CARGO_BIN_EXE_pieces"))
         .arg("--pictures")
         .arg(folder)
-        .arg("card")
+        .arg("first")
         .status()
         .unwrap();
     assert!(status.success());
 
-    // Beside the card's mark: with room for a whole square of the dots' grid, so one is always there to be seen.
-    let beside_the_mark = ([0.435, 0.61], [0.275, 0.36]);
-    let plain = Picture::open(&folder.join("card.png"));
+    let calm = Picture::open(&folder.join("first.png"));
     assert!(
-        stands_out(&plain.strip([0.1, 0.3], [0.4, 0.6])) >= 8,
-        "no dots beside the card"
+        stands_out(&calm.strip([0.02, 0.2], [0.2, 0.8])) >= 60,
+        "no lines at the left"
     );
-    assert!(
-        stands_out(&plain.strip(beside_the_mark.0, beside_the_mark.1)) <= 1,
-        "dots inside the card"
-    );
+    // Beside the logo, and under the last piece.
+    for (across, down) in [([0.42, 0.47], [0.36, 0.42]), ([0.4, 0.6], [0.72, 0.76])] {
+        assert!(stands_out(&calm.strip(across, down)) <= 8, "lines near the words");
+    }
 
-    // Under the banner, the strip at the left of what the card holds, as wide as its padding.
-    let inside = [0.381, 0.399];
-    let lit = Picture::open(&folder.join("card-person.png"));
-    let left = lit.strip(inside, [0.41, 0.43]);
-    let right = lit.strip([0.601, 0.618], [0.41, 0.43]);
-    let more = |strip: &[[u8; 3]], one: usize, other: usize| {
-        strip.iter().all(|colour| colour[one] >= colour[other] + 5)
-    };
     // The banner is purple at the left and coral at the right.
-    assert!(more(&left, 2, 1), "no purple at the left: {:?}", left[0]);
-    assert!(more(&right, 0, 1), "no coral at the right: {:?}", right[0]);
-    let under = lit.strip(inside, [0.62, 0.66]);
-    assert!(!more(&under, 2, 1), "the light goes too far down: {:?}", under[0]);
-
-    // As far from the card's edge, its light is as bright beside the corner as along the side.
-    let bright = |across: f32, down: f32| {
-        let (across, down) = (across / 1920.0, down / 1080.0);
-        let strip = lit.strip([across - 0.0016, across + 0.0016], [down - 0.0028, down + 0.0028]);
-        strip.iter().map(|colour| u32::from(colour[0])).sum::<u32>() / strip.len() as u32
+    let person = Picture::open(&folder.join("first-person.png"));
+    let sum = |across: [f32; 2], one: usize| {
+        let strip = person.strip(across, [0.2, 0.8]);
+        strip.iter().map(|colour| u32::from(colour[one])).sum::<u32>()
     };
-    let (corner, side) = (bright(1192.7, 262.3), bright(1205.0, 344.0));
-    assert!(
-        corner.abs_diff(side) <= 6,
-        "the corner is at {corner} and the side at {side}"
-    );
+    let (left, right) = ([0.02, 0.25], [0.75, 0.98]);
+    assert!(sum(left, 2) > sum(left, 0), "no purple at the left");
+    assert!(sum(right, 0) > sum(right, 2), "no coral at the right");
 }

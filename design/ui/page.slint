@@ -1,13 +1,13 @@
 // Every piece in every state, to compare with the design. For whoever builds the app: `./run pieces`.
 import {
     Above, Badge, Button, ButtonKind, Check, Chip, Choice, Colours, Count, Dialog, Dismiss, Dropdown, Entry, EntryKind, Face, FaceSize, Field, Icon, IconButton,
-    Alone, Banner, Card, CardButton, CardCode, CardOr, CardPerson, CardWords, IconButtonKind, Icons, Label, Logo, NumberField, OpensAt, Pick, Pill, PopMenu, Pose, RoomTile, Sizes, Space, Suggestion, Tag, TextStyle, TitleBar, Wordmark,
+    Column, ColumnActions, ColumnButton, ColumnCode, ColumnFoot, ColumnPerson, ColumnWords, GoogleButton, IconButtonKind, Icons, Label, Logo, NumberField, OpensAt, Pick, Pill, Place, PopMenu, Pose, RoomTile, Sizes, Space, Suggestion, Tag, TextStyle, TitleBar, Wordmark,
     ToastKind, Toggle, Type, Typing, Words
 } from "design.slint";
-export { Behind, Bench, Carded, Coded, Sleeping, Stopped, Topped } from "bench.slint";
+export { Behind, Bench, Coded, Columned, Sleeping, Topped } from "bench.slint";
 export { Floats } from "floats.slint";
 export { MarkMood, Place, Scene } from "scene.slint";
-export { Banner, CodeEdit, Codes, ToastCard, ToastKind, Toasts } from "design.slint";
+export { CodeEdit, Codes, ToastCard, ToastKind, Toasts } from "design.slint";
 
 component Group inherits VerticalLayout {
     in property <string> name;
@@ -126,21 +126,6 @@ component Pieces inherits HorizontalLayout {
             Middle { Logo { asleep: true; size: 48px; } }
             Middle { Logo { asleep: true; size: 96px; } }
             Middle { Wordmark { } }
-        }
-        Group {
-            name: "When Xovê can't go on";
-            Rectangle {
-                width: 520px;
-                height: 380px;
-                clip: true;
-                Alone {
-                    title: "Connection lost";
-                    line: "Retrying in 8 s.";
-                    action: "Try now";
-                    trying: true;
-                    in-use: true;
-                }
-            }
         }
         Group {
             name: "The left bar's icons, with a thinner line";
@@ -425,41 +410,45 @@ component WhatFloats inherits HorizontalLayout {
     }
 }
 
-// The card, as the design's screens fill it.
-component Cards inherits Rectangle {
-    // Someone with a banner, or no one.
-    in property <bool> person;
-    in property <Banner> banner;
-    in property <bool> long;
+// The column of the first screens: with the logo, with someone's banner, and taller than the window. There's one, since
+// the background behind it is the window's.
+component Columns inherits Column {
+    in property <int> view;
+    in-use: true;
+    place: root.view == 1 ? Place.person : Place.sign-in;
+    marked: root.view != 1;
 
-    join := Card {
-        visible: !root.person && !root.long;
-        in-use: true;
-        CardWords { mark: true; title: "Join Now"; text: "Xovê is invite only. Enter your invite code."; large: join.large; }
-        CardCode { name: "Invite code"; large: join.large; }
-        CardButton { text: "Continue"; kind: ButtonKind.main; large: join.large; }
-        CardOr { large: join.large; }
-        CardButton { text: "Request access"; large: join.large; }
+    if root.view == 0: VerticalLayout {
+        alignment: start;
+        ColumnWords { title: "Start sharing on Xovê"; text: "Sign in to continue."; }
+        ColumnActions {
+            GoogleButton { text: "Continue with Google"; kind: ButtonKind.main; }
+            ColumnButton { text: "Open browser"; }
+            ColumnFoot { action: "Cancel"; }
+        }
+        ColumnCode { name: "Invite code"; }
     }
-    profile := Card {
-        visible: root.person;
-        in-use: true;
-        banner: root.banner;
-        CardPerson { initials: "HU"; name: "Hugo Barros"; tag: "CZ7Z-YB3S"; large: profile.large; }
-        CardWords { title: "Confirm your account"; text: "hugo@example.com"; large: profile.large; }
-        CardButton { text: "Continue as Hugo"; kind: ButtonKind.main; large: profile.large; }
-        CardButton { text: "Use another account"; large: profile.large; }
+    if root.view == 1: VerticalLayout {
+        alignment: start;
+        ColumnPerson { initials: "HB"; name: "Hugo Barros"; tag: "CZ7Z-YB3S"; }
+        ColumnWords { title: "Is this you?"; text: "hugo@example.com"; }
+        ColumnActions {
+            ColumnButton { text: "Continue as Hugo"; kind: ButtonKind.main; }
+            ColumnFoot { question: "Not you?"; action: "Use another account"; }
+        }
     }
-    if root.long: tall := Card {
-        in-use: true;
-        CardWords { title: "Taller than the window"; text: "Scroll it with the wheel, or go through it with Tab."; large: tall.large; }
-        for line in 24: CardButton { text: "Button " + (line + 1); large: tall.large; }
+    if root.view == 2: VerticalLayout {
+        alignment: start;
+        ColumnWords { title: "Taller than the window"; text: "Scroll it with the wheel, or go through it with Tab."; }
+        ColumnActions {
+            for line in 24: ColumnButton { text: "Button " + (line + 1); }
+        }
     }
 }
 
 export component Page inherits Window {
     in-out property <int> view;
-    in property <Banner> banner;
+    in property <image> banner;
     callback say(text: string, kind: ToastKind);
 
     // One thing open at a time, for its picture: four menus, then four dialogs. Any other number closes them.
@@ -483,13 +472,12 @@ export component Page inherits Window {
     preferred-width: 1920px;
     preferred-height: 1080px;
 
-    // The card has the whole window, as in the app.
-    if root.view >= 5: Cards {
-        y: Sizes.title-bar;
-        height: parent.height - self.y;
-        person: root.view == 6;
-        long: root.view == 7;
-        banner: root.banner;
+    // They have the whole window, as in the app.
+    Columns {
+        visible: root.view >= 5;
+        bar: Sizes.title-bar;
+        view: root.view - 5;
+        banner-of: root.banner;
     }
 
     Choice {
@@ -497,7 +485,7 @@ export component Page inherits Window {
         y: root.view >= 5 ? (Sizes.title-bar - self.height) / 2 : Space.page;
         width: self.preferred-width;
         name: "What to show";
-        options: [{ text: "Pieces" }, { text: "In every state" }, { text: "Icons" }, { text: "Colours and text" }, { text: "Menus, dialogs and toasts" }, { text: "Card" }, { text: "Card, a person" }, { text: "Card, tall" }];
+        options: [{ text: "Pieces" }, { text: "In every state" }, { text: "Icons" }, { text: "Colours and text" }, { text: "Menus, dialogs and toasts" }, { text: "First screens" }, { text: "First screens, a person" }, { text: "First screens, tall" }];
         chosen <=> root.view;
     }
 

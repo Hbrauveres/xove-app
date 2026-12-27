@@ -1,6 +1,6 @@
 // The background of the screens before Xovê is open, its logo and a person's banner. They're drawn in Rust, mostly on the
 // graphics card (`design/src/scene/`): this says what's wanted, and shows it.
-import { Colours, Motion } from "tokens.slint";
+import { Colours, Motion, Sizes } from "tokens.slint";
 
 // Which screen it's behind. Each has its own lines.
 export enum Place { opening, sign-in, browser, person, stopped }
@@ -28,7 +28,7 @@ export global Scene {
     // The design is drawn on a window of 1920 by 1080. It grows and shrinks with the real one, between these ends, a
     // step at a time: words that change size all the way through a resize are hard to look at.
     public pure function part-of(width: length, height: length) -> float {
-        clamp(floor(min(width / 1920px, height / 1080px) * 12 + 0.01) / 12, 8 / 12, 16 / 12)
+        clamp(floor(min(width / Sizes.drawn-width, height / Sizes.drawn-height) * 12 + 0.01) / 12, 8 / 12, 16 / 12)
     }
 }
 
@@ -93,8 +93,8 @@ export component SceneMark {
 
 // A person's banner in squares. The face goes over its lower edge, with its middle 2 above it.
 export component SceneBanner {
-    width: 440px * Scene.part;
-    height: 132px * Scene.part;
+    width: Sizes.column * Scene.part;
+    height: Sizes.column-banner * Scene.part;
     Image {
         x: (parent.width - self.width) / 2;
         y: (parent.height - self.height) / 2;

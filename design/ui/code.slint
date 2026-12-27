@@ -148,7 +148,7 @@ export component CodeBoxes inherits Rectangle {
             width: 100%;
             height: 100%;
             text: parent.letter != "" ? parent.letter : parent.shown;
-            style: root.large ? Type.card-code-large : Type.card-code;
+            style: root.large ? Type.code-box-large : Type.code-box;
             horizontal-alignment: center;
             opacity: parent.letter != "" ? 1 : 0;
             animate opacity { duration: Motion.touch; easing: ease-out; }
@@ -170,7 +170,7 @@ export component CodeBoxes inherits Rectangle {
         private property <bool> empty: root.caret >= root.count ? root.caret < 8 : root.letters[root.caret] == "";
         x: root.left-of(root.here) + (self.empty ? Math.floor((root.box - self.width) / 2 / 1phx) * 1phx : root.box - (root.large ? Sizes.code-caret-side-large : Sizes.code-caret-side));
         width: Sizes.code-caret;
-        height: root.large ? Type.card-code-large.size : Type.card-code.size;
+        height: root.large ? Type.code-box-large.size : Type.code-box.size;
         background: Colours.text;
         visible: root.caret-shown;
     }
