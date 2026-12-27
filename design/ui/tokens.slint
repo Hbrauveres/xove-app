@@ -110,6 +110,8 @@ export global Type {
     out property <TextStyle> column-button: { family: root.body, size: 17px, weight: 600 };
     out property <TextStyle> column-small-button: { family: root.body, size: 16px, weight: 600 };
     out property <TextStyle> column-foot-strong: { family: root.body, size: 16px, weight: 600 };
+    out property <TextStyle> column-tile: { family: root.body, size: 14px, weight: 400 };
+    out property <TextStyle> column-percent: { family: root.mono, size: 16px, weight: 500 };
     out property <TextStyle> column-foot: { family: root.body, size: 16px, weight: 400 };
     out property <TextStyle> column-name: { family: root.body, size: 19px, weight: 600 };
     out property <TextStyle> column-tag: { family: root.mono, size: 16px, weight: 500 };
@@ -174,6 +176,8 @@ export global Motion {
     out property <duration> too-long: 250ms;
     out property <duration> glide: 160ms;
     out property <duration> flip: 220ms;
+    // A person's banner turning from squares into the whole picture and back, and their face growing with it.
+    out property <duration> melt: 700ms;
     // One calm breath, in and out.
     out property <duration> breath: 4500ms;
     out property <duration> pile: 280ms;
@@ -219,6 +223,7 @@ export global Sizes {
     // under its name and over the next one, and the one before a button right under it.
     out property <length> column-field: 54px;
     out property <length> column-field-tall: 104px;
+    out property <length> column-field-most: 130px;
     out property <length> column-field-side: 16px;
     out property <length> column-field-top: 14px;
     out property <length> column-label-gap: 8px;
@@ -227,9 +232,41 @@ export global Sizes {
     // Who is signed in, under everything else, and the gap to the line below it.
     out property <length> column-signed-gap: 28px;
     out property <length> column-signed-line: 10px;
-    // A banner, how far under its top the face starts, the gap under it, and the one under the person's #tag.
+    // A banner, how far under its top the middle of the face is, the gap under it, and the one under the person's #tag.
     out property <length> column-banner: 132px;
-    out property <length> column-face-down: 78px;
+    out property <length> column-face-middle: 130px;
+    // The face while its picture is placed, and the gap from it to its hint, and to the title under that.
+    out property <length> face-placed: 150px;
+    out property <length> column-placed-gap: 14px;
+    out property <length> column-hint-gap: 18px;
+    // What's under that title, and the gap between its rows.
+    out property <length> column-tools-gap: 24px;
+    out property <length> column-tool-gap: 14px;
+    out property <length> column-beside: 12px;
+    // A tile: its corners, the room inside it, its preview, and the gap over it.
+    out property <length> column-tile-corner: 14px;
+    out property <length> column-tile-side: 14px;
+    out property <length> column-tile-face: 44px;
+    out property <length> column-tile-gap: 24px;
+    // One account of several, and one network to choose.
+    out property <length> column-chip: 46px;
+    out property <length> column-chip-side: 14px;
+    out property <length> column-chip-gap: 10px;
+    out property <length> column-chip-inside: 8px;
+    out property <length> column-chip-most: 240px;
+    // A tool beside others, a magnifier, how far a zoomed number reaches, and a picture used before.
+    out property <length> column-tool: 50px;
+    out property <length> column-magnifier: 32px;
+    out property <length> column-percent: 52px;
+    out property <length> column-recent: 48px;
+    out property <length> column-recent-gap: 3px;
+    // An edge in dashes: a dash and the gap after it.
+    out property <length> dash: 5px;
+    out property <length> dash-every: 9px;
+    // What's dragged along a line, and the line.
+    out property <length> slider: 24px;
+    out property <length> slider-line: 4px;
+    out property <length> slider-knob: 18px;
     out property <length> column-face-gap: 12px;
     out property <length> column-tag-gap: 26px;
     // The boxes of a code: how tall, their corners, the gap between two, the room of the hyphen and its line, and how

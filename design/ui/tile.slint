@@ -1,0 +1,107 @@
+// Pieces of the profile in the column: a tile for a picture, and the edge in dashes of what isn't chosen yet.
+import { FaceSize, Initials } from "faces.slint";
+import { Body, Press } from "press.slint";
+import { Scene } from "scene.slint";
+import { Colours, Motion, Sizes, Space, Type } from "tokens.slint";
+import { Words } from "words.slint";
+
+// Slint has no dashes: each one is a small rectangle, and each corner is one dash that follows it.
+export component Dashes inherits Rectangle {
+    in property <length> corner;
+    in property <color> ink: Colours.line-lit;
+    private property <int> across: max(1, floor((root.width - 2 * root.corner) / Sizes.dash-every));
+    private property <int> down: max(1, floor((root.height - 2 * root.corner) / Sizes.dash-every));
+    private property <length> step-across: (root.width - 2 * root.corner) / root.across;
+    private property <length> step-down: (root.height - 2 * root.corner) / root.down;
+
+    for index in 2 * root.across: Rectangle {
+        x: root.corner + mod(index, root.across) * root.step-across + (root.step-across - self.width) / 2;
+        y: index < root.across ? 0px : root.height - self.height;
+        width: Sizes.dash;
+        height: Sizes.line;
+        background: root.ink;
+    }
+    for index in 2 * root.down: Rectangle {
+        x: index < root.down ? 0px : root.width - self.width;
+        y: root.corner + mod(index, root.down) * root.step-down + (root.step-down - self.height) / 2;
+        width: Sizes.line;
+        height: Sizes.dash;
+        background: root.ink;
+    }
+    for index in 4: Rectangle {
+        x: mod(index, 2) == 0 ? 0px : root.width - self.width;
+        y: index < 2 ? 0px : root.height - self.height;
+        width: root.corner;
+        height: root.corner;
+        clip: true;
+        Rectangle {
+            x: mod(index, 2) == 0 ? 0px : parent.width - self.width;
+            y: index < 2 ? 0px : parent.height - self.height;
+            width: 2 * root.corner;
+            height: self.width;
+            border-radius: root.corner;
+            border-width: Sizes.line;
+            border-color: root.ink;
+        }
+    }
+}
+
+// One thing of the profile, with a small preview and what it holds. In dashes until it's chosen.
+export component ColumnTile inherits Rectangle {
+    in property <string> name;
+    in property <string> says;
+    in property <bool> chosen;
+    in property <string> initials;
+    in property <image> picture;
+    in property <bool> off;
+    callback clicked();
+    private property <float> part: Scene.part;
+
+    height: (Sizes.column-tile-face + 2 * Sizes.column-tile-side) * root.part;
+    border-radius: Sizes.column-tile-corner * root.part;
+    opacity: root.off ? Sizes.off : 1;
+    animate opacity { duration: Motion.touch; }
+    accessible-role: button;
+    accessible-label: root.name;
+    accessible-description: root.says;
+    accessible-enabled: !root.off;
+    accessible-action-default => { press.act(); }
+
+    Body {
+        border-radius: root.border-radius;
+        border-width: root.chosen ? Sizes.line : 0px;
+        border-color: press.pointed ? Colours.line-lit : Colours.line;
+        background: Colours.shade(Colours.clear-shades, press.pointed, press.pressed);
+        transform-scale: press.scale;
+    }
+    if !root.chosen: Dashes {
+        corner: root.border-radius;
+        ink: press.pointed ? Colours.text-muted : Colours.line-lit;
+        transform-scale: press.scale;
+    }
+    face := Initials {
+        x: Sizes.column-tile-side * root.part;
+        initials: root.initials;
+        picture: root.picture;
+        size: FaceSize.large;
+        part: root.part;
+    }
+    words := VerticalLayout {
+        x: face.x + face.width + Sizes.column-tile-side * root.part;
+        y: (parent.height - self.height) / 2;
+        height: self.preferred-height;
+        spacing: Space.hair * root.part;
+        Words {
+            text: root.name;
+            style: Type.sized(Type.column-small-button, root.part);
+            horizontal-alignment: left;
+        }
+        Words {
+            text: root.says;
+            style: Type.sized(Type.column-tile, root.part);
+            color: Colours.text-mid;
+            horizontal-alignment: left;
+        }
+    }
+    press := Press { off: root.off; corner: root.border-radius; done => { root.clicked(); } }
+}

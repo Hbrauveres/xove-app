@@ -12,20 +12,33 @@ pub const TONES: [usize; 2] = [32, 18];
 /// The darkest colour a line has: a dark banner still gives lines that can be seen.
 const LEAST: f32 = 205.0;
 
-/// The part of a picture that fills the banner, its middle, as one colour for each of its squares: they can be made away from the window. None when there's nothing to see in it.
+/// The banner as a whole picture: as sharp as the largest window shows it.
+pub const WHOLE: [usize; 2] = [880, 264];
+
+/// The part of a picture that fills the banner, no bigger than it's ever drawn: it can be made away from the window.
+/// None when there's nothing to see in it.
+pub fn whole(from: &Picture) -> Option<Picture> {
+    filling(from, WHOLE)
+}
+
+/// The part of a picture that fills the banner, its middle, as one colour for each of its squares.
 pub fn squares(from: &Picture) -> Option<Picture> {
+    filling(from, SQUARES)
+}
+
+fn filling(from: &Picture, to: [usize; 2]) -> Option<Picture> {
     if from.as_slice().iter().all(|point| point.a == 0) {
         return None;
     }
-    // They already are its squares.
-    if [from.width(), from.height()] == SQUARES.map(|side| side as u32) {
+    // It already is.
+    if [from.width(), from.height()] == to.map(|side| side as u32) {
         return Some(from.clone());
     }
     let (wide, tall) = (from.width() as f32, from.height() as f32);
     let scale = (wide / SHAPE[0]).min(tall / SHAPE[1]);
     let size = SHAPE.map(|side| ((side * scale) as usize).max(1));
     let first = [(wide as usize - size[0]) / 2, (tall as usize - size[1]) / 2];
-    Some(smaller(from, first, size, SQUARES))
+    Some(smaller(from, first, size, to))
 }
 
 fn smaller(from: &Picture, first: [usize; 2], size: [usize; 2], to: [usize; 2]) -> Picture {

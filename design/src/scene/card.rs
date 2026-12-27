@@ -22,8 +22,8 @@ const CELL: f32 = 8.0;
 /// The banner and the room around it, as in `scene.wgsl`, and how many squares it has with the ones past its edges.
 const BANNER: [f32; 2] = [440.0 + 28.0, 132.0 + 28.0];
 const BANNER_SQUARES: u32 = (109 + 6) * (33 + 6);
-/// The banner ends this near the face's middle: 5 past its edge.
-const FACE: f32 = 57.0;
+/// The banner's squares end this far past the face's edge.
+const PAST_FACE: f32 = 5.0;
 /// Where two squares share a pixel they fill it together, and its colour stays as it is.
 const APART: wgpu::BlendState = {
     const fn both(operation: wgpu::BlendOperation) -> wgpu::BlendComponent {
@@ -41,13 +41,20 @@ const APART: wgpu::BlendState = {
 /// How many numbers the ground is made from, across and down.
 const NUMBERS: u32 = 256;
 /// `Scene` in `scene.wgsl`: these numbers, then the waves.
-const NUMBERS_FIRST: usize = 16;
+const NUMBERS_FIRST: usize = 20;
 const VALUES: usize = NUMBERS_FIRST + PRESSES * 4;
 
-/// What it draws: each has its own part of the program, and its own picture.
-struct Drawing {
+/// A part of the program, and what it reads.
+struct Part {
     pipeline: wgpu::RenderPipeline,
     group: wgpu::BindGroup,
+}
+
+/// What it draws, on its own picture.
+struct Drawing {
+    part: Part,
+    /// Drawn before it, under it.
+    under: Option<Part>,
     clear: wgpu::Color,
     picture: Option<wgpu::Texture>,
 }
@@ -58,6 +65,7 @@ pub struct Card {
     values: wgpu::Buffer,
     tones: wgpu::Texture,
     colours: wgpu::Texture,
+    whole: wgpu::Texture,
     lines: Drawing,
     banner: Drawing,
 }
@@ -128,64 +136,79 @@ impl Card {
             let usage = read | wgpu::TextureUsages::COPY_DST;
             device.create_texture(&described(size.map(|side| side as u32), FORMAT, usage))
         };
-        let (tones, colours) = (written(banner::TONES), written(banner::SQUARES));
+        let [tones, colours, whole] = [banner::TONES, banner::SQUARES, banner::WHOLE].map(written);
         let mixed = device.create_sampler(&wgpu::SamplerDescriptor {
             mag_filter: wgpu::FilterMode::Linear,
             min_filter: wgpu::FilterMode::Linear,
             ..Default::default()
         });
 
-        let [numbers, tones_view, colours_view] =
-            [&numbers, &tones, &colours].map(|one| one.create_view(&wgpu::TextureViewDescriptor::default()));
+        let [numbers, tones_view, colours_view, whole_view] = [&numbers, &tones, &colours, &whole]
+            .map(|one| one.create_view(&wgpu::TextureViewDescriptor::default()));
         let bound = |binding, resource| wgpu::BindGroupEntry { binding, resource };
-        let common = [
-            bound(0, values.as_entire_binding()),
-            bound(1, wgpu::BindingResource::TextureView(&numbers)),
-        ];
         // Only what this part of the program uses.
-        let drawing = |[entry, paint]: [&str; 2], own: &[wgpu::BindGroupEntry], clear, blend| {
+        let part = |[entry, paint]: [&str; 2], own: &[wgpu::BindGroupEntry], blend| {
             let pipeline = pipeline(entry, paint, blend);
             let group = device.create_bind_group(&wgpu::BindGroupDescriptor {
                 label: Some(entry),
                 layout: &pipeline.get_bind_group_layout(0),
-                entries: &[&common, own].concat(),
+                entries: &[&[bound(0, values.as_entire_binding())], own].concat(),
             });
-            Drawing {
-                pipeline,
-                group,
-                clear,
-                picture: None,
-            }
+            Part { pipeline, group }
         };
-        let lines = drawing(
+        let numbers = || bound(1, wgpu::BindingResource::TextureView(&numbers));
+        let lines = part(
             ["square", "paint"],
             &[
+                numbers(),
                 bound(2, wgpu::BindingResource::TextureView(&tones_view)),
                 bound(3, wgpu::BindingResource::Sampler(&mixed)),
             ],
-            GROUND,
             wgpu::BlendState::PREMULTIPLIED_ALPHA_BLENDING,
         );
-        let banner = drawing(
+        let squares = part(
             ["banner_square", "paint_apart"],
-            &[bound(4, wgpu::BindingResource::TextureView(&colours_view))],
-            wgpu::Color::TRANSPARENT,
+            &[
+                numbers(),
+                bound(4, wgpu::BindingResource::TextureView(&colours_view)),
+            ],
             APART,
         );
+        let picture = part(
+            ["banner_whole", "paint_whole"],
+            &[
+                bound(3, wgpu::BindingResource::Sampler(&mixed)),
+                bound(5, wgpu::BindingResource::TextureView(&whole_view)),
+            ],
+            APART,
+        );
+        let drawing = |part, under, clear| Drawing {
+            part,
+            under,
+            clear,
+            picture: None,
+        };
+        let lines = drawing(lines, None, GROUND);
+        let banner = drawing(squares, Some(picture), wgpu::Color::TRANSPARENT);
         Self {
             device: device.clone(),
             queue: queue.clone(),
             values,
             tones,
             colours,
+            whole,
             lines,
             banner,
         }
     }
 
-    /// The banner's colours, for its squares and for the lines.
-    pub fn take_colours(&self, squares: &Picture) {
-        for (texture, picture) in [(&self.colours, squares), (&self.tones, &banner::tones(squares))] {
+    /// The banner as it is, and its colours for its squares and for the lines.
+    pub fn take_banner(&self, whole: &Picture, squares: &Picture) {
+        for (texture, picture) in [
+            (&self.whole, whole),
+            (&self.colours, squares),
+            (&self.tones, &banner::tones(squares)),
+        ] {
             self.queue.write_texture(
                 texture.as_image_copy(),
                 picture.as_bytes(),
@@ -260,9 +283,13 @@ impl Drawing {
             })],
             ..Default::default()
         });
-        pass.set_pipeline(&self.pipeline);
-        pass.set_bind_group(0, &self.group, &[]);
-        pass.draw(0..4, 0..squares);
+        for (part, times) in [(self.under.as_ref(), 1), (Some(&self.part), squares)] {
+            if let Some(part) = part {
+                pass.set_pipeline(&part.pipeline);
+                pass.set_bind_group(0, &part.group, &[]);
+                pass.draw(0..4, 0..times);
+            }
+        }
         drop(pass);
         is_new.then(|| Image::try_from(picture.clone()).ok()).flatten()
     }
@@ -295,7 +322,12 @@ fn values(Room { size, scale }: Room, moves: &Moves) -> [f32; VALUES] {
         // The picture is a whole number of points, so its scale is too.
         (BANNER[0] * scale).round() / BANNER[0],
         moves.banner_came,
-        FACE,
+        moves.face / 2.0 + PAST_FACE,
+        moves.squares,
+        // The waves after these start on a whole four.
+        0.0,
+        0.0,
+        0.0,
     ]);
     values[NUMBERS_FIRST..].copy_from_slice(moves.waves().as_flattened());
     values

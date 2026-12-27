@@ -140,6 +140,9 @@ pub struct Moves {
     pub logo_came: f32,
     pub has_banner: bool,
     pub banner_came: f32,
+    /// As the window says: how much of the banner is in squares, and the face's size.
+    pub squares: f32,
+    pub face: f32,
     /// None of these screens is shown.
     away: bool,
     /// Windows shows no animations.
@@ -165,6 +168,8 @@ impl Moves {
             logo_came: 0.0,
             has_banner: false,
             banner_came: 0.0,
+            squares: 1.0,
+            face: 104.0,
             away: false,
             still: false,
         }

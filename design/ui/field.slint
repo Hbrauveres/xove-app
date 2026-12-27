@@ -60,6 +60,13 @@ component Writing inherits Rectangle {
         }
     }
 
+    // To go on writing what's there: the caret is after it.
+    public function go-on() {
+        input.focus();
+        // Further than any text, so it stops at its end.
+        input.set-selection-offsets(1000000, 1000000);
+    }
+
     function show-menu(x: length, y: length) {
         input.focus();
         menu.open-at(x, y);

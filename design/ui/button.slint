@@ -4,8 +4,9 @@ import { Icons, Shape } from "icons.slint";
 import { Body, Pose, Press } from "press.slint";
 import { Words } from "words.slint";
 
-// main: the one thing to do here. plain: everything else. live: starts sharing. bad: takes something away.
-export enum ButtonKind { main, plain, live, bad }
+// main: the one thing to do here. plain: everything else. live: starts sharing. bad: takes something away. clear: a way
+// out beside the main one, with no edge.
+export enum ButtonKind { main, plain, live, bad, clear }
 
 export component Button inherits Rectangle {
     in property <string> text;
@@ -23,7 +24,8 @@ export component Button inherits Rectangle {
 
     private property <Shades> shades: root.kind == ButtonKind.main ? Colours.white-shades
         : root.kind == ButtonKind.live ? Colours.live-shades
-        : root.kind == ButtonKind.bad ? Colours.bad-shades : Colours.raised-shades;
+        : root.kind == ButtonKind.bad ? Colours.bad-shades
+        : root.kind == ButtonKind.clear ? Colours.clear-shades : Colours.raised-shades;
 
     height: root.big ? Sizes.button-big : Sizes.button;
     private property <length> side: root.big ? Sizes.button-big-side : Sizes.button-side;
@@ -69,8 +71,9 @@ export component Button inherits Rectangle {
     }
 }
 
-// clear: no edge until it's pointed at. plain: with an edge. square: a tool beside a field. live: starts sharing.
-export enum IconButtonKind { clear, plain, square, live }
+// clear: no edge until it's pointed at. plain: with an edge. square: a tool beside a field. live: starts sharing. bad: takes
+// something away.
+export enum IconButtonKind { clear, plain, square, live, bad }
 
 export component IconButton inherits Rectangle {
     in property <Shape> icon: Icons.settings;
@@ -119,7 +122,7 @@ export component IconButton inherits Rectangle {
         size: root.icon-size;
         line: root.line;
         transform-scale: press.scale;
-        color: root.kind == IconButtonKind.live ? Colours.live : Colours.text;
+        color: root.kind == IconButtonKind.live ? Colours.live : root.kind == IconButtonKind.bad ? Colours.bad-words : Colours.text;
     }
 
     press := Press {

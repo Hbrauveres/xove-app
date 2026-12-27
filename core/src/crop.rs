@@ -85,6 +85,11 @@ impl Photo {
         })
     }
 
+    /// How big the photo is drawn, in parts of the frame.
+    pub fn drawn(self, zoom: f64) -> [f64; 2] {
+        self.sides().map(|side| side * self.scale(zoom) / FRAME)
+    }
+
     /// What the frame holds, in whole points and inside the photo.
     pub fn crop(self, view: View) -> Crop {
         let scale = self.scale(view.zoom);
@@ -153,6 +158,7 @@ mod tests {
         };
         // Moved to the right, it shows more of its left.
         assert_eq!(wide.crop(at(1.0, 128.0, 0.0)).x, 250);
+        assert_eq!(wide.drawn(1.5), [3.0, 1.5]);
     }
 
     #[test]

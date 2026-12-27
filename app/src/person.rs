@@ -1,37 +1,43 @@
-//! Whose account it is, on the screen that asks: their name, picture and banner, made ready before it shows them.
-use crate::{AppWindow, Person};
-use slint::{Image, SharedPixelBuffer, Weak};
+//! Whose account it is, on the screens that show it: their name, picture and banner, made ready before it shows them.
+use crate::{
+    AppWindow, Person,
+    photo::{self, FACE},
+    profile::Form,
+};
+use slint::{Image, Weak};
 use std::{io::Cursor, time::Duration};
 use tokio::{sync::watch, time::timeout};
 use xove_core::{
     api::Api,
-    now::{Me, Now},
+    now::{Me, Now, Opening},
 };
-use xove_design::{Picture, Spot, banner_squares, colour, drawn, from_code};
+use xove_design::{Picture, Spot, colour, drawn, from_code, whole_banner};
 
 /// How long the screen waits for the pictures. After it, the person is shown without them.
 const PATIENCE: Duration = Duration::from_secs(3);
 /// More points than the API ever gives a picture.
 const LARGEST: u32 = 4096;
-/// The face at its largest, on a display at 200%.
-const FACE: u32 = 256;
 
-/// Fills the window each time someone is asked if it's them, and then says so in `ready`.
+/// Fills the window each time someone is asked if it's them, or sets up their profile, and then says so in `ready`.
 pub async fn follow(
     mut news: watch::Receiver<Now>,
     api: Api,
     window: Weak<AppWindow>,
     ready: watch::Sender<Option<Me>>,
+    form: Form,
 ) {
     loop {
         let me = {
             let now = news.borrow_and_update();
-            now.me.clone().filter(|_| now.asks_who())
+            let shown = now.asks_who() || now.opening() == Opening::SetUp;
+            now.me.clone().filter(|_| shown)
         };
         if let Some(me) = me
             && ready.borrow().as_ref() != Some(&me)
         {
-            let (face, banner) = pictures(&api, &me).await;
+            let (pictures, mine) = tokio::join!(pictures(&api, &me), form.mine(&me));
+            let (face, banner) = pictures;
+            let form = form.clone();
             let shown = me.clone();
             let filled = window.upgrade_in_event_loop(move |window| {
                 let image = |picture: Option<Picture>| {
@@ -46,6 +52,7 @@ pub async fn follow(
                     picture: image(face),
                     banner: image(banner),
                 });
+                form.fill(&window, &shown, mine);
             });
             if filled.is_err() {
                 return;
@@ -71,7 +78,7 @@ async fn pictures(api: &Api, me: &Me) -> (Option<Picture>, Option<Picture>) {
         let banner = banner
             .and_then(|bytes| decoded(&bytes, None))
             .or_else(|| drawn(&spots(&me)));
-        (face, banner.and_then(|picture| banner_squares(&picture)))
+        (face, banner.and_then(|picture| whole_banner(&picture)))
     });
     made.await.unwrap_or_default()
 }
@@ -107,17 +114,7 @@ fn decoded(bytes: &[u8], most: Option<u32>) -> Option<Picture> {
     if let Some(most) = most.filter(|most| image.width().max(image.height()) > *most) {
         image = image.thumbnail(most, most);
     }
-    let mut image = image.into_rgba8();
-    for point in image.pixels_mut() {
-        let [r, g, b, a] = point.0;
-        let part = |part: u8| (u16::from(part) * u16::from(a) / 255) as u8;
-        point.0 = [part(r), part(g), part(b), a];
-    }
-    Some(SharedPixelBuffer::clone_from_slice(
-        image.as_raw(),
-        image.width(),
-        image.height(),
-    ))
+    Some(photo::points(image))
 }
 
 /// The hyphen makes it easier to read out.

@@ -1,0 +1,109 @@
+import { Keyboard, Ring } from "press.slint";
+import { Scene } from "scene.slint";
+import { Colours, Motion, Sizes } from "tokens.slint";
+
+// A line to drag along. Arrows move it a step, and Home and End go to its ends.
+export component Slider inherits Rectangle {
+    in property <string> name;
+    in property <float> value;
+    in property <float> least: 0;
+    in property <float> most: 1;
+    in property <float> step: 0.01;
+    // How the value is said.
+    in property <string> said: root.value;
+    in property <bool> off;
+    // What it should become. Whoever owns the value changes it.
+    callback asks(value: float);
+    private property <float> part: Scene.part;
+    private property <float> along: root.most > root.least ? clamp((root.value - root.least) / (root.most - root.least), 0, 1) : 0;
+    private property <length> way: root.width - knob.width;
+
+    height: Sizes.slider * root.part;
+    horizontal-stretch: 1;
+    opacity: root.off ? Sizes.off : 1;
+    animate opacity { duration: Motion.touch; }
+    forward-focus: keys;
+    accessible-role: slider;
+    accessible-label: root.name;
+    accessible-value: root.said;
+    accessible-value-minimum: root.least;
+    accessible-value-maximum: root.most;
+    accessible-value-step: root.step;
+    accessible-enabled: !root.off;
+    accessible-action-increment => { root.ask(root.value + root.step); }
+    accessible-action-decrement => { root.ask(root.value - root.step); }
+    accessible-action-set-value(value) => {
+        if value.is-float() {
+            root.ask(value.to-float());
+        }
+    }
+
+    function ask(value: float) {
+        if !root.off {
+            root.asks(clamp(value, root.least, root.most));
+        }
+    }
+
+    line := Rectangle {
+        height: Sizes.slider-line * root.part;
+        border-radius: self.height / 2;
+        background: Colours.line;
+        Rectangle {
+            x: 0;
+            width: knob.x + knob.width / 2;
+            border-radius: parent.border-radius;
+            background: Colours.white;
+        }
+    }
+    knob := Rectangle {
+        x: root.along * root.way;
+        width: Sizes.slider-knob * root.part;
+        height: self.width;
+        border-radius: self.width / 2;
+        background: Colours.shade(Colours.white-shades, touch.has-hover, touch.pressed);
+        animate background { duration: Motion.touch; }
+        if keys.has-focus && Keyboard.in-use: Ring { corner: parent.border-radius; }
+    }
+    touch := TouchArea {
+        enabled: !root.off;
+        // Where on the knob it was taken. Beside it, the knob comes to the mouse by its middle.
+        private property <length> taken;
+        function drag() {
+            root.ask(root.least + (self.mouse-x - self.taken) / root.way * (root.most - root.least));
+        }
+        pointer-event(event) => {
+            if event.kind == PointerEventKind.down {
+                Keyboard.in-use = false;
+                keys.focus();
+                let on = self.mouse-x >= knob.x && self.mouse-x <= knob.x + knob.width;
+                self.taken = on ? self.mouse-x - knob.x : knob.width / 2;
+                self.drag();
+            }
+        }
+        moved => { self.drag(); }
+    }
+    keys := FocusScope {
+        focus-on-click: false;
+        enabled: !root.off;
+        focus-gained(reason) => {
+            if reason == FocusReason.tab-navigation {
+                Keyboard.in-use = true;
+            }
+        }
+        key-pressed(event) => {
+            if event.text == Key.RightArrow || event.text == Key.UpArrow {
+                root.ask(root.value + root.step);
+            } else if event.text == Key.LeftArrow || event.text == Key.DownArrow {
+                root.ask(root.value - root.step);
+            } else if event.text == Key.Home {
+                root.ask(root.least);
+            } else if event.text == Key.End {
+                root.ask(root.most);
+            } else {
+                return reject;
+            }
+            Keyboard.in-use = true;
+            accept
+        }
+    }
+}

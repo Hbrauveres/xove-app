@@ -1,6 +1,6 @@
 // The window the tests use: one of each piece that can be used, in reading order, then the same ones off.
 import {
-    Above, Backdrop, Button, ButtonKind, Check, Choice, Column, ColumnButton, ColumnCode, ColumnFoot, ColumnPerson, ColumnWords, Dialog, Dismiss, Dropdown, Field, FillsScreen, IconButton, Icons, Logo, MarkMood, NumberField, Pick,
+    Crop, Slider, Above, Backdrop, Button, ButtonKind, Check, Choice, Column, ColumnButton, ColumnCode, ColumnFoot, ColumnPerson, ColumnWords, Dialog, Dismiss, Dropdown, Field, FillsScreen, IconButton, Icons, Logo, MarkMood, NumberField, Pick,
     Pill, Place, PopMenu, Scene, SceneBanner, SceneMark, Suggestion, Tag, TitleBar, Toggle, Typing, WindowButton
 } from "design.slint";
 
@@ -105,10 +105,11 @@ export component Columned inherits Window {
 
     column := Column {
         in-use: root.in-use;
+        face-initials: "HU";
         ColumnWords { title: "Ask to join"; text: "An admin will review your request."; }
         for line in root.lines: ColumnButton { text: "Button " + (line + 1); clicked => { root.did(self.text); } }
         Field { name: "Note"; }
-        ColumnPerson { name: root.person; initials: "HU"; tag: "CZ7Z-YB3S"; }
+        ColumnPerson { name: root.person; tag: "CZ7Z-YB3S"; }
         ColumnButton { text: "Continue as " + root.person; }
         ColumnFoot { question: "Not you?"; action: "Use another account"; clicked => { root.did(self.action); } }
         ColumnCode { name: "Invite code"; }
@@ -147,4 +148,41 @@ export component Behind inherits Window {
     }
     if root.place != Place.person: SceneMark { }
     if root.place == Place.person: SceneBanner { }
+}
+
+// A photo to place and its zoom.
+export component Placing inherits Window {
+    callback did(what: string);
+    in property <image> photo;
+    in property <bool> off;
+    in-out property <float> value: 2;
+    width: 400px;
+    height: 300px;
+
+    VerticalLayout {
+        padding: 0px;
+        alignment: start;
+        Slider {
+            name: "Zoom";
+            value: root.value;
+            least: 1;
+            most: 4;
+            step: 0.5;
+            off: root.off;
+            asks(value) => { root.value = value; }
+        }
+        HorizontalLayout {
+            alignment: start;
+            Crop {
+                width: 200px;
+                name: "Your picture";
+                photo: root.photo;
+                placed: { width: 1, height: 1, x: 0, y: 0 };
+                off: root.off;
+                moved(x, y) => { root.did("moved " + round(x * 1000) + " " + round(y * 1000)); }
+                wheel(pixels, x, y) => { root.did("wheel " + pixels + " " + round(x * 100) + " " + round(y * 100)); }
+                wanted => { root.did("wanted"); }
+            }
+        }
+    }
 }

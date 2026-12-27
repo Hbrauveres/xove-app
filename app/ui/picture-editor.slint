@@ -1,0 +1,183 @@
+// Placing a person's picture: the photo in the circle over their banner, its zoom, the ones used before, and another file.
+import { Person } from "person.slint";
+import { ButtonKind, Colours, ColumnProblem, ColumnTool, Crop, Icon, IconButton, IconButtonKind, Icons, Placed, RecentPicture, Scene, Sizes, Slider, Space, Type, Words } from "@design";
+
+export struct RecentPhoto { picture: image, chosen: bool }
+
+export global PictureEditor {
+    // The photo as big as it needs to be, and where it is behind the circle. None: the initials.
+    in-out property <image> photo;
+    in-out property <Placed> placed;
+    in-out property <float> zoom: 1;
+    in-out property <float> most: 4;
+    in-out property <[RecentPhoto]> recent;
+    // There's something to save, and something to remove.
+    in-out property <bool> changed-it;
+    in-out property <bool> in-use;
+    // A photo is being chosen, read, saved or removed.
+    in-out property <bool> busy;
+    in-out property <bool> saving;
+    in-out property <string> failed;
+    // Asks if it should really go.
+    in-out property <int> asks-to-remove;
+    callback choose();
+    callback pick(index: int);
+    callback moved(x: float, y: float);
+    callback wheel(pixels: float, x: float, y: float);
+    callback zoom-to(zoom: float);
+    callback save();
+    callback cancel();
+    callback remove();
+}
+
+export component PlacePicture inherits VerticalLayout {
+    in property <Person> person;
+    in property <bool> ready;
+    private property <bool> free: root.ready && !PictureEditor.busy;
+    private property <bool> filled: PictureEditor.photo.width > 0;
+    private property <float> part: Scene.part;
+    private property <length> face: Sizes.face-placed * root.part;
+    alignment: start;
+
+    Rectangle {
+        height: hint.preferred-height;
+        // Exactly over the face that's there on every screen of the person's.
+        Crop {
+            y: -Sizes.column-placed-gap * root.part - root.face;
+            width: root.face;
+            name: root.filled ? @tr("Your picture") : @tr("Choose a picture");
+            initials: root.person.initials;
+            part: root.part * (Sizes.face-placed / Sizes.face-column);
+            photo: PictureEditor.photo;
+            placed: PictureEditor.placed;
+            off: !root.free;
+            moved(x, y) => { PictureEditor.moved(x, y); }
+            wheel(pixels, x, y) => { PictureEditor.wheel(pixels, x, y); }
+            wanted => { PictureEditor.choose(); }
+        }
+        hint := Words {
+            text: root.filled ? @tr("Click and drag to adjust") : @tr("PNG or JPEG, up to 5 MB");
+            style: Type.sized(Type.column-text, root.part);
+            color: Colours.text-mid;
+            accessible-role: AccessibleRole.text;
+            accessible-label: self.text;
+        }
+    }
+    Rectangle {
+        height: Sizes.column-hint-gap * root.part + title.height;
+        title := Words {
+            y: parent.height - self.height;
+            text: @tr("Your picture");
+            style: Type.sized(Type.column-title, root.part);
+            height: self.style.size * Type.column-title-line;
+        }
+    }
+    VerticalLayout {
+        padding-top: Sizes.column-tools-gap * root.part;
+        spacing: Sizes.column-tool-gap * root.part;
+
+        HorizontalLayout {
+            spacing: Space.snug * root.part;
+            IconButton {
+                name: @tr("Zoom out");
+                icon: Icons.zoom-out;
+                width: Sizes.column-magnifier * root.part;
+                icon-size: Sizes.icon-large * root.part;
+                off: !root.free || !root.filled || PictureEditor.zoom <= 1;
+                clicked => { PictureEditor.zoom-to(PictureEditor.zoom - 0.2); }
+            }
+            VerticalLayout {
+                alignment: center;
+                Slider {
+                    name: @tr("Zoom");
+                    value: PictureEditor.zoom;
+                    least: 1;
+                    most: PictureEditor.most;
+                    step: 0.05;
+                    said: round(PictureEditor.zoom * 100) + "%";
+                    off: !root.free || !root.filled || PictureEditor.most <= 1;
+                    asks(value) => { PictureEditor.zoom-to(value); }
+                }
+            }
+            IconButton {
+                name: @tr("Zoom in");
+                icon: Icons.zoom-in;
+                width: Sizes.column-magnifier * root.part;
+                icon-size: Sizes.icon-large * root.part;
+                off: !root.free || !root.filled || PictureEditor.zoom >= PictureEditor.most;
+                clicked => { PictureEditor.zoom-to(PictureEditor.zoom + 0.2); }
+            }
+            Words {
+                width: Sizes.column-percent * root.part;
+                text: round(PictureEditor.zoom * 100) + "%";
+                style: Type.sized(Type.column-percent, root.part);
+                horizontal-alignment: right;
+            }
+        }
+        if PictureEditor.recent.length > 0: VerticalLayout {
+            spacing: Sizes.column-tool-gap * root.part;
+            Words {
+                text: @tr("Recent");
+                style: Type.sized(Type.column-foot, root.part);
+                color: Colours.text-mid;
+                horizontal-alignment: left;
+            }
+            HorizontalLayout {
+                alignment: start;
+                spacing: Sizes.column-beside * root.part;
+                RecentPicture {
+                    name: @tr("Add a new picture");
+                    adds: true;
+                    off: !root.free;
+                    clicked => { PictureEditor.choose(); }
+                }
+                for one[index] in PictureEditor.recent: RecentPicture {
+                    name: @tr("Use this picture");
+                    picture: one.picture;
+                    on: one.chosen;
+                    off: !root.free;
+                    clicked => { PictureEditor.pick(index); }
+                }
+            }
+        }
+        VerticalLayout {
+            ColumnProblem { text: PictureEditor.failed; }
+            HorizontalLayout {
+                padding-top: Sizes.column-chip-gap * root.part;
+                spacing: Sizes.column-chip-gap * root.part;
+                change := ColumnTool {
+                    private property <length> mark: Sizes.icon-large * root.part;
+                    text: root.filled ? @tr("Change") : @tr("Choose");
+                    mark-space: self.mark + Space.snug * root.part;
+                    width: self.preferred-width + self.mark-space;
+                    off: !root.free;
+                    clicked => { PictureEditor.choose(); }
+                    Icon { x: change.mark-x; y: (parent.height - self.height) / 2; shape: Icons.picture; size: change.mark; }
+                }
+                IconButton {
+                    name: @tr("Remove your picture");
+                    icon: Icons.trash;
+                    kind: IconButtonKind.bad;
+                    width: Sizes.column-tool * root.part;
+                    icon-size: Sizes.icon-large * root.part;
+                    border-radius: Sizes.column-corner * root.part;
+                    off: !root.free || !PictureEditor.in-use;
+                    clicked => { PictureEditor.asks-to-remove += 1; }
+                }
+                Rectangle { horizontal-stretch: 1; }
+                ColumnTool {
+                    text: @tr("Cancel");
+                    kind: ButtonKind.clear;
+                    off: !root.ready || PictureEditor.saving;
+                    clicked => { PictureEditor.cancel(); }
+                }
+                ColumnTool {
+                    text: PictureEditor.saving ? @tr("Saving") : @tr("Save");
+                    kind: ButtonKind.main;
+                    off: !root.free || !PictureEditor.changed-it;
+                    clicked => { PictureEditor.save(); }
+                }
+            }
+        }
+    }
+}

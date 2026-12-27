@@ -2,7 +2,7 @@
 // sized by `part`, so it grows and shrinks with the window.
 import { Button, ButtonKind } from "button.slint";
 import { CodeBoxes } from "code.slint";
-import { Face, FaceSize } from "faces.slint";
+import { FaceSize, Initials } from "faces.slint";
 import { GoogleMark } from "google.slint";
 import { Icon } from "icon.slint";
 import { Icons } from "icons.slint";
@@ -18,6 +18,8 @@ export component Column inherits Rectangle {
     in property <Place> place;
     in property <MarkMood> mood;
     in property <image> banner-of;
+    // The banner is whole, instead of in squares. It turns slowly into one and into the other.
+    in property <bool> clean;
     in property <bool> in-use;
     // The window's bar covers this much of its top.
     in property <length> bar;
@@ -28,11 +30,26 @@ export component Column inherits Rectangle {
     // Whether what's in it starts under Xovê's logo, and whether the next step does too.
     in property <bool> marked: true;
     in property <bool> stays-marked: root.marked;
+    // Whether it starts under someone's banner with their face over its edge, and whether the next step does too: from one
+    // to the other they stay, and only go to their new place.
+    in property <bool> headed;
+    in property <bool> stays-headed: root.headed;
+    in property <string> face-initials;
+    in property <image> face-picture;
+    // How big the face gets, and the room that what's in the column now needs under it.
+    in property <length> face: Sizes.face-column;
+    in property <length> face-room: Sizes.column-face-middle + Sizes.face-column / 2 + Sizes.column-face-gap;
+    // What's in it only fades in: something of it goes exactly over the face.
+    in property <bool> still;
     out property <float> part: Scene.part;
 
     private property <length> room: Sizes.column-room * root.part;
     private property <float> seen: root.leaving ? 0 : 1;
     animate seen { duration: root.leaving ? Motion.leave : Motion.arrive; easing: ease-out; }
+    private property <length> face-now: root.face;
+    animate face-now { duration: Motion.melt; easing: ease-out-quart; }
+    private property <float> squares: root.clean ? 0 : 1;
+    animate squares { duration: Motion.melt; easing: ease-in-out-quad; }
 
     clip: true;
 
@@ -44,6 +61,8 @@ export component Column inherits Rectangle {
         shown: root.visible;
         in-use: root.in-use;
         banner-of: root.banner-of;
+        squares: root.squares;
+        face: root.face-now;
     }
 
     Wordmark {
@@ -80,14 +99,33 @@ export component Column inherits Rectangle {
                     SceneMark { }
                 }
 
+                Rectangle {
+                    y: root.room;
+                    height: Sizes.column-banner * root.part;
+                    private property <bool> seen: root.headed && root.stays-headed;
+                    opacity: self.seen ? 1 : 0;
+                    visible: self.opacity > 0;
+                    animate opacity { duration: self.seen ? Motion.arrive : Motion.leave; easing: ease-out; }
+                    SceneBanner { }
+                    // Silent: what's under it says who.
+                    Initials {
+                        y: Sizes.column-face-middle * root.part - self.height / 2;
+                        initials: root.face-initials;
+                        picture: root.face-picture;
+                        size: FaceSize.column;
+                        part: root.part * (root.face-now / Sizes.face-column);
+                    }
+                }
+
                 all := VerticalLayout {
                     x: 0;
                     // It rises a little as it comes, and only fades as it leaves.
-                    y: root.leaving ? 0px : (1 - root.seen) * Sizes.arrive-from;
+                    y: root.leaving || root.still ? 0px : (1 - root.seen) * Sizes.arrive-from;
                     width: 100%;
                     alignment: start;
                     padding: root.room;
-                    padding-top: root.room + (root.marked ? (Sizes.column-mark + Sizes.column-mark-gap) * root.part : 0px);
+                    padding-top: root.room + (root.marked ? (Sizes.column-mark + Sizes.column-mark-gap) * root.part
+                        : root.headed ? root.face-room * root.part : 0px);
                     opacity: root.seen;
                     @children
                 }
@@ -96,30 +134,18 @@ export component Column inherits Rectangle {
     }
 }
 
-// Whose account it is: their banner with the face over its edge, the name and the #tag.
+// Whose account it is, under their face: the name and the #tag.
 export component ColumnPerson inherits VerticalLayout {
     in property <string> name;
-    in property <string> initials;
     in property <string> tag;
-    in property <image> picture;
     private property <float> part: Scene.part;
     alignment: start;
     padding-bottom: Sizes.column-tag-gap * root.part;
 
-    Rectangle {
-        height: (Sizes.column-face-down + Sizes.face-column + Sizes.column-face-gap) * root.part;
-        SceneBanner { y: 0; }
-        Face {
-            y: Sizes.column-face-down * root.part;
-            name: root.name;
-            initials: root.initials;
-            picture: root.picture;
-            size: FaceSize.column;
-            part: root.part;
-        }
-    }
     Words {
         text: root.name;
+        accessible-role: AccessibleRole.text;
+        accessible-label: root.name;
         style: Type.sized(Type.column-name, root.part);
         height: self.style.size * Type.column-line;
         horizontal-alignment: center;
@@ -179,6 +205,13 @@ export component ColumnButton inherits Button {
     cuts: true;
     style: Type.sized(Type.column-button, Scene.part);
     height: Sizes.column-button * Scene.part;
+    border-radius: Sizes.column-corner * Scene.part;
+}
+
+// A tool in the column's own row: as wide as it needs, with room for an icon before its words.
+export component ColumnTool inherits Button {
+    style: Type.sized(Type.column-small-button, Scene.part);
+    height: Sizes.column-tool * Scene.part;
     border-radius: Sizes.column-corner * Scene.part;
 }
 

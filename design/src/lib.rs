@@ -8,7 +8,7 @@ mod toasts;
 
 pub use ambilight::{Grid, Picture, ambilight};
 pub use drawn_banner::{Spot, colour, drawn, from_code};
-pub use scene::{Background, Drawn, Look, Mood, Wanted, banner_squares};
+pub use scene::{Background, Drawn, Look, Mood, Wanted, whole_banner};
 pub use toasts::{Card, ToastLine, follow};
 
 slint::include_modules!();

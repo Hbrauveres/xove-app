@@ -1,10 +1,11 @@
 // Every piece in every state, to compare with the design. For whoever builds the app: `./run pieces`.
 import {
+    AccountChip, AddChip, Brands, ColumnTile, ColumnTool, RecentPicture, Slider,
     Above, Badge, Button, ButtonKind, Check, Chip, Choice, Colours, Count, Dialog, Dismiss, Dropdown, Entry, EntryKind, Face, FaceSize, Field, Icon, IconButton,
     Column, ColumnActions, ColumnButton, ColumnCode, ColumnFoot, ColumnPerson, ColumnSmallButton, ColumnWords, GoogleButton, IconButtonKind, Icons, Label, Logo, NumberField, OpensAt, Pick, Pill, Place, PopMenu, Pose, RoomTile, Sizes, Space, Suggestion, Tag, TextStyle, TitleBar, Wordmark,
     ToastKind, Toggle, Type, Typing, Words
 } from "design.slint";
-export { Behind, Bench, Coded, Columned, Sleeping, Topped } from "bench.slint";
+export { Behind, Bench, Coded, Columned, Placing, Sleeping, Topped } from "bench.slint";
 export { Floats } from "floats.slint";
 export { MarkMood, Place, Scene } from "scene.slint";
 export { CodeEdit, Codes, ToastCard, ToastKind, Toasts } from "design.slint";
@@ -417,6 +418,8 @@ component Columns inherits Column {
     in-use: true;
     place: root.view == 1 ? Place.person : Place.sign-in;
     marked: root.view != 1;
+    headed: root.view == 1;
+    face-initials: "HB";
 
     if root.view == 0: VerticalLayout {
         alignment: start;
@@ -430,11 +433,35 @@ component Columns inherits Column {
     }
     if root.view == 1: VerticalLayout {
         alignment: start;
-        ColumnPerson { initials: "HB"; name: "Hugo Barros"; tag: "CZ7Z-YB3S"; }
+        ColumnPerson { name: "Hugo Barros"; tag: "CZ7Z-YB3S"; }
         ColumnWords { title: "Is this you?"; text: "hugo@example.com"; }
         ColumnActions {
             ColumnButton { text: "Continue as Hugo"; kind: ButtonKind.main; }
             ColumnFoot { question: "Not you?"; action: "Use another account"; }
+        }
+    }
+    if root.view == 3: VerticalLayout {
+        alignment: start;
+        ColumnWords { title: "A profile's pieces"; text: "What's chosen, what isn't yet, and what can't be."; }
+        ColumnActions {
+            ColumnTile { name: "Picture"; says: "Just your initials"; initials: "HB"; }
+            ColumnTile { name: "Picture"; says: "Your photo"; initials: "HB"; chosen: true; }
+            Slider { name: "Zoom"; value: 0.3; }
+            Slider { name: "Zoom, off"; value: 0.3; off: true; }
+            HorizontalLayout {
+                alignment: start;
+                spacing: Space.normal;
+                RecentPicture { name: "Add a new picture"; adds: true; }
+                RecentPicture { name: "Chosen"; on: true; }
+                RecentPicture { name: "Another"; }
+                ColumnTool { text: "Cancel"; kind: ButtonKind.clear; }
+                ColumnTool { text: "Save"; kind: ButtonKind.main; }
+            }
+            FlexboxLayout {
+                spacing: Sizes.column-chip-gap;
+                for brand[index] in Brands.all: AccountChip { network: index; handle: brand.title; }
+                AddChip { text: "Add an account"; }
+            }
         }
     }
     if root.view == 2: VerticalLayout {
@@ -485,7 +512,7 @@ export component Page inherits Window {
         y: root.view >= 5 ? (Sizes.title-bar - self.height) / 2 : Space.page;
         width: self.preferred-width;
         name: "What to show";
-        options: [{ text: "Pieces" }, { text: "In every state" }, { text: "Icons" }, { text: "Colours and text" }, { text: "Menus, dialogs and toasts" }, { text: "First screens" }, { text: "First screens, a person" }, { text: "First screens, tall" }];
+        options: [{ text: "Pieces" }, { text: "In every state" }, { text: "Icons" }, { text: "Colours and text" }, { text: "Menus, dialogs and toasts" }, { text: "First screens" }, { text: "First screens, a person" }, { text: "First screens, tall" }, { text: "First screens, a profile" }];
         chosen <=> root.view;
     }
 

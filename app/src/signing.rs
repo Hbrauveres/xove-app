@@ -1,5 +1,5 @@
 //! Joins signing in, which the core does, to the window, the browser, the links and the saved session.
-use crate::{AppWindow, ToastCard, ToastKind, Toasts, browser, link, person, saved, window};
+use crate::{AppWindow, ToastCard, ToastKind, Toasts, browser, link, person, profile::Form, saved, window};
 use slint::{ComponentHandle, Global, ModelRc, VecModel, Weak};
 use std::{path::PathBuf, rc::Rc};
 use tokio::{
@@ -23,6 +23,7 @@ pub struct Mine {
     pub session: Option<PathBuf>,
 }
 
+#[allow(clippy::too_many_arguments, reason = "each is one thing it joins")]
 /// What it gives back says who the screen that asks "Is this you?" is ready for.
 pub fn connect(
     window: &AppWindow,
@@ -32,6 +33,7 @@ pub fn connect(
     desk: &Desk,
     to_do: UnboundedReceiver<Do>,
     mine: Mine,
+    form: Form,
 ) -> watch::Receiver<Option<Me>> {
     let toasts = toasts(window);
     let asks = desk.clone();
@@ -46,7 +48,13 @@ pub fn connect(
     window.on_sign_out(move || asks.sign_out());
 
     let (made, ready) = watch::channel(None);
-    work.spawn(person::follow(core.now(), api.clone(), window.as_weak(), made));
+    work.spawn(person::follow(
+        core.now(),
+        api.clone(),
+        window.as_weak(),
+        made,
+        form,
+    ));
     if let Some(file) = mine.session {
         window.set_been_here(saved::been_here(&file));
         let shown = window.as_weak();

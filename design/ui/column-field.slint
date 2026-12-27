@@ -72,6 +72,10 @@ export component ColumnField inherits VerticalLayout {
     forward-focus: field;
     alignment: start;
 
+    public function go-on() {
+        field.go-on();
+    }
+
     ColumnLabel { name: root.name; note: root.note; wrong: root.problem != ""; }
     field := Field {
         name: root.name;

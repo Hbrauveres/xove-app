@@ -94,6 +94,11 @@ impl Frame {
         }
     }
 
+    /// For what asks Windows from another thread, where the window can only be named.
+    pub fn address(&self) -> isize {
+        self.0 as isize
+    }
+
     /// Takes the window's bar away, before it's ever seen. `news` is called from inside Windows' messages: it only
     /// takes note, and does nothing slow.
     pub fn take(window: &Window, bar: Bar, news: impl Fn(News) + 'static) -> Option<Self> {

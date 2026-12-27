@@ -1,6 +1,7 @@
 //! Xovê for Windows. For now, its window says what the app knows, in plain text.
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 mod browser;
+mod choose_file;
 mod crash;
 mod frame;
 mod join;
@@ -8,7 +9,10 @@ mod link;
 mod one;
 mod opening;
 mod person;
+mod photo;
+mod picture;
 mod place;
+mod profile;
 mod saved;
 mod signing;
 mod video;
@@ -211,7 +215,10 @@ fn app(
     let (desk, to_do, signing) = sign_in::start(api.clone(), core.clone(), mine.scheme.into());
     work.spawn(signing);
     join::connect(&window, work.handle(), &api, &core);
-    let ready = signing::connect(&window, &work, &api, &core, &desk, to_do, mine);
+    let form = profile::Form::new(api.clone());
+    profile::connect(&window, work.handle(), &form, &core);
+    picture::connect(&window, work.handle(), &api, &core);
+    let ready = signing::connect(&window, &work, &api, &core, &desk, to_do, mine, form);
     work.spawn(opening::follow(
         core.now(),
         desk.step(),
@@ -439,8 +446,12 @@ mod tests {
     }
 
     fn enter(window: &AppWindow) {
-        use slint::platform::{Key, WindowEvent};
-        let text: slint::SharedString = Key::Return.into();
+        strike(window, slint::platform::Key::Return);
+    }
+
+    fn strike(window: &AppWindow, key: slint::platform::Key) {
+        use slint::platform::WindowEvent;
+        let text: slint::SharedString = key.into();
         window
             .window()
             .dispatch_event(WindowEvent::KeyPressed { text: text.clone() });
@@ -596,9 +607,9 @@ mod tests {
             let top = found.absolute_position().y;
             (top, top + found.size().height)
         };
-        // It's in the middle of what's under the bar. The banner starts this much over the face, in a window this small.
+        // It's in the middle of what's under the bar. The banner starts this much over the name, in a window this small.
         let (banner, foot) = (
-            edges("Hugo Barros").0 - 78.0 * 2.0 / 3.0,
+            edges("Hugo Barros").0 - (130.0 + 104.0 / 2.0 + 12.0) * 2.0 / 3.0,
             edges("Use another account").1,
         );
         let middle = f32::midpoint(banner, foot);
@@ -772,6 +783,216 @@ mod tests {
         assert!(says(&window, "Your request was declined") && says(&window, "Request access"));
     }
 
+    /// Someone just let in, with their profile to set up.
+    fn setting_up() -> AppWindow {
+        let window = signing_in();
+        // All of it has to be in sight: what's scrolled away isn't found.
+        window.window().set_size(slint::LogicalSize::new(1920.0, 1080.0));
+        profile::answer(&window);
+        let screen = MyProfile::get(&window);
+        screen.set_name("Hugo Barros".into());
+        window.set_showing(Showing::Profile);
+        settle();
+        window
+    }
+
+    #[test]
+    fn only_a_name_is_needed_and_whats_wrong_is_said_beside_it() {
+        let window = setting_up();
+        let screen = MyProfile::get(&window);
+        let went = Rc::new(Cell::new(0));
+        let count = went.clone();
+        screen.on_go(move || count.set(count.get() + 1));
+        for words in [
+            "Set up your profile",
+            "You can change it at any time.",
+            "CZ7Z-YB3S",
+        ] {
+            assert!(says(&window, words), "{words}");
+        }
+        assert_eq!(Scene::get(&window).get_place(), Place::Profile);
+        press(&window, "Continue");
+        assert_eq!(went.get(), 1);
+        write(&window, "Name", "H");
+        assert!(says(&window, xove_core::rules::NAME_LENGTH));
+        press(&window, "Continue");
+        write(&window, "Name", "Hugo");
+        write(&window, "About", &"a".repeat(161));
+        assert!(says(&window, xove_core::rules::ABOUT_LONG));
+        press(&window, "Continue");
+        assert_eq!(went.get(), 1);
+        write(&window, "About", "Mostly racing games.");
+        press(&window, "Continue");
+        assert_eq!(went.get(), 2);
+
+        // The API says no, and nothing written is lost.
+        screen.set_name_failed("Not that name.".into());
+        screen.set_failed(profile::NOT_SAVED.into());
+        settle();
+        assert!(says(&window, "Not that name.") && says(&window, profile::NOT_SAVED));
+        write(&window, "Name", "Hugo B");
+        assert!(!says(&window, "Not that name."));
+        assert_eq!(screen.get_about(), "Mostly racing games.");
+        screen.set_saving(true);
+        settle();
+        press(&window, "Saving");
+        assert_eq!(went.get(), 2);
+    }
+
+    #[test]
+    fn an_account_is_added_and_taken_away() {
+        let window = setting_up();
+        let screen = MyProfile::get(&window);
+        press(&window, "Add an account");
+        settle();
+        assert!(!says(&window, "Set up your profile"));
+        press(&window, "Steam");
+        settle();
+        press(&window, "Add");
+        settle();
+        assert!(
+            says(&window, xove_core::rules::HANDLE_NEEDED),
+            "nothing written yet"
+        );
+        write(&window, "Your name on Steam", " hugob ");
+        write(&window, "Link", "http://steam.example");
+        assert!(says(&window, xove_core::rules::LINK_HTTPS));
+        press(&window, "Add");
+        settle();
+        assert!(says(&window, "Link"), "still here");
+        write(&window, "Link", "");
+        press(&window, "Add");
+        settle();
+        assert!(says(&window, "Set up your profile") && says(&window, "Steam: hugob"));
+
+        // One of each network.
+        press(&window, "Add an account");
+        settle();
+        let steam = ElementHandle::find_by_accessible_label(&window, "Steam").next();
+        assert_eq!(steam.unwrap().accessible_enabled(), Some(false));
+        press(&window, "Cancel");
+        settle();
+        press(&window, "Remove Steam");
+        settle();
+        assert!(!says(&window, "Steam: hugob"));
+        assert_eq!(slint::Model::row_count(&screen.get_accounts()), 0);
+    }
+
+    #[test]
+    fn the_keyboard_writes_after_the_name_goes_on_and_comes_back() {
+        use slint::platform::{Key, WindowEvent};
+        let window = setting_up();
+        let screen = MyProfile::get(&window);
+        let went = Rc::new(Cell::new(0));
+        let count = went.clone();
+        screen.on_go(move || count.set(count.get() + 1));
+        let text: slint::SharedString = "x".into();
+        window.window().dispatch_event(WindowEvent::KeyPressed { text });
+        assert_eq!(screen.get_name(), "Hugo Barrosx");
+        enter(&window);
+        assert_eq!(went.get(), 1);
+        screen.set_name("H".into());
+        enter(&window);
+        assert_eq!(went.get(), 1, "not a name");
+        let view = window.as_weak();
+        PictureEditor::get(&window)
+            .on_cancel(move || MyProfile::get(&view.unwrap()).set_view(ProfileView::Form));
+        for aside in [ProfileView::Picture, ProfileView::Account] {
+            screen.set_view(aside);
+            settle();
+            strike(&window, Key::Escape);
+            settle();
+            assert_eq!(screen.get_view(), ProfileView::Form);
+        }
+    }
+
+    #[test]
+    fn eight_accounts_are_as_many_as_there_can_be() {
+        let window = setting_up();
+        let screen = MyProfile::get(&window);
+        for network in 0..8 {
+            assert!(says(&window, "Add an account"));
+            screen.invoke_add(Account {
+                network,
+                handle: "hugo".into(),
+                url: "".into(),
+            });
+            settle();
+        }
+        assert!(!says(&window, "Add an account"));
+        // They go on in the next row, inside the column.
+        let edges = |name: &str| {
+            let found = ElementHandle::find_by_accessible_label(&window, name)
+                .next()
+                .unwrap();
+            (found.absolute_position(), found.size())
+        };
+        let (first, _) = edges("X: hugo");
+        let (last, size) = edges("Steam: hugo");
+        assert!(last.y > first.y);
+        let (field, width) = edges("Name");
+        assert!(last.x + size.width <= field.x + width.width);
+    }
+
+    #[test]
+    fn the_picture_is_placed_over_a_whole_banner_and_removed_only_when_sure() {
+        let window = setting_up();
+        let (screen, scene) = (PictureEditor::get(&window), Scene::get(&window));
+        let asked: Rc<std::cell::RefCell<Vec<&str>>> = Rc::default();
+        let note = |what: &'static str| {
+            let asked = asked.clone();
+            move || asked.borrow_mut().push(what)
+        };
+        screen.on_choose(note("choose"));
+        screen.on_save(note("save"));
+        screen.on_remove(note("remove"));
+        let view = window.as_weak();
+        screen.on_cancel(move || MyProfile::get(&view.unwrap()).set_view(ProfileView::Form));
+        assert_eq!((scene.get_squares(), scene.get_face()), (1.0, 104.0));
+        MyProfile::get(&window).set_view(ProfileView::Picture);
+        settle();
+        assert_eq!((scene.get_squares(), scene.get_face()), (0.0, 150.0));
+        // No photo yet: there's one to choose, and nothing to save or remove.
+        press(&window, "Choose a picture");
+        press(&window, "Save");
+        press(&window, "Remove your picture");
+        settle();
+        assert_eq!(*asked.borrow(), ["choose"]);
+
+        screen.set_photo(slint::Image::from_rgba8_premultiplied(
+            slint::SharedPixelBuffer::new(4, 4),
+        ));
+        screen.set_changed_it(true);
+        screen.set_in_use(true);
+        screen.set_failed(photo::TOO_BIG.into());
+        settle();
+        assert!(says(&window, photo::TOO_BIG) && says(&window, "Click and drag to adjust"));
+        press(&window, "Save");
+        press(&window, "Remove your picture");
+        settle();
+        assert_eq!(*asked.borrow(), ["choose", "save"], "it asks first");
+        press(&window, "Remove");
+        settle();
+        assert_eq!(*asked.borrow(), ["choose", "save", "remove"]);
+        press(&window, "Cancel");
+        settle();
+        assert!(says(&window, "Set up your profile"));
+        assert_eq!((scene.get_squares(), scene.get_face()), (1.0, 104.0));
+    }
+
+    #[test]
+    fn the_marks_are_in_the_order_of_the_networks() {
+        use slint::Model;
+        use xove_core::networks::Network;
+        let window = signing_in();
+        let titles: Vec<_> = Brands::get(&window)
+            .get_all()
+            .iter()
+            .map(|brand| brand.title)
+            .collect();
+        assert_eq!(titles, Network::ALL.map(Network::title));
+    }
+
     #[test]
     fn enter_presses_what_each_step_is_for() {
         let window = signing_in();
@@ -805,7 +1026,7 @@ mod tests {
         let window = AppWindow::new().unwrap();
         let mut person = hugo();
         let picture = xove_design::drawn(&xove_design::from_code("CZ7ZYB3S")).unwrap();
-        let squares = xove_design::banner_squares(&picture).unwrap();
+        let squares = xove_design::whole_banner(&picture).unwrap();
         person.banner = slint::Image::from_rgba8_premultiplied(squares);
         window.set_person(person);
         window.set_email("hugo@example.com".into());
@@ -817,6 +1038,55 @@ mod tests {
         let shown = window.as_weak();
         slint::spawn_local(async move {
             let window = shown.unwrap();
+            // Some of them by name, instead of all: "profile picture".
+            let only = setting("XOVE_PICTURES_ONLY").unwrap_or_default();
+            let mine = MyProfile::get(&window);
+            profile::answer(&window);
+            mine.set_name("Hugo Barros".into());
+            // A made up photo, wider than it's tall.
+            let made = image::RgbaImage::from_fn(900, 600, |x, y| {
+                let far = (f64::from(x) - 420.0).hypot(f64::from(y) - 300.0);
+                image::Rgba(if far < 150.0 {
+                    [236, 178, 92, 255]
+                } else {
+                    [(x / 6) as u8, 70 + (y / 8) as u8, 120, 255]
+                })
+            });
+            let photo = photo::points(made.into());
+            let size = xove_core::crop::Photo {
+                width: 900,
+                height: 600,
+            };
+            let crop = xove_core::crop::Crop {
+                x: 160,
+                y: 40,
+                w: 520,
+                h: 520,
+            };
+            let face = photo::cut(&photo, size, crop).unwrap();
+            let [face, photo] = [face, photo].map(slint::Image::from_rgba8_premultiplied);
+            let editor = PictureEditor::get(&window);
+            let view = size.view(crop);
+            let [width, height] = size.drawn(view.zoom).map(|side| side as f32);
+            let part = |at: f64| (at / xove_core::crop::FRAME) as f32;
+            editor.set_placed(Placed {
+                width,
+                height,
+                x: part(view.x),
+                y: part(view.y),
+            });
+            editor.set_zoom(view.zoom as f32);
+            editor.set_most(size.most() as f32);
+            editor.set_recent(slint::ModelRc::new(slint::VecModel::from(vec![
+                RecentPhoto {
+                    picture: face.clone(),
+                    chosen: true,
+                },
+                RecentPhoto {
+                    picture: photo.clone(),
+                    chosen: false,
+                },
+            ])));
             let wait = |millis| {
                 let (tell, told) = tokio::sync::oneshot::channel();
                 slint::Timer::single_shot(Duration::from_millis(millis), move || {
@@ -834,22 +1104,67 @@ mod tests {
                     (wide * scale) as u32,
                     (tall * scale) as u32,
                 ));
-                for (name, showing) in [
-                    ("opening", Showing::Opening),
-                    ("sign-in", Showing::SignIn),
-                    ("browser", Showing::Browser),
-                    ("is-this-you", Showing::IsThisYou),
-                    ("ask", Showing::Ask),
-                    ("pending", Showing::Pending),
-                    ("failed", Showing::SignIn),
-                    ("stopped", Showing::NoConnection),
+                for (name, showing, view) in [
+                    ("opening", Showing::Opening, ProfileView::Form),
+                    ("sign-in", Showing::SignIn, ProfileView::Form),
+                    ("browser", Showing::Browser, ProfileView::Form),
+                    ("is-this-you", Showing::IsThisYou, ProfileView::Form),
+                    ("ask", Showing::Ask, ProfileView::Form),
+                    ("pending", Showing::Pending, ProfileView::Form),
+                    ("failed", Showing::SignIn, ProfileView::Form),
+                    ("stopped", Showing::NoConnection, ProfileView::Form),
+                    ("profile", Showing::Profile, ProfileView::Form),
+                    ("picture-none", Showing::Profile, ProfileView::Picture),
+                    ("picture", Showing::Profile, ProfileView::Picture),
+                    ("account", Showing::Profile, ProfileView::Account),
+                    ("profile-filled", Showing::Profile, ProfileView::Form),
+                    ("melting", Showing::Profile, ProfileView::Picture),
                 ] {
+                    if !only.is_empty() && !only.split(' ').any(|wanted| wanted == name) {
+                        continue;
+                    }
+                    // The profile as it starts, or with everything in it.
+                    let mut person = window.get_person();
+                    let filled = matches!(name, "picture" | "account" | "profile-filled" | "melting");
+                    person.picture = if filled {
+                        face.clone()
+                    } else {
+                        slint::Image::default()
+                    };
+                    window.set_person(person);
+                    mine.set_has_photo(filled);
+                    mine.set_view(view);
+                    let editor = PictureEditor::get(&window);
+                    editor.set_photo(if filled {
+                        photo.clone()
+                    } else {
+                        slint::Image::default()
+                    });
+                    editor.set_changed_it(filled);
+                    editor.set_in_use(filled);
+                    mine.set_accounts(slint::ModelRc::default());
+                    if name == "profile-filled" {
+                        mine.set_about("Mostly racing games, sometimes a film.".into());
+                        for (network, handle) in [(10, "hugo.b"), (5, "hugob"), (6, "Hugo B")] {
+                            mine.invoke_add(Account {
+                                network,
+                                handle: handle.into(),
+                                url: "".into(),
+                            });
+                        }
+                    }
                     window.set_been_here(name == "failed");
                     if name == "failed" {
                         toasts.bad(signing::words_for(sign_in::Failed::NotCompleted));
                     }
                     window.set_showing(showing);
-                    let _ = wait(if showing == Showing::Browser { 3800 } else { 1300 }).await;
+                    let _ = wait(match name {
+                        "browser" => 3800,
+                        // Halfway from squares to the whole banner.
+                        "melting" => 380,
+                        _ => 1300,
+                    })
+                    .await;
                     let picture = window.window().take_snapshot().unwrap();
                     image::save_buffer(
                         folder.join(format!("{name}-{size}.png")),

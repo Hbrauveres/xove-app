@@ -1,8 +1,11 @@
 // The app's window: its title bar, and for now what the app knows, in plain text. The real screens replace that part.
 import { ScrollView } from "std-widgets.slint";
-import { Entrance, Person, Step } from "entrance.slint";
+import { Entrance, Step } from "entrance.slint";
 import { Joining } from "join.slint";
-import { Above, Button, ButtonKind, Colours, FillsScreen, Floating, Keyboard, MarkMood, Motion, Place, Scene, Sizes, Space, TitleBar, ToastCard, ToastKind, Toasts, Type, WindowButton, Words } from "@design";
+import { Person } from "person.slint";
+import { PictureEditor, RecentPhoto } from "picture-editor.slint";
+import { Account, MyProfile, ProfileView } from "profile.slint";
+import { Above, Brands, Button, ButtonKind, Colours, Dialog, FillsScreen, Floating, Keyboard, MarkMood, Motion, Place, Scene, Sizes, Space, TitleBar, ToastCard, ToastKind, Toasts, Type, WindowButton, Words } from "@design";
 
 component Part inherits VerticalLayout {
     in property <string> name;
@@ -16,9 +19,9 @@ component Part inherits VerticalLayout {
 
 // What fills the window under its bar.
 // finishing: back from the browser, and the session is on its way.
-export enum Showing { opening, no-connection, too-many, crashed, sign-in, browser, finishing, is-this-you, ask, declined, pending, app }
+export enum Showing { opening, no-connection, too-many, crashed, sign-in, browser, finishing, is-this-you, ask, declined, pending, profile, app }
 
-export { Joining, MarkMood, Person, Place, Scene, ToastCard, ToastKind, Toasts }
+export { Account, Brands, Joining, MarkMood, MyProfile, Person, PictureEditor, Place, ProfileView, RecentPhoto, Scene, ToastCard, ToastKind, Toasts }
 
 export component AppWindow inherits Window {
     in property <Showing> showing: Showing.opening;
@@ -85,13 +88,21 @@ export component AppWindow inherits Window {
         if root.showing == Showing.ask || root.showing == Showing.declined {
             root.declined = root.showing == Showing.declined;
         }
+        root.take-step();
+    }
+    private property <ProfileView> view: MyProfile.view;
+    changed view => { root.take-step(); }
+    function take-step() {
         if root.showing != Showing.app {
             root.step = root.showing == Showing.opening ? Step.opening
                 : root.showing == Showing.sign-in ? Step.sign-in
                 : root.showing == Showing.browser || root.showing == Showing.finishing ? Step.browser
                 : root.showing == Showing.is-this-you ? Step.is-this-you
                 : root.showing == Showing.ask || root.showing == Showing.declined ? Step.ask
-                : root.showing == Showing.pending ? Step.pending : Step.stopped;
+                : root.showing == Showing.pending ? Step.pending
+                : root.showing != Showing.profile ? Step.stopped
+                : root.view == ProfileView.picture ? Step.picture
+                : root.view == ProfileView.account ? Step.account : Step.profile;
         }
     }
 
@@ -180,6 +191,16 @@ export component AppWindow inherits Window {
             used(button) => { root.window-used(button); }
         }
     }
+
+    remove-picture := Dialog {
+        title: @tr("Remove your picture?");
+        effect: @tr("Your initials are shown instead.");
+        action: @tr("Remove");
+        can-be-undone: true;
+        confirmed => { PictureEditor.remove(); }
+    }
+    private property <int> asks-to-remove: PictureEditor.asks-to-remove;
+    changed asks-to-remove => { remove-picture.open(); }
 
     Above { }
 }
