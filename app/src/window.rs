@@ -5,7 +5,7 @@ use crate::{
     place::{self, Saved},
 };
 use slint::{
-    CloseRequestResponse, ComponentHandle, PhysicalSize, Timer, TimerMode,
+    BackendSelector, CloseRequestResponse, ComponentHandle, PhysicalSize, Timer, TimerMode,
     winit_030::{
         EventResult, WinitWindowAccessor,
         winit::{
@@ -19,6 +19,12 @@ use std::{cell::Cell, path::PathBuf, rc::Rc, time::Duration};
 
 /// How long after it last moved its place is saved: a crash loses no more than that.
 const SETTLED: Duration = Duration::from_millis(500);
+
+/// With Direct3D, before the first window. Vulkan, which Slint picks first, stretches the last frame over the new size
+/// while the window is resized, and stops for up to 90 ms at a step.
+pub fn draw_with_direct3d() -> Result<(), slint::PlatformError> {
+    BackendSelector::new().require_d3d().select()
+}
 
 /// Shows it once it's ready, in its place, when the event loop starts. `file` remembers that place.
 pub fn open(window: &AppWindow, file: Option<PathBuf>) -> Result<(), slint::EventLoopError> {

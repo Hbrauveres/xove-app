@@ -12,7 +12,7 @@ use std::{
 use windows_sys::Win32::{
     Foundation::{HWND, LPARAM, LRESULT, POINT, RECT, WPARAM},
     Graphics::{
-        Dwm::{DWMWA_CLOAK, DwmSetWindowAttribute},
+        Dwm::{DWM_BB_ENABLE, DWM_BLURBEHIND, DWMWA_CLOAK, DwmEnableBlurBehindWindow, DwmSetWindowAttribute},
         Gdi::{
             CreateSolidBrush, DeleteObject, EnumDisplayMonitors, FillRect, GetDC, GetMonitorInfoW, HDC,
             HMONITOR, MONITOR_DEFAULTTONEAREST, MONITORINFO, MonitorFromWindow, RDW_INTERNALPAINT,
@@ -30,13 +30,13 @@ use windows_sys::Win32::{
             GWL_STYLE, GetClientRect, GetWindowLongW, GetWindowPlacement, GetWindowRect, HTBOTTOM,
             HTBOTTOMLEFT, HTBOTTOMRIGHT, HTCAPTION, HTCLIENT, HTCLOSE, HTLEFT, HTMAXBUTTON, HTMINBUTTON,
             HTRIGHT, HTTOP, HTTOPLEFT, HTTOPRIGHT, IsIconic, IsZoomed, MINMAXINFO, MONITORINFOF_PRIMARY,
-            NCCALCSIZE_PARAMS, PostMessageW, SC_CLOSE, SC_MAXIMIZE, SC_MINIMIZE, SC_RESTORE,
+            NCCALCSIZE_PARAMS, PostMessageW, SC_CLOSE, SC_MAXIMIZE, SC_MINIMIZE, SC_RESTORE, SIZE_RESTORED,
             SM_CXPADDEDBORDER, SM_CXSIZEFRAME, SM_CYSIZEFRAME, SW_RESTORE, SWP_FRAMECHANGED, SWP_NOACTIVATE,
-            SWP_NOMOVE, SWP_NOSIZE, SWP_NOZORDER, SetForegroundWindow, SetWindowPos, ShowWindow,
-            WINDOWPLACEMENT, WINDOWPOS, WM_DPICHANGED, WM_ENTERSIZEMOVE, WM_ERASEBKGND, WM_EXITSIZEMOVE,
-            WM_GETMINMAXINFO, WM_NCCALCSIZE, WM_NCDESTROY, WM_NCHITTEST, WM_NCLBUTTONDBLCLK,
-            WM_NCLBUTTONDOWN, WM_NCLBUTTONUP, WM_NCMOUSELEAVE, WM_NCMOUSEMOVE, WM_SYSCOMMAND,
-            WM_WINDOWPOSCHANGED, WS_CAPTION,
+            SWP_NOMOVE, SWP_NOSIZE, SWP_NOZORDER, SendMessageW, SetForegroundWindow, SetWindowPos,
+            ShowWindow, WINDOWPLACEMENT, WINDOWPOS, WM_DPICHANGED, WM_ENTERSIZEMOVE, WM_ERASEBKGND,
+            WM_EXITSIZEMOVE, WM_GETMINMAXINFO, WM_NCCALCSIZE, WM_NCDESTROY, WM_NCHITTEST, WM_NCLBUTTONDBLCLK,
+            WM_NCLBUTTONDOWN, WM_NCLBUTTONUP, WM_NCMOUSELEAVE, WM_NCMOUSEMOVE, WM_SIZE, WM_SYSCOMMAND,
+            WM_WINDOWPOSCHANGED, WM_WINDOWPOSCHANGING, WS_CAPTION,
         },
     },
 };
@@ -74,6 +74,8 @@ struct State {
     held: Cell<Option<Button>>,
     /// The person is moving or resizing it right now.
     dragged: Cell<bool>,
+    /// The size it was drawn at before having it.
+    ready: Cell<Option<LPARAM>>,
     news: Box<dyn Fn(News)>,
 }
 
@@ -100,6 +102,7 @@ impl Frame {
             on: Cell::default(),
             held: Cell::default(),
             dragged: Cell::default(),
+            ready: Cell::default(),
             news: Box::new(news),
         }));
         // SAFETY: the window is alive and of this thread. `state` is freed with it, in WM_NCDESTROY.
@@ -108,6 +111,15 @@ impl Frame {
                 drop(Box::from_raw(state));
                 return None;
             }
+            // Solid: the library below asks for a window that can be seen through, and then what's behind shows in
+            // the part that isn't drawn yet.
+            let solid = DWM_BLURBEHIND {
+                dwFlags: DWM_BB_ENABLE,
+                fEnable: 0,
+                hRgnBlur: null_mut(),
+                fTransitionOnMaximized: 0,
+            };
+            DwmEnableBlurBehindWindow(hwnd, &solid);
             // Windows asks again what's frame and what isn't.
             let same = SWP_NOMOVE | SWP_NOSIZE | SWP_NOZORDER | SWP_NOACTIVATE | SWP_FRAMECHANGED;
             SetWindowPos(hwnd, null_mut(), 0, 0, 0, 0, same);
@@ -368,6 +380,12 @@ fn leave_room_for_taskbar(hwnd: HWND, inside: &mut RECT) {
     }
 }
 
+/// Windows leaves drawing for when the mouse rests: during a drag, that's too late.
+fn draw_now(hwnd: HWND) {
+    // SAFETY: a call on our own window.
+    unsafe { RedrawWindow(hwnd, null(), null_mut(), RDW_INTERNALPAINT | RDW_UPDATENOW) };
+}
+
 fn fill(hwnd: HWND, on: HDC, [red, green, blue]: [u8; 3]) {
     // SAFETY: a brush of our own, let go of here.
     unsafe {
@@ -508,6 +526,30 @@ unsafe extern "system" fn hear(
                 None => pass(),
             }
         }
+        // Growing by its edge: drawn at the new size before it has it, so what appears is already there.
+        WM_WINDOWPOSCHANGING if state.dragged.get() && framed(hwnd) => {
+            let answer = pass();
+            // SAFETY: what this message carries, once Windows has settled it, and questions about our own window.
+            let (to, inside, maximized) = unsafe {
+                let mut inside: RECT = std::mem::zeroed();
+                GetClientRect(hwnd, &mut inside);
+                (&*(lparam as *const WINDOWPOS), inside, IsZoomed(hwnd) != 0)
+            };
+            let edge = edges(hwnd);
+            let new = (to.cx - 2 * edge.0, to.cy - edge.1);
+            let grows =
+                new.0 >= inside.right && new.1 >= inside.bottom && new != (inside.right, inside.bottom);
+            if to.flags & SWP_NOSIZE == 0 && !maximized && grows {
+                let size = (new.0 as u32 & 0xffff | (new.1 as u32) << 16) as LPARAM;
+                // SAFETY: the message Windows sends when it's done, sent to our own window ahead of time.
+                unsafe { SendMessageW(hwnd, WM_SIZE, SIZE_RESTORED as WPARAM, size) };
+                draw_now(hwnd);
+                state.ready.set(Some(size));
+            }
+            answer
+        }
+        // Drawn already, above.
+        WM_SIZE if wparam == SIZE_RESTORED as WPARAM && state.ready.get() == Some(lparam) => 0,
         WM_WINDOWPOSCHANGED => {
             // SAFETY: what this message carries.
             let resized = unsafe { (*(lparam as *const WINDOWPOS)).flags } & SWP_NOSIZE == 0;
@@ -521,10 +563,8 @@ unsafe extern "system" fn hear(
                 }
             }
             let answer = pass();
-            if resized && state.dragged.get() {
-                // Drawn now: during a drag, Windows leaves drawing for when the mouse rests.
-                // SAFETY: a call on our own window.
-                unsafe { RedrawWindow(hwnd, null(), null_mut(), RDW_INTERNALPAINT | RDW_UPDATENOW) };
+            if resized && state.dragged.get() && state.ready.take().is_none() {
+                draw_now(hwnd);
             }
             (state.news)(News::Moved);
             answer

@@ -50,6 +50,7 @@ fn main() -> Result<(), Box<dyn Error>> {
     }
     let (core, following) = live::start(api.clone());
 
+    window::draw_with_direct3d()?;
     let window = AppWindow::new()?;
     window.set_api_address(addresses.api.as_str().into());
     window.set_video_status(status::video_line(&Video::NotInRoom).into());
