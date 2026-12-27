@@ -4,7 +4,7 @@
 use slint::{Rgba8Pixel, SharedPixelBuffer};
 
 /// Points of the light for each cell of its grid.
-const POINTS: usize = 2;
+pub const POINTS: usize = 2;
 /// Cells past the reach, so the fade ends inside and nothing is cut.
 const MARGIN: usize = 3;
 /// How thick a strip of the picture's edge is stretched outward, in the picture's own points.
@@ -14,12 +14,12 @@ const BLUR: f32 = 3.0 / 16.0;
 /// How quickly the light falls off from the frame.
 const FALLOFF: f32 = 3.4;
 /// A fixed grain, this many shades wide, so the darkest ones don't show as bands.
-const GRAIN: f32 = 1.6;
-const GRAIN_SEED: u32 = 118;
+pub const GRAIN: f32 = 1.6;
+pub const GRAIN_SEED: u32 = 118;
 
 pub type Picture = SharedPixelBuffer<Rgba8Pixel>;
 /// Red, green, blue and how solid it is, already dimmed by it.
-type Light = [f32; 4];
+pub type Light = [f32; 4];
 
 /// The grid of a light: the picture's cells, how many cells past it the light reaches, and how round its corners are.
 #[derive(Clone, Copy)]
@@ -31,11 +31,11 @@ pub struct Grid {
 }
 
 impl Grid {
-    fn around(self) -> usize {
+    pub fn around(self) -> usize {
         (self.reach + MARGIN) * POINTS
     }
 
-    fn size(self) -> (usize, usize) {
+    pub fn size(self) -> (usize, usize) {
         let both = 2 * self.around();
         (self.columns * POINTS + both, self.rows * POINTS + both)
     }
@@ -87,7 +87,7 @@ fn spans(inside: usize, around: usize, picture: usize) -> Vec<std::ops::Range<us
         .collect()
 }
 
-fn average(from: &Picture, columns: &std::ops::Range<usize>, rows: &std::ops::Range<usize>) -> Light {
+pub fn average(from: &Picture, columns: &std::ops::Range<usize>, rows: &std::ops::Range<usize>) -> Light {
     let whole = (columns.len() * rows.len()) as f32 * 255.0;
     let mut light = [0.0; 4];
     for row in rows.clone() {
@@ -101,7 +101,7 @@ fn average(from: &Picture, columns: &std::ops::Range<usize>, rows: &std::ops::Ra
 }
 
 /// Blurred along lines of this many points, where the next point of a line is `next` away.
-fn blurred(lights: &[Light], spread: f32, line: usize, next: usize) -> Vec<Light> {
+pub fn blurred(lights: &[Light], spread: f32, line: usize, next: usize) -> Vec<Light> {
     let reach = (3.0 * spread).ceil() as isize;
     let weights: Vec<f32> = (-reach..=reach)
         .map(|far| (-(far as f32).powi(2) / (2.0 * spread * spread)).exp())
@@ -146,7 +146,7 @@ fn falloff(far: f32) -> f32 {
 }
 
 /// The same grain every time, from 0 to 1 (mulberry32).
-fn grain(seed: u32) -> impl FnMut() -> f32 {
+pub fn grain(seed: u32) -> impl FnMut() -> f32 {
     let mut state = seed;
     move || {
         state = state.wrapping_add(0x6d2b_79f5);

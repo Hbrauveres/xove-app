@@ -57,29 +57,29 @@ fn the_card_hides_the_dots_and_lets_the_light_through() {
         .unwrap();
     assert!(status.success());
 
-    // Over the card's title: with room for a whole square of the dots' grid, so one is always there to be seen.
-    let over_the_title = ([0.385, 0.615], [0.362, 0.405]);
+    // Beside the card's mark: with room for a whole square of the dots' grid, so one is always there to be seen.
+    let beside_the_mark = ([0.435, 0.61], [0.275, 0.36]);
     let plain = Picture::open(&folder.join("card.png"));
     assert!(
         stands_out(&plain.strip([0.1, 0.3], [0.4, 0.6])) >= 8,
         "no dots beside the card"
     );
     assert!(
-        stands_out(&plain.strip(over_the_title.0, over_the_title.1)) <= 1,
+        stands_out(&plain.strip(beside_the_mark.0, beside_the_mark.1)) <= 1,
         "dots inside the card"
     );
 
-    // The strip at the left of what the card holds, as wide as its padding.
+    // Under the banner, the strip at the left of what the card holds, as wide as its padding.
     let inside = [0.381, 0.399];
     let lit = Picture::open(&folder.join("card-person.png"));
-    let left = lit.strip(inside, [0.36, 0.38]);
-    let right = lit.strip([0.601, 0.618], [0.36, 0.38]);
+    let left = lit.strip(inside, [0.41, 0.43]);
+    let right = lit.strip([0.601, 0.618], [0.41, 0.43]);
     let more = |strip: &[[u8; 3]], one: usize, other: usize| {
         strip.iter().all(|colour| colour[one] >= colour[other] + 5)
     };
     // The banner is purple at the left and coral at the right.
     assert!(more(&left, 2, 1), "no purple at the left: {:?}", left[0]);
-    assert!(more(&right, 0, 2), "no coral at the right: {:?}", right[0]);
+    assert!(more(&right, 0, 1), "no coral at the right: {:?}", right[0]);
     let under = lit.strip(inside, [0.62, 0.66]);
     assert!(!more(&under, 2, 1), "the light goes too far down: {:?}", under[0]);
 }

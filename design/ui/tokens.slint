@@ -112,6 +112,12 @@ export global Type {
     out property <TextStyle> card-name-large: { family: root.body, size: 20px, weight: 600 };
     out property <TextStyle> card-tag: { family: root.mono, size: 12px, weight: 500, spacing: 0.48px };
     out property <TextStyle> card-tag-large: { family: root.mono, size: 18px, weight: 500, spacing: 0.72px };
+    out property <TextStyle> card-code: { family: root.mono, size: 16px, weight: 500, spacing: 2.2px };
+    out property <TextStyle> card-code-large: { family: root.mono, size: 25px, weight: 500, spacing: 3.5px };
+    out property <TextStyle> card-label-large: { family: root.body, size: 16px, weight: 400 };
+    out property <TextStyle> card-button-large: { family: root.body, size: 17px, weight: 600 };
+    out property <TextStyle> card-or: { family: root.mono, size: 11px, weight: 500, spacing: 0.9px };
+    out property <TextStyle> card-or-large: { family: root.mono, size: 14px, weight: 500, spacing: 1.1px };
     out property <TextStyle> card-text: { family: root.body, size: 12px, weight: 400 };
     out property <TextStyle> card-text-large: { family: root.body, size: 17px, weight: 400 };
     out property <TextStyle> title: { family: root.display, size: 30px, weight: 800 };
@@ -229,6 +235,24 @@ export global Sizes {
     out property <length> card-shadow-down-large: 41px;
     out property <length> card-shadow-blur: 81px;
     out property <length> card-shadow-blur-large: 122px;
+    // In it: Xovê's mark, the gap under it, the one under the first words, the one between a field and its label, and
+    // the height and corners of a field and a button.
+    out property <length> card-mark: 24px;
+    out property <length> card-mark-large: 33px;
+    out property <length> card-mark-gap: 16px;
+    out property <length> card-mark-gap-large: 26px;
+    out property <length> card-words-gap: 4px;
+    out property <length> card-words-gap-large: 8px;
+    out property <length> card-part-gap: 14px;
+    out property <length> card-part-gap-large: 24px;
+    out property <length> card-label-gap: 7px;
+    out property <length> card-label-gap-large: 10px;
+    out property <length> card-field: 46px;
+    out property <length> card-field-large: 68px;
+    out property <length> card-button: 38px;
+    out property <length> card-button-large: 54px;
+    out property <length> card-piece-corner: 9px;
+    out property <length> card-piece-corner-large: 14px;
     // The least room between the card and the window's edge.
     out property <length> card-room: 24px;
     // The bar of what scrolls, and how wide the part is that takes the mouse.
@@ -242,9 +266,9 @@ export global Sizes {
     out property <length> card-face-ring: 5px;
     // The picture of the light behind the card, as parts of the card's width: its size, and how far it starts over
     // the card's top. `design/src/banner.rs` draws it.
-    out property <float> light-width: 1.7941;
-    out property <float> light-height: 1.1471;
-    out property <float> light-over: 0.3971;
+    out property <float> light-width: 2.1618;
+    out property <float> light-height: 1.4412;
+    out property <float> light-over: 0.5074;
     // Xovê's name: the size that keeps its thin lines clear, and the one for a window as big as full HD.
     out property <length> word: 26px;
     out property <length> word-width: 74px;

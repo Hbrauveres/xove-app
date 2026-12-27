@@ -1,6 +1,6 @@
 // The window the tests use: one of each piece that can be used, in reading order, then the same ones off.
 import {
-    Above, Alone, Button, ButtonKind, Card, CardText, CardTitle, Check, Choice, Dialog, Dismiss, Dropdown, Field, FillsScreen, IconButton, Icons, Logo, NumberField, Pick,
+    Above, Alone, Button, ButtonKind, Card, CardWords, Check, Choice, Dialog, Dismiss, Dropdown, Field, FillsScreen, IconButton, Icons, Logo, NumberField, Pick,
     Pill, PopMenu, Suggestion, Tag, TitleBar, Toggle, Typing, WindowButton
 } from "design.slint";
 
@@ -127,8 +127,7 @@ export component Carded inherits Window {
 
     card := Card {
         in-use: root.in-use;
-        CardTitle { text: "Join Xovê"; large: card.large; }
-        CardText { text: "Xovê is invite only. Enter your invite code."; large: card.large; }
+        CardWords { title: "Join Now"; text: "Xovê is invite only. Enter your invite code."; large: card.large; }
         for line in root.lines: Button { text: "Button " + (line + 1); clicked => { root.did(self.text); } }
         Field { name: "Invite code"; }
     }

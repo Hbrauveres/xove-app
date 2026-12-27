@@ -89,20 +89,20 @@ impl Open {
 #[test]
 fn the_wheel_brings_the_rest_of_a_tall_card_and_goes_back() {
     let open = Open::new(MotionPreference::Reduced, 1280.0, 684.0, 20);
-    assert!(open.in_sight("Join Xovê"));
+    assert!(open.in_sight("Join Now"));
     assert!(!open.in_sight("Invite code"));
     (0..20).for_each(|_| open.wheel(-120.0));
     assert!(open.in_sight("Invite code"));
     (0..20).for_each(|_| open.wheel(120.0));
-    assert!(open.in_sight("Join Xovê"));
+    assert!(open.in_sight("Join Now"));
 }
 
 #[test]
 fn the_wheel_beside_the_card_scrolls_nothing() {
     let open = Open::new(MotionPreference::Reduced, 1280.0, 684.0, 20);
-    let before = open.place("Join Xovê");
+    let before = open.place("Join Now");
     open.wheel_at(200.0, -300.0);
-    assert_eq!(open.place("Join Xovê"), before);
+    assert_eq!(open.place("Join Now"), before);
 }
 
 #[test]
@@ -114,7 +114,7 @@ fn its_bar_is_inside_the_card_and_can_be_dragged() {
     assert!(open.in_sight("Invite code"));
     open.mouse(true, bar, 600.0);
     open.mouse(false, bar, 20.0);
-    assert!(open.in_sight("Join Xovê"));
+    assert!(open.in_sight("Join Now"));
 }
 
 #[test]
@@ -139,21 +139,21 @@ fn tab_brings_each_piece_into_sight_and_so_does_going_back() {
 #[test]
 fn a_card_that_fits_is_in_the_middle_and_stays_there() {
     let open = Open::new(MotionPreference::Reduced, 1280.0, 684.0, 3);
-    let before = open.place("Join Xovê").unwrap();
+    let before = open.place("Join Now").unwrap();
     let (_, under) = open.place("Invite code").unwrap();
     // The room over the title is a little more than the room under the last piece.
     assert!((before.0 - (684.0 - under)).abs() < 12.0, "{before:?} {under}");
     open.wheel(-300.0);
-    assert_eq!(open.place("Join Xovê"), Some(before));
+    assert_eq!(open.place("Join Now"), Some(before));
 }
 
 #[test]
 fn it_goes_back_to_the_middle_when_the_window_grows() {
     let mut open = Open::new(MotionPreference::Reduced, 1280.0, 400.0, 8);
     (0..20).for_each(|_| open.wheel(-120.0));
-    assert!(!open.in_sight("Join Xovê"));
+    assert!(!open.in_sight("Join Now"));
     open.resize(1280.0, 984.0);
-    assert!(open.in_sight("Join Xovê") && open.in_sight("Invite code"));
+    assert!(open.in_sight("Join Now") && open.in_sight("Invite code"));
 }
 
 #[test]

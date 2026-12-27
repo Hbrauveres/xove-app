@@ -1,7 +1,9 @@
 // The card of signing in, joining and the first login, alone in the middle of the window over the drifting dots.
+import { Button } from "button.slint";
 import { Dots } from "dots.slint";
 import { Face, FaceSize } from "faces.slint";
-import { Wordmark } from "logo.slint";
+import { Field } from "field.slint";
+import { Sign, Wordmark } from "logo.slint";
 import { Scrolls } from "scroll.slint";
 import { Colours, Sizes, Space, Type } from "tokens.slint";
 import { Words } from "words.slint";
@@ -158,26 +160,94 @@ export component CardPerson inherits VerticalLayout {
     }
 }
 
-// The card's title.
-export component CardTitle inherits Words {
+component CardTitle inherits Words {
     in property <bool> large;
-    in property <bool> centred;
     style: root.large ? Type.card-title-large : Type.card-title;
-    horizontal-alignment: root.centred ? TextHorizontalAlignment.center : TextHorizontalAlignment.left;
     accessible-role: AccessibleRole.text;
     accessible-label: root.text;
 }
 
-// What the card explains, in as many lines as it takes.
-export component CardText inherits Text {
+// In as many lines as it takes.
+component CardText inherits Text {
     in property <bool> large;
-    in property <bool> centred;
     wrap: word-wrap;
     color: Colours.text-mid;
     font-family: Type.card-text.family; // own value: `Words` has one line, and this wraps
     font-size: root.large ? Type.card-text-large.size : Type.card-text.size; // own value: the same
     line-height-factor: Type.small-wrapped-line;
-    horizontal-alignment: root.centred ? TextHorizontalAlignment.center : TextHorizontalAlignment.left;
     accessible-role: AccessibleRole.text;
     accessible-label: root.text;
+}
+
+// What the card is about: Xovê's mark, unless it's a person's card, the title and what it explains. They're close to each
+// other, and what's under them keeps its distance.
+export component CardWords inherits VerticalLayout {
+    in property <bool> large;
+    in property <bool> mark;
+    in property <bool> centred;
+    in property <string> title;
+    in property <string> text;
+    private property <TextHorizontalAlignment> side: root.centred ? TextHorizontalAlignment.center : TextHorizontalAlignment.left;
+    alignment: start;
+    padding-bottom: root.large ? Sizes.card-part-gap-large : Sizes.card-part-gap;
+
+    if root.mark: Rectangle {
+        height: (root.large ? Sizes.card-mark-large : Sizes.card-mark) + (root.large ? Sizes.card-mark-gap-large : Sizes.card-mark-gap);
+        // Its lines start where the words do, without the empty edge around them.
+        sign := Sign {
+            x: -self.edge-x;
+            y: -self.edge-y;
+            width: (root.large ? Sizes.card-mark-large : Sizes.card-mark) / self.part;
+        }
+    }
+    CardTitle { text: root.title; large: root.large; horizontal-alignment: root.side; }
+    Rectangle { height: root.large ? Sizes.card-words-gap-large : Sizes.card-words-gap; }
+    CardText { text: root.text; large: root.large; horizontal-alignment: root.side; }
+}
+
+// A code to write, with its name over it.
+export component CardCode inherits VerticalLayout {
+    in property <bool> large;
+    in property <string> name;
+    in-out property <string> code <=> field.text;
+    // What one looks like.
+    in property <string> example;
+    callback accepted <=> field.accepted;
+    alignment: start;
+    spacing: root.large ? Sizes.card-label-gap-large : Sizes.card-label-gap;
+
+    Words {
+        text: root.name;
+        style: root.large ? Type.card-label-large : Type.small;
+        color: Colours.text-muted;
+    }
+    field := Field {
+        name: root.name;
+        empty-text: root.example;
+        style: root.large ? Type.card-code-large : Type.card-code;
+        height: root.large ? Sizes.card-field-large : Sizes.card-field;
+        border-radius: root.large ? Sizes.card-piece-corner-large : Sizes.card-piece-corner;
+    }
+}
+
+export component CardButton inherits Button {
+    in property <bool> large;
+    style: root.large ? Type.card-button-large : Type.button;
+    height: root.large ? Sizes.card-button-large : Sizes.card-button;
+    border-radius: root.large ? Sizes.card-piece-corner-large : Sizes.card-piece-corner;
+}
+
+// Between two ways to go on.
+export component CardOr inherits HorizontalLayout {
+    in property <bool> large;
+    spacing: Space.wide;
+    padding-top: Space.tiny;
+    padding-bottom: Space.tiny;
+    Rectangle { Rectangle { height: Sizes.line; background: Colours.line; } }
+    Words {
+        text: @tr("OR");
+        style: root.large ? Type.card-or-large : Type.card-or;
+        color: Colours.text-muted;
+    }
+    Rectangle { Rectangle { height: Sizes.line; background: Colours.line; } }
 }
