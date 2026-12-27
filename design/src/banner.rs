@@ -9,6 +9,8 @@ use slint::{Image, Rgba8Pixel};
 /// The banner as the design draws it, on a card 340 wide. It's whole down to this part of it, and gone at its end.
 const SHAPE: [f32; 2] = [340.0, 120.0];
 const WHOLE: f32 = 0.35;
+/// Twice that: more than the large card shows.
+const MOST: [usize; 2] = [680, 240];
 /// Its light has two parts: a bright rim close to the card, made as the light around a stream is, and a wide haze behind
 /// it. Both go on down the card's sides past the banner's end, so they hold the card's top.
 /// The picture of both, with the card's top left corner at this place in it. `Sizes.light-…` puts it behind the card.
@@ -32,10 +34,10 @@ const SATURATION: f32 = 1.3;
 /// It fades out over this many points at the edge of the picture.
 const EDGE: f32 = 12.0;
 
-/// What the card needs of this picture. None, when it's empty or can't be read.
+/// What the card needs of this picture. None, when there's nothing to see in it or it can't be read.
 pub fn banner(from: &Image) -> Option<Banner> {
     let from = from.to_rgba8_premultiplied()?;
-    if from.width() == 0 || from.height() == 0 {
+    if from.as_slice().iter().all(|point| point.a == 0) {
         return None;
     }
     let shown = middle(&from);
@@ -47,16 +49,24 @@ pub fn banner(from: &Image) -> Option<Banner> {
     })
 }
 
-/// The part of a picture that fills the banner: its middle, as wide or as tall as it can be.
+/// The part of a picture that fills the banner: its middle, as wide or as tall as it can be. A big one is made smaller,
+/// so it takes no longer and gives the same light.
 fn middle(from: &Picture) -> Picture {
     let (wide, tall) = (from.width() as f32, from.height() as f32);
     let scale = (wide / SHAPE[0]).min(tall / SHAPE[1]);
     let size = SHAPE.map(|side| ((side * scale) as usize).max(1));
     let first = [(wide as usize - size[0]) / 2, (tall as usize - size[1]) / 2];
-    let mut part = Picture::new(size[0] as u32, size[1] as u32);
-    let rows = from.as_slice().chunks_exact(wide as usize).skip(first[1]);
-    for (to, row) in part.make_mut_slice().chunks_exact_mut(size[0]).zip(rows) {
-        to.copy_from_slice(&row[first[0]..first[0] + size[0]]);
+    let small = [size[0].min(MOST[0]), size[1].min(MOST[1])];
+    let mut part = Picture::new(small[0] as u32, small[1] as u32);
+    let taken = |side: usize, at: usize| {
+        let start = at * size[side] / small[side];
+        let end = (at + 1) * size[side] / small[side];
+        first[side] + start..first[side] + end
+    };
+    for (index, point) in part.make_mut_slice().iter_mut().enumerate() {
+        let (columns, rows) = (taken(0, index % small[0]), taken(1, index / small[0]));
+        let [r, g, b, a] = average(from, &columns, &rows).map(|part| (part * 255.0).round() as u8);
+        *point = Rgba8Pixel { r, g, b, a };
     }
     part
 }
@@ -196,6 +206,14 @@ mod tests {
     #[test]
     fn without_a_picture_there_is_no_banner() {
         assert!(banner(&Image::default()).is_none());
+        let mut clear = Picture::new(4, 2);
+        clear.make_mut_slice().fill(Rgba8Pixel {
+            r: 0,
+            g: 0,
+            b: 0,
+            a: 0,
+        });
+        assert!(banner(&Image::from_rgba8(clear)).is_none());
     }
 
     #[test]
@@ -234,6 +252,15 @@ mod tests {
         );
         assert!(past > 40, "{past}");
         assert!(last < 6, "{last}");
+    }
+
+    #[test]
+    fn a_big_picture_is_made_smaller_and_gives_the_same_light() {
+        let [small, big] =
+            [(680, 240), (2040, 720)].map(|(wide, tall)| banner(&halves(wide, tall, RED, BLUE)).unwrap());
+        assert_eq!(big.picture.size(), small.picture.size());
+        let [small, big] = [small, big].map(|banner| banner.light.to_rgba8_premultiplied().unwrap());
+        assert_eq!(small.as_slice(), big.as_slice());
     }
 
     #[test]

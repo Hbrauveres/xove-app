@@ -42,7 +42,7 @@ export component Scrolls inherits Rectangle {
             x: (parent.width - self.width) / 2;
             y: -page.content-y / parent.hidden * parent.way;
             width: Sizes.scroll-bar;
-            height: page.height / page.content-height * parent.height;
+            height: max(Sizes.scroll-bar-least, page.height / page.content-height * parent.height);
             border-radius: self.width / 2;
             background: touch.has-hover || touch.pressed ? Colours.line-lit : Colours.line;
             animate background { duration: Motion.touch; }

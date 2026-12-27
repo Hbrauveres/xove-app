@@ -112,8 +112,8 @@ export global Type {
     out property <TextStyle> card-name-large: { family: root.body, size: 20px, weight: 600 };
     out property <TextStyle> card-tag: { family: root.mono, size: 12px, weight: 500, spacing: 0.48px };
     out property <TextStyle> card-tag-large: { family: root.mono, size: 18px, weight: 500, spacing: 0.72px };
-    out property <TextStyle> card-code: { family: root.mono, size: 16px, weight: 500, spacing: 2.2px };
-    out property <TextStyle> card-code-large: { family: root.mono, size: 25px, weight: 500, spacing: 3.5px };
+    out property <TextStyle> card-code: { family: root.mono, size: 16px, weight: 500 };
+    out property <TextStyle> card-code-large: { family: root.mono, size: 25px, weight: 500 };
     out property <TextStyle> card-label-large: { family: root.body, size: 16px, weight: 400 };
     out property <TextStyle> card-button-large: { family: root.body, size: 17px, weight: 600 };
     out property <TextStyle> card-or: { family: root.mono, size: 11px, weight: 500, spacing: 0.9px };
@@ -236,7 +236,7 @@ export global Sizes {
     out property <length> card-shadow-blur: 81px;
     out property <length> card-shadow-blur-large: 122px;
     // In it: Xovê's mark, the gap under it, the one under the first words, the one between a field and its label, and
-    // the height and corners of a field and a button.
+    // the height and corners of a button.
     out property <length> card-mark: 24px;
     out property <length> card-mark-large: 33px;
     out property <length> card-mark-gap: 16px;
@@ -247,15 +247,29 @@ export global Sizes {
     out property <length> card-part-gap-large: 24px;
     out property <length> card-label-gap: 7px;
     out property <length> card-label-gap-large: 10px;
-    out property <length> card-field: 46px;
-    out property <length> card-field-large: 68px;
     out property <length> card-button: 38px;
     out property <length> card-button-large: 54px;
     out property <length> card-piece-corner: 9px;
     out property <length> card-piece-corner-large: 14px;
+    // The boxes of a code: how tall, their corners, the gap between two, the room of the hyphen and its line, and how
+    // far inside a box the caret is.
+    out property <length> code: 40px;
+    out property <length> code-large: 58px;
+    out property <length> code-corner: 7px;
+    out property <length> code-corner-large: 10px;
+    out property <length> code-gap: 4px;
+    out property <length> code-gap-large: 6px;
+    out property <length> code-hyphen: 18px;
+    out property <length> code-hyphen-large: 22px;
+    out property <length> code-dash: 6px;
+    out property <length> code-dash-large: 8px;
+    out property <length> code-dash-line: 2px;
+    out property <length> code-caret-side: 4px;
+    out property <length> code-caret-side-large: 7px;
     // The least room between the card and the window's edge.
     out property <length> card-room: 24px;
     // The bar of what scrolls, and how wide the part is that takes the mouse.
+    out property <length> scroll-bar-least: 24px;
     out property <length> scroll-bar: 4px;
     out property <length> scroll-bar-touch: 14px;
     // A person's banner on the card, how far under the card's top their face starts, and the ring around it.

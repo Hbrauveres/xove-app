@@ -4,6 +4,20 @@ import { PopMenu } from "menu.slint";
 import { Keyboard, Pose, Ring } from "press.slint";
 import { Words } from "words.slint";
 
+// The menu of what's written.
+export component TextMenu inherits PopMenu {
+    in property <bool> selected;
+    in property <bool> empty;
+    name: @tr("Text");
+    wide: Sizes.menu-text;
+    entries: [
+        { id: "cut", text: @tr("Cut"), off: !root.selected },
+        { id: "copy", text: @tr("Copy"), off: !root.selected },
+        { id: "paste", text: @tr("Paste") },
+        { id: "all", text: @tr("Select all"), line: true, off: root.empty },
+    ];
+}
+
 // The box a person writes in, and the one line of text inside it. It's lit for as long as they write, and outlined only when
 // they came with the keyboard.
 component Writing inherits Rectangle {
@@ -50,15 +64,9 @@ component Writing inherits Rectangle {
         }
     }
 
-    menu := PopMenu {
-        name: @tr("Text");
-        wide: Sizes.menu-text;
-        entries: [
-            { id: "cut", text: @tr("Cut"), off: !input.has-selection || root.takes == InputType.password },
-            { id: "copy", text: @tr("Copy"), off: !input.has-selection || root.takes == InputType.password },
-            { id: "paste", text: @tr("Paste") },
-            { id: "all", text: @tr("Select all"), line: true, off: input.text == "" },
-        ];
+    menu := TextMenu {
+        selected: input.has-selection && root.takes != InputType.password;
+        empty: input.text == "";
         chosen(id) => {
             if root.off {
                 return;
@@ -92,6 +100,9 @@ component Writing inherits Rectangle {
         }
 
         inside := Rectangle {
+            // As tall as the field with its outline: what scrolls brings all of the text's own height into sight.
+            y: -Sizes.ring - Sizes.ring-gap;
+            height: parent.height - 2 * self.y;
             x: Sizes.field-side;
             width: parent.width - 2 * Sizes.field-side - root.end-space;
             clip: true;
@@ -115,7 +126,6 @@ component Writing inherits Rectangle {
                 font-family: root.style.family;
                 font-size: root.style.size;
                 font-weight: root.style.weight;
-                letter-spacing: root.style.spacing;
                 color: Colours.text;
                 selection-background-color: Colours.selection;
                 selection-foreground-color: Colours.text;

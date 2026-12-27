@@ -32,7 +32,6 @@ export component Alone inherits Rectangle {
         root.beat >= from && root.beat < from + Motion.step / Motion.struggle
     }
 
-    background: Colours.ground;
     // Space and Enter press it, without looking for it first.
     private property <bool> ready: !root.off && !root.quiet;
     changed ready => {

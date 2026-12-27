@@ -1,6 +1,6 @@
 // The window the tests use: one of each piece that can be used, in reading order, then the same ones off.
 import {
-    Above, Alone, Button, ButtonKind, Card, CardWords, Check, Choice, Dialog, Dismiss, Dropdown, Field, FillsScreen, IconButton, Icons, Logo, NumberField, Pick,
+    Above, Alone, Button, ButtonKind, Card, CardButton, CardCode, CardOr, CardPerson, CardWords, Check, Choice, Dialog, Dismiss, Dropdown, Field, FillsScreen, IconButton, Icons, Logo, NumberField, Pick,
     Pill, PopMenu, Suggestion, Tag, TitleBar, Toggle, Typing, WindowButton
 } from "design.slint";
 
@@ -122,13 +122,33 @@ export component Carded inherits Window {
     in property <bool> in-use;
     out property <bool> moving: card.moving;
     out property <bool> large: card.large;
+    in property <string> person: "Hugo Barros";
     preferred-width: 1280px;
     preferred-height: 720px;
 
     card := Card {
         in-use: root.in-use;
         CardWords { title: "Join Now"; text: "Xovê is invite only. Enter your invite code."; large: card.large; }
-        for line in root.lines: Button { text: "Button " + (line + 1); clicked => { root.did(self.text); } }
-        Field { name: "Invite code"; }
+        for line in root.lines: CardButton { text: "Button " + (line + 1); large: card.large; clicked => { root.did(self.text); } }
+        Field { name: "Note"; }
+        CardOr { large: card.large; }
+        CardPerson { name: root.person; initials: "HU"; tag: "CZ7Z-YB3S"; large: card.large; }
+        CardButton { text: "Continue as " + root.person; large: card.large; }
+        CardCode { name: "Invite code"; large: card.large; }
+    }
+}
+
+// A code, and a field to copy from.
+export component Coded inherits Window {
+    callback did(what: string);
+    in property <bool> large;
+    out property <string> code <=> boxes.code;
+    width: root.large ? 378px : 250px;
+    height: 200px;
+
+    VerticalLayout {
+        alignment: start;
+        boxes := CardCode { name: "Invite code"; large: root.large; accepted => { root.did(self.code); } }
+        Field { name: "Note"; }
     }
 }

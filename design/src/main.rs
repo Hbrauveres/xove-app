@@ -4,7 +4,7 @@ use slint::{ComponentHandle, Image, PhysicalSize, Rgb8Pixel, SharedPixelBuffer, 
 use std::{
     cell::RefCell, collections::VecDeque, error::Error, fs::File, path::PathBuf, rc::Rc, time::Duration,
 };
-use xove_design::{Page, ToastKind, ToastLine, banner, toasts_of_page};
+use xove_design::{Page, ToastKind, ToastLine, banner, codes_of_page, toasts_of_page};
 
 /// A picture: its name, the view, and what's open over it (`Page.open-one`'s number).
 const PICTURES: [(&str, i32, i32); 20] = [
@@ -48,6 +48,7 @@ fn main() -> Result<(), Box<dyn Error>> {
         .filter(|(name, ..)| name.starts_with(&named))
         .collect();
     let page = Page::new()?;
+    codes_of_page(&page);
     if let Some(banner) = banner(&example()) {
         page.set_banner(banner);
     }

@@ -2,6 +2,7 @@
 //! and the tests need to open them, and the line of toasts.
 mod ambilight;
 mod banner;
+mod code;
 mod toasts;
 
 pub use banner::banner;
@@ -53,3 +54,28 @@ macro_rules! toasts_of {
 
 toasts_of!(toasts_of_page, Page);
 toasts_of!(toasts_of_floats, Floats);
+
+/// What the code fields of a window of this crate do with their letters. The app does the same with its own.
+macro_rules! codes_of {
+    ($name:ident, $window:ty) => {
+        pub fn $name(window: &$window) {
+            use slint::{Global, ModelRc, SharedString};
+            let codes = Codes::get(window);
+            codes.on_letters(|code| {
+                let letters = code::letters(&code).into_iter().map(SharedString::from);
+                ModelRc::from(letters.collect::<Vec<_>>().as_slice())
+            });
+            codes.on_written(|code| code::written(&code).into());
+            codes.on_edited(|old, new, caret| {
+                let (code, caret) = code::edited(&old, &new, usize::try_from(caret).unwrap_or(0));
+                CodeEdit {
+                    code: code.into(),
+                    caret: caret as i32,
+                }
+            });
+        }
+    };
+}
+
+codes_of!(codes_of_page, Page);
+codes_of!(codes_of_coded, Coded);

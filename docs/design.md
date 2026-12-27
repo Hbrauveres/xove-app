@@ -16,7 +16,7 @@ Every colour, text style, icon and small piece of the app is made once, in `desi
 | `icons.slint`, `icon.slint` | Every icon as lines on a 24 × 24 grid, and what draws them |
 | `press.slint` | What anything pressable does with the mouse and the keyboard, and the shape that dips under a press |
 | `motion.slint` | What fades in, and the highlight that glides |
-| `button.slint`, `field.slint`, `dropdown.slint`, `switches.slint` | The pieces to press, fill in and choose |
+| `button.slint`, `field.slint`, `code.slint`, `dropdown.slint`, `switches.slint` | The pieces to press, fill in and choose |
 | `floating.slint`, `popover.slint` | What everything that floats shares: the panel, `Above`, and how a menu or a list opens, stays inside the window and leaves |
 | `menu.slint`, `dialog.slint`, `toast.slint` | The three pieces that float. The line of toasts, and how long each stays, is in `design/src/toasts.rs` |
 | `title-bar.slint` | The top of the window, with its three buttons, and what leaves full screen with Escape |
@@ -49,7 +49,7 @@ The fonts are in `design/fonts/`, with their licences, and go inside the program
 - **Nothing appears, leaves or changes from one moment to the next.** What opens arrives from what opened it, and leaves the same way. A highlight glides to its next place. What's turned on grows in. The times are in `Motion`.
 - **Motion never makes anyone wait.** A choice acts at once, while its menu leaves.
 - **What doesn't fit scrolls inside its own piece,** with its bar in there too (`Scrolls`). The piece stays where it is, and the window never scrolls. What the keyboard reaches always comes into sight.
-- **Only "is typing", the sleeping logo and the drifting dots move by themselves.** The window is drawn again for as long as they do, so don't add another lightly. The dots move ten times a second, and only while its window is the one in use: about 5% of one processor core at 1920 × 1080, and nothing otherwise.
+- **Only "is typing", the sleeping logo and the drifting dots move by themselves.** The window is drawn again for as long as they do, so don't add another lightly. The dots move ten times a second, and only while its window is the one in use: about 3% of one processor core behind the card and 5% on the screen for when Xovê can't go on, at 1920 × 1080, and nothing otherwise.
 - **What drifts slowly is drawn as lines.** Slint moves a picture by whole pixels, and a line by parts of one. The dots are very short lines.
 - **Nothing moves when Windows shows no animations.** Slint skips `animate` by itself. What repeats for ever has to look right standing still.
 - **Something slow fades in its colour, not with `opacity`.** Slint moves what's half see-through by whole pixels, and slowly that stutters.
@@ -91,18 +91,19 @@ A window that uses any of these ends with `Above { }`, its last piece. It tells 
 - **The sign is lit while there's nothing to say yet** (`quiet`). When the words come, it goes out. While Xovê is trying again, it flickers like a lamp that almost comes on; after a crash it stays out.
 - **The keyboard starts on the button,** so Enter is enough. During a try the button is off, and the keyboard comes back to it after.
 - **It has two sizes,** for a window as big as full HD and for a smaller one. More of them would change the words' size while the window is resized.
-- **Xovê's name is at the bottom, in the middle.** These are the only screens with it: the title bar never has it.
+- **Xovê's name is at the bottom, in the middle:** an error doesn't begin with the logo. The title bar never has it.
 - **The logo is never drawn again to fit a size.** Made thicker, it isn't Xovê's logo; too small, its thin lines turn grey. `Wordmark` is 26 px high, 39 px in a window as big as full HD, and placed so its lines fall on whole pixels.
 
 ## The card of signing in
 
 `Card` is alone in the middle of the window, over the drifting dots, for signing in, joining and the first login. It says in `large` which of its two sizes it has, for what's inside to follow, and it's as tall as what it holds.
 
-- **Xovê's name is at the top left,** and `Card` draws it, so no screen goes without it. Only the screen for when Xovê can't go on (`Alone`) has it at the bottom: an error doesn't begin with the logo.
+- **Xovê's name is at the top left,** and `Card` draws it, so no screen goes without it. Only the screen for when Xovê can't go on (`Alone`) has it at the bottom.
 - **It's a little see-through,** so the light behind it shows. The dots stop at its edge: a solid shape under the card hides them.
 - **A person's banner goes across its top** and fades out, with their face over its end (`CardPerson`). `banner()` in Rust takes the picture and gives both the banner and its light, so one never comes without the other.
 - **That light has two parts,** both of the banner's own colours: a bright rim close to the card, made as the light around a stream is (`ambilight.rs`), and a wide, dim haze behind it. Both go on down the card's sides past the banner's end, so they hold the card's top instead of ending in round blobs. They're one small picture, made once, that the window stretches.
-- **What's in it comes in groups.** `CardWords` keeps Xovê's mark, the title and what it explains together, and what's under them at a distance. `CardCode` is a code to write with its name over it and a clearly generic example in it (`XXXX-XXXX`), `CardButton` a button as wide as the card, and `CardOr` goes between two ways to go on. A person's card has their face instead of the mark.
+- **What's in it comes in groups.** `CardWords` keeps Xovê's mark, the title and what it explains together, and what's under them at a distance. `CardCode` is a code to write with its name over it, `CardButton` a button as wide as the card whatever it says, and `CardOr` goes between two ways to go on. A person's card has their face instead of the mark.
+- **A code has a box for each letter** (`CodeBoxes`), with a hyphen between the halves. Underneath it's one ordinary field, so writing, deleting, selecting and pasting are what they are everywhere. A paste is made right before anything is drawn: capitals, no hyphen or spaces, and a whole code found inside a sentence. A whole code takes the place of what was there. A drag selects the boxes it touches, and two clicks all of them. The window needs `Codes` from Rust (`design/src/code.rs`).
 - **When it doesn't fit,** it stays whole in the window and its content scrolls inside it.
 
 ## The keyboard and screen readers
@@ -116,5 +117,5 @@ Every piece says what it is, its name and its state. The words and icons inside 
 1. Its values go in `tokens.slint`, with a name. A test fails on a colour, text style or size written in a piece.
 2. If it can be pressed, it uses `Press`, which brings the states, the keys and the outline.
 3. It's exported from `design.slint` and shown on the page, in every state.
-4. `design/tests/pieces.rs`, or `floats.rs` for what floats, says what it does with the mouse and the keyboard, and what a screen reader hears. What only the real drawing can show is in `drawn.rs`: it needs a graphics card, so `./run test -- --ignored` runs it by hand.
+4. `design/tests/pieces.rs`, or `floats.rs` for what floats, `card.rs` for the card and `code.rs` for a code, says what it does with the mouse and the keyboard, and what a screen reader hears. What only the real drawing can show is in `drawn.rs`: it needs a graphics card, so `./run test -- --ignored` runs it by hand.
 5. Look at it on a PC at 100%, 125%, 150% and 200%. `SLINT_SCALE_FACTOR` sets the scale for this page alone: `SLINT_SCALE_FACTOR=1.5 ./run pieces`.

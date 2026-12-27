@@ -9,6 +9,8 @@ use xove_design::Carded;
 
 /// The card never gets closer than this to the window's edge, and what's in it is seen only inside it.
 const ROOM: f32 = 24.0;
+/// The keyboard's outline and its gap.
+const OUTLINE: f32 = 4.0;
 
 struct Open {
     window: Carded,
@@ -69,6 +71,12 @@ impl Open {
         Some((top, top + piece.size().height))
     }
 
+    /// In sight with room for the keyboard's outline around it.
+    fn outlined(&self, name: &str) -> bool {
+        self.place(name)
+            .is_some_and(|(top, bottom)| top - OUTLINE >= ROOM && bottom + OUTLINE <= self.tall - ROOM)
+    }
+
     fn in_sight(&self, name: &str) -> bool {
         self.place(name)
             .is_some_and(|(top, bottom)| top >= ROOM && bottom <= self.tall - ROOM)
@@ -125,14 +133,20 @@ fn tab_brings_each_piece_into_sight_and_so_does_going_back() {
         open.press(Key::Return);
         let name = format!("Button {number}");
         assert_eq!(open.did.borrow().last(), Some(&name));
-        assert!(open.in_sight(&name), "{name} at {:?}", open.place(&name));
+        assert!(open.outlined(&name), "{name} at {:?}", open.place(&name));
     }
-    open.press(Key::Tab);
-    assert!(open.in_sight("Invite code"));
+    for name in ["Note", "Continue as Hugo Barros", "Invite code"] {
+        open.press(Key::Tab);
+        assert!(open.outlined(name), "{name} at {:?}", open.place(name));
+    }
+    for name in ["Continue as Hugo Barros", "Note"] {
+        open.press(Key::Backtab);
+        assert!(open.outlined(name), "{name} at {:?}", open.place(name));
+    }
     for number in (1..=20).rev() {
         open.press(Key::Backtab);
         let name = format!("Button {number}");
-        assert!(open.in_sight(&name), "{name} at {:?}", open.place(&name));
+        assert!(open.outlined(&name), "{name} at {:?}", open.place(&name));
     }
 }
 
@@ -192,4 +206,25 @@ fn xoves_name_is_at_the_top_left_in_both_sizes() {
         let place = name.absolute_position();
         assert_eq!((place.x, place.y), (left, top));
     }
+}
+
+#[test]
+fn a_long_name_stays_inside_the_card() {
+    let mut open = Open::new(MotionPreference::Reduced, 1280.0, 684.0, 0);
+    let name = "W".repeat(32);
+    open.window.set_person(name.as_str().into());
+    // The card's width without its padding, in each size.
+    for (width, tall, inside) in [(1280.0, 684.0, 250.0), (1920.0, 1044.0, 378.0)] {
+        open.resize(width, tall);
+        let button = format!("Continue as {name}");
+        let button = ElementHandle::find_by_accessible_label(&open.window, &button).next();
+        assert_eq!(button.unwrap().size().width, inside);
+    }
+}
+
+#[test]
+fn a_person_is_heard_once_with_their_tag() {
+    let open = Open::new(MotionPreference::Reduced, 1920.0, 1044.0, 0);
+    let heard = |name: &str| ElementHandle::find_by_accessible_label(&open.window, name).count();
+    assert_eq!(["Hugo Barros", "CZ7Z-YB3S", "OR"].map(heard), [1, 1, 1]);
 }

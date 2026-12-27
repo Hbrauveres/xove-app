@@ -1,8 +1,8 @@
 // The card of signing in, joining and the first login, alone in the middle of the window over the drifting dots.
 import { Button } from "button.slint";
+import { CodeBoxes } from "code.slint";
 import { Dots } from "dots.slint";
 import { Face, FaceSize } from "faces.slint";
-import { Field } from "field.slint";
 import { Sign, Wordmark } from "logo.slint";
 import { Scrolls } from "scroll.slint";
 import { Colours, Sizes, Space, Type } from "tokens.slint";
@@ -149,7 +149,7 @@ export component CardPerson inherits VerticalLayout {
             }
         }
     }
-    Words { text: root.name; style: root.large ? Type.card-name-large : Type.card-name; horizontal-alignment: center; }
+    Words { text: root.name; style: root.large ? Type.card-name-large : Type.card-name; horizontal-alignment: center; overflow: elide; }
     Words {
         text: root.tag;
         style: root.large ? Type.card-tag-large : Type.card-tag;
@@ -195,7 +195,7 @@ export component CardWords inherits VerticalLayout {
         height: (root.large ? Sizes.card-mark-large : Sizes.card-mark) + (root.large ? Sizes.card-mark-gap-large : Sizes.card-mark-gap);
         // Its lines start where the words do, without the empty edge around them.
         sign := Sign {
-            x: -self.edge-x;
+            x: root.centred ? (parent.width - self.width) / 2 : -self.edge-x;
             y: -self.edge-y;
             width: (root.large ? Sizes.card-mark-large : Sizes.card-mark) / self.part;
         }
@@ -209,10 +209,8 @@ export component CardWords inherits VerticalLayout {
 export component CardCode inherits VerticalLayout {
     in property <bool> large;
     in property <string> name;
-    in-out property <string> code <=> field.text;
-    // The shape of one, and clearly not a real one: "XXXX-XXXX".
-    in property <string> example;
-    callback accepted <=> field.accepted;
+    in-out property <string> code <=> boxes.code;
+    callback accepted <=> boxes.accepted;
     alignment: start;
     spacing: root.large ? Sizes.card-label-gap-large : Sizes.card-label-gap;
 
@@ -221,17 +219,16 @@ export component CardCode inherits VerticalLayout {
         style: root.large ? Type.card-label-large : Type.small;
         color: Colours.text-muted;
     }
-    field := Field {
+    boxes := CodeBoxes {
         name: root.name;
-        empty-text: root.example;
-        style: root.large ? Type.card-code-large : Type.card-code;
-        height: root.large ? Sizes.card-field-large : Sizes.card-field;
-        border-radius: root.large ? Sizes.card-piece-corner-large : Sizes.card-piece-corner;
+        large: root.large;
     }
 }
 
+// As wide as the card, whatever it says.
 export component CardButton inherits Button {
     in property <bool> large;
+    cuts: true;
     style: root.large ? Type.card-button-large : Type.button;
     height: root.large ? Sizes.card-button-large : Sizes.card-button;
     border-radius: root.large ? Sizes.card-piece-corner-large : Sizes.card-piece-corner;
@@ -246,6 +243,8 @@ export component CardOr inherits HorizontalLayout {
     Rectangle { Rectangle { height: Sizes.line; background: Colours.line; } }
     Words {
         text: @tr("OR");
+        accessible-role: AccessibleRole.text;
+        accessible-label: self.text;
         style: root.large ? Type.card-or-large : Type.card-or;
         color: Colours.text-muted;
     }
