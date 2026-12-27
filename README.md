@@ -42,11 +42,12 @@ The session is kept in a small file that Windows encrypts for the person's accou
 
 ## The first time
 
-Someone new asks to join, with a message or none, and waits for an admin's answer, which comes by itself through the events. Once they're let in they set up their profile, one time only (`Now::opening`): a picture, their name, a line about them, and up to eight accounts somewhere else. Only the name is needed.
+Someone new asks to join, with a message or none, and waits for an admin's answer, which comes by itself through the events. Once they're let in they set up their profile, one time only (`Now::opening`): a picture, a banner, their name, a line about them, and up to eight accounts somewhere else. Only the name is needed.
 
 - **What can't be sent is said while it's written.** The rules are the API's own, copied in `core/src/rules.rs`; the API still has the last word, and what it says is shown beside what it's about.
 - **The name goes last,** because it closes the step (`finish_set_up`, `core/src/profile.rs`). What was already saved isn't sent again.
-- **A photo is chosen in Windows' own window** (`app/src/choose_file.rs`), and opened away from Xovê's, with its size checked before it's read (`app/src/photo.rs`). It's sent as it is, with the square to cut from it (`core/src/crop.rs`), which is worked out as the web app does.
+- **A photo is chosen in Windows' own window** (`app/src/choose_file.rs`), and opened away from Xovê's, with its size checked before it's read (`app/src/photo.rs`). It's sent as it is, with the part to cut from it (`core/src/crop.rs`), which is worked out as the web app does. A picture and a banner go the same way (`app/src/picture.rs`).
+- **A banner is colours or an image,** and shows in pixels or not (`app/src/banner.rs`). The colours follow the web app's rules (`design/src/banner/`). The image is sent first, then what shows; when the second fails, only that is sent again.
 
 ## The window
 

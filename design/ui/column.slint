@@ -166,6 +166,8 @@ export component ColumnPerson inherits VerticalLayout {
 export component ColumnWords inherits VerticalLayout {
     in property <string> title;
     in property <string> text;
+    // Said by a screen reader as it comes: there's nothing here for the keyboard to go to.
+    in property <bool> announced;
     private property <float> part: Scene.part;
     alignment: start;
 
@@ -176,6 +178,7 @@ export component ColumnWords inherits VerticalLayout {
         horizontal-alignment: center;
         accessible-role: AccessibleRole.text;
         accessible-label: root.title;
+        accessible-live-region: root.announced ? AccessibleLiveness.polite : AccessibleLiveness.off;
     }
     Rectangle { height: Sizes.column-words-gap * root.part; }
     // In as many lines as it takes.

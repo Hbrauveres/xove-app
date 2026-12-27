@@ -1,11 +1,14 @@
 //! Xovê for Windows. For now, its window says what the app knows, in plain text.
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
+mod banner;
 mod browser;
 mod choose_file;
 mod crash;
 mod frame;
 mod join;
 mod link;
+#[cfg(test)]
+mod made_up;
 mod one;
 mod opening;
 mod person;
@@ -14,6 +17,7 @@ mod picture;
 mod place;
 mod profile;
 mod saved;
+mod settings;
 mod signing;
 mod video;
 mod watch;
@@ -217,7 +221,8 @@ fn app(
     join::connect(&window, work.handle(), &api, &core);
     let form = profile::Form::new(api.clone());
     profile::connect(&window, work.handle(), &form, &core);
-    picture::connect(&window, work.handle(), &api, &core);
+    let desk_of_images = picture::connect(&window, work.handle(), &api, &core);
+    banner::connect(&window, &desk_of_images);
     let ready = signing::connect(&window, &work, &api, &core, &desk, to_do, mine, form);
     work.spawn(opening::follow(
         core.now(),
@@ -284,12 +289,9 @@ async fn show_now(mut news: tokio::sync::watch::Receiver<Now>, window: Weak<AppW
             w.set_seat(seat);
             w.set_people(people);
             w.set_streams(streams);
-            w.set_email(
-                now.me
-                    .as_ref()
-                    .map(|me| me.email.as_str().into())
-                    .unwrap_or_default(),
-            );
+            let email = now.me.as_ref().map_or("", |me| me.email.as_str());
+            join::for_whom(&w, email);
+            w.set_email(email.into());
             let offered = matches!(now.seat, Seat::Offered { .. });
             w.set_can_enter(now.link != Link::SignedOut && !now.entered);
             w.set_can_accept(offered);
@@ -980,6 +982,201 @@ mod tests {
         assert_eq!((scene.get_squares(), scene.get_face()), (1.0, 104.0));
     }
 
+    /// Waits for what other threads do, for as long as a slow PC may need.
+    async fn until(what: &str, is_so: impl Fn() -> bool) {
+        for _ in 0..500 {
+            if is_so() {
+                return;
+            }
+            let (tell, told) = tokio::sync::oneshot::channel();
+            slint::Timer::single_shot(Duration::from_millis(10), move || {
+                let _ = tell.send(());
+            });
+            let _ = told.await;
+        }
+        panic!("never: {what}");
+    }
+
+    fn png(colour: [u8; 4]) -> Vec<u8> {
+        let mut bytes = std::io::Cursor::new(Vec::new());
+        image::RgbaImage::from_pixel(600, 300, image::Rgba(colour))
+            .write_to(&mut bytes, image::ImageFormat::Png)
+            .unwrap();
+        bytes.into_inner()
+    }
+
+    #[test]
+    fn my_banner_and_my_picture_are_changed_saved_and_removed() {
+        use made_up::Answer;
+        use std::sync::atomic::{AtomicBool, Ordering::SeqCst};
+        i_slint_backend_testing::init_integration_test_with_system_time();
+        let work = tokio::runtime::Runtime::new().unwrap();
+        let _here = work.enter();
+        // The look isn't taken while this is so.
+        static REFUSES: AtomicBool = AtomicBool::new(false);
+        let (api, changes) = made_up::api(|what| match what {
+            "GET /api/me" => Answer::ok(
+                r##"{"code":"CZ7ZYB3S","name":"Hugo","picture":"/api/p","status":"MEMBER","setUp":true,
+                    "banner":"/api/b","bannerColours":{"type":"spots","colours":[
+                    {"colour":"#102030","x":10,"y":20,"strength":30}]},"bannerShows":"image"}"##,
+            ),
+            "GET /api/me/picture/recent" | "GET /api/me/banner/recent" => Answer::ok(
+                r#"[{"code":"R1","width":600,"height":300,"crop":{"x":0,"y":0,"w":300,"h":100},"inUse":true,
+                    "original":"/api/o1","cut":"/api/c1"},
+                    {"code":"R2","width":600,"height":300,"crop":{"x":30,"y":30,"w":300,"h":100},"inUse":false,
+                    "original":"/api/o1","cut":"/api/broken"}]"#,
+            ),
+            "GET /api/o1" | "GET /api/c1" => Answer::ok(png([200, 0, 0, 255])),
+            "PUT /api/me/banner-look" if REFUSES.load(SeqCst) => Answer::no(503),
+            what if !what.starts_with("GET") => Answer::ok(r#"{"profile":{"name":"Hugo"}}"#),
+            _ => Answer::no(404),
+        });
+        let (core, following) = live::start(api.clone());
+        work.spawn(following);
+        let window = AppWindow::new().unwrap();
+        let desk = picture::connect(&window, work.handle(), &api, &core);
+        banner::connect(&window, &desk);
+        let shown = window.as_weak();
+        let now = core.now();
+        let test = async move {
+            let window = shown.unwrap();
+            let (mine, images, editor) = (
+                MyProfile::get(&window),
+                PictureEditor::get(&window),
+                BannerEditor::get(&window),
+            );
+            let sent = || -> Vec<(String, String)> {
+                changes
+                    .lock()
+                    .unwrap()
+                    .drain(..)
+                    .map(|one| (one.what, one.body))
+                    .collect()
+            };
+            let ready = |images: &PictureEditor| !images.get_busy();
+            until("who I am", || now.borrow().me.is_some()).await;
+
+            // It opens on the image in use, where it was left, and another that can't be seen is still there.
+            mine.invoke_change_banner();
+            assert_eq!(mine.get_view(), ProfileView::Banner);
+            until("the image", || ready(&images)).await;
+            assert_eq!(editor.get_tab(), BannerTab::Image);
+            assert_eq!(slint::Model::row_count(&images.get_recent()), 2);
+            assert!(images.get_photo().size().width > 0 && !editor.get_can_save());
+            assert_eq!(images.get_failed(), "");
+
+            // Moved, and then the colours instead: the image goes first, and the look can fail.
+            images.invoke_moved(-0.1, 0.0);
+            assert!(editor.get_can_save());
+            editor.invoke_show_tab(BannerTab::Colours);
+            editor.invoke_typed(0, "#FF0000".into());
+            editor.set_pixels(true);
+            editor.invoke_pixels_changed();
+            REFUSES.store(true, SeqCst);
+            editor.invoke_save();
+            until("the no", || !images.get_failed().is_empty()).await;
+            assert!(ready(&images));
+            assert_eq!(mine.get_view(), ProfileView::Banner);
+            let first = sent();
+            let asked: Vec<_> = first.iter().map(|(what, _)| what.as_str()).collect();
+            assert_eq!(asked, ["PUT /api/me/banner/crop", "PUT /api/me/banner-look"]);
+            // The next try sends only what's missing.
+            REFUSES.store(false, SeqCst);
+            editor.invoke_save();
+            until("it's saved", || mine.get_view() == ProfileView::Form).await;
+            let second = sent();
+            assert_eq!(second.len(), 1);
+            assert_eq!(second[0], first[1]);
+            for part in [
+                r#""shows":"colours""#,
+                r##""colour":"#ff0000""##,
+                r#""pixels":true"#,
+            ] {
+                assert!(second[0].1.contains(part), "{part}");
+            }
+            assert_eq!(mine.get_banner_kind(), BannerKind::Colours);
+            assert_eq!(window.get_person().banner, editor.get_shown());
+
+            // Opened again, it's as it was saved. Left, nothing of it stays.
+            mine.invoke_change_banner();
+            until("the images", || ready(&images)).await;
+            assert!(editor.get_tab() == BannerTab::Colours && editor.get_pixels() && !editor.get_can_save());
+            editor.invoke_roll();
+            assert!(editor.get_can_save());
+            images.invoke_cancel();
+            assert_ne!(window.get_person().banner, editor.get_shown());
+            assert!(sent().is_empty());
+
+            // My picture: once it's removed, the same one can be chosen again.
+            mine.set_has_photo(true);
+            mine.invoke_place_picture();
+            until("the picture", || ready(&images)).await;
+            assert!(!images.get_changed_it() && !images.get_for_banner());
+            images.invoke_remove();
+            until("it's gone", || !mine.get_has_photo() && ready(&images)).await;
+            assert!(!images.get_in_use());
+            images.invoke_pick(1);
+            until("the other one", || ready(&images)).await;
+            assert!(images.get_changed_it());
+            // Left while it saves: what comes later changes nothing.
+            images.invoke_save();
+            images.invoke_cancel();
+            mine.invoke_place_picture();
+            until("the picture again", || ready(&images)).await;
+            assert!(!mine.get_has_photo());
+            let _ = slint::quit_event_loop();
+        };
+        // A failure would otherwise leave the loop running.
+        let done = Rc::new(Cell::new(false));
+        let said = done.clone();
+        slint::spawn_local(async move {
+            test.await;
+            said.set(true);
+        })
+        .unwrap();
+        slint::Timer::single_shot(Duration::from_secs(20), || {
+            let _ = slint::quit_event_loop();
+        });
+        slint::run_event_loop_until_quit().unwrap();
+        assert!(done.get());
+        work.shutdown_background();
+    }
+
+    #[test]
+    fn the_banner_is_changed_on_itself_and_shows_its_pixels_only_when_theyre_on() {
+        let window = setting_up();
+        let (editor, scene) = (BannerEditor::get(&window), Scene::get(&window));
+        assert!(says(&window, "Keep the pixel effect by turning it on in Banner."));
+        let went = Rc::new(Cell::new(0));
+        let count = went.clone();
+        MyProfile::get(&window).on_change_banner(move || count.set(count.get() + 1));
+        press(&window, "Banner");
+        assert_eq!(went.get(), 1);
+        editor.set_colours(slint::ModelRc::new(slint::VecModel::from(vec![
+            BannerColour::default();
+            3
+        ])));
+        editor.set_count_at(1);
+        MyProfile::get(&window).set_view(ProfileView::Banner);
+        settle();
+        assert_eq!((scene.get_squares(), scene.get_face()), (0.0, 64.0));
+        // Only what's on the banner is there to change.
+        assert!(says(&window, "Keep colour 2") && !says(&window, "Keep colour 3"));
+        assert!(says(&window, "Colour 2's place") && !says(&window, "Colour 3's place"));
+        press(&window, "Pixel effect");
+        settle();
+        assert_eq!(scene.get_squares(), 1.0);
+        editor.set_tab(BannerTab::Image);
+        settle();
+        assert!(says(&window, "No image yet") && says(&window, "Choose"));
+        assert!(!says(&window, "Keep colour 2") && !says(&window, "Colour 2's place"));
+        PictureEditor::get(&window).set_in_use(true);
+        PictureEditor::get(&window).set_for_banner(true);
+        press(&window, "Remove your banner");
+        settle();
+        assert!(says(&window, "Remove your banner?"));
+    }
+
     #[test]
     fn the_marks_are_in_the_order_of_the_networks() {
         use slint::Model;
@@ -1035,10 +1232,46 @@ mod tests {
         window.set_seconds(8);
         window.set_in_use(true);
         let _background = xove_design::background_of!(&window);
+        // My banner's own screen is the real one, over a made-up API.
+        let work = tokio::runtime::Runtime::new().unwrap();
+        let _here = work.enter();
+        let hills = image::RgbImage::from_fn(1500, 900, |x, y| {
+            let (x, y) = (f64::from(x), f64::from(y));
+            let line =
+                |at: f64, tall: f64, wide: f64| at + tall * (x / wide).sin() + tall * (x / wide / 2.7).cos();
+            let sun = (x - 1050.0).hypot(y - 330.0) < 60.0;
+            image::Rgb(if y > line(640.0, 45.0, 90.0) {
+                [24, 26, 60]
+            } else if y > line(520.0, 50.0, 130.0) {
+                [74, 58, 122]
+            } else if sun {
+                [255, 226, 170]
+            } else {
+                [230 - (y / 9.0) as u8, 90 + (y / 6.0) as u8, 130]
+            })
+        });
+        let mut photo = std::io::Cursor::new(Vec::new());
+        hills.write_to(&mut photo, image::ImageFormat::Jpeg).unwrap();
+        let photo = photo.into_inner();
+        let (api, _) = made_up::api(move |what| match what {
+            "GET /api/me" => made_up::Answer::ok(
+                r#"{"code":"CZ7ZYB3S","name":"Hugo","picture":null,"status":"MEMBER","setUp":true,"banner":"/api/b"}"#,
+            ),
+            "GET /api/me/banner/recent" => made_up::Answer::ok(
+                r#"[{"code":"R1","width":1500,"height":900,"crop":{"x":150,"y":200,"w":1200,"h":400},"inUse":true,
+                    "original":"/api/o1","cut":"/api/o1"}]"#,
+            ),
+            "GET /api/o1" => made_up::Answer::ok(photo.clone()),
+            _ => made_up::Answer::no(404),
+        });
+        let (core, following) = live::start(api.clone());
+        work.spawn(following);
+        banner::connect(&window, &picture::connect(&window, work.handle(), &api, &core));
         let shown = window.as_weak();
         slint::spawn_local(async move {
             let window = shown.unwrap();
-            // Some of them by name, instead of all: "profile picture".
+            // Some of them by name or size, instead of all: "profile picture full-hd".
+            const SIZES: [&str; 3] = ["full-hd", "smallest", "large"];
             let only = setting("XOVE_PICTURES_ONLY").unwrap_or_default();
             let mine = MyProfile::get(&window);
             profile::answer(&window);
@@ -1053,9 +1286,12 @@ mod tests {
                 })
             });
             let photo = photo::points(made.into());
-            let size = xove_core::crop::Photo {
-                width: 900,
-                height: 600,
+            let size = xove_core::crop::Framed {
+                photo: xove_core::crop::Photo {
+                    width: 900,
+                    height: 600,
+                },
+                shape: xove_core::crop::Shape::Square,
             };
             let crop = xove_core::crop::Crop {
                 x: 160,
@@ -1063,12 +1299,13 @@ mod tests {
                 w: 520,
                 h: 520,
             };
-            let face = photo::cut(&photo, size, crop).unwrap();
+            let face = photo::cut(&photo, size.photo, crop, photo::FACE).unwrap();
             let [face, photo] = [face, photo].map(slint::Image::from_rgba8_premultiplied);
             let editor = PictureEditor::get(&window);
+            let own_recent = editor.get_recent();
             let view = size.view(crop);
             let [width, height] = size.drawn(view.zoom).map(|side| side as f32);
-            let part = |at: f64| (at / xove_core::crop::FRAME) as f32;
+            let part = |at: f64| (at / size.shape.width()) as f32;
             editor.set_placed(Placed {
                 width,
                 height,
@@ -1077,7 +1314,7 @@ mod tests {
             });
             editor.set_zoom(view.zoom as f32);
             editor.set_most(size.most() as f32);
-            editor.set_recent(slint::ModelRc::new(slint::VecModel::from(vec![
+            let used_before = slint::ModelRc::new(slint::VecModel::from(vec![
                 RecentPhoto {
                     picture: face.clone(),
                     chosen: true,
@@ -1086,7 +1323,7 @@ mod tests {
                     picture: photo.clone(),
                     chosen: false,
                 },
-            ])));
+            ]));
             let wait = |millis| {
                 let (tell, told) = tokio::sync::oneshot::channel();
                 slint::Timer::single_shot(Duration::from_millis(millis), move || {
@@ -1099,6 +1336,9 @@ mod tests {
                 ("smallest", [1280.0, 720.0]),
                 ("large", [2560.0, 1360.0]),
             ] {
+                if SIZES.iter().any(|one| only.contains(one)) && !only.contains(size) {
+                    continue;
+                }
                 let scale = window.window().scale_factor();
                 window.window().set_size(slint::PhysicalSize::new(
                     (wide * scale) as u32,
@@ -1119,13 +1359,21 @@ mod tests {
                     ("account", Showing::Profile, ProfileView::Account),
                     ("profile-filled", Showing::Profile, ProfileView::Form),
                     ("melting", Showing::Profile, ProfileView::Picture),
+                    ("banner-colours", Showing::Profile, ProfileView::Form),
+                    ("banner-picker", Showing::Profile, ProfileView::Form),
+                    ("banner-pixels", Showing::Profile, ProfileView::Form),
+                    ("banner-image", Showing::Profile, ProfileView::Form),
+                    ("banner-none", Showing::Profile, ProfileView::Form),
+                    ("settings", Showing::SignIn, ProfileView::Form),
                 ] {
                     if !only.is_empty() && !only.split(' ').any(|wanted| wanted == name) {
                         continue;
                     }
                     // The profile as it starts, or with everything in it.
                     let mut person = window.get_person();
-                    let filled = matches!(name, "picture" | "account" | "profile-filled" | "melting");
+                    let is_banner = name.starts_with("banner");
+                    let filled =
+                        is_banner || matches!(name, "picture" | "account" | "profile-filled" | "melting");
                     person.picture = if filled {
                         face.clone()
                     } else {
@@ -1133,12 +1381,22 @@ mod tests {
                     };
                     window.set_person(person);
                     mine.set_has_photo(filled);
+                    mine.set_banner_kind(if filled {
+                        BannerKind::Colours
+                    } else {
+                        BannerKind::Code
+                    });
                     mine.set_view(view);
                     let editor = PictureEditor::get(&window);
                     editor.set_photo(if filled {
                         photo.clone()
                     } else {
                         slint::Image::default()
+                    });
+                    editor.set_recent(if is_banner {
+                        own_recent.clone()
+                    } else {
+                        used_before.clone()
                     });
                     editor.set_changed_it(filled);
                     editor.set_in_use(filled);
@@ -1158,6 +1416,35 @@ mod tests {
                         toasts.bad(signing::words_for(sign_in::Failed::NotCompleted));
                     }
                     window.set_showing(showing);
+                    if is_banner {
+                        let banner = BannerEditor::get(&window);
+                        let _ = wait(500).await;
+                        mine.invoke_change_banner();
+                        let _ = wait(900).await;
+                        if name == "banner-image" {
+                            editor.invoke_zoom_to(1.4);
+                        } else if name == "banner-none" {
+                            editor.set_recent(slint::ModelRc::default());
+                            editor.set_photo(slint::Image::default());
+                        } else {
+                            banner.invoke_show_tab(BannerTab::Colours);
+                            banner.set_count_at(2);
+                            banner.invoke_counted();
+                            banner.invoke_keep_colour(0);
+                        }
+                        if name == "banner-pixels" {
+                            banner.set_pixels(true);
+                            banner.invoke_pixels_changed();
+                        }
+                        let _ = wait(600).await;
+                        if name == "banner-picker" {
+                            press(&window, "Colour 2");
+                        }
+                    }
+                    if name == "settings" {
+                        let _ = wait(900).await;
+                        press(&window, "Settings");
+                    }
                     let _ = wait(match name {
                         "browser" => 3800,
                         // Halfway from squares to the whole banner.
@@ -1175,6 +1462,7 @@ mod tests {
                     )
                     .unwrap();
                     toasts.dismiss();
+                    window.invoke_bar_was_pressed();
                 }
             }
             let _ = slint::quit_event_loop();

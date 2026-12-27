@@ -1,6 +1,6 @@
 //! Whose account it is, on the screens that show it: their name, picture and banner, made ready before it shows them.
 use crate::{
-    AppWindow, Person,
+    AppWindow, Person, banner,
     photo::{self, FACE},
     profile::Form,
 };
@@ -11,7 +11,7 @@ use xove_core::{
     api::Api,
     now::{Me, Now, Opening},
 };
-use xove_design::{Picture, Spot, colour, drawn, from_code, whole_banner};
+use xove_design::{Picture, drawn, whole_banner};
 
 /// How long the screen waits for the pictures. After it, the person is shown without them.
 const PATIENCE: Duration = Duration::from_secs(3);
@@ -74,32 +74,13 @@ async fn pictures(api: &Api, me: &Me) -> (Option<Picture>, Option<Picture>) {
     let me = me.clone();
     // Away from what answers the network: it takes a few milliseconds.
     let made = tokio::task::spawn_blocking(move || {
-        let face = face.and_then(|bytes| decoded(&bytes, Some(FACE)));
+        let face = face.and_then(|bytes| decoded(&bytes, Some(FACE[0])));
         let banner = banner
             .and_then(|bytes| decoded(&bytes, None))
-            .or_else(|| drawn(&spots(&me)));
+            .or_else(|| drawn(&banner::spots(&me.banner, me.code.as_str())));
         (face, banner.and_then(|picture| whole_banner(&picture)))
     });
     made.await.unwrap_or_default()
-}
-
-fn spots(me: &Me) -> Vec<Spot> {
-    let own = me.banner.colours.iter().flat_map(|all| &all.colours);
-    let own: Vec<_> = own
-        .filter_map(|dot| {
-            Some(Spot {
-                colour: colour(&dot.colour)?,
-                x: dot.x.into(),
-                y: dot.y.into(),
-                strength: dot.strength.into(),
-            })
-        })
-        .collect();
-    if own.is_empty() {
-        from_code(me.code.as_str())
-    } else {
-        own
-    }
 }
 
 /// Smaller when it's more than `most` across, so it's as sharp as it can be when it's drawn small.
@@ -161,41 +142,12 @@ mod tests {
         let red = image::RgbaImage::from_pixel(600, 300, image::Rgba([200, 0, 0, 255]));
         red.write_to(&mut Cursor::new(&mut png), image::ImageFormat::Png)
             .unwrap();
-        let small = decoded(&png, Some(FACE)).unwrap();
+        let small = decoded(&png, Some(FACE[0])).unwrap();
         assert_eq!((small.width(), small.height()), (256, 128));
         assert_eq!(small.as_slice()[0].r, 200);
         assert_eq!(decoded(&png, None).unwrap().width(), 600);
         for wrong in [&b""[..], b"<svg/>", &png[..40]] {
             assert!(decoded(wrong, None).is_none());
         }
-    }
-
-    #[test]
-    fn a_banner_is_the_persons_own_colours_or_their_codes() {
-        let me = |banner: &str| -> Me {
-            let whole =
-                format!(r#"{{"code":"CZ7ZYB3S","name":"Hugo","picture":null,"status":"MEMBER"{banner}}}"#);
-            serde_json::from_str(&whole).unwrap()
-        };
-        assert_eq!(spots(&me("")), from_code("CZ7ZYB3S"));
-        assert_eq!(
-            spots(&me(r#","banner":null,"bannerColours":null,"bannerShows":null"#)),
-            from_code("CZ7ZYB3S")
-        );
-        let colours = r##"{"type":"spots","colours":[{"colour":"#102030","x":10,"y":20,"strength":30}]}"##;
-        let own = me(&format!(r#","bannerColours":{colours}"#));
-        assert_eq!(
-            spots(&own),
-            [Spot {
-                colour: [16, 32, 48],
-                x: 10.0,
-                y: 20.0,
-                strength: 30.0
-            }]
-        );
-        let kept = format!(r#","banner":"/api/b","bannerColours":{colours}"#);
-        assert_eq!(me(&kept).banner.shown_picture(), Some("/api/b"));
-        let hidden = me(&format!(r#"{kept},"bannerShows":"colours""#));
-        assert_eq!(hidden.banner.shown_picture(), None);
     }
 }

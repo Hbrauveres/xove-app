@@ -5,25 +5,19 @@ import { Colours, Motion, Sizes } from "tokens.slint";
 // Where the photo is behind the circle, in parts of the circle's own width: its size, and how far its middle moved.
 export struct Placed { width: float, height: float, x: float, y: float }
 
-// A photo in a circle, to drag and to zoom with the wheel where the mouse is. The arrows move it too, and with Shift ten
-// times as far. With no photo there are the initials, and a click asks for one.
-export component Crop inherits Rectangle {
+// Where a photo is placed, over whatever shows it: dragged, zoomed with the wheel where the mouse is, and moved by the arrows,
+// with Shift ten times as far. With no photo a click asks for one.
+export component Placer inherits Rectangle {
     in property <string> name;
-    in property <image> photo;
-    in property <Placed> placed;
-    in property <string> initials;
-    in property <float> part: 1;
+    in property <bool> filled;
     in property <bool> off;
-    // All in parts of the circle's width; the wheel in pixels, with where the mouse is from the middle.
+    out property <bool> dragging: touch.pressed && root.filled;
+    // All in parts of its width; the wheel in pixels, with where the mouse is from the middle.
     callback moved(x: float, y: float);
     callback wheel(pixels: float, x: float, y: float);
     callback wanted();
-    private property <bool> filled: root.photo.width > 0;
     private property <float> arrow: 8 / 512;
 
-    height: self.width;
-    border-radius: self.width / 2;
-    background: Colours.face;
     forward-focus: keys;
     accessible-role: button;
     accessible-label: root.name;
@@ -34,24 +28,6 @@ export component Crop inherits Rectangle {
         if !root.off && !root.filled {
             root.wanted();
         }
-    }
-
-    if root.filled: Rectangle {
-        border-radius: root.border-radius;
-        clip: true;
-        Image {
-            x: (0.5 + root.placed.x - root.placed.width / 2) * root.width;
-            y: (0.5 + root.placed.y - root.placed.height / 2) * root.width;
-            width: root.placed.width * root.width;
-            height: root.placed.height * root.width;
-            source: root.photo;
-            image-fit: fill;
-        }
-    }
-    if !root.filled: Initials {
-        initials: root.initials;
-        size: FaceSize.column;
-        part: root.part;
     }
 
     touch := TouchArea {
@@ -79,7 +55,7 @@ export component Crop inherits Rectangle {
             if !root.filled {
                 return reject;
             }
-            root.wheel(event.delta-y / 1px, self.mouse-x / root.width - 0.5, self.mouse-y / root.width - 0.5);
+            root.wheel(event.delta-y / 1px, (self.mouse-x - root.width / 2) / root.width, (self.mouse-y - root.height / 2) / root.width);
             accept
         }
     }
@@ -116,4 +92,34 @@ export component Crop inherits Rectangle {
         }
     }
     if keys.has-focus && Keyboard.in-use: Ring { corner: root.border-radius; }
+}
+
+// A photo in a circle. With none there are the initials.
+export component Crop inherits Placer {
+    in property <image> photo;
+    in property <Placed> placed;
+    in property <string> initials;
+    in property <float> part: 1;
+    filled: root.photo.width > 0;
+    height: self.width;
+    border-radius: self.width / 2;
+    background: Colours.face;
+
+    if root.filled: Rectangle {
+        border-radius: root.border-radius;
+        clip: true;
+        Image {
+            x: (0.5 + root.placed.x - root.placed.width / 2) * root.width;
+            y: (0.5 + root.placed.y - root.placed.height / 2) * root.width;
+            width: root.placed.width * root.width;
+            height: root.placed.height * root.width;
+            source: root.photo;
+            image-fit: fill;
+        }
+    }
+    if !root.filled: Initials {
+        initials: root.initials;
+        size: FaceSize.column;
+        part: root.part;
+    }
 }

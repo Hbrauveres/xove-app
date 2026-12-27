@@ -39,6 +39,11 @@ pub struct Wanted {
     /// How much of the banner is in squares, and how big the face over it is, across.
     pub squares: f32,
     pub face: f32,
+    /// The banner is being changed by hand right now: it shows each change at once, instead of going from one to the
+    /// other.
+    pub by_hand: bool,
+    /// The lines sink under the mouse.
+    pub follows_mouse: bool,
     /// How many of Slint's pixels one of the drawing's is.
     pub part: f32,
 }
@@ -149,7 +154,8 @@ impl Background {
         if moves.is_still() != wanted.still {
             moves.keep_still(wanted.still);
         }
-        self.follow_banner(card, &mut moves, wanted.banner);
+        moves.follows_mouse = wanted.follows_mouse;
+        self.follow_banner(card, &mut moves, wanted.banner, wanted.by_hand);
         // A person with no banner to show never gets the last one's.
         let bare = !wanted.marked && !moves.has_banner;
         let dropped = bare && card.drop_banner();
@@ -180,7 +186,7 @@ impl Background {
     }
 
     /// Works out its colours when it's another one, or can't be shown.
-    fn follow_banner(&self, card: &Card, moves: &mut Moves, banner: Option<Image>) {
+    fn follow_banner(&self, card: &mut Card, moves: &mut Moves, banner: Option<Image>, by_hand: bool) {
         let mut last = self.0.banner.borrow_mut();
         if *last == banner {
             return;
@@ -189,12 +195,16 @@ impl Background {
             .as_ref()
             .and_then(Image::to_rgba8_premultiplied)
             .and_then(|picture| banner::whole(&picture));
-        moves.show_banner(false);
         if let Some(whole) = &whole
             && let Some(squares) = banner::squares(whole)
         {
-            card.take_banner(whole, &squares);
-            moves.show_banner(true);
+            let swaps = moves.has_banner && !by_hand && moves.swap_banner();
+            card.take_banner(whole, &squares, swaps);
+            if !moves.has_banner {
+                moves.show_banner(true);
+            }
+        } else {
+            moves.show_banner(false);
         }
         *last = banner;
     }
@@ -277,6 +287,8 @@ macro_rules! background_of {
                     banner: (theirs && banner.size().width > 0).then_some(banner),
                     squares: scene.get_squares(),
                     face: scene.get_face(),
+                    by_hand: scene.get_by_hand(),
+                    follows_mouse: scene.get_follows_mouse(),
                     part: scene.get_part(),
                 }
             },

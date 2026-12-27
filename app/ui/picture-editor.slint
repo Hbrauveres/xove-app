@@ -4,7 +4,9 @@ import { ButtonKind, Colours, ColumnProblem, ColumnTool, Crop, Icon, IconButton,
 
 export struct RecentPhoto { picture: image, chosen: bool }
 
+// A banner's image is placed with the same: `for-banner` says whose turn it is.
 export global PictureEditor {
+    in-out property <bool> for-banner;
     // The photo as big as it needs to be, and where it is behind the circle. None: the initials.
     in-out property <image> photo;
     in-out property <Placed> placed;
@@ -70,6 +72,8 @@ export component PlacePicture inherits VerticalLayout {
             text: @tr("Your picture");
             style: Type.sized(Type.column-title, root.part);
             height: self.style.size * Type.column-title-line;
+            accessible-role: AccessibleRole.text;
+            accessible-label: self.text;
         }
     }
     VerticalLayout {
@@ -132,7 +136,7 @@ export component PlacePicture inherits VerticalLayout {
                     clicked => { PictureEditor.choose(); }
                 }
                 for one[index] in PictureEditor.recent: RecentPicture {
-                    name: @tr("Use this picture");
+                    name: @tr("Recent picture {}", index + 1);
                     picture: one.picture;
                     on: one.chosen;
                     off: !root.free;

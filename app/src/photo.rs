@@ -1,6 +1,6 @@
 //! Reading a photo someone chose, away from the window: what it is, how big, upright as its camera says, and small enough
 //! to be shown.
-use image::{DynamicImage, ImageDecoder, ImageFormat, ImageReader, metadata::Orientation};
+use image::{DynamicImage, ImageDecoder, ImageFormat, ImageReader, RgbaImage, metadata::Orientation};
 use slint::SharedPixelBuffer;
 use std::{fs::File, io::Cursor, io::Read, path::Path};
 use xove_core::{
@@ -11,11 +11,18 @@ use xove_design::Picture;
 
 pub const TOO_BIG: &str = "An image can be up to 5 MB.";
 pub const NOT_A_PICTURE: &str = "That isn't a PNG or JPEG image.";
+pub const TOO_LARGE: &str = "That image is too large.";
 pub const NOT_READ: &str = "That file can't be read.";
 /// A photo's short side, as it's shown: enough for the largest circle at the most zoom.
 const SHOWN: u32 = 1024;
-/// The face at its largest, on a display at 200%.
-pub const FACE: u32 = 256;
+/// The longest side a graphics card surely takes.
+const LONGEST: u32 = 8192;
+/// The most points one can have, and the most room they can take while it's opened: a small file can claim any size.
+const MOST_POINTS: u64 = 120_000_000;
+const MOST_BYTES: u64 = 512 * 1024 * 1024;
+/// How wide the face is at its largest, on a display at 200%, and the banner.
+pub const FACE: [u32; 2] = [256, 256];
+pub const BANNER: [u32; 2] = [880, 264];
 
 pub struct Opened {
     pub kind: FileKind,
@@ -52,17 +59,21 @@ pub fn open(bytes: &[u8]) -> Result<Opened, &'static str> {
         .map_err(|_| NOT_READ)?
         .into_decoder()
         .map_err(|_| NOT_A_PICTURE)?;
+    let (width, height) = decoder.dimensions();
+    if u64::from(width) * u64::from(height) > MOST_POINTS || decoder.total_bytes() > MOST_BYTES {
+        return Err(TOO_LARGE);
+    }
     // The API turns only a JPEG, and the square is measured on the photo as it has it.
     let turned = match kind {
         FileKind::Jpeg => decoder.orientation().unwrap_or(Orientation::NoTransforms),
         FileKind::Png => Orientation::NoTransforms,
     };
     let image = DynamicImage::from_decoder(decoder).map_err(|_| NOT_A_PICTURE)?;
-    let (width, height) = (image.width(), image.height());
-    let short = width.min(height);
+    let (short, long) = (width.min(height), width.max(height));
+    let part = (f64::from(SHOWN) / f64::from(short)).min(f64::from(LONGEST) / f64::from(long));
     // Smaller first: turning it is then quick.
-    let mut shown = if short > SHOWN {
-        let side = |side: u32| (u64::from(side) * u64::from(SHOWN) / u64::from(short)) as u32;
+    let mut shown = if part < 1.0 {
+        let side = |side: u32| ((f64::from(side) * part) as u32).max(1);
         image.thumbnail_exact(side(width), side(height))
     } else {
         image
@@ -83,26 +94,34 @@ pub fn open(bytes: &[u8]) -> Result<Opened, &'static str> {
     })
 }
 
-/// The square of a photo, as its person's face.
-pub fn cut(shown: &Picture, size: Photo, crop: Crop) -> Option<Picture> {
-    let image = image::RgbaImage::from_raw(shown.width(), shown.height(), shown.as_bytes().to_vec())?;
+/// The part of a photo that a frame holds, as large as it's drawn at most. Of a banner, only what's in sight: the web's
+/// is a little taller.
+pub fn cut(shown: &Picture, size: Photo, crop: Crop, most: [u32; 2]) -> Option<Picture> {
     let part = f64::from(shown.width()) / f64::from(size.width);
-    let on = |at: u32| (f64::from(at) * part) as u32;
-    let side = on(crop.w).clamp(1, shown.width().min(shown.height()));
-    let left = on(crop.x).min(shown.width() - side);
-    let top = on(crop.y).min(shown.height() - side);
-    let square = DynamicImage::ImageRgba8(image).crop_imm(left, top, side, side);
-    let square = if side > FACE {
-        square.thumbnail(FACE, FACE)
-    } else {
-        square
-    };
+    let on = |at: u32| f64::from(at) * part;
+    let seen = on(crop.w) * f64::from(most[1]) / f64::from(most[0]);
+    let above = (on(crop.h) - seen).max(0.0) / 2.0;
+    let left = (on(crop.x).round() as u32).min(shown.width() - 1);
+    let top = ((on(crop.y) + above).round() as u32).min(shown.height() - 1);
+    let wide = (on(crop.w).round() as u32).clamp(1, shown.width() - left);
+    let tall = (seen.round() as u32).clamp(1, shown.height() - top);
+    // Only the part itself is copied, and a library that's always built to be fast makes it smaller: this runs at every
+    // move of the mouse.
+    let mut held = Vec::with_capacity((wide * tall * 4) as usize);
+    for y in top..top + tall {
+        let from = (y * shown.width() + left) as usize * 4;
+        held.extend_from_slice(&shown.as_bytes()[from..from + wide as usize * 4]);
+    }
+    if wide <= most[0] {
+        return Some(SharedPixelBuffer::clone_from_slice(&held, wide, tall));
+    }
     // Its colours are already dimmed where it can be seen through.
-    let square = square.into_rgba8();
+    let held = DynamicImage::ImageRgba8(RgbaImage::from_raw(wide, tall, held)?);
+    let made = held.thumbnail_exact(most[0], most[1]);
     Some(SharedPixelBuffer::clone_from_slice(
-        square.as_raw(),
-        square.width(),
-        square.height(),
+        made.as_bytes(),
+        most[0],
+        most[1],
     ))
 }
 
@@ -168,9 +187,34 @@ mod tests {
             w: 1500,
             h: 1500,
         };
-        let face = cut(&opened.shown, opened.size, crop).unwrap();
-        assert_eq!((face.width(), face.height()), (FACE, FACE));
+        let face = cut(&opened.shown, opened.size, crop, FACE).unwrap();
+        assert_eq!([face.width(), face.height()], FACE);
         assert!(face.as_slice().iter().all(|point| point.b > 200 && point.r < 60));
+        let banner = Crop {
+            x: 0,
+            y: 0,
+            w: 3000,
+            h: 1000,
+        };
+        let banner = cut(&opened.shown, opened.size, banner, BANNER).unwrap();
+        assert_eq!((banner.width(), banner.height()), (880, 264));
+    }
+
+    #[test]
+    fn a_long_one_fits_the_graphics_card_and_a_claimed_size_isnt_believed() {
+        let opened = open(&encoded(&halves(20_000, 10), ImageFormat::Png)).unwrap();
+        assert_eq!((opened.shown.width(), opened.shown.height()), (LONGEST, 4));
+        assert_eq!(opened.size.width, 20_000);
+        // The same file, saying it's 60 000 by 60 000.
+        let mut png = encoded(&halves(20, 20), ImageFormat::Png);
+        png[16..24].copy_from_slice(&[0, 0, 0xea, 0x60, 0, 0, 0xea, 0x60]);
+        let sum = !png[12..29].iter().fold(!0u32, |sum, byte| {
+            (0..8).fold(sum ^ u32::from(*byte), |sum, _| {
+                (sum >> 1) ^ (0xedb8_8320 * (sum & 1))
+            })
+        });
+        png[29..33].copy_from_slice(&sum.to_be_bytes());
+        assert_eq!(open(&png).err(), Some(TOO_LARGE));
     }
 
     #[test]

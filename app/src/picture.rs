@@ -1,18 +1,25 @@
-//! Placing my picture: the photo behind the circle, the ones used before, and what the API makes of it.
+//! Placing my picture, or my banner's image: the photo behind its frame, the ones used before, and what the API makes of
+//! it.
 use crate::{
-    AppWindow, MyProfile, PictureEditor, Placed, ProfileView, RecentPhoto, choose_file, frame::Frame,
+    AppWindow, MyProfile, PictureEditor, Placed, ProfileView, RecentPhoto, Scene, choose_file, frame::Frame,
     join::words, photo,
 };
 use slint::{
-    ComponentHandle, Global, Image, ModelRc, SharedString, VecModel, Weak, winit_030::WinitWindowAccessor,
+    ComponentHandle, Global, Image, Model, ModelRc, SharedString, VecModel, Weak,
+    winit_030::WinitWindowAccessor,
 };
-use std::{cell::RefCell, path::PathBuf, rc::Rc};
+use std::{
+    cell::{OnceCell, RefCell},
+    path::PathBuf,
+    rc::Rc,
+};
 use tokio::{runtime::Handle, task::spawn_blocking};
 use xove_core::{
     api::{Api, Problem},
-    crop::{self, Crop, FRAME, Photo, View},
+    crop::{self, Crop, Framed, Photo, Shape, View},
     live::Core,
-    profile::{FileKind, Recent},
+    now::Me,
+    profile::{FileKind, Kind, Recent},
 };
 use xove_design::Picture;
 
@@ -30,7 +37,7 @@ enum From {
 
 struct Open {
     from: From,
-    size: Photo,
+    size: Framed,
     shown: Picture,
     view: View,
     /// How it was when it opened. None for a new one, which is always there to save.
@@ -48,17 +55,38 @@ impl Open {
 
     fn placed(&self) -> Placed {
         let [width, height] = self.size.drawn(self.view.zoom);
+        let across = self.size.shape.width();
         Placed {
             width: width as f32,
             height: height as f32,
-            x: (self.view.x / FRAME) as f32,
-            y: (self.view.y / FRAME) as f32,
+            x: (self.view.x / across) as f32,
+            y: (self.view.y / across) as f32,
         }
+    }
+
+    fn cut(&self) -> Option<Picture> {
+        let most = match self.size.shape {
+            Shape::Square => photo::FACE,
+            Shape::Banner => photo::BANNER,
+        };
+        photo::cut(&self.shown, self.size.photo, self.crop(), most)
     }
 }
 
-#[derive(Default)]
+/// What the banner's own part hears of its image.
+#[derive(Clone, Copy, Debug)]
+pub enum News {
+    /// Another one, another place, or none. `by_hand`: it's being dragged.
+    Placed {
+        by_hand: bool,
+    },
+    Removed,
+}
+
+type Tell = Box<dyn Fn(News)>;
+
 struct Editor {
+    kind: Kind,
     open: Option<Open>,
     recent: Vec<(Recent, Picture)>,
     /// Counts what was opened and closed: an answer for something that's gone is dropped.
@@ -67,41 +95,59 @@ struct Editor {
 
 /// Everything here is on the window's thread. What takes time is done on `work`.
 #[derive(Clone)]
-struct Desk {
+pub struct Desk {
     window: Weak<AppWindow>,
+    rows: Rc<VecModel<RecentPhoto>>,
+    news: Rc<OnceCell<Tell>>,
     editor: Rc<RefCell<Editor>>,
     work: Handle,
     api: Api,
     core: Core,
 }
 
-pub fn connect(window: &AppWindow, work: &Handle, api: &Api, core: &Core) {
+pub fn connect(window: &AppWindow, work: &Handle, api: &Api, core: &Core) -> Desk {
     let desk = Desk {
         window: window.as_weak(),
-        editor: Rc::default(),
+        rows: Rc::default(),
+        news: Rc::default(),
+        editor: Rc::new(RefCell::new(Editor {
+            kind: Kind::Picture,
+            open: None,
+            recent: Vec::new(),
+            turn: 0,
+        })),
         work: work.clone(),
         api: api.clone(),
         core: core.clone(),
     };
     let screen = PictureEditor::get(window);
+    screen.set_recent(ModelRc::from(desk.rows.clone()));
     let here = desk.clone();
-    MyProfile::get(window).on_place_picture(move || here.start());
+    MyProfile::get(window).on_place_picture(move || {
+        here.screen(|window, _| {
+            here.start(Kind::Picture, MyProfile::get(window).get_has_photo());
+            MyProfile::get(window).set_view(ProfileView::Picture);
+        });
+    });
     let here = desk.clone();
     screen.on_choose(move || here.later(Desk::choose));
     let here = desk.clone();
     screen.on_pick(move |index| here.pick(index as usize));
     let here = desk.clone();
     screen.on_moved(move |x, y| {
-        here.place(|open| View {
-            x: open.view.x + f64::from(x) * FRAME,
-            y: open.view.y + f64::from(y) * FRAME,
-            ..open.view
+        here.place(|open| {
+            let across = open.size.shape.width();
+            View {
+                x: open.view.x + f64::from(x) * across,
+                y: open.view.y + f64::from(y) * across,
+                ..open.view
+            }
         });
     });
     let here = desk.clone();
     screen.on_wheel(move |pixels, x, y| {
-        let at = [x, y].map(|at| f64::from(at) * FRAME);
         here.place(|open| {
+            let at = [x, y].map(|at| f64::from(at) * open.size.shape.width());
             let zoom = crop::wheel(open.view.zoom, f64::from(pixels) * WHEEL);
             open.size.zoomed(open.view, zoom, at)
         });
@@ -112,7 +158,9 @@ pub fn connect(window: &AppWindow, work: &Handle, api: &Api, core: &Core) {
     screen.on_save(move || here.later(Desk::save));
     let here = desk.clone();
     screen.on_remove(move || here.later(Desk::remove));
-    screen.on_cancel(move || desk.close());
+    let here = desk.clone();
+    screen.on_cancel(move || here.close());
+    desk
 }
 
 impl Desk {
@@ -130,29 +178,54 @@ impl Desk {
         self.screen(|_, screen| screen.set_failed(problem.into()));
     }
 
-    /// Opens on the picture in use, where it was left.
-    fn start(&self) {
-        self.show(None);
-        self.screen(|window, screen| {
-            let has_one = MyProfile::get(window).get_has_photo();
+    /// Who hears of the banner's image.
+    pub fn tell(&self, whom: impl Fn(News) + 'static) {
+        let _ = self.news.set(Box::new(whom));
+    }
+
+    fn told(&self, news: News) {
+        let banner = self.editor.borrow().kind == Kind::Banner;
+        if let Some(tell) = self.news.get().filter(|_| banner) {
+            tell(news);
+        }
+    }
+
+    pub fn me(&self) -> Option<Me> {
+        self.core.now().borrow().me.clone()
+    }
+
+    /// Opens on the one in use, where it was left. Nothing of the last time is there, and it may have been someone else's.
+    pub fn start(&self, kind: Kind, has_one: bool) {
+        {
+            let mut editor = self.editor.borrow_mut();
+            editor.kind = kind;
+            editor.recent.clear();
+        }
+        self.screen(|_, screen| {
+            screen.set_for_banner(kind == Kind::Banner);
             screen.set_in_use(has_one);
             screen.set_busy(has_one);
+            screen.set_saving(false);
             screen.set_failed(SharedString::default());
-            MyProfile::get(window).set_view(ProfileView::Picture);
-            self.later(move |desk| desk.load(has_one));
         });
+        self.show(None);
+        self.later(move |desk| desk.load(has_one));
     }
 
     /// The ones used before, and the one in use.
     async fn load(self, open: bool) {
         let turn = self.editor.borrow().turn;
-        self.read_recent().await;
-        if !open || self.editor.borrow().turn != turn {
+        let read = self.read_recent(turn).await;
+        if self.editor.borrow().turn != turn {
             return;
+        }
+        if !read {
+            self.say(NOT_LOADED);
         }
         let used = {
             let editor = self.editor.borrow();
-            editor.recent.iter().position(|(recent, _)| recent.in_use)
+            let used = editor.recent.iter().position(|(recent, _)| recent.in_use);
+            used.filter(|_| open)
         };
         match used {
             Some(index) => self.pick(index),
@@ -160,35 +233,61 @@ impl Desk {
         }
     }
 
-    async fn read_recent(&self) {
-        let api = self.api.clone();
-        let reading = self.work.spawn(async move {
+    /// Whether they could be read. Without them there's still a file to choose.
+    async fn read_recent(&self, turn: u32) -> bool {
+        let kind = self.editor.borrow().kind;
+        let reading = self.ask(async move |api| {
             let mut all = Vec::new();
-            for recent in api.recent_pictures().await? {
-                let bytes = api.picture(&recent.cut).await?;
-                let opened = spawn_blocking(move || photo::open(&bytes)).await;
-                if let Ok(Ok(opened)) = opened {
-                    all.push((recent, opened.shown));
-                }
+            for recent in api.recent(kind).await? {
+                // One that can't be seen can still be used.
+                let cut = match api.picture(&recent.cut).await {
+                    Ok(bytes) => spawn_blocking(move || photo::open(&bytes)).await.ok(),
+                    Err(_) => None,
+                };
+                let cut = cut.and_then(Result::ok).map(|opened| opened.shown);
+                all.push((recent, cut.unwrap_or_else(|| Picture::new(1, 1))));
             }
-            Ok::<_, Problem>(all)
+            Ok(all)
         });
-        // Without them there's still a file to choose.
-        if let Ok(Ok(recent)) = reading.await {
+        let answer = reading.await;
+        if self.editor.borrow().turn != turn {
+            return true;
+        }
+        let read = answer.is_ok();
+        if let Ok(recent) = answer {
             self.editor.borrow_mut().recent = recent;
             self.show_recent();
         }
+        read
     }
 
+    /// Asks the API away from the window.
+    pub async fn ask<T: Send + 'static, F>(&self, what: impl FnOnce(Api) -> F) -> Result<T, Problem>
+    where
+        F: Future<Output = Result<T, Problem>> + Send + 'static,
+    {
+        let asking = self.work.spawn(what(self.api.clone()));
+        asking.await.unwrap_or(Err(Problem::NotReached))
+    }
+
+    /// In the same rows, so the keyboard stays on the one it's on.
     fn show_recent(&self) {
         let editor = self.editor.borrow();
         let chosen = |recent: &Recent| matches!(&editor.open, Some(Open { from: From::Used(code), .. }) if *code == recent.code);
-        let all = editor.recent.iter().map(|(recent, cut)| RecentPhoto {
-            picture: Image::from_rgba8_premultiplied(cut.clone()),
-            chosen: chosen(recent),
-        });
-        let all = ModelRc::new(VecModel::from_iter(all));
-        self.screen(|_, screen| screen.set_recent(all));
+        for (index, (recent, cut)) in editor.recent.iter().enumerate() {
+            let row = RecentPhoto {
+                picture: Image::from_rgba8_premultiplied(cut.clone()),
+                chosen: chosen(recent),
+            };
+            if index < self.rows.row_count() {
+                self.rows.set_row_data(index, row);
+            } else {
+                self.rows.push(row);
+            }
+        }
+        while self.rows.row_count() > editor.recent.len() {
+            self.rows.remove(self.rows.row_count() - 1);
+        }
     }
 
     /// Another photo, or none, takes the place of the one that's there.
@@ -207,6 +306,7 @@ impl Desk {
         }
         self.show_place();
         self.show_recent();
+        self.told(News::Placed { by_hand: false });
     }
 
     fn show_place(&self) {
@@ -226,6 +326,20 @@ impl Desk {
             open.view = open.size.within(to(open));
         }
         self.show_place();
+        self.told(News::Placed { by_hand: true });
+    }
+
+    /// What the banner's frame holds.
+    pub fn cut(&self) -> Option<Picture> {
+        self.editor.borrow().open.as_ref().and_then(Open::cut)
+    }
+
+    pub fn has_open(&self) -> bool {
+        self.editor.borrow().open.is_some()
+    }
+
+    pub fn changed(&self) -> bool {
+        self.editor.borrow().open.as_ref().is_some_and(Open::changed)
     }
 
     async fn choose(self) {
@@ -237,17 +351,27 @@ impl Desk {
         let turn = self.editor.borrow().turn;
         self.screen(|_, screen| screen.set_busy(true));
         let path = choose_file::picture(owner.address()).await;
-        if let Some(path) = path
-            && self.editor.borrow().turn == turn
-        {
+        // Closed meanwhile: what's there now is someone else's to say.
+        if self.editor.borrow().turn != turn {
+            return;
+        }
+        if let Some(path) = path {
             self.say("");
-            match self.read(path).await {
-                Ok(open) if self.editor.borrow().turn == turn => self.show(Some(open)),
-                Ok(_) => {}
+            let read = self.read(path).await;
+            if self.editor.borrow().turn != turn {
+                return;
+            }
+            match read {
+                Ok(open) => self.show(Some(open)),
                 Err(why) => self.say(why),
             }
         }
         self.screen(|_, screen| screen.set_busy(false));
+    }
+
+    fn framed(&self, photo: Photo) -> Framed {
+        let shape = self.editor.borrow().kind.shape();
+        Framed { photo, shape }
     }
 
     async fn read(&self, path: PathBuf) -> Result<Open, &'static str> {
@@ -258,7 +382,7 @@ impl Desk {
         let (bytes, opened) = reading.await.map_err(|_| photo::NOT_READ)??;
         Ok(Open {
             from: From::File(bytes, opened.kind),
-            size: opened.size,
+            size: self.framed(opened.size),
             shown: opened.shown,
             view: View::START,
             was: None,
@@ -283,7 +407,7 @@ impl Desk {
                 recent.original.clone(),
             );
             let reading = desk.work.spawn(async move {
-                let bytes = api.picture(&address).await.ok()?;
+                let bytes = api.original(&address).await.ok()?;
                 spawn_blocking(move || photo::open(&bytes)).await.ok()?.ok()
             });
             let opened = reading.await.ok().flatten();
@@ -291,16 +415,18 @@ impl Desk {
                 return;
             }
             match opened {
-                Some(opened) => desk.show(Some(Open {
-                    from: From::Used(recent.code),
-                    view: opened.size.view(recent.crop),
-                    // Another one than the one in use is there to save as it is.
-                    was: recent
-                        .in_use
-                        .then(|| opened.size.crop(opened.size.view(recent.crop))),
-                    size: opened.size,
-                    shown: opened.shown,
-                })),
+                Some(opened) => {
+                    let size = desk.framed(opened.size);
+                    let view = size.view(recent.crop);
+                    desk.show(Some(Open {
+                        from: From::Used(recent.code),
+                        view,
+                        // Another one than the one in use is there to save as it is.
+                        was: recent.in_use.then(|| size.crop(view)),
+                        size,
+                        shown: opened.shown,
+                    }));
+                }
                 None => desk.say(NOT_LOADED),
             }
             desk.screen(|_, screen| screen.set_busy(false));
@@ -308,31 +434,14 @@ impl Desk {
     }
 
     async fn save(self) {
-        let (from, crop, face) = {
-            let editor = self.editor.borrow();
-            let Some(open) = &editor.open else { return };
-            let crop = open.crop();
-            (open.from.clone(), crop, photo::cut(&open.shown, open.size, crop))
-        };
-        self.say("");
-        self.screen(|_, screen| {
-            screen.set_busy(true);
-            screen.set_saving(true);
-        });
-        let api = self.api.clone();
-        let saving = self.work.spawn(async move {
-            match from {
-                From::File(bytes, kind) => api.send_picture(bytes.into(), kind, crop).await,
-                From::Used(code) => api.cut_picture(&code, crop).await,
-            }
-        });
-        let answer = saving.await.unwrap_or(Err(Problem::NotReached));
-        self.screen(|_, screen| {
-            screen.set_busy(false);
-            screen.set_saving(false);
-        });
+        let face = self.cut();
+        let Some(turn) = self.begins_to_save() else { return };
+        let answer = self.send().await;
+        if !self.is_done(turn) {
+            return;
+        }
         match answer {
-            Ok(_) => {
+            Ok(()) => {
                 self.has(face);
                 self.close();
             }
@@ -340,20 +449,86 @@ impl Desk {
         }
     }
 
+    /// Nothing else can be done meanwhile. None when something already is.
+    pub fn begins_to_save(&self) -> Option<u32> {
+        let window = self.window.upgrade()?;
+        let screen = PictureEditor::get(&window);
+        if screen.get_busy() {
+            return None;
+        }
+        screen.set_failed(SharedString::default());
+        screen.set_busy(true);
+        screen.set_saving(true);
+        Some(self.editor.borrow().turn)
+    }
+
+    /// Whether it's still the same one that's open.
+    pub fn is_done(&self, turn: u32) -> bool {
+        let same = self.editor.borrow().turn == turn;
+        if same {
+            self.screen(|_, screen| {
+                screen.set_busy(false);
+                screen.set_saving(false);
+            });
+        }
+        same
+    }
+
+    /// The photo with its place. Once it's there it isn't sent again, unless it changes.
+    pub async fn send(&self) -> Result<(), Problem> {
+        let sending = {
+            let editor = self.editor.borrow();
+            let open = editor.open.as_ref();
+            open.map(|open| (editor.turn, editor.kind, open.from.clone(), open.crop()))
+        };
+        let Some((turn, kind, from, crop)) = sending else {
+            return Ok(());
+        };
+        self.ask(async move |api| match from {
+            From::File(bytes, file) => api.send_image(kind, bytes.into(), file, crop).await,
+            From::Used(code) => api.cut_image(kind, &code, crop).await,
+        })
+        .await?;
+        let mut editor = self.editor.borrow_mut();
+        if editor.turn == turn
+            && let Some(open) = &mut editor.open
+        {
+            open.was = Some(crop);
+        }
+        Ok(())
+    }
+
     async fn remove(self) {
         self.say("");
         self.screen(|_, screen| screen.set_busy(true));
-        let api = self.api.clone();
-        let removing = self.work.spawn(async move { api.remove_picture().await });
-        let answer = removing.await.unwrap_or(Err(Problem::NotReached));
-        self.screen(|_, screen| screen.set_busy(false));
-        match answer {
-            Ok(_) => {
-                self.has(None);
-                self.show(None);
-                self.read_recent().await;
+        let (turn, kind) = {
+            let editor = self.editor.borrow();
+            (editor.turn, editor.kind)
+        };
+        let answer = self.ask(async move |api| api.remove_image(kind).await).await;
+        if self.editor.borrow().turn != turn {
+            return;
+        }
+        if let Err(problem) = answer {
+            self.screen(|_, screen| screen.set_busy(false));
+            return self.failed(problem);
+        }
+        // The one that was in use is now there to choose again.
+        for (recent, _) in &mut self.editor.borrow_mut().recent {
+            recent.in_use = false;
+        }
+        match kind {
+            Kind::Picture => self.has(None),
+            Kind::Banner => {
+                self.screen(|_, screen| screen.set_in_use(false));
+                self.told(News::Removed);
             }
-            Err(problem) => self.failed(problem),
+        }
+        self.show(None);
+        let turn = self.editor.borrow().turn;
+        self.read_recent(turn).await;
+        if self.editor.borrow().turn == turn {
+            self.screen(|_, screen| screen.set_busy(false));
         }
     }
 
@@ -369,7 +544,7 @@ impl Desk {
         });
     }
 
-    fn failed(&self, problem: Problem) {
+    pub fn failed(&self, problem: Problem) {
         if problem == Problem::SignedOut {
             self.core.session_ended();
         }
@@ -377,9 +552,12 @@ impl Desk {
     }
 
     /// Back to the profile. What was being placed is forgotten once it's out of sight.
-    fn close(&self) {
+    pub fn close(&self) {
         self.editor.borrow_mut().turn += 1;
-        self.screen(|window, _| MyProfile::get(window).set_view(ProfileView::Form));
+        self.screen(|window, _| {
+            Scene::get(window).set_by_hand(false);
+            MyProfile::get(window).set_view(ProfileView::Form);
+        });
     }
 }
 
@@ -389,9 +567,12 @@ mod tests {
 
     #[test]
     fn theres_something_to_save_once_its_another_photo_or_another_place() {
-        let size = Photo {
-            width: 3000,
-            height: 2000,
+        let size = Framed {
+            photo: Photo {
+                width: 3000,
+                height: 2000,
+            },
+            shape: Shape::Square,
         };
         let crop = Crop {
             x: 900,

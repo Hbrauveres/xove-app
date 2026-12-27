@@ -1,0 +1,86 @@
+//! For the tests: an API on this PC that answers what each test says, and writes down what it was asked.
+use std::{
+    io::{Read, Write},
+    net::{TcpListener, TcpStream},
+    sync::{Arc, Mutex},
+    thread,
+};
+use xove_core::{addresses::Addresses, api::Api};
+
+pub struct Asked {
+    /// Such as "PUT /api/me/banner".
+    pub what: String,
+    pub body: String,
+}
+
+pub struct Answer {
+    pub status: u16,
+    pub body: Vec<u8>,
+}
+
+impl Answer {
+    pub fn ok(body: impl Into<Vec<u8>>) -> Self {
+        Self {
+            status: 200,
+            body: body.into(),
+        }
+    }
+
+    pub fn no(status: u16) -> Self {
+        Self {
+            status,
+            body: Vec::new(),
+        }
+    }
+}
+
+/// `answer` hears each call by its method and path. What was changed is written down in order.
+pub fn api(answer: impl Fn(&str) -> Answer + Send + Sync + 'static) -> (Api, Arc<Mutex<Vec<Asked>>>) {
+    let door = TcpListener::bind("127.0.0.1:0").unwrap();
+    let address = format!("http://{}", door.local_addr().unwrap());
+    let (changes, answer) = (Arc::new(Mutex::new(Vec::new())), Arc::new(answer));
+    let noted = changes.clone();
+    thread::spawn(move || {
+        for caller in door.incoming().flatten() {
+            let (answer, noted) = (answer.clone(), noted.clone());
+            thread::spawn(move || serve(caller, &*answer, &noted));
+        }
+    });
+    let settings = |name: &str| (name == "XOVE_API_URL").then(|| address.clone());
+    let api = Api::new(&Addresses::from_settings(settings).unwrap()).unwrap();
+    assert!(api.use_session("made-up"));
+    (api, changes)
+}
+
+fn serve(mut caller: TcpStream, answer: &dyn Fn(&str) -> Answer, noted: &Mutex<Vec<Asked>>) -> Option<()> {
+    let (mut whole, mut part) = (Vec::new(), [0; 65536]);
+    let (head, size) = loop {
+        let n = caller.read(&mut part).ok().filter(|n| *n > 0)?;
+        whole.extend(&part[..n]);
+        if let Some(end) = whole.windows(4).position(|four| four == b"\r\n\r\n") {
+            let head = String::from_utf8_lossy(&whole[..end]).to_lowercase();
+            let size = head
+                .lines()
+                .find_map(|line| line.strip_prefix("content-length: "));
+            break (end + 4, size.map_or(0, |size| size.trim().parse().unwrap()));
+        }
+    };
+    while whole.len() < head + size {
+        let n = caller.read(&mut part).ok().filter(|n| *n > 0)?;
+        whole.extend(&part[..n]);
+    }
+    let first = String::from_utf8_lossy(&whole[..head]).into_owned();
+    let what = first.split(" HTTP").next()?.to_owned();
+    let Answer { status, body } = answer(&what);
+    if !what.starts_with("GET") {
+        let body = String::from_utf8_lossy(&whole[head..]).into_owned();
+        noted.lock().unwrap().push(Asked { what, body });
+    }
+    let size = body.len();
+    write!(
+        caller,
+        "HTTP/1.1 {status} -\r\nContent-Length: {size}\r\nConnection: close\r\n\r\n"
+    )
+    .ok()?;
+    caller.write_all(&body).ok()
+}

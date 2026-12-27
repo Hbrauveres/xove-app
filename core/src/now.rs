@@ -3,7 +3,7 @@ use crate::{
     event::Event,
     room::{Change, Code, Room},
 };
-use serde::Deserialize;
+use serde::{Deserialize, Serialize};
 use tokio::time::Instant;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Deserialize)]
@@ -50,20 +50,34 @@ pub struct Banner {
     /// `colours`, when they show instead of a picture that's kept.
     #[serde(default, rename = "bannerShows")]
     pub shows: Option<String>,
+    /// Shown in pixels in the desktop app. An older API doesn't know it: then it's off.
+    #[serde(default, rename = "bannerPixels")]
+    pub pixels: bool,
 }
 
-#[derive(Clone, Debug, PartialEq, Deserialize)]
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 pub struct Colours {
+    #[serde(rename = "type", default)]
+    pub kind: ColoursKind,
     pub colours: Vec<Dot>,
 }
 
+/// Both are drawn the same: `bars` is from a web app of before.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum ColoursKind {
+    #[default]
+    Spots,
+    Bars,
+}
+
 /// One colour and its place, all out of 100.
-#[derive(Clone, Debug, PartialEq, Deserialize)]
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 pub struct Dot {
     pub colour: String,
-    pub x: f32,
-    pub y: f32,
-    pub strength: f32,
+    pub x: f64,
+    pub y: f64,
+    pub strength: f64,
 }
 
 impl Banner {

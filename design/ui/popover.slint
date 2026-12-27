@@ -21,6 +21,8 @@ export component Popover inherits Rectangle {
     in property <int> at;
     // Not while it's leaving: by then it has done its work.
     out property <bool> is-open: pop.is-open && !root.leaving;
+    // What's in it has the keyboard by itself, and Tab goes through it. If not, it's rows, and they hear `key`.
+    in property <bool> free;
     // Just before it shows.
     callback opening();
     callback key(event: KeyEvent);
@@ -167,6 +169,13 @@ export component Popover inherits Rectangle {
                 key-pressed(event) => {
                     if root.leaving {
                         return accept;
+                    }
+                    if root.free {
+                        if event.text == Key.Escape {
+                            root.close();
+                            return accept;
+                        }
+                        return reject;
                     }
                     if event.text == Key.Escape || event.text == Key.Tab || event.text == Key.Backtab {
                         root.close();

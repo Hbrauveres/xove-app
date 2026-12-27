@@ -5,6 +5,7 @@ import { Icon } from "icon.slint";
 import { Icons } from "icons.slint";
 import { Body, Press } from "press.slint";
 import { Scene } from "scene.slint";
+import { Dashes } from "tile.slint";
 import { Colours, Motion, Shades, Sizes, Type } from "tokens.slint";
 import { Words } from "words.slint";
 
@@ -67,6 +68,7 @@ component Pressed inherits Rectangle {
     accessible-checkable: root.can-be-on;
     accessible-checked: root.on;
     accessible-action-default => { press.act(); }
+    forward-focus: press;
     Body {
         border-radius: root.border-radius;
         border-width: Sizes.line;
@@ -115,17 +117,18 @@ export component NetworkPick inherits Pressed {
     }
 }
 
-// A picture used before, or, with none, the way to a new one.
+// A picture used before, or, with none, the way to a new one. Round, or a strip for a banner.
 export component RecentPicture inherits Rectangle {
     in property <string> name;
     in property <image> picture;
     in property <bool> on;
     in property <bool> off;
     in property <bool> adds;
+    in property <bool> strip;
     callback clicked();
-    width: Sizes.column-recent * Scene.part;
-    height: self.width;
-    border-radius: self.width / 2;
+    width: (root.strip ? Sizes.column-strip : Sizes.column-recent) * Scene.part;
+    height: (root.strip ? Sizes.column-strip-tall : Sizes.column-recent) * Scene.part;
+    border-radius: root.strip ? Sizes.column-strip-corner * Scene.part : self.width / 2;
     opacity: root.off ? Sizes.off : 1;
     animate opacity { duration: Motion.touch; }
     accessible-role: button;
@@ -138,8 +141,8 @@ export component RecentPicture inherits Rectangle {
     if root.on: Rectangle {
         private property <length> out: Sizes.column-recent-gap + Sizes.ring;
         width: root.width + 2 * self.out;
-        height: self.width;
-        border-radius: self.width / 2;
+        height: root.height + 2 * self.out;
+        border-radius: root.border-radius + self.out;
         border-width: Sizes.ring;
         border-color: Colours.white;
     }
@@ -152,7 +155,12 @@ export component RecentPicture inherits Rectangle {
         if !root.adds: Image { width: 100%; height: 100%; source: root.picture; image-fit: cover; }
         if !root.adds: Rectangle { background: press.pointed ? Colours.veil-line : Colours.none; animate background { duration: Motion.touch; } }
     }
-    if root.adds: Path {
+    if root.adds && root.strip: Dashes {
+        corner: root.border-radius;
+        ink: press.pointed ? Colours.text-muted : Colours.line-lit;
+        transform-scale: press.scale;
+    }
+    if root.adds && !root.strip: Path {
         // Sixteen dashes around a circle.
         width: 100%;
         height: 100%;

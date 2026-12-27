@@ -51,7 +51,8 @@ export component ColumnProblem inherits Rectangle {
         font-family: Type.column-foot.family; // own value: `Words` has one line, and this wraps
         font-size: Type.column-foot.size * Scene.part; // own value: the same
         accessible-role: AccessibleRole.text;
-        accessible-label: self.text;
+        accessible-label: root.text;
+        accessible-live-region: polite;
     }
 }
 

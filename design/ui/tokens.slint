@@ -44,6 +44,21 @@ export global Colours {
     out property <color> logo: #ebebec;
     out property <color> logo-red: #ef4b4b;
     out property <color> none: transparent;
+    // The ends of a colour picker, and the number on a colour. And the colours that are ready in it.
+    out property <color> pure-white: #ffffff;
+    out property <color> pure-black: #000000;
+    out property <[{name: string, colour: color}]> ready: [
+        { name: @tr("Red"), colour: #ef4b4b },
+        { name: @tr("Orange"), colour: #e0744a },
+        { name: @tr("Yellow"), colour: #e8b93a },
+        { name: @tr("Green"), colour: #3fc46a },
+        { name: @tr("Teal"), colour: #2fc1c9 },
+        { name: @tr("Blue"), colour: #3f7be0 },
+        { name: @tr("Purple"), colour: #7b3fd6 },
+        { name: @tr("Pink"), colour: #d63f9a },
+    ];
+    // Under words over a picture.
+    out property <color> over-picture: #0b0b0dcc;
     // Over the window while a dialog is open, the shadow under what floats, and the strip of a dialog's buttons.
     out property <color> scrim: #06060899;
     out property <color> shadow: #00000080;
@@ -111,6 +126,8 @@ export global Type {
     out property <TextStyle> column-small-button: { family: root.body, size: 16px, weight: 600 };
     out property <TextStyle> column-foot-strong: { family: root.body, size: 16px, weight: 600 };
     out property <TextStyle> column-tile: { family: root.body, size: 14px, weight: 400 };
+    out property <TextStyle> column-note: { family: root.body, size: 15px, weight: 400 };
+    out property <TextStyle> column-dot: { family: root.body, size: 14px, weight: 600 };
     out property <TextStyle> column-percent: { family: root.mono, size: 16px, weight: 500 };
     out property <TextStyle> column-foot: { family: root.body, size: 16px, weight: 400 };
     out property <TextStyle> column-name: { family: root.body, size: 19px, weight: 600 };
@@ -197,6 +214,7 @@ export global Sizes {
     // The top of the window, its buttons, their signs, and how much of it the name can take.
     out property <length> title-bar: 36px;
     out property <length> window-button: 46px;
+    out property <length> window-cog: 16px;
     out property <length> window-sign: 10px;
     out property <float> title-where: 0.4;
     out property <length> face-tiny: 18px;
@@ -260,6 +278,47 @@ export global Sizes {
     out property <length> column-percent: 52px;
     out property <length> column-recent: 48px;
     out property <length> column-recent-gap: 3px;
+    // A banner used before.
+    out property <length> column-strip: 101px;
+    out property <length> column-strip-tall: 34px;
+    out property <length> column-strip-corner: 9px;
+    // The face while the banner is changed, the gap under it and the one under the title.
+    out property <length> face-banner: 64px;
+    out property <length> column-banner-gap: 20px;
+    // The words over the banner: how far from its top, and the room around them.
+    out property <length> over-banner: 14px;
+    out property <length> over-banner-side: 14px;
+    out property <length> over-banner-tall: 31px;
+    out property <length> column-actions-gap: 24px;
+    // How much bigger a switch is in the column, and one of a few to choose.
+    out property <float> column-toggle: 1.4;
+    out property <length> column-choice: 30px;
+    out property <length> column-choice-wide: 40px;
+    // The words that choose a part of a screen, and the line under them.
+    out property <length> tab-gap: 26px;
+    out property <length> tab-side: 2px;
+    out property <length> tab-under: 11px;
+    out property <length> tab-line: 2px;
+    // A colour's row, its lock with how much of it the sign takes, its dot on the banner, and the dot's own lock.
+    out property <length> colour-row: 52px;
+    out property <length> lock: 32px;
+    out property <float> lock-icon: 0.47;
+    out property <length> dot: 30px;
+    out property <length> dot-lock: 24px;
+    out property <length> dot-lock-away: 18px;
+    out property <length> dice: 30px;
+    // The colour picker.
+    out property <length> picker: 248px;
+    out property <length> picker-side: 14px;
+    out property <length> picker-gap: 12px;
+    out property <length> picker-corner: 16px;
+    out property <length> picker-square: 140px;
+    out property <length> picker-bar: 12px;
+    out property <length> picker-knob: 16px;
+    out property <length> picker-now: 28px;
+    out property <length> picker-ready: 20px;
+    // One turn of the hue ends where it began.
+    out property <float> picker-hues: 359.9;
     // An edge in dashes: a dash and the gap after it.
     out property <length> dash: 5px;
     out property <length> dash-every: 9px;
@@ -329,7 +388,6 @@ export global Sizes {
     out property <length> toggle-knob: 14px;
     out property <length> toggle-stretch: 3px;
     out property <length> toggle-gap: 3px;
-    out property <length> choice: 33px;
     out property <length> choice-part: 25px;
     out property <length> pick: 32px;
     out property <length> pick-left: 11px;

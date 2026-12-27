@@ -1,11 +1,12 @@
 // The app's window: its title bar, and for now what the app knows, in plain text. The real screens replace that part.
 import { ScrollView } from "std-widgets.slint";
+import { BannerColour, BannerEditor, BannerKind, BannerTab } from "banner-editor.slint";
 import { Entrance, Step } from "entrance.slint";
 import { Joining } from "join.slint";
 import { Person } from "person.slint";
 import { PictureEditor, RecentPhoto } from "picture-editor.slint";
 import { Account, MyProfile, ProfileView } from "profile.slint";
-import { Above, Brands, Button, ButtonKind, Colours, Dialog, FillsScreen, Floating, Keyboard, MarkMood, Motion, Place, Scene, Sizes, Space, TitleBar, ToastCard, ToastKind, Toasts, Type, WindowButton, Words } from "@design";
+import { Above, Brands, Button, ButtonKind, Colours, Dialog, EntryKind, FillsScreen, Floating, Keyboard, MarkMood, Motion, Place, Scene, Sizes, Space, TitleBar, ToastCard, ToastKind, Toasts, Type, WindowButton, Words } from "@design";
 
 component Part inherits VerticalLayout {
     in property <string> name;
@@ -21,7 +22,7 @@ component Part inherits VerticalLayout {
 // finishing: back from the browser, and the session is on its way.
 export enum Showing { opening, no-connection, too-many, crashed, sign-in, browser, finishing, is-this-you, ask, declined, pending, profile, app }
 
-export { Account, Brands, Joining, MarkMood, MyProfile, Person, PictureEditor, Place, ProfileView, RecentPhoto, Scene, ToastCard, ToastKind, Toasts }
+export { Account, BannerColour, BannerEditor, BannerKind, BannerTab, Brands, Joining, MarkMood, MyProfile, Person, PictureEditor, Place, ProfileView, RecentPhoto, Scene, ToastCard, ToastKind, Toasts }
 
 export component AppWindow inherits Window {
     in property <Showing> showing: Showing.opening;
@@ -72,6 +73,11 @@ export component AppWindow inherits Window {
     out property <length> bar-button: Sizes.window-button;
     out property <color> behind: Colours.ground;
     callback window-used(button: WindowButton);
+    // The bar has a cog, for what's behind the first screens.
+    out property <bool> has-settings: root.showing != Showing.app;
+    callback bar-changed(has-settings: bool);
+    changed has-settings => { root.bar-changed(root.has-settings); }
+    callback set-mouse-effect(on: bool);
     // Windows has the mouse on the bar, so an open menu doesn't hear it.
     public function bar-was-pressed() {
         Keyboard.in-use = false;
@@ -102,6 +108,7 @@ export component AppWindow inherits Window {
                 : root.showing == Showing.pending ? Step.pending
                 : root.showing != Showing.profile ? Step.stopped
                 : root.view == ProfileView.picture ? Step.picture
+                : root.view == ProfileView.banner ? Step.banner
                 : root.view == ProfileView.account ? Step.account : Step.profile;
         }
     }
@@ -188,13 +195,26 @@ export component AppWindow inherits Window {
             maximized: root.maximized;
             pointed: root.bar-pointed;
             pressed: root.bar-pressed;
+            settings: root.has-settings ? [
+                {
+                    kind: EntryKind.toggle,
+                    id: "mouse",
+                    text: @tr("Mouse effect"),
+                    under: @tr("On the background"),
+                    on: Scene.follows-mouse,
+                },
+            ] : [];
+            set(id) => {
+                Scene.follows-mouse = !Scene.follows-mouse;
+                root.set-mouse-effect(Scene.follows-mouse);
+            }
             used(button) => { root.window-used(button); }
         }
     }
 
     remove-picture := Dialog {
-        title: @tr("Remove your picture?");
-        effect: @tr("Your initials are shown instead.");
+        title: PictureEditor.for-banner ? @tr("Remove your banner?") : @tr("Remove your picture?");
+        effect: PictureEditor.for-banner ? @tr("Your colours are shown instead.") : @tr("Your initials are shown instead.");
         action: @tr("Remove");
         can-be-undone: true;
         confirmed => { PictureEditor.remove(); }

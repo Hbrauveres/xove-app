@@ -1,24 +1,21 @@
 //! The calls of the first login: asking to join, and my own profile.
 use crate::{
-    api::{Api, PATIENCE, Problem, answered, read},
-    crop::Crop,
+    api::{Api, PATIENCE, PHOTO, Problem, answered, read},
+    crop::{Crop, Shape},
     live::Server,
     networks::Account,
+    now::Colours,
 };
 use bytes::Bytes;
 use reqwest::{
     Method,
     multipart::{Form, Part},
 };
-use serde::Deserialize;
+use serde::{Deserialize, Serialize};
 use serde_json::json;
-use std::time::Duration;
 
 /// The largest file the API takes.
 pub const LARGEST_FILE: u64 = 5 * 1024 * 1024;
-
-/// A photo goes up as fast as the person's connection sends it.
-const PHOTO: Duration = Duration::from_secs(90);
 
 /// What a person says of themselves.
 #[derive(Clone, Debug, Default, PartialEq, Eq, Deserialize)]
@@ -60,6 +57,58 @@ pub struct Rest {
     pub accounts: Vec<Account>,
 }
 
+/// How far the first step got, so nothing is sent twice.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct SoFar {
+    /// What the API already has.
+    pub saved: Rest,
+    /// The name was sent and no answer came: it may be done.
+    pub unsure: bool,
+}
+
+/// The two images of a profile.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Kind {
+    Picture,
+    Banner,
+}
+
+impl Kind {
+    pub fn shape(self) -> Shape {
+        match self {
+            Self::Picture => Shape::Square,
+            Self::Banner => Shape::Banner,
+        }
+    }
+
+    fn path(self) -> &'static str {
+        match self {
+            Self::Picture => "/api/me/picture",
+            Self::Banner => "/api/me/banner",
+        }
+    }
+}
+
+/// What my banner shows: the picture that's kept, or the colours.
+#[derive(Clone, Debug, PartialEq, Serialize)]
+pub struct Look {
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub shows: Option<Shows>,
+    /// Without them, the ones that are kept stay.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub colours: Option<Colours>,
+    /// Sent alone, nothing else changes.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub pixels: Option<bool>,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "lowercase")]
+pub enum Shows {
+    Image,
+    Colours,
+}
+
 /// What wasn't taken.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum NotTaken {
@@ -92,20 +141,30 @@ impl Api {
         call.await.map(drop)
     }
 
-    /// Ends the first step: saves the rest first, because the name closes it. `was` is the name I have, and `saved` the
-    /// rest the API already has: that isn't sent again. Gives the name I have now.
+    /// Ends the first step: saves the rest first, because the name closes it. `was` is the name I have. Gives the one I
+    /// have now.
     pub async fn finish_set_up(
         &self,
         was: &str,
         name: &str,
         rest: &Rest,
-        saved: &mut Rest,
+        so_far: &mut SoFar,
     ) -> Result<String, NotTaken> {
-        if rest != saved {
-            // With the name as it was, so it isn't a rename.
+        let mut done = None;
+        if so_far.unsure {
+            // The rest goes with the name I have: with an old one, it would be a rename.
+            let me = self.me().await.map_err(NotTaken::Name)?;
+            done = (!me.set_up).then_some(me.name);
+            so_far.unsure = false;
+        }
+        if *rest != so_far.saved {
+            let was = done.as_deref().unwrap_or(was);
             let sent = self.save_profile(was, &rest.about, &rest.accounts).await;
             sent.map_err(NotTaken::Rest)?;
-            *saved = rest.clone();
+            so_far.saved = rest.clone();
+        }
+        if let Some(name) = done {
+            return Ok(name);
         }
         let refused = match self.set_up(name).await {
             Ok(()) => return Ok(name.into()),
@@ -114,7 +173,11 @@ impl Api {
         // It may have been done somewhere else, or here and the answer got lost.
         match self.me().await {
             Ok(me) if !me.set_up => Ok(me.name),
-            _ => Err(NotTaken::Name(refused)),
+            Ok(_) => Err(NotTaken::Name(refused)),
+            Err(_) => {
+                so_far.unsure = refused == Problem::NotReached;
+                Err(NotTaken::Name(refused))
+            }
         }
     }
 
@@ -125,16 +188,21 @@ impl Api {
         call.await.map(drop)
     }
 
-    /// The last pictures I used, the newest first.
-    pub async fn recent_pictures(&self) -> Result<Vec<Recent>, Problem> {
-        let call = self
-            .request(Method::GET, "/api/me/picture/recent")?
-            .timeout(PATIENCE);
+    /// The last ones I used, the newest first.
+    pub async fn recent(&self, of: Kind) -> Result<Vec<Recent>, Problem> {
+        let path = format!("{}/recent", of.path());
+        let call = self.request(Method::GET, &path)?.timeout(PATIENCE);
         read(answered(call.send().await).await?).await
     }
 
-    /// The whole photo goes up, and the API cuts it.
-    pub async fn send_picture(&self, file: Bytes, kind: FileKind, crop: Crop) -> Result<Profile, Problem> {
+    /// The whole photo goes up, and the API cuts it. A new banner shows at once.
+    pub async fn send_image(
+        &self,
+        of: Kind,
+        file: Bytes,
+        kind: FileKind,
+        crop: Crop,
+    ) -> Result<Profile, Problem> {
         let (name, mime) = match kind {
             FileKind::Png => ("picture.png", "image/png"),
             FileKind::Jpeg => ("picture.jpg", "image/jpeg"),
@@ -148,22 +216,26 @@ impl Api {
             .fold(Form::new().part("file", part), |form, (name, side)| {
                 form.text(name, side.to_string())
             });
-        let call = self.change(Method::PUT, "/api/me/picture", |call| {
-            call.multipart(form).timeout(PHOTO)
-        });
+        let call = self.change(Method::PUT, of.path(), |call| call.multipart(form).timeout(PHOTO));
         read(call.await?).await.map(profile)
     }
 
-    /// Cuts my picture from one I sent before.
-    pub async fn cut_picture(&self, code: &str, crop: Crop) -> Result<Profile, Problem> {
+    /// Cuts it from one I sent before.
+    pub async fn cut_image(&self, of: Kind, code: &str, crop: Crop) -> Result<Profile, Problem> {
         let body = json!({ "original": code, "x": crop.x, "y": crop.y, "w": crop.w, "h": crop.h });
-        let call = self.change(Method::PUT, "/api/me/picture/crop", |call| call.json(&body));
+        let path = format!("{}/crop", of.path());
+        let call = self.change(Method::PUT, &path, |call| call.json(&body));
         read(call.await?).await.map(profile)
     }
 
-    pub async fn remove_picture(&self) -> Result<Profile, Problem> {
-        let call = self.change(Method::DELETE, "/api/me/picture", |call| call);
+    pub async fn remove_image(&self, of: Kind) -> Result<Profile, Problem> {
+        let call = self.change(Method::DELETE, of.path(), |call| call);
         read(call.await?).await.map(profile)
+    }
+
+    pub async fn save_banner_look(&self, look: &Look) -> Result<(), Problem> {
+        let call = self.change(Method::PUT, "/api/me/banner-look", |call| call.json(look));
+        call.await.map(drop)
     }
 }
 
@@ -174,7 +246,11 @@ fn profile(mine: Mine) -> Profile {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::{api::tests::api, networks::Network};
+    use crate::{
+        api::tests::api,
+        networks::Network,
+        now::{ColoursKind, Dot},
+    };
 
     const MINE: &str = r#"{"profile":{"code":"AAAAAAAA","name":"Ana","previousNames":[],"about":null,
         "accounts":[{"network":"GITHUB","handle":"ana","url":null}],"picture":"/api/people/AAAAAAAA/picture?v=2"},
@@ -193,6 +269,7 @@ mod tests {
             ("200 OK", MINE),
             ("200 OK", MINE),
             ("200 OK", MINE),
+            ("200 OK", MINE),
         ])
         .await;
         let crop = Crop {
@@ -206,15 +283,29 @@ mod tests {
         assert_eq!((mine.about, mine.accounts[0].network), (None, Network::GitHub));
         api.save_profile("ana", "hey", &mine.accounts).await.unwrap();
         api.set_up("ana lu").await.unwrap();
-        let recent = api.recent_pictures().await.unwrap();
+        let recent = api.recent(Kind::Picture).await.unwrap();
         assert_eq!((recent[0].in_use, recent[0].crop.w), (true, 300));
         let sent = api
-            .send_picture("photo".into(), FileKind::Jpeg, crop)
+            .send_image(Kind::Picture, "photo".into(), FileKind::Jpeg, crop)
             .await
             .unwrap();
         assert_eq!(sent.picture.as_deref(), Some("/api/people/AAAAAAAA/picture?v=2"));
-        api.cut_picture("P1", crop).await.unwrap();
-        api.remove_picture().await.unwrap();
+        api.cut_image(Kind::Banner, "P1", crop).await.unwrap();
+        api.remove_image(Kind::Banner).await.unwrap();
+        let look = Look {
+            shows: Some(Shows::Image),
+            colours: Some(Colours {
+                kind: ColoursKind::Spots,
+                colours: vec![Dot {
+                    colour: "#102030".into(),
+                    x: 10.5,
+                    y: 20.0,
+                    strength: 30.0,
+                }],
+            }),
+            pixels: Some(true),
+        };
+        api.save_banner_look(&look).await.unwrap();
 
         let asked = asked.await.unwrap();
         for (asked, parts) in asked.iter().zip([
@@ -228,8 +319,12 @@ mod tests {
             &["post /api/me/set-up ", r#"{"name":"ana lu"}"#],
             &["get /api/me/picture/recent "],
             &["put /api/me/picture ", "multipart/form-data"],
-            &["put /api/me/picture/crop ", r#""original":"p1""#, r#""w":70"#],
-            &["delete /api/me/picture "],
+            &["put /api/me/banner/crop ", r#""original":"p1""#, r#""w":70"#],
+            &["delete /api/me/banner "],
+            &[
+                "put /api/me/banner-look ",
+                r##"{"shows":"image","colours":{"type":"spots","colours":[{"colour":"#102030","x":10.5,"y":20.0,"strength":30.0}]},"pixels":true}"##,
+            ],
         ]) {
             for part in parts {
                 assert!(asked.contains(part), "{part} in {asked}");
@@ -258,17 +353,17 @@ mod tests {
             about: "hey".into(),
             accounts: Vec::new(),
         };
-        let mut saved = Rest::default();
+        let mut so_far = SoFar::default();
         let no = |words: &str| Problem::Refused(words.into());
-        let first = api.finish_set_up("ana", "ana l", &rest, &mut saved).await;
+        let first = api.finish_set_up("ana", "ana l", &rest, &mut so_far).await;
         assert_eq!(
-            (first, saved.about.as_str()),
+            (first, so_far.saved.about.as_str()),
             (Err(NotTaken::Rest(no("No."))), "")
         );
-        let second = api.finish_set_up("ana", "ana l", &rest, &mut saved).await;
+        let second = api.finish_set_up("ana", "ana l", &rest, &mut so_far).await;
         assert_eq!(second, Err(NotTaken::Name(no("Not that name."))));
         // Set up somewhere else meanwhile: it goes on, with the name from there.
-        let third = api.finish_set_up("ana", "ana l", &rest, &mut saved).await;
+        let third = api.finish_set_up("ana", "ana l", &rest, &mut so_far).await;
         assert_eq!(third.as_deref(), Ok("Ana Lu"));
         let asked: Vec<_> = asked.await.unwrap();
         let paths: Vec<_> = asked
@@ -290,6 +385,27 @@ mod tests {
     }
 
     #[tokio::test]
+    async fn a_name_that_may_have_been_taken_is_asked_about_before_anything_else_is_sent() {
+        let done = r#"{"code":"AAAAAAAA","name":"Ana Lu","picture":null,"status":"MEMBER","setUp":false}"#;
+        let lost = ("502 Bad Gateway", "");
+        let (api, asked) = api(vec![lost, lost, ("200 OK", done), ("200 OK", MINE)]).await;
+        let mut so_far = SoFar::default();
+        let nothing = Rest::default();
+        let first = api.finish_set_up("ana", "ana lu", &nothing, &mut so_far).await;
+        assert!(matches!(first, Err(NotTaken::Name(_))) && so_far.unsure);
+        let rest = Rest {
+            about: "hey".into(),
+            accounts: Vec::new(),
+        };
+        let second = api.finish_set_up("ana", "ana lu", &rest, &mut so_far).await;
+        assert_eq!(second.as_deref(), Ok("Ana Lu"));
+        let asked = asked.await.unwrap();
+        assert!(asked[2].starts_with("get /api/me "));
+        assert!(asked[3].contains(r#""name":"ana lu""#), "never the old one");
+        assert_eq!(so_far.saved, rest);
+    }
+
+    #[tokio::test]
     async fn a_no_comes_with_the_apis_words() {
         let (api, _asked) = api(vec![
             (
@@ -307,7 +423,8 @@ mod tests {
         };
         let no = |words: &str| Problem::Refused(words.into());
         assert_eq!(
-            api.send_picture("text".into(), FileKind::Png, crop).await,
+            api.send_image(Kind::Banner, "text".into(), FileKind::Png, crop)
+                .await,
             Err(no("Only PNG and JPEG images work."))
         );
         assert_eq!(api.set_up("ana").await, Err(no("Already set up")));

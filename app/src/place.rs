@@ -161,12 +161,12 @@ pub fn read(file: &Path) -> Option<Saved> {
 }
 
 /// Written beside it and then renamed, so a crash in the middle leaves the old one.
-pub fn write(file: &Path, saved: Saved) -> io::Result<()> {
+pub fn write(file: &Path, saved: &impl Serialize) -> io::Result<()> {
     if let Some(folder) = file.parent() {
         fs::create_dir_all(folder)?;
     }
     let new = file.with_extension("new");
-    fs::write(&new, serde_json::to_vec(&saved)?)?;
+    fs::write(&new, serde_json::to_vec(saved)?)?;
     fs::rename(new, file)
 }
 
@@ -327,7 +327,7 @@ mod tests {
                 maximized: true,
                 ..saved(rect(x, 40, 1400, 800))
             };
-            write(&file, was).unwrap();
+            write(&file, &was).unwrap();
             assert_eq!(read(&file), Some(was));
         }
         let sizes = |x: &str, width: &str, scale: &str| {

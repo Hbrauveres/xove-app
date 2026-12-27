@@ -19,9 +19,11 @@ Every colour, text style, icon and small piece of the app is made once, in `desi
 | `button.slint`, `field.slint`, `code.slint`, `dropdown.slint`, `switches.slint`, `slider.slint` | The pieces to press, fill in, choose and drag |
 | `floating.slint`, `popover.slint` | What everything that floats shares: the panel, `Above`, and how a menu or a list opens, stays inside the window and leaves |
 | `menu.slint`, `dialog.slint`, `toast.slint` | The three pieces that float. The line of toasts, and how long each stays, is in `design/src/toasts.rs` |
-| `title-bar.slint` | The top of the window, with its three buttons, and what leaves full screen with Escape |
+| `title-bar.slint` | The top of the window, with its cog and its three buttons, and what leaves full screen with Escape |
 | `column.slint`, `column-field.slint`, `scene.slint` | The screens before Xovê is open: their column, what's written in it, and what's drawn behind and in it. The drawing itself is in `design/src/scene/` |
-| `tile.slint`, `chips.slint`, `crop.slint` | A profile's pieces: the tile of a picture, the accounts, and the photo to place in its circle |
+| `tile.slint`, `chips.slint`, `crop.slint` | A profile's pieces: the tiles of a picture and a banner, the accounts, and the photo to place: in its circle (`Crop`), or over what already shows it (`Placer`) |
+| `tabs.slint` | Two or more parts of a screen, one at a time (`Tabs`), and a place that opens and closes (`Opens`) |
+| `colours.slint`, `colour-picker.slint` | A banner's colours: the row of each, its dot on the banner, their locks, and the picker |
 | `brands.slint` | The marks of the other networks, in the order of `Network::ALL` in `core/` |
 | `scroll.slint` | What scrolls inside its own piece |
 | `marks.slint`, `faces.slint`, `typing.slint`, `logo.slint` | Chips, counts, badges and tags; people and rooms; "is typing"; the logo, its sign alone, and Xovê's name |
@@ -83,6 +85,7 @@ A window that uses any of these ends with `Above { }`, its last piece. It tells 
 
 - **In its middle, where the person is:** a room with its tile, or a page's name. It's centred on the window, takes at most 40% of it, and a longer name ends in "…". Before they're anywhere, it's empty.
 - **At the right, minimize, maximize and close,** each 46 px wide like Windows' own, with signs in lines of whole pixels at any display scale. × turns red when pointed at.
+- **Left of them, a cog when there's something to set** (`settings`): on the first screens, only the mouse's effect on the background. It opens a menu under it. Without anything to set there's no cog.
 - **In the app, Windows has the mouse over the bar,** or it couldn't show its layouts over maximize. So the window says which button is pointed at and pressed (`pointed`, `pressed`), and a press on the bar closes an open menu.
 - **`FillsScreen` goes around everything in the window.** Escape leaves full screen, after closing whatever is open.
 
@@ -94,6 +97,8 @@ Before Xovê is open there's only a column in the middle of the window, with no 
 - **Everything is centred,** except a field's label and what's typed in it. `ColumnWords` keeps the title and what it explains together, and `ColumnActions` what there's to do, at a distance. `ColumnButton` is as wide as the column whatever it says, `GoogleButton` is one with Google's mark, in Google's own shape and colours as its rules ask, and `ColumnFoot` is the way out, a line to press under them. What's only for when something went wrong is such a line too. When the next step is somewhere else, as in the browser, there's no big button to call the eye: `ColumnSmallButton` is the way out, red with a × (`bad`).
 - **One column, many steps.** What's in it leaves before the next step comes (`leaving`), and the column grows or shrinks to it (`changing`). The logo stays, and goes to its new place, and so do a person's banner and face (`headed`). It never scrolls on the way.
 - **What's wrong is one short line under what caused it** (`ColumnProblem`), and what was written stays. Its place opens and closes, so what's below moves and never jumps. A button that saves says so while it does ("Saving"), and is off.
+- **A banner is changed on itself:** its colours are dots to drag on it, and its image is dragged under the mouse, so there's no second, smaller banner on the screen. The face over it gets small, out of the way. A tab's part opens as the other closes, with the banner still.
+- **A lock keeps something from the dice.** It's white while it keeps, and what it keeps can't be changed. A dot's lock comes out of it when the mouse or the keyboard is there.
 - **What isn't chosen yet has its edge in dashes** (`ColumnTile`, the + of the pictures used before). Slint has no dashes, so they're drawn.
 - **A step aside of another one,** as placing a picture or adding an account, ends in Cancel and its main button, and Escape is Cancel.
 - **The keyboard starts on what the screen is for,** so Enter is enough. While Xovê tries to connect the button is off, and the keyboard comes back to it after.
@@ -102,14 +107,15 @@ Before Xovê is open there's only a column in the middle of the window, with no 
 
 ### What's behind them
 
-Height lines, as on a map, in squares of 8 px. They drift slowly, sink under the mouse and answer a press with a wave.
+Height lines, as on a map, in squares of 8 px. They drift slowly and answer a press with a wave. They also sink under the mouse, for who turns it on with the cog (`Scene.follows-mouse`): it's off until then.
 
 - **The lines are other ones each time Xovê opens,** and drift from there. They don't come out of the middle: that was tried, and looked worse.
 - **It's always dark and quiet around the words,** Xovê's name and the window's buttons.
 - **One height is red,** except when Xovê can't go on and when a person's colours take its place. Each screen has its own lines (`Look`), and one's turn slowly into the next one's.
 - **The logo is in squares too,** each a whole number of the screen's pixels, so they're all the same size (`logo.rs`). Its squares come in from its middle outwards when a screen appears, and leave the same way when it changes. Then it's still, but while Xovê itself works its corners slowly open and close. When Xovê can't go on its light is out: it flickers now and then while Xovê is trying, and stays out after a crash.
 - **A person's banner is in squares,** with their face over its lower edge. It fades out at its edges, and twice as fast around the face. The lines take its colours.
-- **It turns into the whole picture while the face's own picture is placed** (`clean`): its squares melt from the edges to the face, which grows, and form again on the way back.
+- **It turns into the whole picture while the face's own picture is placed** (`clean`): its squares melt from the edges to the face, which grows, and form again on the way back. The same goes for a banner while it's changed, unless its person wants it in squares.
+- **A new banner takes the place of the one before little by little,** and the lines' colours with it, except while something is dragged (`Scene.by-hand`): then it's there at once, under the hand.
 - **It's drawn on the graphics card** (`scene.wgsl`, `card.rs`), through the connection Slint has with it, and Slint shows the picture as any other. That connection is a part of Slint that can change in any version, so Slint is held to one (`~1.19`). Where there's no graphics card, the background is one plain colour.
 - **A window needs `background_of!`** to have it: it follows the window's `Scene`, and gives it the pictures. The window tells it where the mouse is.
 - **`./run pieces --measure` says how it does:** it fills the screen for about 12 seconds, with a made-up mouse, and prints the frames a second, how many were late, and how many of those because of what they took to make: the others waited for the screen or for another program.
@@ -123,7 +129,7 @@ Height lines, as on a map, in squares of 8 px. They drift slowly, sink under the
 
 ## The keyboard and screen readers
 
-Tab goes through the pieces in reading order. Space and Enter press; the arrows, Home and End move inside a choice or a list; Escape closes a list, a menu or a dialog, and the keyboard goes back to what opened it. Tab closes a menu, and stays inside a dialog.
+Tab goes through the pieces in reading order. Space and Enter press; the arrows, Home and End move inside a choice or a list; Escape closes a list, a menu or a dialog, and the keyboard goes back to what opened it. Tab closes a menu, and stays inside a dialog. In what holds pieces of its own, as the colour picker, Tab goes through them (`free`), and only Escape or a click outside closes it.
 
 Every piece says what it is, its name and its state. The words and icons inside it are silent, so it's heard once. An icon button has no words, so it takes a `name`. A toggle tells Windows it's a button that's on or off, as Windows' own do: Slint's `switch` says the keyboard can't reach it. A dialog's explanation and each toast are said out loud when they appear.
 
@@ -132,5 +138,5 @@ Every piece says what it is, its name and its state. The words and icons inside 
 1. Its values go in `tokens.slint`, with a name. A test fails on a colour, text style or size written in a piece.
 2. If it can be pressed, it uses `Press`, which brings the states, the keys and the outline.
 3. It's exported from `design.slint` and shown on the page, in every state.
-4. `design/tests/pieces.rs`, or `floats.rs` for what floats, `column.rs` for the first screens, `placing.rs` for placing a photo and `code.rs` for a code, says what it does with the mouse and the keyboard, and what a screen reader hears. What only the real drawing can show is in `drawn.rs`: it needs a graphics card, so `./run test -- --ignored` runs it by hand.
+4. `design/tests/pieces.rs`, or `floats.rs` for what floats, `column.rs` for the first screens, `placing.rs` for placing a photo, `colours.rs` for a banner's colours and `code.rs` for a code, says what it does with the mouse and the keyboard, and what a screen reader hears. What only the real drawing can show is in `drawn.rs`: it needs a graphics card, so `./run test -- --ignored` runs it by hand.
 5. Look at it on a PC at 100%, 125%, 150% and 200%. `SLINT_SCALE_FACTOR` sets the scale for this page alone: `SLINT_SCALE_FACTOR=1.5 ./run pieces`.

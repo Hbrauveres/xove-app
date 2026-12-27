@@ -3,12 +3,13 @@
 // It's one column, and what's in it changes.
 import { AddAccount } from "accounts.slint";
 import { AskToJoin, RequestPending } from "join.slint";
+import { BannerEditor, PlaceBanner } from "banner-editor.slint";
 import { Person } from "person.slint";
 import { PictureEditor, PlacePicture } from "picture-editor.slint";
 import { MyProfile, ProfileForm, ProfileView } from "profile.slint";
 import { ButtonKind, Column, ColumnActions, ColumnButton, ColumnFoot, ColumnPerson, ColumnSmallButton, ColumnWords, GoogleButton, MarkMood, Motion, Place, Sizes } from "@design";
 
-export enum Step { opening, sign-in, browser, is-this-you, ask, pending, profile, picture, account, stopped }
+export enum Step { opening, sign-in, browser, is-this-you, ask, pending, profile, picture, banner, account, stopped }
 
 // Why it can't go on, and what the button does about it.
 export struct Stop {
@@ -70,23 +71,25 @@ export component Entrance inherits Column {
         : root.theirs(root.step) ? Place.profile : Place.stopped;
     // Its corners move only while Xovê itself works. In the browser it's the person who does.
     mood: root.step == Step.opening ? MarkMood.working : root.step == Step.stopped ? root.stop.mood : MarkMood.calm;
-    banner-of: root.person.banner;
+    banner-of: root.step == Step.banner ? BannerEditor.shown : root.person.banner;
     headed: root.shown == Step.is-this-you || root.theirs(root.shown);
     stays-headed: root.step == Step.is-this-you || root.theirs(root.step);
     marked: !root.headed;
     stays-marked: !root.stays-headed;
     face-initials: root.person.initials;
     face-picture: root.person.picture;
-    // While the picture is placed the banner is whole, and the face as big as its circle.
-    clean: root.step == Step.picture;
-    face: root.step == Step.picture ? Sizes.face-placed : Sizes.face-column;
+    // While the picture is placed the banner is whole, and the face as big as its circle. The banner's own screen shows
+    // it as it will be across Xovê, with a small face.
+    clean: root.step == Step.picture || (root.step == Step.banner && !BannerEditor.pixels);
+    face: root.step == Step.picture ? Sizes.face-placed : root.step == Step.banner ? Sizes.face-banner : Sizes.face-column;
     face-room: Sizes.column-face-middle + (root.shown == Step.picture ? Sizes.face-placed / 2 + Sizes.column-placed-gap
+        : root.shown == Step.banner ? Sizes.face-banner / 2 + Sizes.column-banner-gap
         : Sizes.face-column / 2 + Sizes.column-face-gap);
-    still: root.shown == Step.picture;
+    still: root.shown == Step.picture || root.shown == Step.banner;
 
     // The screens about their own profile.
     pure function theirs(step: Step) -> bool {
-        step == Step.profile || step == Step.picture || step == Step.account
+        step == Step.profile || step == Step.picture || step == Step.banner || step == Step.account
     }
 
     function follow() {
@@ -234,6 +237,16 @@ export component Entrance inherits Column {
             }
         }
         PlacePicture { person: root.person; ready: root.ready; }
+    }
+    if root.shown == Step.banner: Aside {
+        ready: root.ready;
+        on: root.on;
+        left => {
+            if !PictureEditor.saving {
+                PictureEditor.cancel();
+            }
+        }
+        PlaceBanner { ready: root.ready; }
     }
     if root.shown == Step.account: Aside {
         ready: root.ready;

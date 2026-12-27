@@ -3,6 +3,8 @@ import { ButtonKind, ColumnActions, ColumnButton, ColumnField, ColumnSignedIn, C
 
 // What's being asked. It's kept here, so nothing that's written is lost while the screen changes.
 export global Joining {
+    // Whose it is, by email.
+    in-out property <string> whose;
     in-out property <string> message;
     // Why it wasn't sent.
     in-out property <string> failed;
@@ -61,6 +63,7 @@ export component RequestPending inherits VerticalLayout {
     callback another();
     alignment: start;
     ColumnWords {
+        announced: true;
         title: @tr("Request pending");
         text: @tr("Your request is awaiting admin approval.");
     }

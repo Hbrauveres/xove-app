@@ -24,6 +24,12 @@ const GOODBYE: Duration = Duration::from_secs(3);
 /// The API takes photos of up to 5 MB, and gives smaller cuts of them.
 const LARGEST_PICTURE: usize = 8 * 1024 * 1024;
 
+/// It keeps a whole photo written again, which can be larger than the one it got.
+const LARGEST_ORIGINAL: usize = 64 * 1024 * 1024;
+
+/// A whole photo goes as fast as the person's connection takes it.
+pub(crate) const PHOTO: Duration = Duration::from_secs(90);
+
 /// Why a call failed. It never carries an address, a session or a token.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum Problem {
@@ -102,15 +108,24 @@ impl Api {
 
     /// A person's picture or banner, from the address the API gave for it.
     pub async fn picture(&self, path: &str) -> Result<Bytes, Problem> {
+        self.file(path, LARGEST_PICTURE, PATIENCE).await
+    }
+
+    /// The whole photo one was cut from.
+    pub async fn original(&self, path: &str) -> Result<Bytes, Problem> {
+        self.file(path, LARGEST_ORIGINAL, PHOTO).await
+    }
+
+    async fn file(&self, path: &str, largest: usize, patience: Duration) -> Result<Bytes, Problem> {
         // Never another server's: the session goes with it.
         if !path.starts_with("/api/") {
             return Err(Problem::NotReached);
         }
-        let call = self.request(Method::GET, path)?.timeout(PATIENCE);
+        let call = self.request(Method::GET, path)?.timeout(patience);
         let mut answer = answered(call.send().await).await?;
         let mut whole = Vec::new();
         while let Some(part) = answer.chunk().await.map_err(|_| Problem::NotReached)? {
-            if whole.len() + part.len() > LARGEST_PICTURE {
+            if whole.len() + part.len() > largest {
                 return Err(Problem::NotReached);
             }
             whole.extend_from_slice(&part);

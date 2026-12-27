@@ -1,5 +1,5 @@
 //! Joins setting up my profile, which the core does, to its screen. Placing its picture is in `picture.rs`.
-use crate::{Account, AppWindow, MyProfile, ProfileView, join::words};
+use crate::{Account, AppWindow, MyProfile, ProfileView, banner, join::words};
 use slint::{ComponentHandle, Global, Model, ModelRc, SharedString, VecModel};
 use std::{
     sync::{Arc, Mutex},
@@ -11,7 +11,7 @@ use xove_core::{
     live::Core,
     networks::{self, MOST, Network},
     now::Me,
-    profile::{NotTaken, Profile, Rest},
+    profile::{NotTaken, Profile, Rest, SoFar},
     rules,
 };
 
@@ -32,7 +32,8 @@ struct Kept {
     whose: Option<String>,
     /// The name the API has.
     name: String,
-    saved: Rest,
+    /// None: what's already there couldn't be read, so it isn't written over.
+    so_far: Option<SoFar>,
 }
 
 impl Form {
@@ -51,6 +52,26 @@ impl Form {
         timeout(PATIENCE, self.api.profile()).await.ok()?.ok()
     }
 
+    async fn finish(
+        &self,
+        was: &str,
+        name: &str,
+        new: Rest,
+        so_far: Option<SoFar>,
+    ) -> Result<String, NotTaken> {
+        let (rest, mut so_far) = match so_far {
+            Some(so_far) => (new, so_far),
+            None => {
+                let there = self.api.profile().await.map_err(NotTaken::Rest)?;
+                let saved = self::rest(there);
+                (beside(new, &saved), SoFar { saved, unsure: false })
+            }
+        };
+        let answer = self.api.finish_set_up(was, name, &rest, &mut so_far).await;
+        self.kept.lock().unwrap().so_far = Some(so_far);
+        answer
+    }
+
     /// The screen starts with what the API has. Once it's this person's, what they write stays.
     pub fn fill(&self, window: &AppWindow, me: &Me, mine: Option<Profile>) {
         let mut kept = self.kept.lock().unwrap();
@@ -63,20 +84,40 @@ impl Form {
             return;
         }
         kept.whose = Some(me.code.clone());
-        let mine = mine.unwrap_or_default();
-        kept.saved = Rest {
-            about: mine.about.unwrap_or_default(),
-            accounts: mine.accounts,
-        };
+        let mine = mine.map(rest);
+        let there = mine.clone().unwrap_or_default();
+        kept.so_far = mine.map(|saved| SoFar { saved, unsure: false });
         let screen = MyProfile::get(window);
         screen.set_view(ProfileView::Form);
         screen.set_name(me.name.as_str().into());
-        screen.set_about(kept.saved.about.as_str().into());
+        screen.set_about(there.about.as_str().into());
         screen.set_has_photo(me.picture.is_some());
-        list(&screen, kept.saved.accounts.iter().map(shown).collect());
+        screen.set_banner_kind(banner::kind(&me.banner));
+        list(&screen, there.accounts.iter().map(shown).collect());
         screen.set_name_failed(SharedString::default());
         screen.set_failed(SharedString::default());
     }
+}
+
+fn rest(mine: Profile) -> Rest {
+    Rest {
+        about: mine.about.unwrap_or_default(),
+        accounts: mine.accounts,
+    }
+}
+
+/// What was written while nobody knew of what's there: both stay, and where they're about the same, the new one.
+fn beside(new: Rest, there: &Rest) -> Rest {
+    let mut all = new;
+    if all.about.is_empty() {
+        all.about.clone_from(&there.about);
+    }
+    for account in &there.accounts {
+        if all.accounts.len() < MOST && all.accounts.iter().all(|one| one.network != account.network) {
+            all.accounts.push(account.clone());
+        }
+    }
+    all
 }
 
 fn list(screen: &MyProfile, accounts: Vec<Account>) {
@@ -163,12 +204,11 @@ pub fn connect(window: &AppWindow, work: &Handle, form: &Form, core: &Core) {
         };
         let (shown, form, core) = (shown.clone(), form.clone(), core.clone());
         work.spawn(async move {
-            let (was, mut saved) = {
+            let (was, so_far) = {
                 let kept = form.kept.lock().unwrap();
-                (kept.name.clone(), kept.saved.clone())
+                (kept.name.clone(), kept.so_far.clone())
             };
-            let answer = form.api.finish_set_up(&was, &name, &rest, &mut saved).await;
-            form.kept.lock().unwrap().saved = saved;
+            let answer = form.finish(&was, &name, rest, so_far).await;
             if let Err(NotTaken::Name(Problem::SignedOut) | NotTaken::Rest(Problem::SignedOut)) = answer {
                 core.session_ended();
             }
@@ -196,6 +236,34 @@ pub fn connect(window: &AppWindow, work: &Handle, form: &Form, core: &Core) {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn whats_there_already_isnt_lost_when_it_couldnt_be_read() {
+        let account = |network, handle: &str| networks::Account {
+            network,
+            handle: handle.into(),
+            url: None,
+        };
+        let there = Rest {
+            about: "Mostly racing games.".into(),
+            accounts: vec![account(Network::Steam, "old"), account(Network::Discord, "hugob")],
+        };
+        let new = Rest {
+            about: String::new(),
+            accounts: vec![account(Network::Steam, "new")],
+        };
+        let both = beside(new, &there);
+        assert_eq!(both.about, there.about);
+        assert_eq!(
+            both.accounts,
+            [account(Network::Steam, "new"), account(Network::Discord, "hugob")]
+        );
+        let written = Rest {
+            about: "Films.".into(),
+            accounts: Vec::new(),
+        };
+        assert_eq!(beside(written, &there).about, "Films.");
+    }
 
     #[test]
     fn an_account_goes_to_the_screen_and_back_tidied() {

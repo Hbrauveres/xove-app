@@ -22,7 +22,8 @@ struct Scene {
     face: f32,
     // How much of the banner is in squares. The rest is the picture itself.
     squares: f32,
-    spare_1: f32,
+    // How much of a new banner has taken the place of the one before it.
+    swapped: f32,
     spare_2: f32,
     spare_3: f32,
     // The waves of the last presses: where, how far they've gone, how high they are.
@@ -36,6 +37,10 @@ struct Scene {
 @group(0) @binding(4) var colours: texture_2d<f32>;
 
 @group(0) @binding(5) var whole_banner: texture_2d<f32>;
+// The same of the banner before this one.
+@group(0) @binding(6) var tones_before: texture_2d<f32>;
+@group(0) @binding(7) var colours_before: texture_2d<f32>;
+@group(0) @binding(8) var whole_before: texture_2d<f32>;
 
 const CELL = 8.0;
 const GROUND = vec3f(11.0, 11.0, 13.0) / 255.0;
@@ -115,7 +120,11 @@ fn square(@builtin(vertex_index) corner: u32, @builtin(instance_index) index: u3
 
     // One height in four is red.
     let red = select(0.0, scene.red, (i32(line) + 2) % 4 == 0);
-    let own = textureSampleLevel(tones, mixed, at / window, 0.0).rgb;
+    let own = mix(
+        textureSampleLevel(tones_before, mixed, at / window, 0.0).rgb,
+        textureSampleLevel(tones, mixed, at / window, 0.0).rgb,
+        scene.swapped,
+    );
     made.colour = vec4f(mix(mix(GREY, RED, red), own, scene.person), light * 0.68);
     made.middle = at * scene.scale;
     made.reach = (0.3 + 0.7 * light) * 9.8 * CELL / 12.0 / 2.0 * scene.scale;
@@ -173,7 +182,8 @@ fn banner_square(@builtin(vertex_index) corner: u32, @builtin(instance_index) in
     if came < 0.01 { return made; }
 
     let breath = noise(at / 46.0 + 20.0 + vec2f(0.35, -0.22) * scene.time);
-    let colour = textureLoad(colours, clamp(cell, vec2i(0), SQUARES - 1), 0).rgb;
+    let place = clamp(cell, vec2i(0), SQUARES - 1);
+    let colour = mix(textureLoad(colours_before, place, 0).rgb, textureLoad(colours, place, 0).rgb, scene.swapped);
     made.colour = vec4f(min(colour * 1.12, vec3f(1.0)), came * full);
     made.middle = (at + BANNER / 2.0 + ROOM) * scene.banner_scale;
     made.reach = SIDE * (0.3 + 0.7 * full) * (0.84 + 0.06 * breath) * came / 2.0 * scene.banner_scale;
@@ -210,9 +220,16 @@ fn paint_whole(whole: Whole) -> @location(0) vec4f {
     let past = abs(whole.at) - (BANNER / 2.0 - CORNER);
     let outside = length(max(past, vec2f(0.0))) + min(max(past.x, past.y), 0.0) - CORNER;
     let from_face = distance(whole.at, vec2f(0.0, 64.0));
+    // The gap is 5 around a small face, 64 across, and 8 around a big one.
+    let gap = scene.face + 3.0 * clamp((scene.face - 37.0) / 20.0, 0.0, 1.0);
     let inside = clamp(0.5 - outside * scene.banner_scale, 0.0, 1.0)
-        * clamp(0.5 + (from_face - scene.face - 3.0) * scene.banner_scale, 0.0, 1.0);
-    let colour = textureSampleLevel(whole_banner, mixed, whole.at / BANNER + 0.5, 0.0).rgb;
+        * clamp(0.5 + (from_face - gap) * scene.banner_scale, 0.0, 1.0);
+    let place = whole.at / BANNER + 0.5;
+    let colour = mix(
+        textureSampleLevel(whole_before, mixed, place, 0.0).rgb,
+        textureSampleLevel(whole_banner, mixed, place, 0.0).rgb,
+        scene.swapped,
+    );
     let solid = inside * melted(from_face) * smoothstep(0.5, 1.0, scene.banner_came);
     return vec4f(select(vec3f(0.0), colour, solid > 0.0), solid);
 }
