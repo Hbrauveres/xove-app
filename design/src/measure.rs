@@ -1,8 +1,15 @@
 //! `pieces --measure`: the background on the whole screen for a few seconds, with the mouse going around, and how many
 //! frames it reached. The mouse is made up: the real one isn't touched. With a file's name it only saves a picture.
-use slint::{ComponentHandle, Timer, TimerMode};
-use std::{cell::RefCell, error::Error, path::PathBuf, rc::Rc, time::Duration, time::Instant};
-use xove_design::{Behind, Place, background_of_behind};
+use slint::{ComponentHandle, Image, Timer, TimerMode};
+use std::{
+    cell::{Cell, RefCell},
+    error::Error,
+    path::PathBuf,
+    rc::Rc,
+    time::Duration,
+    time::Instant,
+};
+use xove_design::{Behind, Place, background_of_behind, banner_squares};
 
 const SETTLES: Duration = Duration::from_secs(2);
 const LASTS: Duration = Duration::from_secs(8);
@@ -12,7 +19,13 @@ pub fn run(picture: Option<PathBuf>) -> Result<(), Box<dyn Error>> {
     slint::BackendSelector::new().require_d3d().select()?;
     let window = Behind::new()?;
     let background = background_of_behind(&window);
-    window.set_banner_of(crate::example());
+    // In squares already, as the app gives it.
+    let squares = crate::example()
+        .to_rgba8_premultiplied()
+        .and_then(|banner| banner_squares(&banner));
+    window.set_banner_of(Image::from_rgba8_premultiplied(
+        squares.ok_or("the example has no banner")?,
+    ));
     if let Some(file) = picture {
         let places = [
             ("person", Place::Person),
@@ -56,10 +69,25 @@ pub fn run(picture: Option<PathBuf>) -> Result<(), Box<dyn Error>> {
         }
     });
     let end = Timer::default();
-    end.start(TimerMode::SingleShot, SETTLES + LASTS, || {
-        let _ = slint::quit_event_loop();
+    let (used, last, count) = (window.as_weak(), Timer::default(), frames.clone());
+    let unused: Rc<Cell<Option<usize>>> = Rc::default();
+    let drawn = unused.clone();
+    end.start(TimerMode::SingleShot, SETTLES + LASTS, move || {
+        // From here on, as when another window is the one in use.
+        if let Some(window) = used.upgrade() {
+            window.set_in_use(false);
+        }
+        let (count, drawn, before) = (count.clone(), drawn.clone(), count.borrow().len());
+        last.start(TimerMode::SingleShot, SETTLES, move || {
+            drawn.set(Some(count.borrow().len() - before));
+            count.borrow_mut().truncate(before);
+            let _ = slint::quit_event_loop();
+        });
     });
     window.run()?;
+    if let Some(drawn) = unused.get() {
+        println!("{drawn} frames in {} s while it isn't in use", SETTLES.as_secs());
+    }
 
     let size = window.window().size();
     let times = frames.take();

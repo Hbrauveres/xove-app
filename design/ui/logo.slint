@@ -102,14 +102,9 @@ component Sleeper {
     }
 }
 
-// The mark's lines, with as much light as it's given. Around them there's the empty edge of the logo's square.
+// The mark's lines, with as much light as it's given.
 export component Sign {
     in property <float> light: 1;
-    // How much of that square the lines take, from top to bottom.
-    out property <float> part: 146 / 208.57;
-    // That edge, at the left and at the top.
-    out property <length> edge-x: root.width * 34.79 / 208.57;
-    out property <length> edge-y: root.width * 31.29 / 208.57;
     height: self.width;
 
     Mark { lines: "M31 5H5V31M31 141H5V115M108 141H134V115M25 73a45 45 0 1 0 90 0a45 45 0 1 0 -90 0z"; color: Colours.logo.with-alpha(root.light); answers: 0ms; }
