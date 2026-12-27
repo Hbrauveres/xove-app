@@ -1,17 +1,18 @@
-// The first window: what the app knows, in plain text. For whoever builds the app; the real screens replace it.
-import { Button, ScrollView } from "std-widgets.slint";
+// The app's window: its title bar, and for now what the app knows, in plain text. The real screens replace that part.
+import { ScrollView } from "std-widgets.slint";
+import { Above, Button, Colours, FillsScreen, Floating, Keyboard, Sizes, Space, TitleBar, Type, WindowButton, Words } from "@design";
 
 component Part inherits VerticalLayout {
     in property <string> name;
     in property <string> says;
     in property <string> address;
     spacing: 2px;
-    Text { text: root.name; font-weight: 600; font-size: 15px; color: #ffffff; }
-    Text { text: root.says; font-size: 15px; color: #ffffff; wrap: word-wrap; }
-    if root.address != "": Text { text: root.address; font-size: 13px; color: #a6a6ad; }
+    Words { text: root.name; style: Type.subheading; }
+    Text { text: root.says; font-family: Type.text.family; font-size: Type.text.size; color: Colours.text; wrap: word-wrap; }
+    if root.address != "": Words { text: root.address; style: Type.small; color: Colours.text-muted; }
 }
 
-export component FirstWindow inherits Window {
+export component AppWindow inherits Window {
     in property <string> api-address;
     in property <string> api-status;
     in property <string> video-address;
@@ -26,31 +27,61 @@ export component FirstWindow inherits Window {
     callback enter();
     callback accept();
     callback turn-down();
+
+    // The window itself. Its size, and how small it gets, are set with Windows' own frame.
+    in-out property <bool> filled <=> root.full-screen;
+    in property <WindowButton> bar-pointed;
+    in property <bool> bar-pressed;
+    out property <length> bar-height: Sizes.title-bar;
+    out property <length> bar-button: Sizes.window-button;
+    out property <color> behind: Colours.ground;
+    callback window-used(button: WindowButton);
+    // Windows has the mouse on the bar, so an open menu doesn't hear it.
+    public function bar-was-pressed() {
+        Keyboard.in-use = false;
+        Floating.close-menu += 1;
+    }
+
     title: "Xovê";
-    background: #0b0b0d;
-    preferred-width: 480px;
-    preferred-height: 640px;
-    // Room for the biggest menu and dialog.
-    min-width: 480px;
-    min-height: 480px;
-    ScrollView {
-        VerticalLayout {
-            padding: 24px;
-            spacing: 24px;
-            alignment: start;
-            Part { name: "API"; says: root.api-status; address: root.api-address; }
-            Part { name: "Video server"; says: root.video-status; address: root.video-address; }
-            Part { name: "Signed in"; says: root.me; }
-            Part { name: "Seat"; says: root.seat; }
-            HorizontalLayout {
-                spacing: 8px;
+    background: Colours.ground;
+    forward-focus: keys;
+
+    keys := FillsScreen {
+        on <=> root.filled;
+        // The bar comes after it, so Tab gets to the window's buttons last.
+        ScrollView {
+            y: root.full-screen ? 0px : bar.height;
+            height: parent.height - self.y;
+            VerticalLayout {
+                padding: 24px;
+                spacing: 24px;
                 alignment: start;
-                if root.can-enter: Button { text: "Enter the room"; clicked => { root.enter(); } }
-                if root.can-accept: Button { text: "Accept"; clicked => { root.accept(); } }
-                if root.can-turn-down: Button { text: "Turn down"; clicked => { root.turn-down(); } }
+                Part { name: "API"; says: root.api-status; address: root.api-address; }
+                Part { name: "Video server"; says: root.video-status; address: root.video-address; }
+                Part { name: "Signed in"; says: root.me; }
+                Part { name: "Seat"; says: root.seat; }
+                HorizontalLayout {
+                    spacing: Space.snug;
+                    alignment: start;
+                    if root.can-enter: Button { text: "Enter the room"; clicked => { root.enter(); } }
+                    if root.can-accept: Button { text: "Accept"; clicked => { root.accept(); } }
+                    if root.can-turn-down: Button { text: "Turn down"; clicked => { root.turn-down(); } }
+                }
+                Part { name: "Here"; says: root.people; }
+                Part { name: "Live"; says: root.streams; }
             }
-            Part { name: "Here"; says: root.people; }
-            Part { name: "Live"; says: root.streams; }
+        }
+        bar := TitleBar {
+            x: 0;
+            y: 0;
+            width: parent.width;
+            visible: !root.full-screen;
+            maximized: root.maximized;
+            pointed: root.bar-pointed;
+            pressed: root.bar-pressed;
+            used(button) => { root.window-used(button); }
         }
     }
+
+    Above { }
 }

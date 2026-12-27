@@ -132,10 +132,12 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
 
       - name: Semgrep
-        # The rule left out is for JavaScript, which isn't used here. It flags every "ws://" as unsafe, and the only
-        # ones are the video server's address on the developer's own PC.
+        # Two rules are left out. One flags every `unsafe`, and Windows can only be called with it: Clippy asks for
+        # the reason beside each one, and `core` can't have any. The other is for JavaScript, which isn't used here:
+        # it flags every "ws://" as unsafe, and the only ones are the video server's address on the developer's own PC.
         run: |
           docker run --rm -v "$GITHUB_WORKSPACE:/src" -w /src "$SEMGREP_IMAGE" \
             semgrep scan --metrics=off --error \
             --config p/default --config p/rust --config p/secrets \
+            --exclude-rule rust.lang.security.unsafe-usage.unsafe-usage \
             --exclude-rule javascript.lang.security.detect-insecure-websocket.detect-insecure-websocket

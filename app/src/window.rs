@@ -1,0 +1,162 @@
+//! The window on the screen: Windows' frame with Xovê's bar, its place, full screen, and coming forward.
+use crate::{
+    AppWindow, WindowButton,
+    frame::{Bar, Button, Frame, News, screens},
+    place::{self, Saved},
+};
+use slint::{
+    BackendSelector, CloseRequestResponse, ComponentHandle, PhysicalSize, Timer, TimerMode,
+    winit_030::{
+        EventResult, WinitWindowAccessor,
+        winit::{
+            event::{ElementState, WindowEvent},
+            keyboard::{Key, NamedKey},
+            window::Window,
+        },
+    },
+};
+use std::{cell::Cell, path::PathBuf, rc::Rc, time::Duration};
+
+/// How long after it last moved its place is saved: a crash loses no more than that.
+const SETTLED: Duration = Duration::from_millis(500);
+
+/// With Direct3D, before the first window. Vulkan, which Slint picks first, stretches the last frame over the new size
+/// while the window is resized, and stops for up to 90 ms at a step.
+pub fn draw_with_direct3d() -> Result<(), slint::PlatformError> {
+    BackendSelector::new().require_d3d().select()
+}
+
+/// Shows it once it's ready, in its place, when the event loop starts. `file` remembers that place.
+pub fn open(window: &AppWindow, file: Option<PathBuf>) -> Result<(), slint::EventLoopError> {
+    let window = window.as_weak();
+    slint::spawn_local(async move {
+        let Some(window) = window.upgrade() else { return };
+        let frame = match window.window().winit_window().await {
+            Ok(under) => dress(&window, &under, file.clone()),
+            Err(_) => None,
+        };
+        let place = place::open_at(file.as_deref().and_then(place::read), &screens());
+        if let (Some(frame), Some(place)) = (frame, place) {
+            frame.cover(true);
+            // Twice: going to a screen of another scale changes the size Windows gives it.
+            frame.put(place.seen);
+            frame.put(place.seen);
+            // Said to Slint too, or it would give it a size of its own.
+            let size = PhysicalSize::new(place.seen.width as u32, place.seen.height as u32);
+            window.window().set_size(size);
+            frame.put(place.seen);
+            if place.maximized {
+                window.window().set_maximized(true);
+            }
+        }
+        if let Err(error) = window.show() {
+            eprintln!("The window can't be shown: {error}");
+            let _ = slint::quit_event_loop();
+        }
+        if let Some(frame) = frame {
+            Timer::single_shot(Duration::ZERO, move || frame.cover(false));
+        }
+    })?;
+    Ok(())
+}
+
+/// Puts Xovê's bar on it, and has it remember where it is.
+fn dress(window: &AppWindow, under: &Window, file: Option<PathBuf>) -> Option<Frame> {
+    let behind = window.get_behind();
+    let bar = Bar {
+        behind: [behind.red(), behind.green(), behind.blue()],
+        height: window.get_bar_height(),
+        button: window.get_bar_button(),
+    };
+    let known: Rc<Cell<Option<Frame>>> = Rc::default();
+    let save = {
+        let (known, last) = (known.clone(), Cell::new(None));
+        move || {
+            let Some((frame, file)) = known.get().zip(file.as_ref()) else {
+                return;
+            };
+            let Some((seen, maximized)) = frame.place() else {
+                return;
+            };
+            let now = Saved {
+                seen,
+                scale: frame.scale(),
+                maximized,
+            };
+            if last.replace(Some(now)) != Some(now)
+                && let Err(error) = place::write(file, now)
+            {
+                eprintln!("The window's place wasn't saved: {error}");
+            }
+        }
+    };
+    let save = Rc::new(save);
+    let settled = Rc::new(Timer::default());
+
+    let (weak, later) = (window.as_weak(), save.clone());
+    let timer = settled.clone();
+    let frame = Frame::take(under, bar, move |news| {
+        let Some(window) = weak.upgrade() else { return };
+        match news {
+            News::Mouse(on, held) => {
+                window.set_bar_pointed(on.map_or(WindowButton::None, Into::into));
+                window.set_bar_pressed(held);
+            }
+            News::BarPressed => window.invoke_bar_was_pressed(),
+            News::Moved => {
+                let save = later.clone();
+                timer.start(TimerMode::SingleShot, SETTLED, move || save());
+            }
+        }
+    })?;
+    known.set(Some(frame));
+
+    window.on_window_used(move |button| match button {
+        WindowButton::Minimize => frame.press(Button::Minimize),
+        WindowButton::Maximize => frame.press(Button::Maximize),
+        WindowButton::Close => frame.press(Button::Close),
+        WindowButton::None => {}
+    });
+    let before = save.clone();
+    // F11 before Slint hears it: an open menu or dialog would keep it.
+    let weak = window.as_weak();
+    window.window().on_winit_window_event(move |_, event| {
+        if let WindowEvent::KeyboardInput { event, .. } = event
+            && event.logical_key == Key::Named(NamedKey::F11)
+        {
+            if let (Some(window), ElementState::Pressed, false) = (weak.upgrade(), event.state, event.repeat)
+            {
+                // In full screen there's no place to save, so what just changed is saved first.
+                before();
+                window.set_filled(!window.get_filled());
+            }
+            return EventResult::PreventDefault;
+        }
+        EventResult::Propagate
+    });
+    window.window().on_close_requested(move || {
+        settled.stop();
+        save();
+        CloseRequestResponse::HideWindow
+    });
+    Some(frame)
+}
+
+/// To the front, also from the taskbar.
+pub fn come_forward(window: &AppWindow) {
+    window.window().set_minimized(false);
+    let bar = window.window().with_winit_window(Frame::of);
+    if let Some(Some(frame)) = bar {
+        frame.come_forward();
+    }
+}
+
+impl From<Button> for WindowButton {
+    fn from(button: Button) -> Self {
+        match button {
+            Button::Minimize => Self::Minimize,
+            Button::Maximize => Self::Maximize,
+            Button::Close => Self::Close,
+        }
+    }
+}

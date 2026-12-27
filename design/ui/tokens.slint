@@ -67,6 +67,8 @@ export global Colours {
     out property <Shades> high-shades: { rest: #29292e, pointed: #404048, pressed: #1f1f23 };
     out property <Shades> live-shades: { rest: #e5243b, pointed: #f0445a, pressed: #c01a30 };
     out property <Shades> clear-shades: { rest: transparent, pointed: #323239, pressed: #17171a };
+    // The window's ×: red, as in every Windows program.
+    out property <Shades> close-shades: { rest: #f23f4300, pointed: #f23f43, pressed: #cc2f33 };
     // Chosen, over anything: a veil of white.
     out property <Shades> veil-shades: { rest: #ffffff29, pointed: #ffffff3d, pressed: #ffffff1a };
     // Under what takes something away, in a menu.
@@ -93,6 +95,7 @@ export global Type {
     out property <string> mono: "IBM Plex Mono";
     out property <string> display: "Bricolage Grotesque";
 
+    out property <TextStyle> title-where: { family: root.body, size: 12px, weight: 500 };
     out property <TextStyle> title: { family: root.display, size: 30px, weight: 800 };
     out property <TextStyle> heading: { family: root.display, size: 20px, weight: 700 };
     out property <TextStyle> dialog-title: { family: root.display, size: 19px, weight: 800 };
@@ -114,6 +117,7 @@ export global Type {
     out property <TextStyle> count: { family: root.body, size: 10px, weight: 600 };
     out property <TextStyle> badge: { family: root.body, size: 11px, weight: 600 };
     out property <TextStyle> face: { family: root.body, size: 12px, weight: 600 };
+    out property <TextStyle> face-tiny: { family: root.body, size: 8px, weight: 600 };
     out property <TextStyle> face-medium: { family: root.body, size: 13px, weight: 600 };
     out property <TextStyle> face-large: { family: root.body, size: 15px, weight: 600 };
     out property <TextStyle> face-huge: { family: root.body, size: 30px, weight: 600 };
@@ -157,6 +161,12 @@ export global Sizes {
     out property <length> round: 999px;
     out property <float> off: 0.4;
 
+    // The top of the window, its buttons, their signs, and how much of it the name can take.
+    out property <length> title-bar: 36px;
+    out property <length> window-button: 46px;
+    out property <length> window-sign: 10px;
+    out property <float> title-where: 0.4;
+    out property <length> face-tiny: 18px;
     // The keyboard's outline, and the gap between it and the piece.
     out property <length> ring: 2px;
     out property <length> ring-gap: 2px;
