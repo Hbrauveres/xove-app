@@ -1,0 +1,517 @@
+//! Windows' own frame, without its title bar: Xovê draws one in its place, and this tells Windows which part of the
+//! window is what. So moving, snapping, resizing, Alt+Space and the shadow stay Windows' work.
+use crate::place::{Rect, Screen, smallest};
+use slint::winit_030::winit::{
+    raw_window_handle::{HasWindowHandle, RawWindowHandle},
+    window::Window,
+};
+use std::{cell::Cell, ptr::null_mut};
+use windows_sys::Win32::{
+    Foundation::{HWND, LPARAM, LRESULT, POINT, RECT, WPARAM},
+    Graphics::{
+        Dwm::{DWMWA_CLOAK, DwmSetWindowAttribute},
+        Gdi::{
+            EnumDisplayMonitors, GetMonitorInfoW, HDC, HMONITOR, MONITOR_DEFAULTTONEAREST, MONITORINFO,
+            MonitorFromWindow, ScreenToClient,
+        },
+    },
+    UI::{
+        HiDpi::{GetDpiForMonitor, GetDpiForWindow, GetSystemMetricsForDpi, MDT_EFFECTIVE_DPI},
+        Input::KeyboardAndMouse::{TME_LEAVE, TME_NONCLIENT, TRACKMOUSEEVENT, TrackMouseEvent},
+        Shell::{
+            ABE_BOTTOM, ABE_LEFT, ABE_RIGHT, ABE_TOP, ABM_GETAUTOHIDEBAREX, APPBARDATA, DefSubclassProc,
+            RemoveWindowSubclass, SHAppBarMessage, SetWindowSubclass,
+        },
+        WindowsAndMessaging::{
+            GWL_STYLE, GetClientRect, GetWindowLongW, GetWindowPlacement, GetWindowRect, HTBOTTOM,
+            HTBOTTOMLEFT, HTBOTTOMRIGHT, HTCAPTION, HTCLIENT, HTCLOSE, HTLEFT, HTMAXBUTTON, HTMINBUTTON,
+            HTRIGHT, HTTOP, HTTOPLEFT, HTTOPRIGHT, IsIconic, IsZoomed, MINMAXINFO, MONITORINFOF_PRIMARY,
+            NCCALCSIZE_PARAMS, PostMessageW, SC_CLOSE, SC_MAXIMIZE, SC_MINIMIZE, SC_RESTORE,
+            SM_CXPADDEDBORDER, SM_CXSIZEFRAME, SM_CYSIZEFRAME, SW_RESTORE, SWP_FRAMECHANGED, SWP_NOACTIVATE,
+            SWP_NOMOVE, SWP_NOSIZE, SWP_NOZORDER, SetForegroundWindow, SetWindowPos, ShowWindow,
+            WINDOWPLACEMENT, WM_DPICHANGED, WM_GETMINMAXINFO, WM_NCCALCSIZE, WM_NCDESTROY, WM_NCHITTEST,
+            WM_NCLBUTTONDBLCLK, WM_NCLBUTTONDOWN, WM_NCLBUTTONUP, WM_NCMOUSELEAVE, WM_NCMOUSEMOVE,
+            WM_SYSCOMMAND, WM_WINDOWPOSCHANGED, WS_CAPTION,
+        },
+    },
+};
+
+/// The bar's buttons. Windows has the mouse over them: only so does it show its layouts over the middle one.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Button {
+    Minimize,
+    Maximize,
+    Close,
+}
+
+/// What the window needs to know from Windows.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum News {
+    /// The button the mouse is on, and whether it's held down.
+    Mouse(Option<Button>, bool),
+    /// The bar was pressed, away from its buttons.
+    BarPressed,
+    /// It moved, changed size, or was maximized or restored.
+    Moved,
+}
+
+/// The bar's height and each button's width, before the display's scale.
+#[derive(Clone, Copy, Debug)]
+pub struct Bar {
+    pub height: f32,
+    pub button: f32,
+}
+
+struct State {
+    bar: Bar,
+    on: Cell<Option<Button>>,
+    held: Cell<Option<Button>>,
+    news: Box<dyn Fn(News)>,
+}
+
+#[derive(Clone, Copy)]
+pub struct Frame(HWND);
+
+/// Any number: it only has to differ from the one Slint uses for its own.
+const ID: usize = 0x586f;
+
+impl Frame {
+    pub fn of(window: &Window) -> Option<Self> {
+        match window.window_handle().ok()?.as_raw() {
+            RawWindowHandle::Win32(handle) => Some(Self(handle.hwnd.get() as HWND)),
+            _ => None,
+        }
+    }
+
+    /// Takes the window's bar away, before it's ever seen. `news` is called from inside Windows' messages: it only
+    /// takes note, and does nothing slow.
+    pub fn take(window: &Window, bar: Bar, news: impl Fn(News) + 'static) -> Option<Self> {
+        let Self(hwnd) = Self::of(window)?;
+        let state = Box::into_raw(Box::new(State {
+            bar,
+            on: Cell::default(),
+            held: Cell::default(),
+            news: Box::new(news),
+        }));
+        // SAFETY: the window is alive and of this thread. `state` is freed with it, in WM_NCDESTROY.
+        unsafe {
+            if SetWindowSubclass(hwnd, Some(hear), ID, state as usize) == 0 {
+                drop(Box::from_raw(state));
+                return None;
+            }
+            // Windows asks again what's frame and what isn't.
+            let same = SWP_NOMOVE | SWP_NOSIZE | SWP_NOZORDER | SWP_NOACTIVATE | SWP_FRAMECHANGED;
+            SetWindowPos(hwnd, null_mut(), 0, 0, 0, 0, same);
+        }
+        Some(Self(hwnd))
+    }
+
+    /// Where what's seen of the window goes: Windows' edges for resizing are around it, and can't be seen.
+    pub fn put(self, seen: Rect) {
+        let (x, y) = edges(self.0);
+        // SAFETY: a call on our own window.
+        unsafe {
+            SetWindowPos(
+                self.0,
+                null_mut(),
+                seen.x - x,
+                seen.y,
+                seen.width + 2 * x,
+                seen.height + y,
+                SWP_NOZORDER | SWP_NOACTIVATE,
+            );
+        }
+    }
+
+    /// Where it is, and whether it's maximized: then, where it goes back to. Nothing while it's minimized.
+    pub fn place(self) -> Option<(Rect, bool)> {
+        // SAFETY: calls on our own window, with room for their answers.
+        unsafe {
+            if IsIconic(self.0) != 0 || !framed(self.0) {
+                return None;
+            }
+            let maximized = IsZoomed(self.0) != 0;
+            let mut whole: RECT = std::mem::zeroed();
+            if maximized {
+                let mut placement: WINDOWPLACEMENT = std::mem::zeroed();
+                placement.length = size_of::<WINDOWPLACEMENT>() as u32;
+                if GetWindowPlacement(self.0, &mut placement) == 0 {
+                    return None;
+                }
+                // This one is counted from the free space's corner.
+                let info = monitor_info(MonitorFromWindow(self.0, MONITOR_DEFAULTTONEAREST))?;
+                let (x, y) = (
+                    info.rcWork.left - info.rcMonitor.left,
+                    info.rcWork.top - info.rcMonitor.top,
+                );
+                whole = placement.rcNormalPosition;
+                whole = RECT {
+                    left: whole.left + x,
+                    top: whole.top + y,
+                    right: whole.right + x,
+                    bottom: whole.bottom + y,
+                };
+            } else if GetWindowRect(self.0, &mut whole) == 0 {
+                return None;
+            }
+            let (x, y) = edges(self.0);
+            let seen = Rect {
+                x: whole.left + x,
+                y: whole.top,
+                width: whole.right - whole.left - 2 * x,
+                height: whole.bottom - whole.top - y,
+            };
+            Some((seen, maximized))
+        }
+    }
+
+    pub fn scale(self) -> f64 {
+        // SAFETY: a question about our own window.
+        f64::from(unsafe { GetDpiForWindow(self.0) }) / 96.0
+    }
+
+    /// Hidden from the screen while Windows treats it as shown, so it's never seen half ready.
+    pub fn cover(self, on: bool) {
+        let on = i32::from(on);
+        // SAFETY: the value is one i32, as this attribute asks.
+        unsafe {
+            DwmSetWindowAttribute(self.0, DWMWA_CLOAK as u32, (&raw const on).cast(), 4);
+        }
+    }
+
+    pub fn press(self, button: Button) {
+        press(self.0, button);
+    }
+
+    pub fn come_forward(self) {
+        // SAFETY: calls on our own window.
+        unsafe {
+            if IsIconic(self.0) != 0 {
+                ShowWindow(self.0, SW_RESTORE);
+            }
+            SetForegroundWindow(self.0);
+        }
+    }
+}
+
+/// Every screen of this PC.
+pub fn screens() -> Vec<Screen> {
+    unsafe extern "system" fn add(monitor: HMONITOR, _: HDC, _: *mut RECT, list: LPARAM) -> i32 {
+        // SAFETY: `list` is the one below, alive until EnumDisplayMonitors is done.
+        let list = unsafe { &mut *(list as *mut Vec<Screen>) };
+        list.extend(screen(monitor));
+        1
+    }
+    let mut list: Vec<Screen> = Vec::new();
+    // SAFETY: `add` runs only during this call.
+    unsafe { EnumDisplayMonitors(null_mut(), std::ptr::null(), Some(add), (&raw mut list) as LPARAM) };
+    list
+}
+
+fn screen(monitor: HMONITOR) -> Option<Screen> {
+    let info = monitor_info(monitor)?;
+    let (mut x, mut y) = (96, 96);
+    // SAFETY: two numbers to fill in.
+    unsafe { GetDpiForMonitor(monitor, MDT_EFFECTIVE_DPI, &mut x, &mut y) };
+    Some(Screen {
+        whole: rect(info.rcMonitor),
+        free: rect(info.rcWork),
+        scale: f64::from(x) / 96.0,
+        main: info.dwFlags & MONITORINFOF_PRIMARY != 0,
+    })
+}
+
+fn monitor_info(monitor: HMONITOR) -> Option<MONITORINFO> {
+    // SAFETY: the size says how much there is to fill in.
+    unsafe {
+        let mut info: MONITORINFO = std::mem::zeroed();
+        info.cbSize = size_of::<MONITORINFO>() as u32;
+        (GetMonitorInfoW(monitor, &mut info) != 0).then_some(info)
+    }
+}
+
+fn rect(from: RECT) -> Rect {
+    Rect {
+        x: from.left,
+        y: from.top,
+        width: from.right - from.left,
+        height: from.bottom - from.top,
+    }
+}
+
+/// Not so in full screen, when Windows' frame is all gone.
+fn framed(hwnd: HWND) -> bool {
+    // SAFETY: a question about a window.
+    unsafe { GetWindowLongW(hwnd, GWL_STYLE) as u32 & WS_CAPTION == WS_CAPTION }
+}
+
+/// How wide Windows' edges for resizing are, at the sides and at the bottom.
+fn edges(hwnd: HWND) -> (i32, i32) {
+    // SAFETY: questions about a window and the system.
+    unsafe {
+        let dpi = GetDpiForWindow(hwnd);
+        let more = GetSystemMetricsForDpi(SM_CXPADDEDBORDER, dpi);
+        (
+            GetSystemMetricsForDpi(SM_CXSIZEFRAME, dpi) + more,
+            GetSystemMetricsForDpi(SM_CYSIZEFRAME, dpi) + more,
+        )
+    }
+}
+
+fn press(hwnd: HWND, button: Button) {
+    // SAFETY: a question and a message for our own window, answered later.
+    unsafe {
+        let does = match button {
+            Button::Minimize => SC_MINIMIZE,
+            Button::Maximize if IsZoomed(hwnd) != 0 => SC_RESTORE,
+            Button::Maximize => SC_MAXIMIZE,
+            Button::Close => SC_CLOSE,
+        };
+        PostMessageW(hwnd, WM_SYSCOMMAND, does as WPARAM, 0);
+    }
+}
+
+fn button_of(part: WPARAM) -> Option<Button> {
+    match part as u32 {
+        HTMINBUTTON => Some(Button::Minimize),
+        HTMAXBUTTON => Some(Button::Maximize),
+        HTCLOSE => Some(Button::Close),
+        _ => None,
+    }
+}
+
+/// The edge a point takes hold of. The sides and the bottom are around the inside, and the top is over the bar: there's
+/// no frame above it. Windows names the others itself, but not at a scale of 200%.
+fn edge_at(at: POINT, (width, height): (i32, i32), edge: (i32, i32)) -> Option<u32> {
+    let beside = at.x < 0 || at.x >= width;
+    let top = at.y < edge.1;
+    let below = at.y >= height;
+    if !(beside || top || below) {
+        return None;
+    }
+    // A corner reaches along both of its edges, so it's easy to take hold of.
+    let (left, right) = (at.x < edge.0, at.x >= width - edge.0);
+    let (up, down) = (at.y < 2 * edge.1, at.y >= height - edge.1);
+    Some(match (up, down, left, right) {
+        (true, _, true, _) => HTTOPLEFT,
+        (true, _, _, true) => HTTOPRIGHT,
+        (_, true, true, _) => HTBOTTOMLEFT,
+        (_, true, _, true) => HTBOTTOMRIGHT,
+        (_, _, true, _) => HTLEFT,
+        (_, _, _, true) => HTRIGHT,
+        (true, ..) => HTTOP,
+        _ => HTBOTTOM,
+    })
+}
+
+/// Which part of the window a point of the screen is on, for what Windows takes as the inside.
+fn part_at(hwnd: HWND, bar: Bar, screen: LPARAM) -> u32 {
+    let mut at = POINT {
+        x: i32::from(screen as i16),
+        y: i32::from((screen >> 16) as i16),
+    };
+    // SAFETY: questions about our own window, with room for their answers.
+    let (inside, dpi, maximized) = unsafe {
+        let mut inside: RECT = std::mem::zeroed();
+        ScreenToClient(hwnd, &mut at);
+        GetClientRect(hwnd, &mut inside);
+        (inside, GetDpiForWindow(hwnd), IsZoomed(hwnd) != 0)
+    };
+    let scale = dpi as f32 / 96.0;
+    if !maximized && let Some(edge) = edge_at(at, (inside.right, inside.bottom), edges(hwnd)) {
+        return edge;
+    }
+    if at.y >= (bar.height * scale).round() as i32 {
+        return HTCLIENT;
+    }
+    match ((inside.right - at.x) as f32 / (bar.button * scale)).ceil() as i32 {
+        ..=1 => HTCLOSE,
+        2 => HTMAXBUTTON,
+        3 => HTMINBUTTON,
+        _ => HTCAPTION,
+    }
+}
+
+/// A taskbar that hides itself needs a line of the screen to notice the mouse at its edge.
+fn leave_room_for_taskbar(hwnd: HWND, inside: &mut RECT) {
+    // SAFETY: questions about the window's screen, with room for their answers.
+    unsafe {
+        let Some(info) = monitor_info(MonitorFromWindow(hwnd, MONITOR_DEFAULTTONEAREST)) else {
+            return;
+        };
+        let hides = |edge: u32| {
+            let mut bar: APPBARDATA = std::mem::zeroed();
+            bar.cbSize = size_of::<APPBARDATA>() as u32;
+            bar.uEdge = edge;
+            bar.rc = info.rcMonitor;
+            SHAppBarMessage(ABM_GETAUTOHIDEBAREX, &mut bar) != 0
+        };
+        const LINE: i32 = 2;
+        if hides(ABE_BOTTOM) {
+            inside.bottom -= LINE;
+        } else if hides(ABE_TOP) {
+            inside.top += LINE;
+        } else if hides(ABE_LEFT) {
+            inside.left += LINE;
+        } else if hides(ABE_RIGHT) {
+            inside.right -= LINE;
+        }
+    }
+}
+
+impl State {
+    fn mouse(&self, on: Option<Button>, held: Option<Button>) {
+        if (self.on.replace(on), self.held.replace(held)) != (on, held) {
+            (self.news)(News::Mouse(on, on.is_some() && on == held));
+        }
+    }
+}
+
+unsafe extern "system" fn hear(
+    hwnd: HWND,
+    message: u32,
+    wparam: WPARAM,
+    lparam: LPARAM,
+    _: usize,
+    state: usize,
+) -> LRESULT {
+    let pass = || unsafe { DefSubclassProc(hwnd, message, wparam, lparam) };
+    if message == WM_NCDESTROY {
+        // SAFETY: the last message the window gets, so nothing uses the state after it.
+        unsafe {
+            RemoveWindowSubclass(hwnd, Some(hear), ID);
+            drop(Box::from_raw(state as *mut State));
+        }
+        return pass();
+    }
+    // SAFETY: it lives until the message above.
+    let state = unsafe { &*(state as *const State) };
+    match message {
+        WM_NCCALCSIZE if wparam != 0 && framed(hwnd) => {
+            // SAFETY: what this message carries.
+            let sizes = unsafe { &mut *(lparam as *mut NCCALCSIZE_PARAMS) };
+            let top = sizes.rgrc[0].top;
+            let answer = pass();
+            sizes.rgrc[0].top = top;
+            // SAFETY: a question about our own window.
+            if unsafe { IsZoomed(hwnd) } != 0 {
+                // A maximized window goes past the screen by its edges, on every side.
+                sizes.rgrc[0].top += edges(hwnd).1;
+                leave_room_for_taskbar(hwnd, &mut sizes.rgrc[0]);
+            }
+            answer
+        }
+        WM_NCHITTEST if framed(hwnd) => match pass() {
+            inside if inside == HTCLIENT as LRESULT => part_at(hwnd, state.bar, lparam) as LRESULT,
+            edge => edge,
+        },
+        WM_GETMINMAXINFO => {
+            let answer = pass();
+            // SAFETY: a question about our own window.
+            let at = unsafe { MonitorFromWindow(hwnd, MONITOR_DEFAULTTONEAREST) };
+            if let Some(screen) = screen(at) {
+                let (width, height) = smallest(&screen);
+                let (x, y) = edges(hwnd);
+                // SAFETY: what this message carries.
+                let limits = unsafe { &mut *(lparam as *mut MINMAXINFO) };
+                limits.ptMinTrackSize = POINT {
+                    x: width + 2 * x,
+                    y: height + y,
+                };
+            }
+            answer
+        }
+        WM_DPICHANGED => {
+            let answer = pass();
+            // The library below adds the height of a bar that isn't there. This is the place Windows asked for.
+            // SAFETY: what this message carries, and a call on our own window.
+            unsafe {
+                let to = &*(lparam as *const RECT);
+                let (width, height) = (to.right - to.left, to.bottom - to.top);
+                let flags = SWP_NOZORDER | SWP_NOACTIVATE;
+                SetWindowPos(hwnd, null_mut(), to.left, to.top, width, height, flags);
+            }
+            answer
+        }
+        WM_NCMOUSEMOVE => {
+            let on = button_of(wparam);
+            state.mouse(on, state.held.get());
+            if on.is_none() {
+                return pass();
+            }
+            // Asked again each time, or Windows doesn't say when the mouse leaves.
+            let mut track = TRACKMOUSEEVENT {
+                cbSize: size_of::<TRACKMOUSEEVENT>() as u32,
+                dwFlags: TME_LEAVE | TME_NONCLIENT,
+                hwndTrack: hwnd,
+                dwHoverTime: 0,
+            };
+            // SAFETY: what it asks for is above.
+            unsafe { TrackMouseEvent(&mut track) };
+            // Passed on too: this is how Windows knows to show its layouts.
+            pass()
+        }
+        WM_NCMOUSELEAVE => {
+            state.mouse(None, None);
+            pass()
+        }
+        WM_NCLBUTTONDOWN | WM_NCLBUTTONDBLCLK => match button_of(wparam) {
+            // Windows would draw its own old button here.
+            Some(button) => {
+                state.mouse(Some(button), Some(button));
+                0
+            }
+            None => {
+                (state.news)(News::BarPressed);
+                pass()
+            }
+        },
+        WM_NCLBUTTONUP => {
+            let on = button_of(wparam);
+            let held = state.held.get();
+            state.mouse(on, None);
+            match on {
+                Some(button) => {
+                    if held == on {
+                        press(hwnd, button);
+                    }
+                    0
+                }
+                None => pass(),
+            }
+        }
+        WM_WINDOWPOSCHANGED => {
+            let answer = pass();
+            (state.news)(News::Moved);
+            answer
+        }
+        _ => pass(),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn every_edge_and_corner_can_be_taken_hold_of() {
+        let edge = |x, y| edge_at(POINT { x, y }, (1000, 600), (8, 8));
+        for (x, y, is) in [
+            (-4, 300, HTLEFT),
+            (1003, 300, HTRIGHT),
+            (500, 603, HTBOTTOM),
+            (500, 3, HTTOP),
+            (-4, 3, HTTOPLEFT),
+            (3, 3, HTTOPLEFT),
+            (1003, 12, HTTOPRIGHT),
+            (-4, 603, HTBOTTOMLEFT),
+            (3, 603, HTBOTTOMLEFT),
+            (1003, 596, HTBOTTOMRIGHT),
+        ] {
+            assert_eq!(edge(x, y), Some(is), "{x}, {y}");
+        }
+        for (x, y) in [(0, 300), (999, 300), (500, 599), (500, 8), (999, 8)] {
+            assert_eq!(edge(x, y), None, "{x}, {y}");
+        }
+    }
+}

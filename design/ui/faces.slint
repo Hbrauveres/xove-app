@@ -1,14 +1,14 @@
 import { Colours, Sizes, Type } from "tokens.slint";
 import { Words } from "words.slint";
 
-export enum FaceSize { normal, medium, large, huge }
+export enum FaceSize { normal, medium, large, huge, tiny }
 
 // Silent: for a face beside its own name, which a screen reader would hear twice.
 export component Initials inherits Rectangle {
     in property <string> initials;
     in property <FaceSize> size;
     width: root.size == FaceSize.huge ? Sizes.face-huge : root.size == FaceSize.large ? Sizes.face-large
-        : root.size == FaceSize.medium ? Sizes.face-medium : Sizes.face;
+        : root.size == FaceSize.medium ? Sizes.face-medium : root.size == FaceSize.tiny ? Sizes.face-tiny : Sizes.face;
     height: self.width;
     // A person is round, a room is square.
     in property <bool> square;
@@ -17,7 +17,7 @@ export component Initials inherits Rectangle {
     Words {
         text: root.initials;
         style: root.size == FaceSize.huge ? Type.face-huge : root.size == FaceSize.large ? Type.face-large
-            : root.size == FaceSize.medium ? Type.face-medium : Type.face;
+            : root.size == FaceSize.medium ? Type.face-medium : root.size == FaceSize.tiny ? Type.face-tiny : Type.face;
     }
 }
 

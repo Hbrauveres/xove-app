@@ -1,10 +1,10 @@
 // Every piece in every state, to compare with the design. For whoever builds the app: `./run pieces`.
 import {
     Above, Badge, Button, ButtonKind, Check, Chip, Choice, Colours, Count, Dialog, Dismiss, Dropdown, Entry, EntryKind, Face, FaceSize, Field, Icon, IconButton,
-    IconButtonKind, Icons, Label, Logo, NumberField, OpensAt, Pick, Pill, PopMenu, Pose, RoomTile, Sizes, Space, Suggestion, Tag, TextStyle, ToastKind,
-    Toggle, Type, Typing, Words
+    IconButtonKind, Icons, Label, Logo, NumberField, OpensAt, Pick, Pill, PopMenu, Pose, RoomTile, Sizes, Space, Suggestion, Tag, TextStyle, TitleBar,
+    ToastKind, Toggle, Type, Typing, Words
 } from "design.slint";
-export { Bench, Sleeping } from "bench.slint";
+export { Bench, Sleeping, Topped } from "bench.slint";
 export { Floats } from "floats.slint";
 export { ToastCard, ToastKind, Toasts } from "design.slint";
 
@@ -131,6 +131,15 @@ component Pieces inherits HorizontalLayout {
             Icon { shape: Icons.coffee; size: 21px; }
             Icon { shape: Icons.shield; size: 21px; line: Sizes.icon-line-bar; }
             Icon { shape: Icons.settings; size: 21px; line: Sizes.icon-line-bar; }
+        }
+        Group {
+            name: "The top of the window: in a room, on a page, maximized";
+            VerticalLayout {
+                spacing: Space.snug;
+                TitleBar { width: 520px; where: "Sofá"; tile: "So"; }
+                TitleBar { width: 520px; where: "Settings"; }
+                TitleBar { width: 520px; where: "The room with a really long name"; tile: "Th"; maximized: true; }
+            }
         }
         Group {
             name: "Favorite and my room";

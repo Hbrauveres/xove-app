@@ -1,7 +1,7 @@
 // The window the tests use: one of each piece that can be used, in reading order, then the same ones off.
 import {
-    Above, Button, ButtonKind, Check, Choice, Dismiss, Dropdown, Field, IconButton, Icons, Logo, NumberField, Pick, Pill, Suggestion,
-    Tag, Toggle, Typing
+    Above, Button, ButtonKind, Check, Choice, Dialog, Dismiss, Dropdown, Field, FillsScreen, IconButton, Icons, Logo, NumberField, Pick,
+    Pill, PopMenu, Suggestion, Tag, TitleBar, Toggle, Typing, WindowButton
 } from "design.slint";
 
 export component Bench inherits Window {
@@ -50,4 +50,44 @@ export component Bench inherits Window {
 // The sleeping logo alone.
 export component Sleeping inherits Window {
     Logo { asleep: true; size: 96px; }
+}
+
+// The top of a window, over a field, a menu's button and a dialog, for what F11, Escape and the bar's buttons do.
+export component Topped inherits Window {
+    callback did(what: string);
+    in-out property <bool> filled;
+    in property <string> where;
+    in property <string> tile;
+    in property <bool> large;
+    in property <WindowButton> pointed;
+    in property <bool> pressed;
+    public function ask() { dialog.open(); }
+    forward-focus: fills;
+    preferred-width: 1280px;
+    preferred-height: 720px;
+
+    fills := FillsScreen {
+        on <=> root.filled;
+        Field { x: 20px; y: 100px; width: 260px; name: "Word"; }
+        Button {
+            x: 20px;
+            y: 200px;
+            text: "More";
+            clicked => { menu.open(); }
+            menu := PopMenu { name: "More for this"; entries: [{ id: "copy", text: "Copy text" }]; }
+        }
+        TitleBar {
+            y: 0;
+            where: root.where;
+            tile: root.tile;
+            maximized: root.large;
+            pointed: root.pointed;
+            pressed: root.pressed;
+            used(button) => {
+                root.did(button == WindowButton.minimize ? "minimize" : button == WindowButton.maximize ? "maximize" : "close");
+            }
+        }
+    }
+    dialog := Dialog { title: "Delete Sofá?"; action: "Delete room"; confirmed => { root.did("deleted"); } }
+    Above { }
 }
