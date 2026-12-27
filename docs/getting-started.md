@@ -41,6 +41,8 @@ Run both as [`xove-api`'s Getting started](https://github.com/Hbrauveres/xove-ap
 
 Press **Continue with Google**. Your browser opens; sign in there, and allow it to open Xovê. The app stays signed in, also after you close it, until you sign out.
 
+The browser goes straight to the API, so the API's Google client must allow `http://localhost:8080/api/login/oauth2/code/google` as a redirect address. Without it, Google says `redirect_uri_mismatch`.
+
 Nothing opens at the end? The API has another link: check `XOVE_APP_LINK`. The app that opens is the last one you ran.
 
 The window then shows who you are and what is live. **Enter the room** takes a seat, joins the video room without sending or watching anything, and shows who is here. One account is in the video room once: entering here takes the place of your browser's tab, and the other way around. Whoever was pushed out can enter again. Use a second account to see someone else arrive.
