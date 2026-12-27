@@ -1,8 +1,10 @@
-// Every screen before Xovê is open: opening, signing in, waiting for the browser, "Is this you?" and why it can't go on.
+// Every screen before Xovê is open: opening, signing in, waiting for the browser, "Is this you?", asking to join, waiting
+// for the answer, and why it can't go on.
 // It's one column, and what's in it changes.
+import { AskToJoin, RequestPending } from "join.slint";
 import { ButtonKind, Column, ColumnActions, ColumnButton, ColumnFoot, ColumnPerson, ColumnSmallButton, ColumnWords, GoogleButton, MarkMood, Motion, Place } from "@design";
 
-export enum Step { opening, sign-in, browser, is-this-you, stopped }
+export enum Step { opening, sign-in, browser, is-this-you, ask, pending, stopped }
 
 export struct Person {
     name: string,
@@ -30,6 +32,10 @@ export component Entrance inherits Column {
     in property <Step> step;
     in property <Person> person;
     in property <Stop> stop;
+    // They asked to join, and an admin said no.
+    in property <bool> declined;
+    // Whose account is signed in, where it's only said.
+    in property <string> email;
     // Someone has signed in on this PC before.
     in property <bool> been-here;
     // The window shows one of these screens, and not Xovê.
@@ -47,7 +53,8 @@ export component Entrance inherits Column {
     private property <bool> ready: root.on && !root.leaving && !root.busy;
     changing: grows.running;
     place: root.step == Step.opening ? Place.opening : root.step == Step.sign-in ? Place.sign-in
-        : root.step == Step.browser ? Place.browser : root.step == Step.is-this-you ? Place.person : Place.stopped;
+        : root.step == Step.browser ? Place.browser : root.step == Step.is-this-you ? Place.person
+        : root.step == Step.ask ? Place.ask : root.step == Step.pending ? Place.pending : Place.stopped;
     // Its corners move only while Xovê itself works. In the browser it's the person who does.
     mood: root.step == Step.opening ? MarkMood.working : root.step == Step.stopped ? root.stop.mood : MarkMood.calm;
     banner-of: root.person.banner;
@@ -181,6 +188,18 @@ export component Entrance inherits Column {
         private property <bool> ready: root.ready;
         changed ready => { if self.ready { me.focus(); } }
         init => { if root.on { me.focus(); } }
+    }
+    if root.shown == Step.ask: AskToJoin {
+        email: root.email;
+        declined: root.declined;
+        ready: root.ready;
+        on: root.on;
+        another => { root.another(); }
+    }
+    if root.shown == Step.pending: RequestPending {
+        email: root.email;
+        ready: root.ready;
+        another => { root.another(); }
     }
     if root.shown == Step.stopped: VerticalLayout {
         alignment: start;

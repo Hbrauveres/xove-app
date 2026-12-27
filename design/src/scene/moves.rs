@@ -37,6 +37,17 @@ impl Look {
         person: 1.0,
         ..Self::of([0.23, 0.46], 7.0, 0.95, 1.0)
     };
+    /// Room for what's written, and no red.
+    pub const ASK: Self = Self {
+        red: 0.0,
+        ..Self::of([0.25, 0.52], 5.5, 0.6, 0.7)
+    };
+    pub const PENDING: Self = Self::of([0.22, 0.32], 6.0, 0.75, 0.6);
+    pub const PROFILE: Self = Self {
+        red: 0.0,
+        person: 1.0,
+        ..Self::of([0.25, 0.56], 6.0, 0.75, 0.8)
+    };
     /// When Xovê can't go on: few lines, dim, slower and with no red.
     pub const STOPPED: Self = Self {
         red: 0.0,

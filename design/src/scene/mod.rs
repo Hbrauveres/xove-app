@@ -246,6 +246,7 @@ macro_rules! background_of {
             |window| {
                 let scene = Scene::get(window);
                 let banner = scene.get_banner_of();
+                let theirs = matches!(scene.get_place(), Place::Person | Place::Profile);
                 $crate::Wanted {
                     shown: scene.get_shown(),
                     in_use: scene.get_in_use(),
@@ -255,6 +256,9 @@ macro_rules! background_of {
                         Place::SignIn => $crate::Look::SIGN_IN,
                         Place::Browser => $crate::Look::BROWSER,
                         Place::Person => $crate::Look::PERSON,
+                        Place::Ask => $crate::Look::ASK,
+                        Place::Pending => $crate::Look::PENDING,
+                        Place::Profile => $crate::Look::PROFILE,
                         Place::Stopped => $crate::Look::STOPPED,
                     },
                     mood: match scene.get_mood() {
@@ -263,8 +267,8 @@ macro_rules! background_of {
                         MarkMood::Trying => $crate::Mood::Trying,
                         MarkMood::Out => $crate::Mood::Out,
                     },
-                    marked: scene.get_place() != Place::Person,
-                    banner: (scene.get_place() == Place::Person && banner.size().width > 0).then_some(banner),
+                    marked: !theirs,
+                    banner: (theirs && banner.size().width > 0).then_some(banner),
                     part: scene.get_part(),
                 }
             },

@@ -33,9 +33,12 @@ export global Colours {
     // The same meaning everywhere.
     out property <color> ok: #23a55a;
     out property <color> warning: #f0b232;
-    out property <color> bad: #f23f43;
+    out property <color> bad: #d9363a;
     out property <color> on-bad: #ffffff;
-    out property <Shades> bad-shades: { rest: #f23f43, pointed: #f65f62, pressed: #cc2f33 };
+    // Darker when pointed at, and darker again: white words are read on all three.
+    out property <Shades> bad-shades: { rest: #d9363a, pointed: #c92e32, pressed: #ad272b };
+    // Words and thin lines in that red, over the dark.
+    out property <color> bad-words: #f65f62;
     out property <color> away: #80848e;
     out property <color> face: #3a3a43;
     out property <color> logo: #ebebec;
@@ -64,11 +67,12 @@ export global Colours {
 
     // One shade lighter when pointed at, one shade darker when pressed.
     out property <Shades> raised-shades: { rest: #1e1e22, pointed: #323239, pressed: #17171a };
+    out property <Shades> panel-shades: { rest: #151518, pointed: #1a1a1e, pressed: #111113 };
     out property <Shades> high-shades: { rest: #29292e, pointed: #404048, pressed: #1f1f23 };
     out property <Shades> live-shades: { rest: #e5243b, pointed: #f0445a, pressed: #c01a30 };
     out property <Shades> clear-shades: { rest: transparent, pointed: #323239, pressed: #17171a };
     // The window's ×: red, as in every Windows program.
-    out property <Shades> close-shades: { rest: #f23f4300, pointed: #f23f43, pressed: #cc2f33 };
+    out property <Shades> close-shades: { rest: #d9363a00, pointed: #d9363a, pressed: #ad272b };
     // Chosen, over anything: a veil of white.
     out property <Shades> veil-shades: { rest: #ffffff29, pointed: #ffffff3d, pressed: #ffffff1a };
     // Under what takes something away, in a menu.
@@ -105,6 +109,7 @@ export global Type {
     out property <TextStyle> column-text: { family: root.body, size: 18px, weight: 400 };
     out property <TextStyle> column-button: { family: root.body, size: 17px, weight: 600 };
     out property <TextStyle> column-small-button: { family: root.body, size: 16px, weight: 600 };
+    out property <TextStyle> column-foot-strong: { family: root.body, size: 16px, weight: 600 };
     out property <TextStyle> column-foot: { family: root.body, size: 16px, weight: 400 };
     out property <TextStyle> column-name: { family: root.body, size: 19px, weight: 600 };
     out property <TextStyle> column-tag: { family: root.mono, size: 16px, weight: 500 };
@@ -210,6 +215,18 @@ export global Sizes {
     out property <length> column-small-gap: 6px;
     out property <length> column-corner: 12px;
     out property <length> google: 22px;
+    // A field: its height with one line, and the one a longer text starts with; the room around what's written; the gap
+    // under its name and over the next one, and the one before a button right under it.
+    out property <length> column-field: 54px;
+    out property <length> column-field-tall: 104px;
+    out property <length> column-field-side: 16px;
+    out property <length> column-field-top: 14px;
+    out property <length> column-label-gap: 8px;
+    out property <length> column-field-gap: 22px;
+    out property <length> column-field-under: 20px;
+    // Who is signed in, under everything else, and the gap to the line below it.
+    out property <length> column-signed-gap: 28px;
+    out property <length> column-signed-line: 10px;
     // A banner, how far under its top the face starts, the gap under it, and the one under the person's #tag.
     out property <length> column-banner: 132px;
     out property <length> column-face-down: 78px;

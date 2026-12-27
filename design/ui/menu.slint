@@ -61,7 +61,7 @@ component Row inherits Rectangle {
     init => { self.mark(); }
     changed at => { self.mark(); }
 
-    private property <color> ink: root.entry.bad ? Colours.bad : Colours.text;
+    private property <color> ink: root.entry.bad ? Colours.bad-words : Colours.text;
     private property <bool> has-mark: root.entry.kind == EntryKind.option || root.entry.icon.lines != "";
     private property <length> text-x: Space.normal + (root.has-mark ? Sizes.icon + Space.normal : 0px);
     private property <length> end-wide: root.entry.kind == EntryKind.toggle ? Sizes.toggle

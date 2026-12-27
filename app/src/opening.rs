@@ -38,10 +38,15 @@ pub async fn follow(
             (_, Opening::TooMany { again }) => (Showing::TooMany, again),
             (_, Opening::SignedOut) => (Showing::SignIn, None),
             // It's not them: back to the start, and not to the same question.
-            (Step::Another, Opening::WhoIsIt) => (Showing::SignIn, None),
+            (Step::Another, Opening::WhoIsIt | Opening::MayAsk { .. } | Opening::Asked | Opening::SetUp) => {
+                (Showing::SignIn, None)
+            }
             (_, Opening::WhoIsIt) if made => (Showing::IsThisYou, None),
             (_, Opening::WhoIsIt) => (last, None),
-            (_, Opening::Done) => (Showing::App, None),
+            (_, Opening::MayAsk { declined: false }) => (Showing::Ask, None),
+            (_, Opening::MayAsk { declined: true }) => (Showing::Declined, None),
+            (_, Opening::Asked) => (Showing::Pending, None),
+            (_, Opening::SetUp | Opening::Done) => (Showing::App, None),
         };
         last = showing;
         let next = match again {

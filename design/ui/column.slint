@@ -217,6 +217,29 @@ export component GoogleButton inherits ColumnButton {
     GoogleMark { x: root.mark-x; width: root.mark; }
 }
 
+// Words to press, with a line under them.
+component ColumnLink inherits Rectangle {
+    in property <string> text;
+    in property <bool> off;
+    callback clicked();
+    width: words.preferred-width;
+    height: words.preferred-height;
+    opacity: root.off ? Sizes.off : 1;
+    animate opacity { duration: Motion.touch; }
+    accessible-role: button;
+    accessible-label: root.text;
+    accessible-enabled: !root.off;
+    accessible-action-default => { press.act(); }
+    words := Words { text: root.text; style: Type.sized(Type.column-foot, Scene.part); }
+    Rectangle {
+        y: parent.height - self.height;
+        height: Sizes.line;
+        background: press.pointed ? Colours.text : Colours.line-lit;
+        animate background { duration: Motion.touch; }
+    }
+    press := Press { off: root.off; corner: Sizes.check-corner; done => { root.clicked(); } }
+}
+
 // The way out, under the button: a line to press, with a question before it or none.
 export component ColumnFoot inherits VerticalLayout {
     in property <string> question;
@@ -234,24 +257,42 @@ export component ColumnFoot inherits VerticalLayout {
             accessible-role: AccessibleRole.text;
             accessible-label: self.text;
         }
-        Rectangle {
-            width: words.preferred-width;
-            height: words.preferred-height;
-            opacity: root.off ? Sizes.off : 1;
-            animate opacity { duration: Motion.touch; }
-            accessible-role: button;
-            accessible-label: root.action;
-            accessible-enabled: !root.off;
-            accessible-action-default => { press.act(); }
-            words := Words { text: root.action; style: Type.sized(Type.column-foot, Scene.part); }
-            Rectangle {
-                y: parent.height - self.height;
-                height: Sizes.line;
-                background: press.pointed ? Colours.text : Colours.line-lit;
-                animate background { duration: Motion.touch; }
-            }
-            press := Press { off: root.off; corner: Sizes.check-corner; done => { root.clicked(); } }
+        ColumnLink { text: root.action; off: root.off; clicked => { root.clicked(); } }
+    }
+}
+
+// Who is signed in while there's nothing of theirs on the screen, and the way to someone else.
+export component ColumnSignedIn inherits VerticalLayout {
+    in property <string> email;
+    in property <bool> off;
+    callback another();
+    alignment: start;
+    padding-top: Sizes.column-signed-gap * Scene.part;
+    spacing: Sizes.column-signed-line * Scene.part;
+
+    line := Rectangle {
+        private property <length> gap: Space.tiny * Scene.part;
+        height: who.preferred-height;
+        accessible-role: AccessibleRole.text;
+        accessible-label: @tr("Signed in as {}", root.email);
+        before := Words {
+            x: (parent.width - self.width - line.gap - who.width) / 2;
+            width: self.preferred-width;
+            text: @tr("Signed in as");
+            style: Type.sized(Type.column-foot, Scene.part);
+            color: Colours.text-mid;
         }
+        who := Words {
+            x: before.x + before.width + line.gap;
+            width: min(self.preferred-width, parent.width - before.width - line.gap);
+            text: root.email;
+            style: Type.sized(Type.column-foot-strong, Scene.part);
+            overflow: elide;
+        }
+    }
+    HorizontalLayout {
+        alignment: center;
+        ColumnLink { text: @tr("Use another account"); off: root.off; clicked => { root.another(); } }
     }
 }
 

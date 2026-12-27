@@ -3,6 +3,7 @@
 mod browser;
 mod crash;
 mod frame;
+mod join;
 mod link;
 mod one;
 mod opening;
@@ -209,6 +210,7 @@ fn app(
     let shown = window.as_weak();
     let (desk, to_do, signing) = sign_in::start(api.clone(), core.clone(), mine.scheme.into());
     work.spawn(signing);
+    join::connect(&window, work.handle(), &api, &core);
     let ready = signing::connect(&window, &work, &api, &core, &desk, to_do, mine);
     work.spawn(opening::follow(
         core.now(),
@@ -275,6 +277,12 @@ async fn show_now(mut news: tokio::sync::watch::Receiver<Now>, window: Weak<AppW
             w.set_seat(seat);
             w.set_people(people);
             w.set_streams(streams);
+            w.set_email(
+                now.me
+                    .as_ref()
+                    .map(|me| me.email.as_str().into())
+                    .unwrap_or_default(),
+            );
             let offered = matches!(now.seat, Seat::Offered { .. });
             w.set_can_enter(now.link != Link::SignedOut && !now.entered);
             w.set_can_accept(offered);
@@ -479,6 +487,8 @@ mod tests {
             (Showing::Browser, Place::Browser),
             (Showing::Finishing, Place::Browser),
             (Showing::IsThisYou, Place::Person),
+            (Showing::Ask, Place::Ask),
+            (Showing::Pending, Place::Pending),
             (Showing::TooMany, Place::Stopped),
         ] {
             window.set_showing(showing);
@@ -700,6 +710,68 @@ mod tests {
         assert_eq!(asked.borrow()[5..], ["out"]);
     }
 
+    fn write(window: &AppWindow, name: &str, words: &str) {
+        let found = ElementHandle::find_by_accessible_label(window, name).next();
+        found.expect(name).set_accessible_value(words);
+        settle();
+    }
+
+    #[test]
+    fn someone_new_asks_with_a_message_or_none_and_nothing_written_is_lost() {
+        let window = signing_in();
+        window.set_email("hugo@example.com".into());
+        let joining = Joining::get(&window);
+        joining.on_wrong(|message| join::said(xove_core::rules::message(&message)));
+        let asked: Rc<std::cell::RefCell<Vec<String>>> = Rc::default();
+        let note = asked.clone();
+        joining.on_send(move |message| note.borrow_mut().push(message.into()));
+        window.set_showing(Showing::Ask);
+        settle();
+        for words in [
+            "Ask to join",
+            "An admin will review your request.",
+            "Signed in as hugo@example.com",
+            "Use another account",
+        ] {
+            assert!(says(&window, words), "{words}");
+        }
+        press(&window, "Request access");
+        write(&window, "Message", &"a".repeat(501));
+        assert!(says(&window, xove_core::rules::MESSAGE_LONG));
+        press(&window, "Request access");
+        write(&window, "Message", "from the Friday group");
+        assert!(!says(&window, xove_core::rules::MESSAGE_LONG));
+        press(&window, "Request access");
+        assert_eq!(*asked.borrow(), ["", "from the Friday group"]);
+
+        joining.set_sending(true);
+        settle();
+        press(&window, "Request access");
+        press(&window, "Use another account");
+        assert_eq!(asked.borrow().len(), 2, "one at a time");
+        joining.set_sending(false);
+        joining.set_failed(join::NOT_SENT.into());
+        settle();
+        assert!(says(&window, join::NOT_SENT));
+        assert_eq!(joining.get_message(), "from the Friday group");
+        write(&window, "Message", "again");
+        assert!(!says(&window, join::NOT_SENT), "it's about the last try");
+
+        window.set_showing(Showing::Pending);
+        settle();
+        for words in [
+            "Request pending",
+            "Your request is awaiting admin approval.",
+            "Signed in as hugo@example.com",
+        ] {
+            assert!(says(&window, words), "{words}");
+        }
+        assert!(!says(&window, "Request access"));
+        window.set_showing(Showing::Declined);
+        settle();
+        assert!(says(&window, "Your request was declined") && says(&window, "Request access"));
+    }
+
     #[test]
     fn enter_presses_what_each_step_is_for() {
         let window = signing_in();
@@ -736,6 +808,8 @@ mod tests {
         let squares = xove_design::banner_squares(&picture).unwrap();
         person.banner = slint::Image::from_rgba8_premultiplied(squares);
         window.set_person(person);
+        window.set_email("hugo@example.com".into());
+        Joining::get(&window).set_message("Hugo, from the Friday game group.".into());
         let toasts = signing::toasts(&window);
         window.set_seconds(8);
         window.set_in_use(true);
@@ -765,6 +839,8 @@ mod tests {
                     ("sign-in", Showing::SignIn),
                     ("browser", Showing::Browser),
                     ("is-this-you", Showing::IsThisYou),
+                    ("ask", Showing::Ask),
+                    ("pending", Showing::Pending),
                     ("failed", Showing::SignIn),
                     ("stopped", Showing::NoConnection),
                 ] {

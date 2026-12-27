@@ -1,6 +1,7 @@
 // The app's window: its title bar, and for now what the app knows, in plain text. The real screens replace that part.
 import { ScrollView } from "std-widgets.slint";
 import { Entrance, Person, Step } from "entrance.slint";
+import { Joining } from "join.slint";
 import { Above, Button, ButtonKind, Colours, FillsScreen, Floating, Keyboard, MarkMood, Motion, Place, Scene, Sizes, Space, TitleBar, ToastCard, ToastKind, Toasts, Type, WindowButton, Words } from "@design";
 
 component Part inherits VerticalLayout {
@@ -15,9 +16,9 @@ component Part inherits VerticalLayout {
 
 // What fills the window under its bar.
 // finishing: back from the browser, and the session is on its way.
-export enum Showing { opening, no-connection, too-many, crashed, sign-in, browser, finishing, is-this-you, app }
+export enum Showing { opening, no-connection, too-many, crashed, sign-in, browser, finishing, is-this-you, ask, declined, pending, app }
 
-export { MarkMood, Person, Place, Scene, ToastCard, ToastKind, Toasts }
+export { Joining, MarkMood, Person, Place, Scene, ToastCard, ToastKind, Toasts }
 
 export component AppWindow inherits Window {
     in property <Showing> showing: Showing.opening;
@@ -30,6 +31,10 @@ export component AppWindow inherits Window {
 
     in property <Person> person;
     in property <bool> been-here;
+    // Whose account is signed in.
+    in property <string> email;
+    // As `reason`: how the last screen that asked was.
+    private property <bool> declined;
     callback sign-in();
     // Whoever it's asked about, it's not them.
     callback another-account();
@@ -77,11 +82,16 @@ export component AppWindow inherits Window {
         if root.showing == Showing.no-connection || root.showing == Showing.too-many || root.showing == Showing.crashed {
             root.reason = root.showing;
         }
+        if root.showing == Showing.ask || root.showing == Showing.declined {
+            root.declined = root.showing == Showing.declined;
+        }
         if root.showing != Showing.app {
             root.step = root.showing == Showing.opening ? Step.opening
                 : root.showing == Showing.sign-in ? Step.sign-in
                 : root.showing == Showing.browser || root.showing == Showing.finishing ? Step.browser
-                : root.showing == Showing.is-this-you ? Step.is-this-you : Step.stopped;
+                : root.showing == Showing.is-this-you ? Step.is-this-you
+                : root.showing == Showing.ask || root.showing == Showing.declined ? Step.ask
+                : root.showing == Showing.pending ? Step.pending : Step.stopped;
         }
     }
 
@@ -128,6 +138,8 @@ export component AppWindow inherits Window {
             step: root.step;
             person: root.person;
             been-here: root.been-here;
+            email: root.email;
+            declined: root.declined;
             stop: {
                 title: self.crashed ? @tr("Something went wrong") : root.reason == Showing.too-many ? @tr("Too many open") : @tr("Connection lost"),
                 line: self.crashed ? @tr("Xovê closed unexpectedly.")

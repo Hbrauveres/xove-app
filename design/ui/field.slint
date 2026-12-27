@@ -1,4 +1,4 @@
-import { Colours, Motion, Sizes, Space, TextStyle, Type } from "tokens.slint";
+import { Colours, Motion, Shades, Sizes, Space, TextStyle, Type } from "tokens.slint";
 import { Floating } from "floating.slint";
 import { PopMenu } from "menu.slint";
 import { Keyboard, Pose, Ring } from "press.slint";
@@ -27,6 +27,13 @@ component Writing inherits Rectangle {
     in property <InputType> takes;
     in property <bool> centred;
     in property <length> end-space;
+    in property <Shades> shades: Colours.raised-shades;
+    in property <length> side: Sizes.field-side;
+    // As many lines as it takes, from this far under the top. What doesn't fit scrolls inside it.
+    in property <bool> long;
+    in property <length> top;
+    // As tall as everything written in it.
+    out property <length> whole: input.preferred-height + 2 * root.top;
     in property <bool> off;
     in property <Pose> pose;
     out property <bool> has-focus: input.has-focus;
@@ -42,7 +49,7 @@ component Writing inherits Rectangle {
     border-width: Sizes.line;
     private property <bool> lit: input.has-focus || (over.has-hover && !root.off) || root.pose == Pose.pointed;
     border-color: root.lit ? Colours.line-lit : Colours.line;
-    background: Colours.shade(Colours.raised-shades, root.lit, root.pose == Pose.pressed);
+    background: Colours.shade(root.shades, root.lit, root.pose == Pose.pressed);
     animate background, border-color, opacity { duration: Motion.touch; }
     forward-focus: input;
 
@@ -101,13 +108,14 @@ component Writing inherits Rectangle {
 
         inside := Rectangle {
             // As tall as the field with its outline: what scrolls brings all of the text's own height into sight.
-            y: -Sizes.ring - Sizes.ring-gap;
+            y: root.long ? Sizes.line : -Sizes.ring - Sizes.ring-gap;
             height: parent.height - 2 * self.y;
-            x: Sizes.field-side;
-            width: parent.width - 2 * Sizes.field-side - root.end-space;
+            x: root.side;
+            width: parent.width - 2 * root.side - root.end-space;
             clip: true;
 
             if input.text == "" && input.preedit-text == "": Words {
+                y: root.long ? root.top - Sizes.line : (parent.height - self.height) / 2;
                 width: 100%;
                 text: root.empty-text;
                 style: root.style;
@@ -118,9 +126,13 @@ component Writing inherits Rectangle {
 
             input := TextInput {
                 private property <length> slide;
-                x: min(0px, max(parent.width - self.width, self.slide));
-                width: max(parent.width, self.preferred-width + Sizes.caret);
-                height: 100%;
+                private property <length> margin: root.long ? root.top - Sizes.line : 0px;
+                x: root.long ? 0px : min(0px, max(parent.width - self.width, self.slide));
+                y: root.long ? self.margin + min(0px, max(parent.height - 2 * self.margin - self.height, self.slide)) : 0px;
+                width: root.long ? parent.width : max(parent.width, self.preferred-width + Sizes.caret);
+                height: root.long ? max(parent.height - 2 * self.margin, self.preferred-height) : parent.height;
+                single-line: !root.long;
+                wrap: root.long ? TextWrap.word-wrap : TextWrap.no-wrap;
                 enabled: !root.off;
                 input-type: root.takes;
                 font-family: root.style.family;
@@ -130,12 +142,20 @@ component Writing inherits Rectangle {
                 selection-background-color: Colours.selection;
                 selection-foreground-color: Colours.text;
                 text-cursor-width: Sizes.caret;
-                vertical-alignment: center;
+                vertical-alignment: root.long ? TextVerticalAlignment.top : TextVerticalAlignment.center;
                 horizontal-alignment: root.centred ? TextHorizontalAlignment.center : TextHorizontalAlignment.left;
                 accessible-role: none;
                 // A long text slides, so the caret is always in sight.
                 cursor-position-changed(at) => {
-                    if at.x + self.slide < 0 {
+                    if root.long {
+                        let room = parent.height - 2 * self.margin;
+                        let line = root.style.size * Type.column-line;
+                        if at.y + self.slide < 0 {
+                            self.slide = -at.y;
+                        } else if at.y + line + self.slide > room {
+                            self.slide = room - line - at.y;
+                        }
+                    } else if at.x + self.slide < 0 {
                         self.slide = -at.x;
                     } else if at.x + self.slide > parent.width - Sizes.caret {
                         self.slide = parent.width - Sizes.caret - at.x;
@@ -176,13 +196,15 @@ export component Field inherits Writing {
     in property <string> name;
     // At the end, a word on what to do, like "Enter".
     in property <string> hint;
+    // What a screen reader says of it after its name.
+    in property <string> hint-said: root.hint;
 
     end-space: root.hint == "" ? 0px : hint-words.preferred-width + Space.snug;
     accessible-role: text-input;
     accessible-label: root.name;
     accessible-value: root.text;
     accessible-placeholder-text: root.empty-text;
-    accessible-description: root.hint;
+    accessible-description: root.hint-said;
     accessible-enabled: !root.off;
     accessible-action-set-value(value) => {
         if !root.off {
