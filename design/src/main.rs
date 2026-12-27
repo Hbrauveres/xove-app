@@ -1,10 +1,10 @@
 //! Opens the page with every piece. With `--pictures <folder>` it saves a picture of each view there and closes.
 use slint::{ComponentHandle, PhysicalSize, Timer};
 use std::{cell::RefCell, error::Error, fs::File, path::PathBuf, rc::Rc, time::Duration};
-use xove_design::{Page, ToastLine, toasts_of_page};
+use xove_design::{Page, ToastKind, ToastLine, toasts_of_page};
 
 /// A picture: its name, the view, and what's open over it (`Page.open-one`'s number).
-const PICTURES: [(&str, i32, i32); 15] = [
+const PICTURES: [(&str, i32, i32); 16] = [
     ("pieces", 0, NOTHING),
     ("states", 1, NOTHING),
     ("icons", 2, NOTHING),
@@ -18,6 +18,7 @@ const PICTURES: [(&str, i32, i32); 15] = [
     ("dialog-message", 4, 6),
     ("dialog-sign-out", 4, 7),
     ("toast", 4, NOTHING),
+    ("toast-warning", 4, NOTHING),
     ("toast-bad", 4, NOTHING),
     ("toast-waiting", 4, NOTHING),
 ];
@@ -37,7 +38,11 @@ fn main() -> Result<(), Box<dyn Error>> {
     let page = Page::new()?;
     let toasts = toasts_of_page(&page);
     let said = toasts.clone();
-    page.on_say(move |text, bad| if bad { said.bad(text) } else { said.good(text) });
+    page.on_say(move |text, kind| match kind {
+        ToastKind::Good => said.good(text),
+        ToastKind::Warning => said.warning(text),
+        ToastKind::Bad => said.bad(text),
+    });
     let Some(folder) = folder else {
         return Ok(page.run()?);
     };
@@ -67,6 +72,7 @@ fn take(
         toasts.dismiss();
         match name {
             "toast" => toasts.good("Link copied"),
+            "toast-warning" => toasts.warning("Your mic is off."),
             "toast-bad" => toasts.bad("Couldn't save. Try again."),
             "toast-waiting" => ["Saved", "Link copied", "Text copied"]
                 .into_iter()

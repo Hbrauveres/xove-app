@@ -1,12 +1,12 @@
 // Every piece in every state, to compare with the design. For whoever builds the app: `./run pieces`.
 import {
     Above, Badge, Button, ButtonKind, Check, Chip, Choice, Colours, Count, Dialog, Dismiss, Dropdown, Entry, EntryKind, Face, FaceSize, Field, Icon, IconButton,
-    IconButtonKind, Icons, Label, Logo, NumberField, OpensAt, Pick, Pill, PopMenu, Pose, RoomTile, Sizes, Space, Suggestion, Tag, TextStyle,
+    IconButtonKind, Icons, Label, Logo, NumberField, OpensAt, Pick, Pill, PopMenu, Pose, RoomTile, Sizes, Space, Suggestion, Tag, TextStyle, ToastKind,
     Toggle, Type, Typing, Words
 } from "design.slint";
 export { Bench, Sleeping } from "bench.slint";
 export { Floats } from "floats.slint";
-export { ToastCard, Toasts } from "design.slint";
+export { ToastCard, ToastKind, Toasts } from "design.slint";
 
 component Group inherits VerticalLayout {
     in property <string> name;
@@ -266,7 +266,7 @@ component WhatFloats inherits HorizontalLayout {
     in-out property <string> room-name;
     in-out property <bool> glow: true;
     in-out property <int> quality;
-    callback say(text: string, bad: bool);
+    callback say(text: string, kind: ToastKind);
     callback ask(index: int);
 
     public function open-menu(index: int) {
@@ -297,7 +297,7 @@ component WhatFloats inherits HorizontalLayout {
                         { id: "delete", text: "Delete…", icon: Icons.trash, bad: true },
                     ];
                     chosen(id) => {
-                        if id == "copy" { root.say("Text copied", false); } else { root.ask(2); }
+                        if id == "copy" { root.say("Text copied", ToastKind.good); } else { root.ask(2); }
                     }
                 }
             }
@@ -383,14 +383,15 @@ component WhatFloats inherits HorizontalLayout {
     Sheet {
         Group {
             name: "Toast";
-            Button { text: "Good news"; clicked => { root.say("Link copied", false); } }
-            Button { text: "Bad news"; clicked => { root.say("Couldn't save. Try again.", true); } }
+            Button { text: "Good news"; clicked => { root.say("Link copied", ToastKind.good); } }
+            Button { text: "Something to know"; clicked => { root.say("Your mic is off.", ToastKind.warning); } }
+            Button { text: "Bad news"; clicked => { root.say("Couldn't save. Try again.", ToastKind.bad); } }
             Button {
                 text: "Three at once";
                 clicked => {
-                    root.say("Saved", false);
-                    root.say("Link copied", false);
-                    root.say("Couldn't save. Try again.", true);
+                    root.say("Saved", ToastKind.good);
+                    root.say("Your mic is off.", ToastKind.warning);
+                    root.say("Couldn't save. Try again.", ToastKind.bad);
                 }
             }
         }
@@ -399,7 +400,7 @@ component WhatFloats inherits HorizontalLayout {
 
 export component Page inherits Window {
     in-out property <int> view;
-    callback say(text: string, bad: bool);
+    callback say(text: string, kind: ToastKind);
 
     // One thing open at a time, for its picture: four menus, then four dialogs. Any other number closes them.
     public function open-one(index: int) {
@@ -444,7 +445,7 @@ export component Page inherits Window {
             visible: root.view == 4;
             alignment: start;
             floating := WhatFloats {
-                say(text, bad) => { root.say(text, bad); }
+                say(text, kind) => { root.say(text, kind); }
                 ask(index) => { root.ask(index); }
             }
         }
@@ -457,7 +458,7 @@ export component Page inherits Window {
         action: "Delete room";
         action-off: self.typed != "Sofá";
         room: "So";
-        confirmed => { root.say("Sofá was deleted.", false); }
+        confirmed => { root.say("Sofá was deleted.", ToastKind.good); }
         VerticalLayout {
             spacing: Space.snug;
             Words { text: "Type Sofá to confirm"; style: Type.field-strong; color: Colours.text-mid; }
@@ -469,13 +470,13 @@ export component Page inherits Window {
         effect: "Rafa leaves the room and loses its roles. A new invite is needed to return.";
         action: "Remove";
         face: "RA";
-        confirmed => { root.say("Rafa was removed.", false); }
+        confirmed => { root.say("Rafa was removed.", ToastKind.good); }
     }
     message := Dialog {
         title: "Delete this message?";
         effect: "It is removed from the chat for everyone.";
         action: "Delete";
-        confirmed => { root.say("Couldn't delete. Try again.", true); }
+        confirmed => { root.say("Couldn't delete. Try again.", ToastKind.bad); }
     }
     leaving := Dialog {
         title: "Sign out?";

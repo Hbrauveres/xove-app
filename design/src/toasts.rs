@@ -1,4 +1,5 @@
 //! The line of toasts: one in front at a time, the others piled behind it, waiting their turn.
+use crate::ToastKind;
 use slint::{Model, Timer, VecModel};
 use std::{
     cell::{Cell, RefCell},
@@ -8,17 +9,17 @@ use std::{
 };
 
 const GOOD: Duration = Duration::from_secs(3);
-/// Bad news takes longer to read.
-const BAD: Duration = Duration::from_secs(6);
+/// A warning and bad news take longer to read.
+const TO_READ: Duration = Duration::from_secs(6);
 /// For the one that left to finish leaving. Longer than `Motion.pile`, in `tokens.slint`.
 const LEAVES: Duration = Duration::from_millis(320);
 
 /// A toast in the pile.
-#[derive(Clone, Debug, PartialEq, Eq)]
+#[derive(Clone, Debug, PartialEq)]
 pub struct Card {
     pub id: i32,
     pub text: String,
-    pub bad: bool,
+    pub kind: ToastKind,
     /// 0 is the one in front, 1 the next; -1 has left the line, and is on its way out.
     pub place: i32,
 }
@@ -55,11 +56,16 @@ impl ToastLine {
     }
 
     pub fn good(&self, text: impl Into<String>) {
-        self.add(text.into(), false);
+        self.add(text.into(), ToastKind::Good);
+    }
+
+    /// It went on, but there's something to know.
+    pub fn warning(&self, text: impl Into<String>) {
+        self.add(text.into(), ToastKind::Warning);
     }
 
     pub fn bad(&self, text: impl Into<String>) {
-        self.add(text.into(), true);
+        self.add(text.into(), ToastKind::Bad);
     }
 
     /// The one in front leaves, and the next takes its place.
@@ -90,20 +96,25 @@ impl ToastLine {
         self.start();
     }
 
-    fn add(&self, text: String, bad: bool) {
+    fn add(&self, text: String, kind: ToastKind) {
         let first = {
             let mut line = self.0.line.borrow_mut();
             // The same thing twice in a row is said once.
             let again = line
                 .back()
-                .is_some_and(|last| last.text == text && last.bad == bad);
+                .is_some_and(|last| last.text == text && last.kind == kind);
             if text.is_empty() || again {
                 return;
             }
             let id = self.0.last_id.get() + 1;
             self.0.last_id.set(id);
             let place = 0;
-            line.push_back(Card { id, text, bad, place });
+            line.push_back(Card {
+                id,
+                text,
+                kind,
+                place,
+            });
             line.len() == 1
         };
         if first {
@@ -118,11 +129,11 @@ impl ToastLine {
         if self.0.held.get() {
             return;
         }
-        let Some(bad) = self.0.line.borrow().front().map(|toast| toast.bad) else {
+        let Some(kind) = self.0.line.borrow().front().map(|toast| toast.kind) else {
             return;
         };
         let line = Rc::downgrade(&self.0);
-        let time = if bad { BAD } else { GOOD };
+        let time = if kind == ToastKind::Good { GOOD } else { TO_READ };
         self.0.timer.start(slint::TimerMode::SingleShot, time, move || {
             if let Some(line) = line.upgrade() {
                 ToastLine(line).dismiss();

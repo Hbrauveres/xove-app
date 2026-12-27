@@ -530,6 +530,12 @@ fn toasts_wait_their_turn() {
     assert_eq!(open.toast().as_deref(), Some("No connection"));
     open.wait(0.2);
     assert_eq!(open.toast(), None);
+    // A warning takes as long to read.
+    open.toasts.warning("Your mic is off");
+    open.wait(5.9);
+    assert_eq!(open.toast().as_deref(), Some("Your mic is off"));
+    open.wait(0.2);
+    assert_eq!(open.toast(), None);
 }
 
 /// Each toast of the pile, from the back to the front: where its top is, how wide it is, and how much it shows.

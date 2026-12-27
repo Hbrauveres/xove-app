@@ -23,7 +23,7 @@ macro_rules! toasts_of {
                     |card| ToastCard {
                         id: card.id,
                         text: card.text.as_str().into(),
-                        bad: card.bad,
+                        kind: card.kind,
                         place: card.place,
                     },
                 );
@@ -35,7 +35,7 @@ macro_rules! toasts_of {
                             .map(|card| card.text.as_str().into())
                             .unwrap_or_default(),
                     );
-                    toasts.set_bad(front.is_some_and(|card| card.bad));
+                    toasts.set_kind(front.map(|card| card.kind).unwrap_or_default());
                     toasts.set_waiting(pile.iter().filter(|card| card.place > 0).count() as i32);
                 }
             });
