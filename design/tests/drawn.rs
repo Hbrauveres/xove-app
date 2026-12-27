@@ -1,0 +1,77 @@
+//! What only the real drawing engine can show, read from the pictures of `pieces --pictures`. It needs a graphics card
+//! and a screen, so it's run by hand: `./run test -- --ignored`.
+use std::{fs::File, io::BufReader, path::Path, process::Command};
+
+struct Picture {
+    wide: usize,
+    colours: Vec<[u8; 3]>,
+}
+
+impl Picture {
+    fn open(path: &Path) -> Self {
+        let mut reader = png::Decoder::new(BufReader::new(File::open(path).unwrap()))
+            .read_info()
+            .unwrap();
+        let mut bytes = vec![0; reader.output_buffer_size().unwrap()];
+        let info = reader.next_frame(&mut bytes).unwrap();
+        Self {
+            wide: info.width as usize,
+            colours: bytes.chunks_exact(4).map(|p| [p[0], p[1], p[2]]).collect(),
+        }
+    }
+
+    /// A strip of the picture, from parts of its width and height.
+    fn strip(&self, across: [f32; 2], down: [f32; 2]) -> Vec<[u8; 3]> {
+        let tall = self.colours.len() / self.wide;
+        let columns = part(across, self.wide);
+        part(down, tall)
+            .flat_map(|row| self.colours[row * self.wide..][columns.clone()].iter().copied())
+            .collect()
+    }
+}
+
+fn part([from, to]: [f32; 2], of: usize) -> std::ops::Range<usize> {
+    (from * of as f32) as usize..(to * of as f32) as usize
+}
+
+/// How much the brightest point stands out from the darkest.
+fn stands_out(strip: &[[u8; 3]]) -> u8 {
+    let green = strip.iter().map(|colour| colour[1]);
+    green.clone().max().unwrap() - green.min().unwrap()
+}
+
+#[test]
+#[ignore = "needs a graphics card and a screen"]
+fn the_card_hides_the_dots_and_lets_the_light_through() {
+    let folder = Path::new(env!("CARGO_TARGET_TMPDIR"));
+    let status = Command::new(env!("CARGO_BIN_EXE_pieces"))
+        .arg("--pictures")
+        .arg(folder)
+        .status()
+        .unwrap();
+    assert!(status.success());
+
+    // The strip at the left of what the card holds, as wide as its padding, and one beside the card.
+    let inside = [0.381, 0.399];
+    let plain = Picture::open(&folder.join("card.png"));
+    assert!(
+        stands_out(&plain.strip([0.1, 0.3], [0.4, 0.6])) >= 8,
+        "no dots beside the card"
+    );
+    assert!(
+        stands_out(&plain.strip(inside, [0.40, 0.65])) <= 1,
+        "dots inside the card"
+    );
+
+    let lit = Picture::open(&folder.join("card-lit.png"));
+    let left = lit.strip(inside, [0.36, 0.38]);
+    let right = lit.strip([0.601, 0.618], [0.36, 0.38]);
+    let more = |strip: &[[u8; 3]], one: usize, other: usize| {
+        strip.iter().all(|colour| colour[one] >= colour[other] + 5)
+    };
+    // The banner is purple at the left and orange at the right.
+    assert!(more(&left, 2, 1), "no purple at the left: {:?}", left[0]);
+    assert!(more(&right, 0, 2), "no orange at the right: {:?}", right[0]);
+    let under = lit.strip(inside, [0.62, 0.66]);
+    assert!(!more(&under, 2, 1), "the light goes too far down: {:?}", under[0]);
+}

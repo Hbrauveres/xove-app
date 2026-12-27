@@ -1,10 +1,10 @@
 // Every piece in every state, to compare with the design. For whoever builds the app: `./run pieces`.
 import {
     Above, Badge, Button, ButtonKind, Check, Chip, Choice, Colours, Count, Dialog, Dismiss, Dropdown, Entry, EntryKind, Face, FaceSize, Field, Icon, IconButton,
-    Alone, IconButtonKind, Icons, Label, Logo, NumberField, OpensAt, Pick, Pill, PopMenu, Pose, RoomTile, Sizes, Space, Suggestion, Tag, TextStyle, TitleBar, Wordmark,
+    Alone, Card, CardText, CardTitle, IconButtonKind, Icons, Label, Logo, NumberField, OpensAt, Pick, Pill, PopMenu, Pose, RoomTile, Sizes, Space, Suggestion, Tag, TextStyle, TitleBar, Wordmark,
     ToastKind, Toggle, Type, Typing, Words
 } from "design.slint";
-export { Bench, Sleeping, Stopped, Topped } from "bench.slint";
+export { Bench, Carded, Sleeping, Stopped, Topped } from "bench.slint";
 export { Floats } from "floats.slint";
 export { ToastCard, ToastKind, Toasts } from "design.slint";
 
@@ -424,8 +424,43 @@ component WhatFloats inherits HorizontalLayout {
     }
 }
 
+// The card, as the design's screens fill it.
+component Cards inherits Rectangle {
+    in property <bool> banner;
+    in property <image> light;
+    in property <bool> long;
+
+    join := Card {
+        visible: !root.banner && !root.long;
+        in-use: true;
+        CardTitle { text: "Join Xovê"; large: join.large; }
+        CardText { text: "Xovê is invite only. Enter your invite code."; large: join.large; }
+        Field { name: "Invite code"; empty-text: "Invite code"; }
+        Button { text: "Continue"; kind: ButtonKind.main; big: join.large; }
+        Button { text: "Request access"; big: join.large; }
+    }
+    profile := Card {
+        visible: root.banner;
+        in-use: true;
+        light: root.light;
+        HorizontalLayout { alignment: center; Face { initials: "HB"; name: "Hugo"; size: FaceSize.huge; } }
+        CardTitle { text: "Is this you?"; large: profile.large; centred: true; }
+        CardText { text: "Hugo already has an account here."; large: profile.large; centred: true; }
+        Button { text: "Continue"; kind: ButtonKind.main; big: profile.large; }
+        Button { text: "Use another account"; big: profile.large; }
+    }
+    if root.long: tall := Card {
+        in-use: true;
+        CardTitle { text: "Taller than the window"; large: tall.large; }
+        CardText { text: "Scroll it with the wheel, or go through it with Tab."; large: tall.large; }
+        for line in 24: Button { text: "Button " + (line + 1); }
+    }
+}
+
 export component Page inherits Window {
     in-out property <int> view;
+    // The light of a banner, for the card.
+    in property <image> light;
     callback say(text: string, kind: ToastKind);
 
     // One thing open at a time, for its picture: four menus, then four dialogs. Any other number closes them.
@@ -449,12 +484,21 @@ export component Page inherits Window {
     preferred-width: 1920px;
     preferred-height: 1080px;
 
+    // The card has the whole window, as in the app.
+    if root.view >= 5: Cards {
+        y: Sizes.title-bar;
+        height: parent.height - self.y;
+        banner: root.view == 6;
+        long: root.view == 7;
+        light: root.light;
+    }
+
     Choice {
         x: Space.page;
-        y: Space.page;
+        y: root.view >= 5 ? (Sizes.title-bar - self.height) / 2 : Space.page;
         width: self.preferred-width;
         name: "What to show";
-        options: [{ text: "Pieces" }, { text: "In every state" }, { text: "Icons" }, { text: "Colours and text" }, { text: "Menus, dialogs and toasts" }];
+        options: [{ text: "Pieces" }, { text: "In every state" }, { text: "Icons" }, { text: "Colours and text" }, { text: "Menus, dialogs and toasts" }, { text: "Card" }, { text: "Card, lit" }, { text: "Card, tall" }];
         chosen <=> root.view;
     }
 

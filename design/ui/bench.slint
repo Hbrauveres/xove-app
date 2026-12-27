@@ -1,6 +1,6 @@
 // The window the tests use: one of each piece that can be used, in reading order, then the same ones off.
 import {
-    Above, Alone, Button, ButtonKind, Check, Choice, Dialog, Dismiss, Dropdown, Field, FillsScreen, IconButton, Icons, Logo, NumberField, Pick,
+    Above, Alone, Button, ButtonKind, Card, CardText, CardTitle, Check, Choice, Dialog, Dismiss, Dropdown, Field, FillsScreen, IconButton, Icons, Logo, NumberField, Pick,
     Pill, PopMenu, Suggestion, Tag, TitleBar, Toggle, Typing, WindowButton
 } from "design.slint";
 
@@ -112,5 +112,24 @@ export component Stopped inherits Window {
         trying: true;
         in-use: root.in-use;
         done => { root.did("try now"); }
+    }
+}
+
+// The card of signing in, with more in it than a small window can show.
+export component Carded inherits Window {
+    callback did(what: string);
+    in property <int> lines: 3;
+    in property <bool> in-use;
+    out property <bool> moving: card.moving;
+    out property <bool> large: card.large;
+    preferred-width: 1280px;
+    preferred-height: 720px;
+
+    card := Card {
+        in-use: root.in-use;
+        CardTitle { text: "Join Xovê"; large: card.large; }
+        CardText { text: "Xovê is invite only. Enter your invite code."; large: card.large; }
+        for line in root.lines: Button { text: "Button " + (line + 1); clicked => { root.did(self.text); } }
+        Field { name: "Invite code"; }
     }
 }

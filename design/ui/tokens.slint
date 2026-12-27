@@ -6,6 +6,7 @@ import "../fonts/IBMPlexMono-Medium.ttf";
 import "../fonts/BricolageGrotesque-Bold.ttf";
 import "../fonts/BricolageGrotesque-ExtraBold.ttf";
 import "../fonts/InterTight-ExtraLight.ttf";
+import "../fonts/InterTight-Medium.ttf";
 
 // What a piece is filled with at rest, pointed at and pressed.
 export struct Shades {
@@ -28,6 +29,12 @@ export global Colours {
     out property <color> white: #f4f3f5;
     out property <color> ink: #111113;
     out property <color> dots: #ffffff1f;
+    // Behind the card of signing in, a little darker than the window. The card lets a light through; with
+    // nothing behind it, it's the same colour everywhere.
+    out property <color> card-ground: #08080a;
+    out property <color> card: #101013c7;
+    out property <color> card-line: #ffffff17;
+    out property <color> card-shadow: #00000099;
     out property <color> selection: #4a4a54;
     // Red is for what is live, and only that.
     out property <color> live: #e5243b;
@@ -96,12 +103,16 @@ export global Type {
     out property <string> body: "IBM Plex Sans";
     out property <string> mono: "IBM Plex Mono";
     out property <string> display: "Bricolage Grotesque";
-    // Only for the big titles of a screen that has nothing else.
+    // Only for the titles of the screens before Xovê is open.
     out property <string> thin: "Inter Tight";
 
     out property <TextStyle> title-where: { family: root.body, size: 12px, weight: 500 };
     out property <TextStyle> alone: { family: root.thin, size: 48px, weight: 200, spacing: -1.44px };
     out property <TextStyle> alone-large: { family: root.thin, size: 65px, weight: 200, spacing: -1.95px };
+    out property <TextStyle> card-title: { family: root.thin, size: 20px, weight: 500, spacing: -0.2px };
+    out property <TextStyle> card-title-large: { family: root.thin, size: 30px, weight: 500, spacing: -0.3px };
+    out property <TextStyle> card-text: { family: root.body, size: 12px, weight: 400 };
+    out property <TextStyle> card-text-large: { family: root.body, size: 17px, weight: 400 };
     out property <TextStyle> title: { family: root.display, size: 30px, weight: 800 };
     out property <TextStyle> heading: { family: root.display, size: 20px, weight: 700 };
     out property <TextStyle> dialog-title: { family: root.display, size: 19px, weight: 800 };
@@ -197,6 +208,33 @@ export global Sizes {
     out property <length> dot: 3.2px;
     out property <float> dots-end: 0.85;
     out property <length> dots-top: 96px;
+    // The card of signing in, for a smaller window and for one as big as full HD: its sides, its corners, the room
+    // inside it, and its shadow.
+    out property <length> card: 306px;
+    out property <length> card-large: 462px;
+    out property <length> card-corner: 18px;
+    out property <length> card-corner-large: 27px;
+    out property <length> card-side: 28px;
+    out property <length> card-side-large: 42px;
+    out property <length> card-top: 37px;
+    out property <length> card-top-large: 55px;
+    out property <length> card-under: 30px;
+    out property <length> card-under-large: 45px;
+    out property <length> card-gap: 9px;
+    out property <length> card-gap-large: 14px;
+    out property <length> card-shadow-down: 27px;
+    out property <length> card-shadow-down-large: 41px;
+    out property <length> card-shadow-blur: 81px;
+    out property <length> card-shadow-blur-large: 122px;
+    // The least room between the card and the window's edge, before it scrolls, and the bar that shows where it is.
+    out property <length> card-room: 24px;
+    out property <length> scroll-bar: 4px;
+    out property <length> scroll-bar-edge: 4px;
+    // The picture of the light behind the card, as parts of the card's width: its size, and how far it starts over
+    // the card's top. `design/src/light.rs` draws it.
+    out property <float> light-width: 2.1647;
+    out property <float> light-height: 1.3176;
+    out property <float> light-over: 0.5088;
     // Xovê's name, at the bottom: the size that keeps its thin lines clear.
     out property <length> word: 26px;
     out property <length> word-width: 74px;

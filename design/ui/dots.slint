@@ -1,0 +1,59 @@
+import { Colours, Motion, Sizes } from "tokens.slint";
+
+// The background of the screens before Xovê is open: dots on a grid that drift, fewer towards the bottom.
+export component Dots inherits Rectangle {
+    // What moves by itself draws the window again, so only while someone is looking.
+    in property <bool> in-use;
+    in property <color> ground: Colours.ground;
+    // Whether they move right now, and for how long they have.
+    out property <bool> moving: root.in-use && !root.still;
+    out property <duration> clock;
+    // How far they've gone to the next square.
+    private property <float> way: mod(root.clock / Motion.drift, 1);
+    // When Windows shows no animations, this one arrives at once.
+    private property <float> probe: 0;
+    private property <bool> still;
+    animate probe { duration: Motion.touch; }
+    init => {
+        root.probe = 1;
+        root.still = root.probe >= 1;
+    }
+
+    // As many as fit in the part where they can be seen, by pieces of 15.
+    private property <int> rows: ceil(root.height * Sizes.dots-end / Sizes.dots) + 1;
+    private property <length> piece: 15 * Sizes.dots;
+    private property <int> pieces: ceil(root.width / root.piece) + 1;
+    clip: true;
+    background: root.ground;
+
+    Timer {
+        interval: Motion.step;
+        running: root.moving;
+        triggered => { root.clock += Motion.step; }
+    }
+
+    // Each dot is a line so short that only its round ends are seen: that moves by parts of a pixel, and a picture doesn't.
+    for index in root.rows * root.pieces: Path {
+        x: (root.way - 0.5) * Sizes.dots + mod(index, root.pieces) * root.piece - Sizes.dot / 2;
+        y: (root.way - 0.5 + floor(index / root.pieces)) * Sizes.dots - Sizes.dot / 2;
+        // Slint fits the grid inside the line's thickness, so each is that much bigger.
+        width: root.piece + Sizes.dot;
+        height: Sizes.dots + Sizes.dot;
+        viewbox-width: root.piece / 1px;
+        viewbox-height: Sizes.dots / 1px;
+        commands: "M0 0h.1m43.9 0h.1m43.9 0h.1m43.9 0h.1m43.9 0h.1m43.9 0h.1m43.9 0h.1m43.9 0h.1m43.9 0h.1m43.9 0h.1m43.9 0h.1m43.9 0h.1m43.9 0h.1m43.9 0h.1m43.9 0h.1";
+        stroke: Colours.dots;
+        stroke-width: Sizes.dot;
+        stroke-line-cap: round;
+    }
+
+    Rectangle {
+        background: @linear-gradient(180deg, root.ground.with-alpha(0) 0%, root.ground.with-alpha(0.5) 60%, root.ground 85%);
+    }
+
+    Rectangle {
+        y: 0;
+        height: Sizes.dots-top;
+        background: @linear-gradient(180deg, root.ground 0%, root.ground 45%, root.ground.with-alpha(0) 100%);
+    }
+}

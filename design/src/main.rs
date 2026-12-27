@@ -1,14 +1,17 @@
 //! Opens the page with every piece. With `--pictures <folder>` it saves a picture of each view there and closes.
-use slint::{ComponentHandle, PhysicalSize, Timer};
+use slint::{Color, ComponentHandle, PhysicalSize, Timer};
 use std::{cell::RefCell, error::Error, fs::File, path::PathBuf, rc::Rc, time::Duration};
-use xove_design::{Page, ToastKind, ToastLine, toasts_of_page};
+use xove_design::{Page, ToastKind, ToastLine, light, toasts_of_page};
 
 /// A picture: its name, the view, and what's open over it (`Page.open-one`'s number).
-const PICTURES: [(&str, i32, i32); 17] = [
+const PICTURES: [(&str, i32, i32); 20] = [
     ("pieces", 0, NOTHING),
     ("states", 1, NOTHING),
     ("icons", 2, NOTHING),
     ("colours", 3, NOTHING),
+    ("card", 5, NOTHING),
+    ("card-lit", 6, NOTHING),
+    ("card-tall", 7, NOTHING),
     ("menu-message", 4, 0),
     ("menu-me", 4, 1),
     ("menu-person", 4, 2),
@@ -22,6 +25,13 @@ const PICTURES: [(&str, i32, i32); 17] = [
     ("toast-warning", 4, NOTHING),
     ("toast-bad", 4, NOTHING),
     ("toast-waiting", 4, NOTHING),
+];
+/// The design's example of a banner.
+const BANNER: [(Color, f32); 4] = [
+    (Color::from_rgb_u8(0x2b, 0x14, 0x60), 0.0),
+    (Color::from_rgb_u8(0x7a, 0x1f, 0x5c), 0.38),
+    (Color::from_rgb_u8(0xe5, 0x24, 0x3b), 0.62),
+    (Color::from_rgb_u8(0xf0, 0xb2, 0x32), 1.0),
 ];
 const NOTHING: i32 = -1;
 /// For a view to be drawn after it's chosen.
@@ -37,6 +47,7 @@ fn main() -> Result<(), Box<dyn Error>> {
         _ => return Err("only `--pictures <folder>` is known".into()),
     };
     let page = Page::new()?;
+    page.set_light(light(&BANNER));
     let toasts = toasts_of_page(&page);
     let said = toasts.clone();
     page.on_say(move |text, kind| match kind {

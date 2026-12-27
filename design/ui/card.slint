@@ -1,0 +1,126 @@
+// The card of signing in, joining and the first login, alone in the middle of the window over the drifting dots.
+import { Dots } from "dots.slint";
+import { Colours, Motion, Sizes, Type } from "tokens.slint";
+import { Words } from "words.slint";
+
+export component Card inherits Rectangle {
+    // A soft light behind its top, that shows through it: `light` in Rust makes one from its colours.
+    in property <image> light;
+    in property <bool> in-use;
+    out property <bool> moving: dots.moving;
+    // For what's inside: the window is as big as full HD.
+    out property <bool> large: root.width >= Sizes.large-width && root.height >= Sizes.large-height;
+
+    private property <length> wide: root.large ? Sizes.card-large : Sizes.card;
+    private property <length> corner: root.large ? Sizes.card-corner-large : Sizes.card-corner;
+    private property <bool> scrolls: page.content-height > page.height;
+
+    clip: true;
+
+    dots := Dots {
+        in-use: root.in-use && root.visible;
+        ground: Colours.card-ground;
+    }
+
+    page := Flickable {
+        width: 100%;
+        height: 100%;
+        // The wheel and the keyboard scroll it, and a press only presses.
+        interactive: false;
+        content-width: self.width;
+        content-height: max(self.height, card.height + 2 * Sizes.card-room);
+
+        card := Rectangle {
+            x: Math.floor((page.width - self.width) / 2 / 1phx) * 1phx;
+            y: Math.floor((page.content-height - self.height) / 2 / 1phx) * 1phx;
+            width: root.wide;
+            height: inside.preferred-height;
+            private property <length> light-x: -(Sizes.light-width - 1) / 2 * self.width;
+            private property <length> light-y: -Sizes.light-over * self.width;
+
+            // From back to front: the light, a solid shape that hides the dots, the light again, only inside that
+            // shape, and the card.
+            if root.light.width > 0: Image {
+                x: card.light-x;
+                y: card.light-y;
+                width: Sizes.light-width * card.width;
+                height: Sizes.light-height * card.width;
+                source: root.light;
+                image-fit: fill;
+            }
+            Rectangle {
+                border-radius: root.corner;
+                background: Colours.card-ground;
+                drop-shadow-color: Colours.card-shadow;
+                drop-shadow-offset-y: root.large ? Sizes.card-shadow-down-large : Sizes.card-shadow-down;
+                drop-shadow-blur: root.large ? Sizes.card-shadow-blur-large : Sizes.card-shadow-blur;
+            }
+            if root.light.width > 0: Rectangle {
+                border-radius: root.corner;
+                clip: true;
+                Image {
+                    x: card.light-x;
+                    y: card.light-y;
+                    width: Sizes.light-width * card.width;
+                    height: Sizes.light-height * card.width;
+                    source: root.light;
+                    image-fit: fill;
+                }
+            }
+            Rectangle {
+                border-radius: root.corner;
+                border-width: Sizes.line;
+                border-color: Colours.card-line;
+                background: Colours.card;
+            }
+
+            inside := VerticalLayout {
+                x: 0;
+                y: 0;
+                width: 100%;
+                alignment: start;
+                padding-left: root.large ? Sizes.card-side-large : Sizes.card-side;
+                padding-right: self.padding-left;
+                padding-top: root.large ? Sizes.card-top-large : Sizes.card-top;
+                padding-bottom: root.large ? Sizes.card-under-large : Sizes.card-under;
+                spacing: root.large ? Sizes.card-gap-large : Sizes.card-gap;
+                @children
+            }
+        }
+    }
+
+    // Where it is, when it doesn't fit.
+    if root.scrolls: Rectangle {
+        private property <length> way: root.height - 2 * Sizes.scroll-bar-edge;
+        x: parent.width - self.width - Sizes.scroll-bar-edge;
+        y: Sizes.scroll-bar-edge - page.content-y / page.content-height * self.way;
+        width: Sizes.scroll-bar;
+        height: page.height / page.content-height * self.way;
+        border-radius: self.width / 2;
+        background: Colours.line-lit;
+    }
+}
+
+// The card's title.
+export component CardTitle inherits Words {
+    in property <bool> large;
+    in property <bool> centred;
+    style: root.large ? Type.card-title-large : Type.card-title;
+    horizontal-alignment: root.centred ? TextHorizontalAlignment.center : TextHorizontalAlignment.left;
+    accessible-role: AccessibleRole.text;
+    accessible-label: root.text;
+}
+
+// What the card explains, in as many lines as it takes.
+export component CardText inherits Text {
+    in property <bool> large;
+    in property <bool> centred;
+    wrap: word-wrap;
+    color: Colours.text-mid;
+    font-family: Type.card-text.family; // own value: `Words` has one line, and this wraps
+    font-size: root.large ? Type.card-text-large.size : Type.card-text.size; // own value: the same
+    line-height-factor: Type.small-wrapped-line;
+    horizontal-alignment: root.centred ? TextHorizontalAlignment.center : TextHorizontalAlignment.left;
+    accessible-role: AccessibleRole.text;
+    accessible-label: root.text;
+}
