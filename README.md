@@ -46,7 +46,7 @@ It's a normal Windows window whose title bar is drawn by Xovê, so moving, snapp
 
 - `app/src/frame.rs` is the only file that talks to Windows about it: which part is the bar, an edge or a button. It's checked by hand on a PC when Slint is updated.
 - `app/src/place.rs` has the rules for where it opens, and `app/src/one.rs` keeps it to one at a time for each API.
-- `app/src/window.rs` joins them to the screen's drawing. It's drawn with Direct3D: Vulkan stretches the picture and stops while the window is resized.
+- `app/src/window.rs` joins them to the screen's drawing, and puts the moving background behind the first screens ([How it looks](docs/design.md#the-first-screens)). It's drawn with Direct3D: Vulkan stretches the picture and stops while the window is resized.
 - When an edge is pulled outward, the new size is drawn before the window has it, so nothing empty shows.
 
 ## When it crashes

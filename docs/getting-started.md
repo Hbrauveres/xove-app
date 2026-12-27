@@ -31,11 +31,11 @@ It says "Connection lost", and tries again by itself. The terminal prints the sa
 ./run pieces
 ```
 
-It opens a page with every piece the app's screens are made of. It needs no API, no video server and no internet. What they are and their rules: [How it looks](design.md).
+It opens a page with every piece the app's screens are made of. It needs no API, no video server and no internet. `./run pieces --measure` fills the screen for about 12 seconds and says how fast the first screens' background is drawn. What they are and their rules: [How it looks](design.md).
 
 ## The API and the video server
 
-Run both as [`xove-api`'s Getting started](https://github.com/Hbrauveres/xove-api/blob/main/docs/getting-started.md) says: steps 1 to 3 for the API, step 4 for the video server. Give the API one more setting, `XOVE_APP_LINK=xove-dev`: the link that its last page opens, which is this app's when the API is on this PC. The window finds the API by itself, within 30 seconds or when you press **Try now**, and asks you to sign in.
+Run both as [`xove-api`'s Getting started](https://github.com/Hbrauveres/xove-api/blob/main/docs/getting-started.md) says: steps 1 to 3 for the API, step 4 for the video server. Give the API one more setting, `XOVE_APP_LINK=xove-dev`: the link that its last page opens, which is this app's when the API is on this PC. The window finds the API by itself, within 30 seconds or when you press **Retry now**, and asks you to sign in.
 
 ## Sign in
 

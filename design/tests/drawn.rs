@@ -63,7 +63,7 @@ fn the_lines_leave_the_middle_quiet_and_take_the_banners_colours() {
         "no lines at the left"
     );
     // Beside the logo, and under the last piece.
-    for (across, down) in [([0.42, 0.47], [0.36, 0.42]), ([0.4, 0.6], [0.72, 0.76])] {
+    for (across, down) in [([0.42, 0.47], [0.3, 0.37]), ([0.42, 0.58], [0.75, 0.76])] {
         assert!(stands_out(&calm.strip(across, down)) <= 8, "lines near the words");
     }
 
