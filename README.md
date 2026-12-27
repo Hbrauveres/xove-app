@@ -40,6 +40,14 @@ A code without the secret is worth nothing, so it doesn't matter who else sees t
 
 The session is kept in a small file that Windows encrypts for the person's account (`app/src/saved.rs`): on another PC, or for another person, it can't be read. Signing out, or a session that ended, deletes it. An empty file beside it, `been-here`, only says that someone has signed in on this PC, for the words of the sign-in screen.
 
+## The first time
+
+Someone new asks to join, with a message or none, and waits for an admin's answer, which comes by itself through the events. Once they're let in they set up their profile, one time only (`Now::opening`): a picture, their name, a line about them, and up to eight accounts somewhere else. Only the name is needed.
+
+- **What can't be sent is said while it's written.** The rules are the API's own, copied in `core/src/rules.rs`; the API still has the last word, and what it says is shown beside what it's about.
+- **The name goes last,** because it closes the step (`finish_set_up`, `core/src/profile.rs`). What was already saved isn't sent again.
+- **A photo is chosen in Windows' own window** (`app/src/choose_file.rs`), and opened away from Xovê's, with its size checked before it's read (`app/src/photo.rs`). It's sent as it is, with the square to cut from it (`core/src/crop.rs`), which is worked out as the web app does.
+
 ## The window
 
 It's a normal Windows window whose title bar is drawn by Xovê, so moving, snapping and resizing are Windows' own work.

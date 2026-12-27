@@ -51,8 +51,8 @@ export component AskToJoin inherits VerticalLayout {
         off: !root.free;
         another => { root.another(); }
     }
-    changed ready => { if self.ready { message.focus(); } }
-    init => { if root.on { message.focus(); } }
+    changed ready => { if self.ready { message.go-on(); } }
+    init => { if root.on { message.go-on(); } }
 }
 
 export component RequestPending inherits VerticalLayout {
