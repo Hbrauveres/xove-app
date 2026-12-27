@@ -36,7 +36,7 @@ It happens in the person's own browser, where they're already signed in to Googl
 3. Windows starts a second Xovê for the link. It hands the link to the one that's open and ends (`app/src/link.rs`).
 4. The open one trades the code and the secret for a session of its own. The browser's session is another one, and neither ends the other.
 
-A code without the secret is worth nothing, so it doesn't matter who else sees the link. Links are believed only while a sign-in is under way, for ten minutes at most; any other only brings the window forward. A link doesn't say which tab of the browser it's from, so when more than one was opened, one that fails leaves the newest going. Each time it opens, Xovê tells Windows that it opens these links, for this person only.
+A code without the secret is worth nothing, so it doesn't matter who else sees the link. Links are believed only while a sign-in is under way, for ten minutes at most; any other only brings the window forward. A link doesn't say which tab of the browser it's from, so when more than one was opened, one that fails leaves the newest going. Each time it opens, Xovê tells Windows that it opens these links, for this person only. The browser asks before it opens it, and calls it by the name written in the program (`app/build.rs`): "Open Xovê?".
 
 The session is kept in a small file that Windows encrypts for the person's account (`app/src/saved.rs`): on another PC, or for another person, it can't be read. Signing out, or a session that ended, deletes it. An empty file beside it, `been-here`, only says that someone has signed in on this PC, for the words of the card.
 
