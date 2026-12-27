@@ -130,9 +130,11 @@ impl Framed {
     pub fn crop(self, view: View) -> Crop {
         let scale = self.scale(view.zoom);
         let [width, height] = self.sides();
+        // One that's too narrow is cut as big as it can be, and the API says it's too small.
+        let tallest = self.tallest().floor().max(1.0);
         let tall = (self.shape.size()[1] / scale)
             .round()
-            .clamp(LEAST.min(height), self.tallest().floor().max(LEAST.min(height)));
+            .clamp(LEAST.min(tallest), tallest);
         let wide = tall * f64::from(self.shape.ratio());
         let from = |all: f64, frame: f64, part: f64, moved: f64| {
             let at = (all - frame / scale) / 2.0 - moved / scale;
@@ -276,5 +278,7 @@ mod tests {
         let corner = banner.crop(banner.within(at(1.0, -9999.0, -9999.0)));
         assert_eq!((corner.x + corner.w, corner.y + corner.h), (3000, 2000));
         assert_eq!(framed(300, 900, Shape::Banner).most(), 100.0 / 64.0);
+        let narrow = framed(100, 1000, Shape::Banner).crop(View::START);
+        assert_eq!((narrow.x, narrow.w, narrow.h), (0, 99, 33));
     }
 }

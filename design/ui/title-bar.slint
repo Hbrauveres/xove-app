@@ -129,6 +129,7 @@ component Cog inherits Rectangle {
         name: @tr("Settings");
         entries: root.entries;
         opens-at: OpensAt.below;
+        gap: Space.snug;
         chosen(id) => { root.chosen(id); }
     }
 }

@@ -108,6 +108,8 @@ fn the_arrows_move_a_dot_and_its_lock_comes_out_to_keep_it() {
     open.press(Key::Tab);
     open.press(Key::RightArrow);
     assert_eq!(open.place(), [51.0, 50.0]);
+    let said = open.piece(DOT).accessible_description();
+    assert_eq!(said.as_deref(), Some("51% across, 50% down"));
     open.send(WindowEvent::KeyPressed {
         text: Key::Shift.into(),
     });

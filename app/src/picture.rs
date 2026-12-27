@@ -18,8 +18,9 @@ use xove_core::{
     api::{Api, Problem},
     crop::{self, Crop, Framed, Photo, Shape, View},
     live::Core,
-    now::Me,
-    profile::{FileKind, Kind, Recent},
+    now::{Banner, Me},
+    profile::{FileKind, Kind, Profile, Recent},
+    room::Code,
 };
 use xove_design::Picture;
 
@@ -75,15 +76,14 @@ impl Open {
 
 /// What the banner's own part hears of its image.
 #[derive(Clone, Copy, Debug)]
-pub enum News {
+pub enum News<'a> {
     /// Another one, another place, or none. `by_hand`: it's being dragged.
-    Placed {
-        by_hand: bool,
-    },
-    Removed,
+    Placed { by_hand: bool },
+    /// With my banner as it is without it.
+    Removed(&'a Banner),
 }
 
-type Tell = Box<dyn Fn(News)>;
+type Tell = Box<dyn Fn(News<'_>)>;
 
 struct Editor {
     kind: Kind,
@@ -91,6 +91,8 @@ struct Editor {
     recent: Vec<(Recent, Picture)>,
     /// Counts what was opened and closed: an answer for something that's gone is dropped.
     turn: u32,
+    /// Who opened it: another person may have signed in before an answer comes.
+    whose: Option<Code>,
 }
 
 /// Everything here is on the window's thread. What takes time is done on `work`.
@@ -115,6 +117,7 @@ pub fn connect(window: &AppWindow, work: &Handle, api: &Api, core: &Core) -> Des
             open: None,
             recent: Vec::new(),
             turn: 0,
+            whose: None,
         })),
         work: work.clone(),
         api: api.clone(),
@@ -179,19 +182,30 @@ impl Desk {
     }
 
     /// Who hears of the banner's image.
-    pub fn tell(&self, whom: impl Fn(News) + 'static) {
+    pub fn tell(&self, whom: impl Fn(News<'_>) + 'static) {
         let _ = self.news.set(Box::new(whom));
     }
 
-    fn told(&self, news: News) {
+    fn told(&self, news: News<'_>) {
         let banner = self.editor.borrow().kind == Kind::Banner;
         if let Some(tell) = self.news.get().filter(|_| banner) {
             tell(news);
         }
     }
 
+    /// Whether what was open at this turn still is, for the same person.
+    pub fn same(&self, turn: u32) -> bool {
+        let editor = self.editor.borrow();
+        editor.turn == turn && editor.whose == self.me().map(|me| me.code)
+    }
+
     pub fn me(&self) -> Option<Me> {
         self.core.now().borrow().me.clone()
+    }
+
+    /// Everything that shows me hears of it.
+    pub fn my_banner(&self, whose: Code, banner: &Banner) {
+        self.core.my_banner(whose, banner.clone());
     }
 
     /// Opens on the one in use, where it was left. Nothing of the last time is there, and it may have been someone else's.
@@ -200,6 +214,7 @@ impl Desk {
             let mut editor = self.editor.borrow_mut();
             editor.kind = kind;
             editor.recent.clear();
+            editor.whose = self.me().map(|me| me.code);
         }
         self.screen(|_, screen| {
             screen.set_for_banner(kind == Kind::Banner);
@@ -216,7 +231,7 @@ impl Desk {
     async fn load(self, open: bool) {
         let turn = self.editor.borrow().turn;
         let read = self.read_recent(turn).await;
-        if self.editor.borrow().turn != turn {
+        if !self.same(turn) {
             return;
         }
         if !read {
@@ -250,7 +265,7 @@ impl Desk {
             Ok(all)
         });
         let answer = reading.await;
-        if self.editor.borrow().turn != turn {
+        if !self.same(turn) {
             return true;
         }
         let read = answer.is_ok();
@@ -352,13 +367,13 @@ impl Desk {
         self.screen(|_, screen| screen.set_busy(true));
         let path = choose_file::picture(owner.address()).await;
         // Closed meanwhile: what's there now is someone else's to say.
-        if self.editor.borrow().turn != turn {
+        if !self.same(turn) {
             return;
         }
         if let Some(path) = path {
             self.say("");
             let read = self.read(path).await;
-            if self.editor.borrow().turn != turn {
+            if !self.same(turn) {
                 return;
             }
             match read {
@@ -441,7 +456,7 @@ impl Desk {
             return;
         }
         match answer {
-            Ok(()) => {
+            Ok(_) => {
                 self.has(face);
                 self.close();
             }
@@ -464,7 +479,7 @@ impl Desk {
 
     /// Whether it's still the same one that's open.
     pub fn is_done(&self, turn: u32) -> bool {
-        let same = self.editor.borrow().turn == turn;
+        let same = self.same(turn);
         if same {
             self.screen(|_, screen| {
                 screen.set_busy(false);
@@ -475,27 +490,27 @@ impl Desk {
     }
 
     /// The photo with its place. Once it's there it isn't sent again, unless it changes.
-    pub async fn send(&self) -> Result<(), Problem> {
+    pub async fn send(&self) -> Result<Option<Profile>, Problem> {
         let sending = {
             let editor = self.editor.borrow();
             let open = editor.open.as_ref();
             open.map(|open| (editor.turn, editor.kind, open.from.clone(), open.crop()))
         };
         let Some((turn, kind, from, crop)) = sending else {
-            return Ok(());
+            return Ok(None);
         };
-        self.ask(async move |api| match from {
+        let sending = self.ask(async move |api| match from {
             From::File(bytes, file) => api.send_image(kind, bytes.into(), file, crop).await,
             From::Used(code) => api.cut_image(kind, &code, crop).await,
-        })
-        .await?;
+        });
+        let answer = sending.await?;
         let mut editor = self.editor.borrow_mut();
         if editor.turn == turn
             && let Some(open) = &mut editor.open
         {
             open.was = Some(crop);
         }
-        Ok(())
+        Ok(Some(answer))
     }
 
     async fn remove(self) {
@@ -506,13 +521,16 @@ impl Desk {
             (editor.turn, editor.kind)
         };
         let answer = self.ask(async move |api| api.remove_image(kind).await).await;
-        if self.editor.borrow().turn != turn {
+        if !self.same(turn) {
             return;
         }
-        if let Err(problem) = answer {
-            self.screen(|_, screen| screen.set_busy(false));
-            return self.failed(problem);
-        }
+        let answer = match answer {
+            Ok(answer) => answer,
+            Err(problem) => {
+                self.screen(|_, screen| screen.set_busy(false));
+                return self.failed(problem);
+            }
+        };
         // The one that was in use is now there to choose again.
         for (recent, _) in &mut self.editor.borrow_mut().recent {
             recent.in_use = false;
@@ -521,13 +539,13 @@ impl Desk {
             Kind::Picture => self.has(None),
             Kind::Banner => {
                 self.screen(|_, screen| screen.set_in_use(false));
-                self.told(News::Removed);
+                self.told(News::Removed(&answer.banner));
             }
         }
         self.show(None);
         let turn = self.editor.borrow().turn;
         self.read_recent(turn).await;
-        if self.editor.borrow().turn == turn {
+        if self.same(turn) {
             self.screen(|_, screen| screen.set_busy(false));
         }
     }

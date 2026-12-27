@@ -8,7 +8,7 @@ use slint::{Color, ComponentHandle, Global, Image, Model, ModelRc, VecModel};
 use std::{cell::RefCell, rc::Rc};
 use xove_core::{
     api::Problem,
-    now::{Banner, Colours, ColoursKind, Dot, Me},
+    now::{Banner, Colours, ColoursKind, Dot},
     profile::{Kind, Look, Shows},
 };
 use xove_design::{
@@ -132,15 +132,8 @@ fn dot(spot: &Spot) -> Dot {
         colour: written(spot.colour),
         x: spot.x,
         y: spot.y,
-        // The API keeps whole ones.
-        strength: spot.strength.round(),
+        strength: spot.strength,
     }
-}
-
-/// My banner as the API has it. After saving, what I saved, until the API tells of it.
-struct Mine {
-    me: Me,
-    banner: Banner,
 }
 
 struct Editor {
@@ -148,7 +141,6 @@ struct Editor {
     desk: Desk,
     rows: Rc<VecModel<BannerColour>>,
     draft: RefCell<Option<Draft>>,
-    mine: RefCell<Option<Mine>>,
     random: RefCell<Random>,
     /// The image was sent, and what's after it wasn't yet.
     image_sent: std::cell::Cell<bool>,
@@ -160,7 +152,6 @@ pub fn connect(window: &AppWindow, desk: &Desk) {
         desk: desk.clone(),
         rows: Rc::new(VecModel::from(vec![BannerColour::default(); MOST])),
         draft: RefCell::default(),
-        mine: RefCell::default(),
         random: RefCell::new(Random::any()),
         image_sent: std::cell::Cell::default(),
     });
@@ -171,7 +162,7 @@ pub fn connect(window: &AppWindow, desk: &Desk) {
     let here = editor.clone();
     desk.tell(move |news| match news {
         News::Placed { by_hand } => here.show(by_hand),
-        News::Removed => here.removed(),
+        News::Removed(banner) => here.removed(banner),
     });
 
     let here = editor.clone();
@@ -264,17 +255,9 @@ pub fn connect(window: &AppWindow, desk: &Desk) {
 impl Editor {
     fn start(&self) {
         let Some(me) = self.desk.me() else { return };
-        let mut mine = self.mine.borrow_mut();
-        if mine.as_ref().is_none_or(|mine| mine.me != me) {
-            let banner = me.banner.clone();
-            *mine = Some(Mine { me, banner });
-        }
-        let Some(Mine { me, banner }) = &*mine else { return };
-        *self.draft.borrow_mut() = Some(Draft::of(banner, me.code.as_str()));
+        *self.draft.borrow_mut() = Some(Draft::of(&me.banner, me.code.as_str()));
         self.image_sent.set(false);
-        let has_image = banner.picture.is_some();
-        drop(mine);
-        self.desk.start(Kind::Banner, has_image);
+        self.desk.start(Kind::Banner, me.banner.picture.is_some());
         self.show(false);
         if let Some(window) = self.window.upgrade() {
             MyProfile::get(&window).set_view(ProfileView::Banner);
@@ -326,7 +309,11 @@ impl Editor {
         screen.set_tab(draft.tab);
         screen.set_pixels(draft.pixels);
         screen.set_all_kept(draft.palette.all_kept());
-        screen.set_can_save(draft.can_save(self.desk.has_open(), self.desk.changed()));
+        screen.set_can_save(draft.can_save(
+            // One that couldn't be seen is there all the same.
+            self.desk.has_open() || images.get_in_use(),
+            self.desk.changed(),
+        ));
         Scene::get(&window).set_by_hand(by_hand);
         let on_image = draft.tab == BannerTab::Image;
         let image = on_image.then(|| self.desk.cut()).flatten();
@@ -339,15 +326,14 @@ impl Editor {
     }
 
     /// The image is gone from the API: the colours show, wherever my banner does.
-    fn removed(&self) {
-        let (mut mine, mut draft) = (self.mine.borrow_mut(), self.draft.borrow_mut());
-        let (Some(mine), Some(draft)) = (&mut *mine, &mut *draft) else {
-            return;
-        };
-        mine.banner.picture = None;
-        mine.banner.shows = None;
-        draft.was.tab = BannerTab::Colours;
-        self.has(&mine.banner, painted(None, &draft.was.spots));
+    fn removed(&self, banner: &Banner) {
+        if let Some(me) = self.desk.me() {
+            self.desk.my_banner(me.code, banner);
+        }
+        if let Some(draft) = &mut *self.draft.borrow_mut() {
+            draft.was.tab = BannerTab::Colours;
+            self.has(banner, painted(None, &draft.was.spots));
+        }
     }
 
     /// My banner from now on, on every screen of mine.
@@ -362,24 +348,28 @@ impl Editor {
     }
 
     async fn save(self: Rc<Self>) {
-        let Some(turn) = self.desk.begins_to_save() else {
+        let (Some(me), Some(turn)) = (self.desk.me(), self.desk.begins_to_save()) else {
             return;
         };
-        let answer = self.send().await;
+        let mut banner = None;
+        let answer = self.send(turn, &mut banner).await;
+        // Also when only a part was taken, or nobody waits for it any more.
+        if let Some(banner) = &banner {
+            self.desk.my_banner(me.code, banner);
+        }
         if !self.desk.is_done(turn) {
             return;
         }
+        let (Some(window), all) = (self.window.upgrade(), answer.is_ok()) else {
+            return;
+        };
+        if let Some(banner) = &banner {
+            let shown = BannerEditor::get(&window).get_shown();
+            let image = || painted(self.desk.cut(), &[]);
+            self.has(banner, if all { Some(shown) } else { image() });
+        }
         match answer {
-            Ok(()) => {
-                let shown = self
-                    .window
-                    .upgrade()
-                    .map(|window| BannerEditor::get(&window).get_shown());
-                if let Some(mine) = &*self.mine.borrow() {
-                    self.has(&mine.banner, shown);
-                }
-                self.desk.close();
-            }
+            Ok(()) => self.desk.close(),
             Err(problem) => {
                 self.desk.failed(problem);
                 self.show(false);
@@ -388,14 +378,13 @@ impl Editor {
     }
 
     /// The image first, and only if it's another one or in another place. If what's after it fails, the next try goes on
-    /// from there.
-    async fn send(&self) -> Result<(), Problem> {
+    /// from there. `banner` is what the API has after each.
+    async fn send(&self, turn: u32, banner: &mut Option<Banner>) -> Result<(), Problem> {
         if self.desk.changed() {
-            self.desk.send().await?;
+            *banner = self.desk.send().await?.map(|mine| mine.banner);
             self.image_sent.set(true);
-            if let Some(mine) = &mut *self.mine.borrow_mut() {
-                mine.banner.picture = Some(String::new());
-                mine.banner.shows = Some("image".into());
+            if !self.desk.same(turn) {
+                return Ok(());
             }
         }
         let look = self
@@ -403,18 +392,9 @@ impl Editor {
             .borrow()
             .as_ref()
             .and_then(|draft| draft.look(self.image_sent.get()));
-        let Some(look) = look else { return Ok(()) };
-        let sent = look.clone();
-        self.desk
-            .ask(async move |api| api.save_banner_look(&sent).await)
-            .await?;
-        if let Some(mine) = &mut *self.mine.borrow_mut() {
-            let banner = &mut mine.banner;
-            if let Some(shows) = look.shows {
-                banner.shows = Some(if shows == Shows::Image { "image" } else { "colours" }.into());
-            }
-            banner.colours = look.colours.or(banner.colours.take());
-            banner.pixels = look.pixels.unwrap_or(banner.pixels);
+        if let Some(look) = look {
+            let saving = self.desk.ask(async move |api| api.save_banner_look(&look).await);
+            *banner = Some(saving.await?.banner);
         }
         Ok(())
     }

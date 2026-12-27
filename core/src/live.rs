@@ -2,7 +2,8 @@
 use crate::{
     api::{Incoming, Problem},
     event::{self, Event},
-    now::{Access, Link, Me, Now, Seat},
+    now::{Access, Banner, Link, Me, Now, Seat},
+    room::Code,
 };
 use eventsource_stream::Eventsource;
 use futures_util::StreamExt;
@@ -48,6 +49,8 @@ enum Ask {
     ItsMe,
     /// My profile is set up, with this name.
     SetUp(String),
+    /// The banner of the one who has this code, as the API has it now.
+    MyBanner(Code, Banner),
     /// I asked to join, and the API took it.
     AskedToJoin,
     SignOut,
@@ -115,6 +118,11 @@ impl Core {
     /// The API has my profile: it never comes first again.
     pub fn set_up(&self, name: String) {
         self.ask(Ask::SetUp(name));
+    }
+
+    /// I changed my banner, and this is what the API answered.
+    pub fn my_banner(&self, whose: Code, banner: Banner) {
+        self.ask(Ask::MyBanner(whose, banner));
     }
 
     /// The API has my request. Its event says the same, and may come before or after.
@@ -489,6 +497,7 @@ impl<S: Server> Follower<S> {
                     (me.name, me.set_up) = (name, false);
                 }
             }),
+            Ask::MyBanner(whose, banner) => self.change(|now| now.with_banner(&whose, banner)),
             Ask::AskedToJoin => self.change(|now| {
                 if let Some(me) = &mut now.me
                     && matches!(me.access, Access::None | Access::Declined)
@@ -1393,5 +1402,36 @@ pub(crate) mod tests {
         core.set_up("Ana Lu".into());
         assert_eq!(now().await, Opening::Done);
         assert_eq!(core.now().borrow().me.as_ref().unwrap().name, "Ana Lu");
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn a_new_banner_stays_when_something_else_of_mine_changes() {
+        let api = MadeUp::new();
+        let line = api.will_connect();
+        let (core, _work) = following(&api);
+        whole(&line, "MEMBER", true);
+        pass(0).await;
+        let mine = Banner {
+            pixels: true,
+            ..Banner::default()
+        };
+        let code: Code = serde_json::from_str("\"AAAAAAAA\"").unwrap();
+        core.my_banner(code, mine.clone());
+        say(
+            &line,
+            "person.changed",
+            r#"{"code":"AAAAAAAA","name":"Ana","picture":"/api/p2"}"#,
+        );
+        pass(0).await;
+        let me = || core.now().borrow().me.clone().unwrap();
+        assert_eq!(
+            (me().banner, me().picture.as_deref()),
+            (mine.clone(), Some("/api/p2"))
+        );
+        // An answer that comes once someone else is there isn't theirs.
+        let hers: Code = serde_json::from_str("\"BBBBBBBB\"").unwrap();
+        core.my_banner(hers, Banner::default());
+        pass(0).await;
+        assert_eq!(me().banner, mine);
     }
 }

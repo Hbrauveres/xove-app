@@ -50,7 +50,9 @@ export global BannerEditor {
 
 export component PlaceBanner inherits VerticalLayout {
     in property <bool> ready;
-    private property <bool> free: root.ready && !PictureEditor.busy;
+    // The image may still be on its way: the colours don't wait for it.
+    private property <bool> free: root.ready && !PictureEditor.saving;
+    private property <bool> image-free: root.free && !PictureEditor.busy;
     private property <bool> on-image: BannerEditor.tab == BannerTab.image;
     private property <bool> filled: PictureEditor.photo.width > 0;
     private property <float> part: Scene.part;
@@ -92,7 +94,7 @@ export component PlaceBanner inherits VerticalLayout {
                     name: root.filled ? @tr("Your banner") : @tr("Choose a banner");
                     filled: root.filled;
                     border-radius: Sizes.column-corner * root.part;
-                    off: !root.free || !root.on-image;
+                    off: !root.image-free || !root.on-image;
                     moved(x, y) => { PictureEditor.moved(x, y); }
                     wheel(pixels, x, y) => { PictureEditor.wheel(pixels, x, y); }
                     wanted => { PictureEditor.choose(); }
@@ -204,7 +206,7 @@ export component PlaceBanner inherits VerticalLayout {
                     icon: Icons.zoom-out;
                     width: Sizes.column-magnifier * root.part;
                     icon-size: Sizes.icon-large * root.part;
-                    off: !root.free || !root.filled || PictureEditor.zoom <= 1;
+                    off: !root.image-free || !root.filled || PictureEditor.zoom <= 1;
                     clicked => { PictureEditor.zoom-to(PictureEditor.zoom - 0.2); }
                 }
                 VerticalLayout {
@@ -216,7 +218,7 @@ export component PlaceBanner inherits VerticalLayout {
                         most: PictureEditor.most;
                         step: 0.05;
                         said: round(PictureEditor.zoom * 100) + "%";
-                        off: !root.free || !root.filled || PictureEditor.most <= 1;
+                        off: !root.image-free || !root.filled || PictureEditor.most <= 1;
                         asks(value) => { PictureEditor.zoom-to(value); }
                     }
                 }
@@ -225,7 +227,7 @@ export component PlaceBanner inherits VerticalLayout {
                     icon: Icons.zoom-in;
                     width: Sizes.column-magnifier * root.part;
                     icon-size: Sizes.icon-large * root.part;
-                    off: !root.free || !root.filled || PictureEditor.zoom >= PictureEditor.most;
+                    off: !root.image-free || !root.filled || PictureEditor.zoom >= PictureEditor.most;
                     clicked => { PictureEditor.zoom-to(PictureEditor.zoom + 0.2); }
                 }
                 Words {
@@ -252,7 +254,7 @@ export component PlaceBanner inherits VerticalLayout {
                             name: @tr("Add a new banner");
                             adds: true;
                             strip: true;
-                            off: !root.free;
+                            off: !root.image-free;
                             clicked => { PictureEditor.choose(); }
                         }
                         for one[index] in PictureEditor.recent: RecentPicture {
@@ -260,7 +262,7 @@ export component PlaceBanner inherits VerticalLayout {
                             picture: one.picture;
                             on: one.chosen;
                             strip: true;
-                            off: !root.free;
+                            off: !root.image-free;
                             clicked => { PictureEditor.pick(index); }
                         }
                     }
@@ -331,7 +333,7 @@ export component PlaceBanner inherits VerticalLayout {
                     text: root.filled ? @tr("Change") : @tr("Choose");
                     mark-space: self.mark + Space.snug * root.part;
                     width: self.preferred-width + self.mark-space;
-                    off: !root.free || !root.on-image;
+                    off: !root.image-free || !root.on-image;
                     clicked => { PictureEditor.choose(); }
                     Icon { x: change.mark-x; y: (parent.height - self.height) / 2; shape: Icons.picture; size: change.mark; }
                 }
@@ -343,7 +345,7 @@ export component PlaceBanner inherits VerticalLayout {
                     width: Sizes.column-tool * root.part;
                     icon-size: Sizes.icon-large * root.part;
                     border-radius: Sizes.column-corner * root.part;
-                    off: !root.free || !root.on-image || !PictureEditor.in-use;
+                    off: !root.image-free || !root.on-image || !PictureEditor.in-use;
                     clicked => { PictureEditor.asks-to-remove += 1; }
                 }
             }
@@ -357,7 +359,7 @@ export component PlaceBanner inherits VerticalLayout {
         ColumnTool {
             text: PictureEditor.saving ? @tr("Saving") : @tr("Save");
             kind: ButtonKind.main;
-            off: !root.free || !BannerEditor.can-save;
+            off: !root.image-free || !BannerEditor.can-save;
             clicked => { BannerEditor.save(); }
         }
     }

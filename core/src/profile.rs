@@ -4,7 +4,7 @@ use crate::{
     crop::{Crop, Shape},
     live::Server,
     networks::Account,
-    now::Colours,
+    now::{Banner, Colours},
 };
 use bytes::Bytes;
 use reqwest::{
@@ -18,8 +18,11 @@ use serde_json::json;
 pub const LARGEST_FILE: u64 = 5 * 1024 * 1024;
 
 /// What a person says of themselves.
-#[derive(Clone, Debug, Default, PartialEq, Eq, Deserialize)]
+#[derive(Clone, Debug, Default, PartialEq, Deserialize)]
 pub struct Profile {
+    /// Only my own answers have it, after a change.
+    #[serde(flatten)]
+    pub banner: Banner,
     pub name: String,
     pub about: Option<String>,
     #[serde(default)]
@@ -233,9 +236,9 @@ impl Api {
         read(call.await?).await.map(profile)
     }
 
-    pub async fn save_banner_look(&self, look: &Look) -> Result<(), Problem> {
+    pub async fn save_banner_look(&self, look: &Look) -> Result<Profile, Problem> {
         let call = self.change(Method::PUT, "/api/me/banner-look", |call| call.json(look));
-        call.await.map(drop)
+        read(call.await?).await.map(profile)
     }
 }
 
@@ -323,7 +326,7 @@ mod tests {
             &["delete /api/me/banner "],
             &[
                 "put /api/me/banner-look ",
-                r##"{"shows":"image","colours":{"type":"spots","colours":[{"colour":"#102030","x":10.5,"y":20.0,"strength":30.0}]},"pixels":true}"##,
+                r##"{"shows":"image","colours":{"type":"spots","colours":[{"colour":"#102030","x":10.5,"y":20.0,"strength":30}]},"pixels":true}"##,
             ],
         ]) {
             for part in parts {

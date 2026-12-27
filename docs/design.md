@@ -85,7 +85,7 @@ A window that uses any of these ends with `Above { }`, its last piece. It tells 
 
 - **In its middle, where the person is:** a room with its tile, or a page's name. It's centred on the window, takes at most 40% of it, and a longer name ends in "…". Before they're anywhere, it's empty.
 - **At the right, minimize, maximize and close,** each 46 px wide like Windows' own, with signs in lines of whole pixels at any display scale. × turns red when pointed at.
-- **Left of them, a cog when there's something to set** (`settings`): on the first screens, only the mouse's effect on the background. It opens a menu under it. Without anything to set there's no cog.
+- **Left of them, a cog when there's something to set** (`settings`): on the first screens, only the mouse's effect on the background. It opens a menu under it, which ends where the cog does. Without anything to set there's no cog.
 - **In the app, Windows has the mouse over the bar,** or it couldn't show its layouts over maximize. So the window says which button is pointed at and pressed (`pointed`, `pressed`), and a press on the bar closes an open menu.
 - **`FillsScreen` goes around everything in the window.** Escape leaves full screen, after closing whatever is open.
 

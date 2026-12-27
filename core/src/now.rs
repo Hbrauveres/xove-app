@@ -77,6 +77,8 @@ pub struct Dot {
     pub colour: String,
     pub x: f64,
     pub y: f64,
+    /// The API keeps whole ones.
+    #[serde(serialize_with = "whole")]
     pub strength: f64,
 }
 
@@ -89,6 +91,11 @@ impl Banner {
 }
 
 /// Where I stand with the room.
+#[allow(clippy::trivially_copy_pass_by_ref)]
+fn whole<S: serde::Serializer>(strength: &f64, to: S) -> Result<S::Ok, S::Error> {
+    to.serialize_u8(strength.round() as u8)
+}
+
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Deserialize)]
 #[serde(tag = "status", rename_all = "lowercase")]
 pub enum Seat {
@@ -232,6 +239,13 @@ impl Now {
             }
         }
         self
+    }
+
+    /// The banner as the API has it after I changed it. Nothing comes to say so.
+    pub fn with_banner(&mut self, whose: &Code, banner: Banner) {
+        if let Some(me) = self.me.as_mut().filter(|me| me.code == *whose) {
+            me.banner = banner;
+        }
     }
 
     pub fn signed_out(session_ended: bool) -> Self {

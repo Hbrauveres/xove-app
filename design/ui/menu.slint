@@ -229,6 +229,7 @@ export component PopMenu inherits Rectangle {
     in property <string> person-initials;
     in property <string> person-code;
     in property <OpensAt> opens-at;
+    in property <length> gap: Space.tiny;
     in property <length> wide: Sizes.menu;
     out property <bool> is-open: pop.is-open;
     callback chosen(id: string);
@@ -296,6 +297,7 @@ export component PopMenu inherits Rectangle {
         wide: root.wide;
         tall: root.tall;
         opens-at: root.at-point ? OpensAt.point : root.opens-at;
+        gap: root.gap;
         point-x: root.point-x;
         point-y: root.point-y;
         count: root.entries.length;

@@ -1014,12 +1014,14 @@ mod tests {
         let _here = work.enter();
         // The look isn't taken while this is so.
         static REFUSES: AtomicBool = AtomicBool::new(false);
+        const COLOURS: &str = r##""bannerColours":{"type":"spots","colours":[{"colour":"#102030","x":10,"y":20,"strength":30}]}"##;
+        static BANNER: std::sync::Mutex<String> = std::sync::Mutex::new(String::new());
+        *BANNER.lock().unwrap() = format!(r#""banner":"/api/b","bannerShows":"image",{COLOURS}"#);
         let (api, changes) = made_up::api(|what| match what {
-            "GET /api/me" => Answer::ok(
-                r##"{"code":"CZ7ZYB3S","name":"Hugo","picture":"/api/p","status":"MEMBER","setUp":true,
-                    "banner":"/api/b","bannerColours":{"type":"spots","colours":[
-                    {"colour":"#102030","x":10,"y":20,"strength":30}]},"bannerShows":"image"}"##,
-            ),
+            "GET /api/me" => Answer::ok(format!(
+                r#"{{"code":"CZ7ZYB3S","name":"Hugo","picture":"/api/p","status":"MEMBER","setUp":true,{}}}"#,
+                BANNER.lock().unwrap()
+            )),
             "GET /api/me/picture/recent" | "GET /api/me/banner/recent" => Answer::ok(
                 r#"[{"code":"R1","width":600,"height":300,"crop":{"x":0,"y":0,"w":300,"h":100},"inUse":true,
                     "original":"/api/o1","cut":"/api/c1"},
@@ -1028,7 +1030,22 @@ mod tests {
             ),
             "GET /api/o1" | "GET /api/c1" => Answer::ok(png([200, 0, 0, 255])),
             "PUT /api/me/banner-look" if REFUSES.load(SeqCst) => Answer::no(503),
-            what if !what.starts_with("GET") => Answer::ok(r#"{"profile":{"name":"Hugo"}}"#),
+            what if !what.starts_with("GET") => {
+                let mut banner = BANNER.lock().unwrap();
+                match what {
+                    "PUT /api/me/banner/crop" => {
+                        *banner = format!(r#""banner":"/api/b2","bannerShows":"image",{COLOURS}"#)
+                    }
+                    "PUT /api/me/banner-look" => {
+                        *banner = format!(
+                            r#""banner":"/api/b2","bannerShows":"colours","bannerPixels":true,{}"#,
+                            COLOURS.replace("#102030", "#ff0000")
+                        );
+                    }
+                    _ => {}
+                }
+                Answer::ok(format!(r#"{{"profile":{{"name":"Hugo",{banner}}}}}"#))
+            }
             _ => Answer::no(404),
         });
         let (core, following) = live::start(api.clone());
@@ -1080,6 +1097,10 @@ mod tests {
             let first = sent();
             let asked: Vec<_> = first.iter().map(|(what, _)| what.as_str()).collect();
             assert_eq!(asked, ["PUT /api/me/banner/crop", "PUT /api/me/banner-look"]);
+            // What the API took already shows, whatever comes next.
+            assert_eq!(mine.get_banner_kind(), BannerKind::Image);
+            let kept = || now.borrow().me.as_ref().unwrap().banner.clone();
+            until("it's told", || kept().picture.as_deref() == Some("/api/b2")).await;
             // The next try sends only what's missing.
             REFUSES.store(false, SeqCst);
             editor.invoke_save();
@@ -1096,6 +1117,8 @@ mod tests {
             }
             assert_eq!(mine.get_banner_kind(), BannerKind::Colours);
             assert_eq!(window.get_person().banner, editor.get_shown());
+
+            until("it's told again", || kept().pixels).await;
 
             // Opened again, it's as it was saved. Left, nothing of it stays.
             mine.invoke_change_banner();

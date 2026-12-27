@@ -189,6 +189,14 @@ fn its_cog_opens_what_can_be_set_and_isnt_there_without_any() {
     );
     open.click("Settings");
     assert_eq!(cog.accessible_expanded(), Some(true));
+    // It hangs from the cog, and ends where the cog does.
+    let menu = open
+        .all("Settings")
+        .into_iter()
+        .find(|piece| piece.size().width > 100.0)
+        .unwrap();
+    assert_eq!(menu.absolute_position().x + menu.size().width, 1096.0 + 46.0);
+    assert_eq!(menu.absolute_position().y, 36.0 + 8.0);
     // It stays open, so what it does can be seen.
     for on in [true, false] {
         open.click("Waves");

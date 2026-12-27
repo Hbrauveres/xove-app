@@ -175,7 +175,7 @@ export component ColourDot inherits Rectangle {
         background: root.colour;
         accessible-role: button;
         accessible-label: @tr("Colour {}'s place", root.number);
-        accessible-description: root.keeps ? @tr("Kept") : "";
+        accessible-description: root.keeps ? @tr("Kept") : @tr("{}% across, {}% down", round(root.at-x), round(root.at-y));
         accessible-enabled: !root.off;
         Words {
             text: root.number;
