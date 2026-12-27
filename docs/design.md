@@ -102,7 +102,7 @@ A window that uses any of these ends with `Above { }`, its last piece. It tells 
 - **It's a little see-through,** so the light behind it shows. The dots stop at its edge: a solid shape under the card hides them.
 - **A person's banner goes across its top** and fades out, with their face over its end (`CardPerson`). `banner()` in Rust takes the picture and gives both the banner and its light, so one never comes without the other.
 - **That light has two parts,** both of the banner's own colours: a bright rim close to the card, made as the light around a stream is (`ambilight.rs`), and a wide, dim haze behind it. Both go on down the card's sides past the banner's end, so they hold the card's top instead of ending in round blobs. They're one small picture, made once, that the window stretches.
-- **What's in it comes in groups.** `CardWords` keeps Xovê's mark, the title and what it explains together, and what's under them at a distance. `CardCode` is a code to write with its name over it, `CardButton` a button as wide as the card, and `CardOr` goes between two ways to go on. A person's card has their face instead of the mark.
+- **What's in it comes in groups.** `CardWords` keeps Xovê's mark, the title and what it explains together, and what's under them at a distance. `CardCode` is a code to write with its name over it and a clearly generic example in it (`XXXX-XXXX`), `CardButton` a button as wide as the card, and `CardOr` goes between two ways to go on. A person's card has their face instead of the mark.
 - **When it doesn't fit,** it stays whole in the window and its content scrolls inside it.
 
 ## The keyboard and screen readers
