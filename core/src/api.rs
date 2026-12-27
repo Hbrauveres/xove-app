@@ -16,7 +16,7 @@ use tokio::time::timeout;
 use url::Url;
 
 /// How long a call may take before the API counts as not reached.
-const PATIENCE: Duration = Duration::from_secs(10);
+pub(crate) const PATIENCE: Duration = Duration::from_secs(10);
 
 /// Signing out waits less: the app is signed out whatever the answer.
 const GOODBYE: Duration = Duration::from_secs(3);
@@ -123,7 +123,7 @@ impl Api {
         read(self.post("/api/livekit/token", None).await?).await
     }
 
-    fn request(&self, method: Method, path: &str) -> Result<RequestBuilder, Problem> {
+    pub(crate) fn request(&self, method: Method, path: &str) -> Result<RequestBuilder, Problem> {
         let url = self.address.join(path).map_err(|_| Problem::NotReached)?;
         // Without it the API makes a session of nobody for each no, to remember what a page wanted.
         Ok(self
@@ -133,15 +133,26 @@ impl Api {
     }
 
     async fn post(&self, path: &str, body: Option<Value>) -> Result<Response, Problem> {
-        let mut call = self.request(Method::POST, path)?;
+        self.change(Method::POST, path, |call| match &body {
+            Some(body) => call.json(body),
+            None => call,
+        })
+        .await
+    }
+
+    /// A call that changes something.
+    pub(crate) async fn change(
+        &self,
+        method: Method,
+        path: &str,
+        fill: impl FnOnce(RequestBuilder) -> RequestBuilder,
+    ) -> Result<Response, Problem> {
+        let mut call = self.request(method, path)?.timeout(PATIENCE);
         // The API gives this with `me`, and wants it back: another site's page couldn't read it.
         if let Some(token) = self.cookies.value("XSRF-TOKEN", &self.address) {
             call = call.header("X-XSRF-TOKEN", token);
         }
-        if let Some(body) = body {
-            call = call.json(&body);
-        }
-        answered(call.timeout(PATIENCE).send().await).await
+        answered(fill(call).send().await).await
     }
 }
 
@@ -239,7 +250,7 @@ impl Server for Api {
 }
 
 /// The answer when it's a yes; otherwise what went wrong.
-async fn answered(answer: reqwest::Result<Response>) -> Result<Response, Problem> {
+pub(crate) async fn answered(answer: reqwest::Result<Response>) -> Result<Response, Problem> {
     #[derive(Deserialize)]
     struct Said {
         detail: String,
@@ -258,12 +269,12 @@ async fn answered(answer: reqwest::Result<Response>) -> Result<Response, Problem
     }
 }
 
-async fn read<T: DeserializeOwned>(answer: Response) -> Result<T, Problem> {
+pub(crate) async fn read<T: DeserializeOwned>(answer: Response) -> Result<T, Problem> {
     answer.json().await.map_err(|_| Problem::NotReached)
 }
 
 #[cfg(test)]
-mod tests {
+pub(crate) mod tests {
     use super::*;
     use tokio::io::{AsyncReadExt, AsyncWriteExt};
     use tokio::net::TcpListener;
@@ -272,7 +283,9 @@ mod tests {
 
     /// An API that gives each caller the next of `answers` (status and headers, then body), and hands back what
     /// it was asked.
-    async fn api(answers: Vec<(&'static str, &'static str)>) -> (Api, tokio::task::JoinHandle<Vec<String>>) {
+    pub(crate) async fn api(
+        answers: Vec<(&'static str, &'static str)>,
+    ) -> (Api, tokio::task::JoinHandle<Vec<String>>) {
         let door = TcpListener::bind("127.0.0.1:0").await.unwrap();
         let address = format!("http://{}", door.local_addr().unwrap());
         let asked = tokio::spawn(async move {

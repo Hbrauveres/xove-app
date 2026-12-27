@@ -1,0 +1,193 @@
+//! What a name, an About and an account may hold, checked while they're typed. The API checks them again and has the
+//! last word: these are its rules (`NameRules`), in the web app's words.
+use unicode_general_category::{GeneralCategory, get_general_category};
+use unicode_segmentation::UnicodeSegmentation;
+use url::Url;
+
+pub const NAME_MAX: usize = 32;
+pub const ABOUT_MAX: usize = 160;
+pub const HANDLE_MAX: usize = 64;
+/// What a request to join may say.
+const MESSAGE_MAX: usize = 500;
+const NAME_MIN: usize = 2;
+const LINK_MAX: usize = 512;
+/// An emoji can be made of a few. More than this for each character seen, and the API can't keep it.
+const PARTS_OF_ONE: usize = 4;
+/// Joins several emoji into one (👩‍💻): the only one that shows nothing and stays.
+const JOINER: char = '\u{200D}';
+/// They show nothing, and aren't spaces.
+const BLANKS: [char; 6] = [
+    '\u{115F}', '\u{1160}', '\u{3164}', '\u{FFA0}', '\u{2800}', '\u{180E}',
+];
+
+pub const NAME_LENGTH: &str = "A name needs 2 to 32 characters.";
+pub const NAME_ANGLES: &str = "A name can't have < or >.";
+pub const NAME_UNSEEN: &str =
+    "That name has characters Xovê can't show. Use letters, numbers, spaces, punctuation or emoji.";
+pub const ABOUT_LONG: &str = "About holds up to 160 characters.";
+pub const ABOUT_ANGLES: &str = "About can't have < or >.";
+pub const ABOUT_UNSEEN: &str =
+    "About has characters Xovê can't show. Use letters, numbers, spaces, punctuation or emoji.";
+pub const MESSAGE_LONG: &str = "A message holds up to 500 characters.";
+pub const HANDLE_NEEDED: &str = "Write your name there, up to 64 characters.";
+pub const HANDLE_UNSEEN: &str = "That name has characters Xovê can't show.";
+pub const LINK_HTTPS: &str = "Only https links, up to 512 characters.";
+
+/// How many characters a person sees: an emoji is one.
+pub fn seen(text: &str) -> usize {
+    text.graphemes(true).count()
+}
+
+fn longer(text: &str, most: usize) -> bool {
+    seen(text) > most || text.chars().count() > most * PARTS_OF_ONE
+}
+
+/// A line as it's kept: spaces side by side are one, and none is at its ends.
+pub fn tidy_line(text: &str) -> String {
+    let space = |c: char| c == '\t' || get_general_category(c) == GeneralCategory::SpaceSeparator;
+    let words: Vec<_> = text.split(space).filter(|word| !word.is_empty()).collect();
+    words.join(" ")
+}
+
+/// An About as it's kept: each line tidied, and no empty ones at its ends.
+pub fn tidy_about(text: &str) -> String {
+    let lines: Vec<_> = text.lines().map(tidy_line).collect();
+    lines.join("\n").trim().to_owned()
+}
+
+/// Something that shows nothing or turns the text around. One that's newer than this list is left for the API to judge.
+fn has_unseen(text: &str) -> bool {
+    use GeneralCategory::{Control, Format, LineSeparator, ParagraphSeparator, PrivateUse};
+    text.chars().any(|c| {
+        c != JOINER
+            && (BLANKS.contains(&c)
+                || matches!(
+                    get_general_category(c),
+                    Control | Format | PrivateUse | LineSeparator | ParagraphSeparator
+                ))
+    })
+}
+
+/// What's wrong with the message of a request to join. The API counts it in halves of a wide character, as Java does.
+pub fn message(typed: &str) -> Option<&'static str> {
+    (typed.trim().encode_utf16().count() > MESSAGE_MAX).then_some(MESSAGE_LONG)
+}
+
+/// What's wrong with a name, or nothing.
+pub fn name(typed: &str) -> Option<&'static str> {
+    let name = tidy_line(typed);
+    if name.contains(['<', '>']) {
+        Some(NAME_ANGLES)
+    } else if has_unseen(&name) {
+        Some(NAME_UNSEEN)
+    } else {
+        (seen(&name) < NAME_MIN || longer(&name, NAME_MAX)).then_some(NAME_LENGTH)
+    }
+}
+
+/// What's wrong with an About. It may be empty.
+pub fn about(typed: &str) -> Option<&'static str> {
+    let about = tidy_about(typed);
+    if about.contains(['<', '>']) {
+        Some(ABOUT_ANGLES)
+    } else if has_unseen(&about.replace('\n', "")) {
+        Some(ABOUT_UNSEEN)
+    } else {
+        longer(&about, ABOUT_MAX).then_some(ABOUT_LONG)
+    }
+}
+
+/// What's wrong with the name of an account somewhere else.
+pub fn handle(typed: &str) -> Option<&'static str> {
+    let handle = tidy_line(typed);
+    if handle.contains(['<', '>']) || has_unseen(&handle) {
+        Some(HANDLE_UNSEEN)
+    } else {
+        (handle.is_empty() || longer(&handle, HANDLE_MAX)).then_some(HANDLE_NEEDED)
+    }
+}
+
+/// What's wrong with an account's link. It may be empty.
+pub fn link(typed: &str) -> Option<&'static str> {
+    let link = typed.trim();
+    let good = link.is_empty()
+        || link.starts_with("https://")
+            && link.chars().count() <= LINK_MAX
+            && !link.contains(|c: char| c.is_whitespace() || matches!(c, '<' | '>' | '"'))
+            && Url::parse(link).is_ok_and(|url| url.has_host());
+    (!good).then_some(LINK_HTTPS)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    // The web app's own cases (`name-check.util.test.ts`): the two never disagree.
+
+    #[test]
+    fn a_name_takes_any_language_and_emoji_and_counts_them_as_seen() {
+        for good in ["Zé", "Мария 🎮", "👩‍💻👩‍💻", &"👩‍💻".repeat(32)] {
+            assert_eq!(name(good), None, "{good}");
+        }
+        for (typed, wrong) in [
+            ("V", NAME_LENGTH),
+            ("  A  ", NAME_LENGTH),
+            (&"a".repeat(33), NAME_LENGTH),
+            ("<b>Ana", NAME_ANGLES),
+            ("Ana\u{202E}moc", NAME_UNSEEN),
+            ("Ana\u{200B}", NAME_UNSEEN),
+            ("\u{3164}\u{3164}", NAME_UNSEEN),
+        ] {
+            assert_eq!(name(typed), Some(wrong), "{typed:?}");
+        }
+        assert_eq!(tidy_line("  Ana \u{A0}\t Lu  "), "Ana Lu");
+        assert_eq!(seen("👩‍💻a"), 2);
+    }
+
+    #[test]
+    fn an_about_may_be_empty_and_have_lines() {
+        for good in ["", "Line one\nline two", &"a".repeat(160)] {
+            assert_eq!(about(good), None);
+        }
+        assert_eq!(tidy_about(" a  \r\n  b \n\n"), "a\nb");
+        assert_eq!(about(&"a".repeat(161)), Some(ABOUT_LONG));
+        assert_eq!(about("a > b"), Some(ABOUT_ANGLES));
+        assert_eq!(about("a\u{200B}b"), Some(ABOUT_UNSEEN));
+    }
+
+    #[test]
+    fn an_account_needs_a_name_and_takes_only_an_https_link() {
+        assert_eq!(handle("veres"), None);
+        assert_eq!(handle("  "), Some(HANDLE_NEEDED));
+        assert_eq!(handle("<veres>"), Some(HANDLE_UNSEEN));
+        for good in ["", "https://twitch.tv/veres", " https://twitch.tv/veres "] {
+            assert_eq!(link(good), None, "{good}");
+        }
+        let long = format!("https://twitch.tv/{}", "a".repeat(512));
+        for bad in [
+            "http://twitch.tv/veres",
+            "javascript:alert(1)",
+            "twitch.tv/veres",
+            "https://",
+            "https://twitch.tv/a b",
+            &long,
+        ] {
+            assert_eq!(link(bad), Some(LINK_HTTPS), "{bad}");
+        }
+    }
+
+    #[test]
+    fn a_message_is_counted_as_the_api_counts_it() {
+        assert_eq!(message(&format!("  {}\n", "a".repeat(500))), None);
+        assert_eq!(message(&"a".repeat(501)), Some(MESSAGE_LONG));
+        assert_eq!(message(&"🎮".repeat(251)), Some(MESSAGE_LONG));
+    }
+
+    #[test]
+    fn what_the_api_cant_keep_is_refused_even_when_it_looks_short() {
+        let heavy = format!("a{}", "\u{301}".repeat(100)).repeat(2);
+        assert_eq!(name(&heavy), Some(NAME_LENGTH));
+        assert_eq!(about(&heavy.repeat(4)), Some(ABOUT_LONG));
+        assert_eq!(handle(&heavy.repeat(2)), Some(HANDLE_NEEDED));
+    }
+}

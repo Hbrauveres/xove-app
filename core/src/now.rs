@@ -34,6 +34,9 @@ pub struct Me {
     /// "Is this you?" comes before going in.
     #[serde(default)]
     pub confirm: bool,
+    /// A member who hasn't set up their profile yet.
+    #[serde(default)]
+    pub set_up: bool,
 }
 
 /// What someone's banner shows. Without a picture or colours of their own, it's drawn from their code.
@@ -140,6 +143,12 @@ pub enum Opening {
     SignedOut,
     /// Someone is, and says it's them before going in.
     WhoIsIt,
+    /// They aren't a member, and can ask to be. `declined`: they asked, and an admin said no.
+    MayAsk { declined: bool },
+    /// They asked, and wait for an admin.
+    Asked,
+    /// They're a member, and their profile comes first, once.
+    SetUp,
     /// There's something to show, until they sign out.
     Done,
 }
@@ -149,12 +158,24 @@ impl Now {
         let again = self.again;
         match self.link {
             Link::SignedOut => Opening::SignedOut,
-            _ if self.loaded => Opening::Done,
-            Link::Live => Opening::Done,
+            _ if self.loaded => self.first_steps(),
+            Link::Live => self.first_steps(),
             Link::Connecting if self.asks_who() => Opening::WhoIsIt,
             Link::Connecting => Opening::First,
             Link::Cut => Opening::Lost { again },
             Link::TooMany => Opening::TooMany { again },
+        }
+    }
+
+    /// What comes before the app, for whoever is new.
+    fn first_steps(&self) -> Opening {
+        match &self.me {
+            Some(me) if me.access == Access::Member && me.set_up => Opening::SetUp,
+            Some(me) if me.access == Access::Pending => Opening::Asked,
+            Some(me) if me.access != Access::Member => Opening::MayAsk {
+                declined: me.access == Access::Declined,
+            },
+            _ => Opening::Done,
         }
     }
 
@@ -177,7 +198,10 @@ impl Now {
             }
             Event::Seat(seat) => self.seat = seat,
             Event::Access(access) => {
-                if let Some(me) = &mut self.me {
+                // Let in, a full picture comes right after: only that says whether the profile comes first.
+                if let Some(me) = &mut self.me
+                    && (access != Access::Member || me.access == Access::Member)
+                {
                     me.access = access;
                 }
                 if access != Access::Member {

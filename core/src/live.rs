@@ -46,6 +46,10 @@ enum Ask {
     /// There's a new session. The answer: what the last one knew is forgotten.
     SignedIn(oneshot::Sender<()>),
     ItsMe,
+    /// My profile is set up, with this name.
+    SetUp(String),
+    /// I asked to join, and the API took it.
+    AskedToJoin,
     SignOut,
     /// Answered once what was asked before it is done.
     Settled(oneshot::Sender<()>),
@@ -106,6 +110,16 @@ impl Core {
     /// "Continue as …", when the API asks who it is.
     pub fn its_me(&self) {
         self.ask(Ask::ItsMe);
+    }
+
+    /// The API has my profile: it never comes first again.
+    pub fn set_up(&self, name: String) {
+        self.ask(Ask::SetUp(name));
+    }
+
+    /// The API has my request. Its event says the same, and may come before or after.
+    pub fn asked_to_join(&self) {
+        self.ask(Ask::AskedToJoin);
     }
 
     pub fn sign_out(&self) {
@@ -470,6 +484,18 @@ impl<S: Server> Follower<S> {
             Ask::Accept => (self.accepting, self.leaving) = (true, false),
             Ask::Video(connection) => self.video = connection,
             Ask::TakenOver => self.change(|now| now.entered = false),
+            Ask::SetUp(name) => self.change(|now| {
+                if let Some(me) = &mut now.me {
+                    (me.name, me.set_up) = (name, false);
+                }
+            }),
+            Ask::AskedToJoin => self.change(|now| {
+                if let Some(me) = &mut now.me
+                    && matches!(me.access, Access::None | Access::Declined)
+                {
+                    me.access = Access::Pending;
+                }
+            }),
             // For a wait that's already over, or a question already answered.
             Ask::TryNow(_) | Ask::ItsMe => {}
             Ask::Settled(tell) => drop(tell.send(())),
@@ -1323,5 +1349,49 @@ pub(crate) mod tests {
         drop(core);
         pass(0).await;
         assert!(work.is_finished());
+    }
+
+    fn whole(line: &Line, status: &str, set_up: bool) {
+        let me = format!(
+            r#"{{"code":"AAAAAAAA","name":"Ana","picture":null,"status":"{status}","setUp":{set_up}}}"#
+        );
+        say(
+            line,
+            "snapshot",
+            &format!(r#"{{"me":{me},"seat":null,"room":null,"admin":null}}"#),
+        );
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn someone_new_asks_waits_is_let_in_and_sets_up_their_profile_once() {
+        let api = MadeUp::new();
+        let line = api.will_connect();
+        let (core, _work) = following(&api);
+        let now = async || {
+            pass(0).await;
+            core.now().borrow().opening()
+        };
+        whole(&line, "NONE", false);
+        assert_eq!(now().await, Opening::MayAsk { declined: false });
+        core.asked_to_join();
+        assert_eq!(now().await, Opening::Asked);
+        say(&line, "access.updated", r#"{"status":"DECLINED"}"#);
+        assert_eq!(now().await, Opening::MayAsk { declined: true });
+        core.asked_to_join();
+        assert_eq!(now().await, Opening::Asked);
+        // The room isn't shown for a moment before the profile: that comes with the full picture.
+        say(&line, "access.updated", r#"{"status":"MEMBER"}"#);
+        assert_eq!(now().await, Opening::Asked);
+        whole(&line, "MEMBER", true);
+        assert_eq!(now().await, Opening::SetUp);
+        // Asked before the answer, and heard after it.
+        core.asked_to_join();
+        assert_eq!(now().await, Opening::SetUp);
+        // A lost connection isn't a step back.
+        drop(line);
+        assert_eq!(now().await, Opening::SetUp);
+        core.set_up("Ana Lu".into());
+        assert_eq!(now().await, Opening::Done);
+        assert_eq!(core.now().borrow().me.as_ref().unwrap().name, "Ana Lu");
     }
 }
