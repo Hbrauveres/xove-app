@@ -19,6 +19,7 @@ Every colour, text style, icon and small piece of the app is made once, in `desi
 | `button.slint`, `field.slint`, `dropdown.slint`, `switches.slint` | The pieces to press, fill in and choose |
 | `floating.slint`, `popover.slint` | What everything that floats shares: the panel, `Above`, and how a menu or a list opens, stays inside the window and leaves |
 | `menu.slint`, `dialog.slint`, `toast.slint` | The three pieces that float. The line of toasts, and how long each stays, is in `design/src/toasts.rs` |
+| `title-bar.slint` | The top of the window, with its three buttons, and what leaves full screen with Escape |
 | `marks.slint`, `faces.slint`, `typing.slint`, `logo.slint` | Chips, counts, badges and tags; people and rooms; "is typing"; the logo |
 | `page.slint`, `bench.slint`, `floats.slint` | The page above, and the windows the tests use. Not for the app |
 
@@ -36,7 +37,8 @@ The fonts are in `design/fonts/`, with their licences, and go inside the program
   | Being written in | A field stays lit |
   | Off | Faded, and it doesn't react |
 
-- **Red means live,** and only that. The keyboard's outline is never red. Errors, and the badge that counts what's waiting, have their own red, `bad`.
+- **Red means live,** and only that. The keyboard's outline is never red. Errors, the badge that counts what's waiting, and the window's × when pointed at have their own red, `bad`.
+- **Nothing lags or stretches.** What's on screen keeps its size and its place while the window is resized. A window that falls behind has something to fix, not to hide.
 - **Icons have one line, 1.8 on their grid,** with round ends; 1.5 in the left bar, where they're bigger. The coffee cup has so much detail that it brings its own.
 - **A sign is drawn, not written.** The × is an icon: as a letter it sits below the middle.
 - **Things that overlap don't cross.** What's behind stops before what's in front, as in the `people` icon.
@@ -53,7 +55,7 @@ The fonts are in `design/fonts/`, with their licences, and go inside the program
 
 A window that uses any of these ends with `Above { }`, its last piece. It tells the others how big the window is, and shows the toasts.
 
-- **The window** needs room for the biggest of them, so give it a `min-width` and a `min-height`: they don't scroll.
+- **The window** needs room for the biggest of them: they don't scroll. The app's is never smaller than 1280 × 720, or than the screen's free space.
 - **A menu** (`PopMenu`) goes inside what opens it, and takes its rows as a list. `open()` opens it beside that, `open-at(x, y)` at the pointer. It flips to stay inside the window, and says what was chosen by its `id`. One is open at a time.
 - **A dialog** (`Dialog`) goes straight inside the window, never in a row or behind an `if`. It says what will happen before it does. `confirmed` is the only way anything changes: Cancel, the × and Escape close it. So does a click outside, unless something was typed. When it can't be undone, the keyboard starts on Cancel. What's written inside it, such as a field, goes under its title.
 - **A toast** says one line, without taking the keyboard. It comes from Rust, through the window's `ToastLine`:
@@ -66,6 +68,15 @@ A window that uses any of these ends with `Above { }`, its last piece. It tells 
   | `bad` | Red, a circle with a ×: it didn't work | 6 seconds |
 
   It's neon: its edge is a lit tube, almost white, and its colour shines out and in, the same all around. The words are in the middle. The icon is small and white, and says the kind to who can't tell the colours apart. The ones waiting are lit too, less the further back they are. One shows at a time, and up to two of the ones waiting are piled behind it. It stays while the mouse or the keyboard is on it.
+
+## The top of the window
+
+`TitleBar` is 36 px high, in the window's own colour, with no line under it, no logo and no app name.
+
+- **In its middle, where the person is:** a room with its tile, or a page's name. It's centred on the window, takes at most 40% of it, and a longer name ends in "…". Before they're anywhere, it's empty.
+- **At the right, minimize, maximize and close,** each 46 px wide like Windows' own, with signs in lines of whole pixels at any display scale. × turns red when pointed at.
+- **In the app, Windows has the mouse over the bar,** or it couldn't show its layouts over maximize. So the window says which button is pointed at and pressed (`pointed`, `pressed`), and a press on the bar closes an open menu.
+- **`FillsScreen` goes around everything in the window.** Escape leaves full screen, after closing whatever is open.
 
 ## The keyboard and screen readers
 

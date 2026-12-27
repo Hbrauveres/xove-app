@@ -127,7 +127,12 @@ fn shared(a: Rect, b: Rect) -> (i32, i32) {
 
 /// Each server's Xovê has its own file: staging and production can be open side by side.
 pub fn file(local: &Path, name: &str) -> PathBuf {
-    local.join("Xove").join(name).join("window.json")
+    // An address can have what a folder's name can't, such as [::1].
+    let folder = name.replace(
+        |letter: char| !letter.is_alphanumeric() && !"-.".contains(letter),
+        "_",
+    );
+    local.join("Xove").join(folder).join("window.json")
 }
 
 /// Nothing when there's no file, or when what's in it can't be a window.
@@ -266,6 +271,14 @@ mod tests {
     #[test]
     fn with_no_screen_there_is_no_place() {
         assert_eq!(open_at(None, &[]), None);
+    }
+
+    #[test]
+    fn each_server_has_its_file_in_a_folder_windows_accepts() {
+        let at = |name| file(Path::new("local"), name);
+        let is = |folder: &str| Path::new("local").join("Xove").join(folder).join("window.json");
+        assert_eq!(at("api.example"), is("api.example"));
+        assert_eq!(at("[::1]"), is("___1_"));
     }
 
     #[test]

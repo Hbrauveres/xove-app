@@ -550,6 +550,11 @@ unsafe extern "system" fn hear(
         }
         // Drawn already, above.
         WM_SIZE if wparam == SIZE_RESTORED as WPARAM && state.ready.get() == Some(lparam) => 0,
+        // Not the size expected, so what was drawn ahead doesn't count.
+        WM_SIZE => {
+            state.ready.set(None);
+            pass()
+        }
         WM_WINDOWPOSCHANGED => {
             // SAFETY: what this message carries.
             let resized = unsafe { (*(lparam as *const WINDOWPOS)).flags } & SWP_NOSIZE == 0;
