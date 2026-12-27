@@ -34,6 +34,7 @@ export component AppWindow inherits Window {
     in property <bool> bar-pressed;
     out property <length> bar-height: Sizes.title-bar;
     out property <length> bar-button: Sizes.window-button;
+    out property <color> behind: Colours.ground;
     callback window-used(button: WindowButton);
     // Windows has the mouse on the bar, so an open menu doesn't hear it.
     public function bar-was-pressed() {

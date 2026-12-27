@@ -56,7 +56,9 @@ pub fn open(window: &AppWindow, file: Option<PathBuf>) -> Result<(), slint::Even
 
 /// Puts Xovê's bar on it, and has it remember where it is.
 fn dress(window: &AppWindow, under: &Window, file: Option<PathBuf>) -> Option<Frame> {
+    let behind = window.get_behind();
     let bar = Bar {
+        behind: [behind.red(), behind.green(), behind.blue()],
         height: window.get_bar_height(),
         button: window.get_bar_button(),
     };

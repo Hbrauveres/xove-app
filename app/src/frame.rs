@@ -5,14 +5,18 @@ use slint::winit_030::winit::{
     raw_window_handle::{HasWindowHandle, RawWindowHandle},
     window::Window,
 };
-use std::{cell::Cell, ptr::null_mut};
+use std::{
+    cell::Cell,
+    ptr::{null, null_mut},
+};
 use windows_sys::Win32::{
     Foundation::{HWND, LPARAM, LRESULT, POINT, RECT, WPARAM},
     Graphics::{
         Dwm::{DWMWA_CLOAK, DwmSetWindowAttribute},
         Gdi::{
-            EnumDisplayMonitors, GetMonitorInfoW, HDC, HMONITOR, MONITOR_DEFAULTTONEAREST, MONITORINFO,
-            MonitorFromWindow, ScreenToClient,
+            CreateSolidBrush, DeleteObject, EnumDisplayMonitors, FillRect, GetDC, GetMonitorInfoW, HDC,
+            HMONITOR, MONITOR_DEFAULTTONEAREST, MONITORINFO, MonitorFromWindow, RDW_INTERNALPAINT,
+            RDW_UPDATENOW, RedrawWindow, ReleaseDC, ScreenToClient,
         },
     },
     UI::{
@@ -29,9 +33,10 @@ use windows_sys::Win32::{
             NCCALCSIZE_PARAMS, PostMessageW, SC_CLOSE, SC_MAXIMIZE, SC_MINIMIZE, SC_RESTORE,
             SM_CXPADDEDBORDER, SM_CXSIZEFRAME, SM_CYSIZEFRAME, SW_RESTORE, SWP_FRAMECHANGED, SWP_NOACTIVATE,
             SWP_NOMOVE, SWP_NOSIZE, SWP_NOZORDER, SetForegroundWindow, SetWindowPos, ShowWindow,
-            WINDOWPLACEMENT, WM_DPICHANGED, WM_GETMINMAXINFO, WM_NCCALCSIZE, WM_NCDESTROY, WM_NCHITTEST,
-            WM_NCLBUTTONDBLCLK, WM_NCLBUTTONDOWN, WM_NCLBUTTONUP, WM_NCMOUSELEAVE, WM_NCMOUSEMOVE,
-            WM_SYSCOMMAND, WM_WINDOWPOSCHANGED, WS_CAPTION,
+            WINDOWPLACEMENT, WINDOWPOS, WM_DPICHANGED, WM_ENTERSIZEMOVE, WM_ERASEBKGND, WM_EXITSIZEMOVE,
+            WM_GETMINMAXINFO, WM_NCCALCSIZE, WM_NCDESTROY, WM_NCHITTEST, WM_NCLBUTTONDBLCLK,
+            WM_NCLBUTTONDOWN, WM_NCLBUTTONUP, WM_NCMOUSELEAVE, WM_NCMOUSEMOVE, WM_SYSCOMMAND,
+            WM_WINDOWPOSCHANGED, WS_CAPTION,
         },
     },
 };
@@ -55,17 +60,20 @@ pub enum News {
     Moved,
 }
 
-/// The bar's height and each button's width, before the display's scale.
+/// The bar's height and each button's width, before the display's scale, and the colour behind everything.
 #[derive(Clone, Copy, Debug)]
 pub struct Bar {
     pub height: f32,
     pub button: f32,
+    pub behind: [u8; 3],
 }
 
 struct State {
     bar: Bar,
     on: Cell<Option<Button>>,
     held: Cell<Option<Button>>,
+    /// The person is moving or resizing it right now.
+    dragged: Cell<bool>,
     news: Box<dyn Fn(News)>,
 }
 
@@ -91,6 +99,7 @@ impl Frame {
             bar,
             on: Cell::default(),
             held: Cell::default(),
+            dragged: Cell::default(),
             news: Box::new(news),
         }));
         // SAFETY: the window is alive and of this thread. `state` is freed with it, in WM_NCDESTROY.
@@ -204,7 +213,7 @@ pub fn screens() -> Vec<Screen> {
     }
     let mut list: Vec<Screen> = Vec::new();
     // SAFETY: `add` runs only during this call.
-    unsafe { EnumDisplayMonitors(null_mut(), std::ptr::null(), Some(add), (&raw mut list) as LPARAM) };
+    unsafe { EnumDisplayMonitors(null_mut(), null(), Some(add), (&raw mut list) as LPARAM) };
     list
 }
 
@@ -359,6 +368,17 @@ fn leave_room_for_taskbar(hwnd: HWND, inside: &mut RECT) {
     }
 }
 
+fn fill(hwnd: HWND, on: HDC, [red, green, blue]: [u8; 3]) {
+    // SAFETY: a brush of our own, let go of here.
+    unsafe {
+        let mut inside: RECT = std::mem::zeroed();
+        GetClientRect(hwnd, &mut inside);
+        let brush = CreateSolidBrush(u32::from_le_bytes([red, green, blue, 0]));
+        FillRect(on, &inside, brush);
+        DeleteObject(brush);
+    }
+}
+
 impl State {
     fn mouse(&self, on: Option<Button>, held: Option<Button>) {
         if (self.on.replace(on), self.held.replace(held)) != (on, held) {
@@ -387,6 +407,14 @@ unsafe extern "system" fn hear(
     // SAFETY: it lives until the message above.
     let state = unsafe { &*(state as *const State) };
     match message {
+        WM_ERASEBKGND => {
+            fill(hwnd, wparam as HDC, state.bar.behind);
+            1
+        }
+        WM_ENTERSIZEMOVE | WM_EXITSIZEMOVE => {
+            state.dragged.set(message == WM_ENTERSIZEMOVE);
+            pass()
+        }
         WM_NCCALCSIZE if wparam != 0 && framed(hwnd) => {
             // SAFETY: what this message carries.
             let sizes = unsafe { &mut *(lparam as *mut NCCALCSIZE_PARAMS) };
@@ -481,7 +509,23 @@ unsafe extern "system" fn hear(
             }
         }
         WM_WINDOWPOSCHANGED => {
+            // SAFETY: what this message carries.
+            let resized = unsafe { (*(lparam as *const WINDOWPOS)).flags } & SWP_NOSIZE == 0;
+            if resized {
+                // What it gains when it grows, until it's drawn: Windows would show it white.
+                // SAFETY: our own window's, given back right after.
+                unsafe {
+                    let on = GetDC(hwnd);
+                    fill(hwnd, on, state.bar.behind);
+                    ReleaseDC(hwnd, on);
+                }
+            }
             let answer = pass();
+            if resized && state.dragged.get() {
+                // Drawn now: during a drag, Windows leaves drawing for when the mouse rests.
+                // SAFETY: a call on our own window.
+                unsafe { RedrawWindow(hwnd, null(), null_mut(), RDW_INTERNALPAINT | RDW_UPDATENOW) };
+            }
             (state.news)(News::Moved);
             answer
         }
