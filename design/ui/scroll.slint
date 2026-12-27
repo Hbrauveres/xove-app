@@ -1,0 +1,67 @@
+import { Colours, Motion, Sizes } from "tokens.slint";
+
+// What doesn't fit scrolls inside its own piece, and nothing around it moves: the wheel over it, the keyboard, which
+// always has what it's on in sight, or its bar.
+export component Scrolls inherits Rectangle {
+    // How far the bar stays from the top and the bottom, for a piece with round corners.
+    in property <length> corner;
+    // What's in it reaches the corners, so it's cut round there too. It costs one more picture to draw.
+    in property <bool> round;
+    // As tall as everything in it.
+    out property <length> whole: inside.preferred-height;
+    private property <bool> needed: root.whole > root.height;
+
+    border-radius: root.round ? root.corner : 0px;
+    clip: root.round;
+
+    page := Flickable {
+        width: 100%;
+        height: 100%;
+        // Dragging what's in it does nothing.
+        interactive: false;
+        content-width: self.width;
+        content-height: max(self.height, root.whole);
+        inside := VerticalLayout {
+            x: 0;
+            y: 0;
+            width: 100%;
+            alignment: start;
+            @children
+        }
+    }
+
+    if root.needed: Rectangle {
+        private property <length> way: self.height - bar.height;
+        private property <length> hidden: page.content-height - page.height;
+        x: parent.width - self.width;
+        y: root.corner;
+        width: Sizes.scroll-bar-touch;
+        height: parent.height - 2 * root.corner;
+
+        bar := Rectangle {
+            x: (parent.width - self.width) / 2;
+            y: -page.content-y / parent.hidden * parent.way;
+            width: Sizes.scroll-bar;
+            height: max(Sizes.scroll-bar-least, page.height / page.content-height * parent.height);
+            border-radius: self.width / 2;
+            background: touch.has-hover || touch.pressed ? Colours.line-lit : Colours.line;
+            animate background { duration: Motion.touch; }
+        }
+
+        touch := TouchArea {
+            // Where on the bar it was taken. Beside it, the bar comes to the mouse by its middle.
+            private property <length> taken;
+            function drag() {
+                page.content-y = -clamp((self.mouse-y - self.taken) / parent.way, 0, 1) * parent.hidden;
+            }
+            pointer-event(event) => {
+                if event.kind == PointerEventKind.down {
+                    let on = self.mouse-y >= bar.y && self.mouse-y <= bar.y + bar.height;
+                    self.taken = on ? self.mouse-y - bar.y : bar.height / 2;
+                    self.drag();
+                }
+            }
+            moved => { self.drag(); }
+        }
+    }
+}

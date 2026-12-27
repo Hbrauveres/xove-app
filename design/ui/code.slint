@@ -1,0 +1,229 @@
+// A code to write or paste, a box for each letter: XXXX-XXXX.
+import { Floating } from "floating.slint";
+import { TextMenu } from "field.slint";
+import { Keyboard, Ring } from "press.slint";
+import { Colours, Motion, Sizes, Type } from "tokens.slint";
+import { Words } from "words.slint";
+
+// What's in the boxes, with a space for an empty one between others, and the code by itself.
+export struct CodeEdit { boxes: string, code: string, caret: int }
+
+// What's done with the letters, in `design/src/code.rs`.
+export global Codes {
+    pure callback letters(boxes: string) -> [string];
+    pure callback written(boxes: string) -> string;
+    callback edited(old: string, new: string, caret: int) -> CodeEdit;
+}
+
+// Underneath it's one ordinary field, which nobody sees: selecting, copying and pasting are the toolkit's own. The boxes
+// show what's in it, and each keeps its letter: what's typed takes its place, and what's deleted leaves it empty.
+export component CodeBoxes inherits Rectangle {
+    in property <bool> large;
+    in property <string> name;
+    // Without its hyphen. It's shorter while a box is empty.
+    in-out property <string> code;
+    callback accepted <=> input.accepted;
+
+    private property <string> before: "";
+    private property <[string]> letters: Codes.letters(input.text);
+    private property <int> count: input.text.character-count;
+    private property <int> caret: input.cursor-position-byte-offset;
+    private property <int> first: min(input.cursor-position-byte-offset, input.anchor-position-byte-offset);
+    private property <int> last: max(input.cursor-position-byte-offset, input.anchor-position-byte-offset);
+    private property <bool> selecting: input.has-focus && root.first != root.last;
+    // The box that's written in.
+    private property <int> here: min(root.caret, 7);
+    private property <length> gap: root.large ? Sizes.code-gap-large : Sizes.code-gap;
+    private property <length> hyphen: root.large ? Sizes.code-hyphen-large : Sizes.code-hyphen;
+    private property <length> corner: root.large ? Sizes.code-corner-large : Sizes.code-corner;
+    // As wide as they fit, in whole pixels, so every edge is sharp.
+    private property <length> box: Math.floor((root.width - root.hyphen - 6 * root.gap) / 8 / 1phx) * 1phx;
+    private property <length> step: root.box + root.gap;
+    private property <length> start: Math.floor((root.width - 8 * root.box - 6 * root.gap - root.hyphen) / 2 / 1phx) * 1phx;
+
+    pure function left-of(index: int) -> length {
+        root.start + index * root.step + (index >= 4 ? root.hyphen - root.gap : 0px)
+    }
+    pure function box-at(x: length) -> int {
+        let along = x - root.start;
+        let right = along - root.left-of(4) + root.start;
+        right < 0 ? clamp(floor(along / root.step), 0, 3) : clamp(4 + floor(right / root.step), 4, 7)
+    }
+
+    height: root.large ? Sizes.code-large : Sizes.code;
+    forward-focus: input;
+
+    accessible-role: text-input;
+    accessible-label: root.name;
+    accessible-value: Codes.written(input.text);
+    accessible-placeholder-text: "XXXX-XXXX";
+    accessible-action-set-value(value) => { root.take("", value, 10000); }
+
+    function take(old: string, new: string, caret: int) {
+        let edit = Codes.edited(old, new, caret);
+        input.text = edit.boxes;
+        root.before = edit.boxes;
+        root.last-code = edit.code;
+        root.code = edit.code;
+        input.set-selection-offsets(edit.caret, edit.caret);
+        Floating.typed = true;
+    }
+    // From outside, such as a new try with nothing in it.
+    private property <string> last-code;
+    changed code => {
+        if root.code != root.last-code {
+            root.take("", root.code, 10000);
+        }
+    }
+    init => {
+        if root.code != "" {
+            root.take("", root.code, 10000);
+        }
+    }
+
+    // The caret blinks, and starts over wherever it goes, so it's always seen arriving.
+    private property <bool> blinked;
+    out property <bool> caret-shown: input.has-focus && !root.selecting && !root.blinked;
+    blink := Timer {
+        interval: Motion.blink;
+        running: input.has-focus && !root.selecting;
+        triggered => { root.blinked = !root.blinked; }
+    }
+    function arrived() {
+        root.blinked = false;
+        blink.restart();
+    }
+    changed caret => { root.arrived(); }
+    changed selecting => { root.arrived(); }
+
+    input := TextInput {
+        // With the outline, so what scrolls brings that into sight too.
+        x: -Sizes.ring - Sizes.ring-gap;
+        y: self.x;
+        width: parent.width - 2 * self.x;
+        height: parent.height - 2 * self.y;
+        opacity: 0;
+        accessible-role: none;
+        edited => { root.take(root.before, self.text, self.cursor-position-byte-offset); }
+        key-pressed(event) => {
+            if event.text == Key.Menu || (event.text == Key.F10 && event.modifiers.shift) {
+                Keyboard.in-use = true;
+                menu.open-at(root.left-of(root.here), root.height);
+                return accept;
+            }
+            if event.text == Key.Tab || event.text == Key.Backtab {
+                Keyboard.in-use = true;
+            }
+            // In a box with a letter, it's that letter that goes. In an empty one, the letter before.
+            if event.text == Key.Backspace && !self.has-selection && root.caret < root.count && root.letters[root.caret] != "" {
+                self.set-selection-offsets(root.caret, root.caret + 1);
+            }
+            reject
+        }
+    }
+
+    for index in 8: Rectangle {
+        private property <string> letter: index < root.count ? root.letters[index] : "";
+        // The one on its way out.
+        private property <string> shown;
+        private property <bool> active: input.has-focus && !root.selecting && index == root.here;
+        private property <bool> pointed: touch.has-hover && root.box-at(touch.mouse-x) == index;
+        private property <bool> selected: input.has-focus && index >= root.first && index < root.last;
+        changed letter => {
+            if self.letter != "" {
+                self.shown = self.letter;
+            }
+        }
+
+        x: root.left-of(index);
+        width: root.box;
+        border-radius: root.corner;
+        border-width: Sizes.line;
+        border-color: self.active ? Colours.text-mid : self.pointed ? Colours.line-lit : Colours.line;
+        background: self.selected ? Colours.selection : Colours.shade(Colours.raised-shades, self.active || self.pointed, false);
+        // The one that's written in is marked at once: only what it leaves fades.
+        animate background, border-color { duration: self.active || self.selected ? 0ms : Motion.touch; }
+
+        Words {
+            width: 100%;
+            height: 100%;
+            text: parent.letter != "" ? parent.letter : parent.shown;
+            style: root.large ? Type.card-code-large : Type.card-code;
+            horizontal-alignment: center;
+            opacity: parent.letter != "" ? 1 : 0;
+            animate opacity { duration: Motion.touch; easing: ease-out; }
+        }
+
+        if input.has-focus && Keyboard.in-use && index == root.here: Ring { corner: root.corner; }
+    }
+
+    // Between the halves.
+    Rectangle {
+        x: root.left-of(3) + root.box + (root.hyphen - self.width) / 2;
+        width: root.large ? Sizes.code-dash-large : Sizes.code-dash;
+        height: Sizes.code-dash-line;
+        background: Colours.text-muted;
+    }
+
+    // In the middle of an empty box, or after a letter. It jumps from box to box.
+    Rectangle {
+        private property <bool> empty: root.caret >= root.count ? root.caret < 8 : root.letters[root.caret] == "";
+        x: root.left-of(root.here) + (self.empty ? Math.floor((root.box - self.width) / 2 / 1phx) * 1phx : root.box - (root.large ? Sizes.code-caret-side-large : Sizes.code-caret-side));
+        width: Sizes.code-caret;
+        height: root.large ? Type.card-code-large.size : Type.card-code.size;
+        background: Colours.text;
+        visible: root.caret-shown;
+    }
+
+    touch := TouchArea {
+        private property <int> from;
+        private property <bool> dragging;
+        mouse-cursor: MouseCursor.text;
+        changed mouse-x => { Keyboard.mouse-at(self.absolute-position.x + self.mouse-x, self.absolute-position.y + self.mouse-y); }
+        changed mouse-y => { Keyboard.mouse-at(self.absolute-position.x + self.mouse-x, self.absolute-position.y + self.mouse-y); }
+        double-clicked => { input.select-all(); }
+        pointer-event(event) => {
+            let at = root.box-at(self.mouse-x);
+            if event.kind == PointerEventKind.down {
+                Keyboard.in-use = false;
+                input.focus();
+                if event.button == PointerEventButton.right {
+                    menu.open-at(self.mouse-x, self.mouse-y);
+                } else if event.button == PointerEventButton.left {
+                    self.from = min(at, root.count);
+                    self.dragging = false;
+                    if event.modifiers.shift {
+                        let anchor = input.anchor-position-byte-offset;
+                        input.set-selection-offsets(anchor, self.from >= anchor ? self.from + 1 : self.from);
+                    } else {
+                        input.set-selection-offsets(self.from, self.from);
+                    }
+                }
+            } else if event.kind == PointerEventKind.move && self.pressed && (self.dragging || at != self.from) {
+                // The box it started in is always part of it.
+                self.dragging = true;
+                if at >= self.from {
+                    input.set-selection-offsets(self.from, at + 1);
+                } else {
+                    input.set-selection-offsets(self.from + 1, at);
+                }
+            }
+        }
+    }
+
+    menu := TextMenu {
+        selected: input.has-selection;
+        empty: input.text == "";
+        chosen(id) => {
+            if id == "cut" {
+                input.cut();
+            } else if id == "copy" {
+                input.copy();
+            } else if id == "paste" {
+                input.paste();
+            } else {
+                input.select-all();
+            }
+        }
+    }
+}

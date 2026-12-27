@@ -11,6 +11,8 @@ export component Button inherits Rectangle {
     in property <string> text;
     in property <ButtonKind> kind: ButtonKind.plain;
     in property <bool> big;
+    // Its width comes from where it is, and words that are too long for it are cut with "…".
+    in property <bool> cuts;
     in property <TextStyle> style: root.big ? Type.button-big : Type.button;
     in property <bool> off;
     in property <Pose> pose;
@@ -21,8 +23,9 @@ export component Button inherits Rectangle {
         : root.kind == ButtonKind.bad ? Colours.bad-shades : Colours.raised-shades;
 
     height: root.big ? Sizes.button-big : Sizes.button;
-    min-width: words.preferred-width + 2 * (root.big ? Sizes.button-big-side : Sizes.button-side);
-    preferred-width: self.min-width;
+    private property <length> side: root.big ? Sizes.button-big-side : Sizes.button-side;
+    min-width: root.cuts ? 0px : words.preferred-width + 2 * root.side;
+    preferred-width: words.preferred-width + 2 * root.side;
     horizontal-stretch: 0;
     opacity: root.off ? Sizes.off : 1;
     border-radius: self.height / 2;
@@ -43,6 +46,10 @@ export component Button inherits Rectangle {
     }
 
     words := Words {
+        x: (parent.width - self.width) / 2;
+        width: root.cuts ? root.width - 2 * root.side : self.preferred-width;
+        overflow: root.cuts ? TextOverflow.elide : TextOverflow.clip;
+        horizontal-alignment: center;
         text: root.text;
         style: root.style;
         color: root.kind == ButtonKind.main ? Colours.ink : root.kind == ButtonKind.live ? Colours.on-live

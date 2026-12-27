@@ -1,14 +1,20 @@
-//! Opens the page with every piece. With `--pictures <folder>` it saves a picture of each view there and closes.
-use slint::{ComponentHandle, PhysicalSize, Timer};
-use std::{cell::RefCell, error::Error, fs::File, path::PathBuf, rc::Rc, time::Duration};
-use xove_design::{Page, ToastKind, ToastLine, toasts_of_page};
+//! Opens the page with every piece. With `--pictures <folder>` it saves a picture of each view there and closes; a word
+//! after that takes only the ones whose names start with it.
+use slint::{ComponentHandle, Image, PhysicalSize, Rgb8Pixel, SharedPixelBuffer, Timer};
+use std::{
+    cell::RefCell, collections::VecDeque, error::Error, fs::File, path::PathBuf, rc::Rc, time::Duration,
+};
+use xove_design::{Page, ToastKind, ToastLine, banner, codes_of_page, toasts_of_page};
 
 /// A picture: its name, the view, and what's open over it (`Page.open-one`'s number).
-const PICTURES: [(&str, i32, i32); 17] = [
+const PICTURES: [(&str, i32, i32); 20] = [
     ("pieces", 0, NOTHING),
     ("states", 1, NOTHING),
     ("icons", 2, NOTHING),
     ("colours", 3, NOTHING),
+    ("card", 5, NOTHING),
+    ("card-person", 6, NOTHING),
+    ("card-tall", 7, NOTHING),
     ("menu-message", 4, 0),
     ("menu-me", 4, 1),
     ("menu-person", 4, 2),
@@ -34,9 +40,18 @@ fn main() -> Result<(), Box<dyn Error>> {
     let folder = match (arguments.next().as_deref(), arguments.next()) {
         (None, _) => None,
         (Some("--pictures"), Some(folder)) => Some(PathBuf::from(folder)),
-        _ => return Err("only `--pictures <folder>` is known".into()),
+        _ => return Err("only `--pictures <folder> [name]` is known".into()),
     };
+    let named = arguments.next().unwrap_or_default();
+    let wanted: Vec<_> = PICTURES
+        .into_iter()
+        .filter(|(name, ..)| name.starts_with(&named))
+        .collect();
     let page = Page::new()?;
+    codes_of_page(&page);
+    if let Some(banner) = banner(&example()) {
+        page.set_banner(banner);
+    }
     let toasts = toasts_of_page(&page);
     let said = toasts.clone();
     page.on_say(move |text, kind| match kind {
@@ -51,20 +66,34 @@ fn main() -> Result<(), Box<dyn Error>> {
 
     let failed: Rc<RefCell<Option<Box<dyn Error>>>> = Rc::default();
     let (first, errors) = (page.as_weak(), failed.clone());
-    Timer::single_shot(DRAWN, move || take(first, folder, 0, errors, toasts));
+    Timer::single_shot(DRAWN, move || take(first, folder, wanted.into(), errors, toasts));
     page.run()?;
     failed.take().map_or(Ok(()), Err)
 }
 
-/// Each view in turn, then it closes.
+/// The design's example of a banner: purple, then coral.
+fn example() -> Image {
+    const PURPLE: [f32; 3] = [138.0, 99.0, 217.0];
+    const CORAL: [f32; 3] = [217.0, 111.0, 106.0];
+    let mut picture = SharedPixelBuffer::<Rgb8Pixel>::new(680, 240);
+    for (index, pixel) in picture.make_mut_slice().iter_mut().enumerate() {
+        let place = ((index % 680) as f32 / 680.0 - 0.22) / 0.26;
+        let part =
+            |one: usize| (PURPLE[one] + (CORAL[one] - PURPLE[one]) * place.clamp(0.0, 1.0)).round() as u8;
+        *pixel = Rgb8Pixel::new(part(0), part(1), part(2));
+    }
+    Image::from_rgb8(picture)
+}
+
+/// Each picture in turn, then it closes.
 fn take(
     page: slint::Weak<Page>,
     folder: PathBuf,
-    index: usize,
+    mut wanted: VecDeque<(&'static str, i32, i32)>,
     failed: Rc<RefCell<Option<Box<dyn Error>>>>,
     toasts: ToastLine,
 ) {
-    let Some(&(name, view, open)) = PICTURES.get(index) else {
+    let Some((name, view, open)) = wanted.pop_front() else {
         let _ = slint::quit_event_loop();
         return;
     };
@@ -98,7 +127,7 @@ fn take(
             let _ = slint::quit_event_loop();
             return;
         }
-        take(page, folder, index + 1, failed, toasts);
+        take(page, folder, wanted, failed, toasts);
     });
 }
 

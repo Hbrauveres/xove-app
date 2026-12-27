@@ -96,9 +96,12 @@ export component Press inherits Rectangle {
     }
 
     keys := FocusScope {
-        // No size: the mouse is the area's above.
-        width: 0;
-        height: 0;
+        // The mouse is the area's above. What scrolls brings all of this into sight, outline included.
+        focus-on-click: false;
+        x: -Sizes.ring - root.ring-gap;
+        y: self.x;
+        width: root.width - 2 * self.x;
+        height: root.height - 2 * self.x;
         enabled: !root.off && root.alone;
         focus-gained(reason) => {
             if reason == FocusReason.tab-navigation {
