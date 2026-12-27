@@ -122,8 +122,9 @@ component Letters inherits Mark {
 
 // Xovê's whole name. Its size and place put the E's lines on whole pixels: between two, thin lines turn grey.
 export component Wordmark {
-    height: Sizes.word;
-    width: Sizes.word-width;
+    in property <bool> large;
+    height: root.large ? Sizes.word-large : Sizes.word;
+    width: root.large ? Sizes.word-width-large : Sizes.word-width;
     accessible-role: image;
     accessible-label: @tr("Xovê");
 

@@ -1,103 +1,160 @@
 // The card of signing in, joining and the first login, alone in the middle of the window over the drifting dots.
 import { Dots } from "dots.slint";
-import { Colours, Motion, Sizes, Type } from "tokens.slint";
+import { Face, FaceSize } from "faces.slint";
+import { Wordmark } from "logo.slint";
+import { Scrolls } from "scroll.slint";
+import { Colours, Sizes, Space, Type } from "tokens.slint";
 import { Words } from "words.slint";
 
+// A person's banner across the card's top, and the light it gives behind it. `banner` in Rust makes both from one
+// picture, so they always match.
+export struct Banner { picture: image, light: image }
+
 export component Card inherits Rectangle {
-    // A soft light behind its top, that shows through it: `light` in Rust makes one from its colours.
-    in property <image> light;
+    in property <Banner> banner;
     in property <bool> in-use;
     out property <bool> moving: dots.moving;
     // For what's inside: the window is as big as full HD.
     out property <bool> large: root.width >= Sizes.large-width && root.height >= Sizes.large-height;
 
+    private property <bool> has-banner: root.banner.picture.width > 0;
     private property <length> wide: root.large ? Sizes.card-large : Sizes.card;
     private property <length> corner: root.large ? Sizes.card-corner-large : Sizes.card-corner;
-    private property <bool> scrolls: page.content-height > page.height;
 
     clip: true;
 
     dots := Dots {
         in-use: root.in-use && root.visible;
-        ground: Colours.card-ground;
     }
 
-    page := Flickable {
-        width: 100%;
-        height: 100%;
-        // The wheel and the keyboard scroll it, and a press only presses.
-        interactive: false;
-        content-width: self.width;
-        content-height: max(self.height, card.height + 2 * Sizes.card-room);
+    // On every one of these screens. Only the one for when Xovê can't go on (`Alone`) has it somewhere else.
+    Wordmark {
+        x: root.large ? Sizes.word-left-large : Sizes.word-left;
+        y: root.large ? Sizes.word-top-large : Sizes.word-top;
+        large: root.large;
+    }
 
-        card := Rectangle {
-            x: Math.floor((page.width - self.width) / 2 / 1phx) * 1phx;
-            y: Math.floor((page.content-height - self.height) / 2 / 1phx) * 1phx;
-            width: root.wide;
-            height: inside.preferred-height;
-            private property <length> light-x: -(Sizes.light-width - 1) / 2 * self.width;
-            private property <length> light-y: -Sizes.light-over * self.width;
+    card := Rectangle {
+        x: Math.floor((parent.width - self.width) / 2 / 1phx) * 1phx;
+        y: Math.floor((parent.height - self.height) / 2 / 1phx) * 1phx;
+        width: root.wide;
+        // It stays whole in the window, and what doesn't fit scrolls inside it.
+        height: min(inside.whole, root.height - 2 * Sizes.card-room);
+        private property <length> light-x: -(Sizes.light-width - 1) / 2 * self.width;
+        private property <length> light-y: -Sizes.light-over * self.width;
 
-            // From back to front: the light, a solid shape that hides the dots, the light again, only inside that
-            // shape, and the card.
-            if root.light.width > 0: Image {
+        // From back to front: the light, a solid shape that hides the dots, the light again, only inside that
+        // shape, and the card.
+        if root.has-banner: Image {
+            x: card.light-x;
+            y: card.light-y;
+            width: Sizes.light-width * card.width;
+            height: Sizes.light-height * card.width;
+            source: root.banner.light;
+            image-fit: fill;
+        }
+        Rectangle {
+            border-radius: root.corner;
+            background: Colours.ground;
+            drop-shadow-color: Colours.card-shadow;
+            drop-shadow-offset-y: root.large ? Sizes.card-shadow-down-large : Sizes.card-shadow-down;
+            drop-shadow-blur: root.large ? Sizes.card-shadow-blur-large : Sizes.card-shadow-blur;
+        }
+        if root.has-banner: Rectangle {
+            border-radius: root.corner;
+            clip: true;
+            Image {
                 x: card.light-x;
                 y: card.light-y;
                 width: Sizes.light-width * card.width;
                 height: Sizes.light-height * card.width;
-                source: root.light;
+                source: root.banner.light;
                 image-fit: fill;
             }
+        }
+        Rectangle {
+            border-radius: root.corner;
+            border-width: Sizes.line;
+            border-color: Colours.card-line;
+            background: Colours.card;
+        }
+
+        inside := Scrolls {
+            x: 0;
+            y: 0;
+            width: 100%;
+            height: 100%;
+            corner: root.corner;
+            round: root.has-banner;
             Rectangle {
-                border-radius: root.corner;
-                background: Colours.card-ground;
-                drop-shadow-color: Colours.card-shadow;
-                drop-shadow-offset-y: root.large ? Sizes.card-shadow-down-large : Sizes.card-shadow-down;
-                drop-shadow-blur: root.large ? Sizes.card-shadow-blur-large : Sizes.card-shadow-blur;
-            }
-            if root.light.width > 0: Rectangle {
-                border-radius: root.corner;
-                clip: true;
-                Image {
-                    x: card.light-x;
-                    y: card.light-y;
-                    width: Sizes.light-width * card.width;
-                    height: Sizes.light-height * card.width;
-                    source: root.light;
+                height: all.preferred-height;
+
+                if root.has-banner: Image {
+                    // Over the card's edge: a dark line would part it from its light.
+                    x: 0;
+                    y: 0;
+                    width: 100%;
+                    height: root.large ? Sizes.card-banner-large : Sizes.card-banner;
+                    source: root.banner.picture;
                     image-fit: fill;
                 }
-            }
-            Rectangle {
-                border-radius: root.corner;
-                border-width: Sizes.line;
-                border-color: Colours.card-line;
-                background: Colours.card;
-            }
 
-            inside := VerticalLayout {
-                x: 0;
-                y: 0;
-                width: 100%;
-                alignment: start;
-                padding-left: root.large ? Sizes.card-side-large : Sizes.card-side;
-                padding-right: self.padding-left;
-                padding-top: root.large ? Sizes.card-top-large : Sizes.card-top;
-                padding-bottom: root.large ? Sizes.card-under-large : Sizes.card-under;
-                spacing: root.large ? Sizes.card-gap-large : Sizes.card-gap;
-                @children
+                all := VerticalLayout {
+                    x: 0;
+                    y: 0;
+                    width: 100%;
+                    alignment: start;
+                    padding-left: root.large ? Sizes.card-side-large : Sizes.card-side;
+                    padding-right: self.padding-left;
+                    // Over a banner, what's first starts inside it.
+                    padding-top: root.has-banner ? (root.large ? Sizes.card-face-down-large : Sizes.card-face-down)
+                        : root.large ? Sizes.card-top-large : Sizes.card-top;
+                    padding-bottom: root.large ? Sizes.card-under-large : Sizes.card-under;
+                    spacing: root.large ? Sizes.card-gap-large : Sizes.card-gap;
+                    @children
+                }
             }
         }
     }
+}
 
-    // Where it is, when it doesn't fit.
-    if root.scrolls: Rectangle {
-        private property <length> way: root.height - 2 * Sizes.scroll-bar-edge;
-        x: parent.width - self.width - Sizes.scroll-bar-edge;
-        y: Sizes.scroll-bar-edge - page.content-y / page.content-height * self.way;
-        width: Sizes.scroll-bar;
-        height: page.height / page.content-height * self.way;
-        border-radius: self.width / 2;
-        background: Colours.line-lit;
+// Whose card it is: the face, over the banner's end, the name and the #tag.
+export component CardPerson inherits VerticalLayout {
+    in property <bool> large;
+    in property <string> name;
+    in property <string> initials;
+    in property <string> tag;
+    alignment: start;
+    spacing: Space.small;
+    padding-bottom: Space.wide;
+
+    HorizontalLayout {
+        alignment: center;
+        padding-bottom: Space.small;
+        face := Face {
+            name: root.name;
+            initials: root.initials;
+            size: root.large ? FaceSize.card-large : FaceSize.card;
+            // Keeps the face apart from the banner.
+            Rectangle {
+                x: -Sizes.card-face-ring;
+                y: self.x;
+                width: face.width + 2 * Sizes.card-face-ring;
+                height: self.width;
+                border-radius: self.width / 2;
+                border-width: Sizes.card-face-ring;
+                border-color: Colours.ground;
+            }
+        }
+    }
+    Words { text: root.name; style: root.large ? Type.card-name-large : Type.card-name; horizontal-alignment: center; }
+    Words {
+        text: root.tag;
+        style: root.large ? Type.card-tag-large : Type.card-tag;
+        color: Colours.text-muted;
+        horizontal-alignment: center;
+        accessible-role: AccessibleRole.text;
+        accessible-label: root.tag;
     }
 }
 

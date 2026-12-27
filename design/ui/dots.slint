@@ -4,7 +4,6 @@ import { Colours, Motion, Sizes } from "tokens.slint";
 export component Dots inherits Rectangle {
     // What moves by itself draws the window again, so only while someone is looking.
     in property <bool> in-use;
-    in property <color> ground: Colours.ground;
     // Whether they move right now, and for how long they have.
     out property <bool> moving: root.in-use && !root.still;
     out property <duration> clock;
@@ -24,7 +23,7 @@ export component Dots inherits Rectangle {
     private property <length> piece: 15 * Sizes.dots;
     private property <int> pieces: ceil(root.width / root.piece) + 1;
     clip: true;
-    background: root.ground;
+    background: Colours.ground;
 
     Timer {
         interval: Motion.step;
@@ -48,12 +47,12 @@ export component Dots inherits Rectangle {
     }
 
     Rectangle {
-        background: @linear-gradient(180deg, root.ground.with-alpha(0) 0%, root.ground.with-alpha(0.5) 60%, root.ground 85%);
+        background: @linear-gradient(180deg, Colours.ground.with-alpha(0) 0%, Colours.ground.with-alpha(0.5) 60%, Colours.ground 85%);
     }
 
     Rectangle {
         y: 0;
         height: Sizes.dots-top;
-        background: @linear-gradient(180deg, root.ground 0%, root.ground 45%, root.ground.with-alpha(0) 100%);
+        background: @linear-gradient(180deg, Colours.ground 0%, Colours.ground 45%, Colours.ground.with-alpha(0) 100%);
     }
 }

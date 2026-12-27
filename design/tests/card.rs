@@ -2,10 +2,13 @@
 use i_slint_backend_testing::{ElementHandle, MotionPreference, mock_elapsed_time};
 use slint::{
     ComponentHandle, LogicalPosition, LogicalSize, SharedString,
-    platform::{Key, WindowEvent},
+    platform::{Key, PointerEventButton, WindowEvent},
 };
 use std::{cell::RefCell, rc::Rc, time::Duration};
 use xove_design::Carded;
+
+/// The card never gets closer than this to the window's edge, and what's in it is seen only inside it.
+const ROOM: f32 = 24.0;
 
 struct Open {
     window: Carded,
@@ -48,8 +51,12 @@ impl Open {
     }
 
     fn wheel(&self, by: f32) {
+        self.wheel_at(640.0, by);
+    }
+
+    fn wheel_at(&self, x: f32, by: f32) {
         self.send(WindowEvent::PointerScrolled {
-            position: LogicalPosition::new(640.0, 300.0),
+            position: LogicalPosition::new(x, 300.0),
             delta_x: 0.0,
             delta_y: by,
         });
@@ -64,7 +71,18 @@ impl Open {
 
     fn in_sight(&self, name: &str) -> bool {
         self.place(name)
-            .is_some_and(|(top, bottom)| top >= 0.0 && bottom <= self.tall)
+            .is_some_and(|(top, bottom)| top >= ROOM && bottom <= self.tall - ROOM)
+    }
+
+    fn mouse(&self, down: bool, x: f32, y: f32) {
+        let position = LogicalPosition::new(x, y);
+        self.send(WindowEvent::PointerMoved { position });
+        let button = PointerEventButton::Left;
+        self.send(if down {
+            WindowEvent::PointerPressed { position, button }
+        } else {
+            WindowEvent::PointerReleased { position, button }
+        });
     }
 }
 
@@ -76,6 +94,26 @@ fn the_wheel_brings_the_rest_of_a_tall_card_and_goes_back() {
     (0..20).for_each(|_| open.wheel(-120.0));
     assert!(open.in_sight("Invite code"));
     (0..20).for_each(|_| open.wheel(120.0));
+    assert!(open.in_sight("Join Xovê"));
+}
+
+#[test]
+fn the_wheel_beside_the_card_scrolls_nothing() {
+    let open = Open::new(MotionPreference::Reduced, 1280.0, 684.0, 20);
+    let before = open.place("Join Xovê");
+    open.wheel_at(200.0, -300.0);
+    assert_eq!(open.place("Join Xovê"), before);
+}
+
+#[test]
+fn its_bar_is_inside_the_card_and_can_be_dragged() {
+    let open = Open::new(MotionPreference::Reduced, 1280.0, 684.0, 20);
+    let bar = (1280.0 + 306.0) / 2.0 - 7.0;
+    open.mouse(true, bar, 60.0);
+    open.mouse(false, bar, 640.0);
+    assert!(open.in_sight("Invite code"));
+    open.mouse(true, bar, 600.0);
+    open.mouse(false, bar, 20.0);
     assert!(open.in_sight("Join Xovê"));
 }
 
@@ -141,4 +179,17 @@ fn without_animations_the_dots_never_move() {
     let open = Open::new(MotionPreference::Reduced, 1280.0, 684.0, 3);
     open.window.set_in_use(true);
     assert!(!open.window.get_moving());
+}
+
+#[test]
+fn xoves_name_is_at_the_top_left_in_both_sizes() {
+    let mut open = Open::new(MotionPreference::Reduced, 1280.0, 684.0, 3);
+    for (width, tall, left, top) in [(1280.0, 684.0, 32.0, 24.0), (1920.0, 1044.0, 48.0, 36.0)] {
+        open.resize(width, tall);
+        let name = ElementHandle::find_by_accessible_label(&open.window, "Xovê")
+            .next()
+            .unwrap();
+        let place = name.absolute_position();
+        assert_eq!((place.x, place.y), (left, top));
+    }
 }

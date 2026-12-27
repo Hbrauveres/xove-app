@@ -52,31 +52,34 @@ fn the_card_hides_the_dots_and_lets_the_light_through() {
     let status = Command::new(env!("CARGO_BIN_EXE_pieces"))
         .arg("--pictures")
         .arg(folder)
+        .arg("card")
         .status()
         .unwrap();
     assert!(status.success());
 
-    // The strip at the left of what the card holds, as wide as its padding, and one beside the card.
-    let inside = [0.381, 0.399];
+    // Over the card's title: with room for a whole square of the dots' grid, so one is always there to be seen.
+    let over_the_title = ([0.385, 0.615], [0.362, 0.405]);
     let plain = Picture::open(&folder.join("card.png"));
     assert!(
         stands_out(&plain.strip([0.1, 0.3], [0.4, 0.6])) >= 8,
         "no dots beside the card"
     );
     assert!(
-        stands_out(&plain.strip(inside, [0.40, 0.65])) <= 1,
+        stands_out(&plain.strip(over_the_title.0, over_the_title.1)) <= 1,
         "dots inside the card"
     );
 
-    let lit = Picture::open(&folder.join("card-lit.png"));
+    // The strip at the left of what the card holds, as wide as its padding.
+    let inside = [0.381, 0.399];
+    let lit = Picture::open(&folder.join("card-person.png"));
     let left = lit.strip(inside, [0.36, 0.38]);
     let right = lit.strip([0.601, 0.618], [0.36, 0.38]);
     let more = |strip: &[[u8; 3]], one: usize, other: usize| {
         strip.iter().all(|colour| colour[one] >= colour[other] + 5)
     };
-    // The banner is purple at the left and orange at the right.
+    // The banner is purple at the left and coral at the right.
     assert!(more(&left, 2, 1), "no purple at the left: {:?}", left[0]);
-    assert!(more(&right, 0, 2), "no orange at the right: {:?}", right[0]);
+    assert!(more(&right, 0, 2), "no coral at the right: {:?}", right[0]);
     let under = lit.strip(inside, [0.62, 0.66]);
     assert!(!more(&under, 2, 1), "the light goes too far down: {:?}", under[0]);
 }

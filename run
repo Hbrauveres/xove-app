@@ -3,7 +3,7 @@
 #   ./run              build and open the window
 #   ./run test         the tests
 #   ./run check        formatting and lints
-#   ./run pieces       the page with every button, field and icon; with --pictures <folder>, saves it as pictures
+#   ./run pieces       the page with every button, field and icon; with --pictures <folder> [name], saves it as pictures
 # Windows can't build quickly from WSL's disk, so the source is copied to %LOCALAPPDATA%\xove-app-build first.
 # The app reads XOVE_API_URL, XOVE_LIVEKIT_URL, XOVE_LIVEKIT_TOKEN, XOVE_SESSION and XOVE_CRASH: docs/getting-started.md.
 set -euo pipefail
@@ -48,7 +48,7 @@ case "${1:-open}" in
     shift
     if [ "${1:-}" = --pictures ]; then
       [ -d "$pictures" ] || fail "--pictures needs a folder that exists"
-      set -- --pictures "$(wslpath -w "$pictures")"
+      set -- --pictures "$(wslpath -w "$pictures")" ${3:+"$3"}
     fi
     "$cargo" build --profile look --package xove-design
     keep_lock
