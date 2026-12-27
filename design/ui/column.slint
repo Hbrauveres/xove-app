@@ -1,9 +1,11 @@
 // The screens before Xovê is open: one column in the middle of the window, over the height lines. Everything in it is
 // sized by `part`, so it grows and shrinks with the window.
-import { Button } from "button.slint";
+import { Button, ButtonKind } from "button.slint";
 import { CodeBoxes } from "code.slint";
 import { Face, FaceSize } from "faces.slint";
 import { GoogleMark } from "google.slint";
+import { Icon } from "icon.slint";
+import { Icons } from "icons.slint";
 import { Wordmark } from "logo.slint";
 import { Press } from "press.slint";
 import { Backdrop, MarkMood, Place, Scene, SceneBanner, SceneMark } from "scene.slint";
@@ -181,20 +183,31 @@ export component ColumnButton inherits Button {
     border-radius: Sizes.column-corner * Scene.part;
 }
 
-// For what isn't the next step, when that one is somewhere else: only as wide as it needs, so it doesn't call.
+// The way out while the next step is somewhere else: red, with a ×, and only as wide as it needs.
 export component ColumnSmallButton inherits HorizontalLayout {
     in property <string> text;
     in property <bool> off;
     callback clicked();
     alignment: center;
-    Button {
+    button := Button {
         text: root.text;
+        kind: ButtonKind.bad;
         off: root.off;
         style: Type.sized(Type.column-small-button, Scene.part);
-        width: max(self.preferred-width, Sizes.column-small-width * Scene.part);
+        mark-space: (Sizes.icon + Sizes.column-small-gap) * Scene.part;
+        width: max(self.preferred-width + self.mark-space, Sizes.column-small-width * Scene.part);
         height: Sizes.column-small-button * Scene.part;
         border-radius: Sizes.column-corner * Scene.part;
         clicked => { root.clicked(); }
+
+        Icon {
+            x: button.mark-x;
+            y: (parent.height - self.height) / 2;
+            shape: Icons.close;
+            size: Sizes.icon * Scene.part;
+            line: Sizes.icon-line-strong;
+            color: Colours.on-bad;
+        }
     }
 }
 

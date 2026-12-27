@@ -9,6 +9,8 @@ const PRESS_LASTS: f32 = 3.0;
 pub const PRESSES: usize = 4;
 /// A window that was stopped for a while goes on from where it was, instead of jumping.
 const LONGEST_STEP: f32 = 0.05;
+/// How fast the lines drift: slow enough to read over them.
+const DRIFT: f32 = 1.8;
 /// Where the drift begins.
 const BEGINS: f32 = 8.0;
 
@@ -233,7 +235,7 @@ impl Moves {
         // The same way there however many frames a second there are.
         let part = |speed: f32| 1.0 - (-by * speed).exp();
         self.look = self.look.towards(self.next, part(4.0));
-        self.time += by * self.look.speed * 1.5;
+        self.time += by * self.look.speed * DRIFT;
         if let Some(to) = self.pointed {
             for (at, to) in self.mouse.iter_mut().zip(to) {
                 *at += (to - *at) * part(9.0);

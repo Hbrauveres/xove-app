@@ -39,7 +39,7 @@ The fonts are in `design/fonts/`, with their licences, and go inside the program
   | Being written in | A field stays lit |
   | Off | Faded, and it doesn't react |
 
-- **Red means live,** and only that. The keyboard's outline is never red. Errors, the badge that counts what's waiting, and the window's × when pointed at have their own red, `bad`.
+- **Red means live,** and only that. The keyboard's outline is never red. Errors, a button that takes something away or stops it, the badge that counts what's waiting, and the window's × when pointed at have their own red, `bad`.
 - **Nothing lags or stretches.** What's on screen keeps its size and its place while the window is resized. A window that falls behind has something to fix, not to hide.
 - **Icons have one line, 1.8 on their grid,** with round ends; 1.5 in the left bar, where they're bigger. The coffee cup has so much detail that it brings its own.
 - **A sign is drawn, not written.** The × is an icon: as a letter it sits below the middle.
@@ -89,7 +89,7 @@ A window that uses any of these ends with `Above { }`, its last piece. It tells 
 Before Xovê is open there's only a column in the middle of the window, with no card: opening, signing in, "Continue in your browser", "Is this you?", and why Xovê can't go on. `Column` has everything they share, and what's in it changes.
 
 - **It's drawn for a window of 1920 × 1080, and grows and shrinks with the real one** (`Scene.part`), from two thirds to four thirds of its size. It goes in steps of a twelfth: words that change size all the way through a resize are hard to look at.
-- **Everything is centred,** except a field's label and what's typed in it. `ColumnWords` keeps the title and what it explains together, and `ColumnActions` what there's to do, at a distance. `ColumnButton` is as wide as the column whatever it says, `GoogleButton` is one with Google's mark, in Google's own shape and colours as its rules ask, and `ColumnFoot` is the way out, a line to press under them. What's only for when something went wrong is such a line too. When the next step is somewhere else, as in the browser, there's no big button to call the eye: `ColumnSmallButton` holds the way out.
+- **Everything is centred,** except a field's label and what's typed in it. `ColumnWords` keeps the title and what it explains together, and `ColumnActions` what there's to do, at a distance. `ColumnButton` is as wide as the column whatever it says, `GoogleButton` is one with Google's mark, in Google's own shape and colours as its rules ask, and `ColumnFoot` is the way out, a line to press under them. What's only for when something went wrong is such a line too. When the next step is somewhere else, as in the browser, there's no big button to call the eye: `ColumnSmallButton` is the way out, red with a × (`bad`).
 - **One column, many steps.** What's in it leaves before the next step comes (`leaving`), and the column grows or shrinks to it (`changing`). The logo stays, and goes to its new place. It never scrolls on the way.
 - **The keyboard starts on what the screen is for,** so Enter is enough. While Xovê tries to connect the button is off, and the keyboard comes back to it after.
 - **Xovê's name is at the top left,** and is never drawn again to fit a size. Made thicker, it isn't Xovê's logo; too small, its thin lines turn grey. `Wordmark` is 26 px high, 39 px in a window almost as big as full HD, and placed so its lines fall on whole pixels.
@@ -97,7 +97,7 @@ Before Xovê is open there's only a column in the middle of the window, with no 
 
 ### What's behind them
 
-Height lines, as on a map, in squares of 8 px. They drift very slowly, sink under the mouse and answer a press with a wave.
+Height lines, as on a map, in squares of 8 px. They drift slowly, sink under the mouse and answer a press with a wave.
 
 - **The lines are other ones each time Xovê opens,** and drift from there. They don't come out of the middle: that was tried, and looked worse.
 - **It's always dark and quiet around the words,** Xovê's name and the window's buttons.
