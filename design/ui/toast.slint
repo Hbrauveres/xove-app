@@ -34,15 +34,18 @@ export global Toasts {
 component Sign {
     in property <ToastKind> kind;
     private property <color> color: root.kind == ToastKind.good ? Colours.ok : root.kind == ToastKind.warning ? Colours.warning : Colours.bad;
+    private property <string> outline: root.kind == ToastKind.warning ? "M9.8 2.6Q12 -1 14.2 2.6L23.3 18.2Q25.2 22 21 22H3Q-1.2 22 .7 18.2Z"
+        : "M1 12a11 11 0 1 0 22 0a11 11 0 1 0 -22 0z";
     width: Sizes.toast-sign;
     height: Sizes.toast-sign;
 
-    Rectangle {
-        width: Sizes.toast-glow;
-        height: Sizes.toast-glow;
-        border-radius: self.width / 2;
-        // Light, not a disc: it's gone before its own edge, which is at 70% because Slint counts to the corners.
-        background: @radial-gradient(circle, root.color.with-alpha(0.42) 0%, root.color.with-alpha(0.3) 30%, root.color.with-alpha(0.13) 43%, root.color.with-alpha(0.04) 56%, root.color.with-alpha(0) 69%);
+    // Its glow has its shape: the same outline, wider and fainter each time.
+    for step in 12: Drawing {
+        width: 100%;
+        height: 100%;
+        thickness: 2.2 * (step + 1);
+        color: root.color.with-alpha(0.075 * pow(1 - step / 12, 1.4));
+        lines: root.outline;
     }
 
     Drawing {
@@ -50,8 +53,7 @@ component Sign {
         height: 100%;
         solid: true;
         color: root.color;
-        lines: root.kind == ToastKind.warning ? "M9.8 2.6Q12 -1 14.2 2.6L23.3 18.2Q25.2 22 21 22H3Q-1.2 22 .7 18.2Z"
-            : "M1 12a11 11 0 1 0 22 0a11 11 0 1 0 -22 0z";
+        lines: root.outline;
     }
 
     Drawing {
