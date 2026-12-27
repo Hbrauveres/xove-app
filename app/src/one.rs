@@ -19,6 +19,7 @@ struct Signal(HANDLE);
 
 // SAFETY: Windows lets any thread use a handle.
 unsafe impl Send for Signal {}
+// SAFETY: the same.
 unsafe impl Sync for Signal {}
 
 impl Drop for Signal {

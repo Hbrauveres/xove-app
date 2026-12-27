@@ -38,11 +38,23 @@ fn setting(name: &str) -> Option<String> {
 
 fn main() -> Result<(), Box<dyn Error>> {
     let addresses = Addresses::from_settings(setting)?;
-    // Each server's Xovê is a program of its own: staging and production can be open side by side.
-    let name = addresses.api.host_str().unwrap_or("Xovê").to_owned();
-    let Some(mut only) = one::first(&name)? else {
-        println!("Xovê is already open: it's in front now.");
-        return Ok(());
+    // Each server's Xovê is a program of its own: two of them can be open side by side.
+    let host = addresses.api.host_str().unwrap_or("Xovê");
+    let name = addresses
+        .api
+        .port()
+        .map_or(host.to_owned(), |port| format!("{host}:{port}"));
+    let mut only = match one::first(&name) {
+        Ok(Some(only)) => Some(only),
+        Ok(None) => {
+            println!("Xovê is already open: it's in front now.");
+            return Ok(());
+        }
+        // Two windows are better than none.
+        Err(error) => {
+            eprintln!("Can't tell if Xovê is already open: {error}");
+            None
+        }
     };
     let api = Api::new(&addresses)?;
     if let Some(session) = setting("XOVE_SESSION") {
@@ -84,9 +96,11 @@ fn main() -> Result<(), Box<dyn Error>> {
     let place = setting("LOCALAPPDATA").map(|local| place::file(Path::new(&local), &name));
     window::open(&window, place)?;
     let shown = window.as_weak();
-    only.listen(move || {
-        let _ = shown.upgrade_in_event_loop(|window| window::come_forward(&window));
-    });
+    if let Some(only) = &mut only {
+        only.listen(move || {
+            let _ = shown.upgrade_in_event_loop(|window| window::come_forward(&window));
+        });
+    }
     slint::run_event_loop()?;
     // From here on, opening Xovê opens a new one.
     drop(only);

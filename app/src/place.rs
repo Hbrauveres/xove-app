@@ -84,17 +84,14 @@ fn first_time(screen: &Screen) -> Rect {
 
 /// As it was, if its bar can still be reached and it still fits on the screens there are.
 fn again(saved: Saved, screens: &[Screen]) -> Option<Place> {
-    let bar = Rect {
-        height: (BAR * saved.scale) as i32,
-        ..saved.seen
+    let bar = |seen: Rect, scale: f64| Rect {
+        height: (BAR * scale) as i32,
+        ..seen
     };
-    let screen = screens
-        .iter()
-        .max_by_key(|screen| i64::from(shared(bar, screen.free).0) * i64::from(shared(bar, screen.free).1))?;
-    let reach = shared(bar, screen.free);
-    if f64::from(reach.0) < REACHABLE.0 * saved.scale || f64::from(reach.1) < REACHABLE.1 * saved.scale {
-        return None;
-    }
+    let screen = screens.iter().max_by_key(|screen| {
+        let (width, height) = shared(bar(saved.seen, saved.scale), screen.free);
+        i64::from(width) * i64::from(height)
+    })?;
     let least = smallest(screen);
     let resized = |size: i32| (f64::from(size) * screen.scale / saved.scale).round() as i32;
     let seen = Rect {
@@ -102,6 +99,10 @@ fn again(saved: Saved, screens: &[Screen]) -> Option<Place> {
         height: resized(saved.seen.height).max(least.1),
         ..saved.seen
     };
+    let reach = shared(bar(seen, screen.scale), screen.free);
+    if f64::from(reach.0) < REACHABLE.0 * screen.scale || f64::from(reach.1) < REACHABLE.1 * screen.scale {
+        return None;
+    }
     // It can lie across two screens, but not be bigger than all of them.
     let across = |from: fn(&Rect) -> i32, to: fn(&Rect) -> i32| {
         let ends = screens.iter().map(|screen| to(&screen.whole)).max();
@@ -125,7 +126,7 @@ fn shared(a: Rect, b: Rect) -> (i32, i32) {
     )
 }
 
-/// Each server's Xovê has its own file: staging and production can be open side by side.
+/// Each server's Xovê has its own file: two of them can be open side by side.
 pub fn file(local: &Path, name: &str) -> PathBuf {
     // An address can have what a folder's name can't, such as [::1].
     let folder = name.replace(
@@ -266,6 +267,13 @@ mod tests {
             opens(Some(was), &[screen(0, 0, 3840, 2160, 2.0)]),
             rect(40, 40, 2800, 1600)
         );
+        // Most of it was past the left side, and it got smaller: all of it would be there.
+        let past = Saved {
+            scale: 2.0,
+            ..saved(rect(-1400, 40, 2560, 1440))
+        };
+        let same = [screen(0, 0, 3840, 2160, 1.0)];
+        assert_eq!(open_at(Some(past), &same), open_at(None, &same));
     }
 
     #[test]
@@ -283,7 +291,7 @@ mod tests {
 
     #[test]
     fn what_is_written_is_what_is_read() {
-        let folder = std::env::temp_dir().join(format!("xove-place-{}", std::process::id()));
+        let folder = Path::new(env!("OUT_DIR")).join(format!("place-{}", std::process::id()));
         let file = file(&folder, "localhost");
         assert_eq!(read(&file), None);
         for x in [-300, 40] {

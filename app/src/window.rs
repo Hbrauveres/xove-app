@@ -117,6 +117,7 @@ fn dress(window: &AppWindow, under: &Window, file: Option<PathBuf>) -> Option<Fr
         WindowButton::Close => frame.press(Button::Close),
         WindowButton::None => {}
     });
+    let before = save.clone();
     // F11 before Slint hears it: an open menu or dialog would keep it.
     let weak = window.as_weak();
     window.window().on_winit_window_event(move |_, event| {
@@ -125,6 +126,8 @@ fn dress(window: &AppWindow, under: &Window, file: Option<PathBuf>) -> Option<Fr
         {
             if let (Some(window), ElementState::Pressed, false) = (weak.upgrade(), event.state, event.repeat)
             {
+                // In full screen there's no place to save, so what just changed is saved first.
+                before();
                 window.set_filled(!window.get_filled());
             }
             return EventResult::PreventDefault;

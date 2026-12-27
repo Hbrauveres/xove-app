@@ -30,13 +30,13 @@ use windows_sys::Win32::{
             GWL_STYLE, GetClientRect, GetWindowLongW, GetWindowPlacement, GetWindowRect, HTBOTTOM,
             HTBOTTOMLEFT, HTBOTTOMRIGHT, HTCAPTION, HTCLIENT, HTCLOSE, HTLEFT, HTMAXBUTTON, HTMINBUTTON,
             HTRIGHT, HTTOP, HTTOPLEFT, HTTOPRIGHT, IsIconic, IsZoomed, MINMAXINFO, MONITORINFOF_PRIMARY,
-            NCCALCSIZE_PARAMS, PostMessageW, SC_CLOSE, SC_MAXIMIZE, SC_MINIMIZE, SC_RESTORE, SIZE_RESTORED,
-            SM_CXPADDEDBORDER, SM_CXSIZEFRAME, SM_CYSIZEFRAME, SW_RESTORE, SWP_FRAMECHANGED, SWP_NOACTIVATE,
-            SWP_NOMOVE, SWP_NOSIZE, SWP_NOZORDER, SendMessageW, SetForegroundWindow, SetWindowPos,
-            ShowWindow, WINDOWPLACEMENT, WINDOWPOS, WM_DPICHANGED, WM_ENTERSIZEMOVE, WM_ERASEBKGND,
-            WM_EXITSIZEMOVE, WM_GETMINMAXINFO, WM_NCCALCSIZE, WM_NCDESTROY, WM_NCHITTEST, WM_NCLBUTTONDBLCLK,
-            WM_NCLBUTTONDOWN, WM_NCLBUTTONUP, WM_NCMOUSELEAVE, WM_NCMOUSEMOVE, WM_SIZE, WM_SYSCOMMAND,
-            WM_WINDOWPOSCHANGED, WM_WINDOWPOSCHANGING, WS_CAPTION,
+            NCCALCSIZE_PARAMS, PostMessageW, SC_CLOSE, SC_MAXIMIZE, SC_MINIMIZE, SC_RESTORE, SIZE_MAXIMIZED,
+            SIZE_RESTORED, SM_CXPADDEDBORDER, SM_CXSIZEFRAME, SM_CYSIZEFRAME, SW_RESTORE, SWP_FRAMECHANGED,
+            SWP_NOACTIVATE, SWP_NOMOVE, SWP_NOSIZE, SWP_NOZORDER, SendMessageW, SetForegroundWindow,
+            SetWindowPos, ShowWindow, WINDOWPLACEMENT, WINDOWPOS, WM_DPICHANGED, WM_ENTERSIZEMOVE,
+            WM_ERASEBKGND, WM_EXITSIZEMOVE, WM_GETMINMAXINFO, WM_NCCALCSIZE, WM_NCDESTROY, WM_NCHITTEST,
+            WM_NCLBUTTONDBLCLK, WM_NCLBUTTONDOWN, WM_NCLBUTTONUP, WM_NCMOUSELEAVE, WM_NCMOUSEMOVE, WM_SIZE,
+            WM_SYSCOMMAND, WM_WINDOWPOSCHANGED, WM_WINDOWPOSCHANGING, WS_CAPTION,
         },
     },
 };
@@ -54,7 +54,7 @@ pub enum Button {
 pub enum News {
     /// The button the mouse is on, and whether it's held down.
     Mouse(Option<Button>, bool),
-    /// The bar was pressed, away from its buttons.
+    /// The bar was pressed, on a button or not.
     BarPressed,
     /// It moved, changed size, or was maximized or restored.
     Moved,
@@ -338,14 +338,19 @@ fn part_at(hwnd: HWND, bar: Bar, screen: LPARAM) -> u32 {
         GetClientRect(hwnd, &mut inside);
         (inside, GetDpiForWindow(hwnd), IsZoomed(hwnd) != 0)
     };
-    let scale = dpi as f32 / 96.0;
-    if !maximized && let Some(edge) = edge_at(at, (inside.right, inside.bottom), edges(hwnd)) {
+    let edge = (!maximized).then(|| edges(hwnd));
+    part_of(at, (inside.right, inside.bottom), edge, bar, dpi as f32 / 96.0)
+}
+
+/// The same, by numbers alone. `edge` is how wide the edges are, when there are any.
+fn part_of(at: POINT, inside: (i32, i32), edge: Option<(i32, i32)>, bar: Bar, scale: f32) -> u32 {
+    if let Some(edge) = edge.and_then(|edge| edge_at(at, inside, edge)) {
         return edge;
     }
     if at.y >= (bar.height * scale).round() as i32 {
         return HTCLIENT;
     }
-    match ((inside.right - at.x) as f32 / (bar.button * scale)).ceil() as i32 {
+    match ((inside.0 - at.x) as f32 / (bar.button * scale)).ceil() as i32 {
         ..=1 => HTCLOSE,
         2 => HTMAXBUTTON,
         3 => HTMINBUTTON,
@@ -378,6 +383,11 @@ fn leave_room_for_taskbar(hwnd: HWND, inside: &mut RECT) {
             inside.right -= LINE;
         }
     }
+}
+
+/// A size as WM_SIZE carries it.
+fn packed(width: i32, height: i32) -> LPARAM {
+    (width as u32 & 0xffff | (height as u32) << 16) as LPARAM
 }
 
 /// Windows leaves drawing for when the mouse rests: during a drag, that's too late.
@@ -413,6 +423,7 @@ unsafe extern "system" fn hear(
     _: usize,
     state: usize,
 ) -> LRESULT {
+    // SAFETY: hands on the message as it came.
     let pass = || unsafe { DefSubclassProc(hwnd, message, wparam, lparam) };
     if message == WM_NCDESTROY {
         // SAFETY: the last message the window gets, so nothing uses the state after it.
@@ -469,13 +480,24 @@ unsafe extern "system" fn hear(
         }
         WM_DPICHANGED => {
             let answer = pass();
-            // The library below adds the height of a bar that isn't there. This is the place Windows asked for.
-            // SAFETY: what this message carries, and a call on our own window.
+            // SAFETY: what this message carries, and calls on our own window.
             unsafe {
-                let to = &*(lparam as *const RECT);
-                let (width, height) = (to.right - to.left, to.bottom - to.top);
-                let flags = SWP_NOZORDER | SWP_NOACTIVATE;
-                SetWindowPos(hwnd, null_mut(), to.left, to.top, width, height, flags);
+                let maximized = IsZoomed(hwnd) != 0;
+                if framed(hwnd) && !maximized {
+                    // The library below adds the height of a bar that isn't there. This is the place Windows asked for.
+                    let to = &*(lparam as *const RECT);
+                    let (width, height) = (to.right - to.left, to.bottom - to.top);
+                    let flags = SWP_NOZORDER | SWP_NOACTIVATE;
+                    SetWindowPos(hwnd, null_mut(), to.left, to.top, width, height, flags);
+                }
+                if IsIconic(hwnd) == 0 {
+                    // Maximized or in full screen it has the same pixels as before, so Windows says nothing. Slint has
+                    // to hear it: they're another size to the eye now, and it would put the old one back.
+                    let mut inside: RECT = std::mem::zeroed();
+                    GetClientRect(hwnd, &mut inside);
+                    let how = if maximized { SIZE_MAXIMIZED } else { SIZE_RESTORED };
+                    SendMessageW(hwnd, WM_SIZE, how as WPARAM, packed(inside.right, inside.bottom));
+                }
             }
             answer
         }
@@ -504,6 +526,7 @@ unsafe extern "system" fn hear(
         WM_NCLBUTTONDOWN | WM_NCLBUTTONDBLCLK => match button_of(wparam) {
             // Windows would draw its own old button here.
             Some(button) => {
+                (state.news)(News::BarPressed);
                 state.mouse(Some(button), Some(button));
                 0
             }
@@ -540,7 +563,7 @@ unsafe extern "system" fn hear(
             let grows =
                 new.0 >= inside.right && new.1 >= inside.bottom && new != (inside.right, inside.bottom);
             if to.flags & SWP_NOSIZE == 0 && !maximized && grows {
-                let size = (new.0 as u32 & 0xffff | (new.1 as u32) << 16) as LPARAM;
+                let size = packed(new.0, new.1);
                 // SAFETY: the message Windows sends when it's done, sent to our own window ahead of time.
                 unsafe { SendMessageW(hwnd, WM_SIZE, SIZE_RESTORED as WPARAM, size) };
                 draw_now(hwnd);
@@ -601,6 +624,40 @@ mod tests {
         }
         for (x, y) in [(0, 300), (999, 300), (500, 599), (500, 8), (999, 8)] {
             assert_eq!(edge(x, y), None, "{x}, {y}");
+        }
+    }
+
+    #[test]
+    fn the_bar_is_its_three_buttons_and_the_rest_of_it() {
+        let bar = Bar {
+            height: 36.0,
+            button: 46.0,
+            behind: [0; 3],
+        };
+        for (scale, edge) in [(1.0, 8), (1.5, 11), (2.0, 13)] {
+            let part = |x: f32, y: f32, edge| {
+                let at = POINT {
+                    x: 2000 - (x * scale) as i32,
+                    y: (y * scale) as i32,
+                };
+                part_of(at, (2000, 1200), edge, bar, scale)
+            };
+            let edges = Some((edge, edge));
+            for (from_right, is) in [
+                (20.0, HTCLOSE),
+                (69.0, HTMAXBUTTON),
+                (115.0, HTMINBUTTON),
+                (150.0, HTCAPTION),
+            ] {
+                assert_eq!(part(from_right, 20.0, edges), is, "{from_right} at {scale}");
+                assert_eq!(part(from_right, 37.0, edges), HTCLIENT, "under it, at {scale}");
+                // Maximized, the screen's very top is the bar.
+                assert_eq!(
+                    part(from_right, 0.0, None),
+                    is,
+                    "{from_right} at the top, at {scale}"
+                );
+            }
         }
     }
 }

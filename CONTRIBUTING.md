@@ -10,6 +10,7 @@
 ## Rules that don't bend
 
 - `core` has no Windows code and no window, and never depends on `app`.
+- `unsafe` is only for calling Windows, in `app`, with a `SAFETY:` line beside it that says why it's right. Clippy checks that it's there, and `core` can't have any.
 - Tests are independent: each makes its own data and passes alone and in any order.
 - Colours, text styles, icons and controls come from `design/`, never written in a window ([How it looks](docs/design.md)).
 - The app shows and prints no token, cookie or key.
