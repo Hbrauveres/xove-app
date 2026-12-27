@@ -16,7 +16,12 @@ impl Picture {
         let info = reader.next_frame(&mut bytes).unwrap();
         Self {
             wide: info.width as usize,
-            colours: bytes.chunks_exact(4).map(|p| [p[0], p[1], p[2]]).collect(),
+            colours: bytes
+                .as_chunks::<4>()
+                .0
+                .iter()
+                .map(|[r, g, b, _]| [*r, *g, *b])
+                .collect(),
         }
     }
 
