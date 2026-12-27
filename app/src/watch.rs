@@ -128,6 +128,11 @@ pub fn end_with_any_error() {
     }));
 }
 
+/// Tells the copy that the person closed this Xovê: whatever goes wrong from here on, it stays closed.
+pub fn closed() {
+    tell("closed", format_args!(""));
+}
+
 /// Tells the copy whether this Xovê is only in the taskbar.
 pub fn minimized(yes: bool) {
     tell(if yes { "minimized" } else { "seen" }, format_args!(""));
@@ -251,6 +256,7 @@ pub struct Watched {
 struct Heard {
     in_front: bool,
     minimized: bool,
+    closed: bool,
     error: Option<String>,
     place: Option<String>,
 }
@@ -261,6 +267,8 @@ pub struct Ended {
     pub crash: Crash,
     pub was_in_front: bool,
     pub was_minimized: bool,
+    /// The person had closed it already.
+    pub was_closed: bool,
     /// It had just opened by itself after another crash.
     pub again: bool,
 }
@@ -291,6 +299,7 @@ fn hear(mut from: impl BufRead) -> Heard {
         match what {
             "front" => heard.in_front = true,
             "behind" => heard.in_front = false,
+            "closed" => heard.closed = true,
             "minimized" => heard.minimized = true,
             "seen" => heard.minimized = false,
             // The first one: what comes after it is only its consequence.
@@ -316,6 +325,7 @@ impl Heard {
             },
             was_in_front: self.in_front,
             was_minimized: self.minimized,
+            was_closed: self.closed,
             again,
         })
     }
@@ -401,6 +411,7 @@ mod tests {
         assert!(ended.was_in_front && ended.was_minimized && !ended.again);
         assert_eq!(ended.crash.error.as_deref(), Some("it broke: badly"));
         assert_eq!(ended.crash.place.as_deref(), Some("app/src/a.rs:3"));
+        assert!(!ended.was_closed && hear(&b"closed \n"[..]).ended(OURS, false).unwrap().was_closed);
         // An error with no place in the code.
         let ended = hear(&b"crash \tno screen\n"[..]).ended(OURS, false).unwrap();
         assert_eq!(ended.crash.error.as_deref(), Some("no screen"));

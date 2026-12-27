@@ -70,6 +70,10 @@ fn main() -> Result<(), Box<dyn Error>> {
     {
         eprintln!("The crash wasn't saved: {error}");
     }
+    // It's in the file, and that's all.
+    if ended.as_ref().is_some_and(|ended| ended.was_closed) {
+        return Ok(());
+    }
     let only = match one::first(&name) {
         Ok(Some(only)) => Some(only),
         Ok(None) => {
@@ -193,6 +197,7 @@ fn app(
     };
 
     show(&window, only, place, how)?;
+    watch::closed();
     // The video server is told we left, instead of finding out by itself.
     let _ = close.send(true);
     let _ = work.block_on(async { tokio::time::timeout(LEAVING, video).await });
