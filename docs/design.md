@@ -68,7 +68,7 @@ The fonts are in `design/fonts/`, with their licences, and go inside the program
 A window that uses any of these ends with `Above { }`, its last piece. It tells the others how big the window is, and shows the toasts.
 
 - **The window** needs room for the biggest of them: they don't scroll. The app's is never smaller than 1280 × 720, or than the screen's free space.
-- **A menu** (`PopMenu`) goes inside what opens it, and takes its rows as a list. `open()` opens it beside that, `open-at(x, y)` at the pointer. It flips to stay inside the window, and says what was chosen by its `id`. One is open at a time.
+- **A menu** (`PopMenu`) goes inside what opens it, and takes its rows as a list. `open()` opens it beside that, with an arrow to its middle, or under it, `open-at(x, y)` at the pointer. It flips to stay inside the window, and says what was chosen by its `id`. One is open at a time.
 - **A dialog** (`Dialog`) goes straight inside the window, never in a row or behind an `if`. It says what will happen before it does. `confirmed` is the only way anything changes: Cancel, the × and Escape close it. So does a click outside, unless something was typed. When it can't be undone, the keyboard starts on Cancel. What's written inside it, such as a field, goes under its title. One that `waits` stays open after it's confirmed, `busy` until there's an answer: a no is said inside it, with what was written still there.
 - **A toast** says one line, without taking the keyboard. It comes from Rust, through the window's `ToastLine`:
 
