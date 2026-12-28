@@ -163,6 +163,7 @@ export global Type {
     out property <TextStyle> rail-room: { family: root.display, size: 13px, weight: 700 };
     out property <TextStyle> card-letters: { family: root.display, size: 34px, weight: 700 };
     out property <TextStyle> face-tiny: { family: root.body, size: 8px, weight: 600 };
+    out property <TextStyle> face-mark: { family: root.body, size: 10px, weight: 600 };
     out property <TextStyle> face-medium: { family: root.body, size: 13px, weight: 600 };
     out property <TextStyle> face-large: { family: root.body, size: 15px, weight: 600 };
     out property <TextStyle> face-column: { family: root.body, size: 36px, weight: 600 };
@@ -222,6 +223,8 @@ export global Sizes {
     out property <length> window-sign: 10px;
     out property <float> title-where: 0.4;
     out property <length> face-tiny: 18px;
+    // Beside a room's name.
+    out property <length> face-mark: 24px;
     // The window the first screens are drawn for.
     out property <length> drawn-width: 1920px;
     out property <length> drawn-height: 1080px;
@@ -504,8 +507,12 @@ export global Sizes {
     out property <length> card-side: 10px;
     out property <length> card-right: 14px;
     out property <length> card-gap: 16px;
-    // The line at the bottom of the card of the room I'm in.
+    // The light on the card of the room I'm in: how thick its lit edge is, how far up the side that goes, and how big
+    // the glow is, as parts of the picture's width. `under.rs` draws both.
     out property <length> card-lit: 2px;
+    out property <float> card-edge-tall: 0.4;
+    out property <float> card-glow-wide: 2.8944;
+    out property <float> card-glow-tall: 0.8;
     out property <length> card-preview: 180px;
     out property <float> card-preview-part: 0.140625;
     out property <float> card-preview-shape: 1.8;

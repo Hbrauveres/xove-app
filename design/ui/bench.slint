@@ -294,6 +294,7 @@ export component Roomed inherits Window {
         rooms: root.rooms;
         mine: root.mine;
         in-room: root.open;
+        my-initials: "HU";
         can-create: root.can-create;
         enter(code) => { root.did("enter " + code); }
         create => { root.did("create"); }

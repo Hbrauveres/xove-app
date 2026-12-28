@@ -1,7 +1,7 @@
 import { Colours, Sizes, Type } from "tokens.slint";
 import { Words } from "words.slint";
 
-export enum FaceSize { normal, medium, large, huge, tiny, column }
+export enum FaceSize { normal, medium, large, huge, tiny, column, mark }
 
 // Silent: for a face beside its own name, which a screen reader would hear twice.
 export component Initials inherits Rectangle {
@@ -11,7 +11,7 @@ export component Initials inherits Rectangle {
     in property <float> part: 1;
     width: root.part * (root.size == FaceSize.huge ? Sizes.face-huge : root.size == FaceSize.large ? Sizes.face-large
         : root.size == FaceSize.medium ? Sizes.face-medium : root.size == FaceSize.tiny ? Sizes.face-tiny
-        : root.size == FaceSize.column ? Sizes.face-column : Sizes.face);
+        : root.size == FaceSize.column ? Sizes.face-column : root.size == FaceSize.mark ? Sizes.face-mark : Sizes.face);
     height: self.width;
     // A person is round, a room is square.
     in property <bool> square;
@@ -28,7 +28,7 @@ export component Initials inherits Rectangle {
         text: root.initials;
         style: Type.sized(root.size == FaceSize.huge ? Type.face-huge : root.size == FaceSize.large ? Type.face-large
             : root.size == FaceSize.medium ? Type.face-medium : root.size == FaceSize.tiny ? Type.face-tiny
-            : root.size == FaceSize.column ? Type.face-column : Type.face, root.part);
+            : root.size == FaceSize.column ? Type.face-column : root.size == FaceSize.mark ? Type.face-mark : Type.face, root.part);
     }
 }
 

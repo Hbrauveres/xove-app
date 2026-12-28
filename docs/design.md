@@ -98,7 +98,7 @@ A window that uses any of these ends with `Above { }`, its last piece. It tells 
 - **Only the rooms scroll.** The rest of the bar stays where it is.
 - **`RailHint` shows the name of what's pointed at,** beside the bar, and glides from one to the next. It's a piece of its own, placed after the page: Tab goes through the bar first, and the name still shows over the page.
 - **What doesn't exist yet looks like the rest** and says "Soon", in its hint and to a screen reader. Pressing it does nothing.
-- **`Home` has a card for each room,** in the bar's order, all of them, mine, or the ones I was invited to. The whole card opens its room, and lights up under the mouse. The one I'm in is lit from its bottom edge.
+- **`Home` has a card for each room,** in the bar's order, all of them, mine, or the ones I was invited to. The whole card opens its room, and lights up under the mouse. The one I'm in is lit from under its picture, in the picture's colours, and the light goes round the card's corner and fades up its side (`under.rs`; the logo's red for a room with only its letters), has my face beside its name, and counts me first: "You and 5 others are here".
 
 ## The first screens
 

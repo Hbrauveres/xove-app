@@ -1,10 +1,10 @@
 //! The bar on the left and the page beside it: my rooms and who I am, with their pictures.
 use crate::{
-    AppWindow, RailRoom,
+    AppWindow, RailRoom, UnderLight,
     person::{decoded, initials, tag},
     photo::FACE,
 };
-use slint::{ComponentHandle, Image, Model, ModelRc, VecModel, Weak};
+use slint::{ComponentHandle, Global, Image, Model, ModelRc, VecModel, Weak};
 use std::{collections::HashMap, rc::Rc};
 use tokio::{
     runtime::Handle,
@@ -58,6 +58,7 @@ impl Pictures {
 pub fn connect(window: &AppWindow, work: &Handle, api: &Api, core: &Core) {
     let model = Rc::new(VecModel::default());
     window.set_rooms(ModelRc::from(model.clone()));
+    lights(window);
     let (asks, news, shown) = (core.clone(), core.now(), window.as_weak());
     window.on_choose_room(move |code| {
         let Some(window) = shown.upgrade() else {
@@ -75,6 +76,17 @@ pub fn connect(window: &AppWindow, work: &Handle, api: &Api, core: &Core) {
     window.on_go_out(move || asks.go_out());
     let following = follow(core.now(), window.as_weak(), model, work.clone(), api.clone());
     slint::spawn_local(following).expect("the window's thread is this one");
+}
+
+/// The light on the card of the room I'm in.
+fn lights(window: &AppWindow) {
+    let lights = UnderLight::get(window);
+    let from = |picture: Image, draw: fn(Option<&Picture>) -> Picture| {
+        let picture = picture.to_rgba8_premultiplied();
+        Image::from_rgba8_premultiplied(draw(picture.as_ref()))
+    };
+    lights.on_glow(move |picture| from(picture, xove_design::glow_under));
+    lights.on_edge(move |picture| from(picture, xove_design::edge_under));
 }
 
 async fn follow(
@@ -146,6 +158,7 @@ fn show(window: &AppWindow, model: &VecModel<RailRoom>, now: &Now, pictures: &Pi
     }
     let mine = now.wants.as_ref().map_or("", String::as_str);
     window.set_in_room(mine.into());
+    window.set_seated(now.seat == Seat::In);
     show_place(window, now);
     if let Some(me) = &now.me {
         window.set_me(me.name.as_str().into());
@@ -345,9 +358,13 @@ mod tests {
         now.seat = Seat::Offered { seconds: 60 };
         show(&window, &model, &now, &none);
         assert!(!window.get_can_accept(), "Home has no such button");
+        assert!(!window.get_seated(), "a seat that's offered isn't mine yet");
         open(&window, "ONE", &now);
         assert!(window.get_can_accept());
         assert_eq!(window.get_seat(), status::seat_line(&now));
+        now.seat = Seat::In;
+        show(&window, &model, &now, &none);
+        assert!(window.get_seated());
     }
 
     #[test]
@@ -386,6 +403,8 @@ mod tests {
         window.set_my_initials("HU".into());
         window.set_my_code("#CZ7ZYB3S".into());
         window.set_admin(true);
+        window.set_seated(true);
+        lights(&window);
         let painted = |code: &str| {
             let picture = xove_design::drawn(&xove_design::from_code(code)).unwrap();
             Image::from_rgba8_premultiplied(xove_design::whole_banner(&picture).unwrap())
@@ -430,7 +449,9 @@ mod tests {
                 window
                     .window()
                     .set_size(slint::PhysicalSize::new(pixels(wide), pixels(tall)));
-                for name in ["none", "home", "room", "many", "between", "end", "hint", "menu"] {
+                for name in [
+                    "none", "home", "letters", "room", "many", "between", "end", "hint", "menu",
+                ] {
                     let mut shown = if name == "none" { vec![] } else { rooms.clone() };
                     if ["many", "between", "end"].contains(&name) {
                         shown
@@ -441,7 +462,11 @@ mod tests {
                     window.set_rooms(ModelRc::new(VecModel::from(shown)));
                     window.set_open_room(rooms[0].clone());
                     window.set_open(if name == "room" { "Sofá".into() } else { "".into() });
-                    window.set_in_room(if name == "none" { "".into() } else { "Sofá".into() });
+                    window.set_in_room(match name {
+                        "none" => "".into(),
+                        "letters" => "Friday games".into(),
+                        _ => "Sofá".into(),
+                    });
                     let _ = wait(300).await;
                     // The bar's rooms and Home's, from the top.
                     let down = match name {

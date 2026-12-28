@@ -5,7 +5,7 @@ use slint::{
     platform::{Key, PointerEventButton, WindowEvent},
 };
 use std::{cell::RefCell, rc::Rc, time::Duration};
-use xove_design::{RailRoom, Roomed};
+use xove_design::{RailRoom, Roomed, lights_of_roomed};
 
 struct Open {
     window: Roomed,
@@ -26,6 +26,7 @@ impl Open {
         i_slint_backend_testing::init_no_event_loop();
         set_motion_preference(MotionPreference::Reduced);
         let window = Roomed::new().unwrap();
+        lights_of_roomed(&window);
         window.set_rooms(ModelRc::new(VecModel::from(rooms)));
         let did: Rc<RefCell<Vec<String>>> = Rc::default();
         let log = did.clone();
@@ -242,7 +243,21 @@ fn the_whole_card_opens_its_room_also_by_the_keyboard() {
         open.send(WindowEvent::PointerReleased { position, button });
     }
     // The next card, which is the room I'm in.
-    assert!(open.there("Return to Sofa"));
+    let who = |people| {
+        let sofa = RailRoom {
+            people,
+            ..room("Sofa")
+        };
+        open.window.get_rooms().set_row_data(1, sofa);
+        open.settle();
+        open.piece("Return to Sofa").accessible_description().unwrap()
+    };
+    // The count may come after I do.
+    assert_eq!([who(0), who(1)], ["Only you are here"; 2]);
+    assert_eq!(
+        [who(2), who(6)],
+        ["You and 1 other are here", "You and 5 others are here"]
+    );
     open.key(Key::Tab);
     open.key(Key::Return);
     assert_eq!(*open.did.borrow(), ["enter GAMES", "enter GAMES", "enter SOFA"]);
