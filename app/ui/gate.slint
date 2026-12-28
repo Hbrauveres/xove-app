@@ -1,8 +1,8 @@
 // Getting into a room: entering a code, and the card that shows the room before going in.
 import { App, Button, ButtonKind, CodeBoxes, Colours, Dialog, FadesIn, Field, Problem, RoomTile, Sizes, Space, Type, Words } from "@design";
 
-// invite: go in. door: ask to. waiting: asked. later: turned away, for a day. wrong: it can't be used.
-export enum GateStep { none, invite, door, waiting, later, wrong }
+// mine: a link to a room I'm in. invite: go in. door: ask to. waiting: asked. later: turned away, for a day. wrong: it can't be used.
+export enum GateStep { none, mine, invite, door, waiting, later, wrong }
 
 export global Gate {
     in-out property <GateStep> step;
@@ -26,6 +26,9 @@ export global Gate {
     in-out property <bool> looking;
     in-out property <string> not-found;
     callback look();
+    // A link was followed, to an invite or a room.
+    callback sent(code: string, invite: bool);
+    callback enter-mine();
     callback go-in();
     callback ask();
 }
@@ -100,6 +103,7 @@ export component GatePage inherits Rectangle {
             }
             Text {
                 text: Gate.step == GateStep.wrong ? Gate.why
+                    : Gate.step == GateStep.mine ? @tr("You are a member of this room.")
                     : Gate.step == GateStep.invite ? (Gate.by == "" ? @tr("You are invited to this room.") : @tr("{} invited you to this room.", Gate.by))
                     : Gate.step == GateStep.door ? @tr("Access requires approval from the room's moderators.")
                     : Gate.step == GateStep.waiting ? @tr("{}'s moderators will review your request. You will be notified.", Gate.name)
@@ -128,6 +132,7 @@ export component GatePage inherits Rectangle {
             HorizontalLayout {
                 spacing: Space.snug;
                 Button { horizontal-stretch: 1; text: @tr("Back to Home"); kind: root.wrong ? ButtonKind.main : ButtonKind.plain; clicked => { root.home(); } }
+                if Gate.step == GateStep.mine: Button { horizontal-stretch: 1; text: @tr("Enter room"); kind: ButtonKind.main; clicked => { Gate.enter-mine(); } }
                 if Gate.step == GateStep.invite: Button { horizontal-stretch: 1; text: @tr("Enter room"); kind: ButtonKind.main; off: Gate.busy; clicked => { Gate.go-in(); } }
                 if Gate.step == GateStep.door: Button { horizontal-stretch: 1; text: @tr("Request access"); kind: ButtonKind.main; off: Gate.busy; clicked => { Gate.ask(); } }
             }

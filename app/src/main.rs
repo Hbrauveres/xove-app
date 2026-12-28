@@ -157,6 +157,7 @@ fn main() -> Result<(), Box<dyn Error>> {
         name,
         scheme,
         session,
+        link: linked.map(|linked| linked.link),
     };
     app(&addresses, api, only, place, how, mine).or_else(|error| watch::failed(&*error))
 }

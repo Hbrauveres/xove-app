@@ -1,5 +1,7 @@
 //! Joins signing in, which the core does, to the window, the browser, the links and the saved session.
-use crate::{AppWindow, ToastCard, ToastKind, Toasts, browser, link, person, profile::Form, saved, window};
+use crate::{
+    AppWindow, Gate, ToastCard, ToastKind, Toasts, browser, link, person, profile::Form, saved, window,
+};
 use slint::{ComponentHandle, Global, ModelRc, VecModel, Weak};
 use std::{path::PathBuf, rc::Rc};
 use tokio::{
@@ -21,6 +23,8 @@ pub struct Mine {
     pub scheme: &'static str,
     /// Where its session is kept. None for one that's only borrowed.
     pub session: Option<PathBuf>,
+    /// The link it was opened by, when Xovê was closed.
+    pub link: Option<String>,
 }
 
 #[allow(clippy::too_many_arguments, reason = "each is one thing it joins")]
@@ -63,6 +67,9 @@ pub fn connect(
         };
         work.spawn(saved::follow(core.now(), api.clone(), file, kept));
     }
+    if let Some(link) = mine.link {
+        desk.link(link);
+    }
     let given = desk.clone();
     work.spawn(async move {
         if let Err(error) = link::listen(mine.name, move |link| given.link(link)).await {
@@ -92,6 +99,11 @@ fn act(
                 Do::ComeForward => {
                     if let Some(window) = window.upgrade() {
                         window::come_forward(&window);
+                    }
+                }
+                Do::Show(sent) => {
+                    if let Some(window) = window.upgrade() {
+                        Gate::get(&window).invoke_sent(sent.code.into(), sent.invite);
                     }
                 }
                 Do::OpenBrowser(address) => {

@@ -13,6 +13,8 @@ export global Joining {
     pure callback wrong(message: string) -> string;
     // The invite they came with, or nothing.
     in-out property <string> invite;
+    // One from a link, for whoever is asked who they are first.
+    in-out property <string> sent;
     callback send(message: string, invite: string);
 }
 

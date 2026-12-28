@@ -45,6 +45,8 @@ The browser goes straight to the API, so the API's Google client must allow `htt
 
 To use the API of another place, say where it is: `XOVE_API_URL=https://… ./run`. The app keeps its session and settings apart for each one, and answers to that API's own link: `xove-dev` for this PC, `xove-stage` for a name that starts with `stage.`, `xove` for any other.
 
+A link to an invite or a room opens this app too, from the API's own address: `http://localhost:8080/i/K7Q2-PX9M`.
+
 Nothing opens at the end? The API has another link: check `XOVE_APP_LINK`. The app that opens is the last one you ran.
 
 The window then shows your rooms. Choosing one takes a seat, joins its video without sending or watching anything, and shows who is here. These rooms are the app's: the web app doesn't show them. One account is in one room once, so another Xovê of yours that enters takes this one's place. Use a second account to see someone else arrive.
