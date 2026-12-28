@@ -55,7 +55,7 @@ The fonts are in `design/fonts/`, with their licences, and go inside the program
 - **Nothing is joined with "·".** Each value has its own place.
 - **Nothing appears, leaves or changes from one moment to the next.** What opens arrives from what opened it, and leaves the same way. A highlight glides to its next place. What's turned on grows in. The times are in `Motion`.
 - **Motion never makes anyone wait.** A choice acts at once, while its menu leaves.
-- **What doesn't fit scrolls inside its own piece,** with its bar in there too (`Scrolls`). The piece stays where it is, and the window never scrolls. What the keyboard reaches always comes into sight.
+- **What doesn't fit scrolls inside its own piece,** with its bar in there too (`Scrolls`). The piece stays where it is, and the window never scrolls. A page and the bar's rooms aren't cut at an edge with more past it: they fade into what's behind them (`fades`), and are whole at their end. What the keyboard reaches always comes into sight.
 - **Only "is typing", the sleeping logo and the first screens' background move by themselves.** The window is drawn again for as long as they do, so don't add another lightly. The background moves only while its window is the one in use, and otherwise costs nothing, once a screen that's coming has come.
 - **What drifts slowly is drawn as lines, or on the graphics card.** Slint moves a picture by whole pixels, and those two by parts of one.
 - **Nothing moves when Windows shows no animations.** Slint skips `animate` by itself. What repeats for ever has to look right standing still.

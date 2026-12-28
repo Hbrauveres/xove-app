@@ -7,6 +7,12 @@ export component Scrolls inherits Rectangle {
     in property <length> corner;
     // What's in it reaches the corners, so it's cut round there too. It costs one more picture to draw.
     in property <bool> round;
+    // Over how much of its height what's in it fades out, at an edge with more past it. None: it's cut.
+    in property <length> fades;
+    // What's behind it.
+    in property <color> behind: Colours.ground;
+    // Lines at its sides that don't fade.
+    in property <length> beside;
     // How wide the part that takes the mouse is.
     in property <length> bar-touch: Sizes.scroll-bar-touch;
     // As tall as everything in it.
@@ -30,6 +36,24 @@ export component Scrolls inherits Rectangle {
             alignment: start;
             @children
         }
+    }
+
+    // Each comes and goes with what's past its edge, so the first and the last of it are never dimmed at the end.
+    if root.needed && root.fades > 0: Rectangle {
+        x: root.beside;
+        width: parent.width - 2 * root.beside;
+        y: 0;
+        height: root.fades;
+        opacity: clamp(-page.content-y / root.fades, 0, 1);
+        background: @linear-gradient(180deg, root.behind 0%, root.behind.with-alpha(0) 100%);
+    }
+    if root.needed && root.fades > 0: Rectangle {
+        x: root.beside;
+        width: parent.width - 2 * root.beside;
+        y: parent.height - self.height;
+        height: root.fades;
+        opacity: clamp((page.content-height - page.height + page.content-y) / root.fades, 0, 1);
+        background: @linear-gradient(0deg, root.behind 0%, root.behind.with-alpha(0) 100%);
     }
 
     if root.needed: Rectangle {
