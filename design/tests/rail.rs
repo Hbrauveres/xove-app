@@ -203,16 +203,40 @@ fn home_shows_all_my_rooms_or_only_some() {
             ..room("Games")
         },
     ]);
-    // In the bar, and on Home.
-    let shown = || ["Sofa", "Games"].map(|name| open.all(name).len() - 1);
+    let shown = || ["Enter Sofa", "Enter Games"].map(|name| open.all(name).len());
     assert_eq!(shown(), [1, 1]);
-    assert!(open.there("1 person is here") && open.there("3 people are here"));
+    let who = |name| open.piece(name).accessible_description().unwrap();
+    assert_eq!(who("Enter Sofa"), "1 person is here");
+    assert_eq!(who("Enter Games"), "3 people are here");
     open.click(&open.piece("My rooms"));
     assert_eq!(shown(), [1, 0]);
     open.click(&open.piece("Invited"));
     assert_eq!(shown(), [0, 1]);
-    open.click(&open.piece("Enter room"));
+    open.click(&open.piece("Enter Games"));
     assert_eq!(*open.did.borrow(), ["enter GAMES"]);
+}
+
+#[test]
+fn the_whole_card_opens_its_room_also_by_the_keyboard() {
+    let open = Open::with(vec![room("Games"), room("Sofa")]);
+    open.window.set_open("SOFA".into());
+    open.settle();
+    // Its corner, and its far end.
+    let card = open.piece("Enter Games");
+    let (at, size) = (card.absolute_position(), card.size());
+    assert!(size.width > 1000.0);
+    for x in [at.x + 4.0, at.x + size.width - 4.0] {
+        let position = LogicalPosition::new(x, at.y + size.height / 2.0);
+        let button = PointerEventButton::Left;
+        open.send(WindowEvent::PointerMoved { position });
+        open.send(WindowEvent::PointerPressed { position, button });
+        open.send(WindowEvent::PointerReleased { position, button });
+    }
+    // The next card, which is the room I'm in.
+    assert!(open.there("Return to Sofa") && open.there("You are here"));
+    open.key(Key::Tab);
+    open.key(Key::Return);
+    assert_eq!(*open.did.borrow(), ["enter GAMES", "enter GAMES", "enter SOFA"]);
 }
 
 #[test]
