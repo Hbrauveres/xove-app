@@ -63,6 +63,7 @@ export component RoomPage inherits Rectangle {
     Scrolls {
         y: title.height + Sizes.page-side * App.part;
         height: parent.height - self.y;
+        fades: Sizes.page-fades * App.part;
         VerticalLayout {
             spacing: Space.page;
             padding-bottom: Space.page;

@@ -244,6 +244,9 @@ export component Rail inherits Rectangle {
         y: root.list-y;
         height: max(0px, min(self.whole, foot.y - root.gap - root.plus-room - self.y));
         bar-touch: Sizes.scroll-bar-touch-thin;
+        fades: Sizes.rail-list-fades * root.part;
+        behind: Colours.panel;
+        beside: Sizes.line;
         VerticalLayout {
             padding-top: root.rooms.length > 0 ? Sizes.rail-list-top * root.part : 0px;
             padding-bottom: Space.tiny * root.part;
