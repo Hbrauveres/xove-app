@@ -1238,6 +1238,8 @@ pub mod tests {
         window.set_person(person);
         window.set_email("hugo@example.com".into());
         Joining::get(&window).set_message("Hugo, from the Friday game group.".into());
+        codes::connect(&window);
+        Joining::get(&window).set_invite("K7Q2PX9M".into());
         let toasts = signing::toasts(&window);
         window.set_seconds(8);
         window.set_in_use(true);
