@@ -518,6 +518,8 @@ pub mod tests {
                 "home",
                 "room",
                 "many",
+                "between",
+                "end",
                 "hint",
                 "menu",
                 "title",
@@ -570,7 +572,7 @@ pub mod tests {
                         continue;
                     }
                     let mut shown = if name == "none" { vec![] } else { rooms.clone() };
-                    if name == "many" {
+                    if ["many", "between", "end"].contains(&name) {
                         shown
                             .extend((1..20).map(|number| {
                                 named(&format!("Room {number}"), "Ro", false, false, false, 0)
@@ -578,8 +580,10 @@ pub mod tests {
                     }
                     window.set_rooms(ModelRc::new(VecModel::from(shown)));
                     window.set_open_room(rooms[0].clone());
-                    let home = ["none", "home", "many", "hint", "menu", "create", "add", "enter"]
-                        .contains(&name)
+                    let home = [
+                        "none", "home", "many", "between", "end", "hint", "menu", "create", "add", "enter",
+                    ]
+                    .contains(&name)
                         || name.starts_with("gate");
                     window.set_open(if home { "".into() } else { "Sofá".into() });
                     let gate = crate::Gate::get(&window);
@@ -629,6 +633,22 @@ pub mod tests {
                     window.set_may_invite(true);
                     window.set_may_settings(name != "invites-moderator");
                     window.set_in_room(if name == "none" { "".into() } else { "Sofá".into() });
+                    let _ = wait(300).await;
+                    // The bar's rooms and Home's, from the top.
+                    let down = match name {
+                        "between" => -160.0,
+                        "end" => -9000.0,
+                        _ => 0.0,
+                    };
+                    for x in [40.0, 600.0] {
+                        for delta_y in [9000.0, down] {
+                            window.window().dispatch_event(WindowEvent::PointerScrolled {
+                                position: slint::LogicalPosition::new(x, 330.0),
+                                delta_x: 0.0,
+                                delta_y,
+                            });
+                        }
+                    }
                     let _ = wait(300).await;
                     // The middle of Settings, and of my face under it.
                     let part = if size == "smallest" { 1.0 } else { 1.2 };
