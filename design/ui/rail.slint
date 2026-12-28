@@ -101,24 +101,18 @@ component EdgeLight inherits Rectangle {
     width: Sizes.line + Sizes.rail-lit-reach * App.part;
     opacity: root.open ? 1 : root.near ? 0.6 : 0;
     animate height, opacity { duration: Motion.light; easing: ease-out-quart; }
-    clip: true;
-    Rectangle {
-        x: Sizes.line;
-        width: parent.width - self.x;
-        clip: true;
-        Rectangle {
-            x: -self.width / 2;
-            width: 2 * parent.width;
-            height: self.width;
-            // Its 100% is at the corners, and 70% at the sides.
-            background: @radial-gradient(circle, root.tone.with-alpha(0.2) 0%, root.tone.with-alpha(0.07) 35%, root.tone.with-alpha(0) 70%);
-        }
-    }
+    // One colour all along, soft only at its two ends: a brighter middle looks like a reflection.
     Rectangle {
         x: 0;
         width: Sizes.line;
-        background: @linear-gradient(180deg, root.tone.with-alpha(0) 0%, root.tone.with-alpha(0.33) 14%, root.tone.with-alpha(0.8) 30%,
-            root.tone.mix(Colours.pure-white, 0.55) 50%, root.tone.with-alpha(0.8) 70%, root.tone.with-alpha(0.33) 86%, root.tone.with-alpha(0) 100%);
+        background: @linear-gradient(180deg, root.tone.with-alpha(0) 0%, root.tone 28%, root.tone 72%, root.tone.with-alpha(0) 100%);
+    }
+    // The light, in columns: each fades at its ends as the line does.
+    for strength[column] in [0.15, 0.128, 0.106, 0.084, 0.063, 0.045, 0.036, 0.027, 0.018, 0.009]: Rectangle {
+        private property <length> wide: (root.width - Sizes.line) / 10;
+        x: Sizes.line + column * self.wide;
+        width: self.wide;
+        background: @linear-gradient(180deg, root.tone.with-alpha(0) 0%, root.tone.with-alpha(strength) 28%, root.tone.with-alpha(strength) 72%, root.tone.with-alpha(0) 100%);
     }
 }
 
