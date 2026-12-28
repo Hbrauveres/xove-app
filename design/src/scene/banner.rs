@@ -12,20 +12,44 @@ pub const TONES: [usize; 2] = [32, 18];
 /// The darkest colour a line has: a dark banner still gives lines that can be seen.
 const LEAST: f32 = 205.0;
 
-/// The part of a picture that fills the banner, its middle, as one colour for each of its squares: they can be made away from the window. None when there's nothing to see in it.
+/// The banner as a whole picture, at most: as sharp as the largest window shows it.
+pub const WHOLE: [usize; 2] = [880, 264];
+
+/// The part of a picture that fills the banner, no bigger than it's ever drawn: it can be made away from the window.
+/// None when there's nothing to see in it.
+pub fn whole(from: &Picture) -> Option<Picture> {
+    // A small one stays small: the graphics card stretches it more softly.
+    let (_, size) = middle(from);
+    filling(from, [WHOLE[0].min(size[0]), WHOLE[1].min(size[1])])
+}
+
+/// The part of a picture that fills the banner, its middle, as one colour for each of its squares.
 pub fn squares(from: &Picture) -> Option<Picture> {
+    filling(from, SQUARES)
+}
+
+fn filling(from: &Picture, to: [usize; 2]) -> Option<Picture> {
     if from.as_slice().iter().all(|point| point.a == 0) {
         return None;
     }
-    // They already are its squares.
-    if [from.width(), from.height()] == SQUARES.map(|side| side as u32) {
+    // It already is.
+    if [from.width(), from.height()] == to.map(|side| side as u32) {
         return Some(from.clone());
     }
+    let (first, size) = middle(from);
+    Some(smaller(from, first, size, to))
+}
+
+/// The largest part of the banner's shape: where it begins, and its size.
+fn middle(from: &Picture) -> ([usize; 2], [usize; 2]) {
     let (wide, tall) = (from.width() as f32, from.height() as f32);
     let scale = (wide / SHAPE[0]).min(tall / SHAPE[1]);
-    let size = SHAPE.map(|side| ((side * scale) as usize).max(1));
-    let first = [(wide as usize - size[0]) / 2, (tall as usize - size[1]) / 2];
-    Some(smaller(from, first, size, SQUARES))
+    // A little more, or a side that's just right would lose a point.
+    let size = SHAPE.map(|side| ((side * scale + 0.01) as usize).max(1));
+    (
+        [(wide as usize - size[0]) / 2, (tall as usize - size[1]) / 2],
+        size,
+    )
 }
 
 fn smaller(from: &Picture, first: [usize; 2], size: [usize; 2], to: [usize; 2]) -> Picture {
@@ -96,6 +120,15 @@ mod tests {
                 all.clone().all(|point| point.r == 200 && point.a == 255),
                 "{wide} by {tall}"
             );
+        }
+    }
+
+    #[test]
+    fn a_whole_one_is_never_made_bigger_and_stays_as_it_is() {
+        for ([wide, tall], size) in [([1500, 500], [880, 264]), ([150, 50], [150, 45])] {
+            let once = whole(&halves(wide, tall, [200, 0, 0], [0, 0, 200])).unwrap();
+            assert_eq!([once.width(), once.height()], size);
+            assert_eq!(whole(&once).unwrap().as_slice(), once.as_slice());
         }
     }
 

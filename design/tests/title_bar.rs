@@ -176,3 +176,34 @@ fn escape_closes_what_is_open_first() {
     open.key(Key::Escape);
     assert!(!open.window.get_filled());
 }
+
+#[test]
+fn its_cog_opens_what_can_be_set_and_isnt_there_without_any() {
+    let open = Open::new();
+    assert!(open.all("Settings").is_empty());
+    open.window.set_has_settings(true);
+    let cog = open.piece("Settings");
+    assert_eq!(
+        (cog.absolute_position().x, cog.accessible_expanded()),
+        (1096.0, Some(false))
+    );
+    open.click("Settings");
+    assert_eq!(cog.accessible_expanded(), Some(true));
+    // It hangs from the cog, and ends where the cog does.
+    let menu = open
+        .all("Settings")
+        .into_iter()
+        .find(|piece| piece.size().width > 100.0)
+        .unwrap();
+    assert_eq!(menu.absolute_position().x + menu.size().width, 1096.0 + 46.0);
+    assert_eq!(menu.absolute_position().y, 36.0 + 8.0);
+    // It stays open, so what it does can be seen.
+    for on in [true, false] {
+        open.click("Waves");
+        assert_eq!(open.did(), ["waves"]);
+        assert_eq!(open.window.get_waves(), on);
+        assert_eq!(open.piece("Waves").accessible_checked(), Some(on));
+    }
+    open.key(Key::Escape);
+    assert_eq!(cog.accessible_expanded(), Some(false));
+}

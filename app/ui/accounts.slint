@@ -1,0 +1,84 @@
+// Adding an account to "Find me on": the network first, then the name there and a link.
+import { Account, MyProfile, ProfileView } from "profile.slint";
+import { Brands, ButtonKind, ColumnActions, ColumnButton, ColumnField, ColumnTool, ColumnWords, NetworkPick, Scene, Sizes } from "@design";
+
+export component AddAccount inherits VerticalLayout {
+    in property <bool> ready;
+    private property <int> network: -1;
+    private property <string> handle;
+    private property <string> url;
+    // The name's problem is said once "Add" was tried; the link's as it's written.
+    private property <bool> tried;
+    private property <string> handle-wrong: MyProfile.handle-wrong(root.handle);
+    private property <string> link-wrong: MyProfile.link-wrong(root.url);
+    private property <int> columns: 3;
+    private property <length> gap: Sizes.column-chip-gap * Scene.part;
+    alignment: start;
+
+    function add() {
+        root.tried = true;
+        if root.network >= 0 && root.handle-wrong == "" && root.link-wrong == "" {
+            MyProfile.add({ network: root.network, handle: root.handle, url: root.url });
+            MyProfile.view = ProfileView.form;
+        }
+    }
+
+    ColumnWords { title: @tr("Add an account"); text: @tr("Choose where, then write your name there."); }
+    Rectangle {
+        private property <length> wide: (root.width - (root.columns - 1) * root.gap) / root.columns;
+        private property <length> tall: Sizes.column-chip * Scene.part;
+        private property <int> rows: ceil(Brands.all.length / root.columns);
+        height: Sizes.column-tools-gap * Scene.part + self.rows * (self.tall + root.gap) - root.gap;
+        for brand[index] in Brands.all: NetworkPick {
+            x: mod(index, root.columns) * (parent.wide + root.gap);
+            y: Sizes.column-tools-gap * Scene.part + floor(index / root.columns) * (parent.tall + root.gap);
+            width: parent.wide;
+            network: index;
+            on: root.network == index;
+            // One of each.
+            off: !root.ready || MyProfile.taken[index];
+            clicked => {
+                root.network = index;
+                there.focus();
+            }
+        }
+    }
+    VerticalLayout {
+        padding-top: Sizes.column-field-gap * Scene.part;
+        spacing: Sizes.column-field-gap * Scene.part;
+        there := ColumnField {
+            name: root.network < 0 ? @tr("Your name there") : @tr("Your name on {}", Brands.all[root.network].title);
+            text <=> root.handle;
+            problem: root.tried ? root.handle-wrong : "";
+            off: root.network < 0;
+            accepted => { root.add(); }
+        }
+        ColumnField {
+            name: @tr("Link");
+            note: @tr("Optional");
+            text <=> root.url;
+            empty-text: "https://";
+            problem: root.link-wrong;
+            off: root.network < 0;
+            accepted => { root.add(); }
+        }
+    }
+    ColumnActions {
+        HorizontalLayout {
+            spacing: Sizes.column-beside * Scene.part;
+            ColumnTool {
+                text: @tr("Cancel");
+                width: (root.width - Sizes.column-beside * Scene.part) / 2;
+                off: !root.ready;
+                clicked => { MyProfile.view = ProfileView.form; }
+            }
+            ColumnTool {
+                text: @tr("Add");
+                kind: ButtonKind.main;
+                width: (root.width - Sizes.column-beside * Scene.part) / 2;
+                off: !root.ready || root.network < 0;
+                clicked => { root.add(); }
+            }
+        }
+    }
+}

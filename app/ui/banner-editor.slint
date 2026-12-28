@@ -1,0 +1,366 @@
+// Changing a person's banner: its colours, each with its strength and its place, or an image placed in it. The banner itself
+// is the column's own, so what's changed is seen where it always is.
+import { PictureEditor } from "picture-editor.slint";
+import { ButtonKind, Choice, ColourDot, ColourRow, Colours, ColumnProblem, ColumnTool, Icon, IconButton, IconButtonKind, Icons, Motion, Opens, Placer, RecentPicture, Scene, Sizes, Slider, Space, Tabs, Toggle, Type, Words } from "@design";
+
+export struct BannerColour {
+    colour: color,
+    code: string,
+    hue: float,
+    saturation: float,
+    brightness: float,
+    strength: float,
+    x: float,
+    y: float,
+    keeps-colour: bool,
+    keeps-strength: bool,
+    keeps-place: bool,
+}
+
+// What a banner is made of.
+export enum BannerKind { code, colours, image }
+
+export enum BannerTab { colours, image }
+
+// The image itself, its zoom and the ones used before are in `PictureEditor`, as a picture's are.
+export global BannerEditor {
+    in property <BannerTab> tab;
+    // Always three. Only the first `count` are on the banner.
+    in property <[BannerColour]> colours;
+    in-out property <int> count-at;
+    in-out property <bool> pixels;
+    // What the banner looks like right now.
+    in-out property <image> shown;
+    in property <bool> all-kept;
+    in property <bool> can-save;
+    callback show-tab(tab: BannerTab);
+    callback counted();
+    callback asks(index: int, hue: float, saturation: float, brightness: float);
+    callback typed(index: int, code: string);
+    callback picked(index: int, colour: color);
+    callback strength(index: int, strength: float);
+    callback moved(index: int, x: float, y: float);
+    callback keep-colour(index: int);
+    callback keep-strength(index: int);
+    callback keep-place(index: int);
+    callback roll();
+    callback pixels-changed();
+    callback save();
+}
+
+export component PlaceBanner inherits VerticalLayout {
+    in property <bool> ready;
+    // The image may still be on its way: the colours don't wait for it.
+    private property <bool> free: root.ready && !PictureEditor.saving;
+    private property <bool> image-free: root.free && !PictureEditor.busy;
+    private property <bool> on-image: BannerEditor.tab == BannerTab.image;
+    private property <bool> filled: PictureEditor.photo.width > 0;
+    private property <float> part: Scene.part;
+    private property <length> gap: Sizes.column-tool-gap * root.part;
+    alignment: start;
+
+    Rectangle {
+        height: title.height;
+        // Exactly over the banner that's there on every screen of the person's.
+        over := Rectangle {
+            y: -(Sizes.column-face-middle + Sizes.face-banner / 2 + Sizes.column-banner-gap) * root.part;
+            height: Sizes.column-banner * root.part;
+            Rectangle {
+                private property <float> seen: root.on-image ? 0 : 1;
+                animate seen { duration: Motion.arrive; easing: ease-out; }
+                opacity: self.seen;
+                visible: self.seen > 0;
+                for one[index] in BannerEditor.colours: ColourDot {
+                    private property <float> seen: index <= BannerEditor.count-at ? 1 : 0;
+                    animate seen { duration: Motion.arrive; easing: ease-out; }
+                    opacity: self.seen;
+                    visible: self.seen > 0;
+                    number: index + 1;
+                    colour: one.colour;
+                    at-x: one.x;
+                    at-y: one.y;
+                    keeps: one.keeps-place;
+                    off: !root.free || root.on-image || index > BannerEditor.count-at;
+                    moved(x, y) => { BannerEditor.moved(index, x, y); }
+                    keep => { BannerEditor.keep-place(index); }
+                }
+            }
+            Rectangle {
+                private property <float> seen: root.on-image ? 1 : 0;
+                animate seen { duration: Motion.arrive; easing: ease-out; }
+                opacity: self.seen;
+                visible: self.seen > 0;
+                placer := Placer {
+                    name: root.filled ? @tr("Your banner") : @tr("Choose a banner");
+                    filled: root.filled;
+                    border-radius: Sizes.column-corner * root.part;
+                    off: !root.image-free || !root.on-image;
+                    moved(x, y) => { PictureEditor.moved(x, y); }
+                    wheel(pixels, x, y) => { PictureEditor.wheel(pixels, x, y); }
+                    wanted => { PictureEditor.choose(); }
+                }
+                Rectangle {
+                    y: Sizes.over-banner * root.part;
+                    width: hint.preferred-width + 2 * Sizes.over-banner-side * root.part;
+                    height: Sizes.over-banner-tall * root.part;
+                    border-radius: self.height / 2;
+                    background: Colours.over-picture;
+                    // Out of the way of what's being placed.
+                    opacity: placer.dragging ? 0 : 1;
+                    animate opacity { duration: Motion.touch; }
+                    hint := Words {
+                        text: root.filled ? @tr("Click and drag to adjust") : PictureEditor.busy ? @tr("Loading") : @tr("No image yet");
+                        style: Type.sized(Type.column-note, root.part);
+                        accessible-role: AccessibleRole.text;
+                        accessible-label: self.text;
+                    }
+                }
+            }
+        }
+        title := Words {
+            y: 0;
+            text: @tr("Your banner");
+            style: Type.sized(Type.column-title, root.part);
+            height: self.style.size * Type.column-title-line;
+            accessible-role: AccessibleRole.text;
+            accessible-label: self.text;
+        }
+    }
+    Rectangle { height: Sizes.column-banner-gap * root.part; }
+    Tabs {
+        name: @tr("Your banner");
+        options: [@tr("Colours"), @tr("Image")];
+        chosen: root.on-image ? 1 : 0;
+        off: !root.free;
+        asks(index) => { BannerEditor.show-tab(index == 0 ? BannerTab.colours : BannerTab.image); }
+    }
+
+    Opens {
+        on: !root.on-image;
+        VerticalLayout {
+            padding-top: root.gap;
+            HorizontalLayout {
+                Words {
+                    text: @tr("Palette");
+                    style: Type.sized(Type.column-foot, root.part);
+                    color: Colours.text-mid;
+                    horizontal-alignment: left;
+                    horizontal-stretch: 1;
+                }
+                Choice {
+                    name: @tr("Palette");
+                    options: [{ text: "1" }, { text: "2" }, { text: "3" }];
+                    chosen <=> BannerEditor.count-at;
+                    tall: Sizes.column-choice * root.part;
+                    wide: Sizes.column-choice-wide * root.part;
+                    style: Type.sized(Type.column-small-button, root.part);
+                    off: !root.free;
+                    changed-to => { BannerEditor.counted(); }
+                }
+            }
+            for one[index] in BannerEditor.colours: Opens {
+                on: index <= BannerEditor.count-at;
+                VerticalLayout {
+                    padding-top: root.gap;
+                    ColourRow {
+                        number: index + 1;
+                        colour: one.colour;
+                        hue: one.hue;
+                        saturation: one.saturation;
+                        brightness: one.brightness;
+                        code: one.code;
+                        strength: one.strength;
+                        keeps-colour: one.keeps-colour;
+                        keeps-strength: one.keeps-strength;
+                        off: !root.free;
+                        asks(hue, saturation, brightness) => { BannerEditor.asks(index, hue, saturation, brightness); }
+                        typed(code) => { BannerEditor.typed(index, code); }
+                        picked(colour) => { BannerEditor.picked(index, colour); }
+                        asks-strength(strength) => { BannerEditor.strength(index, strength); }
+                        keep-colour => { BannerEditor.keep-colour(index); }
+                        keep-strength => { BannerEditor.keep-strength(index); }
+                    }
+                }
+            }
+            Rectangle { height: root.gap; }
+            Words {
+                text: BannerEditor.all-kept ? @tr("Everything is kept. Unlock something to roll.") : @tr("Drag a colour on the banner to move it.");
+                style: Type.sized(Type.column-note, root.part);
+                color: Colours.text-mid;
+                horizontal-alignment: left;
+                accessible-role: AccessibleRole.text;
+                accessible-label: self.text;
+                accessible-live-region: polite;
+            }
+        }
+    }
+
+    Opens {
+        on: root.on-image;
+        VerticalLayout {
+            padding-top: root.gap;
+            HorizontalLayout {
+                spacing: Space.snug * root.part;
+                IconButton {
+                    name: @tr("Zoom out");
+                    icon: Icons.zoom-out;
+                    width: Sizes.column-magnifier * root.part;
+                    icon-size: Sizes.icon-large * root.part;
+                    off: !root.image-free || !root.filled || PictureEditor.zoom <= 1;
+                    clicked => { PictureEditor.zoom-to(PictureEditor.zoom - 0.2); }
+                }
+                VerticalLayout {
+                    alignment: center;
+                    Slider {
+                        name: @tr("Zoom");
+                        value: PictureEditor.zoom;
+                        least: 1;
+                        most: PictureEditor.most;
+                        step: 0.05;
+                        said: round(PictureEditor.zoom * 100) + "%";
+                        off: !root.image-free || !root.filled || PictureEditor.most <= 1;
+                        asks(value) => { PictureEditor.zoom-to(value); }
+                    }
+                }
+                IconButton {
+                    name: @tr("Zoom in");
+                    icon: Icons.zoom-in;
+                    width: Sizes.column-magnifier * root.part;
+                    icon-size: Sizes.icon-large * root.part;
+                    off: !root.image-free || !root.filled || PictureEditor.zoom >= PictureEditor.most;
+                    clicked => { PictureEditor.zoom-to(PictureEditor.zoom + 0.2); }
+                }
+                Words {
+                    width: Sizes.column-percent * root.part;
+                    text: round(PictureEditor.zoom * 100) + "%";
+                    style: Type.sized(Type.column-percent, root.part);
+                    horizontal-alignment: right;
+                }
+            }
+            Opens {
+                on: PictureEditor.recent.length > 0;
+                VerticalLayout {
+                    padding-top: root.gap;
+                    spacing: root.gap;
+                    Words {
+                        text: @tr("Recent");
+                        style: Type.sized(Type.column-foot, root.part);
+                        color: Colours.text-mid;
+                        horizontal-alignment: left;
+                    }
+                    FlexboxLayout {
+                        spacing: Sizes.column-beside * root.part;
+                        RecentPicture {
+                            name: @tr("Add a new banner");
+                            adds: true;
+                            strip: true;
+                            off: !root.image-free;
+                            clicked => { PictureEditor.choose(); }
+                        }
+                        for one[index] in PictureEditor.recent: RecentPicture {
+                            name: @tr("Recent banner {}", index + 1);
+                            picture: one.picture;
+                            on: one.chosen;
+                            strip: true;
+                            off: !root.image-free;
+                            clicked => { PictureEditor.pick(index); }
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    Rectangle { height: root.gap; }
+    HorizontalLayout {
+        VerticalLayout {
+            horizontal-stretch: 1;
+            alignment: center;
+            Words {
+                text: @tr("Pixel effect");
+                style: Type.sized(Type.column-small-button, root.part);
+                horizontal-alignment: left;
+            }
+            Words {
+                text: @tr("Shows your banner in pixels across Xovê.");
+                style: Type.sized(Type.column-note, root.part);
+                color: Colours.text-mid;
+                horizontal-alignment: left;
+            }
+        }
+        VerticalLayout {
+            alignment: center;
+            Toggle {
+                name: @tr("Pixel effect");
+                on <=> BannerEditor.pixels;
+                part: Sizes.column-toggle * root.part;
+                off: !root.free;
+                changed-to => { BannerEditor.pixels-changed(); }
+            }
+        }
+    }
+    ColumnProblem { text: PictureEditor.failed; }
+    Rectangle { height: Sizes.column-actions-gap * root.part; }
+    HorizontalLayout {
+        spacing: Sizes.column-chip-gap * root.part;
+        Rectangle {
+            horizontal-stretch: 1;
+            Rectangle {
+                private property <float> seen: root.on-image ? 0 : 1;
+                animate seen { duration: Motion.arrive; easing: ease-out; }
+                opacity: self.seen;
+                visible: self.seen > 0;
+                IconButton {
+                    x: 0;
+                    name: @tr("Random colours");
+                    icon: Icons.dice;
+                    kind: IconButtonKind.plain;
+                    width: Sizes.column-tool * root.part;
+                    icon-size: Sizes.dice * root.part;
+                    border-radius: Sizes.column-corner * root.part;
+                    off: !root.free || root.on-image || BannerEditor.all-kept;
+                    clicked => { BannerEditor.roll(); }
+                }
+            }
+            Rectangle {
+                private property <float> seen: root.on-image ? 1 : 0;
+                animate seen { duration: Motion.arrive; easing: ease-out; }
+                opacity: self.seen;
+                visible: self.seen > 0;
+                change := ColumnTool {
+                    private property <length> mark: Sizes.icon-large * root.part;
+                    x: 0;
+                    text: root.filled ? @tr("Change") : @tr("Choose");
+                    mark-space: self.mark + Space.snug * root.part;
+                    width: self.preferred-width + self.mark-space;
+                    off: !root.image-free || !root.on-image;
+                    clicked => { PictureEditor.choose(); }
+                    Icon { x: change.mark-x; y: (parent.height - self.height) / 2; shape: Icons.picture; size: change.mark; }
+                }
+                IconButton {
+                    x: change.width + Sizes.column-chip-gap * root.part;
+                    name: @tr("Remove your banner");
+                    icon: Icons.trash;
+                    kind: IconButtonKind.bad;
+                    width: Sizes.column-tool * root.part;
+                    icon-size: Sizes.icon-large * root.part;
+                    border-radius: Sizes.column-corner * root.part;
+                    off: !root.image-free || !root.on-image || !PictureEditor.in-use;
+                    clicked => { PictureEditor.asks-to-remove += 1; }
+                }
+            }
+        }
+        ColumnTool {
+            text: @tr("Cancel");
+            kind: ButtonKind.clear;
+            off: !root.ready || PictureEditor.saving;
+            clicked => { PictureEditor.cancel(); }
+        }
+        ColumnTool {
+            text: PictureEditor.saving ? @tr("Saving") : @tr("Save");
+            kind: ButtonKind.main;
+            off: !root.image-free || !BannerEditor.can-save;
+            clicked => { BannerEditor.save(); }
+        }
+    }
+}

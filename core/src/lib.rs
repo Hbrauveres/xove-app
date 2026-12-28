@@ -6,10 +6,14 @@
 pub mod addresses;
 pub mod api;
 pub mod cookies;
+pub mod crop;
 pub mod event;
 pub mod live;
+pub mod networks;
 pub mod now;
+pub mod profile;
 pub mod room;
+pub mod rules;
 pub mod sign_in;
 pub mod status;
 

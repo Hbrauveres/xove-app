@@ -61,7 +61,7 @@ component Row inherits Rectangle {
     init => { self.mark(); }
     changed at => { self.mark(); }
 
-    private property <color> ink: root.entry.bad ? Colours.bad : Colours.text;
+    private property <color> ink: root.entry.bad ? Colours.bad-words : Colours.text;
     private property <bool> has-mark: root.entry.kind == EntryKind.option || root.entry.icon.lines != "";
     private property <length> text-x: Space.normal + (root.has-mark ? Sizes.icon + Space.normal : 0px);
     private property <length> end-wide: root.entry.kind == EntryKind.toggle ? Sizes.toggle
@@ -229,6 +229,7 @@ export component PopMenu inherits Rectangle {
     in property <string> person-initials;
     in property <string> person-code;
     in property <OpensAt> opens-at;
+    in property <length> gap: Space.tiny;
     in property <length> wide: Sizes.menu;
     out property <bool> is-open: pop.is-open;
     callback chosen(id: string);
@@ -296,6 +297,7 @@ export component PopMenu inherits Rectangle {
         wide: root.wide;
         tall: root.tall;
         opens-at: root.at-point ? OpensAt.point : root.opens-at;
+        gap: root.gap;
         point-x: root.point-x;
         point-y: root.point-y;
         count: root.entries.length;

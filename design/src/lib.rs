@@ -1,14 +1,14 @@
 //! How Xovê looks. The pieces are in `ui/`, for any window to import from `ui/design.slint`; this is what the page
 //! and the tests need to open them, and the line of toasts.
 mod ambilight;
+mod banner;
 mod code;
-mod drawn_banner;
 mod scene;
 mod toasts;
 
 pub use ambilight::{Grid, Picture, ambilight};
-pub use drawn_banner::{Spot, colour, drawn, from_code};
-pub use scene::{Background, Drawn, Look, Mood, Wanted, banner_squares};
+pub use banner::{Hsv, Kept, MOST, Palette, Random, Spot, colour, drawn, from_code, written};
+pub use scene::{Background, Drawn, Look, Mood, Wanted, whole_banner};
 pub use toasts::{Card, ToastLine, follow};
 
 slint::include_modules!();

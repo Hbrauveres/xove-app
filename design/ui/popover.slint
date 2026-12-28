@@ -2,7 +2,7 @@ import { Motion, Sizes, Space } from "tokens.slint";
 import { Keyboard } from "press.slint";
 import { Floating, Panel } from "floating.slint";
 
-// below: under what it's in, or over it when there's no room. beside: at its right, or its left. point: at a point of it.
+// below: under what it's in, or over it when there's no room, from its left edge or, near the window's right, to its right. beside: at its right, or its left. point: at a point of it.
 export enum OpensAt { below, beside, point }
 
 // A panel with rows, beside what opens it. It goes inside that, and takes its size.
@@ -13,6 +13,8 @@ export component Popover inherits Rectangle {
     in property <length> wide;
     in property <length> tall;
     in property <length> corner: Sizes.menu-corner;
+    // How far from what opens it.
+    in property <length> gap: Space.tiny;
     in property <OpensAt> opens-at;
     in property <length> point-x;
     in property <length> point-y;
@@ -21,6 +23,8 @@ export component Popover inherits Rectangle {
     in property <int> at;
     // Not while it's leaving: by then it has done its work.
     out property <bool> is-open: pop.is-open && !root.leaving;
+    // What's in it has the keyboard by itself, and Tab goes through it. If not, it's rows, and they hear `key`.
+    in property <bool> free;
     // Just before it shows.
     callback opening();
     callback key(event: KeyEvent);
@@ -42,14 +46,14 @@ export component Popover inherits Rectangle {
 
     private property <length> from-left: root.absolute-position.x;
     private property <length> from-top: root.absolute-position.y;
-    private property <bool> fits-under: root.from-top + root.height + Space.tiny + root.tall <= Floating.height;
-    private property <bool> fits-right: root.from-left + root.width + Space.tiny + root.wide <= Floating.width;
+    private property <bool> fits-under: root.from-top + root.height + root.gap + root.tall <= Floating.height;
+    private property <bool> fits-right: root.from-left + root.width + root.gap + root.wide <= Floating.width;
     private property <length> ideal-x: root.from-left + (root.opens-at == OpensAt.point ? root.point-x
-        : root.opens-at == OpensAt.below ? 0px
-        : root.fits-right ? root.width + Space.tiny : -root.wide - Space.tiny);
+        : root.opens-at == OpensAt.below ? (root.from-left + root.wide <= Floating.width ? 0px : root.width - root.wide)
+        : root.fits-right ? root.width + root.gap : -root.wide - root.gap);
     private property <length> ideal-y: root.from-top + (root.opens-at == OpensAt.point ? root.point-y
         : root.opens-at == OpensAt.beside ? 0px
-        : root.fits-under ? root.height + Space.tiny : -root.tall - Space.tiny);
+        : root.fits-under ? root.height + root.gap : -root.tall - root.gap);
     // How far from its place it starts, towards what opened it.
     private property <length> away: (1 - root.shown) * Sizes.arrive-from;
     private property <length> away-x: root.opens-at != OpensAt.beside ? 0px : root.fits-right ? -root.away : root.away;
@@ -167,6 +171,13 @@ export component Popover inherits Rectangle {
                 key-pressed(event) => {
                     if root.leaving {
                         return accept;
+                    }
+                    if root.free {
+                        if event.text == Key.Escape {
+                            root.close();
+                            return accept;
+                        }
+                        return reject;
                     }
                     if event.text == Key.Escape || event.text == Key.Tab || event.text == Key.Backtab {
                         root.close();

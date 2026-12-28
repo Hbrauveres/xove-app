@@ -1,0 +1,125 @@
+import { FaceSize, Initials } from "faces.slint";
+import { Keyboard, Ring } from "press.slint";
+import { Colours, Motion, Sizes } from "tokens.slint";
+
+// Where the photo is behind the circle, in parts of the circle's own width: its size, and how far its middle moved.
+export struct Placed { width: float, height: float, x: float, y: float }
+
+// Where a photo is placed, over whatever shows it: dragged, zoomed with the wheel where the mouse is, and moved by the arrows,
+// with Shift ten times as far. With no photo a click asks for one.
+export component Placer inherits Rectangle {
+    in property <string> name;
+    in property <bool> filled;
+    in property <bool> off;
+    out property <bool> dragging: touch.pressed && root.filled;
+    // All in parts of its width; the wheel in pixels, with where the mouse is from the middle.
+    callback moved(x: float, y: float);
+    callback wheel(pixels: float, x: float, y: float);
+    callback wanted();
+    private property <float> arrow: 8 / 512;
+
+    forward-focus: keys;
+    accessible-role: button;
+    accessible-label: root.name;
+    accessible-enabled: !root.off;
+    accessible-action-default => { root.want(); }
+
+    function want() {
+        if !root.off && !root.filled {
+            root.wanted();
+        }
+    }
+
+    touch := TouchArea {
+        private property <length> last-x;
+        private property <length> last-y;
+        enabled: !root.off;
+        mouse-cursor: !root.filled ? MouseCursor.pointer : self.pressed ? MouseCursor.grabbing : MouseCursor.grab;
+        pointer-event(event) => {
+            if event.kind == PointerEventKind.down {
+                Keyboard.in-use = false;
+                keys.focus();
+                self.last-x = self.mouse-x;
+                self.last-y = self.mouse-y;
+            }
+        }
+        moved => {
+            if root.filled {
+                root.moved((self.mouse-x - self.last-x) / root.width, (self.mouse-y - self.last-y) / root.width);
+            }
+            self.last-x = self.mouse-x;
+            self.last-y = self.mouse-y;
+        }
+        clicked => { root.want(); }
+        scroll-event(event) => {
+            if !root.filled {
+                return reject;
+            }
+            root.wheel(event.delta-y / 1px, (self.mouse-x - root.width / 2) / root.width, (self.mouse-y - root.height / 2) / root.width);
+            accept
+        }
+    }
+    keys := FocusScope {
+        focus-on-click: false;
+        enabled: !root.off;
+        focus-gained(reason) => {
+            if reason == FocusReason.tab-navigation {
+                Keyboard.in-use = true;
+            }
+        }
+        key-pressed(event) => {
+            let far = root.arrow * (event.modifiers.shift ? 10 : 1);
+            if !root.filled {
+                if event.text == Key.Space || event.text == Key.Return {
+                    root.want();
+                    return accept;
+                }
+                return reject;
+            }
+            if event.text == Key.LeftArrow {
+                root.moved(-far, 0);
+            } else if event.text == Key.RightArrow {
+                root.moved(far, 0);
+            } else if event.text == Key.UpArrow {
+                root.moved(0, -far);
+            } else if event.text == Key.DownArrow {
+                root.moved(0, far);
+            } else {
+                return reject;
+            }
+            Keyboard.in-use = true;
+            accept
+        }
+    }
+    if keys.has-focus && Keyboard.in-use: Ring { corner: root.border-radius; }
+}
+
+// A photo in a circle. With none there are the initials.
+export component Crop inherits Placer {
+    in property <image> photo;
+    in property <Placed> placed;
+    in property <string> initials;
+    in property <float> part: 1;
+    filled: root.photo.width > 0;
+    height: self.width;
+    border-radius: self.width / 2;
+    background: Colours.face;
+
+    if root.filled: Rectangle {
+        border-radius: root.border-radius;
+        clip: true;
+        Image {
+            x: (0.5 + root.placed.x - root.placed.width / 2) * root.width;
+            y: (0.5 + root.placed.y - root.placed.height / 2) * root.width;
+            width: root.placed.width * root.width;
+            height: root.placed.height * root.width;
+            source: root.photo;
+            image-fit: fill;
+        }
+    }
+    if !root.filled: Initials {
+        initials: root.initials;
+        size: FaceSize.column;
+        part: root.part;
+    }
+}

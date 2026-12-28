@@ -1,5 +1,9 @@
 import { Colours, Motion, Shades, Sizes, Space, Type } from "tokens.slint";
 import { FaceSize, RoomTile } from "faces.slint";
+import { Drawing } from "icon.slint";
+import { Icons } from "icons.slint";
+import { Entry, PopMenu } from "menu.slint";
+import { OpensAt } from "popover.slint";
 import { Press } from "press.slint";
 import { Words } from "words.slint";
 
@@ -90,6 +94,46 @@ component BarButton inherits Rectangle {
     }
 }
 
+// What can be changed about what's on the screen, a click away. Windows leaves the mouse over it to the window.
+component Cog inherits Rectangle {
+    in property <[Entry]> entries;
+    callback chosen(id: string);
+    private property <bool> lit: press.pointed || menu.is-open;
+
+    width: Sizes.window-button;
+    background: Colours.shade(Colours.clear-shades, root.lit, press.pressed);
+    animate background { duration: Motion.touch; }
+    forward-focus: press;
+
+    accessible-role: AccessibleRole.button;
+    accessible-label: @tr("Settings");
+    accessible-expandable: true;
+    accessible-expanded: menu.is-open;
+    accessible-action-default => { press.act(); }
+
+    Drawing {
+        x: (parent.width - self.width) / 2;
+        y: (parent.height - self.height) / 2;
+        width: Sizes.window-cog;
+        height: self.width;
+        lines: Icons.settings.lines;
+        color: root.lit ? Colours.text : Colours.text-mid;
+    }
+
+    press := Press {
+        ring-gap: -2 * Sizes.ring;
+        done => { menu.open(); }
+    }
+
+    menu := PopMenu {
+        name: @tr("Settings");
+        entries: root.entries;
+        opens-at: OpensAt.below;
+        gap: Space.snug;
+        chosen(id) => { root.chosen(id); }
+    }
+}
+
 // The top of the app's window. Dragging it is the window's work, not this one's.
 export component TitleBar inherits Rectangle {
     // Where the person is: a room, with its tile, or a page. Empty before they're anywhere.
@@ -100,6 +144,9 @@ export component TitleBar inherits Rectangle {
     in property <WindowButton> pointed;
     in property <bool> pressed;
     callback used(button: WindowButton);
+    // What its cog opens. Without any, there's no cog.
+    in property <[Entry]> settings;
+    callback set(id: string);
 
     height: Sizes.title-bar;
 
@@ -118,6 +165,10 @@ export component TitleBar inherits Rectangle {
     HorizontalLayout {
         x: parent.width - self.preferred-width;
         width: self.preferred-width;
+        if root.settings.length > 0: Cog {
+            entries: root.settings;
+            chosen(id) => { root.set(id); }
+        }
         for button in [WindowButton.minimize, WindowButton.maximize, WindowButton.close]: BarButton {
             button: button;
             name: button == WindowButton.minimize ? @tr("Minimize")

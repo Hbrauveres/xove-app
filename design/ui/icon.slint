@@ -10,6 +10,8 @@ export component Drawing {
     in property <float> thickness: Sizes.icon-line;
     in property <brush> color: Colours.text;
     in property <bool> solid;
+    // Where a solid shape goes over itself there's a hole.
+    in property <bool> even-odd;
     in property <LineCap> cap: LineCap.round;
     in property <LineJoin> join: LineJoin.round;
     private property <brush> ink: root.color;
@@ -29,6 +31,7 @@ export component Drawing {
         viewbox-width: root.grid;
         viewbox-height: root.grid;
         commands: root.lines;
+        fill-rule: root.even-odd ? FillRule.evenodd : FillRule.nonzero;
         fill: root.solid ? root.ink : Colours.none;
         stroke: root.solid ? Colours.none : root.ink;
         stroke-width: root.stroke;

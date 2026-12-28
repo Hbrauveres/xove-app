@@ -1,37 +1,43 @@
-//! Whose account it is, on the screen that asks: their name, picture and banner, made ready before it shows them.
-use crate::{AppWindow, Person};
-use slint::{Image, SharedPixelBuffer, Weak};
+//! Whose account it is, on the screens that show it: their name, picture and banner, made ready before it shows them.
+use crate::{
+    AppWindow, Person, banner,
+    photo::{self, FACE},
+    profile::Form,
+};
+use slint::{Image, Weak};
 use std::{io::Cursor, time::Duration};
 use tokio::{sync::watch, time::timeout};
 use xove_core::{
     api::Api,
-    now::{Me, Now},
+    now::{Me, Now, Opening},
 };
-use xove_design::{Picture, Spot, banner_squares, colour, drawn, from_code};
+use xove_design::{Picture, drawn, whole_banner};
 
 /// How long the screen waits for the pictures. After it, the person is shown without them.
 const PATIENCE: Duration = Duration::from_secs(3);
 /// More points than the API ever gives a picture.
 const LARGEST: u32 = 4096;
-/// The face at its largest, on a display at 200%.
-const FACE: u32 = 256;
 
-/// Fills the window each time someone is asked if it's them, and then says so in `ready`.
+/// Fills the window each time someone is asked if it's them, or sets up their profile, and then says so in `ready`.
 pub async fn follow(
     mut news: watch::Receiver<Now>,
     api: Api,
     window: Weak<AppWindow>,
     ready: watch::Sender<Option<Me>>,
+    form: Form,
 ) {
     loop {
         let me = {
             let now = news.borrow_and_update();
-            now.me.clone().filter(|_| now.asks_who())
+            let shown = now.asks_who() || now.opening() == Opening::SetUp;
+            now.me.clone().filter(|_| shown)
         };
         if let Some(me) = me
             && ready.borrow().as_ref() != Some(&me)
         {
-            let (face, banner) = pictures(&api, &me).await;
+            let (pictures, mine) = tokio::join!(pictures(&api, &me), form.mine(&me));
+            let (face, banner) = pictures;
+            let form = form.clone();
             let shown = me.clone();
             let filled = window.upgrade_in_event_loop(move |window| {
                 let image = |picture: Option<Picture>| {
@@ -46,6 +52,7 @@ pub async fn follow(
                     picture: image(face),
                     banner: image(banner),
                 });
+                form.fill(&window, &shown, mine);
             });
             if filled.is_err() {
                 return;
@@ -67,32 +74,13 @@ async fn pictures(api: &Api, me: &Me) -> (Option<Picture>, Option<Picture>) {
     let me = me.clone();
     // Away from what answers the network: it takes a few milliseconds.
     let made = tokio::task::spawn_blocking(move || {
-        let face = face.and_then(|bytes| decoded(&bytes, Some(FACE)));
+        let face = face.and_then(|bytes| decoded(&bytes, Some(FACE[0])));
         let banner = banner
             .and_then(|bytes| decoded(&bytes, None))
-            .or_else(|| drawn(&spots(&me)));
-        (face, banner.and_then(|picture| banner_squares(&picture)))
+            .or_else(|| drawn(&banner::spots(&me.banner, me.code.as_str())));
+        (face, banner.and_then(|picture| whole_banner(&picture)))
     });
     made.await.unwrap_or_default()
-}
-
-fn spots(me: &Me) -> Vec<Spot> {
-    let own = me.banner.colours.iter().flat_map(|all| &all.colours);
-    let own: Vec<_> = own
-        .filter_map(|dot| {
-            Some(Spot {
-                colour: colour(&dot.colour)?,
-                x: dot.x.into(),
-                y: dot.y.into(),
-                strength: dot.strength.into(),
-            })
-        })
-        .collect();
-    if own.is_empty() {
-        from_code(me.code.as_str())
-    } else {
-        own
-    }
 }
 
 /// Smaller when it's more than `most` across, so it's as sharp as it can be when it's drawn small.
@@ -107,17 +95,7 @@ fn decoded(bytes: &[u8], most: Option<u32>) -> Option<Picture> {
     if let Some(most) = most.filter(|most| image.width().max(image.height()) > *most) {
         image = image.thumbnail(most, most);
     }
-    let mut image = image.into_rgba8();
-    for point in image.pixels_mut() {
-        let [r, g, b, a] = point.0;
-        let part = |part: u8| (u16::from(part) * u16::from(a) / 255) as u8;
-        point.0 = [part(r), part(g), part(b), a];
-    }
-    Some(SharedPixelBuffer::clone_from_slice(
-        image.as_raw(),
-        image.width(),
-        image.height(),
-    ))
+    Some(photo::points(image))
 }
 
 /// The hyphen makes it easier to read out.
@@ -164,41 +142,12 @@ mod tests {
         let red = image::RgbaImage::from_pixel(600, 300, image::Rgba([200, 0, 0, 255]));
         red.write_to(&mut Cursor::new(&mut png), image::ImageFormat::Png)
             .unwrap();
-        let small = decoded(&png, Some(FACE)).unwrap();
+        let small = decoded(&png, Some(FACE[0])).unwrap();
         assert_eq!((small.width(), small.height()), (256, 128));
         assert_eq!(small.as_slice()[0].r, 200);
         assert_eq!(decoded(&png, None).unwrap().width(), 600);
         for wrong in [&b""[..], b"<svg/>", &png[..40]] {
             assert!(decoded(wrong, None).is_none());
         }
-    }
-
-    #[test]
-    fn a_banner_is_the_persons_own_colours_or_their_codes() {
-        let me = |banner: &str| -> Me {
-            let whole =
-                format!(r#"{{"code":"CZ7ZYB3S","name":"Hugo","picture":null,"status":"MEMBER"{banner}}}"#);
-            serde_json::from_str(&whole).unwrap()
-        };
-        assert_eq!(spots(&me("")), from_code("CZ7ZYB3S"));
-        assert_eq!(
-            spots(&me(r#","banner":null,"bannerColours":null,"bannerShows":null"#)),
-            from_code("CZ7ZYB3S")
-        );
-        let colours = r##"{"type":"spots","colours":[{"colour":"#102030","x":10,"y":20,"strength":30}]}"##;
-        let own = me(&format!(r#","bannerColours":{colours}"#));
-        assert_eq!(
-            spots(&own),
-            [Spot {
-                colour: [16, 32, 48],
-                x: 10.0,
-                y: 20.0,
-                strength: 30.0
-            }]
-        );
-        let kept = format!(r#","banner":"/api/b","bannerColours":{colours}"#);
-        assert_eq!(me(&kept).banner.shown_picture(), Some("/api/b"));
-        let hidden = me(&format!(r#"{kept},"bannerShows":"colours""#));
-        assert_eq!(hidden.banner.shown_picture(), None);
     }
 }

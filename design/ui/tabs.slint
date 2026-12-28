@@ -1,0 +1,126 @@
+// Which part of a screen is shown: words in a row, with a line under the one that is. And what opens and closes under them.
+import { Colours, Motion, Sizes, Type } from "tokens.slint";
+import { Press } from "press.slint";
+import { Scene } from "scene.slint";
+import { Words } from "words.slint";
+
+// What's in it has its place only while it's on. The place opens and closes, and what's below moves and never jumps.
+export component Opens inherits Rectangle {
+    in property <bool> on;
+    private property <float> open: root.on ? 1 : 0;
+    animate open { duration: Motion.glide; easing: ease-out-quart; }
+    height: root.open * inside.preferred-height;
+    opacity: root.open;
+    visible: root.open > 0;
+    // Only on the way: the outline of what's in it goes past its edge.
+    clip: root.open < 1;
+    inside := VerticalLayout {
+        y: 0;
+        height: self.preferred-height;
+        @children
+    }
+}
+
+// The keyboard stops once on the whole, and the arrows choose.
+export component Tabs inherits Rectangle {
+    in property <string> name;
+    in property <[string]> options;
+    in property <int> chosen;
+    in property <bool> off;
+    // The one that was asked for. Whoever owns `chosen` changes it.
+    callback asks(index: int);
+    private property <float> part: Scene.part;
+    private property <length> mark-x;
+    private property <length> mark-width;
+    private property <bool> placed;
+
+    function ask(index: int) {
+        if !root.off && index >= 0 && index < root.options.length && index != root.chosen {
+            root.asks(index);
+        }
+    }
+
+    height: row.preferred-height;
+    forward-focus: press;
+    accessible-role: tab-list;
+    accessible-label: root.name;
+    accessible-enabled: !root.off;
+    accessible-item-count: root.options.length;
+    accessible-delegate-focus: root.chosen;
+
+    press := Press {
+        off: root.off;
+        corner: Sizes.dismiss-corner;
+        key(event) => {
+            if event.text == Key.RightArrow || event.text == Key.DownArrow {
+                root.ask(root.chosen + 1);
+                return accept;
+            }
+            if event.text == Key.LeftArrow || event.text == Key.UpArrow {
+                root.ask(root.chosen - 1);
+                return accept;
+            }
+            reject
+        }
+    }
+    Rectangle {
+        y: parent.height - self.height;
+        height: Sizes.line;
+        background: Colours.line;
+    }
+    Rectangle {
+        x: root.mark-x;
+        y: parent.height - self.height;
+        width: root.mark-width;
+        height: Sizes.tab-line;
+        background: Colours.white;
+        animate x, width { duration: root.placed ? Motion.glide : 0ms; easing: ease-out-quart; }
+    }
+    row := HorizontalLayout {
+        x: 0;
+        width: self.preferred-width;
+        spacing: Sizes.tab-gap * root.part;
+        for option[index] in root.options: tab := Rectangle {
+            private property <bool> is-chosen: index == root.chosen;
+            function mark() {
+                if self.is-chosen {
+                    root.mark-x = tab.x;
+                    root.mark-width = tab.width;
+                }
+            }
+            init => { self.mark(); }
+            changed is-chosen => {
+                root.placed = true;
+                self.mark();
+            }
+            changed x => { self.mark(); }
+            changed width => {
+                root.placed = false;
+                self.mark();
+            }
+            width: words.preferred-width + 2 * Sizes.tab-side * root.part;
+            height: words.preferred-height + Sizes.tab-under * root.part;
+            accessible-role: AccessibleRole.tab;
+            accessible-label: option;
+            accessible-enabled: !root.off;
+            accessible-item-index: index;
+            accessible-item-selectable: true;
+            accessible-item-selected: self.is-chosen;
+            accessible-action-default => { root.ask(index); }
+            words := Words {
+                y: 0;
+                text: option;
+                style: Type.sized(Type.column-small-button, root.part);
+                color: tab.is-chosen || touch.pointed ? Colours.text : Colours.text-mid;
+            }
+            touch := Press {
+                off: root.off;
+                alone: false;
+                done => {
+                    root.ask(index);
+                    press.focus();
+                }
+            }
+        }
+    }
+}

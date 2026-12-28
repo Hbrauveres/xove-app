@@ -1,0 +1,96 @@
+// What a person writes in the column of the first screens: the field with its name over it, and what's wrong under it.
+import { Field } from "field.slint";
+import { Scene } from "scene.slint";
+import { Colours, Motion, Sizes, Type } from "tokens.slint";
+import { Words } from "words.slint";
+
+// The name of something in the column, and at its other end a note, such as "Optional" or how much is written.
+export component ColumnLabel inherits Rectangle {
+    in property <string> name;
+    in property <string> note;
+    in property <bool> wrong;
+    height: words.preferred-height + Sizes.column-label-gap * Scene.part;
+    words := Words {
+        x: 0;
+        y: 0;
+        text: root.name;
+        style: Type.sized(Type.column-foot, Scene.part);
+        color: Colours.text-mid;
+    }
+    Words {
+        x: parent.width - self.width;
+        y: 0;
+        text: root.note;
+        style: Type.sized(Type.column-foot, Scene.part);
+        color: root.wrong ? Colours.bad-words : Colours.text-muted;
+    }
+}
+
+// What went wrong, under what caused it. Its place opens and closes: what's below moves, and never jumps.
+export component ColumnProblem inherits Rectangle {
+    in property <string> text;
+    // It keeps its words until it's closed.
+    private property <string> last;
+    private property <bool> open: root.text != "";
+    height: root.open ? words.preferred-height + Sizes.column-label-gap * Scene.part : 0px;
+    opacity: root.open ? 1 : 0;
+    clip: true;
+    animate height, opacity { duration: Motion.arrive; easing: ease-out; }
+    init => { root.last = root.text; }
+    changed text => {
+        if root.text != "" {
+            root.last = root.text;
+        }
+    }
+    words := Text {
+        y: Sizes.column-label-gap * Scene.part;
+        width: 100%;
+        text: root.last;
+        wrap: word-wrap;
+        color: Colours.bad-words;
+        font-family: Type.column-foot.family; // own value: `Words` has one line, and this wraps
+        font-size: Type.column-foot.size * Scene.part; // own value: the same
+        accessible-role: AccessibleRole.text;
+        accessible-label: root.text;
+        accessible-live-region: polite;
+    }
+}
+
+export component ColumnField inherits VerticalLayout {
+    in property <string> name;
+    in property <string> note;
+    in-out property <string> text <=> field.text;
+    in property <string> empty-text;
+    // What's wrong with what's written, or why it wasn't taken.
+    in property <string> problem;
+    // As many lines as it takes. It starts this tall, and grows up to that.
+    in property <bool> long;
+    in property <length> least: Sizes.column-field;
+    in property <length> most: root.least;
+    in property <bool> off;
+    callback edited <=> field.edited;
+    callback accepted <=> field.accepted;
+    forward-focus: field;
+    alignment: start;
+
+    public function go-on() {
+        field.go-on();
+    }
+
+    ColumnLabel { name: root.name; note: root.note; wrong: root.problem != ""; }
+    field := Field {
+        name: root.name;
+        hint-said: root.problem != "" ? root.problem : root.note;
+        empty-text: root.empty-text;
+        style: Type.sized(Type.column-text, Scene.part);
+        long: root.long;
+        top: Sizes.column-field-top * Scene.part;
+        side: Sizes.column-field-side * Scene.part;
+        shades: Colours.panel-shades;
+        off: root.off;
+        height: !root.long ? root.least * Scene.part : clamp(self.whole, root.least * Scene.part, root.most * Scene.part);
+        border-radius: Sizes.column-corner * Scene.part;
+        animate height { duration: Motion.glide; easing: ease-out-quart; }
+    }
+    ColumnProblem { text: root.problem; }
+}

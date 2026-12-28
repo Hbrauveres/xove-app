@@ -9,7 +9,7 @@ use std::{
 use xove_design::{Page, ToastKind, ToastLine, background_of_page, codes_of_page, toasts_of_page};
 
 /// A picture: its name, the view, and what's open over it (`Page.open-one`'s number).
-const PICTURES: [(&str, i32, i32); 20] = [
+const PICTURES: [(&str, i32, i32); 21] = [
     ("pieces", 0, NOTHING),
     ("states", 1, NOTHING),
     ("icons", 2, NOTHING),
@@ -17,6 +17,7 @@ const PICTURES: [(&str, i32, i32); 20] = [
     ("first", 5, NOTHING),
     ("first-person", 6, NOTHING),
     ("first-tall", 7, NOTHING),
+    ("first-profile", 8, NOTHING),
     ("menu-message", 4, 0),
     ("menu-me", 4, 1),
     ("menu-person", 4, 2),

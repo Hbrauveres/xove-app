@@ -1,6 +1,6 @@
 // The window the tests use: one of each piece that can be used, in reading order, then the same ones off.
 import {
-    Above, Backdrop, Button, ButtonKind, Check, Choice, Column, ColumnButton, ColumnCode, ColumnFoot, ColumnPerson, ColumnWords, Dialog, Dismiss, Dropdown, Field, FillsScreen, IconButton, Icons, Logo, MarkMood, NumberField, Pick,
+    ColourDot, ColourRow, Crop, Opens, Slider, Tabs, Above, Backdrop, Button, ButtonKind, Check, Choice, Column, ColumnButton, ColumnCode, ColumnFoot, ColumnPerson, ColumnWords, Dialog, Dismiss, Dropdown, EntryKind, Field, FillsScreen, IconButton, Icons, Logo, MarkMood, NumberField, Pick,
     Pill, Place, PopMenu, Scene, SceneBanner, SceneMark, Suggestion, Tag, TitleBar, Toggle, Typing, WindowButton
 } from "design.slint";
 
@@ -61,6 +61,8 @@ export component Topped inherits Window {
     in property <bool> large;
     in property <WindowButton> pointed;
     in property <bool> pressed;
+    in property <bool> has-settings;
+    out property <bool> waves;
     public function ask() { dialog.open(); }
     forward-focus: fills;
     preferred-width: 1280px;
@@ -83,6 +85,11 @@ export component Topped inherits Window {
             maximized: root.large;
             pointed: root.pointed;
             pressed: root.pressed;
+            settings: root.has-settings ? [{ kind: EntryKind.toggle, id: "waves", text: "Waves", on: root.waves }] : [];
+            set(id) => {
+                root.waves = !root.waves;
+                root.did(id);
+            }
             used(button) => {
                 root.did(button == WindowButton.minimize ? "minimize" : button == WindowButton.maximize ? "maximize" : "close");
             }
@@ -105,10 +112,11 @@ export component Columned inherits Window {
 
     column := Column {
         in-use: root.in-use;
+        face-initials: "HU";
         ColumnWords { title: "Ask to join"; text: "An admin will review your request."; }
         for line in root.lines: ColumnButton { text: "Button " + (line + 1); clicked => { root.did(self.text); } }
         Field { name: "Note"; }
-        ColumnPerson { name: root.person; initials: "HU"; tag: "CZ7Z-YB3S"; }
+        ColumnPerson { name: root.person; tag: "CZ7Z-YB3S"; }
         ColumnButton { text: "Continue as " + root.person; }
         ColumnFoot { question: "Not you?"; action: "Use another account"; clicked => { root.did(self.action); } }
         ColumnCode { name: "Invite code"; }
@@ -138,6 +146,7 @@ export component Behind inherits Window {
     in property <bool> in-use: true;
     preferred-width: 1920px;
     preferred-height: 1080px;
+    init => { Scene.follows-mouse = true; }
     Backdrop {
         place: root.place;
         mood: root.place == Place.opening ? MarkMood.working : root.place == Place.stopped ? MarkMood.trying : MarkMood.calm;
@@ -147,4 +156,108 @@ export component Behind inherits Window {
     }
     if root.place != Place.person: SceneMark { }
     if root.place == Place.person: SceneBanner { }
+}
+
+// A photo to place and its zoom.
+export component Placing inherits Window {
+    callback did(what: string);
+    in property <image> photo;
+    in property <bool> off;
+    in-out property <float> value: 2;
+    width: 400px;
+    height: 300px;
+
+    VerticalLayout {
+        padding: 0px;
+        alignment: start;
+        Slider {
+            name: "Zoom";
+            value: root.value;
+            least: 1;
+            most: 4;
+            step: 0.5;
+            off: root.off;
+            asks(value) => { root.value = value; }
+        }
+        HorizontalLayout {
+            alignment: start;
+            Crop {
+                width: 200px;
+                name: "Your picture";
+                photo: root.photo;
+                placed: { width: 1, height: 1, x: 0, y: 0 };
+                off: root.off;
+                moved(x, y) => { root.did("moved " + round(x * 1000) + " " + round(y * 1000)); }
+                wheel(pixels, x, y) => { root.did("wheel " + pixels + " " + round(x * 100) + " " + round(y * 100)); }
+                wanted => { root.did("wanted"); }
+            }
+        }
+    }
+}
+
+// What a banner's colours are changed with.
+export component Colouring inherits Window {
+    callback did(what: string);
+    in-out property <float> hue: 210;
+    in-out property <float> saturation: 0.5;
+    in-out property <float> brightness: 0.4;
+    in-out property <string> code: "336699";
+    in property <bool> keeps;
+    in-out property <int> tab;
+    in-out property <float> at-x: 50;
+    in-out property <float> at-y: 50;
+    preferred-width: 1920px;
+    preferred-height: 1080px;
+    Rectangle {
+        ColourDot {
+            x: 100px;
+            y: 100px;
+            width: 440px;
+            height: 132px;
+            number: 1;
+            at-x: root.at-x;
+            at-y: root.at-y;
+            keeps: root.keeps;
+            moved(x, y) => {
+                root.at-x = x;
+                root.at-y = y;
+            }
+            keep => { root.did("keep"); }
+        }
+        Tabs {
+            x: 100px;
+            y: 300px;
+            width: 440px;
+            name: "Banner";
+            options: ["Colours", "Image"];
+            chosen: root.tab;
+            asks(index) => { root.tab = index; }
+        }
+        Opens {
+            x: 100px;
+            y: 350px;
+            width: 440px;
+            on: root.tab == 0;
+            ColourRow {
+                number: 1;
+                hue: root.hue;
+                saturation: root.saturation;
+                brightness: root.brightness;
+                code: root.code;
+                strength: 70;
+                keeps-colour: root.keeps;
+                asks(hue, saturation, brightness) => {
+                    root.hue = hue;
+                    root.saturation = saturation;
+                    root.brightness = brightness;
+                }
+                typed(code) => { root.did("typed " + code); }
+                picked(colour) => { root.did("picked"); }
+                asks-strength(strength) => { root.did("strength " + strength); }
+                keep-colour => { root.did("keep colour"); }
+                keep-strength => { root.did("keep strength"); }
+            }
+        }
+    }
+    Above { }
 }

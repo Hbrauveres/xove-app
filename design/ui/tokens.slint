@@ -33,14 +33,32 @@ export global Colours {
     // The same meaning everywhere.
     out property <color> ok: #23a55a;
     out property <color> warning: #f0b232;
-    out property <color> bad: #f23f43;
+    out property <color> bad: #d9363a;
     out property <color> on-bad: #ffffff;
-    out property <Shades> bad-shades: { rest: #f23f43, pointed: #f65f62, pressed: #cc2f33 };
+    // Darker when pointed at, and darker again: white words are read on all three.
+    out property <Shades> bad-shades: { rest: #d9363a, pointed: #c92e32, pressed: #ad272b };
+    // Words and thin lines in that red, over the dark.
+    out property <color> bad-words: #f65f62;
     out property <color> away: #80848e;
     out property <color> face: #3a3a43;
     out property <color> logo: #ebebec;
     out property <color> logo-red: #ef4b4b;
     out property <color> none: transparent;
+    // The ends of a colour picker, and the number on a colour. And the colours that are ready in it.
+    out property <color> pure-white: #ffffff;
+    out property <color> pure-black: #000000;
+    out property <[{name: string, colour: color}]> ready: [
+        { name: @tr("Red"), colour: #ef4b4b },
+        { name: @tr("Orange"), colour: #e0744a },
+        { name: @tr("Yellow"), colour: #e8b93a },
+        { name: @tr("Green"), colour: #3fc46a },
+        { name: @tr("Teal"), colour: #2fc1c9 },
+        { name: @tr("Blue"), colour: #3f7be0 },
+        { name: @tr("Purple"), colour: #7b3fd6 },
+        { name: @tr("Pink"), colour: #d63f9a },
+    ];
+    // Under words over a picture.
+    out property <color> over-picture: #0b0b0dcc;
     // Over the window while a dialog is open, the shadow under what floats, and the strip of a dialog's buttons.
     out property <color> scrim: #06060899;
     out property <color> shadow: #00000080;
@@ -64,11 +82,12 @@ export global Colours {
 
     // One shade lighter when pointed at, one shade darker when pressed.
     out property <Shades> raised-shades: { rest: #1e1e22, pointed: #323239, pressed: #17171a };
+    out property <Shades> panel-shades: { rest: #151518, pointed: #1a1a1e, pressed: #111113 };
     out property <Shades> high-shades: { rest: #29292e, pointed: #404048, pressed: #1f1f23 };
     out property <Shades> live-shades: { rest: #e5243b, pointed: #f0445a, pressed: #c01a30 };
     out property <Shades> clear-shades: { rest: transparent, pointed: #323239, pressed: #17171a };
     // The window's ×: red, as in every Windows program.
-    out property <Shades> close-shades: { rest: #f23f4300, pointed: #f23f43, pressed: #cc2f33 };
+    out property <Shades> close-shades: { rest: #d9363a00, pointed: #d9363a, pressed: #ad272b };
     // Chosen, over anything: a veil of white.
     out property <Shades> veil-shades: { rest: #ffffff29, pointed: #ffffff3d, pressed: #ffffff1a };
     // Under what takes something away, in a menu.
@@ -105,6 +124,11 @@ export global Type {
     out property <TextStyle> column-text: { family: root.body, size: 18px, weight: 400 };
     out property <TextStyle> column-button: { family: root.body, size: 17px, weight: 600 };
     out property <TextStyle> column-small-button: { family: root.body, size: 16px, weight: 600 };
+    out property <TextStyle> column-foot-strong: { family: root.body, size: 16px, weight: 600 };
+    out property <TextStyle> column-tile: { family: root.body, size: 14px, weight: 400 };
+    out property <TextStyle> column-note: { family: root.body, size: 15px, weight: 400 };
+    out property <TextStyle> column-dot: { family: root.body, size: 14px, weight: 600 };
+    out property <TextStyle> column-percent: { family: root.mono, size: 16px, weight: 500 };
     out property <TextStyle> column-foot: { family: root.body, size: 16px, weight: 400 };
     out property <TextStyle> column-name: { family: root.body, size: 19px, weight: 600 };
     out property <TextStyle> column-tag: { family: root.mono, size: 16px, weight: 500 };
@@ -169,6 +193,8 @@ export global Motion {
     out property <duration> too-long: 250ms;
     out property <duration> glide: 160ms;
     out property <duration> flip: 220ms;
+    // A person's banner turning from squares into the whole picture and back, and their face growing with it.
+    out property <duration> melt: 700ms;
     // One calm breath, in and out.
     out property <duration> breath: 4500ms;
     out property <duration> pile: 280ms;
@@ -188,6 +214,7 @@ export global Sizes {
     // The top of the window, its buttons, their signs, and how much of it the name can take.
     out property <length> title-bar: 36px;
     out property <length> window-button: 46px;
+    out property <length> window-cog: 16px;
     out property <length> window-sign: 10px;
     out property <float> title-where: 0.4;
     out property <length> face-tiny: 18px;
@@ -210,9 +237,95 @@ export global Sizes {
     out property <length> column-small-gap: 6px;
     out property <length> column-corner: 12px;
     out property <length> google: 22px;
-    // A banner, how far under its top the face starts, the gap under it, and the one under the person's #tag.
+    // A field: its height with one line, and the one a longer text starts with; the room around what's written; the gap
+    // under its name and over the next one, and the one before a button right under it.
+    out property <length> column-field: 54px;
+    out property <length> column-field-tall: 104px;
+    out property <length> column-field-most: 130px;
+    out property <length> column-field-side: 16px;
+    out property <length> column-field-top: 14px;
+    out property <length> column-label-gap: 8px;
+    out property <length> column-field-gap: 22px;
+    out property <length> column-field-under: 20px;
+    // Who is signed in, under everything else, and the gap to the line below it.
+    out property <length> column-signed-gap: 28px;
+    out property <length> column-signed-line: 10px;
+    // A banner, how far under its top the middle of the face is, the gap under it, and the one under the person's #tag.
     out property <length> column-banner: 132px;
-    out property <length> column-face-down: 78px;
+    out property <length> column-face-middle: 130px;
+    // The face while its picture is placed, and the gap from it to its hint, and to the title under that.
+    out property <length> face-placed: 150px;
+    out property <length> column-placed-gap: 14px;
+    out property <length> column-hint-gap: 18px;
+    // What's under that title, and the gap between its rows.
+    out property <length> column-tools-gap: 24px;
+    out property <length> column-tool-gap: 14px;
+    out property <length> column-beside: 12px;
+    // A tile: its corners, the room inside it, its preview, and the gap over it.
+    out property <length> column-tile-corner: 14px;
+    out property <length> column-tile-side: 14px;
+    out property <length> column-tile-face: 44px;
+    out property <length> column-tile-gap: 24px;
+    // One account of several, and one network to choose.
+    out property <length> column-chip: 46px;
+    out property <length> column-chip-side: 14px;
+    out property <length> column-chip-gap: 10px;
+    out property <length> column-chip-inside: 8px;
+    out property <length> column-chip-most: 240px;
+    // A tool beside others, a magnifier, how far a zoomed number reaches, and a picture used before.
+    out property <length> column-tool: 50px;
+    out property <length> column-magnifier: 32px;
+    out property <length> column-percent: 52px;
+    out property <length> column-recent: 48px;
+    out property <length> column-recent-gap: 3px;
+    // A banner used before.
+    out property <length> column-strip: 101px;
+    out property <length> column-strip-tall: 34px;
+    out property <length> column-strip-corner: 9px;
+    // The face while the banner is changed, the gap under it and the one under the title.
+    out property <length> face-banner: 64px;
+    out property <length> column-banner-gap: 20px;
+    // The words over the banner: how far from its top, and the room around them.
+    out property <length> over-banner: 14px;
+    out property <length> over-banner-side: 14px;
+    out property <length> over-banner-tall: 31px;
+    out property <length> column-actions-gap: 24px;
+    // How much bigger a switch is in the column, and one of a few to choose.
+    out property <float> column-toggle: 1.4;
+    out property <length> column-choice: 30px;
+    out property <length> column-choice-wide: 40px;
+    // The words that choose a part of a screen, and the line under them.
+    out property <length> tab-gap: 26px;
+    out property <length> tab-side: 2px;
+    out property <length> tab-under: 11px;
+    out property <length> tab-line: 2px;
+    // A colour's row, its lock with how much of it the sign takes, its dot on the banner, and the dot's own lock.
+    out property <length> colour-row: 52px;
+    out property <length> lock: 32px;
+    out property <float> lock-icon: 0.47;
+    out property <length> dot: 30px;
+    out property <length> dot-lock: 24px;
+    out property <length> dot-lock-away: 18px;
+    out property <length> dice: 30px;
+    // The colour picker.
+    out property <length> picker: 248px;
+    out property <length> picker-side: 14px;
+    out property <length> picker-gap: 12px;
+    out property <length> picker-corner: 16px;
+    out property <length> picker-square: 140px;
+    out property <length> picker-bar: 12px;
+    out property <length> picker-knob: 16px;
+    out property <length> picker-now: 28px;
+    out property <length> picker-ready: 20px;
+    // One turn of the hue ends where it began.
+    out property <float> picker-hues: 359.9;
+    // An edge in dashes: a dash and the gap after it.
+    out property <length> dash: 5px;
+    out property <length> dash-every: 9px;
+    // What's dragged along a line, and the line.
+    out property <length> slider: 24px;
+    out property <length> slider-line: 4px;
+    out property <length> slider-knob: 18px;
     out property <length> column-face-gap: 12px;
     out property <length> column-tag-gap: 26px;
     // The boxes of a code: how tall, their corners, the gap between two, the room of the hyphen and its line, and how
@@ -275,7 +388,6 @@ export global Sizes {
     out property <length> toggle-knob: 14px;
     out property <length> toggle-stretch: 3px;
     out property <length> toggle-gap: 3px;
-    out property <length> choice: 33px;
     out property <length> choice-part: 25px;
     out property <length> pick: 32px;
     out property <length> pick-left: 11px;

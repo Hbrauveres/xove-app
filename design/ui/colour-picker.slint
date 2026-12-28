@@ -1,0 +1,260 @@
+// Choosing a colour: how strong and how bright in a square, its hue along a bar, its code, and a few that are ready.
+import { Popover, OpensAt } from "popover.slint";
+import { Keyboard, Press, Ring } from "press.slint";
+import { Colours, Motion, Sizes, Space, Type } from "tokens.slint";
+import { Words } from "words.slint";
+
+// A value that the keyboard and a screen reader change. Whoever has it draws it.
+component Value inherits Rectangle {
+    in property <string> name;
+    in property <float> value;
+    in property <float> most: 1;
+    in property <float> step: 0.01;
+    in property <string> said;
+    callback asks(value: float);
+    out property <bool> ringed: keys.has-focus && Keyboard.in-use;
+    forward-focus: keys;
+    accessible-role: slider;
+    accessible-label: root.name;
+    accessible-value: root.said;
+    accessible-value-minimum: 0;
+    accessible-value-maximum: root.most;
+    accessible-value-step: root.step;
+    accessible-action-increment => { root.ask(root.value + root.step); }
+    accessible-action-decrement => { root.ask(root.value - root.step); }
+
+    function ask(value: float) {
+        root.asks(clamp(value, 0, root.most));
+    }
+
+    keys := FocusScope {
+        focus-on-click: false;
+        focus-gained(reason) => {
+            if reason == FocusReason.tab-navigation {
+                Keyboard.in-use = true;
+            }
+        }
+        key-pressed(event) => {
+            let by = root.step * (event.modifiers.shift ? 10 : 1);
+            if event.text == Key.RightArrow || event.text == Key.UpArrow {
+                root.ask(root.value + by);
+            } else if event.text == Key.LeftArrow || event.text == Key.DownArrow {
+                root.ask(root.value - by);
+            } else if event.text == Key.Home {
+                root.ask(0);
+            } else if event.text == Key.End {
+                root.ask(root.most);
+            } else {
+                return reject;
+            }
+            Keyboard.in-use = true;
+            accept
+        }
+    }
+}
+
+component Knob inherits Rectangle {
+    in property <bool> ringed;
+    width: Sizes.picker-knob;
+    height: self.width;
+    border-radius: self.width / 2;
+    border-width: Sizes.ring;
+    border-color: Colours.white;
+    if root.ringed: Ring { corner: root.border-radius; }
+}
+
+// The colour as it's written.
+component Code inherits Rectangle {
+    in property <string> code;
+    callback typed(code: string);
+    callback accepted();
+    height: Sizes.list-row;
+    border-radius: Sizes.list-row-corner;
+    border-width: Sizes.line;
+    border-color: input.has-focus || over.has-hover ? Colours.line-lit : Colours.line;
+    background: Colours.raised;
+    animate border-color { duration: Motion.touch; }
+    over := TouchArea {
+        mouse-cursor: text;
+        clicked => { input.focus(); }
+    }
+    hash := Words { x: Space.small; text: "#"; style: Type.code; color: Colours.text-muted; }
+    input := TextInput {
+        x: hash.x + hash.width + Space.hair;
+        width: parent.width - self.x - Space.small;
+        height: 100%;
+        vertical-alignment: center;
+        single-line: true;
+        color: Colours.text;
+        font-family: Type.code.family; // own value: it's written in, so it isn't `Words`
+        font-size: Type.code.size; // own value: the same
+        font-weight: Type.code.weight; // own value: the same
+        selection-background-color: Colours.selection;
+        selection-foreground-color: Colours.text;
+        accessible-role: text-input;
+        accessible-label: @tr("Colour code");
+        accessible-value: self.text;
+        private property <string> code: root.code;
+        init => { self.text = root.code; }
+        // What's being written stays as it is.
+        changed code => {
+            if !self.has-focus {
+                self.text = self.code;
+            }
+        }
+        changed has-focus => {
+            if !self.has-focus {
+                self.text = self.code;
+            }
+        }
+        edited => { root.typed(self.text); }
+        accepted => { root.accepted(); }
+    }
+}
+
+// Goes inside what opens it, and takes its size, as a menu does.
+export component ColourPicker inherits Rectangle {
+    in property <string> name;
+    in property <color> colour;
+    // Its parts: 0 to 360, 0 to 1 and 0 to 1. A grey keeps its hue in them.
+    in property <float> hue;
+    in property <float> saturation;
+    in property <float> brightness;
+    // As it's written, without its #.
+    in property <string> code;
+    out property <bool> is-open: pop.is-open;
+    callback asks(hue: float, saturation: float, brightness: float);
+    callback typed(code: string);
+    callback picked(colour: color);
+    private property <length> inside: Sizes.picker - 2 * Sizes.picker-side;
+
+    public function open() { pop.open(); }
+    public function close() { pop.close(); }
+
+    pop := Popover {
+        width: 100%;
+        height: 100%;
+        name: root.name;
+        free: true;
+        at: -1;
+        wide: Sizes.picker;
+        tall: 2 * Sizes.picker-side + Sizes.picker-square + Sizes.picker-bar + Sizes.list-row + Sizes.picker-ready + 3 * Sizes.picker-gap;
+        corner: Sizes.picker-corner;
+        opens-at: OpensAt.below;
+
+        square := Rectangle {
+            x: Sizes.picker-side;
+            y: Sizes.picker-side;
+            width: root.inside;
+            height: Sizes.picker-square;
+            border-radius: Sizes.field-corner;
+            background: Colors.hsv(root.hue, 1, 1); // own value: the hue itself
+            Rectangle {
+                border-radius: parent.border-radius;
+                background: @linear-gradient(90deg, Colours.pure-white, Colours.pure-white.with-alpha(0));
+            }
+            Rectangle {
+                border-radius: parent.border-radius;
+                background: @linear-gradient(0deg, Colours.pure-black, Colours.pure-black.with-alpha(0));
+            }
+            strong := Value {
+                name: @tr("Saturation");
+                value: root.saturation;
+                said: round(root.saturation * 100) + "%";
+                asks(value) => { root.asks(root.hue, value, root.brightness); }
+            }
+            bright := Value {
+                name: @tr("Brightness");
+                value: root.brightness;
+                said: round(root.brightness * 100) + "%";
+                asks(value) => { root.asks(root.hue, root.saturation, value); }
+            }
+            Knob {
+                x: root.saturation * parent.width - self.width / 2;
+                y: (1 - root.brightness) * parent.height - self.height / 2;
+                background: root.colour;
+                ringed: strong.ringed || bright.ringed;
+            }
+            TouchArea {
+                function go() {
+                    root.asks(root.hue, clamp(self.mouse-x / self.width, 0, 1), 1 - clamp(self.mouse-y / self.height, 0, 1));
+                }
+                pointer-event(event) => {
+                    if event.kind == PointerEventKind.down {
+                        Keyboard.in-use = false;
+                        strong.focus();
+                        self.go();
+                    }
+                }
+                moved => { self.go(); }
+            }
+        }
+
+        bar := Rectangle {
+            x: Sizes.picker-side;
+            y: square.y + square.height + Sizes.picker-gap;
+            width: root.inside;
+            height: Sizes.picker-bar;
+            border-radius: self.height / 2;
+            background: @linear-gradient(90deg, #ff0000, #ffff00 16.67%, #00ff00 33.33%, #00ffff 50%, #0000ff 66.67%, #ff00ff 83.33%, #ff0000); // own value: every hue
+            hues := Value {
+                name: @tr("Hue");
+                value: root.hue;
+                most: Sizes.picker-hues;
+                step: 1;
+                said: round(root.hue) + "°";
+                asks(value) => { root.asks(value, root.saturation, root.brightness); }
+            }
+            Knob {
+                x: root.hue / 360 * parent.width - self.width / 2;
+                background: Colors.hsv(root.hue, 1, 1); // own value: the hue itself
+                ringed: hues.ringed;
+            }
+            TouchArea {
+                height: Sizes.picker-knob;
+                function go() {
+                    root.asks(clamp(self.mouse-x / self.width, 0, 1) * Sizes.picker-hues, root.saturation, root.brightness);
+                }
+                pointer-event(event) => {
+                    if event.kind == PointerEventKind.down {
+                        Keyboard.in-use = false;
+                        hues.focus();
+                        self.go();
+                    }
+                }
+                moved => { self.go(); }
+            }
+        }
+
+        now := Rectangle {
+            x: Sizes.picker-side;
+            y: bar.y + bar.height + Sizes.picker-gap + (box.height - self.height) / 2;
+            width: Sizes.picker-now;
+            height: self.width;
+            border-radius: self.width / 2;
+            background: root.colour;
+        }
+        box := Code {
+            x: now.x + now.width + Space.snug;
+            y: bar.y + bar.height + Sizes.picker-gap;
+            width: root.inside - now.width - Space.snug;
+            code: root.code;
+            typed(code) => { root.typed(code); }
+            accepted => { pop.close(); }
+        }
+
+        for ready[index] in Colours.ready: Rectangle {
+            x: Sizes.picker-side + index * (root.inside - self.width) / (Colours.ready.length - 1);
+            y: box.y + box.height + Sizes.picker-gap;
+            width: Sizes.picker-ready;
+            height: self.width;
+            border-radius: self.width / 2;
+            background: ready.colour;
+            transform-scale: press.scale;
+            accessible-role: button;
+            accessible-label: ready.name;
+            accessible-action-default => { press.act(); }
+            press := Press { corner: parent.border-radius; done => { root.picked(ready.colour); } }
+        }
+    }
+}

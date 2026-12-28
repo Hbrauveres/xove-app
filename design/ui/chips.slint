@@ -1,0 +1,181 @@
+// The accounts of the profile in the column: one that's added, the way to add one, and a network to choose.
+import { BrandMark, Brands } from "brands.slint";
+import { Dismiss } from "button.slint";
+import { Icon } from "icon.slint";
+import { Icons } from "icons.slint";
+import { Body, Press } from "press.slint";
+import { Scene } from "scene.slint";
+import { Dashes } from "tile.slint";
+import { Colours, Motion, Shades, Sizes, Type } from "tokens.slint";
+import { Words } from "words.slint";
+
+// An account: where, the name there, and × to take it away.
+export component AccountChip inherits Rectangle {
+    in property <int> network;
+    in property <string> handle;
+    in property <bool> off;
+    callback removed();
+    private property <float> part: Scene.part;
+    private property <length> inside: Sizes.column-chip-inside * root.part;
+
+    width: name.x + name.width + cross.width + 2 * root.inside;
+    height: Sizes.column-chip * root.part;
+    horizontal-stretch: 0;
+    border-radius: Sizes.column-corner * root.part;
+    border-width: Sizes.line;
+    border-color: Colours.line;
+    background: Colours.panel;
+
+    mark := BrandMark {
+        x: Sizes.column-chip-side * root.part;
+        network: root.network;
+        size: Sizes.icon-large * root.part;
+        color: Colours.text-mid;
+    }
+    name := Words {
+        x: mark.x + mark.width + root.inside;
+        width: min(self.preferred-width, Sizes.column-chip-most * root.part);
+        text: root.handle;
+        style: Type.sized(Type.column-foot-strong, root.part);
+        overflow: elide;
+        accessible-role: AccessibleRole.text;
+        accessible-label: Brands.all[root.network].title + ": " + root.handle;
+    }
+    cross := Dismiss {
+        x: name.x + name.width + root.inside;
+        name: @tr("Remove {}", Brands.all[root.network].title);
+        size: Sizes.dismiss * max(1, root.part);
+        off: root.off;
+        clicked => { root.removed(); }
+    }
+}
+
+component Pressed inherits Rectangle {
+    in property <string> text;
+    in property <bool> off;
+    in property <bool> on;
+    in property <bool> can-be-on;
+    callback clicked();
+    in property <Shades> shades: Colours.raised-shades;
+    out property <color> ink: root.on ? Colours.ink : Colours.text;
+    height: Sizes.column-chip * Scene.part;
+    border-radius: Sizes.column-corner * Scene.part;
+    opacity: root.off ? Sizes.off : 1;
+    animate opacity { duration: Motion.touch; }
+    accessible-role: button;
+    accessible-label: root.text;
+    accessible-enabled: !root.off;
+    accessible-checkable: root.can-be-on;
+    accessible-checked: root.on;
+    accessible-action-default => { press.act(); }
+    forward-focus: press;
+    Body {
+        border-radius: root.border-radius;
+        border-width: Sizes.line;
+        border-color: root.on ? Colours.none : press.pointed ? Colours.line-lit : Colours.line;
+        background: Colours.shade(root.on ? Colours.white-shades : root.shades, press.pointed, press.pressed);
+        transform-scale: press.scale;
+    }
+    @children
+    press := Press { off: root.off; corner: root.border-radius; done => { root.clicked(); } }
+}
+
+export component AddChip inherits Pressed {
+    width: words.x + words.width + Sizes.column-chip-side * Scene.part;
+    horizontal-stretch: 0;
+    plus := Icon {
+        x: Sizes.column-chip-side * Scene.part;
+        shape: Icons.plus;
+        size: Sizes.icon-large * Scene.part;
+    }
+    words := Words {
+        x: plus.x + plus.width + Sizes.column-chip-inside * Scene.part;
+        width: self.preferred-width;
+        text: root.text;
+        style: Type.sized(Type.column-foot, Scene.part);
+    }
+}
+
+// One of the networks: white when it's the one.
+export component NetworkPick inherits Pressed {
+    in property <int> network;
+    text: Brands.all[root.network].title;
+    can-be-on: true;
+    private property <length> gap: Sizes.column-chip-inside * Scene.part;
+    mark := BrandMark {
+        x: (parent.width - self.width - root.gap - words.width) / 2;
+        network: root.network;
+        size: Sizes.icon-large * Scene.part;
+        color: root.ink;
+    }
+    words := Words {
+        x: mark.x + mark.width + root.gap;
+        width: self.preferred-width;
+        text: root.text;
+        style: Type.sized(Type.column-foot-strong, Scene.part);
+        color: root.ink;
+    }
+}
+
+// A picture used before, or, with none, the way to a new one. Round, or a strip for a banner.
+export component RecentPicture inherits Rectangle {
+    in property <string> name;
+    in property <image> picture;
+    in property <bool> on;
+    in property <bool> off;
+    in property <bool> adds;
+    in property <bool> strip;
+    callback clicked();
+    width: (root.strip ? Sizes.column-strip : Sizes.column-recent) * Scene.part;
+    height: (root.strip ? Sizes.column-strip-tall : Sizes.column-recent) * Scene.part;
+    border-radius: root.strip ? Sizes.column-strip-corner * Scene.part : self.width / 2;
+    opacity: root.off ? Sizes.off : 1;
+    animate opacity { duration: Motion.touch; }
+    accessible-role: button;
+    accessible-label: root.name;
+    accessible-enabled: !root.off;
+    accessible-checkable: !root.adds;
+    accessible-checked: root.on;
+    accessible-action-default => { press.act(); }
+
+    if root.on: Rectangle {
+        private property <length> out: Sizes.column-recent-gap + Sizes.ring;
+        width: root.width + 2 * self.out;
+        height: root.height + 2 * self.out;
+        border-radius: root.border-radius + self.out;
+        border-width: Sizes.ring;
+        border-color: Colours.white;
+    }
+    Rectangle {
+        border-radius: root.border-radius;
+        clip: true;
+        background: root.adds ? Colours.shade(Colours.clear-shades, press.pointed, press.pressed) : Colours.face;
+        animate background { duration: Motion.touch; }
+        transform-scale: press.scale;
+        if !root.adds: Image { width: 100%; height: 100%; source: root.picture; image-fit: cover; }
+        if !root.adds: Rectangle { background: press.pointed ? Colours.veil-line : Colours.none; animate background { duration: Motion.touch; } }
+    }
+    if root.adds && root.strip: Dashes {
+        corner: root.border-radius;
+        ink: press.pointed ? Colours.text-muted : Colours.line-lit;
+        transform-scale: press.scale;
+    }
+    if root.adds && !root.strip: Path {
+        // Sixteen dashes around a circle.
+        width: 100%;
+        height: 100%;
+        viewbox-width: 48;
+        viewbox-height: 48;
+        fill: Colours.none;
+        stroke: press.pointed ? Colours.text-muted : Colours.line-lit;
+        stroke-width: Sizes.line;
+        commands: "M47.50 24.00A23.5 23.5 0 0 1 46.94 29.12 M45.71 32.99A23.5 23.5 0 0 1 43.23 37.51 M40.62 40.62A23.5 23.5 0 0 1 36.60 43.84 M32.99 45.71A23.5 23.5 0 0 1 28.05 47.15 M24.00 47.50A23.5 23.5 0 0 1 18.88 46.94 M15.01 45.71A23.5 23.5 0 0 1 10.49 43.23 M7.38 40.62A23.5 23.5 0 0 1 4.16 36.60 M2.29 32.99A23.5 23.5 0 0 1 0.85 28.05 M0.50 24.00A23.5 23.5 0 0 1 1.06 18.88 M2.29 15.01A23.5 23.5 0 0 1 4.77 10.49 M7.38 7.38A23.5 23.5 0 0 1 11.40 4.16 M15.01 2.29A23.5 23.5 0 0 1 19.95 0.85 M24.00 0.50A23.5 23.5 0 0 1 29.12 1.06 M32.99 2.29A23.5 23.5 0 0 1 37.51 4.77 M40.62 7.38A23.5 23.5 0 0 1 43.84 11.40 M45.71 15.01A23.5 23.5 0 0 1 47.15 19.95";
+    }
+    if root.adds: Icon { shape: Icons.plus; size: Sizes.icon-large * Scene.part; color: Colours.text-mid; }
+    press := Press {
+        off: root.off;
+        corner: root.border-radius;
+        ring-gap: root.on ? Sizes.column-recent-gap + Sizes.ring + Sizes.ring-gap : Sizes.ring-gap;
+        done => { root.clicked(); }
+    }
+}

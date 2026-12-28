@@ -8,6 +8,7 @@ use slint::winit_030::winit::{
 use std::{
     cell::Cell,
     ptr::{null, null_mut},
+    rc::Rc,
 };
 use windows_sys::Win32::{
     Foundation::{HWND, LPARAM, LRESULT, POINT, RECT, WPARAM},
@@ -67,6 +68,8 @@ pub struct Bar {
     pub height: f32,
     pub button: f32,
     pub behind: [u8; 3],
+    /// It has one more button, before Windows' own: the window's, as anything under the bar is.
+    pub has_cog: bool,
 }
 
 struct State {
@@ -77,6 +80,7 @@ struct State {
     dragged: Cell<bool>,
     /// The size it was drawn at before having it.
     ready: Cell<Option<LPARAM>>,
+    has_cog: Rc<Cell<bool>>,
     news: Box<dyn Fn(News)>,
 }
 
@@ -94,9 +98,21 @@ impl Frame {
         }
     }
 
+    /// For what asks Windows from another thread, where the window can only be named.
+    pub fn address(&self) -> isize {
+        self.0 as isize
+    }
+
     /// Takes the window's bar away, before it's ever seen. `news` is called from inside Windows' messages: it only
     /// takes note, and does nothing slow.
-    pub fn take(window: &Window, bar: Bar, news: impl Fn(News) + 'static) -> Option<Self> {
+    ///
+    /// `has_cog` can change at any time.
+    pub fn take(
+        window: &Window,
+        bar: Bar,
+        has_cog: Rc<Cell<bool>>,
+        news: impl Fn(News) + 'static,
+    ) -> Option<Self> {
         let Self(hwnd) = Self::of(window)?;
         let state = Box::into_raw(Box::new(State {
             bar,
@@ -104,6 +120,7 @@ impl Frame {
             held: Cell::default(),
             dragged: Cell::default(),
             ready: Cell::default(),
+            has_cog,
             news: Box::new(news),
         }));
         // SAFETY: the window is alive and of this thread. `state` is freed with it, in WM_NCDESTROY.
@@ -411,6 +428,7 @@ fn part_of(at: POINT, inside: (i32, i32), edge: Option<(i32, i32)>, bar: Bar, sc
         ..=1 => HTCLOSE,
         2 => HTMAXBUTTON,
         3 => HTMINBUTTON,
+        4 if bar.has_cog => HTCLIENT,
         _ => HTCAPTION,
     }
 }
@@ -516,7 +534,13 @@ unsafe extern "system" fn hear(
             answer
         }
         WM_NCHITTEST if framed(hwnd) => match pass() {
-            inside if inside == HTCLIENT as LRESULT => part_at(hwnd, state.bar, lparam) as LRESULT,
+            inside if inside == HTCLIENT as LRESULT => {
+                let bar = Bar {
+                    has_cog: state.has_cog.get(),
+                    ..state.bar
+                };
+                part_at(hwnd, bar, lparam) as LRESULT
+            }
             edge => edge,
         },
         WM_GETMINMAXINFO => {
@@ -690,6 +714,7 @@ mod tests {
             height: 36.0,
             button: 46.0,
             behind: [0; 3],
+            has_cog: false,
         };
         for (scale, edge) in [(1.0, 8), (1.5, 11), (2.0, 13)] {
             let part = |x: f32, y: f32, edge| {
@@ -700,6 +725,17 @@ mod tests {
                 part_of(at, (2000, 1200), edge, bar, scale)
             };
             let edges = Some((edge, edge));
+            let with_cog = |x: f32| {
+                let at = POINT {
+                    x: 2000 - (x * scale) as i32,
+                    y: (20.0 * scale) as i32,
+                };
+                part_of(at, (2000, 1200), edges, Bar { has_cog: true, ..bar }, scale)
+            };
+            assert_eq!(
+                [115.0, 160.0, 190.0].map(with_cog),
+                [HTMINBUTTON, HTCLIENT, HTCAPTION]
+            );
             for (from_right, is) in [
                 (20.0, HTCLOSE),
                 (69.0, HTMAXBUTTON),

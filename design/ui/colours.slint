@@ -1,0 +1,247 @@
+// A colour of a banner: its row, with its strength, and its dot on the banner itself. A lock keeps each part of it.
+import { ColourPicker } from "colour-picker.slint";
+import { Icon } from "icon.slint";
+import { Icons } from "icons.slint";
+import { Body, Keyboard, Press, Ring } from "press.slint";
+import { Scene } from "scene.slint";
+import { Slider } from "slider.slint";
+import { Colours, Motion, Sizes, Type } from "tokens.slint";
+import { Words } from "words.slint";
+
+export component LockButton inherits Rectangle {
+    in property <string> name;
+    in property <bool> on;
+    in property <bool> off;
+    in property <length> size: Sizes.lock;
+    out property <bool> in-use: press.pointed || press.has-focus;
+    callback clicked();
+    width: root.size * Scene.part;
+    height: self.width;
+    border-radius: self.width / 2;
+    forward-focus: press;
+    accessible-role: button;
+    accessible-label: root.name;
+    accessible-enabled: !root.off;
+    accessible-checkable: true;
+    accessible-checked: root.on;
+    accessible-action-default => { press.act(); }
+    Body {
+        border-radius: root.border-radius;
+        background: Colours.shade(root.on ? Colours.white-shades : Colours.high-shades, press.pointed, press.pressed);
+        transform-scale: press.scale;
+    }
+    Icon {
+        shape: root.on ? Icons.lock : Icons.unlock;
+        size: root.size * Sizes.lock-icon * Scene.part;
+        color: root.on ? Colours.ink : press.pointed ? Colours.text : Colours.text-mid;
+        transform-scale: press.scale;
+    }
+    press := Press { off: root.off; corner: root.border-radius; done => { root.clicked(); } }
+}
+
+export component ColourRow inherits Rectangle {
+    in property <int> number;
+    in property <color> colour;
+    in property <float> hue;
+    in property <float> saturation;
+    in property <float> brightness;
+    in property <string> code;
+    in property <float> strength;
+    in property <bool> keeps-colour;
+    in property <bool> keeps-strength;
+    in property <bool> off;
+    callback asks(hue: float, saturation: float, brightness: float);
+    callback typed(code: string);
+    callback picked(colour: color);
+    callback asks-strength(strength: float);
+    callback keep-colour();
+    callback keep-strength();
+    private property <float> part: Scene.part;
+
+    height: Sizes.colour-row * root.part;
+    border-radius: Sizes.column-corner * root.part;
+    border-width: Sizes.line;
+    border-color: Colours.line;
+    background: Colours.panel;
+
+    HorizontalLayout {
+        padding-left: Sizes.column-beside * root.part;
+        padding-right: Sizes.column-beside * root.part;
+        spacing: Sizes.column-beside * root.part;
+        VerticalLayout {
+            alignment: center;
+            swatch := Rectangle {
+                width: Sizes.lock * root.part;
+                height: self.width;
+                border-radius: self.width / 2;
+                accessible-role: button;
+                accessible-label: @tr("Colour {}", root.number);
+                accessible-description: "#" + root.code;
+                accessible-enabled: !root.off && !root.keeps-colour;
+                accessible-expandable: true;
+                accessible-expanded: picker.is-open;
+                accessible-action-default => { press.act(); }
+                Body {
+                    border-radius: parent.border-radius;
+                    background: root.colour;
+                    transform-scale: press.scale;
+                }
+                press := Press {
+                    off: root.off || root.keeps-colour;
+                    corner: parent.border-radius;
+                    done => { picker.open(); }
+                }
+                picker := ColourPicker {
+                    width: 100%;
+                    height: 100%;
+                    name: @tr("Colour {}", root.number);
+                    colour: root.colour;
+                    hue: root.hue;
+                    saturation: root.saturation;
+                    brightness: root.brightness;
+                    code: root.code;
+                    asks(hue, saturation, brightness) => { root.asks(hue, saturation, brightness); }
+                    typed(code) => { root.typed(code); }
+                    picked(colour) => { root.picked(colour); }
+                }
+            }
+        }
+        VerticalLayout {
+            alignment: center;
+            LockButton {
+                name: @tr("Keep colour {}", root.number);
+                on: root.keeps-colour;
+                off: root.off;
+                clicked => { root.keep-colour(); }
+            }
+        }
+        VerticalLayout {
+            alignment: center;
+            Slider {
+                name: @tr("Colour {}'s strength", root.number);
+                value: root.strength;
+                most: 100;
+                step: 1;
+                said: round(root.strength) + "%";
+                off: root.off || root.keeps-strength;
+                asks(value) => { root.asks-strength(value); }
+            }
+        }
+        VerticalLayout {
+            alignment: center;
+            LockButton {
+                name: @tr("Keep colour {}'s strength", root.number);
+                on: root.keeps-strength;
+                off: root.off;
+                clicked => { root.keep-strength(); }
+            }
+        }
+    }
+}
+
+// As big as the banner it's on, and only its dot hears the mouse. Places are out of 100, on the whole banner of 3 by 1:
+// this window cuts a little from its top and its bottom.
+export component ColourDot inherits Rectangle {
+    in property <int> number;
+    in property <color> colour;
+    in property <float> at-x;
+    in property <float> at-y;
+    in property <bool> keeps;
+    in property <bool> off;
+    callback moved(x: float, y: float);
+    callback keep();
+    private property <float> part: Scene.part;
+    private property <length> half: Sizes.dot / 2 * root.part;
+    private property <length> whole: root.width / 3;
+    private property <length> cut: (root.whole - root.height) / 2;
+    private property <length> middle-x: clamp(root.at-x / 100 * root.width, root.half, root.width - root.half);
+    private property <length> middle-y: clamp(root.at-y / 100 * root.whole - root.cut, root.half, root.height - root.half);
+
+    function go(x: length, y: length) {
+        if !root.off && !root.keeps {
+            root.moved(clamp(x, root.half, root.width - root.half) / root.width * 100,
+                (clamp(y, root.half, root.height - root.half) + root.cut) / root.whole * 100);
+        }
+    }
+
+    dot := Rectangle {
+        x: root.middle-x - root.half;
+        y: root.middle-y - root.half;
+        width: 2 * root.half;
+        height: self.width;
+        border-radius: self.width / 2;
+        border-width: Sizes.ring;
+        border-color: Colours.white;
+        background: root.colour;
+        accessible-role: button;
+        accessible-label: @tr("Colour {}'s place", root.number);
+        accessible-description: root.keeps ? @tr("Kept") : @tr("{}% across, {}% down", round(root.at-x), round(root.at-y));
+        accessible-enabled: !root.off;
+        Words {
+            text: root.number;
+            style: Type.sized(Type.column-dot, root.part);
+            color: Colours.pure-white;
+        }
+        touch := TouchArea {
+            private property <length> taken-x;
+            private property <length> taken-y;
+            enabled: !root.off;
+            mouse-cursor: root.keeps ? MouseCursor.not-allowed : self.pressed ? MouseCursor.grabbing : MouseCursor.grab;
+            pointer-event(event) => {
+                if event.kind == PointerEventKind.down {
+                    Keyboard.in-use = false;
+                    keys.focus();
+                    self.taken-x = self.mouse-x - root.half;
+                    self.taken-y = self.mouse-y - root.half;
+                }
+            }
+            moved => { root.go(dot.x + self.mouse-x - self.taken-x, dot.y + self.mouse-y - self.taken-y); }
+        }
+        keys := FocusScope {
+            focus-on-click: false;
+            enabled: !root.off;
+            focus-gained(reason) => {
+                if reason == FocusReason.tab-navigation {
+                    Keyboard.in-use = true;
+                }
+            }
+            key-pressed(event) => {
+                let far = root.width / 100 * (event.modifiers.shift ? 10 : 1);
+                let down = root.whole / 100 * (event.modifiers.shift ? 10 : 1);
+                if event.text == Key.LeftArrow {
+                    root.go(root.middle-x - far, root.middle-y);
+                } else if event.text == Key.RightArrow {
+                    root.go(root.middle-x + far, root.middle-y);
+                } else if event.text == Key.UpArrow {
+                    root.go(root.middle-x, root.middle-y - down);
+                } else if event.text == Key.DownArrow {
+                    root.go(root.middle-x, root.middle-y + down);
+                } else {
+                    return reject;
+                }
+                Keyboard.in-use = true;
+                accept
+            }
+        }
+        if keys.has-focus && Keyboard.in-use: Ring { corner: parent.border-radius; }
+    }
+    // It comes out of the dot when it's of use, and is there while it keeps the place. The keyboard gets to it after the dot.
+    lock := LockButton {
+        private property <bool> of-use: root.keeps || (!touch.pressed && (touch.has-hover || self.in-use || (keys.has-focus && Keyboard.in-use)));
+        // A moment later: on its way here from the dot, the keyboard has left it and still has to find this one.
+        private property <bool> out-now;
+        init => { self.out-now = self.of-use; }
+        changed of-use => { self.out-now = self.of-use; }
+        private property <float> out-by: self.out-now ? 1 : 0;
+        animate out-by { duration: Motion.arrive; easing: ease-out-quart; }
+        x: root.middle-x - self.width / 2 + self.out-by * Sizes.dot-lock-away * root.part;
+        y: root.middle-y - self.height / 2 - self.out-by * Sizes.dot-lock-away * root.part;
+        size: Sizes.dot-lock;
+        opacity: self.out-by;
+        visible: self.out-by > 0;
+        name: @tr("Keep colour {}'s place", root.number);
+        on: root.keeps;
+        off: root.off;
+        clicked => { root.keep(); }
+    }
+}

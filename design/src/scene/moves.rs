@@ -37,6 +37,17 @@ impl Look {
         person: 1.0,
         ..Self::of([0.23, 0.46], 7.0, 0.95, 1.0)
     };
+    /// Room for what's written, and no red.
+    pub const ASK: Self = Self {
+        red: 0.0,
+        ..Self::of([0.25, 0.52], 5.5, 0.6, 0.7)
+    };
+    pub const PENDING: Self = Self::of([0.22, 0.32], 6.0, 0.75, 0.6);
+    pub const PROFILE: Self = Self {
+        red: 0.0,
+        person: 1.0,
+        ..Self::of([0.25, 0.56], 6.0, 0.75, 0.8)
+    };
     /// When Xovê can't go on: few lines, dim, slower and with no red.
     pub const STOPPED: Self = Self {
         red: 0.0,
@@ -95,6 +106,8 @@ const BRIGHT: f32 = 0.9;
 /// The logo's squares come in from its middle, and leave the same way, faster: this much of the way each second.
 const LOGO_COMES: f32 = 1.9;
 const LOGO_LEAVES: f32 = 3.4;
+/// How long one banner takes to take another's place.
+const SWAPS_IN: f32 = 0.28;
 /// The banner comes in a little less than a second.
 const BANNER_WHOLE: f32 = 1.3;
 
@@ -129,6 +142,13 @@ pub struct Moves {
     pub logo_came: f32,
     pub has_banner: bool,
     pub banner_came: f32,
+    /// How far a new banner is in taking the last one's place, from 0 to 1.
+    swap: f32,
+    /// The lines sink under the mouse.
+    pub follows_mouse: bool,
+    /// As the window says: how much of the banner is in squares, and the face's size.
+    pub squares: f32,
+    pub face: f32,
     /// None of these screens is shown.
     away: bool,
     /// Windows shows no animations.
@@ -154,6 +174,10 @@ impl Moves {
             logo_came: 0.0,
             has_banner: false,
             banner_came: 0.0,
+            swap: 1.0,
+            follows_mouse: false,
+            squares: 1.0,
+            face: 104.0,
             away: false,
             still: false,
         }
@@ -176,6 +200,7 @@ impl Moves {
         self.logo_leaves = false;
         self.logo_came = self.logo_goes_to();
         self.banner_came = if self.has_banner { BANNER_WHOLE } else { 0.0 };
+        self.swap = 1.0;
     }
 
     fn light_of(&self, flickers: bool) -> f32 {
@@ -205,6 +230,20 @@ impl Moves {
         if self.still {
             self.settle();
         }
+    }
+
+    /// Another banner takes the place of the one that's shown. Whether that one is still to be seen: not when another
+    /// swap has only begun.
+    pub fn swap_banner(&mut self) -> bool {
+        let seen = self.swap > 0.5;
+        if seen && !self.still {
+            self.swap = 0.0;
+        }
+        seen
+    }
+
+    pub fn swapped(&self) -> f32 {
+        self.swap * self.swap * (3.0 - 2.0 * self.swap)
     }
 
     /// How far open the logo's corners are, from 0 to 1.
@@ -239,6 +278,7 @@ impl Moves {
             .all(near)
             && near([self.lit, self.light_of(false)])
             && (self.mood == Mood::Working || self.turn == 0.0)
+            && self.swap == 1.0
     }
 
     /// Whether it needs another frame. Behind another window only until the screen has come: the browser takes the
@@ -298,7 +338,11 @@ impl Moves {
                 *at += (to - *at) * part(9.0);
             }
         }
-        let deep = if self.pointed.is_some() { -0.7 * 1.9 } else { 0.0 };
+        let deep = if self.pointed.is_some() && self.follows_mouse {
+            -0.7 * 1.9
+        } else {
+            0.0
+        };
         self.under_mouse += (deep - self.under_mouse) * part(3.5);
         self.trying = (self.trying + by) % TRIES_EVERY;
         let flickers = FLICKERS
@@ -331,6 +375,7 @@ impl Moves {
         if self.has_banner {
             self.banner_came = (self.banner_came + by * 1.5).min(BANNER_WHOLE);
         }
+        self.swap = (self.swap + by / SWAPS_IN).min(1.0);
         for press in &mut self.presses {
             press.age += by;
         }
@@ -373,6 +418,7 @@ mod tests {
         let [slow, fast] = [30.0, 144.0].map(|a_second| {
             let mut moves = Moves::new(Look::SIGN_IN);
             moves.become_like(QUIET, true);
+            moves.follows_mouse = true;
             moves.point(Some([300.0, 200.0]));
             run(&mut moves, 1.0, a_second);
             moves
@@ -393,6 +439,9 @@ mod tests {
     fn the_hole_opens_where_the_mouse_comes_in_and_closes_when_it_leaves() {
         let mut moves = Moves::new(Look::SIGN_IN);
         moves.point(Some([900.0, 40.0]));
+        moves.advance(Duration::from_secs(1));
+        assert_eq!(moves.under_mouse, 0.0, "only for someone who wants it");
+        moves.follows_mouse = true;
         moves.advance(Duration::from_millis(7));
         assert_eq!(moves.mouse, [900.0, 40.0]);
         run(&mut moves, 2.0, 60.0);
@@ -469,6 +518,24 @@ mod tests {
         moves.feel(Mood::Working);
         run(&mut moves, 2.0, 100.0);
         assert!(near(moves.lit, 1.0, 0.01), "trying again brings it back");
+    }
+
+    #[test]
+    fn another_banner_takes_the_place_of_the_one_thats_shown() {
+        let mut moves = Moves::new(Look::PROFILE);
+        moves.show_banner(true);
+        assert!(moves.swap_banner());
+        assert_eq!(moves.swapped(), 0.0);
+        moves.advance(Duration::from_millis(60));
+        assert!(
+            !moves.swap_banner(),
+            "one more while it's coming goes in its place"
+        );
+        (0..5).for_each(|_| moves.advance(Duration::from_millis(60)));
+        assert_eq!(moves.swapped(), 1.0);
+        moves.keep_still(true);
+        assert!(moves.swap_banner());
+        assert_eq!(moves.swapped(), 1.0, "at once without animations");
     }
 
     #[test]

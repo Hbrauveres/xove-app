@@ -9,7 +9,7 @@ use std::{
     time::Duration,
     time::Instant,
 };
-use xove_design::{Behind, Place, background_of_behind, banner_squares};
+use xove_design::{Behind, Place, background_of_behind, whole_banner};
 
 const SETTLES: Duration = Duration::from_secs(2);
 const LASTS: Duration = Duration::from_secs(8);
@@ -19,12 +19,12 @@ pub fn run(picture: Option<PathBuf>) -> Result<(), Box<dyn Error>> {
     slint::BackendSelector::new().require_d3d().select()?;
     let window = Behind::new()?;
     let background = background_of_behind(&window);
-    // In squares already, as the app gives it.
-    let squares = crate::example()
+    // As big as it gets, as the app gives it.
+    let banner = crate::example()
         .to_rgba8_premultiplied()
-        .and_then(|banner| banner_squares(&banner));
+        .and_then(|banner| whole_banner(&banner));
     window.set_banner_of(Image::from_rgba8_premultiplied(
-        squares.ok_or("the example has no banner")?,
+        banner.ok_or("the example has no banner")?,
     ));
     if let Some(file) = picture {
         let places = [

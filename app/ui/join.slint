@@ -1,0 +1,75 @@
+// For someone who isn't a member yet: asking to be one, and waiting for the answer.
+import { ButtonKind, ColumnActions, ColumnButton, ColumnField, ColumnSignedIn, ColumnWords, Sizes } from "@design";
+
+// What's being asked. It's kept here, so nothing that's written is lost while the screen changes.
+export global Joining {
+    // Whose it is, by email.
+    in-out property <string> whose;
+    in-out property <string> message;
+    // Why it wasn't sent.
+    in-out property <string> failed;
+    in-out property <bool> sending;
+    // What's wrong with the message, or nothing.
+    pure callback wrong(message: string) -> string;
+    callback send(message: string);
+}
+
+export component AskToJoin inherits VerticalLayout {
+    in property <string> email;
+    in property <bool> declined;
+    // It can be used: nothing is coming or leaving.
+    in property <bool> ready;
+    // It's what the window shows.
+    in property <bool> on;
+    callback another();
+    private property <string> wrong: Joining.wrong(Joining.message);
+    private property <bool> free: root.ready && !Joining.sending;
+    alignment: start;
+
+    ColumnWords {
+        title: root.declined ? @tr("Your request was declined") : @tr("Ask to join");
+        text: root.declined ? @tr("You can ask again.") : @tr("An admin will review your request.");
+    }
+    ColumnActions {
+        message := ColumnField {
+            name: @tr("Message");
+            note: @tr("Optional");
+            text <=> Joining.message;
+            problem: root.wrong != "" ? root.wrong : Joining.failed;
+            long: true;
+            least: Sizes.column-field-tall;
+            off: Joining.sending;
+            edited => { Joining.failed = ""; }
+        }
+        ColumnButton {
+            text: @tr("Request access");
+            kind: ButtonKind.main;
+            off: !root.free || root.wrong != "";
+            clicked => { Joining.send(Joining.message); }
+        }
+    }
+    ColumnSignedIn {
+        email: root.email;
+        off: !root.free;
+        another => { root.another(); }
+    }
+    changed ready => { if self.ready { message.go-on(); } }
+    init => { if root.on { message.go-on(); } }
+}
+
+export component RequestPending inherits VerticalLayout {
+    in property <string> email;
+    in property <bool> ready;
+    callback another();
+    alignment: start;
+    ColumnWords {
+        announced: true;
+        title: @tr("Request pending");
+        text: @tr("Your request is awaiting admin approval.");
+    }
+    ColumnSignedIn {
+        email: root.email;
+        off: !root.ready;
+        another => { root.another(); }
+    }
+}

@@ -3,7 +3,7 @@
 import { Colours, Motion, Sizes } from "tokens.slint";
 
 // Which screen it's behind. Each has its own lines.
-export enum Place { opening, sign-in, browser, person, stopped }
+export enum Place { opening, sign-in, browser, person, ask, pending, profile, stopped }
 
 // calm: lit, and still. working: the corners slowly open and close. trying: out, and it flickers now and then.
 export enum MarkMood { calm, working, trying, out }
@@ -20,6 +20,13 @@ export global Scene {
     in-out property <Place> place;
     in-out property <MarkMood> mood;
     in-out property <image> banner-of;
+    // How much of the banner is in squares: 1, all of it, and 0, none. And how big the face over it is, across.
+    in-out property <float> squares: 1;
+    in-out property <length> face: Sizes.face-column;
+    // The banner is being changed by hand right now, so it shows each change at once.
+    in-out property <bool> by-hand;
+    // The lines sink under the mouse. The person turns it on.
+    in-out property <bool> follows-mouse;
     // How many pixels one of the design's is, in this window.
     in-out property <float> part: 1;
     // It has to be drawn, and nothing else on the screen changed.
@@ -46,6 +53,8 @@ export component Backdrop inherits Rectangle {
     // What moves by itself draws the window again, so only while someone is looking.
     in-out property <bool> in-use <=> Scene.in-use;
     in-out property <image> banner-of <=> Scene.banner-of;
+    in-out property <float> squares <=> Scene.squares;
+    in-out property <length> face <=> Scene.face;
     Measure { part: Scene.part-of(root.width, root.height); }
 
     // When Windows shows no animations, this one arrives at once.
@@ -58,6 +67,8 @@ export component Backdrop inherits Rectangle {
     changed in-use => { Scene.wake(); }
     changed shown => { Scene.wake(); }
     changed mood => { Scene.wake(); }
+    changed banner-of => { Scene.wake(); }
+    changed squares => { Scene.wake(); }
 
     background: Colours.ground;
     if root.shown: Image {
@@ -89,7 +100,7 @@ export component SceneMark {
     }
 }
 
-// A person's banner in squares. The face goes over its lower edge, with its middle 2 above it.
+// A person's banner, in squares or whole. The face goes over its lower edge, with its middle 2 above it.
 export component SceneBanner {
     width: Sizes.column * Scene.part;
     height: Sizes.column-banner * Scene.part;

@@ -14,7 +14,7 @@ use xove_core::{
 const SEEN: Duration = Duration::from_millis(500);
 
 /// Says what to show, each time it changes. The seconds are those left to the next try, and none during one.
-/// `ready` is who the screen that asks "Is this you?" has been made for: until it's them, what shows stays.
+/// `ready` is who the screens with a person's banner have been made for: until it's them, what shows stays.
 pub async fn follow(
     mut news: watch::Receiver<Now>,
     mut steps: watch::Receiver<Step>,
@@ -38,9 +38,16 @@ pub async fn follow(
             (_, Opening::TooMany { again }) => (Showing::TooMany, again),
             (_, Opening::SignedOut) => (Showing::SignIn, None),
             // It's not them: back to the start, and not to the same question.
-            (Step::Another, Opening::WhoIsIt) => (Showing::SignIn, None),
+            (Step::Another, Opening::WhoIsIt | Opening::MayAsk { .. } | Opening::Asked | Opening::SetUp) => {
+                (Showing::SignIn, None)
+            }
             (_, Opening::WhoIsIt) if made => (Showing::IsThisYou, None),
             (_, Opening::WhoIsIt) => (last, None),
+            (_, Opening::MayAsk { declined: false }) => (Showing::Ask, None),
+            (_, Opening::MayAsk { declined: true }) => (Showing::Declined, None),
+            (_, Opening::Asked) => (Showing::Pending, None),
+            (_, Opening::SetUp) if made => (Showing::Profile, None),
+            (_, Opening::SetUp) => (last, None),
             (_, Opening::Done) => (Showing::App, None),
         };
         last = showing;

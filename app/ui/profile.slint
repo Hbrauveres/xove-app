@@ -1,0 +1,160 @@
+// A new member's profile, once: their picture, their name, a line about them and where to find them.
+import { BannerKind } from "banner-editor.slint";
+import { Person } from "person.slint";
+import { AccountChip, AddChip, ButtonKind, ColumnActions, ColumnButton, ColumnField, ColumnLabel, ColumnPerson, ColumnProblem, ColumnTile, ColumnWords, Colours, Scene, Sizes, Type, Words } from "@design";
+
+// Its place in `Network::ALL`, which is its place in `Brands.all` too.
+export struct Account { network: int, handle: string, url: string }
+
+// The profile itself, placing its picture, changing its banner, or adding an account.
+export enum ProfileView { form, picture, banner, account }
+
+// What's being written. It's kept here, so nothing is lost while the screen changes.
+export global MyProfile {
+    in-out property <ProfileView> view;
+    in-out property <string> name;
+    in-out property <string> about;
+    in-out property <[Account]> accounts;
+    // For each network, whether one of the accounts is there.
+    in property <[bool]> taken;
+    in-out property <bool> has-photo;
+    in-out property <BannerKind> banner-kind;
+    // Why the name, or the rest, wasn't taken.
+    in-out property <string> name-failed;
+    in-out property <string> failed;
+    in-out property <bool> saving;
+    // As many as a profile holds, and as many letters as a name does.
+    in property <int> most-accounts: 8;
+    in property <int> most-letters: 32;
+    // What's wrong with each, or nothing.
+    pure callback name-wrong(typed: string) -> string;
+    pure callback about-wrong(typed: string) -> string;
+    pure callback handle-wrong(typed: string) -> string;
+    pure callback link-wrong(typed: string) -> string;
+    callback go();
+    callback add(account: Account);
+    callback remove(index: int);
+    callback place-picture();
+    callback change-banner();
+}
+
+export component ProfileForm inherits VerticalLayout {
+    in property <Person> person;
+    in property <bool> ready;
+    in property <bool> on;
+    private property <string> name-wrong: MyProfile.name-wrong(MyProfile.name);
+    private property <string> about-wrong: MyProfile.about-wrong(MyProfile.about);
+    private property <bool> free: root.ready && !MyProfile.saving;
+    private property <bool> can-go: root.free && root.name-wrong == "" && root.about-wrong == "";
+    private property <int> asks-for-add;
+    alignment: start;
+
+    function go() {
+        if root.can-go {
+            MyProfile.go();
+        }
+    }
+
+    ColumnPerson {
+        // As it's written, once it's a name.
+        name: root.name-wrong == "" ? MyProfile.name : root.person.name;
+        tag: root.person.tag;
+    }
+    ColumnWords {
+        title: @tr("Set up your profile");
+        text: @tr("You can change it at any time.");
+    }
+    VerticalLayout {
+        padding-top: Sizes.column-tile-gap * Scene.part;
+        spacing: Sizes.column-beside * Scene.part;
+        HorizontalLayout {
+            spacing: Sizes.column-beside * Scene.part;
+            ColumnTile {
+                name: @tr("Picture");
+                says: MyProfile.has-photo ? @tr("Your photo") : @tr("Just your initials");
+                chosen: MyProfile.has-photo;
+                initials: root.person.initials;
+                picture: root.person.picture;
+                off: !root.free;
+                clicked => { MyProfile.place-picture(); }
+            }
+            ColumnTile {
+                name: @tr("Banner");
+                says: MyProfile.banner-kind == BannerKind.image ? @tr("Your image")
+                    : MyProfile.banner-kind == BannerKind.colours ? @tr("Your colours") : @tr("From your code");
+                chosen: MyProfile.banner-kind != BannerKind.code;
+                picture: root.person.banner;
+                square: true;
+                off: !root.free;
+                clicked => { MyProfile.change-banner(); }
+            }
+        }
+        Words {
+            text: @tr("Keep the pixel effect by turning it on in Banner.");
+            style: Type.sized(Type.column-tile, Scene.part);
+            color: Colours.text-mid;
+            horizontal-alignment: center;
+            accessible-role: AccessibleRole.text;
+            accessible-label: self.text;
+        }
+    }
+    VerticalLayout {
+        padding-top: Sizes.column-field-gap * Scene.part;
+        spacing: Sizes.column-field-gap * Scene.part;
+        name := ColumnField {
+            name: @tr("Name");
+            note: @tr("{}/{}", MyProfile.name.character-count, MyProfile.most-letters);
+            text <=> MyProfile.name;
+            problem: root.name-wrong != "" ? root.name-wrong : MyProfile.name-failed;
+            off: MyProfile.saving;
+            edited => { MyProfile.name-failed = ""; }
+            accepted => { root.go(); }
+        }
+        ColumnField {
+            name: @tr("About");
+            note: @tr("Optional");
+            text <=> MyProfile.about;
+            empty-text: @tr("A line about you");
+            problem: root.about-wrong;
+            long: true;
+            most: Sizes.column-field-most;
+            off: MyProfile.saving;
+            edited => { MyProfile.failed = ""; }
+        }
+        VerticalLayout {
+            alignment: start;
+            ColumnLabel { name: @tr("Find me on"); note: @tr("Optional"); }
+            FlexboxLayout {
+                spacing: Sizes.column-chip-gap * Scene.part;
+                for account[index] in MyProfile.accounts: AccountChip {
+                    network: account.network;
+                    handle: account.handle;
+                    off: !root.free;
+                    removed => {
+                        MyProfile.remove(index);
+                        // The keyboard was on what's gone.
+                        root.asks-for-add += 1;
+                    }
+                }
+                if MyProfile.accounts.length < MyProfile.most-accounts: AddChip {
+                    private property <int> asked: root.asks-for-add;
+                    text: @tr("Add an account");
+                    changed asked => { self.focus(); }
+                    off: !root.free;
+                    clicked => { MyProfile.view = ProfileView.account; }
+                }
+            }
+        }
+    }
+    ColumnProblem { text: MyProfile.failed; }
+    ColumnActions {
+        ColumnButton {
+            text: MyProfile.saving ? @tr("Saving") : @tr("Continue");
+            kind: ButtonKind.main;
+            off: !root.can-go;
+            clicked => { root.go(); }
+        }
+    }
+    changed ready => { if self.ready { name.go-on(); } }
+    init => { if root.on { name.go-on(); } }
+}

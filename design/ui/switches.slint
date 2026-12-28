@@ -1,4 +1,4 @@
-import { Colours, Motion, Sizes, Space, Type } from "tokens.slint";
+import { Colours, Motion, Sizes, Space, TextStyle, Type } from "tokens.slint";
 import { Drawing } from "icon.slint";
 import { Mark } from "motion.slint";
 import { Body, Pose, Press } from "press.slint";
@@ -10,14 +10,15 @@ export component ToggleShape inherits Rectangle {
     in property <bool> on;
     in property <bool> pointed;
     in property <bool> pressed;
+    in property <float> part: 1;
 
-    width: Sizes.toggle;
-    height: Sizes.toggle-tall;
+    width: Sizes.toggle * root.part;
+    height: Sizes.toggle-tall * root.part;
     border-radius: self.height / 2;
 
     // How far it is from off to on. Everything about it follows this one, so nothing gets there before the rest.
     private property <float> at: root.on ? 1 : 0;
-    private property <length> stretch: root.pressed ? Sizes.toggle-stretch : 0px;
+    private property <length> stretch: root.pressed ? Sizes.toggle-stretch * root.part : 0px;
     private property <color> track-off: Colours.shade(Colours.high-shades, root.pointed, root.pressed);
     private property <color> track-on: Colours.shade(Colours.white-shades, root.pointed, root.pressed);
     private property <color> knob-off: root.pointed ? Colours.text : Colours.text-mid;
@@ -27,9 +28,9 @@ export component ToggleShape inherits Rectangle {
 
     knob := Rectangle {
         // It stretches towards where it's going while it's pressed.
-        x: Sizes.toggle-gap + root.at * (parent.width - self.width - 2 * Sizes.toggle-gap);
-        width: Sizes.toggle-knob + root.stretch;
-        height: Sizes.toggle-knob;
+        x: Sizes.toggle-gap * root.part + root.at * (parent.width - self.width - 2 * Sizes.toggle-gap * root.part);
+        width: Sizes.toggle-knob * root.part + root.stretch;
+        height: Sizes.toggle-knob * root.part;
         border-radius: self.height / 2;
         // Quickly, halfway: any slower and it would be the same grey as what's behind it.
         background: Colours.ink.mix(root.knob-off, clamp(6 * root.at - 2.5, 0, 1));
@@ -42,10 +43,12 @@ export component Toggle inherits Rectangle {
     in-out property <bool> on;
     in property <bool> off;
     in property <Pose> pose;
+    // For one that grows with the window.
+    in property <float> part: 1;
     callback changed-to(on: bool);
 
-    width: Sizes.toggle;
-    height: Sizes.toggle-tall;
+    width: Sizes.toggle * root.part;
+    height: Sizes.toggle-tall * root.part;
     opacity: root.off ? Sizes.off : 1;
     border-radius: self.height / 2;
     forward-focus: press;
@@ -62,6 +65,7 @@ export component Toggle inherits Rectangle {
         on: root.on;
         pointed: press.pointed;
         pressed: press.pressed;
+        part: root.part;
     }
 
     press := Press {
@@ -88,6 +92,10 @@ export component Choice inherits Rectangle {
     in-out property <int> chosen;
     in property <bool> off;
     in property <Pose> pose;
+    // One's height, its width when it isn't the words' own, and its words, for one that grows with the window.
+    in property <length> tall: Sizes.choice-part;
+    in property <length> wide;
+    in property <TextStyle> style: Type.control;
     callback changed-to(index: int);
     private property <length> mark-x;
     private property <length> mark-width;
@@ -99,7 +107,7 @@ export component Choice inherits Rectangle {
         }
     }
 
-    height: Sizes.choice;
+    height: root.tall + 2 * (Sizes.line + Sizes.toggle-gap);
     preferred-width: parts.preferred-width;
     min-width: parts.min-width;
     horizontal-stretch: 0;
@@ -145,7 +153,7 @@ export component Choice inherits Rectangle {
     Mark {
         x: root.mark-x;
         width: root.mark-width;
-        height: Sizes.choice-part;
+        height: root.tall;
         border-radius: self.height / 2;
         on: root.chosen >= 0 && root.chosen < root.options.length;
     }
@@ -166,7 +174,8 @@ export component Choice inherits Rectangle {
             changed is-chosen => { self.mark(); }
             changed x => { self.mark(); }
             changed width => { self.mark(); }
-            height: Sizes.choice-part;
+            height: root.tall;
+            min-width: max(root.wide, label.min-width);
             border-radius: self.height / 2;
             background: Colours.shade(Colours.clear-shades,
                 !self.is-chosen && (touch.pointed || root.pose == Pose.pointed),
@@ -182,14 +191,15 @@ export component Choice inherits Rectangle {
             accessible-item-selected: self.is-chosen;
             accessible-action-default => { root.choose(index); }
 
-            HorizontalLayout {
-                padding-left: Space.wide;
-                padding-right: Space.wide;
+            label := HorizontalLayout {
+                alignment: center;
+                padding-left: root.wide > 0px ? 0px : Space.wide;
+                padding-right: self.padding-left;
                 spacing: Space.small;
 
                 Words {
                     text: option.text;
-                    style: Type.control;
+                    style: root.style;
                     color: part.is-chosen || touch.pointed ? Colours.text : Colours.text-mid;
                 }
 

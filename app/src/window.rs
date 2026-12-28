@@ -3,7 +3,7 @@ use crate::{
     AppWindow, MarkMood, Place, Scene, Showing, WindowButton,
     frame::{Bar, Button, Frame, News, screens},
     place::{self, Rect, Saved},
-    watch,
+    settings, watch,
 };
 use slint::{
     BackendSelector, CloseRequestResponse, ComponentHandle, PhysicalSize, Timer, TimerMode,
@@ -50,6 +50,10 @@ pub enum Opens {
 /// Shows it once it's ready, in its place, when the event loop starts. `file` remembers that place.
 pub fn open(window: &AppWindow, file: Option<PathBuf>, how: Opens) -> Result<(), slint::EventLoopError> {
     let background = background_of!(window);
+    settings::follow(
+        window,
+        file.as_ref().map(|file| file.with_file_name("settings.json")),
+    );
     let window = window.as_weak();
     slint::spawn_local(async move {
         let Some(window) = window.upgrade() else { return };
@@ -123,7 +127,11 @@ fn dress(
         behind: [behind.red(), behind.green(), behind.blue()],
         height: window.get_bar_height(),
         button: window.get_bar_button(),
+        has_cog: window.get_has_settings(),
     };
+    let has_cog = Rc::new(Cell::new(bar.has_cog));
+    let now = has_cog.clone();
+    window.on_bar_changed(move |has_settings| now.set(has_settings));
     let known: Rc<Cell<Option<Frame>>> = Rc::default();
     let save = {
         let (known, last, only_looks) = (known.clone(), Cell::new(None), maximize_later.clone());
@@ -144,7 +152,7 @@ fn dress(
                 maximized,
             };
             if last.replace(Some(now)) != Some(now)
-                && let Err(error) = place::write(file, now)
+                && let Err(error) = place::write(file, &now)
             {
                 eprintln!("The window's place wasn't saved: {error}");
             }
@@ -156,7 +164,7 @@ fn dress(
     let (weak, later) = (window.as_weak(), save.clone());
     let timer = settled.clone();
     let (this, minimized) = (Frame::of(under)?, Cell::new(false));
-    let frame = Frame::take(under, bar, move |news| {
+    let frame = Frame::take(under, bar, has_cog, move |news| {
         let Some(window) = weak.upgrade() else { return };
         match news {
             News::Mouse(on, held) => {

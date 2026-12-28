@@ -3,7 +3,7 @@ use crate::{
     event::Event,
     room::{Change, Code, Room},
 };
-use serde::Deserialize;
+use serde::{Deserialize, Serialize};
 use tokio::time::Instant;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Deserialize)]
@@ -34,6 +34,9 @@ pub struct Me {
     /// "Is this you?" comes before going in.
     #[serde(default)]
     pub confirm: bool,
+    /// A member who hasn't set up their profile yet.
+    #[serde(default)]
+    pub set_up: bool,
 }
 
 /// What someone's banner shows. Without a picture or colours of their own, it's drawn from their code.
@@ -47,20 +50,36 @@ pub struct Banner {
     /// `colours`, when they show instead of a picture that's kept.
     #[serde(default, rename = "bannerShows")]
     pub shows: Option<String>,
+    /// Shown in pixels in the desktop app. An older API doesn't know it: then it's off.
+    #[serde(default, rename = "bannerPixels")]
+    pub pixels: bool,
 }
 
-#[derive(Clone, Debug, PartialEq, Deserialize)]
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 pub struct Colours {
+    #[serde(rename = "type", default)]
+    pub kind: ColoursKind,
     pub colours: Vec<Dot>,
 }
 
+/// Both are drawn the same: `bars` is from a web app of before.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum ColoursKind {
+    #[default]
+    Spots,
+    Bars,
+}
+
 /// One colour and its place, all out of 100.
-#[derive(Clone, Debug, PartialEq, Deserialize)]
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 pub struct Dot {
     pub colour: String,
-    pub x: f32,
-    pub y: f32,
-    pub strength: f32,
+    pub x: f64,
+    pub y: f64,
+    /// The API keeps whole ones.
+    #[serde(serialize_with = "whole")]
+    pub strength: f64,
 }
 
 impl Banner {
@@ -72,6 +91,11 @@ impl Banner {
 }
 
 /// Where I stand with the room.
+#[allow(clippy::trivially_copy_pass_by_ref)]
+fn whole<S: serde::Serializer>(strength: &f64, to: S) -> Result<S::Ok, S::Error> {
+    to.serialize_u8(strength.round() as u8)
+}
+
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Deserialize)]
 #[serde(tag = "status", rename_all = "lowercase")]
 pub enum Seat {
@@ -140,6 +164,12 @@ pub enum Opening {
     SignedOut,
     /// Someone is, and says it's them before going in.
     WhoIsIt,
+    /// They aren't a member, and can ask to be. `declined`: they asked, and an admin said no.
+    MayAsk { declined: bool },
+    /// They asked, and wait for an admin.
+    Asked,
+    /// They're a member, and their profile comes first, once.
+    SetUp,
     /// There's something to show, until they sign out.
     Done,
 }
@@ -149,12 +179,24 @@ impl Now {
         let again = self.again;
         match self.link {
             Link::SignedOut => Opening::SignedOut,
-            _ if self.loaded => Opening::Done,
-            Link::Live => Opening::Done,
+            _ if self.loaded => self.first_steps(),
+            Link::Live => self.first_steps(),
             Link::Connecting if self.asks_who() => Opening::WhoIsIt,
             Link::Connecting => Opening::First,
             Link::Cut => Opening::Lost { again },
             Link::TooMany => Opening::TooMany { again },
+        }
+    }
+
+    /// What comes before the app, for whoever is new.
+    fn first_steps(&self) -> Opening {
+        match &self.me {
+            Some(me) if me.access == Access::Member && me.set_up => Opening::SetUp,
+            Some(me) if me.access == Access::Pending => Opening::Asked,
+            Some(me) if me.access != Access::Member => Opening::MayAsk {
+                declined: me.access == Access::Declined,
+            },
+            _ => Opening::Done,
         }
     }
 
@@ -177,7 +219,10 @@ impl Now {
             }
             Event::Seat(seat) => self.seat = seat,
             Event::Access(access) => {
-                if let Some(me) = &mut self.me {
+                // Let in, a full picture comes right after: only that says whether the profile comes first.
+                if let Some(me) = &mut self.me
+                    && (access != Access::Member || me.access == Access::Member)
+                {
                     me.access = access;
                 }
                 if access != Access::Member {
@@ -194,6 +239,13 @@ impl Now {
             }
         }
         self
+    }
+
+    /// The banner as the API has it after I changed it. Nothing comes to say so.
+    pub fn with_banner(&mut self, whose: &Code, banner: Banner) {
+        if let Some(me) = self.me.as_mut().filter(|me| me.code == *whose) {
+            me.banner = banner;
+        }
     }
 
     pub fn signed_out(session_ended: bool) -> Self {

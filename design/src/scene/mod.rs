@@ -6,7 +6,7 @@ mod card;
 mod logo;
 mod moves;
 
-pub use banner::squares as banner_squares;
+pub use banner::whole as whole_banner;
 pub use moves::{Look, Mood};
 
 use card::{Card, Room};
@@ -36,6 +36,14 @@ pub struct Wanted {
     pub marked: bool,
     /// Whose account it is, while that's asked.
     pub banner: Option<Image>,
+    /// How much of the banner is in squares, and how big the face over it is, across.
+    pub squares: f32,
+    pub face: f32,
+    /// The banner is being changed by hand right now: it shows each change at once, instead of going from one to the
+    /// other.
+    pub by_hand: bool,
+    /// The lines sink under the mouse.
+    pub follows_mouse: bool,
     /// How many of Slint's pixels one of the drawing's is.
     pub part: f32,
 }
@@ -146,7 +154,8 @@ impl Background {
         if moves.is_still() != wanted.still {
             moves.keep_still(wanted.still);
         }
-        self.follow_banner(card, &mut moves, wanted.banner);
+        moves.follows_mouse = wanted.follows_mouse;
+        self.follow_banner(card, &mut moves, wanted.banner, wanted.by_hand);
         // A person with no banner to show never gets the last one's.
         let bare = !wanted.marked && !moves.has_banner;
         let dropped = bare && card.drop_banner();
@@ -154,6 +163,7 @@ impl Background {
             wanted.look.person = 0.0;
         }
         moves.become_like(wanted.look, wanted.marked);
+        (moves.squares, moves.face) = (wanted.squares, wanted.face);
         moves.feel(wanted.mood);
         this.moving.set(moves.go_on(wanted.in_use));
         let now = Instant::now();
@@ -176,19 +186,25 @@ impl Background {
     }
 
     /// Works out its colours when it's another one, or can't be shown.
-    fn follow_banner(&self, card: &Card, moves: &mut Moves, banner: Option<Image>) {
+    fn follow_banner(&self, card: &mut Card, moves: &mut Moves, banner: Option<Image>, by_hand: bool) {
         let mut last = self.0.banner.borrow_mut();
         if *last == banner {
             return;
         }
-        let squares = banner
+        let whole = banner
             .as_ref()
             .and_then(Image::to_rgba8_premultiplied)
-            .and_then(|picture| banner::squares(&picture));
-        moves.show_banner(false);
-        if let Some(squares) = &squares {
-            card.take_colours(squares);
-            moves.show_banner(true);
+            .and_then(|picture| banner::whole(&picture));
+        if let Some(whole) = &whole
+            && let Some(squares) = banner::squares(whole)
+        {
+            let swaps = moves.has_banner && !by_hand && moves.swap_banner();
+            card.take_banner(whole, &squares, swaps);
+            if !moves.has_banner {
+                moves.show_banner(true);
+            }
+        } else {
+            moves.show_banner(false);
         }
         *last = banner;
     }
@@ -246,6 +262,7 @@ macro_rules! background_of {
             |window| {
                 let scene = Scene::get(window);
                 let banner = scene.get_banner_of();
+                let theirs = matches!(scene.get_place(), Place::Person | Place::Profile);
                 $crate::Wanted {
                     shown: scene.get_shown(),
                     in_use: scene.get_in_use(),
@@ -255,6 +272,9 @@ macro_rules! background_of {
                         Place::SignIn => $crate::Look::SIGN_IN,
                         Place::Browser => $crate::Look::BROWSER,
                         Place::Person => $crate::Look::PERSON,
+                        Place::Ask => $crate::Look::ASK,
+                        Place::Pending => $crate::Look::PENDING,
+                        Place::Profile => $crate::Look::PROFILE,
                         Place::Stopped => $crate::Look::STOPPED,
                     },
                     mood: match scene.get_mood() {
@@ -263,8 +283,12 @@ macro_rules! background_of {
                         MarkMood::Trying => $crate::Mood::Trying,
                         MarkMood::Out => $crate::Mood::Out,
                     },
-                    marked: scene.get_place() != Place::Person,
-                    banner: (scene.get_place() == Place::Person && banner.size().width > 0).then_some(banner),
+                    marked: !theirs,
+                    banner: (theirs && banner.size().width > 0).then_some(banner),
+                    squares: scene.get_squares(),
+                    face: scene.get_face(),
+                    by_hand: scene.get_by_hand(),
+                    follows_mouse: scene.get_follows_mouse(),
                     part: scene.get_part(),
                 }
             },
