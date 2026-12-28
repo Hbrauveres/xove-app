@@ -513,7 +513,7 @@ pub mod tests {
         window.show().unwrap();
         let shown = window.as_weak();
         slint::spawn_local(async move {
-            const NAMES: [&str; 21] = [
+            const NAMES: [&str; 23] = [
                 "none",
                 "home",
                 "room",
@@ -535,6 +535,8 @@ pub mod tests {
                 "gate-invite",
                 "gate-door",
                 "gate-wrong",
+                "gate-waiting",
+                "gate-later",
             ];
             let window = shown.unwrap();
             let wait = |millis| {
@@ -584,11 +586,14 @@ pub mod tests {
                     gate.set_name("Friday movies".into());
                     gate.set_letters("FM".into());
                     gate.set_by("Júlia Prado".into());
+                    gate.set_again("23 hours".into());
                     gate.set_why("Someone already used this invite.".into());
                     gate.set_step(match name {
                         "gate-invite" => crate::GateStep::Invite,
                         "gate-door" => crate::GateStep::Door,
                         "gate-wrong" => crate::GateStep::Wrong,
+                        "gate-waiting" => crate::GateStep::Waiting,
+                        "gate-later" => crate::GateStep::Later,
                         _ => crate::GateStep::None,
                     });
                     crate::invites::tests::sample(&window, name == "invites");

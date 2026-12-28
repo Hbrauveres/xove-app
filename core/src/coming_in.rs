@@ -104,6 +104,14 @@ pub fn written(code: &str) -> String {
     }
 }
 
+const NOTHING: &str = "This code doesn't open a room.";
+
+fn missing(answer: &Result<reqwest::Response, reqwest::Error>) -> bool {
+    answer
+        .as_ref()
+        .is_ok_and(|answer| answer.status() == StatusCode::NOT_FOUND)
+}
+
 impl Api {
     /// A link to send: to an invite, or to a room's door.
     pub fn link(&self, door: bool, code: &str) -> String {
@@ -118,11 +126,14 @@ impl Api {
     pub async fn what_opens(&self, code: &str) -> Result<Opens, Problem> {
         let call = self.request(Method::GET, &format!("/api/invites/{code}"))?;
         let answer = call.timeout(PATIENCE).send().await;
-        if answer
-            .as_ref()
-            .is_ok_and(|answer| answer.status() == StatusCode::NOT_FOUND)
-        {
-            return self.door(code).await.map(Opens::Door);
+        if missing(&answer) {
+            let door = self.request(Method::GET, &format!("/api/doors/{code}"))?;
+            let answer = door.timeout(PATIENCE).send().await;
+            // Neither: it was never said which of the two it is.
+            if missing(&answer) {
+                return Err(Problem::Refused(NOTHING.into()));
+            }
+            return read(answered(answer).await?).await.map(Opens::Door);
         }
         read(answered(answer).await?).await.map(Opens::Invite)
     }
@@ -255,7 +266,7 @@ mod tests {
         assert!(matches!(api.what_opens("B").await, Ok(Opens::Door(door)) if door.room.is_some()));
         let refused = |why: &str| Err(Problem::Refused(why.into()));
         assert_eq!(api.what_opens("C").await, refused("This invite has ended."));
-        assert_eq!(api.what_opens("D").await, refused("Not there."));
+        assert_eq!(api.what_opens("D").await, refused(NOTHING));
         assert_eq!(
             asked.await.unwrap().len(),
             6,
@@ -265,11 +276,11 @@ mod tests {
 
     #[test]
     fn a_link_is_made_where_the_api_is() {
-        let settings = |name: &str| (name == "XOVE_API_URL").then(|| "https://stage.xove.app".into());
+        let settings = |name: &str| (name == "XOVE_API_URL").then(|| "https://stage.example".into());
         let addresses = crate::addresses::Addresses::from_settings(settings).unwrap();
         let api = Api::new(&addresses).unwrap();
-        assert_eq!(api.link(false, "K7Q2PX9M"), "https://stage.xove.app/i/K7Q2-PX9M");
-        assert_eq!(api.link(true, "K7Q2PX9M"), "https://stage.xove.app/r/K7Q2-PX9M");
+        assert_eq!(api.link(false, "K7Q2PX9M"), "https://stage.example/i/K7Q2-PX9M");
+        assert_eq!(api.link(true, "K7Q2PX9M"), "https://stage.example/r/K7Q2-PX9M");
     }
 
     #[test]

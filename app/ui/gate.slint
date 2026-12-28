@@ -103,6 +103,7 @@ export component GatePage inherits Rectangle {
                     : Gate.step == GateStep.invite ? (Gate.by == "" ? @tr("You are invited to this room.") : @tr("{} invited you to this room.", Gate.by))
                     : Gate.step == GateStep.door ? @tr("Access requires approval from the room's moderators.")
                     : Gate.step == GateStep.waiting ? @tr("{}'s moderators will review your request. You will be notified.", Gate.name)
+                    : Gate.again == "" ? @tr("Your request was declined.")
                     : @tr("Your request was declined. You can ask again in {}.", Gate.again);
                 wrap: word-wrap;
                 horizontal-alignment: center;
@@ -111,6 +112,7 @@ export component GatePage inherits Rectangle {
                 font-size: Type.text.size * App.part; // own value: the same
                 accessible-role: AccessibleRole.text;
                 accessible-label: self.text;
+                accessible-live-region: polite;
             }
             if Gate.step == GateStep.door: Field {
                 name: @tr("Message (optional)");

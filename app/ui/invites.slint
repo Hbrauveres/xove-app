@@ -40,6 +40,8 @@ export global Invites {
     // Why it wasn't made, and why the lists couldn't be read.
     in-out property <string> failed;
     in-out property <string> not-read;
+    // The lists are this room's: until then they say nothing about it.
+    in-out property <bool> known;
     // The invite or the person something is on its way about.
     in-out property <string> busy-with;
     // An hour, a day or a week.
@@ -140,7 +142,7 @@ component Group inherits VerticalLayout {
         if root.number > 0: VerticalLayout { alignment: center; Count { number: root.number; } }
     }
     Rectangle { height: Sizes.line; background: Colours.line; }
-    if root.number == 0: VerticalLayout {
+    if root.number == 0 && Invites.known: VerticalLayout {
         padding-top: Space.normal;
         Words { text: root.none; style: Type.sized(Type.small, App.part); color: Colours.text-muted; horizontal-alignment: left; accessible-role: text; accessible-label: self.text; }
     }

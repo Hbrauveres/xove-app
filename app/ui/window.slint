@@ -87,6 +87,8 @@ export component AppWindow inherits Window {
             return;
         }
         root.next-gate = GateStep.none;
+        // Going somewhere is no longer waiting for a new room to open.
+        NewRoom.made = "";
         root.start(code, page);
     }
     public function go-to-gate(step: GateStep) {

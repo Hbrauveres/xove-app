@@ -26,6 +26,9 @@ export component AskToJoin inherits VerticalLayout {
     callback another();
     private property <string> wrong: Joining.wrong(Joining.message);
     private property <bool> free: root.ready && !Joining.sending;
+    // It's about the last try.
+    private property <string> invite: Joining.invite;
+    changed invite => { Joining.failed = ""; }
     alignment: start;
 
     ColumnWords {

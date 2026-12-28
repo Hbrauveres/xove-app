@@ -113,7 +113,9 @@ pub fn run(test: impl Future<Output = ()> + 'static) {
         said.set(true);
     })
     .unwrap();
-    slint::Timer::single_shot(Duration::from_secs(20), || {
+    // Only for this one: it goes when the test ends.
+    let late = slint::Timer::default();
+    late.start(slint::TimerMode::SingleShot, Duration::from_secs(20), || {
         let _ = slint::quit_event_loop();
     });
     slint::run_event_loop_until_quit().unwrap();
@@ -128,6 +130,7 @@ fn with_the_window_alive() {
     crate::tests::my_banner_and_my_picture_are_changed_saved_and_removed();
     crate::room_settings::tests::a_room_is_made_changed_and_handed_over();
     crate::gate::tests::a_code_shows_its_room_and_an_answer_is_heard();
+    crate::gate::tests::a_late_answer_changes_nothing_that_is_not_its_own();
     crate::gate::tests::people_are_invited_and_answered();
     crate::room_settings::tests::what_cannot_be_undone_asks_first_and_a_no_is_always_said();
 }

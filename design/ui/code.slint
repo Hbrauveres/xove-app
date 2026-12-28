@@ -79,6 +79,10 @@ export component CodeBoxes inherits Rectangle {
         if root.code != "" {
             root.take("", root.code, 10000);
         }
+        if Floating.field-starts {
+            Floating.field-starts = false;
+            input.focus();
+        }
     }
 
     // The caret blinks, and starts over wherever it goes, so it's always seen arriving.

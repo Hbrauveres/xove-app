@@ -141,6 +141,18 @@ impl Ways {
         window.is_some_and(|window| RoomSettings::get(&window).get_page() == SettingsPage::Invites)
     }
 
+    /// Someone else is signed in, or nobody: the codes were for whoever made them.
+    fn forget(&self) {
+        self.lists.turn.set(self.lists.turn.get() + 1);
+        self.lists.room.replace(Code::default());
+        self.has(Vec::new(), Vec::new());
+        self.screen(|screen| {
+            screen.set_known(false);
+            screen.set_link("".into());
+            screen.set_code("".into());
+        });
+    }
+
     /// For the open room, with nothing left from another or from before.
     fn begin(&self) {
         let room = self.room();
@@ -155,6 +167,7 @@ impl Ways {
         });
         if *self.lists.room.borrow() != room {
             self.lists.room.replace(room);
+            self.screen(|screen| screen.set_known(false));
             self.has(Vec::new(), Vec::new());
         }
     }
@@ -186,7 +199,11 @@ impl Ways {
 
     async fn revoke(self, id: String) {
         let room = self.room();
-        let answer = self.ask(async move |api| api.revoke(&room, &id).await).await;
+        let asked = room.clone();
+        let answer = self.ask(async move |api| api.revoke(&asked, &id).await).await;
+        if self.room() != room {
+            return;
+        }
         self.screen(|screen| screen.set_busy_with("".into()));
         if let Err(problem) = answer {
             self.toasts.bad(words(problem, NOT_DONE));
@@ -219,7 +236,10 @@ impl Ways {
         }
         match answer {
             Ok((asks, invites)) => {
-                self.screen(|screen| screen.set_not_read("".into()));
+                self.screen(|screen| {
+                    screen.set_not_read("".into());
+                    screen.set_known(true);
+                });
                 self.has(asks, invites);
             }
             // Those that were read before stay.
@@ -302,9 +322,14 @@ impl Ways {
     }
 
     async fn follow(self, mut news: watch::Receiver<Now>, mut read: mpsc::UnboundedReceiver<Read>) {
-        let (mut link, mut seen) = (Link::Connecting, (0, 0));
+        let (mut link, mut seen, mut who) = (Link::Connecting, (0, 0), None);
         loop {
             let now = news.borrow_and_update().clone();
+            let me = now.me.as_ref().map(|me| me.code.clone());
+            if who.is_some() && me != who {
+                self.forget();
+            }
+            who = me;
             if now.link == Link::Live && link != Link::Live {
                 self.lists.faces.borrow_mut().try_again();
             }
@@ -363,6 +388,7 @@ pub mod tests {
             since: since.into(),
             ..Default::default()
         };
+        screen.set_known(true);
         screen.set_asks(ModelRc::new(VecModel::from(vec![
             ask(
                 "Caio",
