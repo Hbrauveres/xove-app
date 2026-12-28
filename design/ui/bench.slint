@@ -57,6 +57,8 @@ export component Sleeping inherits Window {
 export component Topped inherits Window {
     callback did(what: string);
     in-out property <bool> filled;
+    in property <bool> arrows;
+    in property <bool> can-go-back;
     in property <string> where;
     in property <string> tile;
     in property <bool> large;
@@ -86,6 +88,10 @@ export component Topped inherits Window {
             maximized: root.large;
             pointed: root.pointed;
             pressed: root.pressed;
+            arrows: root.arrows;
+            can-go-back: root.can-go-back;
+            back => { root.did("back"); }
+            forward => { root.did("forward"); }
             settings: root.has-settings ? [{ kind: EntryKind.toggle, id: "waves", text: "Waves", on: root.waves }] : [];
             set(id) => {
                 root.waves = !root.waves;
@@ -268,6 +274,8 @@ export component Roomed inherits Window {
     callback did(what: string);
     in property <[RailRoom]> rooms;
     in property <string> open;
+    // The one I'm in.
+    in property <string> in-room: root.open;
     in property <bool> admin: true;
     in property <bool> can-create;
     in property <int> mine;
@@ -278,6 +286,7 @@ export component Roomed inherits Window {
         x: 0;
         rooms: root.rooms;
         open: root.open;
+        in-room: root.in-room;
         admin: root.admin;
         can-create: root.can-create;
         me: "Hugo";
@@ -293,7 +302,7 @@ export component Roomed inherits Window {
         width: parent.width - self.x;
         rooms: root.rooms;
         mine: root.mine;
-        in-room: root.open;
+        in-room: root.in-room;
         my-initials: "HU";
         can-create: root.can-create;
         enter(code) => { root.did("enter " + code); }

@@ -7,14 +7,9 @@ import { FadesIn } from "motion.slint";
 import { Press } from "press.slint";
 import { RailRoom } from "rail.slint";
 import { Scrolls } from "scroll.slint";
+import { UnderLight } from "light.slint";
 import { Colours, Motion, Sizes, Space, Type } from "tokens.slint";
 import { Words } from "words.slint";
-
-// The light under a room's picture, made from it (`under.rs`).
-export global UnderLight {
-    pure callback glow(picture: image) -> image;
-    pure callback edge(picture: image) -> image;
-}
 
 export component RoomCard inherits Rectangle {
     in property <RailRoom> room;

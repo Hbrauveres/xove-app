@@ -20,6 +20,7 @@ mod rooms;
 mod saved;
 mod settings;
 mod signing;
+mod trail;
 mod video;
 mod watch;
 mod window;

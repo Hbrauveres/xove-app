@@ -27,7 +27,7 @@ Every colour, text style, icon and small piece of the app is made once, in `desi
 | `brands.slint` | The marks of the other networks, in the order of `Network::ALL` in `core/` |
 | `scroll.slint` | What scrolls inside its own piece |
 | `marks.slint`, `faces.slint`, `typing.slint`, `logo.slint` | Chips, counts, badges and tags; people and rooms; "is typing"; the logo, its sign alone, and Xovê's name |
-| `app.slint`, `rail.slint`, `home.slint` | Xovê once it's open: how big everything is, the bar on the left with the names beside it, and Home with a room's card |
+| `app.slint`, `rail.slint`, `home.slint`, `light.slint` | Xovê once it's open: how big everything is, the bar on the left with the names beside it,, Home with a room's card, and the light a room's picture gives |
 | `page.slint`, `bench.slint`, `floats.slint` | The page above, and the windows the tests use. Not for the app |
 
 The fonts are in `design/fonts/`, with their licences, and go inside the program: IBM Plex Sans for text, IBM Plex Mono for labels and numbers, and Bricolage Grotesque for titles. The titles of the first screens are in IBM Plex Sans.
@@ -85,6 +85,7 @@ A window that uses any of these ends with `Above { }`, its last piece. It tells 
 `TitleBar` is 36 px high, in the window's own colour, which is also every screen's background (`Colours.ground`), with no line under it, no logo and no app name.
 
 - **In its middle, where the person is:** a room with its tile, or a page's name. It's centred on the window, takes at most 40% of it, and a longer name ends in "…". Before they're anywhere, it's empty.
+- **At the left, back and forward,** in the app only, right over the bar on the left and as wide as it (`arrows`). They change what shows, as in a browser, and never the room I'm in. With nowhere to go they're dim. A press nudges the arrow the way it points. The mouse's own side buttons do the same.
 - **At the right, minimize, maximize and close,** each 46 px wide like Windows' own, with signs in lines of whole pixels at any display scale. × turns red when pointed at.
 - **Left of them, a cog when there's something to set** (`settings`): on the first screens, only the mouse's effect on the background. It opens a menu under it, which ends where the cog does. Without anything to set there's no cog.
 - **In the app, Windows has the mouse over the bar,** or it couldn't show its layouts over maximize. So the window says which button is pointed at and pressed (`pointed`, `pressed`), and a press on the bar closes an open menu.
@@ -94,11 +95,14 @@ A window that uses any of these ends with `Above { }`, its last piece. It tells 
 
 - **Everything grows with the window,** in five steps: 1 at 1280 × 720 and 1.2 from 1920 × 1080 on (`App.part`).
 - **`Rail` comes out of the title bar:** no top edge, and it fades in right under it. From the top: the logo, which is Home and spreads its corners when it's pointed at; my rooms; create a room; and at the foot the icons and my face, whose menu has the way out.
-- **A room** is its picture or its first two letters. A tab on its top edge has a star when it's a favorite and a crown when it's mine; a red dot is someone live. The open one has a white mark at the bar's edge.
+- **A room** is its picture or its first two letters. A red dot on its top right corner is someone live. That it's a favorite, or mine, is only heard by a screen reader: the bar has no sign for it.
+- **What's open and the room I'm in are two marks,** and both can be on one room. Beside what's open, Home too, the bar's own edge is lit: its line changes colour, no thicker, and a little light falls inwards, never outside the bar. The room I'm in has a soft glow around it.
+- **Pointing at a room lights the edge beside it too,** shorter and dimmer, and it grows from its middle when the room opens. Each has its own light, in its place: none travels up or down the bar. The room gets a shade lighter and 3% bigger.
+- **The light is the picture's:** its main colour on the edge, and each side's own around it (`beside.rs`). A picture with no colour gives white, and a room with only its letters the logo's red.
 - **Only the rooms scroll.** The rest of the bar stays where it is.
 - **`RailHint` shows the name of what's pointed at,** beside the bar, and glides from one to the next. It's a piece of its own, placed after the page: Tab goes through the bar first, and the name still shows over the page.
 - **What doesn't exist yet looks like the rest** and says "Soon", in its hint and to a screen reader. Pressing it does nothing.
-- **`Home` has a card for each room,** in the bar's order, all of them, mine, or the ones I was invited to. The whole card opens its room, and lights up under the mouse. The one I'm in is lit from under its picture, in the picture's colours, and the light goes round the card's corner and fades up its side (`under.rs`; the logo's red for a room with only its letters), has my face beside its name, and counts me first: "You and 5 others are here".
+- **`Home` has a card for each room,** in the bar's order, all of them, mine, or the ones I was invited to. The whole card opens its room, and lights up under the mouse. The one I'm in is lit from under its picture, in the picture's colours, and the light goes round the card's corner and fades up its side (`under.rs`; white for a black picture, and the logo's red for a room with only its letters), has my face beside its name, and counts me first: "You and 5 others are here".
 
 ## The first screens
 

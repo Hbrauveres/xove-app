@@ -2,6 +2,7 @@
 import { App } from "app.slint";
 import { Icon } from "icon.slint";
 import { Icons, Shape } from "icons.slint";
+import { UnderLight } from "light.slint";
 import { SpreadingSign } from "logo.slint";
 import { Entry, EntryKind, PopMenu } from "menu.slint";
 import { FadesIn } from "motion.slint";
@@ -87,74 +88,100 @@ component IconSpot inherits Spot {
     }
 }
 
+// The bar's own edge, lit beside what's open, and less beside what's pointed at: its line changes colour, as thick as it
+// was, and a little light falls into the bar. Nothing is outside it. Each has its own, which grows from its middle and
+// never goes from one place to another.
+component EdgeLight inherits Rectangle {
+    in property <bool> open;
+    in property <bool> near;
+    in property <color> tone;
+    // The colour is needed: it stays while the light goes out.
+    out property <bool> seen: root.open || root.near || self.opacity > 0;
+    height: (root.open ? Sizes.rail-lit : Sizes.rail-lit-near) * App.part;
+    width: Sizes.line + Sizes.rail-lit-reach * App.part;
+    opacity: root.open ? 1 : root.near ? 0.6 : 0;
+    animate height, opacity { duration: Motion.light; easing: ease-out-quart; }
+    clip: true;
+    Rectangle {
+        x: Sizes.line;
+        width: parent.width - self.x;
+        clip: true;
+        Rectangle {
+            x: -self.width / 2;
+            width: 2 * parent.width;
+            height: self.width;
+            // Its 100% is at the corners, and 70% at the sides.
+            background: @radial-gradient(circle, root.tone.with-alpha(0.2) 0%, root.tone.with-alpha(0.07) 35%, root.tone.with-alpha(0) 70%);
+        }
+    }
+    Rectangle {
+        x: 0;
+        width: Sizes.line;
+        background: @linear-gradient(180deg, root.tone.with-alpha(0) 0%, root.tone.with-alpha(0.33) 14%, root.tone.with-alpha(0.8) 30%,
+            root.tone.mix(Colours.pure-white, 0.55) 50%, root.tone.with-alpha(0.8) 70%, root.tone.with-alpha(0.33) 86%, root.tone.with-alpha(0) 100%);
+    }
+}
+
 component RoomSpot inherits Spot {
     in property <RailRoom> room;
+    // I'm in it, whatever is open.
+    in property <bool> in-it;
     private property <float> part: App.part;
+    private property <float> grown: root.scale * (root.lit ? Motion.grows : 1);
+    animate grown { duration: Motion.touch; easing: ease-out; }
+
     name: root.room.name;
     of: "room " + root.room.code;
     corner: Sizes.rail-room-corner * root.part;
     width: Sizes.rail-room * root.part;
     accessible-description: (root.room.favorite ? @tr("Favorite. ") : "") + (root.room.mine ? @tr("My room. ") : "")
-        + (root.room.live ? @tr("Someone is live.") : "");
+        + (root.in-it ? @tr("You are here. ") : "") + (root.room.live ? @tr("Someone is live.") : "");
 
-    Body {
+    // The glow of its own picture. It's made for a room I've been in, and stays while it goes out.
+    private property <bool> glows;
+    private property <image> none;
+    init => { root.glows = root.in-it; }
+    changed in-it => { if root.in-it { root.glows = true; } }
+    Image {
+        x: -Sizes.rail-glow * root.part;
+        y: self.x;
+        width: parent.width - 2 * self.x;
+        height: self.width;
+        source: root.glows ? UnderLight.around(root.room.picture) : root.none;
+        opacity: root.in-it ? 1 : 0;
+        animate opacity { duration: Motion.light; easing: ease-out-quart; }
+    }
+    // Not behind a picture: it would show as a line around it.
+    if root.room.picture.width == 0: Body {
         border-radius: root.corner;
-        border-width: root.current ? Sizes.line : 0px;
-        border-color: Colours.veil-line;
-        background: Colours.shade(root.current ? Colours.veil-shades : Colours.raised-shades, root.pointed, root.pressed);
-        transform-scale: root.scale;
+        background: Colours.shade(Colours.raised-shades, root.pointed, root.pressed);
+        transform-scale: root.grown;
     }
     if root.room.picture.width > 0: Rectangle {
         border-radius: root.corner;
         clip: true;
+        transform-scale: root.grown;
         Image { width: 100%; height: 100%; source: root.room.picture; image-fit: cover; }
+        Rectangle {
+            background: Colours.veil-line;
+            opacity: root.lit ? 1 : 0;
+            animate opacity { duration: Motion.touch; }
+        }
     }
     if root.room.picture.width == 0: Words {
         text: root.room.letters;
         style: Type.sized(Type.rail-room, root.part);
     }
-    // Which one is open: beside it, at the bar's edge, so it's as clear with a picture as with letters.
-    Rectangle {
+    EdgeLight {
         x: -(Sizes.rail * root.part - parent.width) / 2;
-        width: Sizes.rail-open * root.part;
-        height: (root.current ? Sizes.rail-open-tall : 0px) * root.part;
-        opacity: root.current ? 1 : 0;
-        border-top-right-radius: self.width;
-        border-bottom-right-radius: self.width;
-        background: Colours.text;
-        animate height, opacity { duration: Motion.glide; easing: ease-out-quart; }
-    }
-    if root.room.favorite || root.room.mine: FadesIn {
-        private property <length> ring: Sizes.rail-tab-ring * root.part;
-        y: -Sizes.rail-tab-up * root.part - self.ring;
-        width: signs.preferred-width + 2 * self.ring;
-        height: Sizes.rail-tab * root.part + 2 * self.ring;
-        border-radius: self.height / 2;
-        background: Colours.panel;
-        Rectangle {
-            width: parent.width - 2 * parent.ring;
-            height: parent.height - 2 * parent.ring;
-            border-radius: self.height / 2;
-            background: Colours.high;
-            signs := HorizontalLayout {
-                padding-left: Sizes.rail-tab-side * root.part;
-                padding-right: self.padding-left;
-                spacing: Sizes.rail-tab-gap * root.part;
-                if root.room.favorite: VerticalLayout {
-                    alignment: center;
-                    Icon { shape: Icons.star-solid; size: Sizes.rail-sign * root.part; color: Colours.text-mid; }
-                }
-                if root.room.mine: VerticalLayout {
-                    alignment: center;
-                    Icon { shape: Icons.crown-solid; size: Sizes.rail-sign * root.part; color: Colours.text-mid; }
-                }
-            }
-        }
+        open: root.current;
+        near: root.lit;
+        tone: self.seen ? UnderLight.tone(root.room.picture) : Colours.logo-red;
     }
     if root.room.live: FadesIn {
         private property <length> ring: Sizes.live-dot-ring * root.part;
         x: parent.width - self.width + Sizes.live-dot-out * root.part + self.ring;
-        y: parent.height - self.height + Sizes.live-dot-out * root.part + self.ring;
+        y: -Sizes.live-dot-out * root.part - self.ring;
         width: Sizes.live-dot * root.part + 2 * self.ring;
         height: self.width;
         border-radius: self.width / 2;
@@ -172,6 +199,8 @@ export component Rail inherits Rectangle {
     in property <[RailRoom]> rooms;
     // The room that's open. Empty on Home.
     in property <string> open;
+    // The one I'm in, whatever is open.
+    in property <string> in-room;
     in property <bool> admin;
     in property <string> me;
     in property <string> my-initials;
@@ -234,6 +263,12 @@ export component Rail inherits Rectangle {
         shows(on, of, name, soon, middle) => { root.show(on, of, name, soon, middle); }
         clicked => { root.home(); }
         SpreadingSign { width: parent.width; spread: parent.lit; }
+        EdgeLight {
+            x: -(Sizes.rail * root.part - parent.width) / 2;
+            open: logo.current;
+            near: logo.lit;
+            tone: Colours.logo-red;
+        }
     }
     line := Rectangle {
         y: logo.y + logo.height + root.gap + Space.tiny * root.part;
@@ -258,6 +293,7 @@ export component Rail inherits Rectangle {
                 RoomSpot {
                     room: room;
                     current: room.code == root.open;
+                    in-it: room.code == root.in-room;
                     shows(on, of, name, soon, middle) => { root.show(on, of, name, soon, middle); }
                     clicked => { root.chosen(room.code); }
                 }

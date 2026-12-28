@@ -2,6 +2,7 @@
 //! and the tests need to open them, and the line of toasts.
 mod ambilight;
 mod banner;
+mod beside;
 mod code;
 mod scene;
 mod toasts;
@@ -9,6 +10,7 @@ mod under;
 
 pub use ambilight::{Grid, Picture, ambilight};
 pub use banner::{Hsv, Kept, MOST, Palette, Random, Spot, colour, drawn, from_code, written};
+pub use beside::{glow_around, tone_of};
 pub use scene::{Background, Drawn, Look, Mood, Wanted, whole_banner};
 pub use toasts::{Card, ToastLine, follow};
 pub use under::{edge_under, glow_under};
@@ -98,6 +100,11 @@ pub fn lights_of_roomed(window: &Roomed) {
         let picture = picture.to_rgba8_premultiplied();
         Image::from_rgba8_premultiplied(edge_under(picture.as_ref()))
     });
+    lights.on_around(|picture| {
+        let picture = picture.to_rgba8_premultiplied();
+        Image::from_rgba8_premultiplied(glow_around(picture.as_ref()))
+    });
+    lights.on_tone(|picture| tone_of(picture.to_rgba8_premultiplied().as_ref()));
 }
 
 /// The background of the page with every piece.

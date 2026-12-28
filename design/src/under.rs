@@ -21,8 +21,10 @@ const SHAPE: f32 = 1.8;
 const LEAST: f32 = 0.7;
 /// So dark that it has no colour of its own.
 const DARK: f32 = 0.06;
-/// For a room with no picture, or with one that dark: the red of the logo (`logo-red`).
-const RED: [f32; 3] = [239.0 / 255.0, 75.0 / 255.0, 75.0 / 255.0];
+/// For a room with no picture: the red of the logo (`logo-red`).
+pub const RED: [f32; 3] = [239.0 / 255.0, 75.0 / 255.0, 75.0 / 255.0];
+/// For a picture that dark.
+pub const WHITE: [f32; 3] = [172.0 / 255.0, 172.0 / 255.0, 180.0 / 255.0];
 
 /// The light under this picture. Red under a room with only its letters.
 pub fn glow_under(picture: Option<&Picture>) -> Picture {
@@ -102,7 +104,7 @@ fn along(picture: Option<&Picture>, places: usize, part: f32) -> Vec<[f32; 3]> {
 fn seen_well([r, g, b, _]: [f32; 4]) -> [f32; 3] {
     let most = r.max(g).max(b);
     if most < DARK {
-        return RED;
+        return WHITE;
     }
     [r, g, b].map(|part| part * (LEAST / most).max(1.0))
 }
@@ -162,7 +164,7 @@ mod tests {
         assert!(colour(Some(&brown))[0] > 165);
         let red = colour(None);
         assert!(red[0] > 225 && red[1] < 80 && red[2] < 80);
-        assert_eq!(colour(Some(&halves([0; 3], [0; 3]))), red);
+        assert_eq!(colour(Some(&halves([0; 3], [0; 3]))), [167, 167, 175]);
         // Too small to have a lower part.
         assert_eq!(colour(Some(&Picture::new(1, 1))), red);
     }

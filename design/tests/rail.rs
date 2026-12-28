@@ -103,12 +103,20 @@ fn a_room_says_what_its_marks_mean_and_opens() {
     open.settle();
     let sofa = open.piece("Sofa");
     let says = sofa.accessible_description().unwrap();
-    assert_eq!(says, "Favorite. My room. Someone is live.");
+    assert_eq!(says, "Favorite. My room. You are here. Someone is live.");
     assert_eq!(sofa.accessible_checked(), Some(true));
     let games = open.piece("Games");
     assert_eq!(games.accessible_description().unwrap(), "");
     assert_ne!(games.accessible_checked(), Some(true));
     assert!(open.top("Sofa") < open.top("Games"));
+    // Being in one and looking at the other are two things.
+    open.window.set_open("GAMES".into());
+    open.window.set_in_room("SOFA".into());
+    open.settle();
+    let says = open.piece("Sofa").accessible_description().unwrap();
+    assert!(says.contains("You are here."), "{says}");
+    assert_ne!(open.piece("Sofa").accessible_checked(), Some(true));
+    assert_eq!(open.piece("Games").accessible_checked(), Some(true));
     open.click(&games);
     open.click(&open.piece("Home"));
     assert_eq!(*open.did.borrow(), ["open GAMES", "home"]);

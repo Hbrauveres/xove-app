@@ -127,6 +127,7 @@ fn dress(
         behind: [behind.red(), behind.green(), behind.blue()],
         height: window.get_bar_height(),
         button: window.get_bar_button(),
+        arrows: window.get_bar_arrows(),
         has_cog: window.get_has_settings(),
     };
     let has_cog = Rc::new(Cell::new(bar.has_cog));
@@ -172,6 +173,7 @@ fn dress(
                 window.set_bar_pressed(held);
             }
             News::BarPressed => window.invoke_bar_was_pressed(),
+            News::Goes { forward } => window.invoke_mouse_goes(forward),
             News::Moved => {
                 let now = this.is_minimized();
                 if minimized.replace(now) != now {

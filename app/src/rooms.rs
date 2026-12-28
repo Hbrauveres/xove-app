@@ -3,9 +3,10 @@ use crate::{
     AppWindow, RailRoom, UnderLight,
     person::{decoded, initials, tag},
     photo::FACE,
+    trail::Trail,
 };
-use slint::{ComponentHandle, Global, Image, Model, ModelRc, VecModel, Weak};
-use std::{collections::HashMap, rc::Rc};
+use slint::{ComponentHandle, Global, Image, Model, ModelRc, SharedString, VecModel, Weak};
+use std::{cell::RefCell, collections::HashMap, rc::Rc};
 use tokio::{
     runtime::Handle,
     sync::{mpsc, watch},
@@ -74,11 +75,66 @@ pub fn connect(window: &AppWindow, work: &Handle, api: &Api, core: &Core) {
     window.on_accept(move || asks.accept());
     let asks = core.clone();
     window.on_go_out(move || asks.go_out());
-    let following = follow(core.now(), window.as_weak(), model, work.clone(), api.clone());
+    let trail = arrows(window, core.now());
+    let following = follow(
+        core.now(),
+        window.as_weak(),
+        model,
+        trail,
+        work.clone(),
+        api.clone(),
+    );
     slint::spawn_local(following).expect("the window's thread is this one");
 }
 
-/// The light on the card of the room I'm in.
+/// Where the person has been: a room by its code, and Home by nothing.
+type Been = Rc<RefCell<Trail<SharedString>>>;
+
+/// Back and forward, over what showed before.
+fn arrows(window: &AppWindow, news: watch::Receiver<Now>) -> Been {
+    let trail: Been = Rc::new(RefCell::new(Trail::new(window.get_open())));
+    let (been, shown) = (trail.clone(), window.as_weak());
+    window.on_went(move || {
+        let Some(window) = shown.upgrade() else { return };
+        been.borrow_mut().visit(window.get_open());
+        show_arrows(&window, &been);
+    });
+    let go = |step: fn(&mut Trail<SharedString>) -> Option<SharedString>| {
+        let (been, shown, news) = (trail.clone(), window.as_weak(), news.clone());
+        move || {
+            let Some(window) = shown.upgrade() else { return };
+            let to = step(&mut been.borrow_mut());
+            match to {
+                Some(code) if code.is_empty() => window.set_open(code),
+                Some(code) => {
+                    open(&window, &code, &news.borrow());
+                }
+                None => {}
+            }
+            show_arrows(&window, &been);
+        }
+    };
+    window.on_back(go(Trail::back));
+    window.on_forward(go(Trail::forward));
+    trail
+}
+
+fn show_arrows(window: &AppWindow, trail: &Been) {
+    let trail = trail.borrow();
+    window.set_can_go_back(trail.before().is_some());
+    window.set_can_go_forward(trail.after().is_some());
+}
+
+/// A room that's gone isn't somewhere to go back to.
+fn forget_gone(window: &AppWindow, trail: &Been) {
+    let rooms = window.get_rooms();
+    trail
+        .borrow_mut()
+        .keep(|code| code.is_empty() || rooms.iter().any(|room| room.code == *code));
+    show_arrows(window, trail);
+}
+
+/// The light of the rooms' pictures: on the card of the one I'm in, and in the bar.
 fn lights(window: &AppWindow) {
     let lights = UnderLight::get(window);
     let from = |picture: Image, draw: fn(Option<&Picture>) -> Picture| {
@@ -87,12 +143,15 @@ fn lights(window: &AppWindow) {
     };
     lights.on_glow(move |picture| from(picture, xove_design::glow_under));
     lights.on_edge(move |picture| from(picture, xove_design::edge_under));
+    lights.on_around(move |picture| from(picture, xove_design::glow_around));
+    lights.on_tone(|picture| xove_design::tone_of(picture.to_rgba8_premultiplied().as_ref()));
 }
 
 async fn follow(
     mut news: watch::Receiver<Now>,
     window: Weak<AppWindow>,
     model: Rc<VecModel<RailRoom>>,
+    trail: Been,
     work: Handle,
     api: Api,
 ) {
@@ -118,6 +177,7 @@ async fn follow(
             return;
         };
         show(&window, &model, &now, &pictures);
+        forget_gone(&window, &trail);
         drop(window);
         tokio::select! {
             changed = news.changed() => if changed.is_err() { return },
@@ -328,6 +388,57 @@ mod tests {
     }
 
     #[test]
+    fn back_and_forward_change_what_shows_and_not_the_room_im_in() {
+        let window = window();
+        let model = Rc::new(VecModel::default());
+        window.set_rooms(ModelRc::from(model.clone()));
+        let mut now = Now {
+            rooms: vec![room("ONE"), room("TWO")],
+            wants: Some("TWO".into()),
+            seat: Seat::In,
+            ..Now::default()
+        };
+        let none = Pictures::default();
+        show(&window, &model, &now, &none);
+        let (_tell, news) = watch::channel(now.clone());
+        let trail = arrows(&window, news);
+        let entered = Rc::new(RefCell::new(0));
+        let count = entered.clone();
+        window.on_choose_room(move |_| *count.borrow_mut() += 1);
+        let settle = || i_slint_backend_testing::mock_elapsed_time(Duration::from_millis(50));
+        let can = || (window.get_can_go_back(), window.get_can_go_forward());
+        for code in ["ONE", "TWO"] {
+            open(&window, code, &now);
+            settle();
+        }
+        assert_eq!(can(), (true, false));
+        window.invoke_mouse_goes(false);
+        settle();
+        assert_eq!((window.get_open(), can()), ("ONE".into(), (true, true)));
+        window.invoke_back();
+        settle();
+        assert_eq!((window.get_open(), can()), ("".into(), (false, true)));
+        window.invoke_mouse_goes(false);
+        window.invoke_forward();
+        settle();
+        assert_eq!(
+            (window.get_open(), window.get_open_room().code),
+            ("ONE".into(), "ONE".into())
+        );
+        assert_eq!((window.get_in_room(), *entered.borrow()), ("TWO".into(), 0));
+
+        now.rooms.remove(0);
+        show(&window, &model, &now, &none);
+        forget_gone(&window, &trail);
+        settle();
+        assert_eq!(
+            (window.get_open(), can()),
+            ("".into(), (false, true)),
+            "TWO is still ahead"
+        );
+    }
+
+    #[test]
     fn only_the_room_that_moved_leaves_its_place() {
         for (places, stay) in [
             (vec![Some(0), Some(1), Some(2)], vec![0, 1, 2]),
@@ -450,7 +561,7 @@ mod tests {
                     .window()
                     .set_size(slint::PhysicalSize::new(pixels(wide), pixels(tall)));
                 for name in [
-                    "none", "home", "letters", "room", "many", "between", "end", "hint", "menu",
+                    "none", "home", "letters", "room", "other", "many", "between", "end", "hint", "menu",
                 ] {
                     let mut shown = if name == "none" { vec![] } else { rooms.clone() };
                     if ["many", "between", "end"].contains(&name) {
@@ -460,8 +571,13 @@ mod tests {
                             }));
                     }
                     window.set_rooms(ModelRc::new(VecModel::from(shown)));
-                    window.set_open_room(rooms[0].clone());
-                    window.set_open(if name == "room" { "Sofá".into() } else { "".into() });
+                    window.set_open_room(rooms[if name == "other" { 3 } else { 0 }].clone());
+                    window.set_open(match name {
+                        "room" => "Sofá".into(),
+                        "other" => "Racing".into(),
+                        _ => "".into(),
+                    });
+                    window.set_can_go_back(name == "room");
                     window.set_in_room(match name {
                         "none" => "".into(),
                         "letters" => "Friday games".into(),

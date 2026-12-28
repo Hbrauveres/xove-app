@@ -51,7 +51,7 @@ Someone new asks to join, with a message or none, and waits for an admin's answe
 
 ## My rooms
 
-`app/src/rooms.rs` keeps the bar on the left and Home as `Now` says: favorites first, then the rooms I own, then the rest. Only what changed is redrawn, so a room that stays keeps its place and the keyboard. A picture is read once, away from the window; one that couldn't be read is tried again when the connection comes back.
+`app/src/rooms.rs` keeps the bar on the left and Home as `Now` says: favorites first, then the rooms I own, then the rest. Only what changed is redrawn, so a room that stays keeps its place and the keyboard. A picture is read once, away from the window; one that couldn't be read is tried again when the connection comes back. `app/src/trail.rs` remembers what showed, for the arrows and the mouse's side buttons: going back never enters or leaves a room, and a room that's gone is skipped.
 
 Choosing a room shows its page and goes in. Home shows over the room I'm in, and doesn't leave it.
 
