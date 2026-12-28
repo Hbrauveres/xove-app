@@ -339,7 +339,8 @@ export component Rail inherits Rectangle {
                     person-code: root.my-code;
                     person-picture: root.my-picture;
                     opens-at: OpensAt.beside;
-                    gap: Space.wide * root.part;
+                    // Clear of the bar, which ends past my face.
+                    gap: (Sizes.rail - Sizes.rail-face) / 2 * root.part + Space.snug;
                     entries: [
                         { kind: EntryKind.action, id: "profile", text: @tr("Profile"), icon: Icons.person, note: @tr("Soon"), off: true },
                         { kind: EntryKind.action, id: "settings", text: @tr("Settings"), icon: Icons.settings, note: @tr("Soon"), off: true },
