@@ -206,6 +206,8 @@ export global Motion {
     // A neon sign comes on, and a code's boxes fill, one each.
     out property <duration> strikes: 900ms;
     out property <duration> types: 180ms;
+    // The bar's logo comes in squares.
+    out property <duration> sign-comes: 550ms;
     // A check grows in from this.
     out property <float> check-from: 0.4;
     out property <duration> arrive: 200ms;
@@ -501,6 +503,14 @@ export global Sizes {
     out property <length> rail-room-corner: 4px;
     // How far the glow of the one I'm in goes past it: `beside.rs` draws it.
     out property <length> rail-glow: 12px;
+    // The neon frame of the room I'm in, this far outside it, and how much of its picture's own glow is left under it.
+    out property <length> rail-here: 2px;
+    out property <length> rail-here-corner: 6px;
+    out property <length> rail-here-tube: 1.3px;
+    out property <length> rail-here-out: 9px;
+    out property <float> rail-here-glow: 0.3;
+    // The logo in squares, in a window as big as the bar grows in.
+    out property <length> rail-sign: 38px;
     // How tall the bar's edge is lit beside what's open and what's pointed at, and how far its light reaches into the
     // bar.
     out property <length> rail-lit: 34px;
@@ -509,7 +519,9 @@ export global Sizes {
     out property <length> rail-list-top: 12px;
     // Over how much of it the rooms fade out, where there are more.
     out property <length> rail-list-fades: 32px;
-    out property <length> live-dot: 6px;
+    out property <length> live-dot: 8px;
+    out property <length> live-dot-tube: 1.3px;
+    out property <length> live-dot-glow: 7px;
     out property <length> live-dot-out: 2px;
     out property <length> live-dot-ring: 2px;
     out property <length> rail-icon: 21px;

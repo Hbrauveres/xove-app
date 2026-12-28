@@ -1,6 +1,7 @@
 //! Where each of my rooms goes on Home: which of its three parts, and its place there. The page only turns these places
 //! into pixels, and moves the cards to them.
 use crate::ambilight::Picture;
+use std::{collections::HashMap, time::Duration};
 
 /// Live now: someone streams in it. Around: it has people, and nobody is live. Offline: it's empty.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -76,6 +77,75 @@ pub fn plan(rooms: impl IntoIterator<Item = (u32, bool)>) -> Plan {
         offline: many(Part::Offline).div_ceil(2),
         tall: live.len() == 1 && live[0] < 3,
         live: live.len(),
+    }
+}
+
+/// A card is in its new place after this long, and only then does its room go live there.
+pub const MOVED: Duration = Duration::from_millis(680);
+/// And this long after that, the ring and the picture behind it are done.
+pub const WENT_LIVE: Duration = Duration::from_millis(2600);
+
+/// Who's live in a room, as far as is known: the API says it only for the room I'm in.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct Seen {
+    pub live: bool,
+    pub streams: Vec<String>,
+}
+
+/// What to do with the rooms as they are now.
+#[derive(Debug, Default, PartialEq, Eq)]
+pub struct Taken {
+    /// The room where someone goes live, and which of its streams is the new one, when it was live already.
+    pub starts: Option<(String, Option<usize>)>,
+    /// These stay as they were: their turn is still to come.
+    pub held: Vec<String>,
+}
+
+/// Rooms go live one at a time, so each is seen. Everything else is shown at once.
+#[derive(Debug, Default)]
+pub struct Turns {
+    shown: HashMap<String, Seen>,
+    busy: bool,
+}
+
+impl Turns {
+    /// `at_once`: nothing is played, as when Xovê comes back after a while without news.
+    pub fn take(&mut self, rooms: Vec<(String, Seen)>, at_once: bool) -> Taken {
+        self.shown
+            .retain(|code, _| rooms.iter().any(|(room, _)| room == code));
+        let mut taken = Taken::default();
+        for (code, now) in rooms {
+            // A room seen for the first time is just as it is.
+            let new = self.shown.get(&code).filter(|_| !at_once).and_then(|was| {
+                let first = now.live && !was.live;
+                let known = was.live && !was.streams.is_empty();
+                let more = || {
+                    now.streams
+                        .iter()
+                        .position(|stream| !was.streams.contains(stream))
+                };
+                if first {
+                    Some(None)
+                } else {
+                    more().filter(|_| known).map(Some)
+                }
+            });
+            if new.is_some() && self.busy {
+                taken.held.push(code);
+                continue;
+            }
+            if let Some(stream) = new {
+                self.busy = true;
+                taken.starts = Some((code.clone(), stream));
+            }
+            self.shown.insert(code, now);
+        }
+        taken
+    }
+
+    /// What was played is over, and the next one can come.
+    pub fn done(&mut self) {
+        self.busy = false;
     }
 }
 
@@ -157,6 +227,55 @@ mod tests {
             ]
         );
         assert_eq!((plan.live, plan.around, plan.offline), (1, 2, 2));
+    }
+
+    fn seen(code: &str, live: bool, streams: &[&str]) -> (String, Seen) {
+        let streams = streams.iter().map(ToString::to_string).collect();
+        (code.into(), Seen { live, streams })
+    }
+
+    #[test]
+    fn two_rooms_go_live_one_after_the_other() {
+        let mut turns = Turns::default();
+        let quiet = || vec![seen("A", false, &[]), seen("B", false, &[])];
+        let both = || vec![seen("A", true, &[]), seen("B", true, &[])];
+        assert_eq!(turns.take(quiet(), false), Taken::default());
+        let first = turns.take(both(), false);
+        assert_eq!(first.starts, Some(("A".into(), None)));
+        assert_eq!(first.held, ["B"]);
+        // News in the middle of it changes nothing.
+        let between = turns.take(both(), false);
+        assert_eq!((between.starts, between.held), (None, vec!["B".into()]));
+        turns.done();
+        let second = turns.take(both(), false);
+        assert_eq!((second.starts, second.held), (Some(("B".into(), None)), vec![]));
+        turns.done();
+        assert_eq!(turns.take(both(), false), Taken::default());
+        // Leaving is shown at once.
+        assert_eq!(turns.take(quiet(), false), Taken::default());
+    }
+
+    #[test]
+    fn one_more_stream_in_a_live_room_says_which_one() {
+        let mut turns = Turns::default();
+        turns.take(vec![seen("A", true, &[])], false);
+        let known = vec![seen("A", true, &["Bia"])];
+        assert_eq!(
+            turns.take(known, false).starts,
+            None,
+            "I went in: they were live before"
+        );
+        let more = vec![seen("A", true, &["Leo", "Bia"])];
+        assert_eq!(turns.take(more, false).starts, Some(("A".into(), Some(0))));
+    }
+
+    #[test]
+    fn what_was_live_before_i_looked_plays_nothing() {
+        let mut turns = Turns::default();
+        let live = |code| vec![seen(code, true, &[])];
+        assert_eq!(turns.take(live("A"), false), Taken::default());
+        turns.take(vec![seen("A", false, &[])], false);
+        assert_eq!(turns.take(live("A"), true), Taken::default(), "at once");
     }
 
     #[test]

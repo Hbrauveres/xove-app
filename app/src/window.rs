@@ -1,6 +1,6 @@
 //! The window on the screen: Windows' frame with Xovê's bar, its place, full screen, and coming forward.
 use crate::{
-    AppWindow, MarkMood, Place, Scene, Showing, WindowButton,
+    App, AppWindow, MarkMood, Place, Scene, Showing, Squares, WindowButton,
     frame::{Bar, Button, Frame, News, screens},
     place::{self, Rect, Saved},
     settings, watch,

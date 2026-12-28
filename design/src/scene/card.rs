@@ -45,13 +45,13 @@ const NUMBERS_FIRST: usize = 20;
 const VALUES: usize = NUMBERS_FIRST + PRESSES * 4;
 
 /// A part of the program, and what it reads.
-struct Part {
-    pipeline: wgpu::RenderPipeline,
-    group: wgpu::BindGroup,
+pub(super) struct Part {
+    pub pipeline: wgpu::RenderPipeline,
+    pub group: wgpu::BindGroup,
 }
 
 /// Where something is drawn.
-struct Drawing {
+pub(super) struct Drawing {
     clear: wgpu::Color,
     picture: Option<wgpu::Texture>,
 }
@@ -96,36 +96,7 @@ pub struct New {
 impl Card {
     pub fn new(device: &wgpu::Device, queue: &wgpu::Queue, ground: u32) -> Self {
         let shader = device.create_shader_module(wgpu::include_wgsl!("scene.wgsl"));
-        let pipeline = |entry: &str, paint: &str, blend| {
-            device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
-                label: Some(entry),
-                layout: None,
-                vertex: wgpu::VertexState {
-                    module: &shader,
-                    entry_point: Some(entry),
-                    compilation_options: wgpu::PipelineCompilationOptions::default(),
-                    buffers: &[],
-                },
-                primitive: wgpu::PrimitiveState {
-                    topology: wgpu::PrimitiveTopology::TriangleStrip,
-                    ..Default::default()
-                },
-                depth_stencil: None,
-                multisample: wgpu::MultisampleState::default(),
-                fragment: Some(wgpu::FragmentState {
-                    module: &shader,
-                    entry_point: Some(paint),
-                    compilation_options: wgpu::PipelineCompilationOptions::default(),
-                    targets: &[Some(wgpu::ColorTargetState {
-                        format: FORMAT,
-                        blend: Some(blend),
-                        write_mask: wgpu::ColorWrites::ALL,
-                    })],
-                }),
-                multiview_mask: None,
-                cache: None,
-            })
-        };
+        let pipeline = |entry, paint, blend| pipeline(device, &shader, entry, paint, blend);
         let values = device.create_buffer(&wgpu::BufferDescriptor {
             label: Some("background's values"),
             size: (VALUES * 4) as u64,
@@ -166,7 +137,6 @@ impl Card {
                 );
                 Part { pipeline, group }
             });
-        let drawing = |clear| Drawing { clear, picture: None };
         Self {
             device: device.clone(),
             queue: queue.clone(),
@@ -178,8 +148,8 @@ impl Card {
             line,
             square,
             whole,
-            lines: drawing(GROUND),
-            banner: drawing(wgpu::Color::TRANSPARENT),
+            lines: Drawing::new(GROUND),
+            banner: Drawing::new(wgpu::Color::TRANSPARENT),
         }
     }
 
@@ -264,6 +234,44 @@ impl Card {
     }
 }
 
+/// A part of a program: where its corners go, and how it's painted over what's there.
+pub(super) fn pipeline(
+    device: &wgpu::Device,
+    shader: &wgpu::ShaderModule,
+    entry: &str,
+    paint: &str,
+    blend: wgpu::BlendState,
+) -> wgpu::RenderPipeline {
+    device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
+        label: Some(entry),
+        layout: None,
+        vertex: wgpu::VertexState {
+            module: shader,
+            entry_point: Some(entry),
+            compilation_options: wgpu::PipelineCompilationOptions::default(),
+            buffers: &[],
+        },
+        primitive: wgpu::PrimitiveState {
+            topology: wgpu::PrimitiveTopology::TriangleStrip,
+            ..Default::default()
+        },
+        depth_stencil: None,
+        multisample: wgpu::MultisampleState::default(),
+        fragment: Some(wgpu::FragmentState {
+            module: shader,
+            entry_point: Some(paint),
+            compilation_options: wgpu::PipelineCompilationOptions::default(),
+            targets: &[Some(wgpu::ColorTargetState {
+                format: FORMAT,
+                blend: Some(blend),
+                write_mask: wgpu::ColorWrites::ALL,
+            })],
+        }),
+        multiview_mask: None,
+        cache: None,
+    })
+}
+
 /// What each part of the program reads besides the values, by the numbers in `scene.wgsl`.
 const LINE: &[u32] = &[1, 2, 3, 6];
 const SQUARE: &[u32] = &[1, 4, 7];
@@ -318,8 +326,12 @@ impl Banner {
 }
 
 impl Drawing {
+    pub fn new(clear: wgpu::Color) -> Self {
+        Self { clear, picture: None }
+    }
+
     /// Its picture, when it had to be a new one: the first, or of another size.
-    fn draw(
+    pub fn draw(
         &mut self,
         device: &wgpu::Device,
         orders: &mut wgpu::CommandEncoder,

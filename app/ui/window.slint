@@ -6,13 +6,13 @@ import { Person } from "person.slint";
 import { PictureEditor, RecentPhoto } from "picture-editor.slint";
 import { Account, MyProfile, ProfileView } from "profile.slint";
 import { RoomPage } from "room.slint";
-import { Above, App, Brands, ButtonKind, Colours, Dialog, EntryKind, FadesIn, FillsScreen, Floating, Home, HomeAsk, HomeEvent, HomePart, HomePlan, HomeSpot, Keyboard, MarkMood, Motion, Place, Rail, RailHint, RailRoom, RoomFace, RoomStream, Scene, Sizes, TitleBar, ToastCard, ToastKind, Toasts, UnderLight, WindowButton } from "@design";
+import { Above, App, BarAt, Brands, ButtonKind, CardAt, Cloth, Colours, Dialog, EntryKind, FadesIn, FillsScreen, Floating, GoesLive, Home, HomeAsk, HomeEvent, HomePart, HomePlan, HomeSpot, Keyboard, MarkMood, Motion, Place, QuietAt, Rail, RailHint, RailRoom, RoomFace, RoomStream, Scene, Sizes, Squares, TitleBar, ToastCard, ToastKind, Toasts, UnderLight, WindowButton } from "@design";
 
 // What fills the window under its bar.
 // finishing: back from the browser, and the session is on its way.
 export enum Showing { opening, no-connection, too-many, crashed, sign-in, browser, finishing, is-this-you, ask, declined, pending, profile, app }
 
-export { HomeAsk, HomeEvent, HomePart, HomePlan, HomeSpot, RoomFace, RoomStream, Account, BannerColour, BannerEditor, BannerKind, BannerTab, Brands, Joining, MarkMood, MyProfile, Person, PictureEditor, Place, ProfileView, RailRoom, RecentPhoto, Scene, ToastCard, ToastKind, Toasts, UnderLight }
+export { App, BarAt, CardAt, GoesLive, QuietAt, Squares, HomeAsk, HomeEvent, HomePart, HomePlan, HomeSpot, RoomFace, RoomStream, Account, BannerColour, BannerEditor, BannerKind, BannerTab, Brands, Joining, MarkMood, MyProfile, Person, PictureEditor, Place, ProfileView, RailRoom, RecentPhoto, Scene, ToastCard, ToastKind, Toasts, UnderLight }
 
 export component AppWindow inherits Window {
     in property <Showing> showing: Showing.opening;
@@ -148,6 +148,7 @@ export component AppWindow inherits Window {
 
     keys := FillsScreen {
         on <=> root.filled;
+        Cloth { on: root.showing == Showing.app && root.open == ""; }
         // The bar comes after it, so Tab gets to the window's buttons last.
         if root.showing == Showing.app: FadesIn {
             private property <length> top: root.full-screen ? 0px : bar.height;

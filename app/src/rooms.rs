@@ -1,12 +1,13 @@
 //! The bar on the left and the page beside it: my rooms and who I am, with their pictures.
 use crate::{
-    AppWindow, HomePart, HomePlan, HomeSpot, RailRoom, RoomFace, RoomStream, UnderLight,
+    AppWindow, GoesLive, HomePart, HomePlan, HomeSpot, RailRoom, RoomFace, RoomStream, Scene, Squares,
+    UnderLight,
     person::{decoded, initials, tag},
     photo::FACE,
     trail::Trail,
 };
-use slint::{ComponentHandle, Global, Image, Model, ModelRc, SharedString, VecModel, Weak};
-use std::{cell::RefCell, collections::HashMap, rc::Rc};
+use slint::{ComponentHandle, Global, Image, Model, ModelRc, SharedString, Timer, VecModel, Weak};
+use std::{cell::RefCell, collections::HashMap, rc::Rc, time::Duration};
 use tokio::{
     runtime::Handle,
     sync::{mpsc, watch},
@@ -19,7 +20,7 @@ use xove_core::{
     rooms::{MyRoom, Role, in_order},
     status,
 };
-use xove_design::Picture;
+use xove_design::{MOVED, Picture, Seen, Turns, WENT_LIVE};
 
 /// The pictures read so far, by their address: a new picture has a new one. None while it's read, or when it can't be.
 #[derive(Default)]
@@ -158,6 +159,84 @@ fn lights(window: &AppWindow) {
     lights.on_tone(|picture| xove_design::tone_of(picture.to_rgba8_premultiplied().as_ref()));
 }
 
+/// Someone goes live: first their room goes to its place, then they're live in it, and then it's the next one's turn.
+#[derive(Clone)]
+struct Stage {
+    turns: Rc<RefCell<Turns>>,
+    /// Told when a turn is over.
+    free: mpsc::UnboundedSender<()>,
+}
+
+impl Stage {
+    /// Plays who goes live, and gives back the rows as they're to be shown: a room that waits for its turn is as it was.
+    fn take(
+        &self,
+        window: &AppWindow,
+        old: &VecModel<RailRoom>,
+        mut rows: Vec<RailRoom>,
+        at_once: bool,
+    ) -> Vec<RailRoom> {
+        let seen = rows.iter().map(|row| {
+            let streams = row
+                .streams
+                .iter()
+                .map(|one| format!("{} {}", one.name, one.camera));
+            let seen = Seen {
+                live: row.live,
+                streams: streams.collect(),
+            };
+            (row.code.to_string(), seen)
+        });
+        let still = Scene::get(window).get_still();
+        let taken = self.turns.borrow_mut().take(seen.collect(), at_once || still);
+        for row in rows
+            .iter_mut()
+            .filter(|row| taken.held.iter().any(|code| row.code == code))
+        {
+            if let Some(was) = old.iter().find(|was| was.code == row.code) {
+                (row.live, row.streams) = (was.live, was.streams);
+            }
+        }
+        if let Some((code, stream)) = taken.starts {
+            let goes = GoesLive {
+                code: code.into(),
+                stream: stream.map_or(-1, |stream| stream as i32),
+                on: false,
+            };
+            self.play(window, goes);
+        }
+        rows
+    }
+
+    fn play(&self, window: &AppWindow, goes: GoesLive) {
+        let squares = Squares::get(window);
+        squares.set_begun(false);
+        squares.set_goes(goes.clone());
+        // Only Home has something that moves first.
+        let moves = if window.get_open().is_empty() {
+            MOVED
+        } else {
+            Duration::ZERO
+        };
+        let shown = window.as_weak();
+        Timer::single_shot(moves, move || {
+            if let Some(window) = shown.upgrade() {
+                Squares::get(&window).set_goes(GoesLive { on: true, ..goes });
+            }
+        });
+        let (stage, shown) = (self.clone(), window.as_weak());
+        Timer::single_shot(moves + WENT_LIVE, move || {
+            if let Some(window) = shown.upgrade() {
+                let squares = Squares::get(&window);
+                squares.set_goes(GoesLive::default());
+                squares.set_begun(false);
+            }
+            stage.turns.borrow_mut().done();
+            let _ = stage.free.send(());
+        });
+    }
+}
+
 async fn follow(
     mut news: watch::Receiver<Now>,
     window: Weak<AppWindow>,
@@ -169,9 +248,16 @@ async fn follow(
     let (tell, mut read) = mpsc::unbounded_channel::<(String, Option<Picture>)>();
     let mut pictures = Pictures::default();
     let mut link = Link::Connecting;
+    let (free, mut turns) = mpsc::unbounded_channel();
+    let stage = Stage {
+        turns: Rc::default(),
+        free,
+    };
     loop {
         let now = news.borrow_and_update().clone();
-        if now.link == Link::Live && link != Link::Live {
+        // What happened while there was no news isn't happening now.
+        let back = now.link == Link::Live && link != Link::Live;
+        if back {
             pictures.try_again();
         }
         link = now.link;
@@ -187,11 +273,14 @@ async fn follow(
         let Some(window) = window.upgrade() else {
             return;
         };
-        show(&window, &model, &now, &pictures);
+        show_with(&window, &model, &now, &pictures, |rows| {
+            stage.take(&window, &model, rows, back)
+        });
         forget_gone(&window, &trail);
         drop(window);
         tokio::select! {
             changed = news.changed() => if changed.is_err() { return },
+            Some(()) = turns.recv() => {}
             Some((path, picture)) = read.recv() => {
                 // A slow try that failed says nothing about the one that came after it.
                 if let Some(place) = pictures.0.get_mut(&path).filter(|place| place.is_none()) {
@@ -214,12 +303,19 @@ fn open(window: &AppWindow, code: &str, now: &Now) -> bool {
     mine
 }
 
-fn show(window: &AppWindow, model: &VecModel<RailRoom>, now: &Now, pictures: &Pictures) {
+/// Shows it all as it is now. `staged` holds back the rooms that wait for their turn.
+fn show_with(
+    window: &AppWindow,
+    model: &VecModel<RailRoom>,
+    now: &Now,
+    pictures: &Pictures,
+    staged: impl FnOnce(Vec<RailRoom>) -> Vec<RailRoom>,
+) {
     let rows = in_order(&now.rooms)
         .into_iter()
         .map(|room| row(room, now, pictures))
         .collect();
-    arrange(model, rows);
+    arrange(model, staged(rows));
     place_on_home(window, model);
     let page = window.get_open();
     match model.iter().find(|room| room.code == page) {
@@ -366,9 +462,8 @@ fn in_a_row(places: &[Option<usize>]) -> Vec<usize> {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::{HomeAsk, HomeEvent, Showing};
-    use i_slint_backend_testing::{MotionPreference, set_motion_preference};
-    use std::time::Duration;
+    use crate::{App, HomeAsk, HomeEvent, MarkMood, Place, Showing};
+    use i_slint_backend_testing::{MotionPreference, mock_elapsed_time, set_motion_preference};
 
     fn room(code: &str) -> MyRoom {
         MyRoom {
@@ -417,6 +512,56 @@ mod tests {
         now.rooms.remove(1);
         show(&window, &model, &now, &none);
         assert_eq!(codes(&model), ["THREE", "ONE"]);
+    }
+
+    /// Everything at once, with nothing played.
+    fn show(window: &AppWindow, model: &VecModel<RailRoom>, now: &Now, pictures: &Pictures) {
+        show_with(window, model, now, pictures, |rows| rows);
+    }
+
+    #[test]
+    fn a_room_goes_to_its_place_before_it_goes_live_and_the_next_one_waits() {
+        let window = window();
+        Scene::get(&window).set_still(false);
+        let model = Rc::new(VecModel::default());
+        window.set_rooms(ModelRc::from(model.clone()));
+        let (free, mut turns) = mpsc::unbounded_channel();
+        let stage = Stage {
+            turns: Rc::default(),
+            free,
+        };
+        let none = Pictures::default();
+        let mut now = Now {
+            rooms: vec![room("ONE"), room("TWO")],
+            ..Now::default()
+        };
+        let show = |now: &Now| {
+            show_with(&window, &model, now, &none, |rows| {
+                stage.take(&window, &model, rows, false)
+            })
+        };
+        let live = || model.iter().map(|room: RailRoom| room.live).collect::<Vec<_>>();
+        let goes = || Squares::get(&window).get_goes();
+        show(&now);
+        assert!(goes().code.is_empty());
+        now.rooms
+            .iter_mut()
+            .for_each(|room| (room.live, room.people) = (true, 1));
+        show(&now);
+        assert_eq!(
+            (live(), goes().code.as_str(), goes().on),
+            (vec![true, false], "ONE", false)
+        );
+        // News meanwhile changes neither.
+        show(&now);
+        assert_eq!(live(), [true, false]);
+        mock_elapsed_time(MOVED);
+        assert!(goes().on);
+        assert!(turns.try_recv().is_err());
+        mock_elapsed_time(WENT_LIVE);
+        assert!(goes().code.is_empty() && turns.try_recv().is_ok());
+        show(&now);
+        assert_eq!((live(), goes().code.as_str()), (vec![true, true], "TWO"));
     }
 
     #[test]
@@ -703,6 +848,12 @@ mod tests {
             happened("Davi", "joined Friday games", "Yesterday"),
         ])));
         window.set_can_create(true);
+        window.set_in_use(true);
+        let background = xove_design::background_of!(&window);
+        // When each frame was made, and how long it took.
+        let frames = Rc::new(RefCell::new(Vec::new()));
+        let told = frames.clone();
+        background.on_frame(move |took| told.borrow_mut().push((std::time::Instant::now(), took)));
         let only = crate::setting("XOVE_ONLY").unwrap_or_default();
         window.show().unwrap();
         let shown = window.as_weak();
@@ -729,7 +880,11 @@ mod tests {
                     "none", "home", "quiet", "one", "four", "room", "other", "many", "between", "end",
                     "hint", "menu",
                 ] {
-                    if !only.is_empty() && !only.split(',').any(|one| one == name) {
+                    let asked = |what: &str| {
+                        only.split(',')
+                            .any(|one| one == what || one == format!("{what}-{size}"))
+                    };
+                    if !only.is_empty() && !asked(name) {
                         continue;
                     }
                     let mut shown = if name == "none" { vec![] } else { rooms.clone() };
@@ -800,7 +955,12 @@ mod tests {
                         .into_iter()
                         .for_each(|event| window.window().dispatch_event(event));
                     let _ = wait(900).await;
+                    let from = std::time::Instant::now();
                     let picture = window.window().take_snapshot().unwrap();
+                    println!(
+                        "{name} {size}: frames, a copy of the page takes {:?}",
+                        from.elapsed()
+                    );
                     image::RgbaImage::from_raw(
                         picture.width(),
                         picture.height(),
@@ -809,6 +969,65 @@ mod tests {
                     .unwrap()
                     .save(folder.join(format!("rooms-{name}-{size}.png")))
                     .unwrap();
+                    // Someone goes live in the second room, and then one more in the first.
+                    let steps = [("live", 1, None), ("more", 0, Some(2))];
+                    for (step, at, stream) in steps.into_iter().filter(|_| name == "one") {
+                        let before = window.get_rooms();
+                        let mut after: Vec<RailRoom> = before.iter().collect();
+                        after[at].live = true;
+                        let mut streams: Vec<_> = after[at].streams.iter().collect();
+                        if stream.is_some() {
+                            streams.push(after[3].streams.row_data(0).unwrap());
+                        }
+                        after[at].streams = ModelRc::new(VecModel::from(streams));
+                        let goes = GoesLive {
+                            code: after[at].code.clone(),
+                            stream: stream.unwrap_or(-1),
+                            on: false,
+                        };
+                        let squares = Squares::get(&window);
+                        squares.set_begun(false);
+                        squares.set_goes(goes.clone());
+                        window.set_home_plan(xove_design::home_plan!(after, window.get_home_plan().turn + 1));
+                        after
+                            .into_iter()
+                            .enumerate()
+                            .for_each(|(at, room)| before.set_row_data(at, room));
+                        frames.borrow_mut().clear();
+                        let from = std::time::Instant::now();
+                        for (moment, on) in [
+                            (300, false),
+                            (450, false),
+                            (250, true),
+                            (350, true),
+                            (400, true),
+                            (900, true),
+                            (900, true),
+                        ] {
+                            if on && !squares.get_goes().on {
+                                squares.set_goes(GoesLive {
+                                    on: true,
+                                    ..goes.clone()
+                                });
+                            }
+                            let _ = wait(moment).await;
+                            let at = from.elapsed().as_millis();
+                            let picture = window.window().take_snapshot().unwrap();
+                            image::RgbaImage::from_raw(
+                                picture.width(),
+                                picture.height(),
+                                picture.as_bytes().to_vec(),
+                            )
+                            .unwrap()
+                            .save(folder.join(format!("goes-{step}-{size}-{at:04}.png")))
+                            .unwrap();
+                        }
+                        squares.set_goes(GoesLive::default());
+                        squares.set_begun(false);
+                        let made = frames.borrow();
+                        let most = made.iter().map(|(_, took)| *took).max();
+                        println!("{step} {size}: {} frames, the slowest took {most:?}", made.len());
+                    }
                     if name == "menu" {
                         let text = slint::platform::Key::Escape.into();
                         window.window().dispatch_event(WindowEvent::KeyPressed { text });

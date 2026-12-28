@@ -1,0 +1,52 @@
+// What moves in squares once Xovê is open. It's drawn on the graphics card (`scene/page.rs`): this says what's wanted,
+// and has the pictures. Without a graphics card there are none, and everything is just there.
+
+// Someone goes live in this room: its first stream (-1), or one more, by its place in the card. First the room goes to
+// its place, and then it's `on`.
+export struct GoesLive { code: string, stream: int, on: bool }
+
+// The card it happens on, and the new picture there.
+export struct CardAt { width: length, height: length, corner: length, x: length, y: length, wide: length, tall: length }
+
+// The live cards, in the window.
+export struct QuietAt { on: bool, left: length, top: length, right: length, bottom: length }
+
+// The bar, and how far down it the room's red dot is.
+export struct BarAt { y: length, width: length, height: length, corner: length, dot: length }
+
+export global Squares {
+    in property <image> cloth;
+    in property <image> on-card;
+    in property <image> in-bar;
+    // The ring has its first picture, so what's under it can be shown.
+    in property <bool> begun;
+    in property <GoesLive> goes: { code: "", stream: -1, on: false };
+
+    in-out property <bool> home;
+    in-out property <QuietAt> quiet;
+    in-out property <CardAt> card;
+    in-out property <BarAt> bar;
+
+    // The logo in squares of this many of the screen's points, so many across, its corners this far open, and how much
+    // of it has come (`scene/logo.rs`).
+    pure callback logo(point: int, across: int, open: float, came: float) -> image;
+
+    // Its room is still on its way, with nothing new to see on it.
+    public pure function waits(code: string) -> bool { root.goes.code != "" && root.goes.code == code && !root.begun }
+    public pure function plays(code: string) -> bool { root.goes.code != "" && root.goes.code == code && root.begun }
+}
+
+// Behind everything while Home is what shows: folds of cloth in squares, slowly on their way.
+export component Cloth inherits Rectangle {
+    in property <bool> on;
+    changed on => { Squares.home = root.on; }
+    init => { Squares.home = root.on; }
+    if root.on: Image {
+        width: 100%;
+        height: 100%;
+        source: Squares.cloth;
+        image-fit: fill;
+        image-rendering: pixelated;
+        accessible-role: none;
+    }
+}

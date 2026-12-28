@@ -94,9 +94,9 @@ A window that uses any of these ends with `Above { }`, its last piece. It tells 
 ## The bar on the left, and Home
 
 - **Everything grows with the window,** in five steps: 1 at 1280 × 720 and 1.2 from 1920 × 1080 on (`App.part`).
-- **`Rail` comes out of the title bar:** no top edge, and it fades in right under it. From the top: the logo, which is Home and spreads its corners when it's pointed at; my rooms; create a room; and at the foot the icons and my face, whose menu has the way out.
-- **A room** is its picture or its first two letters. A red dot on its top right corner is someone live. That it's a favorite, or mine, is only heard by a screen reader: the bar has no sign for it.
-- **What's open and the room I'm in are two marks,** and both can be on one room. Beside what's open, Home too, the bar's own edge is lit: its line changes colour, no thicker, and a little light falls inwards, never outside the bar. The room I'm in has a soft glow around it.
+- **`Rail` comes out of the title bar:** no top edge, and it fades in right under it. From the top: the logo, in squares (`small_logo`), which is Home and spreads its corners when it's pointed at; my rooms; create a room; and at the foot the icons and my face, whose menu has the way out.
+- **A room** is its picture or its first two letters. A small red ring on its top right corner, as a neon tube, is someone live. That it's a favorite, or mine, is only heard by a screen reader: the bar has no sign for it.
+- **What's open and the room I'm in are two marks,** and both can be on one room. Beside what's open, Home too, the bar's own edge is lit: its line changes colour, no thicker, and a little light falls inwards, never outside the bar. The room I'm in has a neon frame and a soft glow around it, both in its picture's colours.
 - **Pointing at a room lights the edge beside it too,** shorter and dimmer, and it grows from its middle when the room opens. Each has its own light, in its place: none travels up or down the bar. The room gets a shade lighter and 3% bigger.
 - **The light is the picture's:** its main colour on the edge, and each side's own around it (`beside.rs`). A picture with no colour gives white, and a room with only its letters the logo's red.
 - **Only the rooms scroll.** The rest of the bar stays where it is.
@@ -108,6 +108,10 @@ A window that uses any of these ends with `Above { }`, its last piece. It tells 
 - **An empty room has no colours** until it's pointed at.
 - **A card's line** is the room's photo, its name, what it's for, and the faces of who's there: five and how many more, or three when the card is narrow. While the faces aren't known, words say how many. A screen reader always hears the count, me first: "You and 5 others are here".
 - **LIVE is a neon sign** (`LiveSign`): it flickers once as it comes on.
+- **Someone goes live in two steps:** first the room goes to its place, with nothing else moving, and then a ring of squares leaves LIVE and crosses the card, the picture grows out of squares right behind it, and a ring leaves the room's dot in the bar at the same moment. One more stream in a live room is the same, and the others make room for it first. The ring is like an LED screen: five reds, brighter in its middle, no glow and no white.
+- **Rooms go live one at a time** (`Turns`): a second one waits, as it was, until the first is done. After a while with no news from the API, everything is shown at once instead.
+- **Behind Home there's cloth in squares,** grey and slow, also behind the bar. It fades out around the live cards, so nothing competes with them. It's drawn 30 times a second, only while Home shows and the window is in use.
+- **The ring and the cloth are drawn on the graphics card** (`Squares`, `scene/page.rs`, `page.wgsl`), as what's behind the first screens is. Without one, or when Windows shows no animations, everything is just there.
 - **`Activity` is beside the cards:** who asks to join a room of mine, with the answer right there, then what happened. It keeps its place when there's nothing in it.
 - **Home's two buttons have marks that move** when they're pointed at: the logo's corners open around a plus, and a code's boxes fill one after the other.
 

@@ -12,6 +12,7 @@ const LENS: f32 = 29.4;
 const RING: f32 = 45.0;
 /// How far the corners go when they're fully open, in the logo's drawing.
 const OPENS: f32 = 7.0;
+const SMALL_OPENS: f32 = 10.0;
 
 const WHITE: [f32; 3] = [255.0, 255.0, 255.0];
 const RED: [f32; 3] = [255.0, 79.0, 77.0];
@@ -86,6 +87,42 @@ fn to_line([x, y]: [f32; 2], from: [f32; 2], to: [f32; 2]) -> f32 {
     (x - from[0] - along * way[0]).hypot(y - from[1] - along * way[1])
 }
 
+/// The same logo for the bar, where it's small: `across` squares from side to side, with two more on each side for its
+/// corners to open into. The fewer they are, the softer its edges.
+pub fn small_logo(point: u32, across: u32, open: f32, came: f32) -> Picture {
+    let all = across + 4;
+    let unit = TALL / across as f32;
+    let soft = unit * 1.55;
+    let middle = (all / 2) as f32;
+    let mut picture = Picture::new(all * point, all * point);
+    let dim = if point > 2 { 0.3 } else { 0.45 };
+    for (index, drawn) in picture.make_mut_slice().iter_mut().enumerate() {
+        let (x, y) = (index as u32 % (all * point), index as u32 / (all * point));
+        let [a, b] = [x / point, y / point].map(|cell| (cell as f32 - middle) * unit);
+        let far = a.hypot(b);
+        let at = [a.abs() - open * SMALL_OPENS, b.abs() - open * SMALL_OPENS];
+        let corner = to_line(at, [66.0, 68.0], [66.0, 45.0]).min(to_line(at, [66.0, 68.0], [43.0, 68.0]));
+        let lens = (LENS + soft * 0.5 - far) / soft;
+        let ring = 1.12 - (far - RING - 1.0).abs() / (soft * 0.86);
+        let corner = 1.12 - corner / (soft * 0.86);
+        let most = lens.max(ring).max(corner).min(1.0);
+        if most <= 0.06 {
+            continue;
+        }
+        let red = (lens >= ring && lens >= corner) || (corner > ring && a > 0.0 && b < 0.0);
+        let colour = if red { RED } else { [245.0, 245.0, 246.0] };
+        let here = (came * 1.8 - far / TALL).clamp(0.0, 1.0);
+        let mut solid = (most * 1.1).min(1.0) * here * here * (3.0 - 2.0 * here);
+        if x % point == point - 1 || y % point == point - 1 {
+            solid *= dim;
+        }
+        let [r, g, b] = colour.map(|part| (part * solid).round() as u8);
+        let a = (solid * 255.0).round() as u8;
+        *drawn = Rgba8Pixel { r, g, b, a };
+    }
+    picture
+}
+
 /// The most points a square can have for the mark to be about this tall, and never less than 2.
 pub fn point_for(tall: f32) -> u32 {
     ((tall / ACROSS as f32).round() as u32).max(2)
@@ -144,6 +181,20 @@ mod tests {
     #[test]
     fn its_squares_are_whole_points_at_every_size() {
         assert_eq!([48.0, 72.0, 96.0, 144.0].map(point_for), [2, 3, 4, 6]);
+    }
+
+    #[test]
+    fn the_bars_is_the_same_logo_in_fewer_squares() {
+        for across in [17, 19, 21] {
+            let logo = small_logo(2, across, 0.0, 1.0);
+            let at = |column: u32, row: u32| logo.as_slice()[(row * 2 * logo.width() + column * 2) as usize];
+            let (middle, end) = ((across + 4) / 2, across + 1);
+            let red = |point: Rgba8Pixel| point.a > 100 && point.g < point.r / 2;
+            assert!(red(at(middle, middle)) && red(at(end, 2)), "{across}");
+            for (column, row) in [(2, 2), (2, end), (end, end)] {
+                assert!(at(column, row).g > 100, "{across}: {column}, {row}");
+            }
+        }
     }
 
     #[test]

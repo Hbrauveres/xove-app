@@ -10,6 +10,7 @@ import { FadesIn } from "motion.slint";
 import { Body, Press } from "press.slint";
 import { RailRoom, RoomFace, RoomStream } from "rail.slint";
 import { Scrolls } from "scroll.slint";
+import { QuietAt, Squares } from "squares.slint";
 import { Colours, Motion, Sizes, Space, Type } from "tokens.slint";
 import { Words } from "words.slint";
 
@@ -68,7 +69,8 @@ component Faces inherits HorizontalLayout {
     for face[index] in root.faces: Rectangle {
         private property <bool> fits: index < root.most;
         visible: self.fits;
-        width: self.fits ? Sizes.home-face-edge * root.part : 0px;
+        // One that isn't there takes back what being over the last one gives.
+        width: (self.fits ? Sizes.home-face-edge : Sizes.home-face-over) * root.part;
         Rectangle {
             width: Sizes.home-face-edge * root.part;
             height: self.width;
@@ -128,6 +130,34 @@ export component RoomCard inherits Rectangle {
     private property <float> part: App.part;
     private property <bool> offline: root.place == HomePart.offline;
     private property <bool> lit: press.pointed || press.ringed;
+    // Someone goes live in it: first it goes to its place with nothing new to see, and then the ring brings it.
+    private property <bool> waits: Squares.waits(root.room.code);
+    private property <bool> plays: Squares.plays(root.room.code);
+    private property <int> new-one: Squares.goes.stream;
+    private property <bool> goes: Squares.goes.on && Squares.goes.code == root.room.code;
+    changed goes => { self.tell(); }
+    changed width => { self.tell(); }
+    changed height => { self.tell(); }
+    function tell() {
+        if root.goes {
+            Squares.card = { width: root.width, height: root.height, corner: root.border-radius, x: root.new-one < 0 ? 0px : Sizes.line + root.across-of(root.new-one), y: root.new-one < 0 ? 0px : Sizes.line + root.down-of(root.new-one), wide: root.new-one < 0 ? root.width : root.wide-of(), tall: root.new-one < 0 ? root.preview : root.tall-of(root.new-one) };
+        }
+    }
+
+    // Its streams: two side by side; three are one tall and two over each other; four are two by two. No more fit.
+    private property <int> many: min(root.room.streams.length, Sizes.home-streams);
+    private property <length> half-wide: (root.width - 2 * Sizes.line - Space.hair) / 2;
+    private property <length> half-tall: (root.preview - Sizes.line - Space.hair) / 2;
+    pure function across-of(index: int) -> length {
+        (root.many == 3 ? index > 0 : mod(index, 2) == 1) ? root.half-wide + Space.hair : 0px
+    }
+    pure function down-of(index: int) -> length {
+        (root.many == 3 ? index == 2 : index > 1) ? root.half-tall + Space.hair : 0px
+    }
+    pure function wide-of() -> length { root.many > 1 ? root.half-wide : root.width - 2 * Sizes.line }
+    pure function tall-of(index: int) -> length {
+        root.many == 4 || (root.many == 3 && index > 0) ? root.half-tall : root.preview - Sizes.line
+    }
     private property <length> line: (root.offline ? Sizes.home-offline-line : Sizes.home-line) * root.part;
 
     border-radius: Sizes.card-corner * root.part;
@@ -164,22 +194,15 @@ export component RoomCard inherits Rectangle {
         background: Colours.ground;
         clip: true;
         for stream[index] in root.room.streams: StreamTile {
-            // Two side by side; three are one tall and two over each other; four are two by two. No more fit.
-            private property <int> many: min(root.room.streams.length, Sizes.home-streams);
-            private property <bool> across: self.many > 1;
-            private property <bool> down: self.many == 4 || (self.many == 3 && index > 0);
-            private property <bool> second: self.many == 3 ? index == 2 : index > 1;
-            private property <bool> right: self.many == 3 ? index > 0 : mod(index, 2) == 1;
-            private property <length> half-wide: (parent.width - Space.hair) / 2;
-            private property <length> half-tall: (parent.height - Space.hair) / 2;
             stream: stream;
-            visible: index < Sizes.home-streams;
-            x: self.across && self.right ? self.half-wide + Space.hair : 0px;
-            y: self.down && self.second ? self.half-tall + Space.hair : 0px;
-            width: self.across ? self.half-wide : parent.width;
-            height: self.down ? self.half-tall : parent.height;
+            visible: index < Sizes.home-streams && !(root.waits && (root.new-one < 0 || root.new-one == index));
+            x: root.across-of(index);
+            y: root.down-of(index);
+            width: root.wide-of();
+            height: root.tall-of(index);
+            // The others make room for a new one.
+            animate x, y, width, height { duration: root.waits && root.new-one >= 0 && index != root.new-one ? Motion.home-moves : 0ms; easing: Motion.home-way; }
         }
-        LiveSign { x: Sizes.home-inset * root.part; y: self.x; }
     }
     HorizontalLayout {
         y: parent.height - root.line;
@@ -211,7 +234,20 @@ export component RoomCard inherits Rectangle {
             Faces { faces: root.room.faces; people: root.room.people; most: root.narrow ? Sizes.home-faces-few : Sizes.home-faces; }
         }
     }
+    if root.plays && root.place == HomePart.live: Image {
+        width: 100%;
+        height: 100%;
+        source: Squares.on-card;
+        image-fit: fill;
+        accessible-role: none;
+    }
+    // Over the ring, which starts from it.
+    if root.place == HomePart.live && !(root.waits && root.new-one < 0) && !root.plays: LiveSign { x: Sizes.home-inset * root.part; y: self.x; }
+    if root.place == HomePart.live && root.plays: LiveSign { x: Sizes.home-inset * root.part; y: self.x; strikes: true; }
 }
+
+// Gives the background where the live cards are.
+component Quiet { in-out property <QuietAt> at <=> Squares.quiet; }
 
 component PartName inherits Words {
     in property <string> name;
@@ -489,6 +525,21 @@ export component Home inherits Rectangle {
         fades: Sizes.page-fades * root.part;
         Rectangle {
             height: root.tall + Sizes.page-side * root.part;
+            Quiet {
+                at: {
+                    on: root.plan.live > 0,
+                    left: cards.absolute-position.x,
+                    top: cards.absolute-position.y,
+                    right: cards.absolute-position.x + cards.width,
+                    bottom: cards.absolute-position.y + cards.height,
+                };
+            }
+            cards := Rectangle {
+                x: 0;
+                y: root.named;
+                width: root.wide;
+                height: max(0px, root.plan.live * (root.live-tall + root.gap) - root.gap);
+            }
             for part in [
                 { name: @tr("Live now"), many: root.plan.live, y: 0px, line: false },
                 { name: @tr("Hanging around"), many: root.plan.around, y: root.around-y, line: false },

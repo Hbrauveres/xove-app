@@ -6,15 +6,14 @@ import { Words } from "words.slint";
 
 // LIVE, as a neon sign over a room's pictures.
 export component LiveSign inherits Rectangle {
-    // It's a sign that comes on: it flickers once.
-    in property <bool> on: true;
+    // It has just come on: it flickers once.
+    in property <bool> strikes;
     private property <float> part: App.part;
     private property <float> way: 0;
-    private property <float> light: !root.on ? 0 : root.way >= 1 ? 1 : root.way < 0.08 ? 0.9 : root.way < 0.26 ? 0.12
+    private property <float> light: !root.strikes || root.way >= 1 ? 1 : root.way < 0.08 ? 0.9 : root.way < 0.26 ? 0.12
         : root.way < 0.38 ? 1 : root.way < 0.55 ? 0.4 : 1;
-    init => { root.way = root.on ? 1 : 0; }
-    changed on => { root.way = root.on ? 1 : 0; }
-    animate way { duration: root.on ? Motion.strikes : 0ms; }
+    init => { root.way = 1; }
+    animate way { duration: Motion.strikes; }
 
     width: said.preferred-width + 2 * Space.snug * root.part;
     height: Sizes.live-sign * root.part;

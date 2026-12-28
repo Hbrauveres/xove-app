@@ -5,13 +5,17 @@ mod banner;
 mod card;
 mod logo;
 mod moves;
+mod page;
 
 pub use banner::whole as whole_banner;
+pub use logo::small_logo;
 pub use moves::{Look, Mood};
+pub use page::{Goes, PageDrawn, PageWanted};
 
 use card::{Card, Room};
 use moves::Moves;
-use slint::{ComponentHandle, GraphicsAPI, Image, RenderingState, Window};
+use page::{Page, PageCard};
+use slint::{ComponentHandle, GraphicsAPI, Image, RenderingState, Timer, Window};
 use std::{
     cell::{Cell, RefCell},
     hash::{BuildHasher, RandomState},
@@ -46,6 +50,8 @@ pub struct Wanted {
     pub follows_mouse: bool,
     /// How many of Slint's pixels one of the drawing's is.
     pub part: f32,
+    /// And once Xovê is open, what its page has.
+    pub page: PageWanted,
 }
 
 /// What it gives the window to show: only what's new.
@@ -54,7 +60,11 @@ pub struct Drawn {
     pub lines: Option<Image>,
     pub banner: Option<Image>,
     pub mark: Option<Image>,
+    pub page: PageDrawn,
 }
+
+/// The cloth moves so slowly that this often is enough, and it's half the work.
+const CLOTH: Duration = Duration::from_millis(33);
 
 /// Does something with the window, while there's one.
 type WithWindow = Box<dyn Fn(&dyn Fn(&Window))>;
@@ -68,6 +78,9 @@ struct Inner {
     window: WithWindow,
     moves: RefCell<Moves>,
     moving: Cell<bool>,
+    page: RefCell<Page>,
+    /// The next picture of the cloth is on its way.
+    waits: Cell<bool>,
     /// How many of Slint's pixels one of the drawing's is.
     part: Cell<f32>,
     /// When it last moved.
@@ -98,6 +111,8 @@ impl Background {
             }),
             moves: RefCell::new(Moves::new(Look::OPENING)),
             moving: Cell::default(),
+            page: RefCell::default(),
+            waits: Cell::default(),
             part: Cell::new(1.0),
             last: Cell::default(),
             banner: RefCell::default(),
@@ -114,7 +129,7 @@ impl Background {
             .window()
             .set_rendering_notifier(move |state, api| match (state, api) {
                 (RenderingState::RenderingSetup, GraphicsAPI::WGPU30 { device, queue, .. }) => {
-                    card = Some(Card::new(device, queue, ground));
+                    card = Some((Card::new(device, queue, ground), PageCard::new(device, queue)));
                     drawn.0.banner.take();
                 }
                 (RenderingState::RenderingTeardown, _) => card = None,
@@ -123,9 +138,15 @@ impl Background {
                     if let Some(told) = drawn.0.on_frame.borrow_mut().as_mut() {
                         told(drawn.0.took.get());
                     }
-                    if let (Some(card), Some(window)) = (&mut card, weak.upgrade()) {
+                    if let (Some((card, page)), Some(window)) = (&mut card, weak.upgrade()) {
                         let wanted = wanted(&window);
-                        if let Some(new) = drawn.draw(card, window.window(), wanted) {
+                        let new = if wanted.shown {
+                            drawn.draw(card, window.window(), wanted)
+                        } else {
+                            drawn.0.moves.borrow_mut().leave();
+                            drawn.draw_page(page, window.window(), &wanted)
+                        };
+                        if let Some(new) = new {
                             show(&window, new);
                         }
                     }
@@ -145,12 +166,6 @@ impl Background {
     fn draw(&self, card: &mut Card, window: &Window, mut wanted: Wanted) -> Option<Drawn> {
         let this = &self.0;
         let mut moves = this.moves.borrow_mut();
-        if !wanted.shown {
-            this.moving.set(false);
-            this.last.set(None);
-            moves.leave();
-            return None;
-        }
         if moves.is_still() != wanted.still {
             moves.keep_still(wanted.still);
         }
@@ -182,6 +197,46 @@ impl Background {
             lines: new.lines,
             banner: new.banner.or(dropped.then(Image::default)),
             mark: self.mark(logo::point_for(MARK * room.scale), &moves),
+            page: PageDrawn::default(),
+        })
+    }
+
+    /// What's on the page once Xovê is open. It's drawn whenever the window is, and asks for that only while something
+    /// moves.
+    fn draw_page(&self, card: &mut PageCard, window: &Window, wanted: &Wanted) -> Option<Drawn> {
+        let this = &self.0;
+        if !wanted.page.home && wanted.page.goes.is_none() {
+            this.moving.set(false);
+            this.last.set(None);
+            *this.page.borrow_mut() = Page::default();
+            return None;
+        }
+        let now = Instant::now();
+        // After a while with nothing drawn it goes on from where it was.
+        let by = this
+            .last
+            .replace(Some(now))
+            .map_or(Duration::ZERO, |last| now - last);
+        let mut page = this.page.borrow_mut();
+        let rings = page.advance(&wanted.page, by.min(Duration::from_millis(100)), wanted.still);
+        this.moving.set(rings);
+        if !rings && wanted.in_use && !wanted.still && !this.waits.replace(true) {
+            let again = self.clone();
+            Timer::single_shot(CLOTH, move || {
+                again.0.waits.set(false);
+                again.again();
+            });
+        }
+        let size = window.size();
+        let page = card.draw(
+            [size.width, size.height],
+            window.scale_factor(),
+            &wanted.page,
+            &page,
+        );
+        Some(Drawn {
+            page,
+            ..Drawn::default()
         })
     }
 
@@ -257,11 +312,37 @@ impl Background {
 macro_rules! background_of {
     ($window:expr) => {{
         use slint::Global as _;
+        Squares::get($window).on_logo(|point, across, open, came| {
+            let sides = [point, across].map(|side| side.clamp(1, 64) as u32);
+            slint::Image::from_rgba8_premultiplied($crate::small_logo(sides[0], sides[1], open, came))
+        });
         let background = $crate::Background::behind(
             $window,
             |window| {
                 let scene = Scene::get(window);
                 let banner = scene.get_banner_of();
+                let squares = Squares::get(window);
+                let (quiet, goes) = (squares.get_quiet(), squares.get_goes());
+                let (card, bar) = (squares.get_card(), squares.get_bar());
+                let page = $crate::PageWanted {
+                    home: squares.get_home(),
+                    part: App::get(window).get_part(),
+                    quiet: quiet
+                        .on
+                        .then_some([quiet.left, quiet.top, quiet.right, quiet.bottom]),
+                    goes: goes.on.then(|| $crate::Goes {
+                        card: if squares.get_home() {
+                            [card.width, card.height]
+                        } else {
+                            [0.0; 2]
+                        },
+                        corner: card.corner,
+                        grows: [card.x, card.y, card.wide, card.tall],
+                        bar: [bar.width, bar.height],
+                        bar_corner: bar.corner,
+                        dot: bar.dot - bar.y,
+                    }),
+                };
                 let theirs = matches!(scene.get_place(), Place::Person | Place::Profile);
                 $crate::Wanted {
                     shown: scene.get_shown(),
@@ -290,6 +371,7 @@ macro_rules! background_of {
                     by_hand: scene.get_by_hand(),
                     follows_mouse: scene.get_follows_mouse(),
                     part: scene.get_part(),
+                    page,
                 }
             },
             |window, new| {
@@ -302,6 +384,19 @@ macro_rules! background_of {
                 }
                 if let Some(mark) = new.mark {
                     scene.set_mark(mark);
+                }
+                let (squares, page) = (Squares::get(window), new.page);
+                if let Some(cloth) = page.cloth {
+                    squares.set_cloth(cloth);
+                }
+                if let Some(on_card) = page.on_card {
+                    squares.set_on_card(on_card);
+                }
+                if let Some(in_bar) = page.in_bar {
+                    squares.set_in_bar(in_bar);
+                }
+                if page.begun && !squares.get_begun() {
+                    squares.set_begun(true);
                 }
             },
         );
