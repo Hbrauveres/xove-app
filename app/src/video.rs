@@ -151,3 +151,25 @@ async fn route(room: &Room) -> Option<Route> {
             })
         })
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::pin::pin;
+    use tokio::{io::AsyncReadExt, net::TcpListener};
+
+    /// What every encrypted connection starts with.
+    const HELLO: u8 = 0x16;
+
+    #[tokio::test]
+    async fn a_wss_address_is_reached_encrypted() {
+        let server = TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let address = format!("wss://{}", server.local_addr().unwrap());
+        let mut join = pin!(Room::connect(&address, "token", RoomOptions::default()));
+        let first = async { server.accept().await.unwrap().0.read_u8().await.unwrap() };
+        tokio::select! {
+            first = first => assert_eq!(first, HELLO),
+            refused = &mut join => panic!("never sent: {}", refused.err().unwrap()),
+        }
+    }
+}

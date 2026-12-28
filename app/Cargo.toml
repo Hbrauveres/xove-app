@@ -10,7 +10,8 @@ workspace = true
 
 [dependencies]
 image = { version = "0.25", default-features = false, features = ["jpeg", "png"] }
-livekit = "0.15.0"
+# Without `rustls`, only `ws://` is reached. The same certificates as the API's calls, in `core`.
+livekit = { version = "0.15.0", features = ["rustls-tls-webpki-roots"] }
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
 # `unstable-winit-030`: the window under Slint's, for Windows' frame. It moves only with Slint.
