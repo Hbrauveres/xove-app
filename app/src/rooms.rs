@@ -7,7 +7,12 @@ use crate::{
     trail::Trail,
 };
 use slint::{ComponentHandle, Global, Image, Model, ModelRc, SharedString, Timer, VecModel, Weak};
-use std::{cell::RefCell, collections::HashMap, rc::Rc, time::Duration};
+use std::{
+    cell::RefCell,
+    collections::{HashMap, VecDeque},
+    rc::Rc,
+    time::Duration,
+};
 use tokio::{
     runtime::Handle,
     sync::{mpsc, watch},
@@ -152,17 +157,34 @@ fn forget_gone(window: &AppWindow, trail: &Been) {
 /// What's made from the rooms' pictures: their light in the bar, and the picture of an empty room on Home.
 fn lights(window: &AppWindow) {
     let lights = UnderLight::get(window);
-    let from = |picture: Image, draw: fn(Option<&Picture>) -> Picture| {
-        let picture = picture.to_rgba8_premultiplied();
-        Image::from_rgba8_premultiplied(draw(picture.as_ref()))
-    };
-    lights.on_without_colour(|picture| {
-        let grey = picture.to_rgba8_premultiplied();
-        let grey = grey.as_ref().map(xove_design::without_colour);
+    lights.on_without_colour(once_each(|picture| {
+        let grey = picture.map(xove_design::without_colour);
         grey.map(Image::from_rgba8_premultiplied).unwrap_or_default()
-    });
-    lights.on_around(move |picture| from(picture, xove_design::glow_around));
-    lights.on_tone(|picture| xove_design::tone_of(picture.to_rgba8_premultiplied().as_ref()));
+    }));
+    lights.on_around(once_each(|picture| {
+        Image::from_rgba8_premultiplied(xove_design::glow_around(picture))
+    }));
+    lights.on_tone(once_each(xove_design::tone_of));
+}
+
+/// What `make` makes of a picture, worked out once for each. Slint asks again whenever anything of a room changes, and
+/// its picture is seldom what did.
+fn once_each<T: Clone>(make: impl Fn(Option<&Picture>) -> T) -> impl Fn(Image) -> T {
+    /// More than the rooms of almost anyone. Past it, the first one goes.
+    const KEPT: usize = 64;
+    let made: RefCell<VecDeque<(Image, T)>> = RefCell::default();
+    move |picture| {
+        let mut made = made.borrow_mut();
+        if let Some((_, known)) = made.iter().find(|(of, _)| *of == picture) {
+            return known.clone();
+        }
+        let new = make(picture.to_rgba8_premultiplied().as_ref());
+        if made.len() == KEPT {
+            made.pop_front();
+        }
+        made.push_back((picture, new.clone()));
+        new
+    }
 }
 
 /// Someone goes live: first their room goes to its place, then they're live in it, and then it's the next one's turn.
@@ -550,6 +572,27 @@ mod tests {
     /// Everything at once, with nothing played.
     fn show(window: &AppWindow, model: &VecModel<RailRoom>, now: &Now, pictures: &Pictures) {
         show_with(window, model, now, pictures, |rows| rows);
+    }
+
+    #[test]
+    fn a_pictures_light_is_worked_out_once() {
+        let times = Rc::new(RefCell::new(0));
+        let count = times.clone();
+        let light = once_each(move |_| {
+            *count.borrow_mut() += 1;
+            *count.borrow()
+        });
+        let picture = || Image::from_rgba8_premultiplied(Picture::new(2, 2));
+        let (one, other) = (picture(), picture());
+        assert_eq!(
+            [&one, &other, &one, &other].map(|of| light(of.clone())),
+            [1, 2, 1, 2]
+        );
+        // It doesn't grow for ever.
+        (0..64).for_each(|_| {
+            light(picture());
+        });
+        assert_eq!((light(one), *times.borrow()), (67, 67));
     }
 
     #[test]
@@ -1114,8 +1157,14 @@ mod tests {
                         squares.set_goes(GoesLive::default());
                         squares.set_begun(false);
                         let made = frames.borrow();
-                        let most = made.iter().map(|(_, took)| *took).max();
-                        println!("{step} {size}: {} frames, the slowest took {most:?}", made.len());
+                        let mut slow: Vec<_> = made.iter().filter(|(_, took)| took.as_millis() > 8).collect();
+                        slow.sort_by_key(|(_, took)| std::cmp::Reverse(*took));
+                        let slow: Vec<_> = slow
+                            .iter()
+                            .take(4)
+                            .map(|(at, took)| format!("{took:?} at {:?}", *at - from))
+                            .collect();
+                        println!("{step} {size}: {} frames, those over 8 ms: {slow:?}", made.len());
                     }
                     if name == "menu" {
                         let text = slint::platform::Key::Escape.into();
