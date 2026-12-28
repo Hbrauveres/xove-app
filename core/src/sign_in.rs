@@ -578,6 +578,27 @@ mod tests {
     }
 
     #[tokio::test(start_paused = true)]
+    async fn a_link_to_a_room_isnt_lost_while_a_sign_in_ends() {
+        let mut here = here().await;
+        here.desk.start();
+        pass(0).await;
+        here.opened();
+        // Both wait at once: the second is there while the first is traded.
+        here.desk.link(format!("xove-dev://signed-in?code={CODE}"));
+        here.desk.link("xove-dev://room?code=K7Q2PX9M".into());
+        pass(0).await;
+        let sent = Sent {
+            code: "K7Q2PX9M".into(),
+            invite: false,
+        };
+        let mut shown = false;
+        while let Ok(what) = here.to_do.try_recv() {
+            shown |= what == Do::Show(sent.clone());
+        }
+        assert!(shown);
+    }
+
+    #[tokio::test(start_paused = true)]
     async fn any_other_link_changes_nothing() {
         let mut here = here().await;
         here.desk.start();

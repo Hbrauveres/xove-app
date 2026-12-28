@@ -16,22 +16,16 @@ pub fn for_whom(window: &AppWindow, email: &str) {
     if !email.is_empty() && joining.get_whose() != email {
         joining.set_whose(email.into());
         joining.set_message(SharedString::default());
-        joining.set_invite(joining.get_sent());
-        joining.set_sent(SharedString::default());
+        joining.set_invite(SharedString::default());
         joining.set_failed(SharedString::default());
         joining.set_sending(false);
     }
 }
 
-/// A code from a link goes in their request, whether this screen is theirs already or not yet.
-pub fn invited(window: &AppWindow, code: &str) {
-    let joining = Joining::get(window);
-    let email = window.get_email();
-    if !email.is_empty() && joining.get_whose() == email {
-        joining.set_invite(code.into());
-    } else {
-        joining.set_sent(code.into());
-    }
+/// A code from a link goes in the request of whoever is signed in, whose screen this may not be yet.
+pub fn invited(window: &AppWindow, email: &str, code: &str) {
+    for_whom(window, email);
+    Joining::get(window).set_invite(code.into());
 }
 
 pub fn connect(window: &AppWindow, work: &Handle, api: &Api, core: &Core) {

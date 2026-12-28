@@ -127,15 +127,19 @@ impl Api {
         let call = self.request(Method::GET, &format!("/api/invites/{code}"))?;
         let answer = call.timeout(PATIENCE).send().await;
         if missing(&answer) {
-            let door = self.request(Method::GET, &format!("/api/doors/{code}"))?;
-            let answer = door.timeout(PATIENCE).send().await;
-            // Neither: it was never said which of the two it is.
-            if missing(&answer) {
-                return Err(Problem::Refused(NOTHING.into()));
-            }
-            return read(answered(answer).await?).await.map(Opens::Door);
+            return self.opens_a_room(code).await;
         }
         read(answered(answer).await?).await.map(Opens::Invite)
+    }
+
+    /// For a code that can't be an invite's, such as one from a room's link.
+    pub async fn opens_a_room(&self, code: &str) -> Result<Opens, Problem> {
+        let door = self.request(Method::GET, &format!("/api/doors/{code}"))?;
+        let answer = door.timeout(PATIENCE).send().await;
+        if missing(&answer) {
+            return Err(Problem::Refused(NOTHING.into()));
+        }
+        read(answered(answer).await?).await.map(Opens::Door)
     }
 
     pub async fn door(&self, room: &str) -> Result<Door, Problem> {

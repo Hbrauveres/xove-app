@@ -108,6 +108,13 @@ export component AppWindow inherits Window {
         let from-settings = RoomSettings.page != SettingsPage.none;
         // Whatever is asked is about where I was.
         about-rooms.close-all();
+        if root.next-gate != GateStep.none {
+            // A link brings its card at any time, and nothing stays over it.
+            if !NewRoom.busy {
+                about-rooms.close-create();
+            }
+            signing-out.close();
+        }
         Gate.step = root.next-gate;
         if root.next-page != SettingsPage.none {
             root.open-settings();
