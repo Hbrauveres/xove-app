@@ -9,8 +9,8 @@ use std::time::Duration;
 const DRAWN: f32 = 1.2;
 const VALUES: usize = 36;
 /// How long the ring takes on the card, and in the bar.
-const ON_CARD: f32 = 1.4;
-const IN_BAR: f32 = 1.6;
+const ON_CARD: f32 = 1.0;
+const IN_BAR: f32 = 1.0;
 /// How far it goes in the bar, and its middle there, from the bar's left.
 const BAR_REACH: f32 = 230.0;
 const BAR_MIDDLE: f32 = 48.0;

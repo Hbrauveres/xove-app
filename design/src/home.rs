@@ -83,7 +83,7 @@ pub fn plan(rooms: impl IntoIterator<Item = (u32, bool)>) -> Plan {
 /// A card is in its new place after this long, and only then does its room go live there.
 pub const MOVED: Duration = Duration::from_millis(680);
 /// And this long after that, the ring and the picture behind it are done.
-pub const WENT_LIVE: Duration = Duration::from_millis(2600);
+pub const WENT_LIVE: Duration = Duration::from_millis(1800);
 
 /// Who's live in a room, as far as is known: the API says it only for the room I'm in.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
