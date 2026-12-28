@@ -1,3 +1,4 @@
+import { Keyboard } from "press.slint";
 import { Colours, Motion, Sizes } from "tokens.slint";
 
 // What doesn't fit scrolls inside its own piece, and nothing around it moves: the wheel over it, the keyboard, which
@@ -19,6 +20,9 @@ export component Scrolls inherits Rectangle {
     out property <length> whole: inside.preferred-height;
     // It's all there soon after the first of it is hidden, or what's cut would show.
     private property <length> fades-in: root.fades / 5;
+    // What the keyboard comes to stops at the edge, and has to be seen whole.
+    private property <float> dims: Keyboard.in-use ? 0 : 1;
+    animate dims { duration: Motion.touch; }
     private property <bool> needed: root.whole > root.height;
 
     border-radius: root.round ? root.corner : 0px;
@@ -47,7 +51,7 @@ export component Scrolls inherits Rectangle {
         width: parent.width - 2 * root.beside;
         y: -Sizes.line;
         height: root.fades + Sizes.line;
-        opacity: clamp(-page.content-y / root.fades-in, 0, 1);
+        opacity: root.dims * clamp(-page.content-y / root.fades-in, 0, 1);
         background: @linear-gradient(180deg, root.behind 0%, root.behind.with-alpha(0) 100%);
     }
     if root.needed && root.fades > 0: Rectangle {
@@ -55,7 +59,7 @@ export component Scrolls inherits Rectangle {
         width: parent.width - 2 * root.beside;
         y: parent.height - root.fades;
         height: root.fades + Sizes.line;
-        opacity: clamp((page.content-height - page.height + page.content-y) / root.fades-in, 0, 1);
+        opacity: root.dims * clamp((page.content-height - page.height + page.content-y) / root.fades-in, 0, 1);
         background: @linear-gradient(0deg, root.behind 0%, root.behind.with-alpha(0) 100%);
     }
 

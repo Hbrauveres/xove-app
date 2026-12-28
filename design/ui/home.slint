@@ -1,11 +1,12 @@
-// Home: my rooms, each with who's in it and a way in.
+// Home: my rooms, each a card with who's in it, which opens the room.
 import { App } from "app.slint";
 import { Button, ButtonKind, Pill } from "button.slint";
 import { Chip } from "marks.slint";
 import { FadesIn } from "motion.slint";
+import { Press } from "press.slint";
 import { RailRoom } from "rail.slint";
 import { Scrolls } from "scroll.slint";
-import { Colours, Sizes, Space, Type } from "tokens.slint";
+import { Colours, Motion, Sizes, Space, Type } from "tokens.slint";
 import { Words } from "words.slint";
 
 export component RoomCard inherits Rectangle {
@@ -19,17 +20,30 @@ export component RoomCard inherits Rectangle {
     height: root.preview / Sizes.card-preview-shape + 2 * Sizes.card-side * root.part;
     border-radius: Sizes.card-corner * root.part;
     border-width: Sizes.line;
-    border-color: Colours.line;
-    background: Colours.panel;
-    accessible-role: groupbox;
-    accessible-label: root.room.name;
+    border-color: press.pointed || press.pressed ? Colours.line-lit : root.in-it ? Colours.veil-line : Colours.line;
+    background: Colours.shade(root.in-it ? Colours.raised-shades : Colours.panel-shades, press.pointed, press.pressed);
+    animate background, border-color { duration: Motion.touch; }
+    accessible-role: button;
+    accessible-label: root.in-it ? @tr("Return to {}", root.room.name) : @tr("Enter {}", root.room.name);
+    accessible-description: root.who;
+    accessible-action-default => { press.act(); }
+
+    private property <string> who: root.room.people == 0 ? @tr("Nobody is here") : root.room.people == 1 ? @tr("1 person is here") : @tr("{} people are here", root.room.people);
+
+    press := Press {
+        corner: root.border-radius;
+        // The list ends where the card does: outside it, the outline would be cut.
+        ring-gap: -Sizes.ring;
+        done => { root.enter(); }
+    }
 
     Rectangle {
         x: Sizes.card-side * root.part;
         width: root.preview;
         height: root.preview / Sizes.card-preview-shape;
         border-radius: Sizes.card-preview-corner * root.part;
-        background: Colours.raised;
+        background: root.in-it ? Colours.high : Colours.raised;
+        animate background { duration: Motion.touch; }
         clip: true;
         if root.room.picture.width > 0: Image { width: 100%; height: 100%; source: root.room.picture; image-fit: cover; }
         if root.room.picture.width == 0: Words {
@@ -48,25 +62,34 @@ export component RoomCard inherits Rectangle {
     VerticalLayout {
         x: (Sizes.card-side + Sizes.card-gap) * root.part + root.preview;
         y: (parent.height - self.height) / 2;
-        width: way-in.x - self.x - Sizes.card-gap * root.part;
+        width: here.x - self.x - Sizes.card-gap * root.part;
         height: self.preferred-height;
         spacing: Space.small * root.part;
         Words { text: root.room.name; style: Type.sized(Type.heading, root.part); overflow: elide; }
         Words {
-            text: root.room.people == 0 ? @tr("Nobody is here") : root.room.people == 1 ? @tr("1 person is here") : @tr("{} people are here", root.room.people);
+            text: root.who;
             style: Type.sized(Type.field, root.part);
             color: Colours.text-mid;
             overflow: elide;
-            accessible-role: text;
-            accessible-label: self.text;
         }
     }
-    way-in := Button {
+    // The bar's own mark of an open room.
+    Rectangle {
+        x: 0;
+        width: Sizes.rail-open * root.part;
+        height: root.in-it ? parent.height / 2 : 0px;
+        opacity: root.in-it ? 1 : 0;
+        border-top-right-radius: self.width;
+        border-bottom-right-radius: self.width;
+        background: Colours.text;
+        animate height, opacity { duration: Motion.glide; easing: ease-out-quart; }
+    }
+    here := Rectangle {
         x: parent.width - self.width - Sizes.card-right * root.part;
-        width: self.preferred-width;
-        text: root.in-it ? @tr("Return") : @tr("Enter room");
-        kind: root.room.live ? ButtonKind.main : ButtonKind.plain;
-        clicked => { root.enter(); }
+        width: root.in-it ? mark.preferred-width : 0px;
+        height: mark.height;
+        visible: root.in-it;
+        mark := Chip { text: @tr("You are here"); }
     }
 }
 
