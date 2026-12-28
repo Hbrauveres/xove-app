@@ -1,7 +1,7 @@
 //! What the bar on the left and Home do with the mouse, the keyboard and a screen reader. Nothing is drawn.
 use i_slint_backend_testing::{ElementHandle, MotionPreference, mock_elapsed_time, set_motion_preference};
 use slint::{
-    ComponentHandle, LogicalPosition, LogicalSize, ModelRc, SharedString, VecModel,
+    ComponentHandle, LogicalPosition, LogicalSize, Model, ModelRc, SharedString, VecModel,
     platform::{Key, PointerEventButton, WindowEvent},
 };
 use std::{cell::RefCell, rc::Rc, time::Duration};
@@ -139,6 +139,25 @@ fn what_doesnt_exist_yet_says_so_and_does_nothing() {
 }
 
 #[test]
+fn the_name_beside_the_bar_follows_the_room_and_goes_with_it() {
+    let open = Open::with(vec![room("Games"), room("Sofa")]);
+    open.click(&open.piece("Sofa"));
+    assert_eq!(open.window.get_hint(), "Sofa");
+    let rooms = open.window.get_rooms();
+    let sofa = |name: &str| RailRoom {
+        code: "SOFA".into(),
+        ..room(name)
+    };
+    rooms.set_row_data(1, sofa("Couch"));
+    open.settle();
+    assert_eq!(open.window.get_hint(), "Couch");
+    let rooms = rooms.as_any().downcast_ref::<VecModel<RailRoom>>().unwrap();
+    rooms.remove(1);
+    open.settle();
+    assert_eq!(open.window.get_hint(), "");
+}
+
+#[test]
 fn my_face_has_the_way_out() {
     let open = Open::with(vec![]);
     open.click(&open.piece("Hugo"));
@@ -203,6 +222,15 @@ fn home_shows_all_my_rooms_or_only_some() {
     assert_eq!(shown(), [0, 1]);
     open.click(&open.piece("Enter room"));
     assert_eq!(*open.did.borrow(), ["enter GAMES"]);
+}
+
+#[test]
+fn choosing_only_some_with_none_of_them_says_so() {
+    let open = Open::with(vec![room("Games")]);
+    open.click(&open.piece("My rooms"));
+    assert!(open.there("Rooms you create appear here."));
+    open.click(&open.piece("Invited"));
+    assert!(!open.there("Rooms you are invited to appear here."));
 }
 
 #[test]

@@ -42,6 +42,7 @@ export component AppWindow inherits Window {
 
     // My rooms, in the bar's order.
     in property <[RailRoom]> rooms;
+    in property <int> rooms-of-mine;
     // The room whose page shows, and its code. Empty on Home, whatever room I'm in.
     in-out property <string> open;
     in property <RailRoom> open-room;
@@ -150,6 +151,7 @@ export component AppWindow inherits Window {
                 if root.open == "": FadesIn {
                     Home {
                         rooms: root.rooms;
+                        mine: root.rooms-of-mine;
                         in-room: root.in-room;
                         can-create: root.can-create;
                         problem: root.offline;

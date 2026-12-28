@@ -270,6 +270,8 @@ export component Roomed inherits Window {
     in property <string> open;
     in property <bool> admin: true;
     in property <bool> can-create;
+    in property <int> mine;
+    out property <string> hint: rail.says.on ? rail.says.name : "";
     preferred-width: 1280px;
     preferred-height: 720px;
     rail := Rail {
@@ -290,6 +292,7 @@ export component Roomed inherits Window {
         x: rail.width;
         width: parent.width - self.x;
         rooms: root.rooms;
+        mine: root.mine;
         in-room: root.open;
         can-create: root.can-create;
         enter(code) => { root.did("enter " + code); }

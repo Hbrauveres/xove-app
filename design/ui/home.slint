@@ -74,6 +74,8 @@ enum Shows { everything, mine, invited }
 
 export component Home inherits Rectangle {
     in property <[RailRoom]> rooms;
+    // How many of them I own.
+    in property <int> mine;
     in property <string> in-room;
     // Why this may be out of date.
     in property <string> problem;
@@ -107,6 +109,16 @@ export component Home inherits Rectangle {
             for which in [{ shows: Shows.everything, text: @tr("Everything") }, { shows: Shows.mine, text: @tr("My rooms") }, { shows: Shows.invited, text: @tr("Invited") }]: VerticalLayout {
                 alignment: center;
                 Pill { text: which.text; can-be-on: true; on: root.shows == which.shows; clicked => { root.shows = which.shows; } }
+            }
+        }
+        if (root.shows == Shows.mine && root.mine == 0) || (root.shows == Shows.invited && root.mine == root.rooms.length): FadesIn {
+            y: head.height;
+            Words {
+                text: root.shows == Shows.mine ? @tr("Rooms you create appear here.") : @tr("Rooms you are invited to appear here.");
+                style: Type.sized(Type.text, root.part);
+                color: Colours.text-mid;
+                accessible-role: text;
+                accessible-label: self.text;
             }
         }
         Scrolls {

@@ -26,11 +26,13 @@ export struct RailRoom {
 }
 
 // The name beside the bar: whether it shows, and the middle of what it's about, in the window.
-export struct RailSays { on: bool, name: string, soon: bool, middle: length }
+export struct RailSays { on: bool, of: string, name: string, soon: bool, middle: length }
 
 // Anything in the bar that can be pressed. The bar shows its name beside it.
 component Spot inherits Rectangle {
     in property <string> name;
+    // What tells it from the others: two rooms can have the same name.
+    in property <string> of: root.name;
     in property <bool> current;
     // It has a place, and nothing behind it yet.
     in property <bool> soon;
@@ -40,10 +42,15 @@ component Spot inherits Rectangle {
     out property <bool> pressed: press.pressed;
     out property <float> scale: press.scale;
     callback clicked();
-    callback shows(on: bool, name: string, soon: bool, middle: length);
+    callback shows(on: bool, of: string, name: string, soon: bool, middle: length);
 
-    function say() { root.shows(root.lit, root.name, root.soon, root.absolute-position.y + root.height / 2); }
+    function say() { root.shows(root.lit, root.of, root.name, root.soon, root.absolute-position.y + root.height / 2); }
     changed lit => { self.say(); }
+    changed name => {
+        if root.lit {
+            root.say();
+        }
+    }
 
     height: self.width;
     forward-focus: press;
@@ -84,6 +91,7 @@ component RoomSpot inherits Spot {
     in property <RailRoom> room;
     private property <float> part: App.part;
     name: root.room.name;
+    of: "room " + root.room.code;
     corner: Sizes.rail-room-corner * root.part;
     width: Sizes.rail-room * root.part;
     accessible-description: (root.room.favorite ? @tr("Favorite. ") : "") + (root.room.mine ? @tr("My room. ") : "")
@@ -184,10 +192,13 @@ export component Rail inherits Rectangle {
 
     // What `RailHint` shows.
     out property <RailSays> says;
-    function show(on: bool, name: string, soon: bool, middle: length) {
+    // A room that goes away can't say that it isn't pointed at any more.
+    private property <int> many: root.rooms.length;
+    changed many => { root.says.on = false; }
+    function show(on: bool, of: string, name: string, soon: bool, middle: length) {
         if on {
-            root.says = { on: true, name: name, soon: soon, middle: middle };
-        } else if root.says.name == name {
+            root.says = { on: true, of: of, name: name, soon: soon, middle: middle };
+        } else if root.says.of == of {
             root.says.on = false;
         }
     }
@@ -220,7 +231,7 @@ export component Rail inherits Rectangle {
         y: Sizes.rail-top * root.part;
         width: Sizes.logo * root.part;
         corner: Sizes.tile-corner-medium * root.part;
-        shows(on, name, soon, middle) => { root.show(on, name, soon, middle); }
+        shows(on, of, name, soon, middle) => { root.show(on, of, name, soon, middle); }
         clicked => { root.home(); }
         SpreadingSign { width: parent.width; spread: parent.lit; }
     }
@@ -244,7 +255,7 @@ export component Rail inherits Rectangle {
                 RoomSpot {
                     room: room;
                     current: room.code == root.open;
-                    shows(on, name, soon, middle) => { root.show(on, name, soon, middle); }
+                    shows(on, of, name, soon, middle) => { root.show(on, of, name, soon, middle); }
                     clicked => { root.chosen(room.code); }
                 }
             }
@@ -257,7 +268,7 @@ export component Rail inherits Rectangle {
         y: list.y + list.height + root.gap;
         width: Sizes.rail-room * root.part;
         corner: Sizes.rail-room-corner * root.part;
-        shows(on, name, soon, middle) => { root.show(on, name, soon, middle); }
+        shows(on, of, name, soon, middle) => { root.show(on, of, name, soon, middle); }
         clicked => { root.create(); }
         Body {
             border-radius: plus.corner;
@@ -273,10 +284,10 @@ export component Rail inherits Rectangle {
         height: self.preferred-height;
         padding-bottom: Sizes.rail-foot * root.part;
         spacing: root.gap;
-        HorizontalLayout { alignment: center; IconSpot { name: @tr("Notifications"); icon: Icons.bell-bar; soon: true; shows(on, name, soon, middle) => { root.show(on, name, soon, middle); } } }
-        HorizontalLayout { alignment: center; IconSpot { name: @tr("Buy me a coffee"); icon: Icons.coffee; soon: true; shows(on, name, soon, middle) => { root.show(on, name, soon, middle); } } }
-        if root.admin: HorizontalLayout { alignment: center; IconSpot { name: @tr("Admin"); icon: Icons.shield; soon: true; shows(on, name, soon, middle) => { root.show(on, name, soon, middle); } } }
-        HorizontalLayout { alignment: center; IconSpot { name: @tr("Settings"); icon: Icons.settings; soon: true; shows(on, name, soon, middle) => { root.show(on, name, soon, middle); } } }
+        HorizontalLayout { alignment: center; IconSpot { name: @tr("Notifications"); icon: Icons.bell-bar; soon: true; shows(on, of, name, soon, middle) => { root.show(on, of, name, soon, middle); } } }
+        HorizontalLayout { alignment: center; IconSpot { name: @tr("Buy me a coffee"); icon: Icons.coffee; soon: true; shows(on, of, name, soon, middle) => { root.show(on, of, name, soon, middle); } } }
+        if root.admin: HorizontalLayout { alignment: center; IconSpot { name: @tr("Admin"); icon: Icons.shield; soon: true; shows(on, of, name, soon, middle) => { root.show(on, of, name, soon, middle); } } }
+        HorizontalLayout { alignment: center; IconSpot { name: @tr("Settings"); icon: Icons.settings; soon: true; shows(on, of, name, soon, middle) => { root.show(on, of, name, soon, middle); } } }
         HorizontalLayout {
             alignment: center;
             face := Spot {
@@ -284,7 +295,7 @@ export component Rail inherits Rectangle {
                 width: Sizes.rail-face * root.part;
                 accessible-expandable: true;
                 accessible-expanded: menu.is-open;
-                shows(on, name, soon, middle) => { root.show(on && !menu.is-open, name, soon, middle); }
+                shows(on, of, name, soon, middle) => { root.show(on && !menu.is-open, of, name, soon, middle); }
                 clicked => {
                     root.says.on = false;
                     menu.open();

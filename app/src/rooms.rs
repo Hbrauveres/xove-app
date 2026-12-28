@@ -63,8 +63,9 @@ pub fn connect(window: &AppWindow, work: &Handle, api: &Api, core: &Core) {
         let Some(window) = shown.upgrade() else {
             return;
         };
+        let now = news.borrow().clone();
         // Choosing the one I'm in only shows its page.
-        if open(&window, &code) && news.borrow().wants.as_deref() != Some(code.as_str()) {
+        if open(&window, &code, &now) && now.wants.as_deref() != Some(code.as_str()) {
             asks.enter(code.into());
         }
     });
@@ -109,7 +110,8 @@ async fn follow(
         tokio::select! {
             changed = news.changed() => if changed.is_err() { return },
             Some((path, picture)) = read.recv() => {
-                if let Some(place) = pictures.0.get_mut(&path) {
+                // A slow try that failed says nothing about the one that came after it.
+                if let Some(place) = pictures.0.get_mut(&path).filter(|place| place.is_none()) {
                     *place = picture.map(Image::from_rgba8_premultiplied);
                 }
             }
@@ -118,12 +120,13 @@ async fn follow(
 }
 
 /// Shows the page of one of my rooms. False when it isn't mine any more.
-fn open(window: &AppWindow, code: &str) -> bool {
+fn open(window: &AppWindow, code: &str, now: &Now) -> bool {
     let room = window.get_rooms().iter().find(|room| room.code == code);
     let mine = room.is_some();
     if let Some(room) = room {
         window.set_open_room(room);
         window.set_open(code.into());
+        show_place(window, now);
     }
     mine
 }
@@ -134,6 +137,7 @@ fn show(window: &AppWindow, model: &VecModel<RailRoom>, now: &Now, pictures: &Pi
         .map(|room| row(room, pictures))
         .collect();
     arrange(model, rows);
+    window.set_rooms_of_mine(now.rooms.iter().filter(|room| room.role == Role::Owner).count() as i32);
     let page = window.get_open();
     match model.iter().find(|room| room.code == page) {
         Some(room) => window.set_open_room(room),
@@ -142,6 +146,19 @@ fn show(window: &AppWindow, model: &VecModel<RailRoom>, now: &Now, pictures: &Pi
     }
     let mine = now.wants.as_ref().map_or("", String::as_str);
     window.set_in_room(mine.into());
+    show_place(window, now);
+    if let Some(me) = &now.me {
+        window.set_me(me.name.as_str().into());
+        window.set_my_initials(initials(&me.name).into());
+        window.set_my_code(tag(&me.code).into());
+        window.set_my_picture(pictures.get(me.picture.as_ref()));
+        window.set_admin(me.admin);
+    }
+}
+
+/// What the open page says of its room and of my place in it.
+fn show_place(window: &AppWindow, now: &Now) {
+    let page = window.get_open();
     // Where I stand is said only on the page of the room it's about.
     window
         .set_can_accept(now.at.as_deref() == Some(page.as_str()) && matches!(now.seat, Seat::Offered { .. }));
@@ -162,13 +179,6 @@ fn show(window: &AppWindow, model: &VecModel<RailRoom>, now: &Now, pictures: &Pi
     } else {
         line.into()
     });
-    if let Some(me) = &now.me {
-        window.set_me(me.name.as_str().into());
-        window.set_my_initials(initials(&me.name).into());
-        window.set_my_code(tag(&me.code).into());
-        window.set_my_picture(pictures.get(me.picture.as_ref()));
-        window.set_admin(me.admin);
-    }
 }
 
 fn row(room: &MyRoom, pictures: &Pictures) -> RailRoom {
@@ -187,24 +197,37 @@ fn row(room: &MyRoom, pictures: &Pictures) -> RailRoom {
 /// Makes the list these rows, touching only what's different: a room that stays keeps its place on the screen, and the
 /// keyboard.
 fn arrange(model: &VecModel<RailRoom>, rows: Vec<RailRoom>) {
-    let wanted = rows.len();
+    let place = |room: RailRoom| rows.iter().position(|row| row.code == room.code);
+    let stay = in_a_row(&model.iter().map(place).collect::<Vec<_>>());
+    for at in (0..model.row_count()).rev().filter(|at| !stay.contains(at)) {
+        model.remove(at);
+    }
     for (at, row) in rows.into_iter().enumerate() {
-        match (at..model.row_count()).find(|i| model.row_data(*i).is_some_and(|room| room.code == row.code)) {
-            Some(found) if found == at => {
-                if model.row_data(at).as_ref() != Some(&row) {
+        match model.row_data(at) {
+            Some(there) if there.code == row.code => {
+                if there != row {
                     model.set_row_data(at, row);
                 }
             }
-            Some(found) => {
-                model.remove(found);
-                model.insert(at, row);
-            }
-            None => model.insert(at, row),
+            _ => model.insert(at, row),
         }
     }
-    while model.row_count() > wanted {
-        model.remove(wanted);
+}
+
+/// Which ones are already in order among themselves: as many as can be. None is one that goes.
+fn in_a_row(places: &[Option<usize>]) -> Vec<usize> {
+    let mut runs: Vec<Vec<usize>> = Vec::new();
+    for (at, place) in places.iter().enumerate() {
+        let before = runs
+            .iter()
+            .filter(|run| run.last().is_none_or(|last| places[*last] < *place));
+        let mut run = before.max_by_key(|run| run.len()).cloned().unwrap_or_default();
+        if place.is_some() {
+            run.push(at);
+        }
+        runs.push(run);
     }
+    runs.into_iter().max_by_key(Vec::len).unwrap_or_default()
 }
 
 #[cfg(test)]
@@ -274,7 +297,7 @@ mod tests {
         };
         let none = Pictures::default();
         show(&window, &model, &now, &none);
-        assert!(open(&window, "ONE") && !open(&window, "NOT MINE"));
+        assert!(open(&window, "ONE", &now) && !open(&window, "NOT MINE", &now));
         assert_eq!(
             (window.get_open(), window.get_open_room().name),
             ("ONE".into(), "ONE".into())
@@ -289,6 +312,42 @@ mod tests {
         now.rooms.clear();
         show(&window, &model, &now, &none);
         assert_eq!(window.get_open(), "");
+    }
+
+    #[test]
+    fn only_the_room_that_moved_leaves_its_place() {
+        for (places, stay) in [
+            (vec![Some(0), Some(1), Some(2)], vec![0, 1, 2]),
+            (vec![None, Some(0), Some(1)], vec![1, 2]),
+            (vec![Some(2), Some(0), Some(1)], vec![1, 2]),
+            (vec![Some(1), Some(2), Some(0)], vec![0, 1]),
+            (vec![None], vec![]),
+            (vec![], vec![]),
+        ] {
+            assert_eq!(in_a_row(&places), stay, "{places:?}");
+        }
+    }
+
+    #[test]
+    fn coming_back_to_a_room_shows_what_happened_meanwhile() {
+        let window = window();
+        let model = Rc::new(VecModel::default());
+        window.set_rooms(ModelRc::from(model.clone()));
+        let mut now = Now {
+            rooms: vec![room("ONE")],
+            wants: Some("ONE".into()),
+            at: Some("ONE".into()),
+            seat: Seat::Waiting { place: 1 },
+            ..Now::default()
+        };
+        let none = Pictures::default();
+        show(&window, &model, &now, &none);
+        now.seat = Seat::Offered { seconds: 60 };
+        show(&window, &model, &now, &none);
+        assert!(!window.get_can_accept(), "Home has no such button");
+        open(&window, "ONE", &now);
+        assert!(window.get_can_accept());
+        assert_eq!(window.get_seat(), status::seat_line(&now));
     }
 
     #[test]

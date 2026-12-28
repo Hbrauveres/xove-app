@@ -164,8 +164,10 @@ pub fn start<S: Server>(server: S) -> (Core, impl Future<Output = ()> + Send) {
         tell,
         asked,
         held: VecDeque::new(),
-        forgotten: false,
-        arrived: false,
+        asking: false,
+        before: None,
+        settles: None,
+        doubt: None,
         leaving: None,
         accepting: false,
         video: None,
@@ -203,11 +205,14 @@ struct Follower<S> {
     asked: mpsc::UnboundedReceiver<Ask>,
     /// Asked during a call, and looked at after it.
     held: VecDeque<Ask>,
-    /// The API no longer knows of the seat I had. It shows as mine until the API answers, so the video stays.
-    forgotten: bool,
-    /// The API's news have said I'm in the room I chose. Only after that, being in another one means that another
-    /// Xovê of mine moved me: before, it's just the room I came from.
-    arrived: bool,
+    /// The room I want hasn't been asked for yet, or the API forgot I was in it.
+    asking: bool,
+    /// Where I was when I chose another room. Refused by that one, I'm still here.
+    before: Option<Code>,
+    /// Until then, news that I'm not where I want to be can be older than the API's answer.
+    settles: Option<Instant>,
+    /// What such news say. If nothing newer comes by then they're right: another Xovê of mine moved me.
+    doubt: Option<Now>,
     /// The room I'm going out of, until the API answers.
     leaving: Option<Code>,
     /// I took the seat held for me, and the API hasn't answered yet.
@@ -299,8 +304,8 @@ impl<S: Server> Follower<S> {
     }
 
     fn start_over(&mut self, tell: oneshot::Sender<()>) {
-        (self.forgotten, self.arrived, self.accepting) = (false, false, false);
-        self.leaving = None;
+        (self.asking, self.accepting) = (false, false);
+        (self.before, self.settles, self.doubt, self.leaving) = (None, None, None, None);
         (self.video, self.tries, self.had_none) = (None, 0, false);
         self.held.clear();
         self.tell.send_replace(Now::default());
@@ -343,6 +348,7 @@ impl<S: Server> Follower<S> {
         let mut asked_tries = 0;
         let mut ask_again = None;
         loop {
+            let doubted = self.settles.filter(|_| self.doubt.is_some());
             tokio::select! {
                 message = messages.next() => {
                     let Some(Ok(message)) = message else {
@@ -365,6 +371,9 @@ impl<S: Server> Follower<S> {
                 }
                 () = sleep_until(ask_again.unwrap_or_else(Instant::now)), if ask_again.is_some() => {
                     ask_again = None;
+                }
+                () = sleep_until(doubted.unwrap_or_else(Instant::now)), if doubted.is_some() => {
+                    self.believe();
                 }
             }
             if ask_again.is_none() && self.tell.borrow().link == Link::Live {
@@ -405,6 +414,7 @@ impl<S: Server> Follower<S> {
             let answer = refusable(self.during(server.accept(&room)).await?)?;
             if answer.is_ok() {
                 self.change(|now| now.wants = Some(room.clone()));
+                (self.asking, self.settles) = (false, Some(Instant::now() + SETTLES));
             }
             self.answered(&room, answer);
         }
@@ -413,17 +423,15 @@ impl<S: Server> Follower<S> {
             let video = self.video.as_ref().filter(|(of, _)| *of == room);
             let video = video.map(|(_, connection)| connection.clone());
             let answer = refusable(self.during(server.enter(&room, video.as_deref())).await?)?;
-            self.forgotten = false;
+            (self.asking, self.settles) = (false, Some(Instant::now() + SETTLES));
             if answer.is_err() {
+                let before = self.before.take();
                 self.change(|now| {
-                    now.wants = None;
                     now.stand(&room, Seat::Out);
+                    now.wants = before.filter(|before| now.at.as_ref() == Some(before));
                 });
-                // Still in the one I came from, and nobody wants to be there any more.
-                self.leaving = self.tell.borrow().at.clone();
             }
             self.answered(&room, answer);
-            self.leave().await?;
         }
         Ok(())
     }
@@ -433,7 +441,7 @@ impl<S: Server> Follower<S> {
             let server = self.server.clone();
             // A no is that it isn't my room any more: out of it all the same.
             let _ = refusable(self.during(server.exit(&room)).await?)?;
-            self.leaving = None;
+            (self.leaving, self.settles) = (None, Some(Instant::now() + SETTLES));
             self.change(|now| now.stand(&room, Seat::Out));
         }
         Ok(())
@@ -462,37 +470,69 @@ impl<S: Server> Follower<S> {
 
     fn hear(&mut self, event: Event) {
         let was = self.tell.borrow().clone();
-        let about_my_seat = match &event {
+        // The first picture of a connection is how things are, never older than an answer.
+        let first = was.link != Link::Live;
+        let of_my_place = match &event {
             Event::Snapshot(_) => true,
-            Event::Seat { room, .. } => was.at.is_none() || was.at.as_ref() == Some(room),
+            Event::Seat { room, seat } => *seat != Seat::Out || was.at.as_ref().is_none_or(|at| at == room),
             _ => false,
         };
+        self.doubt = self.doubt.take().map(|doubt| doubt.after(event.clone()));
         let mut now = was.clone().after(event);
-        if about_my_seat {
-            self.forgotten = was.seated_in().is_some() && now.at.is_none();
+        if of_my_place {
             // Where I stand is known again, whatever wasn't answered.
             now.seat_problem = None;
-            if now.at.is_some() && now.wants.is_some() {
-                if now.at == now.wants {
-                    self.arrived = true;
-                } else if self.arrived {
-                    (now.wants, self.arrived) = (None, false);
+            if first {
+                (self.doubt, self.settles) = (None, None);
+            }
+            if now.at == now.wants {
+                self.doubt = None;
+                // The ask of a connection that was cut arrived all the same.
+                self.asking &= !first;
+            } else if now.wants.is_some() && !self.asking {
+                if first && now.at.is_none() {
+                    // It restarted, or I was away for too long.
+                    self.asking = true;
+                } else if self.is_settling() {
+                    self.doubt = Some(now.clone());
+                    (now.at, now.seat, now.room) = (was.at.clone(), was.seat, was.room.clone());
+                } else {
+                    now.wants = None;
                 }
             }
+            if self.asking && was.seated_in().is_some() && now.at.is_none() && now.wants.is_some() {
+                // The seat shows as mine until the API answers, so the video stays.
+                (now.at, now.seat, now.room) = (was.at, was.seat, was.room);
+            }
         }
-        // Not when I'm no longer one of its people.
-        self.forgotten &= now.wants.is_some();
-        if self.forgotten && about_my_seat {
-            (now.at, now.seat, now.room) = (was.at, was.seat, was.room);
+        if now.wants.is_none() {
+            // Moved, or no longer one of its people.
+            (self.asking, self.doubt) = (false, None);
         }
         self.change(|then| *then = now);
+    }
+
+    fn is_settling(&self) -> bool {
+        self.settles.is_some_and(|until| Instant::now() < until)
+    }
+
+    /// Nothing newer came: another Xovê of mine moved me, and this one steps back.
+    fn believe(&mut self) {
+        self.settles = None;
+        if let Some(moved) = self.doubt.take() {
+            self.change(|now| {
+                (now.at, now.seat, now.room) = (moved.at, moved.seat, moved.room);
+                now.wants = None;
+            });
+        }
     }
 
     /// With the full picture in hand, and only when the person asked to be in.
     fn needs_seat(&self) -> Option<Code> {
         let now = self.tell.borrow();
-        let there = now.at == now.wants && !self.forgotten;
-        now.wants.clone().filter(|_| now.link == Link::Live && !there)
+        now.wants
+            .clone()
+            .filter(|_| now.link == Link::Live && self.asking)
     }
 
     /// An ask that isn't about the seat ends this connection.
@@ -513,20 +553,26 @@ impl<S: Server> Follower<S> {
     fn keep(&mut self, ask: Ask) {
         match ask {
             Ask::Enter(room) => {
-                (self.leaving, self.accepting) = (None, false);
-                self.arrived &= self.tell.borrow().wants.as_ref() == Some(&room);
+                (self.leaving, self.accepting, self.doubt) = (None, false, None);
+                let now = self.tell.borrow().clone();
+                if now.wants.is_none() || now.at == now.wants {
+                    self.before = now.wants.filter(|was| *was != room);
+                }
+                // Where the API already has me there's nothing to ask, unless that may be old news.
+                self.asking |= now.at.as_ref() != Some(&room) || self.is_settling();
                 self.change(|now| (now.wants, now.seat_problem) = (Some(room), None));
             }
             Ask::GoOut => {
                 let now = self.tell.borrow().clone();
                 (self.leaving, self.accepting) = (now.at.or(now.wants), false);
-                (self.arrived, self.forgotten) = (false, false);
+                (self.asking, self.doubt) = (false, None);
                 self.change(|now| (now.wants, now.seat_problem) = (None, None));
             }
             Ask::Accept => (self.accepting, self.leaving) = (true, None),
             Ask::Video(room, Some(connection)) => self.video = Some((room, connection)),
             Ask::Video(room, None) => self.video = self.video.take().filter(|(of, _)| *of != room),
             Ask::TakenOver(room) => {
+                self.doubt = None;
                 self.change(|now| now.wants = now.wants.take().filter(|wanted| *wanted != room))
             }
             Ask::SetUp(name) => self.change(|now| {
@@ -578,6 +624,8 @@ fn refusable<T>(answer: Result<T, Problem>) -> Result<Result<T, String>, Problem
     }
 }
 
+/// The news of what I did come this soon after its answer, or not at all.
+const SETTLES: Duration = Duration::from_secs(3);
 const NO_ANSWER: &str = "The API didn't answer";
 
 #[cfg(test)]
@@ -1233,6 +1281,8 @@ pub(crate) mod tests {
         pass(0).await;
         let now = core.now().borrow().clone();
         assert_eq!((now.seat, now.wants), (Seat::In, None));
+        // Long after its news.
+        pass(5).await;
         core.enter(SOFA.into());
         pass(0).await;
         assert_eq!(core.now().borrow().seated_in().map(String::as_str), Some(SOFA));
@@ -1263,7 +1313,6 @@ pub(crate) mod tests {
         pass(0).await;
         // The first one's news, and a picture from before, come after the answer.
         seat(&line, SOFA, r#""status":"out""#);
-        api.will_seat(Ok(Seat::In));
         picture(&line, 1, IN);
         in_room(&line, 0, Some(GAMES), IN);
         pass(0).await;
@@ -1272,7 +1321,7 @@ pub(crate) mod tests {
         assert!(now.room.is_some());
         assert_eq!(
             api.asked("enter")[1..],
-            ["enter GAMES -", "enter GAMES -"],
+            ["enter GAMES -"],
             "the sofa's connection isn't one to this room"
         );
         assert!(api.asked("exit").is_empty(), "the API does it by itself");
@@ -1306,16 +1355,81 @@ pub(crate) mod tests {
     }
 
     #[tokio::test(start_paused = true)]
-    async fn refused_by_another_room_i_dont_stay_in_the_first_unseen() {
+    async fn refused_by_another_room_im_still_in_the_first() {
         let api = MadeUp::new();
         let (core, _line) = on_the_sofa(&api).await;
         api.will_seat(Err(Problem::Refused("There's no room here".into())));
         core.enter(GAMES.into());
-        pass(0).await;
+        pass(100).await;
         let now = core.now().borrow().clone();
-        assert_eq!((now.wants, now.at), (None, None));
+        assert_eq!(now.seated_in().map(String::as_str), Some(SOFA));
         assert_eq!(now.seat_problem.as_deref(), Some("There's no room here"));
-        assert_eq!(api.asked("exit"), ["exit SOFA"]);
+        assert_eq!((api.asked("enter").len(), api.asked("exit").len()), (2, 0));
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn back_to_the_first_at_once_whatever_the_old_news_say() {
+        let api = MadeUp::new();
+        let (core, line) = on_the_sofa(&api).await;
+        for room in [GAMES, SOFA] {
+            api.will_seat(Ok(Seat::In));
+            core.enter(room.into());
+        }
+        pass(0).await;
+        // Of the first time there, of the second room, and then of now.
+        picture(&line, 1, IN);
+        in_room(&line, 0, Some(GAMES), IN);
+        pass(1).await;
+        assert_eq!(core.now().borrow().seated_in().map(String::as_str), Some(SOFA));
+        picture(&line, 1, IN);
+        pass(100).await;
+        assert_eq!(core.now().borrow().seated_in().map(String::as_str), Some(SOFA));
+        assert_eq!(api.asked("enter").last().unwrap(), "enter SOFA -");
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn out_and_in_again_at_once_whatever_the_old_news_say() {
+        let api = MadeUp::new();
+        let (core, line) = on_the_sofa(&api).await;
+        core.go_out();
+        pass(0).await;
+        picture(&line, 1, IN);
+        pass(0).await;
+        api.will_seat(Ok(Seat::In));
+        core.enter(SOFA.into());
+        pass(0).await;
+        seat(&line, SOFA, r#""status":"out""#);
+        picture(&line, 1, IN);
+        pass(100).await;
+        assert_eq!(core.now().borrow().seated_in().map(String::as_str), Some(SOFA));
+        assert_eq!(api.asked("enter").len(), 2);
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn moved_right_after_an_answer_is_believed_a_moment_later() {
+        let api = MadeUp::new();
+        let (core, line) = on_the_sofa(&api).await;
+        in_room(&line, 0, Some(GAMES), IN);
+        pass(1).await;
+        assert_eq!(core.now().borrow().seated_in().map(String::as_str), Some(SOFA));
+        pass(3).await;
+        let now = core.now().borrow().clone();
+        assert_eq!((now.wants, now.at.as_deref()), (None, Some(GAMES)));
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn another_xove_that_leaves_or_moves_takes_this_one_out_of_the_queue_too() {
+        for status in [r#""status":"waiting","place":2"#, r#""status":"in""#] {
+            let api = MadeUp::new();
+            let (core, line) = on_the_sofa(&api).await;
+            seat(&line, SOFA, status);
+            pass(10).await;
+            seat(&line, SOFA, r#""status":"out""#);
+            pass(100).await;
+            let now = core.now().borrow().clone();
+            assert_eq!((now.wants, now.at), (None, None), "{status}");
+            assert_eq!(api.asked("enter").len(), 1, "it would pull the other one back");
+        }
     }
 
     #[tokio::test(start_paused = true)]
