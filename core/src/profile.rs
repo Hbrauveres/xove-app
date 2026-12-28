@@ -8,7 +8,7 @@ use crate::{
 };
 use bytes::Bytes;
 use reqwest::{
-    Method,
+    Method, Response,
     multipart::{Form, Part},
 };
 use serde::{Deserialize, Serialize};
@@ -206,6 +206,18 @@ impl Api {
         kind: FileKind,
         crop: Crop,
     ) -> Result<Profile, Problem> {
+        let answer = self.send_photo(of.path(), file, kind, crop).await?;
+        read(answer).await.map(profile)
+    }
+
+    /// A photo and the part to cut from it.
+    pub(crate) async fn send_photo(
+        &self,
+        path: &str,
+        file: Bytes,
+        kind: FileKind,
+        crop: Crop,
+    ) -> Result<Response, Problem> {
         let (name, mime) = match kind {
             FileKind::Png => ("picture.png", "image/png"),
             FileKind::Jpeg => ("picture.jpg", "image/jpeg"),
@@ -219,8 +231,8 @@ impl Api {
             .fold(Form::new().part("file", part), |form, (name, side)| {
                 form.text(name, side.to_string())
             });
-        let call = self.change(Method::PUT, of.path(), |call| call.multipart(form).timeout(PHOTO));
-        read(call.await?).await.map(profile)
+        self.change(Method::PUT, path, |call| call.multipart(form).timeout(PHOTO))
+            .await
     }
 
     /// Cuts it from one I sent before.

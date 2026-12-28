@@ -142,6 +142,8 @@ pub struct Now {
     pub me: Option<Me>,
     /// The rooms I'm a member of, in the order I came into them.
     pub rooms: Vec<MyRoom>,
+    /// Goes up when who is in one of my rooms may have changed: whoever shows them reads them again.
+    pub members_news: u32,
     /// The room I chose here, and want to be in.
     pub wants: Option<Code>,
     /// The room the API has me in, which another Xovê of mine may have chosen. `seat` and `room` are about it.
@@ -223,6 +225,7 @@ impl Now {
                     ..whole.me
                 });
                 self.rooms = whole.rooms.unwrap_or_default();
+                self.members_news += 1;
                 self.go_out();
                 if let Some(inside) = whole.inside {
                     self.stand(&inside.room, inside.seat);
@@ -239,6 +242,7 @@ impl Now {
                     (mine.people, mine.live) = (people, live);
                 }
             }
+            Event::Members => self.members_news += 1,
             Event::RoomGone(code) => {
                 self.rooms.retain(|mine| mine.code != code);
                 self.stand(&code, Seat::Out);
