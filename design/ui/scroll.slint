@@ -7,6 +7,8 @@ export component Scrolls inherits Rectangle {
     in property <length> corner;
     // What's in it reaches the corners, so it's cut round there too. It costs one more picture to draw.
     in property <bool> round;
+    // How wide the part that takes the mouse is.
+    in property <length> bar-touch: Sizes.scroll-bar-touch;
     // As tall as everything in it.
     out property <length> whole: inside.preferred-height;
     private property <bool> needed: root.whole > root.height;
@@ -35,7 +37,7 @@ export component Scrolls inherits Rectangle {
         private property <length> hidden: page.content-height - page.height;
         x: parent.width - self.width;
         y: root.corner;
-        width: Sizes.scroll-bar-touch;
+        width: root.bar-touch;
         height: parent.height - 2 * root.corner;
 
         bar := Rectangle {

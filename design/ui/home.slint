@@ -1,0 +1,130 @@
+// Home: my rooms, each with who's in it and a way in.
+import { App } from "app.slint";
+import { Button, ButtonKind, Pill } from "button.slint";
+import { Chip } from "marks.slint";
+import { FadesIn } from "motion.slint";
+import { RailRoom } from "rail.slint";
+import { Scrolls } from "scroll.slint";
+import { Colours, Sizes, Space, Type } from "tokens.slint";
+import { Words } from "words.slint";
+
+export component RoomCard inherits Rectangle {
+    in property <RailRoom> room;
+    // I'm in it now.
+    in property <bool> in-it;
+    callback enter();
+    private property <float> part: App.part;
+    private property <length> preview: max(Sizes.card-preview * root.part, App.width * Sizes.card-preview-part);
+
+    height: root.preview / Sizes.card-preview-shape + 2 * Sizes.card-side * root.part;
+    border-radius: Sizes.card-corner * root.part;
+    border-width: Sizes.line;
+    border-color: Colours.line;
+    background: Colours.panel;
+    accessible-role: groupbox;
+    accessible-label: root.room.name;
+
+    Rectangle {
+        x: Sizes.card-side * root.part;
+        width: root.preview;
+        height: root.preview / Sizes.card-preview-shape;
+        border-radius: Sizes.card-preview-corner * root.part;
+        background: Colours.raised;
+        clip: true;
+        if root.room.picture.width > 0: Image { width: 100%; height: 100%; source: root.room.picture; image-fit: cover; }
+        if root.room.picture.width == 0: Words {
+            text: root.room.letters;
+            style: Type.sized(Type.card-letters, root.part);
+            color: Colours.text-muted;
+        }
+        if root.room.live: FadesIn {
+            x: Space.small * root.part;
+            y: self.x;
+            width: live.preferred-width;
+            height: live.height;
+            live := Chip { text: @tr("Live"); live: true; }
+        }
+    }
+    VerticalLayout {
+        x: (Sizes.card-side + Sizes.card-gap) * root.part + root.preview;
+        y: (parent.height - self.height) / 2;
+        width: way-in.x - self.x - Sizes.card-gap * root.part;
+        height: self.preferred-height;
+        spacing: Space.small * root.part;
+        Words { text: root.room.name; style: Type.sized(Type.heading, root.part); overflow: elide; }
+        Words {
+            text: root.room.people == 0 ? @tr("Nobody is here") : root.room.people == 1 ? @tr("1 person is here") : @tr("{} people are here", root.room.people);
+            style: Type.sized(Type.field, root.part);
+            color: Colours.text-mid;
+            overflow: elide;
+            accessible-role: text;
+            accessible-label: self.text;
+        }
+    }
+    way-in := Button {
+        x: parent.width - self.width - Sizes.card-right * root.part;
+        width: self.preferred-width;
+        text: root.in-it ? @tr("Return") : @tr("Enter room");
+        kind: root.room.live ? ButtonKind.main : ButtonKind.plain;
+        clicked => { root.enter(); }
+    }
+}
+
+enum Shows { everything, mine, invited }
+
+export component Home inherits Rectangle {
+    in property <[RailRoom]> rooms;
+    in property <string> in-room;
+    // Why this may be out of date.
+    in property <string> problem;
+    in property <bool> can-create;
+    callback enter(code: string);
+    callback create();
+    private property <float> part: App.part;
+    private property <Shows> shows;
+
+    if root.rooms.length == 0: FadesIn {
+        VerticalLayout {
+            y: (parent.height - self.height) / 2 - Sizes.page-head * root.part / 2;
+            height: self.preferred-height;
+            spacing: Sizes.page-side * root.part;
+            Words { text: @tr("No rooms"); style: Type.sized(Type.title, root.part); horizontal-alignment: center; accessible-role: text; accessible-label: self.text; }
+            Words { text: @tr("Rooms you create or are invited to appear here."); style: Type.sized(Type.text, root.part); color: Colours.text-mid; horizontal-alignment: center; accessible-role: text; accessible-label: self.text; }
+            HorizontalLayout {
+                alignment: center;
+                Button { text: @tr("Create a room"); kind: ButtonKind.main; big: true; off: !root.can-create; clicked => { root.create(); } }
+            }
+        }
+    }
+    if root.rooms.length > 0: Rectangle {
+        head := HorizontalLayout {
+            y: 0;
+            height: Sizes.page-head * root.part;
+            spacing: Space.snug;
+            Words { text: @tr("Live now"); style: Type.sized(Type.title, root.part); horizontal-alignment: left; accessible-role: text; accessible-label: self.text; }
+            Rectangle { horizontal-stretch: 1; }
+            if root.problem != "": Words { text: root.problem; style: Type.sized(Type.field, root.part); color: Colours.text-muted; accessible-role: text; accessible-label: self.text; }
+            for which in [{ shows: Shows.everything, text: @tr("Everything") }, { shows: Shows.mine, text: @tr("My rooms") }, { shows: Shows.invited, text: @tr("Invited") }]: VerticalLayout {
+                alignment: center;
+                Pill { text: which.text; can-be-on: true; on: root.shows == which.shows; clicked => { root.shows = which.shows; } }
+            }
+        }
+        Scrolls {
+            y: head.height + Sizes.page-side * root.part;
+            // Its bar is in the margin, beside the cards.
+            x: 0;
+            width: parent.width + Sizes.page-right * root.part;
+            height: parent.height - self.y;
+            VerticalLayout {
+                padding-right: Sizes.page-right * root.part;
+                padding-bottom: Sizes.page-side * root.part;
+                for room in root.rooms: VerticalLayout {
+                    if root.shows == Shows.everything || (root.shows == Shows.mine) == room.mine: VerticalLayout {
+                        padding-bottom: Space.normal * root.part;
+                        RoomCard { room: room; in-it: room.code == root.in-room; enter => { root.enter(room.code); } }
+                    }
+                }
+            }
+        }
+    }
+}

@@ -1,28 +1,18 @@
-// The app's window: its title bar, and for now what the app knows, in plain text. The real screens replace that part.
-import { ScrollView } from "std-widgets.slint";
+// The app's window: its title bar, the screens before Xovê is open, and then the bar on the left with a page beside it.
 import { BannerColour, BannerEditor, BannerKind, BannerTab } from "banner-editor.slint";
 import { Entrance, Step } from "entrance.slint";
 import { Joining } from "join.slint";
 import { Person } from "person.slint";
 import { PictureEditor, RecentPhoto } from "picture-editor.slint";
 import { Account, MyProfile, ProfileView } from "profile.slint";
-import { Above, Brands, Button, ButtonKind, Colours, Dialog, EntryKind, FillsScreen, Floating, Keyboard, MarkMood, Motion, Place, Scene, Sizes, Space, TitleBar, ToastCard, ToastKind, Toasts, Type, WindowButton, Words } from "@design";
-
-component Part inherits VerticalLayout {
-    in property <string> name;
-    in property <string> says;
-    in property <string> address;
-    spacing: 2px;
-    Words { text: root.name; style: Type.subheading; }
-    Text { text: root.says; font-family: Type.text.family; font-size: Type.text.size; color: Colours.text; wrap: word-wrap; }
-    if root.address != "": Words { text: root.address; style: Type.small; color: Colours.text-muted; }
-}
+import { RoomPage } from "room.slint";
+import { Above, App, Brands, ButtonKind, Colours, Dialog, EntryKind, FadesIn, FillsScreen, Floating, Home, Keyboard, MarkMood, Motion, Place, Rail, RailHint, RailRoom, Scene, Sizes, TitleBar, ToastCard, ToastKind, Toasts, WindowButton } from "@design";
 
 // What fills the window under its bar.
 // finishing: back from the browser, and the session is on its way.
 export enum Showing { opening, no-connection, too-many, crashed, sign-in, browser, finishing, is-this-you, ask, declined, pending, profile, app }
 
-export { Account, BannerColour, BannerEditor, BannerKind, BannerTab, Brands, Joining, MarkMood, MyProfile, Person, PictureEditor, Place, ProfileView, RecentPhoto, Scene, ToastCard, ToastKind, Toasts }
+export { Account, BannerColour, BannerEditor, BannerKind, BannerTab, Brands, Joining, MarkMood, MyProfile, Person, PictureEditor, Place, ProfileView, RailRoom, RecentPhoto, Scene, ToastCard, ToastKind, Toasts }
 
 export component AppWindow inherits Window {
     in property <Showing> showing: Showing.opening;
@@ -50,20 +40,32 @@ export component AppWindow inherits Window {
     // As `reason`: it stays while the last of these screens leaves.
     private property <Step> step: Step.opening;
 
-    in property <string> api-address;
-    in property <string> api-status;
-    in property <string> video-address;
-    in property <string> video-status;
+    // My rooms, in the bar's order.
+    in property <[RailRoom]> rooms;
+    // The room whose page shows, and its code. Empty on Home, whatever room I'm in.
+    in-out property <string> open;
+    in property <RailRoom> open-room;
+    // The room I'm in, or want to be.
+    in property <string> in-room;
+    callback choose-room(code: string);
+    in property <bool> can-create;
+    callback create-room();
     in property <string> me;
+    in property <string> my-initials;
+    in property <string> my-code;
+    in property <image> my-picture;
+    in property <bool> admin;
+    // Why what shows may be out of date, or nothing.
+    in property <string> offline;
+
+    in property <string> api-status;
+    in property <string> video-status;
     in property <string> seat;
     in property <string> people;
     in property <string> streams;
-    in property <bool> can-enter;
     in property <bool> can-accept;
-    in property <bool> can-turn-down;
-    callback enter();
     callback accept();
-    callback turn-down();
+    callback go-out();
 
     // The window itself. Its size, and how small it gets, are set with Windows' own frame.
     in-out property <bool> filled <=> root.full-screen;
@@ -120,31 +122,59 @@ export component AppWindow inherits Window {
     keys := FillsScreen {
         on <=> root.filled;
         // The bar comes after it, so Tab gets to the window's buttons last.
-        if root.showing == Showing.app: ScrollView {
-            y: root.full-screen ? 0px : bar.height;
-            height: parent.height - self.y;
-            VerticalLayout {
-                padding: 24px;
-                spacing: 24px;
-                alignment: start;
-                Part { name: "API"; says: root.api-status; address: root.api-address; }
-                Part { name: "Video server"; says: root.video-status; address: root.video-address; }
-                Part { name: "Signed in"; says: root.me; }
-                HorizontalLayout {
-                    alignment: start;
-                    Button { text: "Sign out"; clicked => { root.sign-out(); } }
-                }
-                Part { name: "Seat"; says: root.seat; }
-                HorizontalLayout {
-                    spacing: Space.snug;
-                    alignment: start;
-                    if root.can-enter: Button { text: "Enter the room"; clicked => { root.enter(); } }
-                    if root.can-accept: Button { text: "Accept"; clicked => { root.accept(); } }
-                    if root.can-turn-down: Button { text: "Turn down"; clicked => { root.turn-down(); } }
-                }
-                Part { name: "Here"; says: root.people; }
-                Part { name: "Live"; says: root.streams; }
+        if root.showing == Showing.app: FadesIn {
+            private property <length> top: root.full-screen ? 0px : bar.height;
+            private property <length> beside: rail.x + rail.width + Sizes.page-side * App.part;
+            rail := Rail {
+                x: Sizes.rail-away * App.part;
+                y: parent.top;
+                height: parent.height - self.y - Sizes.rail-away * App.part;
+                rooms: root.rooms;
+                open: root.open;
+                admin: root.admin;
+                me: root.me;
+                my-initials: root.my-initials;
+                my-code: root.my-code;
+                my-picture: root.my-picture;
+                can-create: root.can-create;
+                home => { root.open = ""; }
+                chosen(code) => { root.choose-room(code); }
+                create => { root.create-room(); }
+                sign-out => { signing-out.open(); }
             }
+            Rectangle {
+                x: parent.beside;
+                y: parent.top + Sizes.rail-top * App.part;
+                width: parent.width - self.x - Sizes.page-right * App.part;
+                height: parent.height - self.y;
+                if root.open == "": FadesIn {
+                    Home {
+                        rooms: root.rooms;
+                        in-room: root.in-room;
+                        can-create: root.can-create;
+                        problem: root.offline;
+                        enter(code) => { root.choose-room(code); }
+                        create => { root.create-room(); }
+                    }
+                }
+                if root.open != "": FadesIn {
+                    RoomPage {
+                        name: root.open-room.name;
+                        api: root.api-status;
+                        video: root.video-status;
+                        seat: root.seat;
+                        people: root.people;
+                        streams: root.streams;
+                        can-enter: root.in-room != root.open;
+                        can-accept: root.can-accept;
+                        can-exit: root.in-room == root.open;
+                        enter => { root.choose-room(root.open); }
+                        accept => { root.accept(); }
+                        go-out => { root.go-out(); }
+                    }
+                }
+            }
+            RailHint { says: rail.says; bar: rail.x + rail.width; }
         }
         Entrance {
             private property <bool> crashed: root.reason == Showing.crashed;
@@ -192,6 +222,9 @@ export component AppWindow inherits Window {
             y: 0;
             width: parent.width;
             visible: !root.full-screen;
+            where: root.showing != Showing.app ? "" : root.open == "" ? @tr("Home") : root.open-room.name;
+            tile: root.open == "" ? "" : root.open-room.letters;
+            tile-picture: root.open == "" ? no-picture.source : root.open-room.picture;
             maximized: root.maximized;
             pointed: root.bar-pointed;
             pressed: root.bar-pressed;
@@ -212,6 +245,14 @@ export component AppWindow inherits Window {
         }
     }
 
+    no-picture := Image { visible: false; }
+    signing-out := Dialog {
+        title: @tr("Sign out?");
+        effect: @tr("You are signed out on this computer.");
+        action: @tr("Sign out");
+        can-be-undone: true;
+        confirmed => { root.sign-out(); }
+    }
     remove-picture := Dialog {
         title: PictureEditor.for-banner ? @tr("Remove your banner?") : @tr("Remove your picture?");
         effect: PictureEditor.for-banner ? @tr("Your colours are shown instead.") : @tr("Your initials are shown instead.");

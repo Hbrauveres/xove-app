@@ -139,6 +139,7 @@ export component TitleBar inherits Rectangle {
     // Where the person is: a room, with its tile, or a page. Empty before they're anywhere.
     in property <string> where;
     in property <string> tile;
+    in property <image> tile-picture;
     in property <bool> maximized;
     // The button that Windows says the mouse is on, and whether it's held.
     in property <WindowButton> pointed;
@@ -155,9 +156,9 @@ export component TitleBar inherits Rectangle {
         x: (parent.width - self.width) / 2;
         width: min(self.preferred-width, parent.width * Sizes.title-where);
         spacing: Space.snug;
-        if root.tile != "": VerticalLayout {
+        if root.tile != "" || root.tile-picture.width > 0: VerticalLayout {
             alignment: center;
-            RoomTile { name: root.where; initials: root.tile; size: FaceSize.tiny; }
+            RoomTile { name: root.where; initials: root.tile; picture: root.tile-picture; size: FaceSize.tiny; }
         }
         Words { text: root.where; style: Type.title-where; color: Colours.logo; overflow: elide; accessible-role: AccessibleRole.text; accessible-label: root.where; }
     }

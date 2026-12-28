@@ -154,13 +154,13 @@ mod tests {
     use crate::event;
 
     fn now() -> Now {
-        let whole = r#"{"me":{"code":"ANA","name":"Ana","picture":null,"status":"MEMBER"},"seat":{"status":"in"},
-            "room":{"free":5,"seats":{"total":20,"taken":2,"waiting":1},
+        let whole = r#"{"me":{"code":"ANA","name":"Ana","picture":null,"status":"MEMBER"},"rooms":[],"inside":{"room":"SOFA","seat":{"status":"in"},
+            "view":{"free":5,"seats":{"total":20,"taken":2,"waiting":1},
               "streams":[{"kind":"screen","code":"BIA","name":"Bia","picture":null,"since":"2026-12-26T10:00:00Z",
                 "settings":{"quality":"1080p","mode":"smooth"}}],
               "watching":[{"code":"ANA","sharerCode":"BIA","kind":"screen"}],
               "here":[{"code":"ANA","name":"Ana","picture":null,"since":"2026-12-26T09:00:00Z"},
-                {"code":"BIA","name":"Bia","picture":null,"since":"2026-12-26T09:01:00Z"}]}}"#;
+                {"code":"BIA","name":"Bia","picture":null,"since":"2026-12-26T09:01:00Z"}]}}}"#;
         Now::default().after(event::read("snapshot", whole).unwrap().unwrap())
     }
 

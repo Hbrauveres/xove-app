@@ -2,13 +2,13 @@
 
 [Xovê](https://xove.app) is a private place where invited friends share their screens and cameras and watch each other. This is its desktop app: a Windows program written in Rust, with no web page inside.
 
-**It's just starting.** For now you sign in with your own browser, and then its window says, in plain text, what it knows: who is signed in, who is in the room and what is live, as it changes. Its real screens come next.
+**It's being built, screen by screen.** You sign in with your own browser, see your rooms and go into one. The room itself is still in plain text: who is in it and what is live, as it changes.
 
 ## The parts
 
 | Folder | Holds |
 | --- | --- |
-| `core/` | What Xovê does, with no window and no Windows code: the calls to the API, the events it sends, the room they describe, my seat in it, and the connection that keeps all of it current |
+| `core/` | What Xovê does, with no window and no Windows code: the calls to the API, the events it sends, my rooms, the one I'm in and my seat in it, and the connection that keeps all of it current |
 | `app/` | The program: its window ([Slint](https://slint.dev)) and the connection to the video server ([LiveKit](https://livekit.io)) |
 | `design/` | How it looks: the colours, text, icons and small pieces every window uses, and a page that shows them ([How it looks](docs/design.md)). |
 | `tools/` | A test token for a video server on your own PC |
@@ -23,7 +23,7 @@ Nothing is asked on a timer. `core/src/live.rs` opens the API's event stream, wh
 - **A cut** (or a minute of silence) keeps the last picture, marked as out of date, and tries again after 1, 2, 4… seconds, at most 30. The next full picture replaces everything.
 - **An ended session** goes back to signing in and stops asking. A new one starts from nothing, in the same window.
 - **"Is this you?"** comes first when the API asks for it. The events aren't followed before the answer, because following them is being here.
-- **A seat** is asked for only when the person enters, and again only if the API forgot it.
+- **A seat** is asked for only when the person chooses a room, and again only if the API forgot it. A person is in one room at a time: choosing another leaves the first, and what the first still says is ignored. When another Xovê of theirs goes into another room, this one steps back.
 - **While it opens** (`Now::opening`), the window says that there's no connection, and when it tries again. Once it has loaded, a cut never brings that screen back.
 - **What this version doesn't know** in an event is ignored.
 
@@ -48,6 +48,12 @@ Someone new asks to join, with a message or none, and waits for an admin's answe
 - **The name goes last,** because it closes the step (`finish_set_up`, `core/src/profile.rs`). What was already saved isn't sent again.
 - **A photo is chosen in Windows' own window** (`app/src/choose_file.rs`), and opened away from Xovê's, with its size checked before it's read (`app/src/photo.rs`). It's sent as it is, with the part to cut from it (`core/src/crop.rs`), which is worked out as the web app does. A picture and a banner go the same way (`app/src/picture.rs`).
 - **A banner is colours or an image,** and shows in pixels or not (`app/src/banner.rs`). The colours follow the web app's rules (`design/src/banner/`). The image is sent first, then what shows; when the second fails, only that is sent again.
+
+## My rooms
+
+`app/src/rooms.rs` keeps the bar on the left and Home as `Now` says: favorites first, then the rooms I own, then the rest. Only what changed is redrawn, so a room that stays keeps its place and the keyboard. A picture is read once, away from the window; one that couldn't be read is tried again when the connection comes back.
+
+Choosing a room shows its page and goes in. Home shows over the room I'm in, and doesn't leave it.
 
 ## The window
 

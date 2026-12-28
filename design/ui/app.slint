@@ -1,0 +1,11 @@
+import { Sizes } from "tokens.slint";
+
+// The size of everything once Xovê is open. It goes up in steps with the window: 1 at 1280 by 720, and 1.2 from
+// 1920 by 1080 on. The first screens have their own, `Scene.part`.
+export global App {
+    in-out property <length> width;
+    in-out property <length> height;
+    private property <float> fits: min(root.width / Sizes.drawn-width, root.height / Sizes.drawn-height);
+    out property <float> part: root.fits >= 1 ? Sizes.app-most : root.fits >= 11 / 12 ? 1.15
+        : root.fits >= 10 / 12 ? 1.1 : root.fits >= 9 / 12 ? 1.05 : 1;
+}

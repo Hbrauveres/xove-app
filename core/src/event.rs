@@ -2,6 +2,7 @@
 use crate::{
     now::{Access, Me, Seat},
     room::{Change, Code, Kind, Room},
+    rooms::MyRoom,
 };
 use serde::{Deserialize, de::DeserializeOwned};
 
@@ -9,18 +10,43 @@ use serde::{Deserialize, de::DeserializeOwned};
 pub enum Event {
     /// Everything I may see now: it replaces all that was known.
     Snapshot(Box<Snapshot>),
-    Room(Change),
-    Seat(Seat),
+    /// `room` is the one it happened in. A person's new name happens everywhere.
+    Room {
+        room: Option<Code>,
+        change: Change,
+    },
+    Seat {
+        room: Code,
+        seat: Seat,
+    },
+    /// A room I'm in, as it is now, or one I just came into.
+    MyRoom(MyRoom),
+    /// How a room of mine looks from outside.
+    RoomNow {
+        code: Code,
+        people: u32,
+        live: bool,
+    },
+    /// I'm no longer in this room, or there's no such room any more.
+    RoomGone(Code),
     Access(Access),
 }
 
 #[derive(Clone, Debug, PartialEq, Deserialize)]
 pub struct Snapshot {
     pub me: Me,
-    /// None with no seat and no place, or for someone who isn't a member.
-    pub seat: Option<Seat>,
     /// None for someone who isn't a member.
-    pub room: Option<Room>,
+    pub rooms: Option<Vec<MyRoom>>,
+    /// The room I went into, or none.
+    pub inside: Option<Inside>,
+}
+
+#[derive(Clone, Debug, PartialEq, Deserialize)]
+pub struct Inside {
+    pub room: Code,
+    pub seat: Seat,
+    /// None until I have a seat.
+    pub view: Option<Room>,
 }
 
 /// A full picture that can't be read: nothing after it can be trusted.
@@ -45,6 +71,16 @@ pub fn read(name: &str, data: &str) -> Result<Option<Event>, Unreadable> {
         picture: Option<String>,
     }
     #[derive(Deserialize)]
+    struct Of<T> {
+        room: T,
+    }
+    #[derive(Deserialize)]
+    struct Outside {
+        code: Code,
+        people: u32,
+        live: bool,
+    }
+    #[derive(Deserialize)]
     struct Status {
         status: Access,
     }
@@ -55,10 +91,26 @@ pub fn read(name: &str, data: &str) -> Result<Option<Event>, Unreadable> {
     let change = match name {
         "snapshot" => {
             let mut whole: Snapshot = json(data).ok_or(Unreadable)?;
-            whole.room = whole.room.map(Room::in_order);
+            if let Some(inside) = &mut whole.inside {
+                inside.view = inside.view.take().map(Room::in_order);
+            }
             return Ok(Some(Event::Snapshot(Box::new(whole))));
         }
-        "seat.updated" => return Ok(json(data).map(Event::Seat)),
+        "seat.updated" => {
+            let room = json(data).map(|of: Of<Code>| of.room);
+            return Ok(room
+                .zip(json(data))
+                .map(|(room, seat)| Event::Seat { room, seat }));
+        }
+        "room.updated" => return Ok(json(data).map(|of: Of<MyRoom>| Event::MyRoom(of.room))),
+        "room.gone" => return Ok(json(data).map(|w: Who| Event::RoomGone(w.code))),
+        "room.now" => {
+            return Ok(json(data).map(|o: Outside| Event::RoomNow {
+                code: o.code,
+                people: o.people,
+                live: o.live,
+            }));
+        }
         "access.updated" => return Ok(json(data).map(|s: Status| Event::Access(s.status))),
         "stream.updated" => json(data).map(Change::Stream),
         "stream.ended" => json(data).map(|e: Ended| Change::StreamEnded {
@@ -77,7 +129,11 @@ pub fn read(name: &str, data: &str) -> Result<Option<Event>, Unreadable> {
         }),
         _ => None,
     };
-    Ok(change.map(Event::Room))
+    let room = json(data).map(|of: Of<Code>| of.room);
+    if room.is_none() && name != "person.changed" {
+        return Ok(None);
+    }
+    Ok(change.map(|change| Event::Room { room, change }))
 }
 
 #[cfg(test)]
@@ -91,16 +147,21 @@ mod tests {
         json!({
             "me": { "email": "ana@example.test", "code": "ANA", "name": "Ana", "picture": null, "status": "MEMBER",
                     "admin": false, "banner": null, "confirm": false, "setUp": false },
-            "seat": { "status": "in" },
-            "room": {
+            "rooms": [mine("SOFA", 2, true), mine("GAMES", 0, false)],
+            "inside": { "room": "SOFA", "seat": { "status": "in" }, "view": {
                 "streams": [stream("BIA", "Bia", "screen", "10:00:00", "1080p")],
                 "free": 5, "places": 6, "seated": true,
                 "seats": { "total": 20, "taken": 2, "waiting": 0 },
                 "watching": [{ "code": "ANA", "sharerCode": "BIA", "kind": "screen", "mine": true }],
                 "here": [here("BIA", "Bia", "09:00:00"), here("ANA", "Ana", "09:30:00.5")],
-            },
+            } },
             "admin": null,
         })
+    }
+
+    fn mine(code: &str, people: u32, live: bool) -> Value {
+        json!({ "code": code, "name": code, "picture": null, "role": "OWNER", "favorite": false, "asking": true,
+                "people": people, "live": live })
     }
 
     fn stream(code: &str, name: &str, kind: &str, at: &str, quality: &str) -> Value {
@@ -134,7 +195,8 @@ mod tests {
     fn a_full_picture_is_read_whole() {
         let now = picture(&before());
         assert_eq!((now.link, now.seat), (Link::Live, Seat::In));
-        assert_eq!((now.me.unwrap().access, now.entered), (Access::Member, false));
+        assert_eq!((now.me.unwrap().access, now.wants), (Access::Member, None));
+        assert_eq!((now.at.as_deref(), now.rooms.len()), (Some("SOFA"), 2));
         let room = now.room.unwrap();
         assert_eq!((room.free, room.places), (5, Some(6)));
         assert_eq!(room.streams[0].settings.quality, "1080p");
@@ -150,13 +212,13 @@ mod tests {
                 stream("ANA", "Ana", "camera", "11:00:00", "720p"),
                 {
                     let mut w = with(
-                        "/room/streams",
+                        "/inside/view/streams",
                         json!([
                             stream("ANA", "Ana", "camera", "11:00:00", "720p"),
                             stream("BIA", "Bia", "screen", "10:00:00", "1080p"),
                         ]),
                     );
-                    w["room"]["free"] = json!(4);
+                    w["inside"]["view"]["free"] = json!(4);
                     w
                 },
             ),
@@ -164,13 +226,13 @@ mod tests {
                 "stream.updated",
                 stream("BIA", "Bia", "screen", "10:00:00", "720p"),
                 with(
-                    "/room/streams",
+                    "/inside/view/streams",
                     json!([stream("BIA", "Bia", "screen", "10:00:00", "720p")]),
                 ),
             ),
             ("stream.ended", json!({ "code": "BIA", "kind": "screen" }), {
-                let mut w = with("/room/streams", json!([]));
-                w["room"]["free"] = json!(6);
+                let mut w = with("/inside/view/streams", json!([]));
+                w["inside"]["view"]["free"] = json!(6);
                 w
             }),
             (
@@ -181,13 +243,16 @@ mod tests {
             (
                 "seats.updated",
                 json!({ "total": 20, "taken": 3, "waiting": 1 }),
-                with("/room/seats", json!({ "total": 20, "taken": 3, "waiting": 1 })),
+                with(
+                    "/inside/view/seats",
+                    json!({ "total": 20, "taken": 3, "waiting": 1 }),
+                ),
             ),
             (
                 "watch.updated",
                 json!({ "code": "BIA", "sharerCode": "BIA", "kind": "screen" }),
                 with(
-                    "/room/watching",
+                    "/inside/view/watching",
                     json!([
                         { "code": "BIA", "sharerCode": "BIA", "kind": "screen", "mine": false },
                         { "code": "ANA", "sharerCode": "BIA", "kind": "screen", "mine": true },
@@ -198,20 +263,20 @@ mod tests {
                 "watch.updated",
                 json!({ "code": "ANA", "sharerCode": "CAI", "kind": "camera" }),
                 with(
-                    "/room/watching",
+                    "/inside/view/watching",
                     json!([{ "code": "ANA", "sharerCode": "CAI", "kind": "camera", "mine": true }]),
                 ),
             ),
             (
                 "watch.cleared",
                 json!({ "code": "ANA" }),
-                with("/room/watching", json!([])),
+                with("/inside/view/watching", json!([])),
             ),
             (
                 "person.arrived",
                 json!({ "code": "CAI", "name": "Caio", "picture": null, "since": "2026-12-26T09:10:00Z" }),
                 with(
-                    "/room/here",
+                    "/inside/view/here",
                     json!([
                         here("CAI", "Caio", "09:10:00"),
                         here("ANA", "Ana", "09:30:00.5"),
@@ -222,20 +287,20 @@ mod tests {
             (
                 "person.left",
                 json!({ "code": "BIA" }),
-                with("/room/here", json!([here("ANA", "Ana", "09:30:00.5")])),
+                with("/inside/view/here", json!([here("ANA", "Ana", "09:30:00.5")])),
             ),
             (
                 "person.changed",
                 json!({ "code": "BIA", "name": "Beatriz", "picture": null }),
                 {
                     let mut w = with(
-                        "/room/here",
+                        "/inside/view/here",
                         json!([
                             here("BIA", "Beatriz", "09:00:00"),
                             here("ANA", "Ana", "09:30:00.5"),
                         ]),
                     );
-                    w["room"]["streams"][0]["name"] = json!("Beatriz");
+                    w["inside"]["view"]["streams"][0]["name"] = json!("Beatriz");
                     w
                 },
             ),
@@ -244,7 +309,7 @@ mod tests {
                 json!({ "code": "ANA", "name": "Aninha", "picture": "/p?v=2" }),
                 {
                     let mut w = before();
-                    for at in ["/me", "/room/here/1"] {
+                    for at in ["/me", "/inside/view/here/1"] {
                         w.pointer_mut(at).unwrap()["name"] = json!("Aninha");
                         w.pointer_mut(at).unwrap()["picture"] = json!("/p?v=2");
                     }
@@ -254,21 +319,55 @@ mod tests {
             (
                 "seat.updated",
                 json!({ "status": "waiting", "place": 2 }),
-                with("/seat", json!({ "status": "waiting", "place": 2 })),
+                with("/inside/seat", json!({ "status": "waiting", "place": 2 })),
             ),
-            // Who is here comes off with the full picture the API sends right after.
             (
                 "seat.updated",
                 json!({ "status": "out" }),
-                with("/seat", Value::Null),
+                with("/inside", Value::Null),
             ),
+            // Of a room I'm not in any more.
+            (
+                "seat.updated",
+                json!({ "room": "GAMES", "status": "out" }),
+                before(),
+            ),
+            ("person.left", json!({ "room": "GAMES", "code": "BIA" }), before()),
+            (
+                "room.now",
+                json!({ "code": "GAMES", "people": 3, "live": true }),
+                with("/rooms/1", mine("GAMES", 3, true)),
+            ),
+            ("room.updated", json!({ "room": mine("GAMES", 1, false) }), {
+                with("/rooms/1", mine("GAMES", 1, false))
+            }),
+            ("room.updated", json!({ "room": mine("NEW", 0, false) }), {
+                let mut w = before();
+                w["rooms"].as_array_mut().unwrap().push(mine("NEW", 0, false));
+                w
+            }),
+            (
+                "room.gone",
+                json!({ "code": "GAMES" }),
+                with("/rooms", json!([mine("SOFA", 2, true)])),
+            ),
+            ("room.gone", json!({ "code": "SOFA" }), {
+                let mut w = with("/rooms", json!([mine("GAMES", 0, false)]));
+                w["inside"] = Value::Null;
+                w
+            }),
             ("access.updated", json!({ "status": "NONE" }), {
                 let mut w = with("/me/status", json!("NONE"));
-                (w["seat"], w["room"]) = (Value::Null, Value::Null);
+                (w["rooms"], w["inside"]) = (Value::Null, Value::Null);
                 w
             }),
         ];
-        for (name, data, whole) in cases {
+        for (name, mut data, whole) in cases {
+            // As the API sends what happens inside a room.
+            let inside = !name.starts_with("room.") && !["person.changed", "access.updated"].contains(&name);
+            if inside && data["room"].is_null() {
+                data["room"] = json!("SOFA");
+            }
             let once = told(picture(&before()), name, &data);
             assert_eq!(once, picture(&whole), "{name} {data}");
             assert_eq!(told(once.clone(), name, &data), once, "twice: {name} {data}");
@@ -282,6 +381,8 @@ mod tests {
             ("room.exploded", r#"{"code":"BIA"}"#),
             ("comment.added", r#"{"code":"ANA"}"#),
             ("person.left", "{}"),
+            ("person.left", r#"{"code":"BIA"}"#),
+            ("room.updated", r#"{"room":{"code":"NEW"}}"#),
             ("person.left", "not json"),
             ("stream.updated", r#"{"kind":"hologram","code":"BIA"}"#),
             (
@@ -292,21 +393,22 @@ mod tests {
         ] {
             assert_eq!(read(name, data), Ok(None), "{name} {data}");
         }
-        let extra = json!({ "code": "BIA", "mood": "good" });
+        let extra = json!({ "room": "SOFA", "code": "BIA", "mood": "good" });
         assert_eq!(told(was, "person.left", &extra).room.unwrap().here.len(), 1);
     }
 
     #[test]
     fn a_picture_from_another_version_is_still_read() {
         // Older: some lists aren't there. Newer: a kind of stream, a word for my access and one for my seat.
-        let older = json!({ "me": before()["me"], "seat": null, "room": { "streams": [], "free": 6 } });
+        let older = json!({ "me": before()["me"], "rooms": [{ "code": "SOFA", "name": "Sofá" }],
+                             "inside": { "room": "SOFA", "seat": { "status": "in" }, "view": { "streams": [], "free": 6 } } });
         let room = picture(&older).room.unwrap();
         assert_eq!((room.seats, room.places, room.here.len()), (None, None, 0));
 
         let mut newer = before();
-        newer["room"]["streams"][0]["kind"] = json!("hologram");
+        newer["inside"]["view"]["streams"][0]["kind"] = json!("hologram");
         newer["me"]["status"] = json!("GUEST");
-        newer["seat"] = json!({ "status": "standing" });
+        newer["inside"]["seat"] = json!({ "status": "standing" });
         let now = picture(&newer);
         assert_eq!((now.seat, now.me.unwrap().access), (Seat::Unknown, Access::None));
         assert_eq!(now.room.unwrap().streams, []);
@@ -314,7 +416,7 @@ mod tests {
 
     #[test]
     fn a_picture_that_is_broken_says_so() {
-        for broken in ["", "{}", r#"{"me":{"name":"Ana"},"seat":null,"room":null}"#] {
+        for broken in ["", "{}", r#"{"me":{"name":"Ana"},"rooms":[],"inside":null}"#] {
             assert_eq!(read("snapshot", broken), Err(Unreadable), "{broken}");
         }
     }

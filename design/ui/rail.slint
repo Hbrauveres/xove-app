@@ -1,0 +1,349 @@
+// The bar on the left: the logo, which is Home, my rooms, and everything else.
+import { App } from "app.slint";
+import { Icon } from "icon.slint";
+import { Icons, Shape } from "icons.slint";
+import { SpreadingSign } from "logo.slint";
+import { Entry, EntryKind, PopMenu } from "menu.slint";
+import { FadesIn } from "motion.slint";
+import { OpensAt } from "popover.slint";
+import { Body, Press } from "press.slint";
+import { Scrolls } from "scroll.slint";
+import { Dashes } from "tile.slint";
+import { Colours, Motion, Sizes, Space, Type } from "tokens.slint";
+import { Words } from "words.slint";
+
+export struct RailRoom {
+    code: string,
+    name: string,
+    // Its picture, or the letters that stand for it.
+    letters: string,
+    picture: image,
+    favorite: bool,
+    mine: bool,
+    live: bool,
+    // How many are in it.
+    people: int,
+}
+
+// The name beside the bar: whether it shows, and the middle of what it's about, in the window.
+export struct RailSays { on: bool, name: string, soon: bool, middle: length }
+
+// Anything in the bar that can be pressed. The bar shows its name beside it.
+component Spot inherits Rectangle {
+    in property <string> name;
+    in property <bool> current;
+    // It has a place, and nothing behind it yet.
+    in property <bool> soon;
+    in property <length> corner: self.width / 2;
+    out property <bool> lit: press.pointed || press.ringed;
+    out property <bool> pointed: press.pointed;
+    out property <bool> pressed: press.pressed;
+    out property <float> scale: press.scale;
+    callback clicked();
+    callback shows(on: bool, name: string, soon: bool, middle: length);
+
+    function say() { root.shows(root.lit, root.name, root.soon, root.absolute-position.y + root.height / 2); }
+    changed lit => { self.say(); }
+
+    height: self.width;
+    forward-focus: press;
+    accessible-role: button;
+    accessible-label: root.name;
+    accessible-description: root.soon ? @tr("Soon") : "";
+    accessible-checkable: root.current;
+    accessible-checked: root.current;
+    accessible-action-default => { press.act(); }
+
+    @children
+
+    press := Press {
+        corner: root.corner;
+        done => { if !root.soon { root.clicked(); } }
+    }
+}
+
+component IconSpot inherits Spot {
+    in property <Shape> icon;
+    width: Sizes.icon-button * App.part;
+    Body {
+        border-radius: root.width / 2;
+        border-width: root.current ? Sizes.line : 0px;
+        border-color: Colours.veil-line;
+        background: Colours.shade(root.current ? Colours.veil-shades : Colours.clear-shades, root.pointed, root.pressed);
+        transform-scale: root.scale;
+    }
+    Icon {
+        shape: root.icon;
+        size: Sizes.rail-icon * App.part;
+        line: Sizes.icon-line-bar;
+        transform-scale: root.scale;
+    }
+}
+
+component RoomSpot inherits Spot {
+    in property <RailRoom> room;
+    private property <float> part: App.part;
+    name: root.room.name;
+    corner: Sizes.rail-room-corner * root.part;
+    width: Sizes.rail-room * root.part;
+    accessible-description: (root.room.favorite ? @tr("Favorite. ") : "") + (root.room.mine ? @tr("My room. ") : "")
+        + (root.room.live ? @tr("Someone is live.") : "");
+
+    Body {
+        border-radius: root.corner;
+        border-width: root.current ? Sizes.line : 0px;
+        border-color: Colours.veil-line;
+        background: Colours.shade(root.current ? Colours.veil-shades : Colours.raised-shades, root.pointed, root.pressed);
+        transform-scale: root.scale;
+    }
+    if root.room.picture.width > 0: Rectangle {
+        border-radius: root.corner;
+        clip: true;
+        Image { width: 100%; height: 100%; source: root.room.picture; image-fit: cover; }
+    }
+    if root.room.picture.width == 0: Words {
+        text: root.room.letters;
+        style: Type.sized(Type.rail-room, root.part);
+    }
+    // Which one is open: beside it, at the bar's edge, so it's as clear with a picture as with letters.
+    Rectangle {
+        x: -(Sizes.rail * root.part - parent.width) / 2;
+        width: Sizes.rail-open * root.part;
+        height: (root.current ? Sizes.rail-open-tall : 0px) * root.part;
+        opacity: root.current ? 1 : 0;
+        border-top-right-radius: self.width;
+        border-bottom-right-radius: self.width;
+        background: Colours.text;
+        animate height, opacity { duration: Motion.glide; easing: ease-out-quart; }
+    }
+    if root.room.favorite || root.room.mine: FadesIn {
+        private property <length> ring: Sizes.rail-tab-ring * root.part;
+        y: -Sizes.rail-tab-up * root.part - self.ring;
+        width: signs.preferred-width + 2 * self.ring;
+        height: Sizes.rail-tab * root.part + 2 * self.ring;
+        border-radius: self.height / 2;
+        background: Colours.panel;
+        Rectangle {
+            width: parent.width - 2 * parent.ring;
+            height: parent.height - 2 * parent.ring;
+            border-radius: self.height / 2;
+            background: Colours.high;
+            signs := HorizontalLayout {
+                padding-left: Sizes.rail-tab-side * root.part;
+                padding-right: self.padding-left;
+                spacing: Sizes.rail-tab-gap * root.part;
+                if root.room.favorite: VerticalLayout {
+                    alignment: center;
+                    Icon { shape: Icons.star-solid; size: Sizes.rail-sign * root.part; color: Colours.text-mid; }
+                }
+                if root.room.mine: VerticalLayout {
+                    alignment: center;
+                    Icon { shape: Icons.crown-solid; size: Sizes.rail-sign * root.part; color: Colours.text-mid; }
+                }
+            }
+        }
+    }
+    if root.room.live: FadesIn {
+        private property <length> ring: Sizes.live-dot-ring * root.part;
+        x: parent.width - self.width + Sizes.live-dot-out * root.part + self.ring;
+        y: parent.height - self.height + Sizes.live-dot-out * root.part + self.ring;
+        width: Sizes.live-dot * root.part + 2 * self.ring;
+        height: self.width;
+        border-radius: self.width / 2;
+        background: Colours.panel;
+        Rectangle {
+            width: Sizes.live-dot * root.part;
+            height: self.width;
+            border-radius: self.width / 2;
+            background: Colours.live;
+        }
+    }
+}
+
+export component Rail inherits Rectangle {
+    in property <[RailRoom]> rooms;
+    // The room that's open. Empty on Home.
+    in property <string> open;
+    in property <bool> admin;
+    in property <string> me;
+    in property <string> my-initials;
+    in property <string> my-code;
+    in property <image> my-picture;
+    // Rooms can be made.
+    in property <bool> can-create;
+    callback home();
+    callback chosen(code: string);
+    callback create();
+    callback sign-out();
+
+    private property <float> part: App.part;
+    private property <length> gap: Sizes.rail-gap * root.part;
+    private property <length> list-y: line.y + Sizes.line + root.gap + Space.tiny * root.part;
+    // What's under the list, down to the foot: create a room, and the icons with my face.
+    private property <length> plus-room: root.rooms.length > 0 ? Sizes.rail-room * root.part + root.gap : 0px;
+
+    // What `RailHint` shows.
+    out property <RailSays> says;
+    function show(on: bool, name: string, soon: bool, middle: length) {
+        if on {
+            root.says = { on: true, name: name, soon: soon, middle: middle };
+        } else if root.says.name == name {
+            root.says.on = false;
+        }
+    }
+
+    width: Sizes.rail * root.part;
+    accessible-role: groupbox;
+    accessible-label: @tr("Xovê");
+
+    // It comes out of the title bar: no top edge, and it fades in right under it.
+    Rectangle {
+        clip: true;
+        Rectangle {
+            y: -Sizes.rail-corner * root.part;
+            height: parent.height - self.y;
+            border-radius: Sizes.rail-corner * root.part;
+            border-width: Sizes.line;
+            border-color: Colours.line;
+            background: Colours.panel;
+        }
+        Rectangle {
+            y: 0;
+            height: Sizes.rail-fades * root.part;
+            background: @linear-gradient(180deg, Colours.ground 0%, Colours.ground.with-alpha(0) 100%);
+        }
+    }
+
+    logo := Spot {
+        name: @tr("Home");
+        current: root.open == "";
+        y: Sizes.rail-top * root.part;
+        width: Sizes.logo * root.part;
+        corner: Sizes.tile-corner-medium * root.part;
+        shows(on, name, soon, middle) => { root.show(on, name, soon, middle); }
+        clicked => { root.home(); }
+        SpreadingSign { width: parent.width; spread: parent.lit; }
+    }
+    line := Rectangle {
+        y: logo.y + logo.height + root.gap + Space.tiny * root.part;
+        width: Sizes.rail-line * root.part;
+        height: Sizes.line;
+        background: Colours.line;
+    }
+
+    list := Scrolls {
+        y: root.list-y;
+        height: max(0px, min(self.whole, foot.y - root.gap - root.plus-room - self.y));
+        bar-touch: Sizes.scroll-bar-touch-thin;
+        VerticalLayout {
+            padding-top: root.rooms.length > 0 ? Sizes.rail-list-top * root.part : 0px;
+            padding-bottom: Space.tiny * root.part;
+            spacing: Sizes.rail-room-gap * root.part;
+            for room in root.rooms: HorizontalLayout {
+                alignment: center;
+                RoomSpot {
+                    room: room;
+                    current: room.code == root.open;
+                    shows(on, name, soon, middle) => { root.show(on, name, soon, middle); }
+                    clicked => { root.chosen(room.code); }
+                }
+            }
+        }
+    }
+
+    plus := Spot {
+        name: @tr("Create a room");
+        soon: !root.can-create;
+        y: list.y + list.height + root.gap;
+        width: Sizes.rail-room * root.part;
+        corner: Sizes.rail-room-corner * root.part;
+        shows(on, name, soon, middle) => { root.show(on, name, soon, middle); }
+        clicked => { root.create(); }
+        Body {
+            border-radius: plus.corner;
+            background: Colours.shade(Colours.clear-shades, plus.pointed, plus.pressed);
+            transform-scale: plus.scale;
+        }
+        Dashes { corner: plus.corner; ink: plus.lit ? Colours.line-lit : Colours.line; transform-scale: plus.scale; }
+        Icon { shape: Icons.plus; size: Sizes.rail-plus * root.part; line: 2; transform-scale: plus.scale; }
+    }
+
+    foot := VerticalLayout {
+        y: parent.height - self.height;
+        height: self.preferred-height;
+        padding-bottom: Sizes.rail-foot * root.part;
+        spacing: root.gap;
+        HorizontalLayout { alignment: center; IconSpot { name: @tr("Notifications"); icon: Icons.bell-bar; soon: true; shows(on, name, soon, middle) => { root.show(on, name, soon, middle); } } }
+        HorizontalLayout { alignment: center; IconSpot { name: @tr("Buy me a coffee"); icon: Icons.coffee; soon: true; shows(on, name, soon, middle) => { root.show(on, name, soon, middle); } } }
+        if root.admin: HorizontalLayout { alignment: center; IconSpot { name: @tr("Admin"); icon: Icons.shield; soon: true; shows(on, name, soon, middle) => { root.show(on, name, soon, middle); } } }
+        HorizontalLayout { alignment: center; IconSpot { name: @tr("Settings"); icon: Icons.settings; soon: true; shows(on, name, soon, middle) => { root.show(on, name, soon, middle); } } }
+        HorizontalLayout {
+            alignment: center;
+            face := Spot {
+                name: root.me;
+                width: Sizes.rail-face * root.part;
+                accessible-expandable: true;
+                accessible-expanded: menu.is-open;
+                shows(on, name, soon, middle) => { root.show(on && !menu.is-open, name, soon, middle); }
+                clicked => {
+                    root.says.on = false;
+                    menu.open();
+                }
+                Body { border-radius: face.width / 2; background: Colours.shade(Colours.face-shades, face.pointed, face.pressed); transform-scale: face.scale; }
+                if root.my-picture.width > 0: Rectangle {
+                    border-radius: face.width / 2;
+                    clip: true;
+                    Image { width: 100%; height: 100%; source: root.my-picture; image-fit: cover; }
+                }
+                if root.my-picture.width == 0: Words { text: root.my-initials; style: Type.sized(Type.face, root.part); }
+                menu := PopMenu {
+                    name: root.me;
+                    person: root.me;
+                    person-initials: root.my-initials;
+                    person-code: root.my-code;
+                    person-picture: root.my-picture;
+                    opens-at: OpensAt.beside;
+                    gap: Space.wide * root.part;
+                    entries: [
+                        { kind: EntryKind.action, id: "profile", text: @tr("Profile"), icon: Icons.person, note: @tr("Soon"), off: true },
+                        { kind: EntryKind.action, id: "settings", text: @tr("Settings"), icon: Icons.settings, note: @tr("Soon"), off: true },
+                        { kind: EntryKind.action, id: "sign-out", text: @tr("Sign out…"), icon: Icons.sign-out, line: true },
+                    ];
+                    chosen(id) => { if id == "sign-out" { root.sign-out(); } }
+                }
+            }
+        }
+    }
+}
+
+// The name of what's pointed at in the bar, beside it. It's a piece of its own, after the page, so it shows over it, and
+// the keyboard still goes through the bar before the page. It glides from one name to the next, and it's silent: a
+// screen reader has heard the name already.
+export component RailHint inherits Rectangle {
+    in property <RailSays> says;
+    in property <length> bar;
+    private property <float> part: App.part;
+    private property <bool> placed;
+    private property <float> shown: root.says.on ? 1 : 0;
+    animate shown { duration: Motion.touch; }
+    changed shown => { root.placed = root.shown > 0; }
+
+    x: root.bar + Space.normal * root.part - (1 - root.shown) * Space.tiny;
+    y: root.says.middle - root.height / 2;
+    animate y { duration: root.placed ? Motion.glide : 0ms; easing: ease-out-quart; }
+    width: said.preferred-width;
+    height: Sizes.hint * root.part;
+    opacity: root.shown;
+    visible: root.shown > 0;
+    border-radius: Sizes.list-row-corner * root.part;
+    border-width: Sizes.line;
+    border-color: Colours.line;
+    background: Colours.raised;
+    said := HorizontalLayout {
+        padding-left: Space.normal * root.part;
+        padding-right: self.padding-left;
+        spacing: Space.snug * root.part;
+        Words { text: root.says.name; style: Type.sized(Type.control, root.part); }
+        if root.says.soon: Words { text: @tr("Soon"); style: Type.sized(Type.control, root.part); color: Colours.text-muted; }
+    }
+}

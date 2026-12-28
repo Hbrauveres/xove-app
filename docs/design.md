@@ -27,6 +27,7 @@ Every colour, text style, icon and small piece of the app is made once, in `desi
 | `brands.slint` | The marks of the other networks, in the order of `Network::ALL` in `core/` |
 | `scroll.slint` | What scrolls inside its own piece |
 | `marks.slint`, `faces.slint`, `typing.slint`, `logo.slint` | Chips, counts, badges and tags; people and rooms; "is typing"; the logo, its sign alone, and Xovê's name |
+| `app.slint`, `rail.slint`, `home.slint` | Xovê once it's open: how big everything is, the bar on the left with the names beside it, and Home with a room's card |
 | `page.slint`, `bench.slint`, `floats.slint` | The page above, and the windows the tests use. Not for the app |
 
 The fonts are in `design/fonts/`, with their licences, and go inside the program: IBM Plex Sans for text, IBM Plex Mono for labels and numbers, and Bricolage Grotesque for titles. The titles of the first screens are in IBM Plex Sans.
@@ -88,6 +89,16 @@ A window that uses any of these ends with `Above { }`, its last piece. It tells 
 - **Left of them, a cog when there's something to set** (`settings`): on the first screens, only the mouse's effect on the background. It opens a menu under it, which ends where the cog does. Without anything to set there's no cog.
 - **In the app, Windows has the mouse over the bar,** or it couldn't show its layouts over maximize. So the window says which button is pointed at and pressed (`pointed`, `pressed`), and a press on the bar closes an open menu.
 - **`FillsScreen` goes around everything in the window.** Escape leaves full screen, after closing whatever is open.
+
+## The bar on the left, and Home
+
+- **Everything grows with the window,** in five steps: 1 at 1280 × 720 and 1.2 from 1920 × 1080 on (`App.part`).
+- **`Rail` comes out of the title bar:** no top edge, and it fades in right under it. From the top: the logo, which is Home and spreads its corners when it's pointed at; my rooms; create a room; and at the foot the icons and my face, whose menu has the way out.
+- **A room** is its picture or its first two letters. A tab on its top edge has a star when it's a favorite and a crown when it's mine; a red dot is someone live. The open one has a white mark at the bar's edge.
+- **Only the rooms scroll.** The rest of the bar stays where it is.
+- **`RailHint` shows the name of what's pointed at,** beside the bar, and glides from one to the next. It's a piece of its own, placed after the page: Tab goes through the bar first, and the name still shows over the page.
+- **What doesn't exist yet looks like the rest** and says "Soon", in its hint and to a screen reader. Pressing it does nothing.
+- **`Home` has a card for each room,** in the bar's order, all of them, mine, or the ones I was invited to. The button is white where someone is live.
 
 ## The first screens
 

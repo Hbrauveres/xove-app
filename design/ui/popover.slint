@@ -46,6 +46,8 @@ export component Popover inherits Rectangle {
 
     private property <length> from-left: root.absolute-position.x;
     private property <length> from-top: root.absolute-position.y;
+    // Beside something at the foot of the window, it stays a little clear of the edge.
+    private property <length> from-edge: root.opens-at == OpensAt.beside ? Space.snug : 0px;
     private property <bool> fits-under: root.from-top + root.height + root.gap + root.tall <= Floating.height;
     private property <bool> fits-right: root.from-left + root.width + root.gap + root.wide <= Floating.width;
     private property <length> ideal-x: root.from-left + (root.opens-at == OpensAt.point ? root.point-x
@@ -154,7 +156,7 @@ export component Popover inherits Rectangle {
 
         Panel {
             x: clamp(root.ideal-x, 0px, max(0px, Floating.width - root.wide)) + root.away-x;
-            y: clamp(root.ideal-y, 0px, max(0px, Floating.height - root.tall)) + root.away-y;
+            y: clamp(root.ideal-y, 0px, max(0px, Floating.height - root.tall - root.from-edge)) + root.away-y;
             width: root.wide;
             height: root.tall;
             opacity: root.shown;

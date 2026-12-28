@@ -2,6 +2,7 @@
 use crate::{
     event::Event,
     room::{Change, Code, Room},
+    rooms::MyRoom,
 };
 use serde::{Deserialize, Serialize};
 use tokio::time::Instant;
@@ -29,6 +30,9 @@ pub struct Me {
     pub access: Access,
     #[serde(default)]
     pub email: String,
+    /// One of Xovê's admins.
+    #[serde(default)]
+    pub admin: bool,
     #[serde(flatten)]
     pub banner: Banner,
     /// "Is this you?" comes before going in.
@@ -90,12 +94,12 @@ impl Banner {
     }
 }
 
-/// Where I stand with the room.
 #[allow(clippy::trivially_copy_pass_by_ref)]
 fn whole<S: serde::Serializer>(strength: &f64, to: S) -> Result<S::Ok, S::Error> {
     to.serialize_u8(strength.round() as u8)
 }
 
+/// Where I stand with a room.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Deserialize)]
 #[serde(tag = "status", rename_all = "lowercase")]
 pub enum Seat {
@@ -136,11 +140,15 @@ pub struct Now {
     pub link: Link,
     /// None until the API says, and when signed out.
     pub me: Option<Me>,
+    /// The rooms I'm a member of, in the order I came into them.
+    pub rooms: Vec<MyRoom>,
+    /// The room I chose here, and want to be in.
+    pub wants: Option<Code>,
+    /// The room the API has me in, which another Xovê of mine may have chosen. `seat` and `room` are about it.
+    pub at: Option<Code>,
     pub seat: Seat,
-    /// None until the API says, and for someone who isn't a member.
+    /// What goes on in it. Only with a seat.
     pub room: Option<Room>,
-    /// I asked to be in the room, here. My seat can also come from another Xovê of mine.
-    pub entered: bool,
     /// Why the last thing I asked about my seat failed, safe to show.
     pub seat_problem: Option<String>,
     /// When the next try to connect is. None during a try, and while connected.
@@ -214,10 +222,28 @@ impl Now {
                     confirm: false,
                     ..whole.me
                 });
-                self.seat = whole.seat.unwrap_or_default();
-                self.room = whole.room;
+                self.rooms = whole.rooms.unwrap_or_default();
+                self.go_out();
+                if let Some(inside) = whole.inside {
+                    self.stand(&inside.room, inside.seat);
+                    self.room = inside.view;
+                }
             }
-            Event::Seat(seat) => self.seat = seat,
+            Event::Seat { room, seat } => self.stand(&room, seat),
+            Event::MyRoom(room) => match self.rooms.iter_mut().find(|mine| mine.code == room.code) {
+                Some(mine) => *mine = room,
+                None => self.rooms.push(room),
+            },
+            Event::RoomNow { code, people, live } => {
+                if let Some(mine) = self.rooms.iter_mut().find(|mine| mine.code == code) {
+                    (mine.people, mine.live) = (people, live);
+                }
+            }
+            Event::RoomGone(code) => {
+                self.rooms.retain(|mine| mine.code != code);
+                self.stand(&code, Seat::Out);
+                self.wants = self.wants.filter(|wanted| *wanted != code);
+            }
             Event::Access(access) => {
                 // Let in, a full picture comes right after: only that says whether the profile comes first.
                 if let Some(me) = &mut self.me
@@ -226,10 +252,13 @@ impl Now {
                     me.access = access;
                 }
                 if access != Access::Member {
-                    (self.seat, self.room) = (Seat::Out, None);
+                    (self.rooms, self.wants) = (Vec::new(), None);
+                    self.go_out();
                 }
             }
-            Event::Room(change) => {
+            // The room I left still has things to say for a moment.
+            Event::Room { room: Some(room), .. } if self.at.as_ref() != Some(&room) => {}
+            Event::Room { change, .. } => {
                 if let (Change::Renamed { code, name, picture }, Some(me)) = (&change, &mut self.me)
                     && *code == me.code
                 {
@@ -239,6 +268,30 @@ impl Now {
             }
         }
         self
+    }
+
+    /// Where I stand in this room, by the API. No news of a room I'm not in.
+    pub(crate) fn stand(&mut self, room: &Code, seat: Seat) {
+        let here = self.at.as_ref() == Some(room);
+        if seat != Seat::Out {
+            if !here {
+                self.room = None;
+            }
+            (self.at, self.seat) = (Some(room.clone()), seat);
+        } else if here {
+            self.go_out();
+        }
+    }
+
+    pub(crate) fn go_out(&mut self) {
+        (self.at, self.seat, self.room) = (None, Seat::Out, None);
+    }
+
+    /// The room I chose here and have a seat in: its video is on.
+    pub fn seated_in(&self) -> Option<&Code> {
+        self.wants
+            .as_ref()
+            .filter(|room| self.at.as_ref() == Some(room) && self.seat == Seat::In)
     }
 
     /// The banner as the API has it after I changed it. Nothing comes to say so.
