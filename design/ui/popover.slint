@@ -1,8 +1,9 @@
-import { Motion, Sizes, Space } from "tokens.slint";
+import { Colours, Motion, Sizes, Space } from "tokens.slint";
+import { App } from "app.slint";
 import { Keyboard } from "press.slint";
 import { Floating, Panel } from "floating.slint";
 
-// below: under what it's in, or over it when there's no room, from its left edge or, near the window's right, to its right. beside: at its right, or its left. point: at a point of it.
+// below: under what it's in, or over it when there's no room, from its left edge or, near the window's right, to its right. beside: at its right, or its left, with an arrow to its middle. point: at a point of it.
 export enum OpensAt { below, beside, point }
 
 // A panel with rows, beside what opens it. It goes inside that, and takes its size.
@@ -13,7 +14,7 @@ export component Popover inherits Rectangle {
     in property <length> wide;
     in property <length> tall;
     in property <length> corner: Sizes.menu-corner;
-    // How far from what opens it.
+    // How far from what opens it. The arrow is counted from its tip.
     in property <length> gap: Space.tiny;
     in property <OpensAt> opens-at;
     in property <length> point-x;
@@ -46,13 +47,14 @@ export component Popover inherits Rectangle {
 
     private property <length> from-left: root.absolute-position.x;
     private property <length> from-top: root.absolute-position.y;
-    // Beside something at the foot of the window, it stays a little clear of the edge.
-    private property <length> from-edge: root.opens-at == OpensAt.beside ? Space.snug : 0px;
+    // Beside something at the foot of the window, it ends where the bar on the left does.
+    private property <length> from-edge: root.opens-at == OpensAt.beside ? Sizes.rail-away * App.part : 0px;
+    private property <length> arrow: root.opens-at == OpensAt.beside ? Sizes.menu-arrow : 0px;
     private property <bool> fits-under: root.from-top + root.height + root.gap + root.tall <= Floating.height;
-    private property <bool> fits-right: root.from-left + root.width + root.gap + root.wide <= Floating.width;
+    private property <bool> fits-right: root.from-left + root.width + root.gap + root.arrow + root.wide <= Floating.width;
     private property <length> ideal-x: root.from-left + (root.opens-at == OpensAt.point ? root.point-x
         : root.opens-at == OpensAt.below ? (root.from-left + root.wide <= Floating.width ? 0px : root.width - root.wide)
-        : root.fits-right ? root.width + root.gap : -root.wide - root.gap);
+        : root.fits-right ? root.width + root.gap + root.arrow : -root.wide - root.gap - root.arrow);
     private property <length> ideal-y: root.from-top + (root.opens-at == OpensAt.point ? root.point-y
         : root.opens-at == OpensAt.beside ? 0px
         : root.fits-under ? root.height + root.gap : -root.tall - root.gap);
@@ -154,7 +156,7 @@ export component Popover inherits Rectangle {
             }
         }
 
-        Panel {
+        panel := Panel {
             x: clamp(root.ideal-x, 0px, max(0px, Floating.width - root.wide)) + root.away-x;
             y: clamp(root.ideal-y, 0px, max(0px, Floating.height - root.tall - root.from-edge)) + root.away-y;
             width: root.wide;
@@ -168,6 +170,20 @@ export component Popover inherits Rectangle {
 
             // The panel's own edge isn't outside.
             TouchArea { }
+
+            // It hides the panel's own line behind it.
+            if root.arrow > 0: Path {
+                width: root.arrow;
+                height: 2 * root.arrow;
+                x: root.fits-right ? Sizes.line - self.width : panel.width - Sizes.line;
+                y: clamp(root.from-top + root.height / 2 - panel.y, root.corner + root.arrow, panel.height - root.corner - root.arrow) - root.arrow;
+                viewbox-width: 1;
+                viewbox-height: 2;
+                commands: root.fits-right ? "M1 0L0 1L1 2" : "M0 0L1 1L0 2";
+                fill: Colours.panel;
+                stroke: Colours.line;
+                stroke-width: Sizes.line;
+            }
 
             keys := FocusScope {
                 key-pressed(event) => {

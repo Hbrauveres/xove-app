@@ -11,14 +11,14 @@ import { RoomPage } from "room.slint";
 import { NewRoom, RoomDialogs } from "room-dialogs.slint";
 import { RoomPicture } from "room-picture.slint";
 import { Member, RoomSettings, RoomSettingsPage, SettingsPage } from "room-settings.slint";
-import { Above, App, Brands, ButtonKind, Colours, Dialog, EntryKind, FadesIn, FillsScreen, Floating, Home, Keyboard, MarkMood, Motion, Place, Rail, RailHint, RailRoom, Scene, Sizes, TitleBar, ToastCard, ToastKind, Toasts, WindowButton } from "@design";
+import { Above, App, Brands, ButtonKind, Colours, Dialog, EntryKind, FadesIn, FillsScreen, Floating, Home, Keyboard, MarkMood, Motion, Place, Rail, RailHint, RailRoom, Scene, Sizes, TitleBar, ToastCard, ToastKind, Toasts, UnderLight, WindowButton } from "@design";
 
 // What fills the window under its bar.
 // finishing: back from the browser, and the session is on its way.
 export enum Showing { opening, no-connection, too-many, crashed, sign-in, browser, finishing, is-this-you, ask, declined, pending, profile, app }
 
 export { CodeEdit, Codes } from "@design";
-export { AskRow, Gate, GateStep, InviteRow, Invites, Account, BannerColour, BannerEditor, BannerKind, BannerTab, Brands, Joining, MarkMood, Member, MyProfile, NewRoom, Person, PictureEditor, Place, ProfileView, RailRoom, RecentPhoto, RoomPicture, RoomSettings, Scene, SettingsPage, ToastCard, ToastKind, Toasts }
+export { AskRow, Gate, GateStep, InviteRow, Invites, Account, BannerColour, BannerEditor, BannerKind, BannerTab, Brands, Joining, MarkMood, Member, MyProfile, NewRoom, Person, PictureEditor, Place, ProfileView, RailRoom, RecentPhoto, RoomPicture, RoomSettings, Scene, SettingsPage, ToastCard, ToastKind, Toasts, UnderLight }
 
 export component AppWindow inherits Window {
     in property <Showing> showing: Showing.opening;
@@ -54,6 +54,8 @@ export component AppWindow inherits Window {
     in property <RailRoom> open-room;
     // The room I'm in, or want to be.
     in property <string> in-room;
+    // I have a seat in it. Until then I wait for one.
+    in property <bool> seated;
     callback choose-room(code: string);
     // What my role in the open one allows.
     in property <bool> may-invite;
@@ -237,7 +239,9 @@ export component AppWindow inherits Window {
                     Home {
                         rooms: root.rooms;
                         mine: root.rooms-of-mine;
-                        in-room: root.in-room;
+                        in-room: root.seated ? root.in-room : "";
+                        my-initials: root.my-initials;
+                        my-picture: root.my-picture;
                         problem: root.offline;
                         enter(code) => { root.choose-room(code); }
                         create => { root.ask-for-room(); }
