@@ -171,12 +171,12 @@ export component Popover inherits Rectangle {
             // The panel's own edge isn't outside.
             TouchArea { }
 
-            // It hides the panel's own line behind it.
+            // It hides the panel's own line behind it. It's bigger by its own line, which Slint takes from its size.
             if root.arrow > 0: Path {
-                width: root.arrow;
-                height: 2 * root.arrow;
-                x: root.fits-right ? Sizes.line - self.width : panel.width - Sizes.line;
-                y: clamp(root.from-top + root.height / 2 - panel.y, root.corner + root.arrow, panel.height - root.corner - root.arrow) - root.arrow;
+                width: root.arrow + Sizes.line;
+                height: 2 * root.arrow + Sizes.line;
+                x: root.fits-right ? Sizes.line * 1.5 - self.width : panel.width - Sizes.line * 1.5;
+                y: clamp(root.from-top + root.height / 2 - panel.y, root.corner + root.arrow, panel.height - root.corner - root.arrow) - self.height / 2;
                 viewbox-width: 1;
                 viewbox-height: 2;
                 commands: root.fits-right ? "M1 0L0 1L1 2" : "M0 0L1 1L0 2";
