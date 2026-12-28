@@ -1,11 +1,13 @@
 //! What the bar on the left and Home do with the mouse, the keyboard and a screen reader. Nothing is drawn.
 use i_slint_backend_testing::{ElementHandle, MotionPreference, mock_elapsed_time, set_motion_preference};
 use slint::{
-    ComponentHandle, LogicalPosition, LogicalSize, Model, ModelRc, SharedString, VecModel,
+    ComponentHandle, Global, LogicalPosition, LogicalSize, Model, ModelRc, SharedString, VecModel,
     platform::{Key, PointerEventButton, WindowEvent},
 };
 use std::{cell::RefCell, rc::Rc, time::Duration};
-use xove_design::{HomeAsk, HomePart, HomePlan, HomeSpot, RailRoom, Roomed, home_plan, lights_of_roomed};
+use xove_design::{
+    GoesLive, HomeAsk, HomePart, HomePlan, HomeSpot, RailRoom, Roomed, Squares, home_plan, lights_of_roomed,
+};
 
 struct Open {
     window: Roomed,
@@ -367,6 +369,45 @@ fn the_whole_card_opens_its_room_also_by_the_keyboard() {
     open.key(Key::Tab);
     open.key(Key::Return);
     assert_eq!(*open.did.borrow(), ["enter GAMES", "enter GAMES", "enter SOFA"]);
+}
+
+#[test]
+fn a_room_is_live_only_once_its_ring_begins() {
+    let games = RailRoom {
+        live: true,
+        people: 1,
+        ..room("Games")
+    };
+    let open = Open::with(vec![games]);
+    let squares = Squares::get(&open.window);
+    let signs = || {
+        let of = |kind: &str| ElementHandle::find_by_element_type_name(&open.window, kind).count();
+        [of("LiveSign"), of("LiveDot")]
+    };
+    assert_eq!(signs(), [1, 1]);
+    let goes = |stream, on| GoesLive {
+        code: open.rooms()[0].code.clone(),
+        stream,
+        on,
+    };
+    squares.set_goes(goes(-1, false));
+    open.settle();
+    assert_eq!(signs(), [0, 0], "it's on its way");
+    squares.set_goes(goes(-1, true));
+    open.settle();
+    let card = open.piece("Enter Games").size();
+    assert_eq!(
+        (squares.get_card().width, squares.get_card().height),
+        (card.width, card.height)
+    );
+    squares.set_begun(true);
+    open.settle();
+    assert_eq!(signs(), [1, 1]);
+    // One more stream: it was live already, and stays so.
+    squares.set_begun(false);
+    squares.set_goes(goes(1, false));
+    open.settle();
+    assert_eq!(signs(), [1, 1]);
 }
 
 #[test]

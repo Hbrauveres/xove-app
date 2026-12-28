@@ -10,7 +10,7 @@ use slint::{
     wgpu_30::wgpu::{self, util::DeviceExt},
 };
 
-const FORMAT: wgpu::TextureFormat = wgpu::TextureFormat::Rgba8Unorm;
+pub(super) const FORMAT: wgpu::TextureFormat = wgpu::TextureFormat::Rgba8Unorm;
 const GROUND: wgpu::Color = wgpu::Color {
     r: 11.0 / 255.0,
     g: 11.0 / 255.0,
@@ -408,7 +408,7 @@ fn values(Room { size, scale }: Room, moves: &Moves) -> [f32; VALUES] {
     values
 }
 
-fn described(
+pub(super) fn described(
     [width, height]: [u32; 2],
     format: wgpu::TextureFormat,
     usage: wgpu::TextureUsages,

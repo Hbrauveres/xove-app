@@ -12,10 +12,11 @@ pub use logo::small_logo;
 pub use moves::{Look, Mood};
 pub use page::{Goes, PageDrawn, PageWanted};
 
+use crate::ambilight::Picture;
 use card::{Card, Room};
 use moves::Moves;
-use page::{Page, PageCard};
-use slint::{ComponentHandle, GraphicsAPI, Image, RenderingState, Timer, Window};
+use page::{Page, PageCard, Wave};
+use slint::{Color, ComponentHandle, GraphicsAPI, Image, RenderingState, Timer, Window};
 use std::{
     cell::{Cell, RefCell},
     hash::{BuildHasher, RandomState},
@@ -79,6 +80,9 @@ struct Inner {
     moves: RefCell<Moves>,
     moving: Cell<bool>,
     page: RefCell<Page>,
+    wave: RefCell<Option<Wave>>,
+    /// There's a graphics card.
+    draws: Cell<bool>,
     /// The next picture of the cloth is on its way.
     waits: Cell<bool>,
     /// How many of Slint's pixels one of the drawing's is.
@@ -112,6 +116,8 @@ impl Background {
             moves: RefCell::new(Moves::new(Look::OPENING)),
             moving: Cell::default(),
             page: RefCell::default(),
+            wave: RefCell::default(),
+            draws: Cell::default(),
             waits: Cell::default(),
             part: Cell::new(1.0),
             last: Cell::default(),
@@ -130,6 +136,7 @@ impl Background {
             .set_rendering_notifier(move |state, api| match (state, api) {
                 (RenderingState::RenderingSetup, GraphicsAPI::WGPU30 { device, queue, .. }) => {
                     card = Some((Card::new(device, queue, ground), PageCard::new(device, queue)));
+                    drawn.0.draws.set(true);
                     drawn.0.banner.take();
                 }
                 (RenderingState::RenderingTeardown, _) => card = None,
@@ -205,10 +212,13 @@ impl Background {
     /// moves.
     fn draw_page(&self, card: &mut PageCard, window: &Window, wanted: &Wanted) -> Option<Drawn> {
         let this = &self.0;
-        if !wanted.page.home && wanted.page.goes.is_none() {
+        let mut wave = this.wave.borrow_mut();
+        if !wanted.page.home {
+            this.page.borrow_mut().leave();
+        }
+        if !wanted.page.home && wanted.page.goes.is_none() && wave.is_none() {
             this.moving.set(false);
             this.last.set(None);
-            *this.page.borrow_mut() = Page::default();
             return None;
         }
         let now = Instant::now();
@@ -218,9 +228,19 @@ impl Background {
             .replace(Some(now))
             .map_or(Duration::ZERO, |last| now - last);
         let mut page = this.page.borrow_mut();
-        let rings = page.advance(&wanted.page, by.min(Duration::from_millis(100)), wanted.still);
-        this.moving.set(rings);
-        if !rings && wanted.in_use && !wanted.still && !this.waits.replace(true) {
+        let by = by.min(Duration::from_millis(100));
+        let rings = page.advance(&wanted.page, by, wanted.still);
+        if let Some(wave) = wave.as_mut().filter(|wave| wave.before.is_none()) {
+            wave.since += by.as_secs_f32();
+        }
+        let waved = wave.as_ref().is_some_and(Wave::is_over);
+        if waved {
+            *wave = None;
+        }
+        let moves = rings || wave.is_some();
+        // Once more after it ends, to let go of what it had.
+        this.moving.set(moves || waved);
+        if !moves && wanted.in_use && !wanted.still && !this.waits.replace(true) {
             let again = self.clone();
             Timer::single_shot(CLOTH, move || {
                 again.0.waits.set(false);
@@ -228,12 +248,9 @@ impl Background {
             });
         }
         let size = window.size();
-        let page = card.draw(
-            [size.width, size.height],
-            window.scale_factor(),
-            &wanted.page,
-            &page,
-        );
+        let size = [size.width, size.height];
+        let mut page = card.draw(size, window.scale_factor(), &wanted.page, &page, wave.as_mut());
+        page.waved = waved;
         Some(Drawn {
             page,
             ..Drawn::default()
@@ -279,6 +296,16 @@ impl Background {
             moves.lit,
             moves.logo_came,
         )))
+    }
+
+    /// Goes from the page that was `before` to the one that's there now, with a wave from this place in the window. False
+    /// without a graphics card.
+    pub fn wave(&self, before: Picture, from: [f32; 2], tones: [Color; 2]) -> bool {
+        if self.0.draws.get() {
+            *self.0.wave.borrow_mut() = Some(Wave::new(before, from, tones));
+            self.again();
+        }
+        self.0.draws.get()
     }
 
     /// Told before each frame how long the last one took to make, to measure them.
@@ -338,10 +365,10 @@ macro_rules! background_of {
                         },
                         corner: card.corner,
                         grows: [card.x, card.y, card.wide, card.tall],
-                        bar: [bar.width, bar.height],
-                        bar_corner: bar.corner,
-                        dot: bar.dot - bar.y,
+                        dot: squares.get_dot() - bar.y,
                     }),
+                    bar: [bar.x, bar.y, bar.width, bar.height],
+                    bar_corner: bar.corner,
                 };
                 let theirs = matches!(scene.get_place(), Place::Person | Place::Profile);
                 $crate::Wanted {
@@ -395,11 +422,30 @@ macro_rules! background_of {
                 if let Some(in_bar) = page.in_bar {
                     squares.set_in_bar(in_bar);
                 }
+                if let Some(wave) = page.wave {
+                    squares.set_wave(wave);
+                }
+                if page.waved {
+                    squares.set_waves(false);
+                    squares.set_wave(slint::Image::default());
+                }
                 if page.begun && !squares.get_begun() {
                     squares.set_begun(true);
                 }
             },
         );
+        let (waves, window) = (background.clone(), slint::ComponentHandle::as_weak($window));
+        Squares::get($window).on_start_wave(move |before, x, y, one, other| {
+            let Some(picture) = before.to_rgba8() else { return };
+            if waves.wave(picture, [x, y], [one, other])
+                && let Some(window) = window.upgrade()
+            {
+                let squares = Squares::get(&window);
+                // The page before, until the wave's first picture takes its place in the same frame.
+                squares.set_wave(before);
+                squares.set_waves(true);
+            }
+        });
         let again = background.clone();
         Scene::get($window).on_wake(move || again.again());
         background

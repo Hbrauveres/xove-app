@@ -23,9 +23,14 @@ struct Page {
     spare_1: f32,
     spare_2: f32,
     spare_3: f32,
+    // The bar, which a wave between two pages leaves alone, as `quiet` is written, and the wave's two colours.
+    bar: vec4f,
+    one: vec4f,
+    other: vec4f,
 }
 
 @group(0) @binding(0) var<uniform> page: Page;
+@group(0) @binding(1) var before: texture_2d<f32>;
 
 const GROUND = vec3f(11.0, 11.0, 13.0) / 255.0;
 
@@ -152,4 +157,38 @@ fn paint_ring(@builtin(position) place: vec4f) -> @location(0) vec4f {
     if solid * inside < 0.002 { return vec4f(0.0); }
     // Slint dims the colours by how solid they are, so here they're as they are.
     return vec4f((red.rgb * red.a + GROUND * under * (1.0 - red.a)) / solid, solid * inside);
+}
+
+fn soft(at: f32) -> f32 {
+    return smoothstep(0.0, 1.0, at);
+}
+
+// Going to another page: the one before it is still there, and a wave of squares takes it away from where the press was.
+@fragment
+fn paint_wave(@builtin(position) place: vec4f) -> @location(0) vec4f {
+    let window = page.size / page.scale;
+    let point = place.xy / page.scale;
+    let half_bar = (page.bar.zw - page.bar.xy) / 2.0;
+    let past = abs(point - page.bar.xy - half_bar) - half_bar + page.corner;
+    let outside = length(max(past, vec2f(0.0))) + min(max(past.x, past.y), 0.0) - page.corner;
+    let seen = clamp(0.5 + outside * page.scale, 0.0, 1.0);
+    if seen <= 0.0 { return vec4f(0.0); }
+
+    let side = side_of(page.cell);
+    let cell = floor(place.xy / side);
+    let along = min(1.0, page.since / page.lasts);
+    let eased = select(1.0 - 2.0 * (1.0 - along) * (1.0 - along), 2.0 * along * along, along < 0.5);
+    let front = eased * (length(window) + 140.0) - 60.0;
+    let far = (distance((cell + 0.5) * side / page.scale, page.middle) - front + (noise(cell * 0.22) - 0.5) * 56.0) / 74.0;
+    let light = exp(-far * far);
+    var under = vec4f(0.0);
+    // Not in the title bar, above the bar on the left: its name is the new one already.
+    if far >= 0.0 && point.y >= page.bar.y { under = vec4f(textureLoad(before, vec2i(place.xy), 0).rgb, 1.0); }
+    if light < 0.03 { return vec4f(under.rgb, under.a * seen); }
+    let tone = mix(page.one.rgb, page.other.rgb, soft(clamp(noise(cell * 0.05) * 2.0 - 0.5, 0.0, 1.0)))
+        * (0.62 + 0.3 * noise(cell * 0.3 + vec2f(9.0, 0.0)));
+    let square = covered(place.xy, side, side * 0.5 * (0.14 + 0.72 * sqrt(light))) * min(0.85, 0.1 + light);
+    let solid = square + under.a * (1.0 - square);
+    if solid < 0.002 { return vec4f(0.0); }
+    return vec4f((tone * square + under.rgb * under.a * (1.0 - square)) / solid, solid * seen);
 }

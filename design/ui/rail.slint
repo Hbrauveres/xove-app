@@ -8,7 +8,7 @@ import { FadesIn } from "motion.slint";
 import { OpensAt } from "popover.slint";
 import { Body, Press } from "press.slint";
 import { Scrolls } from "scroll.slint";
-import { Squares } from "squares.slint";
+import { BarAt, Squares } from "squares.slint";
 import { Dashes } from "tile.slint";
 import { Colours, Motion, Sizes, Space, Type } from "tokens.slint";
 import { Words } from "words.slint";
@@ -210,7 +210,7 @@ component RoomSpot inherits Spot {
     private property <bool> goes: Squares.goes.on && Squares.goes.code == root.room.code;
     changed goes => {
         if root.goes {
-            Squares.bar.dot = root.absolute-position.y;
+            Squares.dot = root.absolute-position.y;
         }
     }
     init => { root.glows = root.in-it; }
@@ -271,6 +271,9 @@ component RoomSpot inherits Spot {
     if root.room.live && !root.plays && !(Squares.waits(root.room.code) && Squares.goes.stream < 0): LiveDot { x: parent.width - self.width + root.dot-out; y: -root.dot-out; }
     if root.room.live && root.plays: LiveDot { x: parent.width - self.width + root.dot-out; y: -root.dot-out; strikes: true; }
 }
+
+// Gives what's drawn in squares the bar's place.
+component Place { in-out property <BarAt> at <=> Squares.bar; }
 
 export component Rail inherits Rectangle {
     in property <[RailRoom]> rooms;
@@ -339,13 +342,7 @@ export component Rail inherits Rectangle {
         image-fit: fill;
         accessible-role: none;
     }
-    private property <bool> goes: Squares.goes.on;
-    changed goes => {
-        Squares.bar.y = root.absolute-position.y;
-        Squares.bar.width = root.width;
-        Squares.bar.height = root.height;
-        Squares.bar.corner = Sizes.rail-corner * root.part;
-    }
+    Place { at: { x: root.absolute-position.x, y: root.absolute-position.y, width: root.width, height: root.height, corner: Sizes.rail-corner * root.part }; }
 
     logo := Spot {
         name: @tr("Home");

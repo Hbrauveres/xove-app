@@ -11,13 +11,16 @@ export struct CardAt { width: length, height: length, corner: length, x: length,
 // The live cards, in the window.
 export struct QuietAt { on: bool, left: length, top: length, right: length, bottom: length }
 
-// The bar, and how far down it the room's red dot is.
-export struct BarAt { y: length, width: length, height: length, corner: length, dot: length }
+// The bar, in the window.
+export struct BarAt { x: length, y: length, width: length, height: length, corner: length }
 
 export global Squares {
     in property <image> cloth;
     in property <image> on-card;
     in property <image> in-bar;
+    // Going to another page: the one before it, which a wave of squares takes away.
+    in property <image> wave;
+    in property <bool> waves;
     // The ring has its first picture, so what's under it can be shown.
     in property <bool> begun;
     in property <GoesLive> goes: { code: "", stream: -1, on: false };
@@ -26,6 +29,11 @@ export global Squares {
     in-out property <QuietAt> quiet;
     in-out property <CardAt> card;
     in-out property <BarAt> bar;
+    // How far down the window the red dot of the room that goes live is.
+    in-out property <length> dot;
+
+    // Starts the wave over `before`, from this place in the window, in these two colours.
+    callback start-wave(before: image, x: length, y: length, one: color, other: color);
 
     // The logo in squares of this many of the screen's points, so many across, its corners this far open, and how much
     // of it has come (`scene/logo.rs`).
@@ -45,6 +53,18 @@ export component Cloth inherits Rectangle {
         width: 100%;
         height: 100%;
         source: Squares.cloth;
+        image-fit: fill;
+        image-rendering: pixelated;
+        accessible-role: none;
+    }
+}
+
+// Over a page that has just changed: what's left of the one before it, and the wave. The mouse goes through it.
+export component PageWave inherits Rectangle {
+    if Squares.waves: Image {
+        width: 100%;
+        height: 100%;
+        source: Squares.wave;
         image-fit: fill;
         image-rendering: pixelated;
         accessible-role: none;

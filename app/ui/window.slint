@@ -6,13 +6,13 @@ import { Person } from "person.slint";
 import { PictureEditor, RecentPhoto } from "picture-editor.slint";
 import { Account, MyProfile, ProfileView } from "profile.slint";
 import { RoomPage } from "room.slint";
-import { Above, App, BarAt, Brands, ButtonKind, CardAt, Cloth, Colours, Dialog, EntryKind, FadesIn, FillsScreen, Floating, GoesLive, Home, HomeAsk, HomeEvent, HomePart, HomePlan, HomeSpot, Keyboard, MarkMood, Motion, Place, QuietAt, Rail, RailHint, RailRoom, RoomFace, RoomStream, Scene, Sizes, Squares, TitleBar, ToastCard, ToastKind, Toasts, UnderLight, WindowButton } from "@design";
+import { Above, App, BarAt, Brands, ButtonKind, CardAt, Cloth, Colours, Dialog, EntryKind, FadesIn, FillsScreen, Floating, GoesLive, Home, PageWave, Pressed, HomeAsk, HomeEvent, HomePart, HomePlan, HomeSpot, Keyboard, MarkMood, Motion, Place, QuietAt, Rail, RailHint, RailRoom, RoomFace, RoomStream, Scene, Sizes, Squares, TitleBar, ToastCard, ToastKind, Toasts, UnderLight, WindowButton } from "@design";
 
 // What fills the window under its bar.
 // finishing: back from the browser, and the session is on its way.
 export enum Showing { opening, no-connection, too-many, crashed, sign-in, browser, finishing, is-this-you, ask, declined, pending, profile, app }
 
-export { App, BarAt, CardAt, GoesLive, QuietAt, Squares, HomeAsk, HomeEvent, HomePart, HomePlan, HomeSpot, RoomFace, RoomStream, Account, BannerColour, BannerEditor, BannerKind, BannerTab, Brands, Joining, MarkMood, MyProfile, Person, PictureEditor, Place, ProfileView, RailRoom, RecentPhoto, Scene, ToastCard, ToastKind, Toasts, UnderLight }
+export { App, Pressed, BarAt, CardAt, GoesLive, QuietAt, Squares, HomeAsk, HomeEvent, HomePart, HomePlan, HomeSpot, RoomFace, RoomStream, Account, BannerColour, BannerEditor, BannerKind, BannerTab, Brands, Joining, MarkMood, MyProfile, Person, PictureEditor, Place, ProfileView, RailRoom, RecentPhoto, Scene, ToastCard, ToastKind, Toasts, UnderLight }
 
 export component AppWindow inherits Window {
     in property <Showing> showing: Showing.opening;
@@ -54,6 +54,7 @@ export component AppWindow inherits Window {
     // I have a seat in it. Until then I wait for one.
     in property <bool> seated;
     callback choose-room(code: string);
+    callback go-home();
     // Back to what showed before, and forward again. It changes only what shows, never the room I'm in.
     in property <bool> can-go-back;
     in property <bool> can-go-forward;
@@ -166,7 +167,7 @@ export component AppWindow inherits Window {
                 my-code: root.my-code;
                 my-picture: root.my-picture;
                 can-create: root.can-create;
-                home => { root.open = ""; }
+                home => { root.go-home(); }
                 chosen(code) => { root.choose-room(code); }
                 create => { root.create-room(); }
                 sign-out => { signing-out.open(); }
@@ -206,6 +207,7 @@ export component AppWindow inherits Window {
                     }
                 }
             }
+            PageWave { }
             RailHint { says: rail.says; bar: rail.x + rail.width; }
         }
         Entrance {

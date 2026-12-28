@@ -1,7 +1,7 @@
 //! The bar on the left and the page beside it: my rooms and who I am, with their pictures.
 use crate::{
-    AppWindow, GoesLive, HomePart, HomePlan, HomeSpot, RailRoom, RoomFace, RoomStream, Scene, Squares,
-    UnderLight,
+    AppWindow, GoesLive, HomePart, HomePlan, HomeSpot, Pressed, RailRoom, RoomFace, RoomStream, Scene,
+    Squares, UnderLight,
     person::{decoded, initials, tag},
     photo::FACE,
     trail::Trail,
@@ -80,6 +80,12 @@ pub fn connect(window: &AppWindow, work: &Handle, api: &Api, core: &Core) {
             asks.enter(code.into());
         }
     });
+    let shown = window.as_weak();
+    window.on_go_home(move || {
+        if let Some(window) = shown.upgrade() {
+            go_home(&window);
+        }
+    });
     let asks = core.clone();
     window.on_accept(move || asks.accept());
     let asks = core.clone();
@@ -114,7 +120,7 @@ fn arrows(window: &AppWindow, news: watch::Receiver<Now>) -> Been {
             let Some(window) = shown.upgrade() else { return };
             let to = step(&mut been.borrow_mut());
             match to {
-                Some(code) if code.is_empty() => window.set_open(code),
+                Some(code) if code.is_empty() => go_home(&window),
                 Some(code) => {
                     open(&window, &code, &news.borrow());
                 }
@@ -291,14 +297,41 @@ async fn follow(
     }
 }
 
+fn go_home(window: &AppWindow) {
+    with_a_wave(window, "", xove_design::tones_of(None), || {
+        window.set_open("".into())
+    });
+}
+
+/// Changes the page to this room's, or to Home, with a wave of squares from where the press was. What it takes away is
+/// a copy of the page that was there, made at the press, before anything moves.
+fn with_a_wave(window: &AppWindow, to: &str, tones: [slint::Color; 2], change: impl FnOnce()) {
+    let plays = window.get_open() != to && !Scene::get(window).get_still();
+    let before = plays.then(|| window.window().take_snapshot().ok()).flatten();
+    change();
+    if let Some(before) = before {
+        let (from, [one, other]) = (Pressed::get(window), tones);
+        Squares::get(window).invoke_start_wave(
+            Image::from_rgba8(before),
+            from.get_x(),
+            from.get_y(),
+            one,
+            other,
+        );
+    }
+}
+
 /// Shows the page of one of my rooms. False when it isn't mine any more.
 fn open(window: &AppWindow, code: &str, now: &Now) -> bool {
     let room = window.get_rooms().iter().find(|room| room.code == code);
     let mine = room.is_some();
     if let Some(room) = room {
-        window.set_open_room(room);
-        window.set_open(code.into());
-        show_place(window, now);
+        let tones = xove_design::tones_of(room.picture.to_rgba8_premultiplied().as_ref());
+        with_a_wave(window, code, tones, || {
+            window.set_open_room(room);
+            window.set_open(code.into());
+            show_place(window, now);
+        });
     }
     mine
 }
@@ -517,6 +550,26 @@ mod tests {
     /// Everything at once, with nothing played.
     fn show(window: &AppWindow, model: &VecModel<RailRoom>, now: &Now, pictures: &Pictures) {
         show_with(window, model, now, pictures, |rows| rows);
+    }
+
+    #[test]
+    fn the_logo_goes_home_and_the_way_back_is_there() {
+        let window = window();
+        let model = Rc::new(VecModel::default());
+        window.set_rooms(ModelRc::from(model.clone()));
+        let now = Now {
+            rooms: vec![room("ONE")],
+            ..Now::default()
+        };
+        show(&window, &model, &now, &Pictures::default());
+        assert!(open(&window, "ONE", &now));
+        assert_eq!(window.get_open(), "ONE");
+        go_home(&window);
+        assert_eq!(window.get_open(), "");
+        assert!(
+            !Squares::get(&window).get_waves(),
+            "no wave when Windows shows no animations"
+        );
     }
 
     #[test]
@@ -969,6 +1022,42 @@ mod tests {
                     .unwrap()
                     .save(folder.join(format!("rooms-{name}-{size}.png")))
                     .unwrap();
+                    // Into the first room from its place in the bar, and Home again.
+                    for (to, at) in [("in", [45.0, 152.0]), ("home", [45.0, 70.0])] {
+                        if name != "home" {
+                            continue;
+                        }
+                        let pressed = Pressed::get(&window);
+                        pressed.set_x(at[0]);
+                        pressed.set_y(at[1]);
+                        frames.borrow_mut().clear();
+                        let from = std::time::Instant::now();
+                        if to == "in" {
+                            let room = rooms[0].clone();
+                            let tones = xove_design::tones_of(room.picture.to_rgba8_premultiplied().as_ref());
+                            with_a_wave(&window, &room.code.clone(), tones, || {
+                                window.set_open(room.code.clone());
+                                window.set_open_room(room);
+                            });
+                        } else {
+                            go_home(&window);
+                        }
+                        println!("{to} {size}: frames, the press took {:?}", from.elapsed());
+                        for moment in [250, 200, 200, 1200] {
+                            let _ = wait(moment).await;
+                            let at = from.elapsed().as_millis();
+                            let picture = window.window().take_snapshot().unwrap();
+                            image::RgbaImage::from_raw(
+                                picture.width(),
+                                picture.height(),
+                                picture.as_bytes().to_vec(),
+                            )
+                            .unwrap()
+                            .save(folder.join(format!("wave-{to}-{size}-{at:04}.png")))
+                            .unwrap();
+                        }
+                        assert!(!Squares::get(&window).get_waves(), "it ends");
+                    }
                     // Someone goes live in the second room, and then one more in the first.
                     let steps = [("live", 1, None), ("more", 0, Some(2))];
                     for (step, at, stream) in steps.into_iter().filter(|_| name == "one") {

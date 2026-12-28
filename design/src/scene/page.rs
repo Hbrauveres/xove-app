@@ -1,18 +1,21 @@
 //! What moves in squares once Xovê is open: the cloth behind Home, and the ring of someone going live. This says what's
 //! there now, `page.wgsl` draws it.
-use super::card::{Drawing, Part, pipeline};
-use slint::{Image, wgpu_30::wgpu};
+use super::card::{Drawing, FORMAT, Part, described, pipeline};
+use crate::ambilight::Picture;
+use slint::{Color, Image, wgpu_30::wgpu};
 use std::time::Duration;
 
 /// Everything here is measured as in the drawing of Home, where a piece is this much bigger than its token.
 const DRAWN: f32 = 1.2;
-const VALUES: usize = 24;
+const VALUES: usize = 36;
 /// How long the ring takes on the card, and in the bar.
 const ON_CARD: f32 = 1.4;
 const IN_BAR: f32 = 1.6;
 /// How far it goes in the bar, and its middle there, from the bar's left.
 const BAR_REACH: f32 = 230.0;
 const BAR_MIDDLE: f32 = 48.0;
+/// A wave from one page to the next.
+const WAVE: f32 = 1.05;
 /// The middle of LIVE on a card, where the ring always begins.
 const LIVE: [f32; 2] = [32.0, 19.0];
 
@@ -27,6 +30,9 @@ pub struct PageWanted {
     pub quiet: Option<[f32; 4]>,
     /// Someone goes live, and their room is in its place.
     pub goes: Option<Goes>,
+    /// The bar: left, top, width and height, and how round it is.
+    pub bar: [f32; 4],
+    pub bar_corner: f32,
 }
 
 #[derive(Clone, Default)]
@@ -36,10 +42,32 @@ pub struct Goes {
     pub card: [f32; 2],
     pub corner: f32,
     pub grows: [f32; 4],
-    /// The size of the bar, how round it is, and how far down the room's red dot is.
-    pub bar: [f32; 2],
-    pub bar_corner: f32,
+    /// How far down the bar the room's red dot is.
     pub dot: f32,
+}
+
+/// The page before this one, as it was, where the press was in the window's pixels, and the wave's colours.
+pub(super) struct Wave {
+    /// Until the graphics card has it.
+    pub before: Option<Picture>,
+    pub from: [f32; 2],
+    pub tones: [Color; 2],
+    pub since: f32,
+}
+
+impl Wave {
+    pub fn new(before: Picture, from: [f32; 2], tones: [Color; 2]) -> Self {
+        Self {
+            before: Some(before),
+            from,
+            tones,
+            since: 0.0,
+        }
+    }
+
+    pub fn is_over(&self) -> bool {
+        self.since >= WAVE
+    }
 }
 
 /// The pictures that are new.
@@ -50,6 +78,9 @@ pub struct PageDrawn {
     pub in_bar: Option<Image>,
     /// The ring has begun: what it's over can be shown.
     pub begun: bool,
+    pub wave: Option<Image>,
+    /// The last wave has ended.
+    pub waved: bool,
 }
 
 /// Where it all is now.
@@ -63,6 +94,14 @@ pub(super) struct Page {
 }
 
 impl Page {
+    /// Home isn't there any more: next time its cloth comes again.
+    pub fn leave(&mut self) {
+        *self = Self {
+            since: self.since,
+            ..Self::default()
+        };
+    }
+
     /// Moves it all on. Whether a ring is on its way.
     pub fn advance(&mut self, wanted: &PageWanted, by: Duration, still: bool) -> bool {
         let by = by.as_secs_f32();
@@ -103,12 +142,15 @@ pub(super) struct PageCard {
     cloth: (Part, wgpu::Buffer, Drawing),
     on_card: (Part, wgpu::Buffer, Drawing),
     in_bar: (Part, wgpu::Buffer, Drawing),
+    wave: (wgpu::RenderPipeline, wgpu::Buffer, Drawing),
+    /// What the wave reads, while there's one.
+    waves: Option<Part>,
 }
 
 impl PageCard {
     pub fn new(device: &wgpu::Device, queue: &wgpu::Queue) -> Self {
         let shader = device.create_shader_module(wgpu::include_wgsl!("page.wgsl"));
-        let part = |paint| {
+        let made = |paint| {
             let pipeline = pipeline(device, &shader, "all", paint, wgpu::BlendState::REPLACE);
             let values = device.create_buffer(&wgpu::BufferDescriptor {
                 label: Some(paint),
@@ -116,6 +158,10 @@ impl PageCard {
                 usage: wgpu::BufferUsages::UNIFORM | wgpu::BufferUsages::COPY_DST,
                 mapped_at_creation: false,
             });
+            (pipeline, values, Drawing::new(wgpu::Color::TRANSPARENT))
+        };
+        let part = |paint| {
+            let (pipeline, values, drawing) = made(paint);
             let group = device.create_bind_group(&wgpu::BindGroupDescriptor {
                 label: None,
                 layout: &pipeline.get_bind_group_layout(0),
@@ -124,7 +170,6 @@ impl PageCard {
                     resource: values.as_entire_binding(),
                 }],
             });
-            let drawing = Drawing::new(wgpu::Color::TRANSPARENT);
             (Part { pipeline, group }, values, drawing)
         };
         Self {
@@ -133,11 +178,20 @@ impl PageCard {
             cloth: part("paint_cloth"),
             on_card: part("paint_ring"),
             in_bar: part("paint_ring"),
+            wave: made("paint_wave"),
+            waves: None,
         }
     }
 
     /// Draws what's there now, in a window of this size, with `scale` of the screen's points to each of its pixels.
-    pub fn draw(&mut self, size: [u32; 2], scale: f32, wanted: &PageWanted, page: &Page) -> PageDrawn {
+    pub fn draw(
+        &mut self,
+        size: [u32; 2],
+        scale: f32,
+        wanted: &PageWanted,
+        page: &Page,
+        wave: Option<&mut Wave>,
+    ) -> PageDrawn {
         let mut new = PageDrawn::default();
         let mut orders = self
             .device
@@ -154,15 +208,11 @@ impl PageCard {
         };
         let mut on =
             |(part, buffer, drawing): &mut (Part, wgpu::Buffer, Drawing), size: [u32; 2], values: Values| {
-                let bytes: Vec<u8> = Values {
+                let values = Values {
                     size: size.map(|side| side as f32),
                     ..values
-                }
-                .all()
-                .iter()
-                .flat_map(|value| value.to_le_bytes())
-                .collect();
-                self.queue.write_buffer(buffer, 0, &bytes);
+                };
+                self.queue.write_buffer(buffer, 0, &values.bytes());
                 drawing.draw(&self.device, &mut orders, size, &[(part, 1)])
             };
         if wanted.home {
@@ -185,20 +235,90 @@ impl PageCard {
                 };
                 new.on_card = on(&mut self.on_card, points(goes.card), values);
             }
+            let [_, _, bar @ ..] = wanted.bar;
             let values = Values {
                 lasts: IN_BAR,
                 since,
                 middle: [BAR_MIDDLE, drawn(goes.dot)],
                 reach: BAR_REACH,
                 cell: 5.0,
-                corner: drawn(goes.bar_corner),
+                corner: drawn(wanted.bar_corner),
                 ..first
             };
-            new.in_bar = on(&mut self.in_bar, points(goes.bar), values);
+            new.in_bar = on(&mut self.in_bar, points(bar), values);
+        }
+        if let Some(wave) = wave {
+            let (pipeline, buffer, drawing) = &mut self.wave;
+            if let Some(before) = wave.before.take() {
+                self.waves = Some(Part {
+                    group: group_of(&self.device, &self.queue, pipeline, buffer, &before),
+                    pipeline: pipeline.clone(),
+                });
+            }
+            if let Some(part) = &self.waves {
+                let [left, top, wide, tall] = wanted.bar;
+                let tone = |of: Color| {
+                    let [r, g, b] = [of.red(), of.green(), of.blue()].map(|part| f32::from(part) / 255.0);
+                    [r, g, b, 1.0]
+                };
+                let values = Values {
+                    size: size.map(|side| side as f32),
+                    lasts: WAVE,
+                    since: wave.since,
+                    middle: wave.from.map(drawn),
+                    cell: 10.0,
+                    corner: drawn(wanted.bar_corner),
+                    bar: [left, top, left + wide, top + tall].map(drawn),
+                    tones: wave.tones.map(tone),
+                    ..first
+                };
+                self.queue.write_buffer(buffer, 0, &values.bytes());
+                new.wave = drawing.draw(&self.device, &mut orders, size, &[(part, 1)]);
+            }
+        } else if self.waves.take().is_some() {
+            // It's as big as the window: it isn't kept for the next time.
+            self.wave.2 = Drawing::new(wgpu::Color::TRANSPARENT);
         }
         self.queue.submit([orders.finish()]);
         new
     }
+}
+
+/// What the wave reads: its values, and the page before this one.
+fn group_of(
+    device: &wgpu::Device,
+    queue: &wgpu::Queue,
+    pipeline: &wgpu::RenderPipeline,
+    values: &wgpu::Buffer,
+    before: &Picture,
+) -> wgpu::BindGroup {
+    let usage = wgpu::TextureUsages::TEXTURE_BINDING | wgpu::TextureUsages::COPY_DST;
+    let texture = device.create_texture(&described([before.width(), before.height()], FORMAT, usage));
+    queue.write_texture(
+        texture.as_image_copy(),
+        before.as_bytes(),
+        wgpu::TexelCopyBufferLayout {
+            offset: 0,
+            bytes_per_row: Some(before.width() * 4),
+            rows_per_image: None,
+        },
+        texture.size(),
+    );
+    let view = texture.create_view(&wgpu::TextureViewDescriptor::default());
+    device.create_bind_group(&wgpu::BindGroupDescriptor {
+        label: None,
+        layout: &pipeline.get_bind_group_layout(0),
+        entries: &[
+            wgpu::BindGroupEntry {
+                binding: 0,
+                resource: values.as_entire_binding(),
+            },
+            wgpu::BindGroupEntry {
+                binding: 1,
+                resource: wgpu::BindingResource::TextureView(&view),
+            },
+        ],
+    })
 }
 
 /// `Page` in `page.wgsl`.
@@ -217,38 +337,33 @@ struct Values {
     cell: f32,
     grows: [f32; 4],
     corner: f32,
+    bar: [f32; 4],
+    tones: [[f32; 4]; 2],
 }
 
 impl Values {
+    fn bytes(self) -> Vec<u8> {
+        self.all().iter().flat_map(|value| value.to_le_bytes()).collect()
+    }
+
     fn all(self) -> [f32; VALUES] {
-        let [q0, q1, q2, q3] = self.quiet;
-        let [g0, g1, g2, g3] = self.grows;
-        [
-            self.size[0],
-            self.size[1],
-            self.scale,
-            self.time,
-            q0,
-            q1,
-            q2,
-            q3,
-            self.calm,
-            self.came,
-            self.lasts,
-            self.since,
-            self.middle[0],
-            self.middle[1],
-            self.reach,
-            self.cell,
-            g0,
-            g1,
-            g2,
-            g3,
-            self.corner,
-            0.0,
-            0.0,
-            0.0,
-        ]
+        let mut all = [0.0; VALUES];
+        let parts: [&[f32]; 9] = [
+            &self.size,
+            &[self.scale, self.time],
+            &self.quiet,
+            &[self.calm, self.came, self.lasts, self.since],
+            &self.middle,
+            &[self.reach, self.cell],
+            &self.grows,
+            // The bar after it starts on a whole four.
+            &[self.corner, 0.0, 0.0, 0.0],
+            &self.bar,
+        ];
+        let first = parts.concat();
+        all[..first.len()].copy_from_slice(&first);
+        all[first.len()..].copy_from_slice(self.tones.as_flattened());
+        all
     }
 }
 

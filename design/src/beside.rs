@@ -38,6 +38,21 @@ pub fn tone_of(picture: Option<&Picture>) -> Color {
     Color::from_rgb_f32(r, g, b)
 }
 
+/// The two colours a wave into this room has: the main one of each half of its picture.
+pub fn tones_of(picture: Option<&Picture>) -> [Color; 2] {
+    let halves = picture.and_then(read).map_or([RED; 2], |read| {
+        [0, READ / 2].map(|from| {
+            let half: Vec<_> = read
+                .chunks(READ)
+                .flat_map(|row| &row[from..from + READ / 2])
+                .copied()
+                .collect();
+            main_colour(&half)
+        })
+    });
+    halves.map(|[r, g, b]| Color::from_rgb_f32(r, g, b))
+}
+
 /// The glow around this room, with the room's own place in its middle.
 pub fn glow_around(picture: Option<&Picture>) -> Picture {
     let read = picture.and_then(read).map_or([RED; READ * READ], lit);
