@@ -513,7 +513,7 @@ pub mod tests {
         window.show().unwrap();
         let shown = window.as_weak();
         slint::spawn_local(async move {
-            const NAMES: [&str; 23] = [
+            const NAMES: [&str; 25] = [
                 "none",
                 "home",
                 "room",
