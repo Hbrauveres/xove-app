@@ -31,7 +31,13 @@ impl Addresses {
 
 /// The name of the links that open the app of this API, as in `xove://`. The API is told the same one.
 pub fn link_of(api: &Url) -> &'static str {
-    if is_this_pc(api) { "xove-dev" } else { "xove" }
+    if is_this_pc(api) {
+        "xove-dev"
+    } else if api.host_str().is_some_and(|host| host.starts_with("stage.")) {
+        "xove-stage"
+    } else {
+        "xove"
+    }
 }
 
 /// Whether an address is this PC itself, so nothing sent to it crosses a network.
@@ -83,6 +89,19 @@ mod tests {
                 e.starts_with("XOVE_LIVEKIT_URL must start with ws://"),
                 "{bad}: {e}"
             );
+        }
+    }
+
+    #[test]
+    fn each_api_has_its_own_link() {
+        for (api, link) in [
+            ("http://localhost:8080", "xove-dev"),
+            ("https://stage.example", "xove-stage"),
+            ("https://example", "xove"),
+            ("https://example/stage.", "xove"),
+            ("https://backstage.example", "xove"),
+        ] {
+            assert_eq!(link_of(&Url::parse(api).unwrap()), link, "{api}");
         }
     }
 
