@@ -1,0 +1,74 @@
+// Placing a room's picture: the photo in its square, and its zoom.
+import { Button, Colours, Crop, Icons, IconButton, Pill, Placed, Problem, Slider, Space, Sizes, Type, Words } from "@design";
+
+// The photo that's being placed, for the dialog that's open.
+export global RoomPicture {
+    in-out property <image> photo;
+    in-out property <Placed> placed;
+    in-out property <float> zoom: 1;
+    in-out property <float> most: 4;
+    // It's being chosen, read or saved.
+    in-out property <bool> busy;
+    in-out property <string> failed;
+    // Nothing of the last time is there.
+    callback begin();
+    callback choose();
+    callback moved(x: float, y: float);
+    callback wheel(pixels: float, x: float, y: float);
+    callback zoom-to(zoom: float);
+}
+
+export component PlaceRoomPicture inherits VerticalLayout {
+    in property <string> letters;
+    in property <bool> off;
+    private property <bool> filled: RoomPicture.photo.width > 0;
+    private property <bool> free: !root.off && !RoomPicture.busy;
+    spacing: Space.normal;
+
+    HorizontalLayout {
+        alignment: center;
+        Crop {
+            square: true;
+            width: Sizes.room-placed;
+            name: root.filled ? @tr("The room's picture") : @tr("Choose a picture");
+            initials: root.letters;
+            photo: RoomPicture.photo;
+            placed: RoomPicture.placed;
+            off: !root.free;
+            moved(x, y) => { RoomPicture.moved(x, y); }
+            wheel(pixels, x, y) => { RoomPicture.wheel(pixels, x, y); }
+            wanted => { RoomPicture.choose(); }
+        }
+    }
+    Words {
+        text: root.filled ? @tr("Click and drag to adjust") : @tr("PNG or JPEG, up to 5 MB");
+        style: Type.small;
+        color: Colours.text-muted;
+        horizontal-alignment: center;
+        accessible-role: AccessibleRole.text;
+        accessible-label: self.text;
+    }
+    HorizontalLayout {
+        spacing: Space.snug;
+        IconButton { name: @tr("Zoom out"); icon: Icons.zoom-out; off: !root.free || !root.filled || RoomPicture.zoom <= 1; clicked => { RoomPicture.zoom-to(RoomPicture.zoom - 0.2); } }
+        VerticalLayout {
+            alignment: center;
+            Slider {
+                name: @tr("Zoom");
+                value: RoomPicture.zoom;
+                least: 1;
+                most: RoomPicture.most;
+                step: 0.05;
+                said: round(RoomPicture.zoom * 100) + "%";
+                off: !root.free || !root.filled || RoomPicture.most <= 1;
+                asks(value) => { RoomPicture.zoom-to(value); }
+            }
+        }
+        IconButton { name: @tr("Zoom in"); icon: Icons.zoom-in; off: !root.free || !root.filled || RoomPicture.zoom >= RoomPicture.most; clicked => { RoomPicture.zoom-to(RoomPicture.zoom + 0.2); } }
+        VerticalLayout {
+            alignment: center;
+            Pill { text: root.filled ? @tr("Choose another") : @tr("Choose a picture"); off: !root.free; clicked => { RoomPicture.choose(); } }
+        }
+    }
+    Problem { text: RoomPicture.failed; }
+}

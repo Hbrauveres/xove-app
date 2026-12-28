@@ -1,0 +1,649 @@
+//! Making a room, and what its Owner changes in it: its name and picture, who can ask to join, and its people.
+use crate::{
+    AppWindow, Member as Row, NewRoom, RoomPicture, RoomSettings, SettingsPage,
+    join::{said, words},
+    person::{initials, tag},
+    photo::FACE,
+    pictures::{Pictures, Read},
+    room_picture::{self, PictureFrame, ToSend},
+    rows::arrange,
+};
+use slint::{ComponentHandle, Global, ModelRc, SharedString, VecModel, Weak};
+use std::{
+    cell::{Cell, RefCell},
+    rc::Rc,
+};
+use tokio::{
+    runtime::Handle,
+    sync::{mpsc, watch},
+};
+use xove_core::{
+    api::{Api, Problem},
+    live::Core,
+    now::{Link, Now},
+    room::Code,
+    rooms::{Change, Member, MyRoom, Role, letters},
+    rules, since,
+};
+use xove_design::ToastLine;
+
+const NOT_DONE: &str = "Couldn't reach Xovê. Try again.";
+const NO_MEMBERS: &str = "Couldn't load the members.";
+
+/// Everything here is on the window's thread. The API is asked on `work`.
+#[derive(Clone)]
+struct Settings {
+    window: Weak<AppWindow>,
+    work: Handle,
+    api: Api,
+    news: watch::Receiver<Now>,
+    toasts: ToastLine,
+    frame: PictureFrame,
+    people: Rc<People>,
+}
+
+/// The room's members, as last read.
+struct People {
+    rows: Rc<VecModel<Row>>,
+    all: RefCell<Vec<Member>>,
+    faces: RefCell<Pictures>,
+    tell: mpsc::UnboundedSender<Read>,
+    /// Counts what was asked about them: an answer to an older question is dropped.
+    turn: Cell<u32>,
+}
+
+pub fn connect(window: &AppWindow, work: &Handle, api: &Api, core: &Core, toasts: &ToastLine) {
+    let (settings, read) = settings(window, work, api, core.now(), toasts);
+    slint::spawn_local(settings.follow(read)).expect("the window's thread is this one");
+}
+
+fn settings(
+    window: &AppWindow,
+    work: &Handle,
+    api: &Api,
+    news: watch::Receiver<Now>,
+    toasts: &ToastLine,
+) -> (Settings, mpsc::UnboundedReceiver<Read>) {
+    let (tell, read) = mpsc::unbounded_channel();
+    let settings = Settings {
+        window: window.as_weak(),
+        work: work.clone(),
+        api: api.clone(),
+        news,
+        toasts: toasts.clone(),
+        frame: room_picture::connect(window, work),
+        people: Rc::new(People {
+            rows: Rc::default(),
+            all: RefCell::default(),
+            faces: RefCell::default(),
+            tell,
+            turn: Cell::default(),
+        }),
+    };
+    let screen = RoomSettings::get(window);
+    screen.set_members(ModelRc::from(settings.people.rows.clone()));
+    screen.on_name_wrong(|name| said(rules::name(&name)));
+    NewRoom::get(window).on_letters(|name| letters(&name).into());
+    let here = settings.clone();
+    NewRoom::get(window).on_create(move || {
+        // Now, and not when the asking starts: a second press comes sooner.
+        here.screen(|window, _| NewRoom::get(window).set_busy(true));
+        here.later(Settings::create);
+    });
+    let here = settings.clone();
+    window.on_open_settings(move || here.open());
+    let here = settings.clone();
+    screen.on_save(move || {
+        here.screen(|_, screen| screen.set_saving(true));
+        here.later(Settings::save);
+    });
+    let here = settings.clone();
+    screen.on_read_members(move || here.later(Settings::read_members));
+    let here = settings.clone();
+    screen.on_give(move |who, moderator| {
+        let role = if moderator { Role::Moderator } else { Role::Member };
+        here.about_one(who, async move |api, room, who| {
+            api.give_role(&room, &who, role).await.map(Some)
+        });
+    });
+    let here = settings.clone();
+    screen.on_remove(move |who| {
+        here.about_one(who, async |api, room, who| {
+            api.remove_member(&room, &who).await.map(Some)
+        });
+    });
+    let here = settings.clone();
+    screen.on_hand_over(move |who| {
+        here.about_one(who, async |api, room, who| {
+            api.hand_over(&room, &who).await.map(|()| None)
+        });
+    });
+    // What's left of these comes with the news: the room goes, or its star.
+    let here = settings.clone();
+    window.on_mark_favorite(move |on| here.just(async move |api, room| api.favorite(&room, on).await));
+    let here = settings.clone();
+    window.on_leave_room(move || here.just(async |api, room| api.leave_room(&room).await));
+    let here = settings.clone();
+    window.on_delete_room(move || here.just(async |api, room| api.delete_room(&room).await));
+    let here = settings.clone();
+    window.on_save_room_picture(move || {
+        let Some(picture) = here.frame.taken() else {
+            return;
+        };
+        here.picture(async move |api, room| send(&api, &room, picture).await);
+    });
+    let here = settings.clone();
+    window.on_remove_room_picture(move || here.picture(async |api, room| api.no_room_picture(&room).await));
+    (settings, read)
+}
+
+async fn send(api: &Api, room: &str, picture: ToSend) -> Result<(), Problem> {
+    api.room_picture(room, picture.bytes.into(), picture.kind, picture.crop)
+        .await
+}
+
+impl Settings {
+    fn later<F: Future<Output = ()> + 'static>(&self, what: impl FnOnce(Self) -> F) {
+        slint::spawn_local(what(self.clone())).expect("the window's thread is this one");
+    }
+
+    fn screen(&self, change: impl FnOnce(&AppWindow, &RoomSettings)) {
+        if let Some(window) = self.window.upgrade() {
+            change(&window, &RoomSettings::get(&window));
+        }
+    }
+
+    /// Asks the API away from the window.
+    async fn ask<T: Send + 'static, F>(&self, what: impl FnOnce(Api) -> F) -> Result<T, Problem>
+    where
+        F: Future<Output = Result<T, Problem>> + Send + 'static,
+    {
+        let asking = self.work.spawn(what(self.api.clone()));
+        asking.await.unwrap_or(Err(Problem::NotReached))
+    }
+
+    fn room(&self) -> Code {
+        let window = self.window.upgrade();
+        window.map(|window| window.get_open().into()).unwrap_or_default()
+    }
+
+    /// The open room, while its settings are open too.
+    fn open_room(&self) -> Option<MyRoom> {
+        let window = self.window.upgrade()?;
+        if RoomSettings::get(&window).get_page() == SettingsPage::None {
+            return None;
+        }
+        self.known(&window.get_open())
+    }
+
+    fn known(&self, room: &str) -> Option<MyRoom> {
+        let now = self.news.borrow();
+        now.rooms.iter().find(|mine| mine.code == room).cloned()
+    }
+
+    /// One thing about the open room. When it can't be done, a toast says why.
+    fn just<F>(&self, what: impl FnOnce(Api, Code) -> F + 'static)
+    where
+        F: Future<Output = Result<(), Problem>> + Send + 'static,
+    {
+        let room = self.room();
+        self.later(|here| async move {
+            if let Err(problem) = here.ask(|api| what(api, room)).await {
+                here.toasts.bad(words(problem, NOT_DONE));
+            }
+        });
+    }
+
+    // A new room.
+
+    async fn create(self) {
+        let Some(window) = self.window.upgrade() else {
+            return;
+        };
+        let screen = NewRoom::get(&window);
+        let (name, asking) = (rules::tidy_line(&screen.get_name()), screen.get_asking());
+        let picture = self.frame.taken();
+        screen.set_failed("".into());
+        let answer = self.ask(async move |api| {
+            let room = api.create_room(&name, asking).await?;
+            let pictured = match picture {
+                Some(picture) => send(&api, &room.code, picture).await,
+                None => Ok(()),
+            };
+            Ok((room.code, pictured))
+        });
+        let answer = answer.await;
+        self.created(answer);
+    }
+
+    fn created(&self, answer: Result<(Code, Result<(), Problem>), Problem>) {
+        let Some(window) = self.window.upgrade() else {
+            return;
+        };
+        let screen = NewRoom::get(&window);
+        screen.set_busy(false);
+        match answer {
+            Ok((room, pictured)) => {
+                window.invoke_close_create();
+                if pictured.is_err() {
+                    self.toasts
+                        .warning("The room was created without its picture. Add it in Room settings.");
+                }
+                if self.known(&room).is_some() {
+                    window.invoke_go(room.into(), SettingsPage::None);
+                } else {
+                    // The news haven't brought it yet.
+                    screen.set_made(room.into());
+                }
+            }
+            Err(problem) => screen.set_failed(words(problem, NOT_DONE).into()),
+        }
+    }
+
+    // General.
+
+    /// From one settings page to the other nothing is read again.
+    fn open(&self) {
+        let known = self.known(&self.room());
+        self.screen(|_, screen| {
+            if let Some(room) = known.filter(|_| screen.get_page() == SettingsPage::None) {
+                screen.set_saved_name(room.name.as_str().into());
+                screen.set_saved_asking(room.asking);
+                screen.set_saving(false);
+                screen.set_busy_with("".into());
+                self.has_all(Vec::new());
+                self.later(Self::read_members);
+            }
+            screen.set_name(screen.get_saved_name());
+            screen.set_asking(screen.get_saved_asking());
+            screen.set_failed("".into());
+        });
+    }
+
+    /// What someone else changed shows, except over what's being changed here.
+    fn follow_room(&self, room: &MyRoom) {
+        self.screen(|_, screen| {
+            if screen.get_name() == screen.get_saved_name() {
+                screen.set_name(room.name.as_str().into());
+            }
+            if screen.get_asking() == screen.get_saved_asking() {
+                screen.set_asking(room.asking);
+            }
+            screen.set_saved_name(room.name.as_str().into());
+            screen.set_saved_asking(room.asking);
+        });
+    }
+
+    async fn save(self) {
+        let Some(change) = self.change() else { return };
+        let room = self.room();
+        self.screen(|_, screen| {
+            screen.set_failed("".into());
+        });
+        let asked = room.clone();
+        let answer = self.ask(async move |api| api.change_room(&asked, &change).await);
+        let answer = answer.await;
+        if self.open_room().is_some_and(|open| open.code == room) {
+            self.saved(answer);
+        }
+    }
+
+    /// Only what's different, so what someone else changed stays.
+    fn change(&self) -> Option<Change> {
+        let window = self.window.upgrade()?;
+        let screen = RoomSettings::get(&window);
+        let name = rules::tidy_line(&screen.get_name());
+        Some(Change {
+            name: (screen.get_saved_name() != name).then_some(name),
+            asking: (screen.get_asking() != screen.get_saved_asking()).then(|| screen.get_asking()),
+        })
+    }
+
+    fn saved(&self, answer: Result<MyRoom, Problem>) {
+        self.screen(|_, screen| {
+            screen.set_saving(false);
+            match answer {
+                Ok(room) => {
+                    for set in [RoomSettings::set_name, RoomSettings::set_saved_name] {
+                        set(screen, room.name.as_str().into());
+                    }
+                    for set in [RoomSettings::set_asking, RoomSettings::set_saved_asking] {
+                        set(screen, room.asking);
+                    }
+                }
+                Err(problem) => screen.set_failed(words(problem, NOT_DONE).into()),
+            }
+        });
+    }
+
+    fn picture<F>(&self, what: impl FnOnce(Api, Code) -> F + 'static)
+    where
+        F: Future<Output = Result<(), Problem>> + Send + 'static,
+    {
+        let room = self.room();
+        self.screen(|window, _| {
+            RoomPicture::get(window).set_busy(true);
+            RoomPicture::get(window).set_failed("".into());
+        });
+        self.later(|here| async move {
+            let answer = here.ask(|api| what(api, room)).await;
+            here.screen(|window, _| {
+                RoomPicture::get(window).set_busy(false);
+                match answer {
+                    Ok(()) => window.invoke_close_room_picture(),
+                    Err(problem) => {
+                        RoomPicture::get(window).set_failed(words(problem, NOT_DONE).into());
+                    }
+                }
+            });
+        });
+    }
+
+    // Members.
+
+    fn next_turn(&self) -> u32 {
+        self.people.turn.set(self.people.turn.get() + 1);
+        self.people.turn.get()
+    }
+
+    async fn read_members(self) {
+        let (turn, room) = (self.next_turn(), self.room());
+        let answer = self.ask(async move |api| api.members(&room).await).await;
+        self.read(turn, answer);
+    }
+
+    fn read(&self, turn: u32, answer: Result<Vec<Member>, Problem>) {
+        if turn != self.people.turn.get() {
+            return;
+        }
+        match answer {
+            Ok(all) => self.has_all(all),
+            // Those that were read before stay.
+            Err(_) => self.screen(|_, screen| screen.set_members_failed(NO_MEMBERS.into())),
+        }
+    }
+
+    /// Something about one of them, whose answer is everyone, or nothing when the news say it all.
+    fn about_one<F>(&self, who: SharedString, what: impl FnOnce(Api, Code, Code) -> F + 'static)
+    where
+        F: Future<Output = Result<Option<Vec<Member>>, Problem>> + Send + 'static,
+    {
+        let (turn, room) = (self.next_turn(), self.room());
+        self.screen(|_, screen| screen.set_busy_with(who.clone()));
+        self.later(|here| async move {
+            let asked = room.clone();
+            let answer = here.ask(|api| what(api, asked, who.into())).await;
+            if here.open_room().is_none_or(|open| open.code != room) {
+                return;
+            }
+            here.screen(|_, screen| screen.set_busy_with("".into()));
+            match answer {
+                Ok(Some(all)) => here.read(turn, Ok(all)),
+                Ok(None) => {}
+                Err(problem) => {
+                    here.toasts.bad(words(problem, NOT_DONE));
+                    // This one took the turn of whoever was reading them.
+                    here.later(Self::read_members);
+                }
+            }
+        });
+    }
+
+    fn has_all(&self, all: Vec<Member>) {
+        *self.people.all.borrow_mut() = all;
+        self.screen(|_, screen| screen.set_members_failed("".into()));
+        self.show_all();
+    }
+
+    fn show_all(&self) {
+        let all = self.people.all.borrow();
+        let mut faces = self.people.faces.borrow_mut();
+        let shown = all.iter().filter_map(|one| one.picture.as_ref());
+        faces.read(
+            shown.map(|path| (path, FACE[0])),
+            &self.work,
+            &self.api,
+            &self.people.tell,
+        );
+        let row = |one: &Member| Row {
+            code: one.code.as_str().into(),
+            name: one.name.as_str().into(),
+            tag: tag(&one.code).into(),
+            initials: initials(&one.name).into(),
+            picture: faces.get(one.picture.as_ref()),
+            owner: one.role == Role::Owner,
+            moderator: one.role == Role::Moderator,
+            joined: since::until_now(one.since).into(),
+        };
+        arrange(&self.people.rows, all.iter().map(row).collect(), |row| &row.code);
+    }
+
+    async fn follow(self, mut read: mpsc::UnboundedReceiver<Read>) {
+        let mut news = self.news.clone();
+        let (mut link, mut members_news) = (Link::Connecting, 0);
+        loop {
+            let now = news.borrow_and_update().clone();
+            if now.link == Link::Live && link != Link::Live {
+                self.people.faces.borrow_mut().try_again();
+            }
+            link = now.link;
+            if let Some(room) = self.open_room() {
+                self.follow_room(&room);
+                if now.members_news != members_news {
+                    self.later(Self::read_members);
+                }
+            }
+            members_news = now.members_news;
+            tokio::select! {
+                changed = news.changed() => if changed.is_err() { return },
+                Some(one) = read.recv() => {
+                    self.people.faces.borrow_mut().came(one);
+                    self.show_all();
+                }
+            }
+        }
+    }
+}
+
+#[cfg(test)]
+pub mod tests {
+    use super::*;
+    use crate::{
+        made_up::{self, Answer, until},
+        room_picture::tests::file,
+        rooms::{self, tests::room},
+        signing,
+    };
+    use i_slint_backend_testing::ElementHandle;
+    use slint::Model;
+    use std::sync::atomic::{AtomicBool, Ordering::SeqCst};
+
+    const PEOPLE: &str = r#"[
+        {"code":"CZ7ZYB3S","name":"Hugo Barros","picture":null,"role":"OWNER","since":"2026-01-02T10:00:00Z"},
+        {"code":"RAFA0001","name":"Rafa","picture":null,"role":"MEMBER","since":"2026-12-01T10:00:00Z"}]"#;
+
+    fn mine(code: &str, role: Role) -> MyRoom {
+        MyRoom { role, ..room(code) }
+    }
+
+    fn there(window: &AppWindow, name: &str) -> bool {
+        ElementHandle::find_by_accessible_label(window, name)
+            .next()
+            .is_some()
+    }
+
+    /// Making a room, changing it, its people, and losing it. Run by `made_up`, with the window alive.
+    pub fn a_room_is_made_changed_and_handed_over() {
+        let work = tokio::runtime::Runtime::new().unwrap();
+        static REFUSES: AtomicBool = AtomicBool::new(true);
+        let (api, changes) = made_up::api(|what| match what {
+            "GET /api/rooms/NEW/members" => Answer::ok(PEOPLE),
+            "PUT /api/rooms/NEW/members/RAFA0001" if !REFUSES.load(SeqCst) => {
+                Answer::ok(PEOPLE.replace("MEMBER", "MODERATOR"))
+            }
+            _ if REFUSES.load(SeqCst) => Answer {
+                status: 409,
+                body: r#"{"detail":"You own 10 rooms already."}"#.into(),
+            },
+            "POST /api/rooms" => {
+                Answer::ok(r#"{"code":"NEW","name":"Movies","picture":null,"asking":false}"#)
+            }
+            "PUT /api/rooms/NEW" => {
+                Answer::ok(r#"{"code":"NEW","name":"Films","picture":null,"asking":false}"#)
+            }
+            "PUT /api/rooms/NEW/picture" => Answer::no(503),
+            _ => Answer::ok(""),
+        });
+        let window = AppWindow::new().unwrap();
+        window.set_showing(crate::Showing::App);
+        window.show().unwrap();
+        window.window().set_size(slint::LogicalSize::new(1920.0, 1080.0));
+        let model = Rc::new(VecModel::default());
+        window.set_rooms(ModelRc::from(model.clone()));
+        let toasts = signing::toasts(&window);
+        let (tell, news) = watch::channel(Now {
+            link: Link::Live,
+            ..Now::default()
+        });
+        let entered = Rc::new(RefCell::new(Vec::new()));
+        let (into, opens, known) = (entered.clone(), window.as_weak(), news.clone());
+        window.on_choose_room(move |code| {
+            rooms::open(&opens.unwrap(), &code, &known.borrow().clone());
+            into.borrow_mut().push(code.to_string());
+        });
+        let (settings, read) = settings(&window, work.handle(), &api, news, &toasts);
+        let shown = window.as_weak();
+        let test = async move {
+            slint::spawn_local(settings.clone().follow(read)).unwrap();
+            let window = shown.unwrap();
+            let (new, screen) = (NewRoom::get(&window), RoomSettings::get(&window));
+            let toast = || crate::Toasts::get(&window).get_text().to_string();
+            let now = |change: &dyn Fn(&mut Now)| {
+                tell.send_modify(|now| change(now));
+                rooms::show(&window, &model, &tell.borrow().clone(), &Pictures::default());
+            };
+            let sent = || -> Vec<(String, String)> {
+                let mut changes = changes.lock().unwrap();
+                changes.drain(..).map(|one| (one.what, one.body)).collect()
+            };
+
+            // A no stays in the dialog, with what was written.
+            window.invoke_ask_for_room();
+            until("the dialog", || {
+                there(
+                    &window,
+                    "You are its owner. Only the people you invite can enter.",
+                )
+            })
+            .await;
+            new.set_name("  Movies ".into());
+            new.set_asking(false);
+            settings.frame.holds(file());
+            new.invoke_create();
+            assert!(new.get_busy());
+            until("the no", || !new.get_busy()).await;
+            assert_eq!(new.get_failed(), "You own 10 rooms already.");
+            assert_eq!(new.get_name(), "  Movies ");
+            sent();
+
+            // Made. Its picture failed, which only a toast says, and it opens when the news bring it.
+            REFUSES.store(false, SeqCst);
+            new.invoke_create();
+            until("it's made", || !new.get_busy()).await;
+            let asked = sent();
+            assert_eq!(asked[0].0, "POST /api/rooms");
+            assert!(asked[0].1.contains(r#""name":"Movies""#) && asked[0].1.contains(r#""asking":false"#));
+            assert_eq!(asked[1].0, "PUT /api/rooms/NEW/picture");
+            assert!(toast().contains("without its picture"));
+            crate::Toasts::get(&window).invoke_dismiss();
+            assert!(entered.borrow().is_empty());
+            now(&|now| now.rooms = vec![mine("NEW", Role::Owner), mine("OTHER", Role::Member)]);
+            assert_eq!(*entered.borrow(), ["NEW"]);
+            assert_eq!(window.get_open(), "NEW");
+            assert!(window.get_may_settings() && !window.get_may_leave());
+
+            // General: only what's different is sent, and what someone else changes shows around it.
+            window.invoke_go("NEW".into(), SettingsPage::General);
+            assert_eq!(screen.get_name(), "NEW");
+            until("the members", || screen.get_members().row_count() == 2).await;
+            screen.set_name("Films".into());
+            now(&|now| now.rooms[0].asking = true);
+            until("the news", || screen.get_saved_asking()).await;
+            assert!(screen.get_asking() && screen.get_name() == "Films");
+            // Leaving it like this asks first.
+            window.invoke_go("OTHER".into(), SettingsPage::None);
+            assert_eq!(screen.get_page(), SettingsPage::General);
+            until("the question", || there(&window, "Your changes are lost.")).await;
+            screen.invoke_save();
+            until("it's saved", || !screen.get_saving()).await;
+            assert_eq!(
+                sent(),
+                [("PUT /api/rooms/NEW".into(), r#"{"name":"Films"}"#.into())]
+            );
+            assert!(!screen.get_changed_it());
+
+            // Members: a role is given, and a no says why and leaves them as they are.
+            window.invoke_go("NEW".into(), SettingsPage::Members);
+            assert_eq!(screen.get_page(), SettingsPage::Members);
+            let rafa = || screen.get_members().row_data(1).unwrap();
+            assert!(!rafa().moderator && rafa().tag == "RAFA-0001");
+            screen.invoke_give("RAFA0001".into(), true);
+            until("a moderator", || {
+                rafa().moderator && screen.get_busy_with().is_empty()
+            })
+            .await;
+            REFUSES.store(true, SeqCst);
+            screen.invoke_remove("RAFA0001".into());
+            until("the no", || toast() == "You own 10 rooms already.").await;
+            assert_eq!(screen.get_members().row_count(), 2);
+            REFUSES.store(false, SeqCst);
+
+            // Handed over: the page is the Owner's, so it closes, and the room stays.
+            screen.invoke_hand_over("RAFA0001".into());
+            now(&|now| now.rooms[0].role = Role::Moderator);
+            assert_eq!(
+                (screen.get_page(), window.get_open()),
+                (SettingsPage::None, "NEW".into())
+            );
+            assert!(!window.get_may_settings() && window.get_may_leave());
+            assert_eq!(entered.borrow().len(), 1, "it was never left");
+            window.invoke_mark_favorite(true);
+            window.invoke_leave_room();
+            until("both are sent", || changes.lock().unwrap().len() >= 5).await;
+            let asked = sent();
+            let has = |what: &str| asked.iter().any(|(one, _)| one == what);
+            assert!(
+                has("PUT /api/rooms/NEW/favorite"),
+                "{:?}",
+                asked.iter().map(|a| &a.0).collect::<Vec<_>>()
+            );
+            now(&|now| drop(now.rooms.remove(0)));
+            assert_eq!(window.get_open(), "", "out of the list, out of its page");
+            let _ = slint::quit_event_loop();
+        };
+        made_up::run(test);
+    }
+
+    #[test]
+    fn an_answer_to_an_older_question_changes_nothing() {
+        let window = rooms::tests::window();
+        let work = tokio::runtime::Runtime::new().unwrap();
+        let (api, _) = made_up::api(|_| Answer::no(404));
+        let (_tell, news) = watch::channel(Now::default());
+        let (settings, _read) = settings(&window, work.handle(), &api, news, &signing::toasts(&window));
+        let screen = RoomSettings::get(&window);
+        let people: Vec<Member> = serde_json::from_str(PEOPLE).unwrap();
+        let old = settings.next_turn();
+        let new = settings.next_turn();
+        settings.read(new, Ok(people));
+        settings.read(old, Ok(Vec::new()));
+        settings.read(old, Err(Problem::NotReached));
+        assert_eq!(
+            (screen.get_members().row_count(), screen.get_members_failed()),
+            (2, "".into())
+        );
+        settings.read(new, Err(Problem::NotReached));
+        assert_eq!(screen.get_members_failed(), NO_MEMBERS);
+        assert_eq!(screen.get_members().row_count(), 2, "those read before stay");
+    }
+}

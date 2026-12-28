@@ -3,6 +3,11 @@ use jiff::Timestamp;
 
 const DAY: i64 = 24 * 60 * 60;
 
+/// Until this moment.
+pub fn until_now(then: Timestamp) -> String {
+    since(then, Timestamp::now())
+}
+
 pub fn since(then: Timestamp, now: Timestamp) -> String {
     // A clock that's a little behind the API's isn't the future.
     let days = (now.as_second() - then.as_second()).max(0) / DAY;

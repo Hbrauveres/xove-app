@@ -82,6 +82,10 @@ export global Colours {
 
     // One shade lighter when pointed at, one shade darker when pressed.
     out property <Shades> raised-shades: { rest: #1e1e22, pointed: #323239, pressed: #17171a };
+    // What someone is in a room.
+    out property <color> owner: #e5243b;
+    out property <color> moderator: #8a63d9;
+    out property <color> member: #8b8b94;
     out property <Shades> face-shades: { rest: #3a3a43, pointed: #4a4a54, pressed: #303038 };
     out property <Shades> panel-shades: { rest: #151518, pointed: #1a1a1e, pressed: #111113 };
     out property <Shades> high-shades: { rest: #29292e, pointed: #404048, pressed: #1f1f23 };
@@ -492,6 +496,24 @@ export global Sizes {
     // How far the logo's corners go when it's pointed at, on its own grid.
     out property <float> logo-spreads: 12;
     out property <length> hint: 28px;
+    // Someone's role in a room.
+    out property <length> role: 26px;
+    out property <length> role-side: 10px;
+    out property <length> role-arrow: 12px;
+    out property <length> role-menu: 270px;
+    // A room's settings: their menu, the page's side, the column in its middle, and where a control starts in it.
+    out property <length> settings-menu: 220px;
+    out property <length> settings-side: 18px;
+    out property <length> settings-column: 640px;
+    out property <length> settings-control: 300px;
+    out property <length> settings-row: 64px;
+    out property <length> member-row: 56px;
+    out property <length> member-role: 200px;
+    out property <length> member-joined: 130px;
+    out property <length> member-remove: 90px;
+    // A room's picture: where it's placed, and the small one that opens that.
+    out property <length> room-placed: 220px;
+    out property <length> room-tile: 72px;
     // A page beside the bar, and a room's card on Home. The preview has a part of the window's width.
     out property <length> page-side: 14px;
     out property <length> page-right: 18px;

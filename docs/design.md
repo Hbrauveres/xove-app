@@ -27,6 +27,7 @@ Every colour, text style, icon and small piece of the app is made once, in `desi
 | `brands.slint` | The marks of the other networks, in the order of `Network::ALL` in `core/` |
 | `scroll.slint` | What scrolls inside its own piece |
 | `marks.slint`, `faces.slint`, `typing.slint`, `logo.slint` | Chips, counts, badges and tags; people and rooms; "is typing"; the logo, its sign alone, and Xovê's name |
+| `openers.slint` | Words that open a menu: the name at the top of a room, and someone's role in it |
 | `app.slint`, `rail.slint`, `home.slint` | Xovê once it's open: how big everything is, the bar on the left with the names beside it, and Home with a room's card |
 | `page.slint`, `bench.slint`, `floats.slint` | The page above, and the windows the tests use. Not for the app |
 
@@ -68,7 +69,7 @@ A window that uses any of these ends with `Above { }`, its last piece. It tells 
 
 - **The window** needs room for the biggest of them: they don't scroll. The app's is never smaller than 1280 × 720, or than the screen's free space.
 - **A menu** (`PopMenu`) goes inside what opens it, and takes its rows as a list. `open()` opens it beside that, `open-at(x, y)` at the pointer. It flips to stay inside the window, and says what was chosen by its `id`. One is open at a time.
-- **A dialog** (`Dialog`) goes straight inside the window, never in a row or behind an `if`. It says what will happen before it does. `confirmed` is the only way anything changes: Cancel, the × and Escape close it. So does a click outside, unless something was typed. When it can't be undone, the keyboard starts on Cancel. What's written inside it, such as a field, goes under its title.
+- **A dialog** (`Dialog`) goes straight inside the window, never in a row or behind an `if`. It says what will happen before it does. `confirmed` is the only way anything changes: Cancel, the × and Escape close it. So does a click outside, unless something was typed. When it can't be undone, the keyboard starts on Cancel. What's written inside it, such as a field, goes under its title. One that `waits` stays open after it's confirmed, `busy` until there's an answer: a no is said inside it, with what was written still there.
 - **A toast** says one line, without taking the keyboard. It comes from Rust, through the window's `ToastLine`:
 
   | | Its colour and icon | It stays |
@@ -99,6 +100,15 @@ A window that uses any of these ends with `Above { }`, its last piece. It tells 
 - **`RailHint` shows the name of what's pointed at,** beside the bar, and glides from one to the next. It's a piece of its own, placed after the page: Tab goes through the bar first, and the name still shows over the page.
 - **What doesn't exist yet looks like the rest** and says "Soon", in its hint and to a screen reader. Pressing it does nothing.
 - **`Home` has a card for each room,** in the bar's order, all of them, mine, or the ones I was invited to. The button is white where someone is live.
+
+## A room's name, and its settings
+
+- **`TitleMenu` is the room's name at the top of its page.** Its menu has only what my role allows, and what leaves the room is red and last.
+- **A menu that stays, on the left of a page, is made of `quiet` pills:** only the one that's open has a body. "Cancel" and "Save" show at the top right only when there's something to save.
+- **A setting is a row:** its name on the left, what changes it on the right, and a line under it.
+- **`RoleChip` says a role with its colour.** The arrow is there only when it can be changed.
+- **A room's picture is square,** with round corners, and a person's is round. Without one there are the first two letters of its name.
+- **What can't be undone asks for the room's name,** written again.
 
 ## The first screens
 

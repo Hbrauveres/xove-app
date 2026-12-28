@@ -1,9 +1,12 @@
 //! For the tests: an API on this PC that answers what each test says, and writes down what it was asked.
 use std::{
+    cell::Cell,
     io::{Read, Write},
     net::{TcpListener, TcpStream},
+    rc::Rc,
     sync::{Arc, Mutex},
     thread,
+    time::Duration,
 };
 use xove_core::{addresses::Addresses, api::Api};
 
@@ -83,4 +86,45 @@ fn serve(mut caller: TcpStream, answer: &dyn Fn(&str) -> Answer, noted: &Mutex<V
     )
     .ok()?;
     caller.write_all(&body).ok()
+}
+
+/// Waits, with the window alive.
+pub async fn until(what: &str, is_so: impl Fn() -> bool) {
+    for _ in 0..500 {
+        if is_so() {
+            return;
+        }
+        let (tell, told) = tokio::sync::oneshot::channel();
+        slint::Timer::single_shot(Duration::from_millis(10), move || {
+            let _ = tell.send(());
+        });
+        let _ = told.await;
+    }
+    panic!("never: {what}");
+}
+
+/// Runs a whole test with the window alive.
+pub fn run(test: impl Future<Output = ()> + 'static) {
+    // A failure would otherwise leave the loop running.
+    let done = Rc::new(Cell::new(false));
+    let said = done.clone();
+    slint::spawn_local(async move {
+        test.await;
+        said.set(true);
+    })
+    .unwrap();
+    slint::Timer::single_shot(Duration::from_secs(20), || {
+        let _ = slint::quit_event_loop();
+    });
+    slint::run_event_loop_until_quit().unwrap();
+    assert!(done.get());
+}
+
+/// Whatever waits for the API's answers needs the window alive, and a program can start that only once. Each has its own
+/// window and its own API.
+#[test]
+fn with_the_window_alive() {
+    i_slint_backend_testing::init_integration_test_with_system_time();
+    crate::tests::my_banner_and_my_picture_are_changed_saved_and_removed();
+    crate::room_settings::tests::a_room_is_made_changed_and_handed_over();
 }

@@ -177,8 +177,6 @@ export component Rail inherits Rectangle {
     in property <string> my-initials;
     in property <string> my-code;
     in property <image> my-picture;
-    // Rooms can be made.
-    in property <bool> can-create;
     callback home();
     callback chosen(code: string);
     callback create();
@@ -264,7 +262,6 @@ export component Rail inherits Rectangle {
 
     plus := Spot {
         name: @tr("Create a room");
-        soon: !root.can-create;
         y: list.y + list.height + root.gap;
         width: Sizes.rail-room * root.part;
         corner: Sizes.rail-room-corner * root.part;

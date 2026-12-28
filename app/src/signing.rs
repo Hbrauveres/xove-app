@@ -34,8 +34,8 @@ pub fn connect(
     to_do: UnboundedReceiver<Do>,
     mine: Mine,
     form: Form,
+    toasts: ToastLine,
 ) -> watch::Receiver<Option<Me>> {
-    let toasts = toasts(window);
     let asks = desk.clone();
     window.on_sign_in(move || asks.start());
     let asks = desk.clone();

@@ -93,12 +93,16 @@ pub struct MyRoom {
 }
 
 impl MyRoom {
-    /// What stands for its picture when it has none: the name's first two letters.
     pub fn letters(&self) -> String {
-        let mut letters = self.name.chars().filter(|c| c.is_alphanumeric());
-        let first = letters.next().into_iter().flat_map(char::to_uppercase);
-        first.chain(letters.next()).collect()
+        letters(&self.name)
     }
+}
+
+/// What stands for a room's picture when it has none: the name's first two letters.
+pub fn letters(name: &str) -> String {
+    let mut letters = name.chars().filter(|c| c.is_alphanumeric());
+    let first = letters.next().into_iter().flat_map(char::to_uppercase);
+    first.chain(letters.next()).collect()
 }
 
 impl Api {

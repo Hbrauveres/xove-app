@@ -1,0 +1,154 @@
+// Everything about a room that's asked in a dialog: making one, its picture, and what can't be undone.
+import { Button, ButtonKind, Colours, Dialog, Field, Pill, Problem, RailRoom, Space, Toggle, Type, Words } from "@design";
+import { PlaceRoomPicture, RoomPicture } from "room-picture.slint";
+import { Asks, Member, RoomSettings } from "room-settings.slint";
+
+export global NewRoom {
+    in-out property <string> name;
+    in-out property <bool> asking;
+    in-out property <bool> busy;
+    in-out property <string> failed;
+    // The one just made, until it's among my rooms and opens.
+    in-out property <string> made;
+    // The letters that stand for it without a picture.
+    pure callback letters(name: string) -> string;
+    callback create();
+}
+
+export component RoomDialogs inherits Rectangle {
+    in property <RailRoom> room;
+    callback delete-room();
+    callback leave-room();
+    callback save-picture();
+    callback remove-picture();
+    // Something being changed is let go.
+    callback lets-go();
+    private property <Member> who;
+    // The room's name, typed again before what can't be undone.
+    private property <string> typed;
+
+    public function open-create() {
+        NewRoom.name = "";
+        NewRoom.asking = true;
+        NewRoom.failed = "";
+        RoomPicture.begin();
+        create.open();
+    }
+    public function close-create() { create.close(); }
+    public function close-picture() { picture.close(); }
+    public function ask-to-go() { unsaved.open(); }
+    public function ask-to-leave() { leave.open(); }
+    // The room is gone, or I no longer look after it.
+    public function close-all() {
+        for-room.close();
+        remove.close();
+        hand-over.close();
+        picture.close();
+        leave.close();
+        unsaved.close();
+    }
+    public function ask(what: Asks, who: Member) {
+        root.who = who;
+        root.typed = "";
+        if what == Asks.picture {
+            RoomPicture.begin();
+            picture.open();
+        } else if what == Asks.delete {
+            for-room.open();
+        } else if what == Asks.remove {
+            remove.open();
+        } else {
+            hand-over.open();
+        }
+    }
+
+    create := Dialog {
+        private property <string> wrong: NewRoom.name == "" ? "" : RoomSettings.name-wrong(NewRoom.name);
+        title: @tr("Create a room");
+        effect: @tr("You are its owner. Only the people you invite can enter.");
+        action: @tr("Create");
+        kind: ButtonKind.main;
+        waits: true;
+        busy: NewRoom.busy;
+        action-off: NewRoom.name == "" || self.wrong != "" || RoomPicture.busy;
+        confirmed => { NewRoom.create(); }
+        VerticalLayout {
+            spacing: Space.small;
+            Words { text: @tr("Name"); style: Type.field-strong; color: Colours.text-mid; horizontal-alignment: left; }
+            Field { name: @tr("Name"); text <=> NewRoom.name; off: NewRoom.busy; accepted => { if !create.action-off && !NewRoom.busy { NewRoom.create(); } } }
+            Problem { text: create.wrong != "" ? create.wrong : NewRoom.failed; }
+        }
+        PlaceRoomPicture { letters: NewRoom.letters(NewRoom.name); off: NewRoom.busy; }
+        HorizontalLayout {
+            spacing: Space.normal;
+            VerticalLayout {
+                horizontal-stretch: 1;
+                spacing: Space.hair;
+                Words { text: @tr("Ask to join"); style: Type.field-strong; horizontal-alignment: left; }
+                Words { text: @tr("People with the room's link can ask."); style: Type.small; color: Colours.text-muted; horizontal-alignment: left; }
+            }
+            VerticalLayout { alignment: center; Toggle { name: @tr("Ask to join"); on <=> NewRoom.asking; off: NewRoom.busy; } }
+        }
+    }
+    picture := Dialog {
+        title: @tr("The room's picture");
+        effect: @tr("Everyone in the room sees it.");
+        action: @tr("Save");
+        kind: ButtonKind.main;
+        waits: true;
+        busy: RoomPicture.busy;
+        action-off: RoomPicture.photo.width == 0;
+        confirmed => { root.save-picture(); }
+        PlaceRoomPicture { letters: root.room.letters; }
+        if root.room.picture.width > 0: HorizontalLayout {
+            alignment: center;
+            Pill { text: @tr("Remove the picture"); off: RoomPicture.busy; clicked => { root.remove-picture(); } }
+        }
+    }
+    unsaved := Dialog {
+        title: @tr("Leave without saving?");
+        effect: @tr("Your changes are lost.");
+        action: @tr("Leave");
+        confirmed => { root.lets-go(); }
+    }
+    leave := Dialog {
+        title: @tr("Leave {}?", root.room.name);
+        effect: @tr("A new invite is needed to return.");
+        action: @tr("Leave room");
+        room: root.room.letters;
+        confirmed => { root.leave-room(); }
+    }
+    for-room := Dialog {
+        title: @tr("Delete {}?", root.room.name);
+        effect: @tr("The room and its invites are deleted for everyone. This cannot be undone.");
+        action: @tr("Delete room");
+        action-off: root.typed != root.room.name;
+        room: root.room.letters;
+        confirmed => { root.delete-room(); }
+        VerticalLayout {
+            spacing: Space.snug;
+            Words { text: @tr("Type {} to confirm", root.room.name); style: Type.field-strong; color: Colours.text-mid; horizontal-alignment: left; overflow: elide; }
+            Field { name: @tr("Type {} to confirm", root.room.name); text <=> root.typed; }
+        }
+    }
+    remove := Dialog {
+        title: @tr("Remove {} from {}?", root.who.name, root.room.name);
+        effect: @tr("A new invite is needed to return.");
+        action: @tr("Remove");
+        face: root.who.initials;
+        confirmed => { RoomSettings.remove(root.who.code); }
+    }
+    hand-over := Dialog {
+        title: @tr("Transfer {} to {}?", root.room.name, root.who.name);
+        effect: @tr("{} gets every permission. You become a moderator and can't take it back.", root.who.name);
+        action: @tr("Transfer");
+        action-off: root.typed != root.room.name;
+        face: root.who.initials;
+        confirmed => { RoomSettings.hand-over(root.who.code); }
+        VerticalLayout {
+            spacing: Space.snug;
+            Words { text: @tr("Type {} to confirm", root.room.name); style: Type.field-strong; color: Colours.text-mid; horizontal-alignment: left; overflow: elide; }
+            Field { name: @tr("Type {} to confirm", root.room.name); text <=> root.typed; }
+        }
+    }
+}

@@ -79,7 +79,6 @@ export component Home inherits Rectangle {
     in property <string> in-room;
     // Why this may be out of date.
     in property <string> problem;
-    in property <bool> can-create;
     callback enter(code: string);
     callback create();
     private property <float> part: App.part;
@@ -94,7 +93,7 @@ export component Home inherits Rectangle {
             Words { text: @tr("Rooms you create or are invited to appear here."); style: Type.sized(Type.text, root.part); color: Colours.text-mid; horizontal-alignment: center; accessible-role: text; accessible-label: self.text; }
             HorizontalLayout {
                 alignment: center;
-                Button { text: @tr("Create a room"); kind: ButtonKind.main; big: true; off: !root.can-create; clicked => { root.create(); } }
+                Button { text: @tr("Create a room"); kind: ButtonKind.main; big: true; clicked => { root.create(); } }
             }
         }
     }

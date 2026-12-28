@@ -14,9 +14,14 @@ mod opening;
 mod person;
 mod photo;
 mod picture;
+mod pictures;
 mod place;
+mod placing;
 mod profile;
+mod room_picture;
+mod room_settings;
 mod rooms;
+mod rows;
 mod saved;
 mod settings;
 mod signing;
@@ -213,11 +218,13 @@ fn app(
     work.spawn(signing);
     join::connect(&window, work.handle(), &api, &core);
     rooms::connect(&window, work.handle(), &api, &core);
+    let toasts = signing::toasts(&window);
+    room_settings::connect(&window, work.handle(), &api, &core, &toasts);
     let form = profile::Form::new(api.clone());
     profile::connect(&window, work.handle(), &form, &core);
     let desk_of_images = picture::connect(&window, work.handle(), &api, &core);
     banner::connect(&window, &desk_of_images);
-    let ready = signing::connect(&window, &work, &api, &core, &desk, to_do, mine, form);
+    let ready = signing::connect(&window, &work, &api, &core, &desk, to_do, mine, form, toasts);
     work.spawn(opening::follow(
         core.now(),
         desk.step(),
@@ -340,7 +347,7 @@ fn show_video(window: Weak<AppWindow>) -> impl FnMut(Video) {
 }
 
 #[cfg(test)]
-mod tests {
+pub mod tests {
     use super::*;
     use i_slint_backend_testing::{
         ElementHandle, MotionPreference, mock_elapsed_time, set_motion_preference,
@@ -976,20 +983,6 @@ mod tests {
     }
 
     /// Waits for what other threads do, for as long as a slow PC may need.
-    async fn until(what: &str, is_so: impl Fn() -> bool) {
-        for _ in 0..500 {
-            if is_so() {
-                return;
-            }
-            let (tell, told) = tokio::sync::oneshot::channel();
-            slint::Timer::single_shot(Duration::from_millis(10), move || {
-                let _ = tell.send(());
-            });
-            let _ = told.await;
-        }
-        panic!("never: {what}");
-    }
-
     fn png(colour: [u8; 4]) -> Vec<u8> {
         let mut bytes = std::io::Cursor::new(Vec::new());
         image::RgbaImage::from_pixel(600, 300, image::Rgba(colour))
@@ -998,11 +991,10 @@ mod tests {
         bytes.into_inner()
     }
 
-    #[test]
-    fn my_banner_and_my_picture_are_changed_saved_and_removed() {
-        use made_up::Answer;
+    /// Run by `made_up`, with the window alive.
+    pub fn my_banner_and_my_picture_are_changed_saved_and_removed() {
+        use made_up::{Answer, until};
         use std::sync::atomic::{AtomicBool, Ordering::SeqCst};
-        i_slint_backend_testing::init_integration_test_with_system_time();
         let work = tokio::runtime::Runtime::new().unwrap();
         let _here = work.enter();
         // The look isn't taken while this is so.
@@ -1142,19 +1134,7 @@ mod tests {
             assert!(!mine.get_has_photo());
             let _ = slint::quit_event_loop();
         };
-        // A failure would otherwise leave the loop running.
-        let done = Rc::new(Cell::new(false));
-        let said = done.clone();
-        slint::spawn_local(async move {
-            test.await;
-            said.set(true);
-        })
-        .unwrap();
-        slint::Timer::single_shot(Duration::from_secs(20), || {
-            let _ = slint::quit_event_loop();
-        });
-        slint::run_event_loop_until_quit().unwrap();
-        assert!(done.get());
+        made_up::run(test);
         work.shutdown_background();
     }
 
