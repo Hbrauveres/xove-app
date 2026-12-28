@@ -13,6 +13,12 @@ import { Dashes } from "tile.slint";
 import { Colours, Motion, Sizes, Space, Type } from "tokens.slint";
 import { Words } from "words.slint";
 
+// Someone in a room.
+export struct RoomFace { name: string, initials: string, picture: image }
+
+// Someone live in it: a still of their stream, or nothing yet, and who they are.
+export struct RoomStream { name: string, camera: bool, still: image, initials: string, picture: image }
+
 export struct RailRoom {
     code: string,
     name: string,
@@ -22,8 +28,12 @@ export struct RailRoom {
     favorite: bool,
     mine: bool,
     live: bool,
-    // How many are in it.
+    // How many are in it, and who they are, me first.
     people: int,
+    faces: [RoomFace],
+    streams: [RoomStream],
+    // What its owner says it's for.
+    about: string,
 }
 
 // The name beside the bar: whether it shows, and the middle of what it's about, in the window.

@@ -1,0 +1,82 @@
+// The marks of Home: the sign on a live room, and those on its two buttons.
+import { App } from "app.slint";
+import { Drawing } from "icon.slint";
+import { Colours, Motion, Sizes, Space, Type } from "tokens.slint";
+import { Words } from "words.slint";
+
+// LIVE, as a neon sign over a room's pictures.
+export component LiveSign inherits Rectangle {
+    // It's a sign that comes on: it flickers once.
+    in property <bool> on: true;
+    private property <float> part: App.part;
+    private property <float> way: 0;
+    private property <float> light: !root.on ? 0 : root.way >= 1 ? 1 : root.way < 0.08 ? 0.9 : root.way < 0.26 ? 0.12
+        : root.way < 0.38 ? 1 : root.way < 0.55 ? 0.4 : 1;
+    init => { root.way = root.on ? 1 : 0; }
+    changed on => { root.way = root.on ? 1 : 0; }
+    animate way { duration: root.on ? Motion.strikes : 0ms; }
+
+    width: said.preferred-width + 2 * Space.snug * root.part;
+    height: Sizes.live-sign * root.part;
+    opacity: root.light;
+    border-radius: Sizes.live-sign-corner * root.part;
+    drop-shadow-blur: Sizes.live-sign-glow * root.part;
+    drop-shadow-color: Colours.neon-bad.with-alpha(Colours.toast-glow-out);
+    background: Colours.live-sign;
+    // Its light falls on the glass too, then the tube, almost white.
+    Rectangle {
+        border-radius: root.border-radius;
+        border-width: Sizes.live-sign-tube * 2 * root.part;
+        border-color: Colours.neon-bad.with-alpha(Colours.toast-glow-wide);
+    }
+    Rectangle {
+        border-radius: root.border-radius;
+        border-width: Sizes.live-sign-tube * root.part;
+        border-color: Colours.neon-bad.mix(Colours.on-bad, Colours.toast-tube);
+    }
+    said := Words { text: @tr("Live").to-uppercase(); style: Type.sized(Type.live-sign, root.part); color: Colours.live-sign-words; }
+}
+
+// A plus inside the logo's corners, which open.
+export component CreateMark inherits Rectangle {
+    in property <length> size;
+    in property <bool> opens;
+    width: root.size;
+    height: root.size;
+    private property <float> open: root.opens ? Sizes.home-mark-opens : 1;
+    animate open { duration: Motion.glide; easing: ease-out-quart; }
+    private property <float> turned: root.opens ? 1 : 0;
+    animate turned { duration: Motion.glide; easing: ease-out-quart; }
+    Rectangle {
+        transform-scale: root.open;
+        Drawing { width: 100%; height: 100%; lines: "M2 8V2H8M2 16V22H8M22 16V22H16"; cap: LineCap.butt; join: LineJoin.miter; thickness: Sizes.home-mark-line; }
+        Drawing { width: 100%; height: 100%; lines: "M16 2H22V8"; cap: LineCap.butt; join: LineJoin.miter; thickness: Sizes.home-mark-line; color: Colours.logo-red; }
+    }
+    Rectangle {
+        transform-rotation: root.turned * 90deg;
+        Drawing { width: 100%; height: 100%; lines: "M12 7V17M7 12H17"; cap: LineCap.butt; thickness: Sizes.home-mark-line; }
+    }
+}
+
+// Three boxes of a code. They fill one after the other, again and again.
+export component CodeMark inherits HorizontalLayout {
+    in property <float> part: 1;
+    in property <bool> fills;
+    private property <int> step: 1;
+    private property <int> filled: root.fills ? min(3, mod(root.step, 6)) : 1;
+    changed fills => { root.step = 0; }
+    Timer { interval: Motion.types; running: root.fills; triggered => { root.step += 1; } }
+    spacing: Space.hair * root.part;
+    for box in 3: VerticalLayout {
+        alignment: center;
+        Rectangle {
+            width: Sizes.home-code-box * root.part;
+            height: Sizes.home-code-box-tall * root.part;
+            border-radius: Sizes.home-code-box-corner * root.part;
+            border-width: Sizes.home-code-box-line * root.part;
+            border-color: Colours.text-mid;
+            background: box < root.filled ? Colours.white : Colours.none;
+            animate background { duration: Motion.touch; }
+        }
+    }
+}

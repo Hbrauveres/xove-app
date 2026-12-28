@@ -71,6 +71,9 @@ export global Colours {
     out property <color> neon-good: #1fe57a;
     out property <color> neon-warning: #ffb31f;
     out property <color> neon-bad: #ff2f3d;
+    // LIVE as a sign: its glass, and its words.
+    out property <color> live-sign: #1a0509e0;
+    out property <color> live-sign-words: #ffd9dc;
     // How much of its colour the tube keeps, the rest being white; its light, in and out; and how much
     // of it the ones waiting lose.
     out property <float> toast-tube: 0.74;
@@ -159,9 +162,12 @@ export global Type {
     out property <TextStyle> count: { family: root.body, size: 10px, weight: 600 };
     out property <TextStyle> badge: { family: root.body, size: 11px, weight: 600 };
     out property <TextStyle> face: { family: root.body, size: 12px, weight: 600 };
-    // A room in the bar on the left, and on its card without a picture.
+    // A room in the bar on the left without a picture, then on Home, with its name, its part's and LIVE.
     out property <TextStyle> rail-room: { family: root.display, size: 11px, weight: 700 };
-    out property <TextStyle> card-letters: { family: root.display, size: 34px, weight: 700 };
+    out property <TextStyle> home-letters: { family: root.display, size: 12px, weight: 700 };
+    out property <TextStyle> home-name: { family: root.display, size: 15px, weight: 700 };
+    out property <TextStyle> home-part: { family: root.body, size: 12px, weight: 500 };
+    out property <TextStyle> live-sign: { family: root.mono, size: 10px, weight: 500, spacing: 0.4px };
     out property <TextStyle> face-tiny: { family: root.body, size: 8px, weight: 600 };
     out property <TextStyle> face-mark: { family: root.body, size: 10px, weight: 600 };
     out property <TextStyle> face-medium: { family: root.body, size: 13px, weight: 600 };
@@ -192,6 +198,14 @@ export global Motion {
     out property <float> gives-small: 0.86;
     // How big a room in the bar gets when it's pointed at.
     out property <float> grows: 1.03;
+    // The cards of Home change place this slowly, so they can be followed, and are still a moment before anything else
+    // happens on them.
+    out property <duration> home-moves: 600ms;
+    out property <easing> home-way: cubic-bezier(0.35, 0, 0.15, 1);
+    out property <duration> home-settles: 680ms;
+    // A neon sign comes on, and a code's boxes fill, one each.
+    out property <duration> strikes: 900ms;
+    out property <duration> types: 180ms;
     // A check grows in from this.
     out property <float> check-from: 0.4;
     out property <duration> arrive: 200ms;
@@ -511,19 +525,64 @@ export global Sizes {
     // Over how much of it a page's list fades out, where there's more.
     out property <length> page-fades: 72px;
     out property <length> card-corner: 16px;
-    out property <length> card-side: 10px;
-    out property <length> card-right: 14px;
-    out property <length> card-gap: 16px;
-    // The light on the card of the room I'm in: how thick its lit edge is, how far up the side that goes, and how big
-    // the glow is, as parts of the picture's width. `under.rs` draws both.
-    out property <length> card-lit: 2px;
-    out property <float> card-edge-tall: 0.4;
-    out property <float> card-glow-wide: 2.8944;
-    out property <float> card-glow-tall: 0.8;
-    out property <length> card-preview: 180px;
-    out property <float> card-preview-part: 0.140625;
-    out property <float> card-preview-shape: 1.8;
-    out property <length> card-preview-corner: 12px;
+    // Home. Where its list starts, a part's name with its place, the gaps, and the box beside the list.
+    out property <length> home-top: 56px;
+    out property <length> home-named: 22px;
+    out property <length> home-named-line: 8px;
+    out property <length> home-gap: 12px;
+    out property <length> home-row-gap: 7px;
+    out property <length> home-between: 13px;
+    out property <length> home-beside: 14px;
+    out property <length> activity: 240px;
+    out property <length> activity-side: 14px;
+    out property <float> activity-face: 1.05;
+    out property <length> activity-line: 17px;
+    // Letting someone in from there, or not.
+    out property <length> ask-button: 27px;
+    out property <length> ask-button-side: 12px;
+    out property <length> ask-button-corner: 8px;
+    // A room's line, and that of an empty one: its photo, its sides, and who's in it.
+    out property <length> home-line: 52px;
+    out property <length> home-offline-line: 45px;
+    out property <length> home-photo: 33px;
+    out property <length> home-photo-gap: 10px;
+    out property <length> home-side: 10px;
+    out property <length> home-offline-side: 8px;
+    out property <length> home-end: 14px;
+    out property <length> home-face-edge: 21px;
+    out property <length> home-face-over: 7px;
+    out property <int> home-faces: 5;
+    out property <int> home-faces-few: 3;
+    // How much of an empty room's photo is seen.
+    out property <float> home-offline: 0.5;
+    // A live room's pictures: as wide as a screen is, and at most this part of the window's height, with one row of one
+    // or two, and with more. How many streams fit on a card.
+    out property <float> home-shape: 0.5625;
+    out property <float> home-preview-tall: 0.34;
+    out property <float> home-preview-low: 0.215;
+    out property <int> home-streams: 4;
+    out property <length> home-inset: 8px;
+    out property <length> home-who: 21px;
+    out property <length> home-who-corner: 6px;
+    // LIVE, as a neon sign.
+    out property <length> live-sign: 17px;
+    out property <length> live-sign-corner: 6px;
+    out property <length> live-sign-tube: 1.5px;
+    out property <length> live-sign-glow: 9px;
+    // Home's two buttons, and their marks.
+    out property <length> home-button: 32px;
+    out property <length> home-button-side: 10px;
+    out property <length> home-button-gap: 7px;
+    out property <length> home-button-corner: 10px;
+    out property <float> home-button-words: 0.8;
+    out property <length> home-mark: 16px;
+    out property <float> home-mark-line: 2.4;
+    out property <float> home-mark-opens: 1.16;
+    out property <length> home-code-mark: 20px;
+    out property <length> home-code-box: 5.3px;
+    out property <length> home-code-box-tall: 7.5px;
+    out property <length> home-code-box-corner: 1.2px;
+    out property <length> home-code-box-line: 1.2px;
     // This size puts the ends of its lines on whole pixels.
     out property <length> icon-tag: 12px;
     out property <length> icon-small: 14px;

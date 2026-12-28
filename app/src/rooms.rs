@@ -1,6 +1,6 @@
 //! The bar on the left and the page beside it: my rooms and who I am, with their pictures.
 use crate::{
-    AppWindow, RailRoom, UnderLight,
+    AppWindow, HomePart, HomePlan, HomeSpot, RailRoom, RoomFace, RoomStream, UnderLight,
     person::{decoded, initials, tag},
     photo::FACE,
     trail::Trail,
@@ -15,6 +15,7 @@ use xove_core::{
     api::Api,
     live::Core,
     now::{Link, Now, Seat},
+    room::{Kind, Room},
     rooms::{MyRoom, Role, in_order},
     status,
 };
@@ -33,19 +34,26 @@ impl Pictures {
     /// Those that show and nobody has asked for yet.
     fn missing(&mut self, now: &Now) -> Vec<String> {
         let mine = now.me.as_ref().and_then(|me| me.picture.as_ref());
+        let there = now.room.iter().flat_map(|room| {
+            let live = room.streams.iter().map(|stream| &stream.picture);
+            room.here.iter().map(|person| &person.picture).chain(live)
+        });
         let shown: Vec<_> = now
             .rooms
             .iter()
             .filter_map(|room| room.picture.as_ref())
             .chain(mine)
+            .chain(there.flatten())
             .collect();
         self.0.retain(|path, _| shown.contains(&path));
-        let missing: Vec<_> = shown
-            .into_iter()
-            .filter(|path| !self.0.contains_key(*path))
-            .cloned()
-            .collect();
-        self.0.extend(missing.iter().map(|path| (path.clone(), None)));
+        let mut missing = Vec::new();
+        // The same person may be there and live.
+        for path in shown {
+            if !self.0.contains_key(path) {
+                self.0.insert(path.clone(), None);
+                missing.push(path.clone());
+            }
+        }
         missing
     }
 
@@ -134,15 +142,18 @@ fn forget_gone(window: &AppWindow, trail: &Been) {
     show_arrows(window, trail);
 }
 
-/// The light of the rooms' pictures: on the card of the one I'm in, and in the bar.
+/// What's made from the rooms' pictures: their light in the bar, and the picture of an empty room on Home.
 fn lights(window: &AppWindow) {
     let lights = UnderLight::get(window);
     let from = |picture: Image, draw: fn(Option<&Picture>) -> Picture| {
         let picture = picture.to_rgba8_premultiplied();
         Image::from_rgba8_premultiplied(draw(picture.as_ref()))
     };
-    lights.on_glow(move |picture| from(picture, xove_design::glow_under));
-    lights.on_edge(move |picture| from(picture, xove_design::edge_under));
+    lights.on_without_colour(|picture| {
+        let grey = picture.to_rgba8_premultiplied();
+        let grey = grey.as_ref().map(xove_design::without_colour);
+        grey.map(Image::from_rgba8_premultiplied).unwrap_or_default()
+    });
     lights.on_around(move |picture| from(picture, xove_design::glow_around));
     lights.on_tone(|picture| xove_design::tone_of(picture.to_rgba8_premultiplied().as_ref()));
 }
@@ -206,10 +217,10 @@ fn open(window: &AppWindow, code: &str, now: &Now) -> bool {
 fn show(window: &AppWindow, model: &VecModel<RailRoom>, now: &Now, pictures: &Pictures) {
     let rows = in_order(&now.rooms)
         .into_iter()
-        .map(|room| row(room, pictures))
+        .map(|room| row(room, now, pictures))
         .collect();
     arrange(model, rows);
-    window.set_rooms_of_mine(now.rooms.iter().filter(|room| room.role == Role::Owner).count() as i32);
+    place_on_home(window, model);
     let page = window.get_open();
     match model.iter().find(|room| room.code == page) {
         Some(room) => window.set_open_room(room),
@@ -226,6 +237,16 @@ fn show(window: &AppWindow, model: &VecModel<RailRoom>, now: &Now, pictures: &Pi
         window.set_my_code(tag(&me.code).into());
         window.set_my_picture(pictures.get(me.picture.as_ref()));
         window.set_admin(me.admin);
+    }
+}
+
+/// Where the rooms go on Home. Only when one's place is another do the cards move.
+fn place_on_home(window: &AppWindow, model: &VecModel<RailRoom>) {
+    let rooms: Vec<_> = model.iter().collect();
+    let old = window.get_home_plan();
+    let new = xove_design::home_plan!(rooms, old.turn + 1);
+    if !old.spots.iter().eq(new.spots.iter()) {
+        window.set_home_plan(new);
     }
 }
 
@@ -254,7 +275,10 @@ fn show_place(window: &AppWindow, now: &Now) {
     });
 }
 
-fn row(room: &MyRoom, pictures: &Pictures) -> RailRoom {
+fn row(room: &MyRoom, now: &Now, pictures: &Pictures) -> RailRoom {
+    // The API says who's in the room I'm in, and only how many are in the others.
+    let inside = now.room.as_ref().filter(|_| now.seated_in() == Some(&room.code));
+    let (faces, streams) = inside.map_or_else(Default::default, |inside| there(inside, now, pictures));
     RailRoom {
         code: room.code.as_str().into(),
         name: room.name.as_str().into(),
@@ -264,7 +288,43 @@ fn row(room: &MyRoom, pictures: &Pictures) -> RailRoom {
         mine: room.role == Role::Owner,
         live: room.live,
         people: room.people as i32,
+        faces: ModelRc::new(VecModel::from(faces)),
+        streams: ModelRc::new(VecModel::from(streams)),
+        // Rooms have no description yet.
+        about: "".into(),
     }
+}
+
+/// Who's in a room, me first, and who's live in it.
+fn there(room: &Room, now: &Now, pictures: &Pictures) -> (Vec<RoomFace>, Vec<RoomStream>) {
+    let me = now.me.as_ref().map(|me| &me.code);
+    let (mine, others): (Vec<_>, Vec<_>) = room.here.iter().partition(|person| Some(&person.code) == me);
+    let faces = mine.into_iter().chain(others).map(|person| RoomFace {
+        name: person.name.as_str().into(),
+        initials: initials(&person.name).into(),
+        picture: pictures.get(person.picture.as_ref()),
+    });
+    let streams = room.streams.iter().map(|stream| RoomStream {
+        name: stream.name.as_str().into(),
+        camera: stream.kind == Kind::Camera,
+        // Nobody sends stills yet.
+        still: Image::default(),
+        initials: initials(&stream.name).into(),
+        picture: pictures.get(stream.picture.as_ref()),
+    });
+    (faces.collect(), streams.collect())
+}
+
+/// Whether two rows show the same: two lists with the same in them aren't equal to Slint.
+fn same(one: &RailRoom, other: &RailRoom) -> bool {
+    let lists_apart = RailRoom {
+        faces: other.faces.clone(),
+        streams: other.streams.clone(),
+        ..one.clone()
+    };
+    lists_apart == *other
+        && one.faces.iter().eq(other.faces.iter())
+        && one.streams.iter().eq(other.streams.iter())
 }
 
 /// Makes the list these rows, touching only what's different: a room that stays keeps its place on the screen, and the
@@ -278,7 +338,7 @@ fn arrange(model: &VecModel<RailRoom>, rows: Vec<RailRoom>) {
     for (at, row) in rows.into_iter().enumerate() {
         match model.row_data(at) {
             Some(there) if there.code == row.code => {
-                if there != row {
+                if !same(&there, &row) {
                     model.set_row_data(at, row);
                 }
             }
@@ -306,7 +366,7 @@ fn in_a_row(places: &[Option<usize>]) -> Vec<usize> {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::Showing;
+    use crate::{HomeAsk, HomeEvent, Showing};
     use i_slint_backend_testing::{MotionPreference, set_motion_preference};
     use std::time::Duration;
 
@@ -357,6 +417,52 @@ mod tests {
         now.rooms.remove(1);
         show(&window, &model, &now, &none);
         assert_eq!(codes(&model), ["THREE", "ONE"]);
+    }
+
+    #[test]
+    fn home_shows_who_is_in_the_room_im_in_me_first() {
+        let window = window();
+        let model = Rc::new(VecModel::default());
+        window.set_rooms(ModelRc::from(model.clone()));
+        let person = |code: &str, minute: u32| serde_json::json!({ "code": code, "name": code, "picture": null, "since": format!("2026-12-28T20:{minute:02}:00Z") });
+        let mut streaming = person("BIA", 3);
+        streaming["kind"] = "camera".into();
+        streaming["settings"] = serde_json::json!({ "quality": "720p", "mode": "motion" });
+        let inside = serde_json::json!({ "free": 5, "streams": [streaming], "here": [person("BIA", 1), person("ME", 2)] });
+        let mut now = Now {
+            rooms: vec![room("ONE"), room("TWO")],
+            me: Some(
+                serde_json::from_value(serde_json::json!({ "code": "ME", "name": "ME", "status": "MEMBER" }))
+                    .unwrap(),
+            ),
+            wants: Some("ONE".into()),
+            at: Some("ONE".into()),
+            seat: Seat::In,
+            room: Some(serde_json::from_value(inside).unwrap()),
+            ..Now::default()
+        };
+        (now.rooms[0].people, now.rooms[0].live) = (2, true);
+        let none = Pictures::default();
+        show(&window, &model, &now, &none);
+        let faces = |at| {
+            let room: RailRoom = model.row_data(at).unwrap();
+            room.faces
+                .iter()
+                .map(|face| face.name.into())
+                .collect::<Vec<String>>()
+        };
+        assert_eq!((faces(0), faces(1)), (vec!["ME".into(), "BIA".into()], vec![]));
+        let stream = model.row_data(0).unwrap().streams.row_data(0).unwrap();
+        assert_eq!((stream.name.as_str(), stream.camera), ("BIA", true));
+
+        // The same news again moves nothing and changes no row.
+        let (turn, before) = (window.get_home_plan().turn, model.row_data(0).unwrap());
+        show(&window, &model, &now, &none);
+        assert_eq!(window.get_home_plan().turn, turn);
+        assert!(model.row_data(0).unwrap() == before, "not even its lists are new");
+        now.rooms[1].people = 1;
+        show(&window, &model, &now, &none);
+        assert_eq!(window.get_home_plan().turn, turn + 1);
     }
 
     #[test]
@@ -539,6 +645,65 @@ mod tests {
         ];
         rooms[0].picture = painted("CZ7ZYB3S");
         rooms[3].picture = painted("RACING01");
+        let face = |name: &str, code: &str| RoomFace {
+            name: name.into(),
+            initials: initials(name).into(),
+            picture: if code.is_empty() {
+                Image::default()
+            } else {
+                painted(code)
+            },
+        };
+        let stream = |name: &str, camera, code: &str| RoomStream {
+            name: name.into(),
+            camera,
+            still: painted(code),
+            initials: initials(name).into(),
+            picture: Image::default(),
+        };
+        let faces = ["Hugo", "Bia", "Léo", "Davi", "Rafa", "Gil"]
+            .map(|name| face(name, if name == "Bia" { "BIA00001" } else { "" }));
+        for (at, about, people, live) in [
+            (
+                0,
+                "Anything, any night",
+                6,
+                vec![stream("Bia", false, "BIA00002"), stream("Léo", true, "LEO00003")],
+            ),
+            (1, "Whatever is new", 2, vec![]),
+            (2, "One film every Thursday", 0, vec![]),
+            (
+                3,
+                "Sim racing, league on Sundays",
+                3,
+                vec![stream("Caio", false, "CAIO0004")],
+            ),
+            (4, "", 1, vec![]),
+        ] {
+            rooms[at].about = about.into();
+            rooms[at].faces = ModelRc::new(VecModel::from(faces[..people].to_vec()));
+            rooms[at].streams = ModelRc::new(VecModel::from(live));
+        }
+        window.set_home_asks(ModelRc::new(VecModel::from(vec![HomeAsk {
+            id: "1".into(),
+            name: "Marina".into(),
+            initials: "MA".into(),
+            room: "Sofá".into(),
+            ..Default::default()
+        }])));
+        let happened = |name: &str, what: &str, when: &str| HomeEvent {
+            name: name.into(),
+            what: what.into(),
+            when: when.into(),
+            initials: initials(name).into(),
+            ..Default::default()
+        };
+        window.set_home_earlier(ModelRc::new(VecModel::from(vec![
+            happened("Nina", "was live in Racing", "2 hours ago"),
+            happened("Davi", "joined Friday games", "Yesterday"),
+        ])));
+        window.set_can_create(true);
+        let only = crate::setting("XOVE_ONLY").unwrap_or_default();
         window.show().unwrap();
         let shown = window.as_weak();
         slint::spawn_local(async move {
@@ -561,15 +726,33 @@ mod tests {
                     .window()
                     .set_size(slint::PhysicalSize::new(pixels(wide), pixels(tall)));
                 for name in [
-                    "none", "home", "letters", "room", "other", "many", "between", "end", "hint", "menu",
+                    "none", "home", "quiet", "one", "four", "room", "other", "many", "between", "end",
+                    "hint", "menu",
                 ] {
+                    if !only.is_empty() && !only.split(',').any(|one| one == name) {
+                        continue;
+                    }
                     let mut shown = if name == "none" { vec![] } else { rooms.clone() };
+                    let live = match name {
+                        "quiet" => 0,
+                        "one" => 1,
+                        "four" => 4,
+                        _ => 2,
+                    };
+                    let some = if shown.is_empty() { &[][..] } else { &[0, 3, 1, 4] };
+                    for (number, at) in some.iter().copied().enumerate() {
+                        shown[at].live = number < live;
+                        if shown[at].streams.row_count() == 0 {
+                            shown[at].streams = shown[3].streams.clone();
+                        }
+                    }
                     if ["many", "between", "end"].contains(&name) {
                         shown
                             .extend((1..20).map(|number| {
                                 named(&format!("Room {number}"), "Ro", false, false, false, 0)
                             }));
                     }
+                    window.set_home_plan(xove_design::home_plan!(shown, window.get_home_plan().turn + 1));
                     window.set_rooms(ModelRc::new(VecModel::from(shown)));
                     window.set_open_room(rooms[if name == "other" { 3 } else { 0 }].clone());
                     window.set_open(match name {
@@ -580,7 +763,6 @@ mod tests {
                     window.set_can_go_back(name == "room");
                     window.set_in_room(match name {
                         "none" => "".into(),
-                        "letters" => "Friday games".into(),
                         _ => "Sofá".into(),
                     });
                     let _ = wait(300).await;

@@ -1,10 +1,11 @@
 //! What a room's picture gives the bar on the left: the colour of the bar's edge beside the room that's open, and the
 //! glow around the room I'm in.
-use crate::{
-    ambilight::{Light, Picture, average, blurred},
-    under::{RED, WHITE},
-};
+use crate::ambilight::{Light, Picture, average, blurred};
 use slint::{Color, Rgba8Pixel};
+
+/// For a room with no picture: the red of the logo (`logo-red`). For a picture with no colour: a soft white.
+const RED: [f32; 3] = [239.0 / 255.0, 75.0 / 255.0, 75.0 / 255.0];
+const WHITE: [f32; 3] = [172.0 / 255.0, 172.0 / 255.0, 180.0 / 255.0];
 
 /// The picture is read in this many squares on each side.
 const READ: usize = 16;

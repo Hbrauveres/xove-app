@@ -5,7 +5,7 @@ use slint::{
     platform::{Key, PointerEventButton, WindowEvent},
 };
 use std::{cell::RefCell, rc::Rc, time::Duration};
-use xove_design::{RailRoom, Roomed, lights_of_roomed};
+use xove_design::{HomeAsk, HomePart, HomePlan, HomeSpot, RailRoom, Roomed, home_plan, lights_of_roomed};
 
 struct Open {
     window: Roomed,
@@ -27,6 +27,7 @@ impl Open {
         set_motion_preference(MotionPreference::Reduced);
         let window = Roomed::new().unwrap();
         lights_of_roomed(&window);
+        window.set_plan(home_plan!(rooms, 1));
         window.set_rooms(ModelRc::new(VecModel::from(rooms)));
         let did: Rc<RefCell<Vec<String>>> = Rc::default();
         let log = did.clone();
@@ -45,6 +46,17 @@ impl Open {
 
     fn settle(&self) {
         (0..12).for_each(|_| mock_elapsed_time(Duration::from_millis(50)));
+    }
+
+    fn rooms(&self) -> Vec<RailRoom> {
+        self.window.get_rooms().iter().collect()
+    }
+
+    /// What the app does when a room changes.
+    fn plan(&self) {
+        let turn = self.window.get_plan().turn + 1;
+        self.window.set_plan(home_plan!(self.rooms(), turn));
+        self.settle();
     }
 
     fn size(&self, width: f32, height: f32) {
@@ -207,42 +219,128 @@ fn only_the_rooms_scroll_and_the_keyboard_reaches_them_all() {
     assert_eq!(fixed.map(|(name, _)| (name, open.top(name))), fixed);
 }
 
+/// How far down a room's card on Home is, and how far along.
+fn card(open: &Open, name: &str) -> (f32, f32) {
+    let at = open.piece(name).absolute_position();
+    (at.y, at.x)
+}
+
 #[test]
-fn home_shows_all_my_rooms_or_only_some() {
-    let mine = RailRoom {
-        mine: true,
-        people: 1,
-        ..room("Sofa")
+fn home_puts_each_room_in_the_part_that_says_what_happens_in_it() {
+    let games = |people, live| RailRoom {
+        people,
+        live,
+        ..room("Games")
     };
-    let open = Open::with(vec![
-        mine,
-        RailRoom {
-            people: 3,
-            ..room("Games")
-        },
-    ]);
-    let shown = || ["Enter Sofa", "Enter Games"].map(|name| open.all(name).len());
-    assert_eq!(shown(), [1, 1]);
+    let open = Open::with(vec![room("Sofa"), games(3, true)]);
+    let parts = || ["Live now", "Hanging around", "Offline"].map(|part| open.there(part));
+    assert_eq!(parts(), [true, false, true]);
+    assert!(open.top("Live now") < open.top("Enter Games"));
+    assert!(open.top("Enter Games") < open.top("Offline"));
+    assert!(open.top("Offline") < open.top("Enter Sofa"));
     let who = |name| open.piece(name).accessible_description().unwrap();
-    assert_eq!(who("Enter Sofa"), "1 person is here");
-    assert_eq!(who("Enter Games"), "3 people are here");
-    open.click(&open.piece("My rooms"));
-    assert_eq!(shown(), [1, 0]);
-    open.click(&open.piece("Invited"));
-    assert_eq!(shown(), [0, 1]);
-    open.click(&open.piece("Enter Games"));
-    assert_eq!(*open.did.borrow(), ["enter GAMES"]);
+    assert_eq!(who("Enter Games"), "Someone is live. 3 people are here");
+    assert_eq!(who("Enter Sofa"), "Nobody is here");
+
+    // The stream ends, and then everyone leaves.
+    open.window.get_rooms().set_row_data(1, games(3, false));
+    open.plan();
+    assert_eq!(parts(), [false, true, true]);
+    open.window.get_rooms().set_row_data(1, games(0, false));
+    open.plan();
+    assert_eq!(parts(), [false, false, true]);
+    let [sofa, games] = ["Enter Sofa", "Enter Games"].map(|name| card(&open, name));
+    assert!(sofa.0 == games.0 && sofa.1 < games.1, "side by side");
+}
+
+#[test]
+fn live_cards_fill_their_row_and_a_row_is_never_past_the_box_beside_it() {
+    let open = Open::with(vec![room("Sofa")]);
+    for many in 1..=6 {
+        let live = |number: usize| RailRoom {
+            live: true,
+            people: 1,
+            ..room(&format!("Room {number}"))
+        };
+        let rooms: Vec<_> = (0..many).map(live).collect();
+        open.window.set_rooms(ModelRc::new(VecModel::from(rooms)));
+        open.plan();
+        let ends: Vec<_> = (0..many)
+            .map(|number| {
+                let card = open.piece(&format!("Enter Room {number}"));
+                card.absolute_position().x + card.size().width
+            })
+            .collect();
+        let last = ends[many - 1];
+        let most = ends.iter().copied().fold(0.0, f32::max);
+        assert!((last - most).abs() < 0.5, "{many}: {ends:?}");
+        assert!(most < open.piece("Activity").absolute_position().x);
+    }
+}
+
+#[test]
+fn the_window_changing_size_never_makes_the_cards_glide() {
+    let live = RailRoom {
+        live: true,
+        people: 1,
+        ..room("Games")
+    };
+    let open = Open::with(vec![live, room("Sofa")]);
+    set_motion_preference(MotionPreference::NoPreference);
+    let place = || {
+        let card = open.piece("Enter Sofa");
+        (card.absolute_position().y, card.size().width)
+    };
+    let before = place();
+    let size = LogicalSize::new(1920.0, 1080.0);
+    open.window.window().set_size(size);
+    open.window.window().dispatch_event(WindowEvent::Resized { size });
+    mock_elapsed_time(Duration::from_millis(1));
+    let at_once = place();
+    assert!(
+        at_once.0 > before.0 && at_once.1 > before.1,
+        "{before:?} {at_once:?}"
+    );
+    open.settle();
+    open.settle();
+    assert_eq!(place(), at_once);
+}
+
+#[test]
+fn a_card_takes_its_time_to_its_new_place() {
+    let open = Open::with(vec![room("Sofa"), room("Games")]);
+    set_motion_preference(MotionPreference::NoPreference);
+    let place = || open.piece("Enter Games").size().width;
+    let before = place();
+    let games = RailRoom {
+        people: 1,
+        ..room("Games")
+    };
+    open.window.get_rooms().set_row_data(1, games);
+    open.window.set_plan(home_plan!(open.rooms(), 9));
+    mock_elapsed_time(Duration::from_millis(1));
+    let _ = place();
+    mock_elapsed_time(Duration::from_millis(200));
+    let between = place();
+    open.settle();
+    open.settle();
+    let after = place();
+    assert!(before < between && between < after, "{before} {between} {after}");
 }
 
 #[test]
 fn the_whole_card_opens_its_room_also_by_the_keyboard() {
-    let open = Open::with(vec![room("Games"), room("Sofa")]);
+    let around = |name| RailRoom {
+        people: 1,
+        ..room(name)
+    };
+    let open = Open::with(vec![around("Games"), around("Sofa")]);
     open.window.set_open("SOFA".into());
     open.settle();
     // Its corner, and its far end.
     let card = open.piece("Enter Games");
     let (at, size) = (card.absolute_position(), card.size());
-    assert!(size.width > 1000.0);
+    assert!(size.width > 800.0);
     for x in [at.x + 4.0, at.x + size.width - 4.0] {
         let position = LogicalPosition::new(x, at.y + size.height / 2.0);
         let button = PointerEventButton::Left;
@@ -272,18 +370,29 @@ fn the_whole_card_opens_its_room_also_by_the_keyboard() {
 }
 
 #[test]
-fn choosing_only_some_with_none_of_them_says_so() {
-    let open = Open::with(vec![room("Games")]);
-    open.click(&open.piece("My rooms"));
-    assert!(open.there("Rooms you create appear here."));
-    open.click(&open.piece("Invited"));
-    assert!(!open.there("Rooms you are invited to appear here."));
+fn whoever_asks_to_join_is_let_in_or_not_from_home() {
+    let open = Open::with(vec![room("Sofa")]);
+    assert!(open.there("Nothing new") && !open.there("Waiting for you"));
+    let ask = HomeAsk {
+        id: "7".into(),
+        name: "Marina".into(),
+        room: "Sofa".into(),
+        ..Default::default()
+    };
+    open.window.set_asks(ModelRc::new(VecModel::from(vec![ask])));
+    open.settle();
+    assert!(open.there("Marina asks to join Sofa") && !open.there("Nothing new"));
+    open.click(&open.piece("Let in"));
+    open.click(&open.piece("Decline"));
+    open.click(&open.piece("Enter a room code"));
+    assert_eq!(*open.did.borrow(), ["let in 7", "decline 7", "enter a code"]);
 }
 
 #[test]
 fn with_no_rooms_home_says_so() {
     let open = Open::with(vec![]);
-    assert!(open.there("No rooms") && !open.there("Live now"));
+    assert!(open.there("No rooms") && !open.there("Your rooms"));
+    assert!(!open.there("Activity") && !open.there("Offline"));
     assert_eq!(open.all("Create a room").len(), 2, "in the bar and on Home");
 }
 

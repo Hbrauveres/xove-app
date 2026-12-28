@@ -1,8 +1,7 @@
 // The light a room's picture gives, made from it.
 export global UnderLight {
-    // Under it on its card (`under.rs`), and the card's edge there.
-    pure callback glow(picture: image) -> image;
-    pure callback edge(picture: image) -> image;
+    // It without its colours, for a room with nobody in it (`home.rs`).
+    pure callback without-colour(picture: image) -> image;
     // Around it in the bar, and the colour of the bar's edge beside it (`beside.rs`).
     pure callback around(picture: image) -> image;
     pure callback tone(picture: image) -> color;
