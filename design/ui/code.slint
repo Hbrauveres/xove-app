@@ -20,6 +20,8 @@ export global Codes {
 export component CodeBoxes inherits Rectangle {
     in property <bool> large;
     in property <string> name;
+    // What a screen reader says of it after its name.
+    in property <string> hint-said;
     // Without its hyphen. It's shorter while a box is empty.
     in-out property <string> code;
     callback accepted <=> input.accepted;
@@ -57,6 +59,7 @@ export component CodeBoxes inherits Rectangle {
     accessible-label: root.name;
     accessible-value: Codes.written(input.text);
     accessible-placeholder-text: "XXXX-XXXX";
+    accessible-description: root.hint-said;
     accessible-action-set-value(value) => { root.take("", value, 10000); }
 
     function take(old: string, new: string, caret: int) {

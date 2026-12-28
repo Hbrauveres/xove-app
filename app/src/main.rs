@@ -765,10 +765,10 @@ pub mod tests {
         assert_eq!(*asked.borrow(), ["", "from the Friday group"]);
 
         // Half an invite is a mistake, and a pasted link is a whole one.
-        write(&window, "Invite code (optional)", "K7Q2");
+        write(&window, "Invite code", "K7Q2");
         press(&window, "Request access");
         assert_eq!(asked.borrow().len(), 2);
-        write(&window, "Invite code (optional)", "https://xove.app/i/K7Q2-PX9M");
+        write(&window, "Invite code", "https://xove.app/i/K7Q2-PX9M");
         press(&window, "Request access");
         assert_eq!(asked.borrow_mut().pop().unwrap(), "from the Friday groupK7Q2PX9M");
 

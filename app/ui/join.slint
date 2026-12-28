@@ -47,7 +47,8 @@ export component AskToJoin inherits VerticalLayout {
             edited => { Joining.failed = ""; }
         }
         ColumnCode {
-            name: @tr("Invite code (optional)");
+            name: @tr("Invite code");
+            note: @tr("Optional");
             code <=> Joining.invite;
         }
         ColumnButton {
