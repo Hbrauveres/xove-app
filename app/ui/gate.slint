@@ -1,0 +1,134 @@
+// Getting into a room: entering a code, and the card that shows the room before going in.
+import { App, Button, ButtonKind, CodeBoxes, Colours, Dialog, FadesIn, Field, Problem, RoomTile, Sizes, Space, Type, Words } from "@design";
+
+// invite: go in. door: ask to. waiting: asked. later: turned away, for a day. wrong: it can't be used.
+export enum GateStep { none, invite, door, waiting, later, wrong }
+
+export global Gate {
+    in-out property <GateStep> step;
+    // The room, as someone outside it may know it.
+    in-out property <string> name;
+    in-out property <string> letters;
+    in-out property <image> picture;
+    // Who invites.
+    in-out property <string> by;
+    // How long until I can ask again.
+    in-out property <string> again;
+    // Why it can't be used.
+    in-out property <string> why;
+    in-out property <string> message;
+    in-out property <bool> busy;
+    in-out property <string> failed;
+    // Its code, or its invite's.
+    in-out property <string> code;
+    // In the dialog.
+    in-out property <string> written;
+    in-out property <bool> looking;
+    in-out property <string> not-found;
+    callback look();
+    callback go-in();
+    callback ask();
+}
+
+export component EnterCode inherits Rectangle {
+    public function open() {
+        Gate.written = "";
+        Gate.not-found = "";
+        Gate.looking = false;
+        dialog.open();
+    }
+    public function close() { dialog.close(); }
+    dialog := Dialog {
+        title: @tr("Enter an invite code");
+        effect: @tr("Type it, or paste an invite's link or a room's link.");
+        action: @tr("Continue");
+        kind: ButtonKind.main;
+        waits: true;
+        busy: Gate.looking;
+        action-off: Gate.written.character-count < 8;
+        confirmed => { Gate.look(); }
+        VerticalLayout {
+            CodeBoxes {
+                name: @tr("Invite code");
+                code <=> Gate.written;
+                accepted => { if !dialog.action-off && !Gate.looking { Gate.look(); } }
+            }
+            Problem { text: Gate.not-found; }
+        }
+    }
+}
+
+export component GatePage inherits Rectangle {
+    callback home();
+    private property <bool> wrong: Gate.step == GateStep.wrong;
+    card := Rectangle {
+        y: (parent.height - self.height) / 2 - Sizes.page-head * App.part / 2;
+        width: Sizes.gate * App.part;
+        height: inside.preferred-height;
+        border-radius: Sizes.card-corner * App.part;
+        border-width: Sizes.line;
+        border-color: Colours.line;
+        background: Colours.panel;
+        inside := VerticalLayout {
+            padding: Sizes.gate-side * App.part;
+            spacing: Space.normal * App.part;
+            if !root.wrong: HorizontalLayout {
+                alignment: center;
+                Rectangle {
+                    width: Sizes.gate-icon * App.part;
+                    height: self.width;
+                    border-radius: Sizes.card-preview-corner;
+                    background: Colours.raised;
+                    clip: true;
+                    if Gate.picture.width > 0: Image { width: 100%; height: 100%; source: Gate.picture; image-fit: cover; }
+                    if Gate.picture.width == 0: Words { text: Gate.letters; style: Type.sized(Type.heading, App.part); }
+                }
+            }
+            title := Text {
+                text: Gate.step == GateStep.wrong ? @tr("This code can't be used")
+                    : Gate.step == GateStep.waiting ? @tr("Request sent")
+                    : Gate.step == GateStep.door || Gate.step == GateStep.later ? @tr("{} is private", Gate.name) : Gate.name;
+                wrap: word-wrap;
+                horizontal-alignment: center;
+                color: Colours.text;
+                font-family: Type.title.family; // own value: `Words` has one line, and this wraps
+                font-weight: Type.title.weight; // own value: the same
+                font-size: Type.heading.size * App.part; // own value: the same
+                accessible-role: AccessibleRole.text;
+                accessible-label: self.text;
+                accessible-live-region: polite;
+            }
+            Text {
+                text: Gate.step == GateStep.wrong ? Gate.why
+                    : Gate.step == GateStep.invite ? (Gate.by == "" ? @tr("You are invited to this room.") : @tr("{} invited you to this room.", Gate.by))
+                    : Gate.step == GateStep.door ? @tr("Access requires approval from the room's moderators.")
+                    : Gate.step == GateStep.waiting ? @tr("{}'s moderators will review your request. You will be notified.", Gate.name)
+                    : @tr("Your request was declined. You can ask again in {}.", Gate.again);
+                wrap: word-wrap;
+                horizontal-alignment: center;
+                color: Colours.text-mid;
+                font-family: Type.text.family; // own value: `Words` has one line, and this wraps
+                font-size: Type.text.size * App.part; // own value: the same
+                accessible-role: AccessibleRole.text;
+                accessible-label: self.text;
+            }
+            if Gate.step == GateStep.door: Field {
+                name: @tr("Message (optional)");
+                empty-text: @tr("Message (optional)");
+                long: true;
+                top: Space.wide;
+                style: Type.sized(Type.field, App.part);
+                height: Sizes.gate-message * App.part;
+                text <=> Gate.message;
+                off: Gate.busy;
+            }
+            if Gate.failed != "": Problem { text: Gate.failed; }
+            HorizontalLayout {
+                spacing: Space.snug;
+                Button { horizontal-stretch: 1; text: @tr("Back to Home"); kind: root.wrong ? ButtonKind.main : ButtonKind.plain; clicked => { root.home(); } }
+                if Gate.step == GateStep.invite: Button { horizontal-stretch: 1; text: @tr("Enter room"); kind: ButtonKind.main; off: Gate.busy; clicked => { Gate.go-in(); } }
+                if Gate.step == GateStep.door: Button { horizontal-stretch: 1; text: @tr("Request access"); kind: ButtonKind.main; off: Gate.busy; clicked => { Gate.ask(); } }
+            }
+        }
+    }
+}

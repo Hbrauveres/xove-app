@@ -81,6 +81,7 @@ export component Home inherits Rectangle {
     in property <string> problem;
     callback enter(code: string);
     callback create();
+    callback enter-code();
     private property <float> part: App.part;
     private property <Shows> shows;
 
@@ -93,7 +94,9 @@ export component Home inherits Rectangle {
             Words { text: @tr("Rooms you create or are invited to appear here."); style: Type.sized(Type.text, root.part); color: Colours.text-mid; horizontal-alignment: center; accessible-role: text; accessible-label: self.text; }
             HorizontalLayout {
                 alignment: center;
+                spacing: Space.snug;
                 Button { text: @tr("Create a room"); kind: ButtonKind.main; big: true; clicked => { root.create(); } }
+                Button { text: @tr("Enter an invite code"); big: true; clicked => { root.enter-code(); } }
             }
         }
     }
@@ -108,6 +111,11 @@ export component Home inherits Rectangle {
             for which in [{ shows: Shows.everything, text: @tr("Everything") }, { shows: Shows.mine, text: @tr("My rooms") }, { shows: Shows.invited, text: @tr("Invited") }]: VerticalLayout {
                 alignment: center;
                 Pill { text: which.text; can-be-on: true; on: root.shows == which.shows; clicked => { root.shows = which.shows; } }
+            }
+            VerticalLayout {
+                alignment: center;
+                padding-left: Space.small;
+                Button { text: @tr("Enter an invite code"); clicked => { root.enter-code(); } }
             }
         }
         if (root.shows == Shows.mine && root.mine == 0) || (root.shows == Shows.invited && root.mine == root.rooms.length): FadesIn {

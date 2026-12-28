@@ -3,8 +3,11 @@
 mod banner;
 mod browser;
 mod choose_file;
+mod codes;
 mod crash;
 mod frame;
+mod gate;
+mod invites;
 mod join;
 mod link;
 #[cfg(test)]
@@ -216,10 +219,13 @@ fn app(
     let shown = window.as_weak();
     let (desk, to_do, signing) = sign_in::start(api.clone(), core.clone(), mine.scheme.into());
     work.spawn(signing);
+    codes::connect(&window);
     join::connect(&window, work.handle(), &api, &core);
     rooms::connect(&window, work.handle(), &api, &core);
     let toasts = signing::toasts(&window);
     room_settings::connect(&window, work.handle(), &api, &core, &toasts);
+    invites::connect(&window, work.handle(), &api, &core, &toasts);
+    gate::connect(&window, work.handle(), &api, &core, &toasts);
     let form = profile::Form::new(api.clone());
     profile::connect(&window, work.handle(), &form, &core);
     let desk_of_images = picture::connect(&window, work.handle(), &api, &core);
@@ -509,6 +515,7 @@ pub mod tests {
     fn signing_in() -> AppWindow {
         i_slint_backend_testing::init_no_event_loop();
         let window = AppWindow::new().unwrap();
+        codes::connect(&window);
         window.set_person(hugo());
         window.show().unwrap();
         window.set_showing(Showing::SignIn);
@@ -737,7 +744,7 @@ pub mod tests {
         joining.on_wrong(|message| join::said(xove_core::rules::message(&message)));
         let asked: Rc<std::cell::RefCell<Vec<String>>> = Rc::default();
         let note = asked.clone();
-        joining.on_send(move |message| note.borrow_mut().push(message.into()));
+        joining.on_send(move |message, invite| note.borrow_mut().push(format!("{message}{invite}")));
         window.set_showing(Showing::Ask);
         settle();
         for words in [
@@ -756,6 +763,14 @@ pub mod tests {
         assert!(!says(&window, xove_core::rules::MESSAGE_LONG));
         press(&window, "Request access");
         assert_eq!(*asked.borrow(), ["", "from the Friday group"]);
+
+        // Half an invite is a mistake, and a pasted link is a whole one.
+        write(&window, "Invite code (optional)", "K7Q2");
+        press(&window, "Request access");
+        assert_eq!(asked.borrow().len(), 2);
+        write(&window, "Invite code (optional)", "https://xove.app/i/K7Q2-PX9M");
+        press(&window, "Request access");
+        assert_eq!(asked.borrow_mut().pop().unwrap(), "from the Friday groupK7Q2PX9M");
 
         joining.set_sending(true);
         settle();

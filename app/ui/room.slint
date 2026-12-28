@@ -1,4 +1,5 @@
 // The room that's open. For now what the app knows of it, in plain text: its real screen replaces this.
+import { InvitePanel } from "invites.slint";
 import { App, Entry, EntryKind, Icons, TitleMenu, Button, Colours, Scrolls, Sizes, Space, Type, Words } from "@design";
 
 component Part inherits VerticalLayout {
@@ -12,6 +13,9 @@ component Part inherits VerticalLayout {
 export component RoomPage inherits Rectangle {
     in property <string> name;
     in property <bool> favorite;
+    // How many wait to be let in.
+    in property <int> asks;
+    callback manage-invites();
     // What my role allows.
     in property <bool> may-invite;
     in property <bool> may-settings;
@@ -31,8 +35,8 @@ export component RoomPage inherits Rectangle {
     callback accept();
     callback go-out();
 
-    private property <Entry> invite: { id: "invite", text: @tr("Invite people"), icon: Icons.invite, note: @tr("Soon"), off: true };
-    private property <Entry> open-settings: { id: "settings", text: @tr("Room settings"), icon: Icons.settings };
+    private property <Entry> invite: { id: "invite", text: @tr("Invite people"), icon: Icons.invite };
+    private property <Entry> open-settings: { id: "settings", text: @tr("Room settings"), icon: Icons.settings, note: root.asks > 0 ? @tr("{} waiting", root.asks) : "" };
     private property <Entry> star: { id: "favorite", text: root.favorite ? @tr("Remove from favorites") : @tr("Add to favorites"), icon: root.favorite ? Icons.star-solid : Icons.star, line: root.may-invite };
     private property <Entry> out-of-it: { id: "leave", text: @tr("Leave room…"), icon: Icons.sign-out, bad: true, line: true };
     title := Rectangle {
@@ -47,16 +51,24 @@ export component RoomPage inherits Rectangle {
             name: @tr("{}, room menu", root.name);
             style: Type.sized(Type.title, App.part);
             entries: root.may-settings ? [root.invite, root.open-settings, root.star]
-                : root.may-invite ? [root.invite, root.star, root.out-of-it]
+                : root.may-invite ? [root.invite, root.open-settings, root.star, root.out-of-it]
                 : [root.star, root.out-of-it];
             chosen(id) => {
-                if id == "settings" {
+                if id == "invite" {
+                    invites.open();
+                } else if id == "settings" {
                     root.settings();
                 } else if id == "favorite" {
                     root.mark(!root.favorite);
                 } else if id == "leave" {
                     root.leave();
                 }
+            }
+            invites := InvitePanel {
+                width: 100%;
+                height: 100%;
+                room: root.name;
+                manage => { root.manage-invites(); }
             }
         }
     }

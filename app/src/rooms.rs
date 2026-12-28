@@ -15,7 +15,7 @@ use tokio::{
 use xove_core::{
     api::Api,
     live::Core,
-    now::{Link, Now, Seat},
+    now::{Link, Now, Opening, Seat},
     rooms::{Action, MyRoom, Role, in_order},
     status,
 };
@@ -53,6 +53,7 @@ async fn follow(
     let (tell, mut read) = mpsc::unbounded_channel();
     let mut pictures = Pictures::default();
     let mut link = Link::Connecting;
+    let mut setting_up = false;
     loop {
         let now = news.borrow_and_update().clone();
         if now.link == Link::Live && link != Link::Live {
@@ -68,6 +69,9 @@ async fn follow(
             return;
         };
         show(&window, &model, &now, &pictures);
+        if let Some(room) = first_room(&mut setting_up, &now) {
+            window.invoke_go(room.code.as_str().into(), SettingsPage::None);
+        }
         drop(window);
         tokio::select! {
             changed = news.changed() => if changed.is_err() { return },
@@ -86,6 +90,35 @@ pub fn open(window: &AppWindow, code: &str, now: &Now) -> bool {
         show_place(window, now);
     }
     mine
+}
+
+/// Someone new, right after their profile, with a room already: it's the one their invite was for.
+fn first_room<'a>(setting_up: &mut bool, now: &'a Now) -> Option<&'a MyRoom> {
+    match now.opening() {
+        Opening::SetUp => {
+            *setting_up = true;
+            None
+        }
+        // It waits for the connection, or going in would be lost.
+        Opening::Done if *setting_up && now.link == Link::Live => {
+            *setting_up = false;
+            now.rooms.first()
+        }
+        Opening::Done => None,
+        _ => {
+            *setting_up = false;
+            None
+        }
+    }
+}
+
+/// A room I just came into. What the window shows can still be behind the news: only what it lists can be opened.
+pub fn open_once_listed(window: &AppWindow, room: &str) {
+    if window.get_rooms().iter().any(|listed| listed.code == room) {
+        window.invoke_go(room.into(), SettingsPage::None);
+    } else {
+        NewRoom::get(window).set_made(room.into());
+    }
 }
 
 pub fn show(window: &AppWindow, model: &VecModel<RailRoom>, now: &Now, pictures: &Pictures) {
@@ -180,6 +213,8 @@ fn row(room: &MyRoom, pictures: &Pictures) -> RailRoom {
         mine: room.role == Role::Owner,
         live: room.live,
         people: room.people as i32,
+        asking: room.asking,
+        asks: room.asks as i32,
     }
 }
 
@@ -217,6 +252,36 @@ pub mod tests {
         window.set_showing(Showing::App);
         window.show().unwrap();
         window
+    }
+
+    #[test]
+    fn someone_new_goes_to_the_room_of_their_invite_after_their_profile() {
+        let at = |set_up, link| Now {
+            link,
+            me: serde_json::from_value(serde_json::json!({
+                "code": "HUGO", "name": "Hugo", "picture": null, "status": "MEMBER", "setUp": set_up,
+            }))
+            .unwrap(),
+            loaded: true,
+            rooms: vec![room("SOFA")],
+            ..Now::default()
+        };
+        let opens = |steps: &[(bool, Link)]| {
+            let mut setting_up = false;
+            let mut opened = vec![];
+            for (set_up, link) in steps {
+                let now = at(*set_up, *link);
+                opened.extend(first_room(&mut setting_up, &now).map(|room| room.code.clone()));
+            }
+            opened
+        };
+        assert_eq!(
+            opens(&[(true, Link::Live), (false, Link::Live), (false, Link::Live)]),
+            ["SOFA"]
+        );
+        let cut = [(true, Link::Live), (false, Link::Cut), (false, Link::Live)];
+        assert_eq!(opens(&cut), ["SOFA"], "it waits for the connection");
+        assert!(opens(&[(false, Link::Live)]).is_empty(), "not new here");
     }
 
     #[test]
@@ -280,8 +345,13 @@ pub mod tests {
             ),
             (
                 Role::Moderator,
-                vec!["Invite people", "Add to favorites", "Leave room…"],
-                vec!["Room settings"],
+                vec![
+                    "Invite people",
+                    "Room settings",
+                    "Add to favorites",
+                    "Leave room…",
+                ],
+                vec![],
             ),
             (
                 Role::Member,
@@ -443,7 +513,7 @@ pub mod tests {
         window.show().unwrap();
         let shown = window.as_weak();
         slint::spawn_local(async move {
-            const NAMES: [&str; 13] = [
+            const NAMES: [&str; 21] = [
                 "none",
                 "home",
                 "room",
@@ -457,6 +527,14 @@ pub mod tests {
                 "members",
                 "delete",
                 "hand-over",
+                "invite",
+                "invites",
+                "invites-moderator",
+                "add",
+                "enter",
+                "gate-invite",
+                "gate-door",
+                "gate-wrong",
             ];
             let window = shown.unwrap();
             let wait = |millis| {
@@ -498,10 +576,25 @@ pub mod tests {
                     }
                     window.set_rooms(ModelRc::new(VecModel::from(shown)));
                     window.set_open_room(rooms[0].clone());
-                    let home = ["none", "home", "many", "hint", "menu", "create"].contains(&name);
+                    let home = ["none", "home", "many", "hint", "menu", "create", "add", "enter"]
+                        .contains(&name)
+                        || name.starts_with("gate");
                     window.set_open(if home { "".into() } else { "Sofá".into() });
+                    let gate = crate::Gate::get(&window);
+                    gate.set_name("Friday movies".into());
+                    gate.set_letters("FM".into());
+                    gate.set_by("Júlia Prado".into());
+                    gate.set_why("Someone already used this invite.".into());
+                    gate.set_step(match name {
+                        "gate-invite" => crate::GateStep::Invite,
+                        "gate-door" => crate::GateStep::Door,
+                        "gate-wrong" => crate::GateStep::Wrong,
+                        _ => crate::GateStep::None,
+                    });
+                    crate::invites::tests::sample(&window, name == "invites");
                     let settings = RoomSettings::get(&window);
                     settings.set_page(match name {
+                        "invites" | "invites-moderator" => SettingsPage::Invites,
                         "general" | "changed" | "delete" => SettingsPage::General,
                         "members" | "hand-over" => SettingsPage::Members,
                         _ => SettingsPage::None,
@@ -529,7 +622,7 @@ pub mod tests {
                     (people[0].owner, people[1].moderator) = (true, true);
                     settings.set_members(ModelRc::new(VecModel::from(people)));
                     window.set_may_invite(true);
-                    window.set_may_settings(true);
+                    window.set_may_settings(name != "invites-moderator");
                     window.set_in_room(if name == "none" { "".into() } else { "Sofá".into() });
                     let _ = wait(300).await;
                     // The middle of Settings, and of my face under it.
@@ -553,6 +646,13 @@ pub mod tests {
                         "title" => press(&window, "Sofá, room menu"),
                         "create" => window.invoke_ask_for_room(),
                         "delete" => press(&window, "Delete the room…"),
+                        "add" => press(&window, "Add a room"),
+                        "enter" => window.invoke_ask_for_code(),
+                        "invite" => {
+                            press(&window, "Sofá, room menu");
+                            let _ = wait(300).await;
+                            press(&window, "Invite people");
+                        }
                         "hand-over" => press(&window, "Rafa's role: Moderator"),
                         _ => {}
                     }
@@ -566,7 +666,18 @@ pub mod tests {
                     .unwrap()
                     .save(folder.join(format!("rooms-{name}-{size}.png")))
                     .unwrap();
-                    if ["menu", "title", "create", "delete", "hand-over"].contains(&name) {
+                    if [
+                        "menu",
+                        "title",
+                        "create",
+                        "delete",
+                        "hand-over",
+                        "invite",
+                        "add",
+                        "enter",
+                    ]
+                    .contains(&name)
+                    {
                         let text = slint::platform::Key::Escape.into();
                         window.window().dispatch_event(WindowEvent::KeyPressed { text });
                         let _ = wait(400).await;

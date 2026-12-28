@@ -27,6 +27,7 @@ Every colour, text style, icon and small piece of the app is made once, in `desi
 | `brands.slint` | The marks of the other networks, in the order of `Network::ALL` in `core/` |
 | `scroll.slint` | What scrolls inside its own piece |
 | `marks.slint`, `faces.slint`, `typing.slint`, `logo.slint` | Chips, counts, badges and tags; people and rooms; "is typing"; the logo, its sign alone, and Xovê's name |
+| `copy.slint` | A button that copies some words, and says it did (`CopyButton`) |
 | `openers.slint` | Words that open a menu: the name at the top of a room, and someone's role in it |
 | `app.slint`, `rail.slint`, `home.slint` | Xovê once it's open: how big everything is, the bar on the left with the names beside it, and Home with a room's card |
 | `page.slint`, `bench.slint`, `floats.slint` | The page above, and the windows the tests use. Not for the app |
@@ -94,7 +95,7 @@ A window that uses any of these ends with `Above { }`, its last piece. It tells 
 ## The bar on the left, and Home
 
 - **Everything grows with the window,** in five steps: 1 at 1280 × 720 and 1.2 from 1920 × 1080 on (`App.part`).
-- **`Rail` comes out of the title bar:** no top edge, and it fades in right under it. From the top: the logo, which is Home and spreads its corners when it's pointed at; my rooms; create a room; and at the foot the icons and my face, whose menu has the way out.
+- **`Rail` comes out of the title bar:** no top edge, and it fades in right under it. From the top: the logo, which is Home and spreads its corners when it's pointed at; my rooms; a + that creates a room or takes an invite code; and at the foot the icons and my face, whose menu has the way out.
 - **A room** is its picture or its first two letters. A tab on its top edge has a star when it's a favorite and a crown when it's mine; a red dot is someone live. The open one has a white mark at the bar's edge.
 - **Only the rooms scroll.** The rest of the bar stays where it is.
 - **`RailHint` shows the name of what's pointed at,** beside the bar, and glides from one to the next. It's a piece of its own, placed after the page: Tab goes through the bar first, and the name still shows over the page.
@@ -109,6 +110,13 @@ A window that uses any of these ends with `Above { }`, its last piece. It tells 
 - **`RoleChip` says a role with its colour.** The arrow is there only when it can be changed.
 - **A room's picture is square,** with round corners, and a person's is round. Without one there are the first two letters of its name.
 - **What can't be undone asks for the room's name,** written again.
+- **What's copied says so in its button,** for two seconds. There's no toast for it.
+- **A list that needs an answer has its buttons at the end of the row,** the white one last.
+
+## A room I'm not in yet
+
+- **One card in the middle, in Home's place:** the room's picture, its name, one line, and what I can do. It's the same card while I ask, wait and am answered. "Back to Home" is always there.
+- **A code is written in its boxes,** wherever one is asked for. Pasting a whole link fills them.
 
 ## The first screens
 

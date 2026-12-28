@@ -125,8 +125,11 @@ fn what_doesnt_exist_yet_says_so_and_does_nothing() {
     open.window.set_admin(false);
     open.settle();
     assert!(!open.there("Admin"));
-    open.click(&open.piece("Create a room"));
-    assert_eq!(*open.did.borrow(), ["create"]);
+    for row in ["Create a room…", "Enter an invite code…"] {
+        open.click(&open.piece("Add a room"));
+        open.click(&open.piece(row));
+    }
+    assert_eq!(*open.did.borrow(), ["create", "enter"]);
 }
 
 #[test]
@@ -161,7 +164,7 @@ fn my_face_has_the_way_out() {
 fn only_the_rooms_scroll_and_the_keyboard_reaches_them_all() {
     let names: Vec<String> = (10..40).map(|number| format!("{number} room")).collect();
     let open = Open::with(names.iter().map(|name| room(name)).collect());
-    let fixed = ["Home", "Create a room", "Notifications", "Hugo"].map(|name| (name, open.top(name)));
+    let fixed = ["Home", "Add a room", "Notifications", "Hugo"].map(|name| (name, open.top(name)));
     assert!(
         fixed.iter().all(|(_, top)| (0.0..700.0).contains(top)),
         "{fixed:?}"
@@ -177,7 +180,7 @@ fn only_the_rooms_scroll_and_the_keyboard_reaches_them_all() {
         );
         let at = open.top(name);
         assert!(
-            at > open.top("Home") && at < open.top("Create a room"),
+            at > open.top("Home") && at < open.top("Add a room"),
             "{name} at {at}"
         );
     }
@@ -228,7 +231,7 @@ fn choosing_only_some_with_none_of_them_says_so() {
 fn with_no_rooms_home_says_so() {
     let open = Open::with(vec![]);
     assert!(open.there("No rooms") && !open.there("Live now"));
-    assert_eq!(open.all("Create a room").len(), 2, "in the bar and on Home");
+    assert!(open.there("Create a room") && open.there("Enter an invite code"));
 }
 
 #[test]

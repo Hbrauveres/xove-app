@@ -2,7 +2,7 @@
 //! and the tests need to open them, and the line of toasts.
 mod ambilight;
 mod banner;
-mod code;
+pub mod code;
 mod scene;
 mod toasts;
 

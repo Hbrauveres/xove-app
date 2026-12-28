@@ -23,6 +23,9 @@ export struct RailRoom {
     live: bool,
     // How many are in it.
     people: int,
+    // People can ask to join it, and how many wait to be let in.
+    asking: bool,
+    asks: int,
 }
 
 // The name beside the bar: whether it shows, and the middle of what it's about, in the window.
@@ -180,6 +183,7 @@ export component Rail inherits Rectangle {
     callback home();
     callback chosen(code: string);
     callback create();
+    callback enter-code();
     callback sign-out();
 
     private property <float> part: App.part;
@@ -261,12 +265,17 @@ export component Rail inherits Rectangle {
     }
 
     plus := Spot {
-        name: @tr("Create a room");
+        name: @tr("Add a room");
+        accessible-expandable: true;
+        accessible-expanded: adds.is-open;
         y: list.y + list.height + root.gap;
         width: Sizes.rail-room * root.part;
         corner: Sizes.rail-room-corner * root.part;
-        shows(on, of, name, soon, middle) => { root.show(on, of, name, soon, middle); }
-        clicked => { root.create(); }
+        shows(on, of, name, soon, middle) => { root.show(on && !adds.is-open, of, name, soon, middle); }
+        clicked => {
+            root.says.on = false;
+            adds.open();
+        }
         Body {
             border-radius: plus.corner;
             background: Colours.shade(Colours.clear-shades, plus.pointed, plus.pressed);
@@ -274,6 +283,22 @@ export component Rail inherits Rectangle {
         }
         Dashes { corner: plus.corner; ink: plus.lit ? Colours.line-lit : Colours.line; transform-scale: plus.scale; }
         Icon { shape: Icons.plus; size: Sizes.rail-plus * root.part; line: 2; transform-scale: plus.scale; }
+        adds := PopMenu {
+            name: @tr("Add a room");
+            opens-at: OpensAt.beside;
+            gap: Space.wide * root.part;
+            entries: [
+                { kind: EntryKind.action, id: "create", text: @tr("Create a room…"), icon: Icons.plus },
+                { kind: EntryKind.action, id: "enter", text: @tr("Enter an invite code…"), icon: Icons.invite },
+            ];
+            chosen(id) => {
+                if id == "create" {
+                    root.create();
+                } else {
+                    root.enter-code();
+                }
+            }
+        }
     }
 
     foot := VerticalLayout {

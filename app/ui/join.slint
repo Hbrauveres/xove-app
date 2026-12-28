@@ -1,5 +1,5 @@
 // For someone who isn't a member yet: asking to be one, and waiting for the answer.
-import { ButtonKind, ColumnActions, ColumnButton, ColumnField, ColumnSignedIn, ColumnWords, Sizes } from "@design";
+import { ButtonKind, ColumnActions, ColumnButton, ColumnCode, ColumnField, ColumnSignedIn, ColumnWords, Sizes } from "@design";
 
 // What's being asked. It's kept here, so nothing that's written is lost while the screen changes.
 export global Joining {
@@ -11,7 +11,9 @@ export global Joining {
     in-out property <bool> sending;
     // What's wrong with the message, or nothing.
     pure callback wrong(message: string) -> string;
-    callback send(message: string);
+    // The invite they came with, or nothing.
+    in-out property <string> invite;
+    callback send(message: string, invite: string);
 }
 
 export component AskToJoin inherits VerticalLayout {
@@ -41,11 +43,16 @@ export component AskToJoin inherits VerticalLayout {
             off: Joining.sending;
             edited => { Joining.failed = ""; }
         }
+        ColumnCode {
+            name: @tr("Invite code (optional)");
+            code <=> Joining.invite;
+        }
         ColumnButton {
             text: @tr("Request access");
             kind: ButtonKind.main;
-            off: !root.free || root.wrong != "";
-            clicked => { Joining.send(Joining.message); }
+            // Half a code is a mistake; none is fine.
+            off: !root.free || root.wrong != "" || (Joining.invite != "" && Joining.invite.character-count < 8);
+            clicked => { Joining.send(Joining.message, Joining.invite); }
         }
     }
     ColumnSignedIn {

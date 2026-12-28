@@ -5,6 +5,8 @@ import { Joining } from "join.slint";
 import { Person } from "person.slint";
 import { PictureEditor, RecentPhoto } from "picture-editor.slint";
 import { Account, MyProfile, ProfileView } from "profile.slint";
+import { EnterCode, Gate, GatePage, GateStep } from "gate.slint";
+import { AskRow, InviteRow, Invites } from "invites.slint";
 import { RoomPage } from "room.slint";
 import { NewRoom, RoomDialogs } from "room-dialogs.slint";
 import { RoomPicture } from "room-picture.slint";
@@ -15,7 +17,8 @@ import { Above, App, Brands, ButtonKind, Colours, Dialog, EntryKind, FadesIn, Fi
 // finishing: back from the browser, and the session is on its way.
 export enum Showing { opening, no-connection, too-many, crashed, sign-in, browser, finishing, is-this-you, ask, declined, pending, profile, app }
 
-export { Account, BannerColour, BannerEditor, BannerKind, BannerTab, Brands, Joining, MarkMood, Member, MyProfile, NewRoom, Person, PictureEditor, Place, ProfileView, RailRoom, RecentPhoto, RoomPicture, RoomSettings, Scene, SettingsPage, ToastCard, ToastKind, Toasts }
+export { CodeEdit, Codes } from "@design";
+export { AskRow, Gate, GateStep, InviteRow, Invites, Account, BannerColour, BannerEditor, BannerKind, BannerTab, Brands, Joining, MarkMood, Member, MyProfile, NewRoom, Person, PictureEditor, Place, ProfileView, RailRoom, RecentPhoto, RoomPicture, RoomSettings, Scene, SettingsPage, ToastCard, ToastKind, Toasts }
 
 export component AppWindow inherits Window {
     in property <Showing> showing: Showing.opening;
@@ -63,6 +66,8 @@ export component AppWindow inherits Window {
     callback delete-room();
     callback save-room-picture();
     callback remove-room-picture();
+    public function ask-for-code() { entering.open(); }
+    public function close-code() { entering.close(); }
     public function ask-for-room() { about-rooms.open-create(); }
     public function close-create() { about-rooms.close-create(); }
     public function close-room-picture() { about-rooms.close-picture(); }
@@ -75,10 +80,20 @@ export component AppWindow inherits Window {
     // Going somewhere else, once what isn't saved is saved or let go.
     private property <string> next;
     private property <SettingsPage> next-page;
+    // Home's place, for a room I'm not in yet.
+    private property <GateStep> next-gate;
     public function go(code: string, page: SettingsPage) {
-        if code == root.open && page == RoomSettings.page {
+        if code == root.open && page == RoomSettings.page && Gate.step == GateStep.none {
             return;
         }
+        root.next-gate = GateStep.none;
+        root.start(code, page);
+    }
+    public function go-to-gate(step: GateStep) {
+        root.next-gate = step;
+        root.start("", SettingsPage.none);
+    }
+    function start(code: string, page: SettingsPage) {
         root.next = code;
         root.next-page = page;
         if RoomSettings.page == SettingsPage.general && RoomSettings.changed-it {
@@ -91,8 +106,13 @@ export component AppWindow inherits Window {
         let from-settings = RoomSettings.page != SettingsPage.none;
         // Whatever is asked is about where I was.
         about-rooms.close-all();
+        Gate.step = root.next-gate;
         if root.next-page != SettingsPage.none {
             root.open-settings();
+        }
+        if root.next-page == SettingsPage.invites {
+            Invites.begin();
+            Invites.read();
         }
         RoomSettings.page = root.next-page;
         if root.next-page == SettingsPage.none {
@@ -193,6 +213,7 @@ export component AppWindow inherits Window {
                 home => { root.go("", SettingsPage.none); }
                 chosen(code) => { root.go(code, SettingsPage.none); }
                 create => { root.ask-for-room(); }
+                enter-code => { root.ask-for-code(); }
                 sign-out => { signing-out.open(); }
             }
             Rectangle {
@@ -200,19 +221,24 @@ export component AppWindow inherits Window {
                 y: parent.top + Sizes.rail-top * App.part;
                 width: parent.width - self.x - Sizes.page-right * App.part;
                 height: parent.height - self.y;
-                if root.open == "": FadesIn {
+                if root.open == "" && Gate.step != GateStep.none: FadesIn {
+                    GatePage { home => { root.go("", SettingsPage.none); } }
+                }
+                if root.open == "" && Gate.step == GateStep.none: FadesIn {
                     Home {
                         rooms: root.rooms;
                         mine: root.rooms-of-mine;
                         in-room: root.in-room;
-                                problem: root.offline;
+                        problem: root.offline;
                         enter(code) => { root.choose-room(code); }
                         create => { root.ask-for-room(); }
+                        enter-code => { root.ask-for-code(); }
                     }
                 }
                 if root.open != "" && RoomSettings.page != SettingsPage.none: FadesIn {
                     RoomSettingsPage {
                         room: root.open-room;
+                        owner: root.may-settings;
                         goes(page) => { root.go(root.open, page); }
                         back => { root.go(root.open, SettingsPage.none); }
                         asks(what, who) => { about-rooms.ask(what, who); }
@@ -225,7 +251,9 @@ export component AppWindow inherits Window {
                         may-invite: root.may-invite;
                         may-settings: root.may-settings;
                         may-leave: root.may-leave;
-                        settings => { root.go(root.open, SettingsPage.general); }
+                        asks: root.open-room.asks;
+                        manage-invites => { root.go(root.open, SettingsPage.invites); }
+                        settings => { root.go(root.open, root.may-settings ? SettingsPage.general : SettingsPage.invites); }
                         mark(favorite) => { root.mark-favorite(favorite); }
                         leave => { about-rooms.ask-to-leave(); }
                         api: root.api-status;
@@ -326,6 +354,7 @@ export component AppWindow inherits Window {
         save-picture => { root.save-room-picture(); }
         remove-picture => { root.remove-room-picture(); }
     }
+    entering := EnterCode { x: 0; y: 0; width: 100%; height: 100%; }
     signing-out := Dialog {
         title: @tr("Sign out?");
         effect: @tr("You are signed out on this computer.");

@@ -127,5 +127,7 @@ fn with_the_window_alive() {
     i_slint_backend_testing::init_integration_test_with_system_time();
     crate::tests::my_banner_and_my_picture_are_changed_saved_and_removed();
     crate::room_settings::tests::a_room_is_made_changed_and_handed_over();
+    crate::gate::tests::a_code_shows_its_room_and_an_answer_is_heard();
+    crate::gate::tests::people_are_invited_and_answered();
     crate::room_settings::tests::what_cannot_be_undone_asks_first_and_a_no_is_always_said();
 }

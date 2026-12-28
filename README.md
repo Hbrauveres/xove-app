@@ -55,6 +55,10 @@ Someone new asks to join, with a message or none, and waits for an admin's answe
 
 `app/src/room_settings.rs` makes a room, and has what its Owner changes: the picture and the name, who can ask to join, and its people. It asks the API away from the window and says a no where it was asked, or in a toast. What someone else changes meanwhile shows, except over what's being written. `room_picture.rs` is the square a room's picture is placed in; `placing.rs` is what it shares with my own picture and banner. `rows.rs` keeps a list on the screen as the news say, touching only what changed.
 
+`app/src/invites.rs` is how its Owner and Moderators bring people in: an invite for one person, the room's own link, and who asks to join. `app/src/gate.rs` is the other side: a code or a link shows its room first, on a card in Home's place, and then the person goes in, asks, or reads why it can't be used, in the API's own words. What the API says once, that someone asks or that I was answered, is `Now.told`. A code is only read here: what it opens is the API's answer.
+
+Someone new can put an invite in their request for access. After their profile, the room it was for opens by itself.
+
 Choosing a room shows its page and goes in. Home shows over the room I'm in, and doesn't leave it.
 
 ## The window
