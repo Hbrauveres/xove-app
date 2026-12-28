@@ -125,9 +125,12 @@ struct Mine {
 }
 
 impl Api {
-    /// Asks an admin to let me in. The message may be empty.
-    pub async fn ask_to_join(&self, message: &str) -> Result<(), Problem> {
-        let body = json!({ "message": message.trim() });
+    /// Asks an admin to let me in. The message may be empty, and so may the invite: with one, I'm in its room too.
+    pub async fn ask_to_join(&self, message: &str, invite: &str) -> Result<(), Problem> {
+        let mut body = json!({ "message": message.trim() });
+        if !invite.is_empty() {
+            body["invite"] = invite.into();
+        }
         let call = self.change(Method::POST, "/api/access-requests", |call| call.json(&body));
         call.await.map(drop)
     }
@@ -293,7 +296,7 @@ mod tests {
             w: 70,
             h: 70,
         };
-        api.ask_to_join("  hi there ").await.unwrap();
+        api.ask_to_join("  hi there ", "K7Q2PX9M").await.unwrap();
         let mine = api.profile().await.unwrap();
         assert_eq!((mine.about, mine.accounts[0].network), (None, Network::GitHub));
         api.save_profile("ana", "hey", &mine.accounts).await.unwrap();
@@ -324,7 +327,7 @@ mod tests {
 
         let asked = asked.await.unwrap();
         for (asked, parts) in asked.iter().zip([
-            &["post /api/access-requests ", r#"{"message":"hi there"}"#][..],
+            &["post /api/access-requests ", r#"{"invite":"k7q2px9m","message":"hi there"}"#][..],
             &["get /api/me/profile "],
             &[
                 "put /api/me/profile ",

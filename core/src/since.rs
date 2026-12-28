@@ -22,9 +22,43 @@ pub fn since(then: Timestamp, now: Timestamp) -> String {
     format!("{many} {what}s ago")
 }
 
+/// How long until something ends, from now.
+pub fn left_from_now(then: Timestamp) -> String {
+    left(then, Timestamp::now())
+}
+
+pub fn left(then: Timestamp, now: Timestamp) -> String {
+    // Rounded up: it's never over before it says so.
+    let minutes = u64::try_from(then.as_second() - now.as_second())
+        .unwrap_or(0)
+        .max(1)
+        .div_ceil(60);
+    let (many, what) = match minutes {
+        ..=59 => (minutes, "minute"),
+        60..=1440 => (minutes.div_ceil(60), "hour"),
+        _ => (minutes.div_ceil(1440), "day"),
+    };
+    format!("{many} {what}{}", if many == 1 { "" } else { "s" })
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn it_says_how_long_is_left() {
+        let now: Timestamp = "2026-12-28T12:00:00Z".parse().unwrap();
+        for (then, words) in [
+            ("2026-12-28T11:00:00Z", "1 minute"),
+            ("2026-12-28T12:59:30Z", "1 hour"),
+            ("2026-12-28T12:20:00Z", "20 minutes"),
+            ("2026-12-28T18:00:00Z", "6 hours"),
+            ("2026-12-29T12:00:00Z", "24 hours"),
+            ("2027-01-04T11:59:00Z", "7 days"),
+        ] {
+            assert_eq!(left(then.parse().unwrap(), now), words, "{then}");
+        }
+    }
 
     #[test]
     fn it_says_how_long_ago() {

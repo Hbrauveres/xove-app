@@ -90,6 +90,9 @@ pub struct MyRoom {
     pub people: u32,
     #[serde(default)]
     pub live: bool,
+    /// How many wait to be let in. Only for whoever can answer them.
+    #[serde(default)]
+    pub asks: u32,
 }
 
 impl MyRoom {

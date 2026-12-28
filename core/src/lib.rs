@@ -5,6 +5,7 @@
 #![forbid(unsafe_code)]
 pub mod addresses;
 pub mod api;
+pub mod coming_in;
 pub mod cookies;
 pub mod crop;
 pub mod event;

@@ -33,7 +33,7 @@ pub fn connect(window: &AppWindow, work: &Handle, api: &Api, core: &Core) {
         let whose = joining.get_whose();
         let (shown, api, core) = (shown.clone(), api.clone(), core.clone());
         work.spawn(async move {
-            let answer = api.ask_to_join(&message).await;
+            let answer = api.ask_to_join(&message, "").await;
             match &answer {
                 Ok(()) => core.asked_to_join(),
                 Err(Problem::SignedOut) => core.session_ended(),

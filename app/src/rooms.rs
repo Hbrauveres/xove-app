@@ -202,6 +202,7 @@ pub mod tests {
             asking: false,
             people: 0,
             live: false,
+            asks: 0,
         }
     }
 
