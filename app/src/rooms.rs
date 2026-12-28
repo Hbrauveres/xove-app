@@ -1,12 +1,12 @@
 //! The bar on the left and the page beside it: my rooms and who I am, with their pictures.
 use crate::{
-    AppWindow, NewRoom, RailRoom, SettingsPage,
+    AppWindow, NewRoom, RailRoom, SettingsPage, UnderLight,
     person::{initials, tag},
     photo::FACE,
     pictures::{Pictures, ROOM},
     rows::arrange,
 };
-use slint::{ComponentHandle, Global, Model, ModelRc, VecModel, Weak};
+use slint::{ComponentHandle, Global, Image, Model, ModelRc, VecModel, Weak};
 use std::rc::Rc;
 use tokio::{
     runtime::Handle,
@@ -19,11 +19,13 @@ use xove_core::{
     rooms::{Action, MyRoom, Role, in_order},
     status,
 };
+use xove_design::Picture;
 
 /// Fills the bar and Home, and goes where they're pressed.
 pub fn connect(window: &AppWindow, work: &Handle, api: &Api, core: &Core) {
     let model = Rc::new(VecModel::default());
     window.set_rooms(ModelRc::from(model.clone()));
+    lights(window);
     let (asks, news, shown) = (core.clone(), core.now(), window.as_weak());
     window.on_choose_room(move |code| {
         let Some(window) = shown.upgrade() else {
@@ -41,6 +43,17 @@ pub fn connect(window: &AppWindow, work: &Handle, api: &Api, core: &Core) {
     window.on_go_out(move || asks.go_out());
     let following = follow(core.now(), window.as_weak(), model, work.clone(), api.clone());
     slint::spawn_local(following).expect("the window's thread is this one");
+}
+
+/// The light on the card of the room I'm in.
+fn lights(window: &AppWindow) {
+    let lights = UnderLight::get(window);
+    let from = |picture: Image, draw: fn(Option<&Picture>) -> Picture| {
+        let picture = picture.to_rgba8_premultiplied();
+        Image::from_rgba8_premultiplied(draw(picture.as_ref()))
+    };
+    lights.on_glow(move |picture| from(picture, xove_design::glow_under));
+    lights.on_edge(move |picture| from(picture, xove_design::edge_under));
 }
 
 async fn follow(
@@ -107,6 +120,7 @@ pub fn show(window: &AppWindow, model: &VecModel<RailRoom>, now: &Now, pictures:
     }
     let mine = now.wants.as_ref().map_or("", String::as_str);
     window.set_in_room(mine.into());
+    window.set_seated(now.seat == Seat::In);
     show_place(window, now);
     // The one I just made, now that it's here.
     let made = NewRoom::get(window).get_made();
@@ -385,9 +399,13 @@ pub mod tests {
         now.seat = Seat::Offered { seconds: 60 };
         show(&window, &model, &now, &none);
         assert!(!window.get_can_accept(), "Home has no such button");
+        assert!(!window.get_seated(), "a seat that's offered isn't mine yet");
         open(&window, "ONE", &now);
         assert!(window.get_can_accept());
         assert_eq!(window.get_seat(), status::seat_line(&now));
+        now.seat = Seat::In;
+        show(&window, &model, &now, &none);
+        assert!(window.get_seated());
     }
 
     fn press(window: &AppWindow, name: &str) {
@@ -416,6 +434,8 @@ pub mod tests {
         window.set_my_initials("HU".into());
         window.set_my_code("#CZ7ZYB3S".into());
         window.set_admin(true);
+        window.set_seated(true);
+        lights(&window);
         let painted = |code: &str| {
             let picture = xove_design::drawn(&xove_design::from_code(code)).unwrap();
             Image::from_rgba8_premultiplied(xove_design::whole_banner(&picture).unwrap())
@@ -442,9 +462,10 @@ pub mod tests {
         window.show().unwrap();
         let shown = window.as_weak();
         slint::spawn_local(async move {
-            const NAMES: [&str; 15] = [
+            const NAMES: [&str; 16] = [
                 "none",
                 "home",
+                "letters",
                 "room",
                 "many",
                 "between",
@@ -499,8 +520,10 @@ pub mod tests {
                     }
                     window.set_rooms(ModelRc::new(VecModel::from(shown)));
                     window.set_open_room(rooms[0].clone());
-                    let home =
-                        ["none", "home", "many", "between", "end", "hint", "menu", "create"].contains(&name);
+                    let home = [
+                        "none", "home", "letters", "many", "between", "end", "hint", "menu", "create",
+                    ]
+                    .contains(&name);
                     window.set_open(if home { "".into() } else { "Sofá".into() });
                     let settings = RoomSettings::get(&window);
                     settings.set_page(match name {
@@ -532,7 +555,11 @@ pub mod tests {
                     settings.set_members(ModelRc::new(VecModel::from(people)));
                     window.set_may_invite(true);
                     window.set_may_settings(true);
-                    window.set_in_room(if name == "none" { "".into() } else { "Sofá".into() });
+                    window.set_in_room(match name {
+                        "none" => "".into(),
+                        "letters" => "Friday games".into(),
+                        _ => "Sofá".into(),
+                    });
                     let _ = wait(300).await;
                     // The bar's rooms and Home's, from the top.
                     let down = match name {

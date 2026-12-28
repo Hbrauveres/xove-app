@@ -5,11 +5,13 @@ mod banner;
 mod code;
 mod scene;
 mod toasts;
+mod under;
 
 pub use ambilight::{Grid, Picture, ambilight};
 pub use banner::{Hsv, Kept, MOST, Palette, Random, Spot, colour, drawn, from_code, written};
 pub use scene::{Background, Drawn, Look, Mood, Wanted, whole_banner};
 pub use toasts::{Card, ToastLine, follow};
+pub use under::{edge_under, glow_under};
 
 slint::include_modules!();
 
@@ -83,6 +85,20 @@ macro_rules! codes_of {
 
 codes_of!(codes_of_page, Page);
 codes_of!(codes_of_coded, Coded);
+
+/// The light under a picture of a window of this crate. The app does the same with its own.
+pub fn lights_of_roomed(window: &Roomed) {
+    use slint::{Global, Image};
+    let lights = UnderLight::get(window);
+    lights.on_glow(|picture| {
+        let picture = picture.to_rgba8_premultiplied();
+        Image::from_rgba8_premultiplied(glow_under(picture.as_ref()))
+    });
+    lights.on_edge(|picture| {
+        let picture = picture.to_rgba8_premultiplied();
+        Image::from_rgba8_premultiplied(edge_under(picture.as_ref()))
+    });
+}
 
 /// The background of the page with every piece.
 pub fn background_of_page(window: &Page) -> Background {

@@ -2,6 +2,7 @@
 import { App } from "app.slint";
 import { Button, ButtonKind, Pill } from "button.slint";
 import { Chip } from "marks.slint";
+import { FaceSize, Initials } from "faces.slint";
 import { FadesIn } from "motion.slint";
 import { Press } from "press.slint";
 import { RailRoom } from "rail.slint";
@@ -9,10 +10,18 @@ import { Scrolls } from "scroll.slint";
 import { Colours, Motion, Sizes, Space, Type } from "tokens.slint";
 import { Words } from "words.slint";
 
+// The light under a room's picture, made from it (`under.rs`).
+export global UnderLight {
+    pure callback glow(picture: image) -> image;
+    pure callback edge(picture: image) -> image;
+}
+
 export component RoomCard inherits Rectangle {
     in property <RailRoom> room;
-    // I'm in it now.
+    // I'm in it now, and who I am.
     in property <bool> in-it;
+    in property <string> my-initials;
+    in property <image> my-picture;
     callback enter();
     private property <float> part: App.part;
     private property <length> preview: max(Sizes.card-preview * root.part, App.width * Sizes.card-preview-part);
@@ -28,7 +37,10 @@ export component RoomCard inherits Rectangle {
     accessible-description: root.who;
     accessible-action-default => { press.act(); }
 
-    private property <string> who: root.room.people == 0 ? @tr("Nobody is here") : root.room.people == 1 ? @tr("1 person is here") : @tr("{} people are here", root.room.people);
+    // How many are in it, and the others when I'm one of them.
+    private property <int> others: root.room.people - 1;
+    private property <string> who: !root.in-it ? (root.room.people == 0 ? @tr("Nobody is here") : root.room.people == 1 ? @tr("1 person is here") : @tr("{} people are here", root.room.people))
+        : root.others <= 0 ? @tr("Only you are here") : root.others == 1 ? @tr("You and 1 other are here") : @tr("You and {} others are here", root.others);
 
     press := Press {
         corner: root.border-radius;
@@ -37,20 +49,39 @@ export component RoomCard inherits Rectangle {
         done => { root.enter(); }
     }
 
-    // The one I'm in is lit from its bottom edge, behind everything on it.
+    // The one I'm in is lit from under its picture, behind everything on it. The light is made for a room I've been in,
+    // and stays while it goes out.
+    private property <bool> lit;
+    private property <image> unlit;
+    init => { root.lit = root.in-it; }
+    changed in-it => { if root.in-it { root.lit = true; } }
     Rectangle {
         opacity: root.in-it ? 1 : 0;
         animate opacity { duration: Motion.glide; easing: ease-out-quart; }
+        border-radius: root.border-radius;
+        clip: true;
+        // The card's edge, round its corner: the light, and the card again inside it.
         Rectangle {
-            border-radius: root.border-radius;
-            background: @linear-gradient(0deg, Colours.text.with-alpha(0.14) 0%, Colours.text.with-alpha(0.06) 20%, Colours.text.with-alpha(0.02) 45%, Colours.text.with-alpha(0) 75%);
-        }
-        Rectangle {
-            x: root.border-radius;
+            x: 0;
             y: parent.height - self.height;
-            width: parent.width - 2 * self.x;
-            height: Sizes.card-lit;
-            background: @linear-gradient(90deg, Colours.text.with-alpha(0) 0%, Colours.text 12%, Colours.text 88%, Colours.text.with-alpha(0) 100%);
+            width: Sizes.card-side * root.part + root.preview;
+            height: root.preview * Sizes.card-edge-tall;
+            Image { width: 100%; height: 100%; source: root.lit ? UnderLight.edge(root.room.picture) : root.unlit; }
+            Rectangle {
+                x: Sizes.card-lit;
+                y: 0;
+                width: parent.width - self.x;
+                height: parent.height - Sizes.card-lit;
+                border-bottom-left-radius: root.border-radius - Sizes.card-lit;
+                background: root.background;
+            }
+        }
+        Image {
+            x: 0;
+            y: parent.height - self.height;
+            width: root.preview * Sizes.card-glow-wide;
+            height: root.preview * Sizes.card-glow-tall;
+            source: root.lit ? UnderLight.glow(root.room.picture) : root.unlit;
         }
     }
     Rectangle {
@@ -80,7 +111,15 @@ export component RoomCard inherits Rectangle {
         width: parent.width - self.x - Sizes.card-right * root.part;
         height: self.preferred-height;
         spacing: Space.small * root.part;
-        Words { text: root.room.name; style: Type.sized(Type.heading, root.part); overflow: elide; }
+        HorizontalLayout {
+            alignment: start;
+            spacing: Space.small * root.part;
+            Words { text: root.room.name; style: Type.sized(Type.heading, root.part); overflow: elide; }
+            if root.in-it: FadesIn {
+                width: face.width;
+                face := Initials { size: FaceSize.mark; part: root.part; initials: root.my-initials; picture: root.my-picture; }
+            }
+        }
         Words {
             text: root.who;
             style: Type.sized(Type.field, root.part);
@@ -96,7 +135,10 @@ export component Home inherits Rectangle {
     in property <[RailRoom]> rooms;
     // How many of them I own.
     in property <int> mine;
+    // The one I'm in, once I am: not while I wait for a seat.
     in property <string> in-room;
+    in property <string> my-initials;
+    in property <image> my-picture;
     // Why this may be out of date.
     in property <string> problem;
     callback enter(code: string);
@@ -153,7 +195,7 @@ export component Home inherits Rectangle {
                 for room in root.rooms: VerticalLayout {
                     if root.shows == Shows.everything || (root.shows == Shows.mine) == room.mine: VerticalLayout {
                         padding-bottom: Space.normal * root.part;
-                        RoomCard { room: room; in-it: room.code == root.in-room; enter => { root.enter(room.code); } }
+                        RoomCard { room: room; in-it: room.code == root.in-room; my-initials: root.my-initials; my-picture: root.my-picture; enter => { root.enter(room.code); } }
                     }
                 }
             }
