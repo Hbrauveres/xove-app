@@ -20,8 +20,8 @@ export component RoomCard inherits Rectangle {
     height: root.preview / Sizes.card-preview-shape + 2 * Sizes.card-side * root.part;
     border-radius: Sizes.card-corner * root.part;
     border-width: Sizes.line;
-    border-color: press.pointed || press.pressed ? Colours.line-lit : root.in-it ? Colours.veil-line : Colours.line;
-    background: Colours.shade(root.in-it ? Colours.raised-shades : Colours.panel-shades, press.pointed, press.pressed);
+    border-color: press.pointed || press.pressed ? Colours.line-lit : Colours.line;
+    background: Colours.shade(Colours.panel-shades, press.pointed, press.pressed);
     animate background, border-color { duration: Motion.touch; }
     accessible-role: button;
     accessible-label: root.in-it ? @tr("Return to {}", root.room.name) : @tr("Enter {}", root.room.name);
@@ -37,13 +37,28 @@ export component RoomCard inherits Rectangle {
         done => { root.enter(); }
     }
 
+    // The one I'm in is lit from its bottom edge, behind everything on it.
+    Rectangle {
+        opacity: root.in-it ? 1 : 0;
+        animate opacity { duration: Motion.glide; easing: ease-out-quart; }
+        Rectangle {
+            border-radius: root.border-radius;
+            background: @linear-gradient(0deg, Colours.text.with-alpha(0.2) 0%, Colours.text.with-alpha(0.09) 20%, Colours.text.with-alpha(0.03) 45%, Colours.text.with-alpha(0) 75%);
+        }
+        Rectangle {
+            x: root.border-radius;
+            y: parent.height - self.height;
+            width: parent.width - 2 * self.x;
+            height: Sizes.card-lit;
+            background: @linear-gradient(90deg, Colours.text.with-alpha(0) 0%, Colours.text 12%, Colours.text 88%, Colours.text.with-alpha(0) 100%);
+        }
+    }
     Rectangle {
         x: Sizes.card-side * root.part;
         width: root.preview;
         height: root.preview / Sizes.card-preview-shape;
         border-radius: Sizes.card-preview-corner * root.part;
-        background: root.in-it ? Colours.high : Colours.raised;
-        animate background { duration: Motion.touch; }
+        background: Colours.raised;
         clip: true;
         if root.room.picture.width > 0: Image { width: 100%; height: 100%; source: root.room.picture; image-fit: cover; }
         if root.room.picture.width == 0: Words {
@@ -62,7 +77,7 @@ export component RoomCard inherits Rectangle {
     VerticalLayout {
         x: (Sizes.card-side + Sizes.card-gap) * root.part + root.preview;
         y: (parent.height - self.height) / 2;
-        width: here.x - self.x - Sizes.card-gap * root.part;
+        width: parent.width - self.x - Sizes.card-right * root.part;
         height: self.preferred-height;
         spacing: Space.small * root.part;
         Words { text: root.room.name; style: Type.sized(Type.heading, root.part); overflow: elide; }
@@ -72,24 +87,6 @@ export component RoomCard inherits Rectangle {
             color: Colours.text-mid;
             overflow: elide;
         }
-    }
-    // The bar's own mark of an open room.
-    Rectangle {
-        x: 0;
-        width: Sizes.rail-open * root.part;
-        height: root.in-it ? parent.height / 2 : 0px;
-        opacity: root.in-it ? 1 : 0;
-        border-top-right-radius: self.width;
-        border-bottom-right-radius: self.width;
-        background: Colours.text;
-        animate height, opacity { duration: Motion.glide; easing: ease-out-quart; }
-    }
-    here := Rectangle {
-        x: parent.width - self.width - Sizes.card-right * root.part;
-        width: root.in-it ? mark.preferred-width : 0px;
-        height: mark.height;
-        visible: root.in-it;
-        mark := Chip { text: @tr("You are here"); }
     }
 }
 
