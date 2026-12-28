@@ -89,6 +89,8 @@ export component AppWindow inherits Window {
     }
     function arrive() {
         let from-settings = RoomSettings.page != SettingsPage.none;
+        // Whatever is asked is about where I was.
+        about-rooms.close-all();
         if root.next-page != SettingsPage.none {
             root.open-settings();
         }

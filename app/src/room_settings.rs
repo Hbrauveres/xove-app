@@ -8,7 +8,7 @@ use crate::{
     room_picture::{self, PictureFrame, ToSend},
     rows::arrange,
 };
-use slint::{ComponentHandle, Global, ModelRc, SharedString, VecModel, Weak};
+use slint::{ComponentHandle, Global, Model, ModelRc, SharedString, VecModel, Weak};
 use std::{
     cell::{Cell, RefCell},
     rc::Rc,
@@ -229,10 +229,10 @@ impl Settings {
                     self.toasts
                         .warning("The room was created without its picture. Add it in Room settings.");
                 }
-                if self.known(&room).is_some() {
+                // What the window shows can still be behind the news: only what it lists can be opened.
+                if window.get_rooms().iter().any(|listed| listed.code == room) {
                     window.invoke_go(room.into(), SettingsPage::None);
                 } else {
-                    // The news haven't brought it yet.
                     screen.set_made(room.into());
                 }
             }
@@ -283,6 +283,15 @@ impl Settings {
         let asked = room.clone();
         let answer = self.ask(async move |api| api.change_room(&asked, &change).await);
         let answer = answer.await;
+        let general = self.window.upgrade().is_some_and(|window| {
+            RoomSettings::get(&window).get_page() == SettingsPage::General && window.get_open() == room
+        });
+        if let Err(problem) = &answer
+            && !general
+        {
+            // The page that would say it isn't there any more.
+            self.toasts.bad(words(problem.clone(), NOT_DONE));
+        }
         if self.open_room().is_some_and(|open| open.code == room) {
             self.saved(answer);
         }
@@ -320,13 +329,20 @@ impl Settings {
     where
         F: Future<Output = Result<(), Problem>> + Send + 'static,
     {
-        let room = self.room();
+        let (room, turn) = (self.room(), self.frame.turn());
         self.screen(|window, _| {
             RoomPicture::get(window).set_busy(true);
             RoomPicture::get(window).set_failed("".into());
         });
         self.later(|here| async move {
             let answer = here.ask(|api| what(api, room)).await;
+            if here.frame.turn() != turn {
+                // Another dialog is open by now.
+                if let Err(problem) = answer {
+                    here.toasts.bad(words(problem, NOT_DONE));
+                }
+                return;
+            }
             here.screen(|window, _| {
                 RoomPicture::get(window).set_busy(false);
                 match answer {
@@ -373,6 +389,10 @@ impl Settings {
         self.later(|here| async move {
             let asked = room.clone();
             let answer = here.ask(|api| what(api, asked, who.into())).await;
+            if let Err(problem) = &answer {
+                // Said even when I went somewhere else: I'd think it was done.
+                here.toasts.bad(words(problem.clone(), NOT_DONE));
+            }
             if here.open_room().is_none_or(|open| open.code != room) {
                 return;
             }
@@ -380,8 +400,7 @@ impl Settings {
             match answer {
                 Ok(Some(all)) => here.read(turn, Ok(all)),
                 Ok(None) => {}
-                Err(problem) => {
-                    here.toasts.bad(words(problem, NOT_DONE));
+                Err(_) => {
                     // This one took the turn of whoever was reading them.
                     here.later(Self::read_members);
                 }
@@ -455,7 +474,6 @@ pub mod tests {
         signing,
     };
     use i_slint_backend_testing::ElementHandle;
-    use slint::Model;
     use std::sync::atomic::{AtomicBool, Ordering::SeqCst};
 
     const PEOPLE: &str = r#"[
@@ -619,6 +637,201 @@ pub mod tests {
             );
             now(&|now| drop(now.rooms.remove(0)));
             assert_eq!(window.get_open(), "", "out of the list, out of its page");
+            let _ = slint::quit_event_loop();
+        };
+        made_up::run(test);
+    }
+
+    /// Presses the one with these words, as whoever listens to the screen does, once it's there.
+    async fn press(window: &AppWindow, name: &str) {
+        let last = || ElementHandle::find_by_accessible_label(window, name).last();
+        until(name, || {
+            last().is_some_and(|one| one.accessible_enabled() != Some(false))
+        })
+        .await;
+        last().unwrap().invoke_accessible_default_action();
+    }
+
+    /// The dialogs of a room's settings, and answers that come when I'm somewhere else. Run by `made_up`.
+    pub fn what_cannot_be_undone_asks_first_and_a_no_is_always_said() {
+        let work = tokio::runtime::Runtime::new().unwrap();
+        static REFUSES: AtomicBool = AtomicBool::new(false);
+        static WAITS: AtomicBool = AtomicBool::new(false);
+        static ALONE: AtomicBool = AtomicBool::new(false);
+        let alone = || {
+            let all: serde_json::Value = serde_json::from_str(PEOPLE).unwrap();
+            Answer::ok(serde_json::to_vec(&all.as_array().unwrap()[..1]).unwrap())
+        };
+        let (api, changes) = made_up::api(move |what| {
+            while !what.starts_with("GET") && WAITS.load(SeqCst) {
+                std::thread::sleep(std::time::Duration::from_millis(5));
+            }
+            match what {
+                "GET /api/rooms/MINE/members" if ALONE.load(SeqCst) => alone(),
+                "GET /api/rooms/MINE/members" => Answer::ok(PEOPLE),
+                _ if REFUSES.load(SeqCst) => Answer {
+                    status: 409,
+                    body: r#"{"detail":"Not now."}"#.into(),
+                },
+                "DELETE /api/rooms/MINE/members/RAFA0001" => alone(),
+                "POST /api/rooms" => {
+                    Answer::ok(r#"{"code":"NEW","name":"Movies","picture":null,"asking":false}"#)
+                }
+                _ => Answer::ok(""),
+            }
+        });
+        let window = AppWindow::new().unwrap();
+        window.set_showing(crate::Showing::App);
+        window.show().unwrap();
+        window.window().set_size(slint::LogicalSize::new(1920.0, 1080.0));
+        let model = Rc::new(VecModel::default());
+        window.set_rooms(ModelRc::from(model.clone()));
+        let toasts = signing::toasts(&window);
+        let (tell, news) = watch::channel(Now {
+            link: Link::Live,
+            rooms: vec![mine("MINE", Role::Owner), mine("OTHER", Role::Owner)],
+            ..Now::default()
+        });
+        let (opens, known) = (window.as_weak(), news.clone());
+        window.on_choose_room(move |code| {
+            rooms::open(&opens.unwrap(), &code, &known.borrow().clone());
+        });
+        let (settings, read) = settings(&window, work.handle(), &api, news, &toasts);
+        let shown = window.as_weak();
+        let test = async move {
+            slint::spawn_local(settings.clone().follow(read)).unwrap();
+            let window = shown.unwrap();
+            let screen = RoomSettings::get(&window);
+            let picture = crate::RoomPicture::get(&window);
+            let toast = || crate::Toasts::get(&window).get_text().to_string();
+            let show = || rooms::show(&window, &model, &tell.borrow().clone(), &Pictures::default());
+            let sent = || -> Vec<String> {
+                let mut changes = changes.lock().unwrap();
+                changes.drain(..).map(|one| one.what).collect()
+            };
+            let type_in = |name: &str, words: &str| {
+                let mut field = ElementHandle::find_by_accessible_label(&window, name);
+                field.next().expect(name).set_accessible_value(words);
+            };
+            let off = |name: &str| {
+                let last = ElementHandle::find_by_accessible_label(&window, name).last();
+                last.expect(name).accessible_enabled() == Some(false)
+            };
+            // They're reached from the room's own page.
+            let settings_of = |room: &str, page| {
+                window.invoke_go(room.into(), SettingsPage::None);
+                window.invoke_go(room.into(), page);
+            };
+            show();
+            settings_of("MINE", SettingsPage::General);
+
+            // The picture: a no stays in its dialog, and then it's saved.
+            press(&window, "Change the room's picture").await;
+            until("its dialog", || there(&window, "Everyone in the room sees it.")).await;
+            settings.frame.holds(file());
+            REFUSES.store(true, SeqCst);
+            window.invoke_save_room_picture();
+            assert!(picture.get_busy());
+            until("the no", || !picture.get_busy()).await;
+            assert_eq!(picture.get_failed(), "Not now.");
+            assert!(there(&window, "Everyone in the room sees it."));
+            REFUSES.store(false, SeqCst);
+            window.invoke_save_room_picture();
+            until("it's closed", || !there(&window, "Everyone in the room sees it.")).await;
+            assert_eq!(
+                sent(),
+                ["PUT /api/rooms/MINE/picture", "PUT /api/rooms/MINE/picture"]
+            );
+
+            // An answer for a dialog that's closed never shows in the next one.
+            press(&window, "Change the room's picture").await;
+            until("its dialog", || there(&window, "Everyone in the room sees it.")).await;
+            settings.frame.holds(file());
+            REFUSES.store(true, SeqCst);
+            WAITS.store(true, SeqCst);
+            window.invoke_save_room_picture();
+            settings_of("OTHER", SettingsPage::General);
+            until("it's closed", || !there(&window, "Everyone in the room sees it.")).await;
+            press(&window, "Change the room's picture").await;
+            until("the other's", || there(&window, "Everyone in the room sees it.")).await;
+            WAITS.store(false, SeqCst);
+            until("the no", || toast() == "Not now.").await;
+            assert_eq!(picture.get_failed(), "");
+            assert_eq!(sent(), ["PUT /api/rooms/MINE/picture"]);
+            REFUSES.store(false, SeqCst);
+            crate::Toasts::get(&window).invoke_dismiss();
+
+            // Not saved: Cancel stays with what was written, Leave lets it go.
+            settings_of("MINE", SettingsPage::General);
+            screen.set_name("Films".into());
+            window.invoke_go("OTHER".into(), SettingsPage::None);
+            until("the question", || there(&window, "Your changes are lost.")).await;
+            press(&window, "Cancel").await;
+            until("it's closed", || !there(&window, "Your changes are lost.")).await;
+            assert_eq!(
+                (screen.get_name(), screen.get_page()),
+                ("Films".into(), SettingsPage::General)
+            );
+            window.invoke_go("OTHER".into(), SettingsPage::None);
+            until("the question", || there(&window, "Your changes are lost.")).await;
+            press(&window, "Leave").await;
+            assert_eq!(
+                (window.get_open(), screen.get_page()),
+                ("OTHER".into(), SettingsPage::None)
+            );
+            assert!(sent().is_empty());
+
+            // Someone is taken out, and the list is read again when it changes.
+            settings_of("MINE", SettingsPage::Members);
+            until("the members", || screen.get_members().row_count() == 2).await;
+            press(&window, "Remove").await;
+            until("the question", || there(&window, "Remove Rafa from MINE?")).await;
+            press(&window, "Remove").await;
+            until("they're out", || screen.get_members().row_count() == 1).await;
+            assert_eq!(sent(), ["DELETE /api/rooms/MINE/members/RAFA0001"]);
+            tell.send_modify(|now| now.members_news += 1);
+            until("they're back", || screen.get_members().row_count() == 2).await;
+
+            // A role, from the menu on theirs.
+            press(&window, "Rafa's role: Member").await;
+            until("the menu", || there(&window, "Transfer ownership…")).await;
+            press(&window, "Transfer ownership…").await;
+            until("the question", || there(&window, "Transfer MINE to Rafa?")).await;
+            assert!(off("Transfer"));
+            type_in("Type MINE to confirm", "MINE");
+            // A no is said even when I'm somewhere else by then.
+            REFUSES.store(true, SeqCst);
+            WAITS.store(true, SeqCst);
+            press(&window, "Transfer").await;
+            window.invoke_go("OTHER".into(), SettingsPage::None);
+            WAITS.store(false, SeqCst);
+            until("the no", || toast() == "Not now.").await;
+            assert_eq!(sent(), ["POST /api/rooms/MINE/owner"]);
+            REFUSES.store(false, SeqCst);
+            ALONE.store(true, SeqCst);
+
+            // Deleting waits for the name, exactly.
+            settings_of("MINE", SettingsPage::General);
+            press(&window, "Delete the room…").await;
+            until("the question", || there(&window, "Delete MINE?")).await;
+            assert!(off("Delete room"));
+            type_in("Type MINE to confirm", "mine");
+            assert!(off("Delete room"));
+            type_in("Type MINE to confirm", "MINE");
+            press(&window, "Delete room").await;
+            until("it's sent", || !changes.lock().unwrap().is_empty()).await;
+            assert_eq!(sent(), ["DELETE /api/rooms/MINE"]);
+
+            // The news of a new room come before its answer, and the window hasn't shown them yet.
+            window.invoke_go("OTHER".into(), SettingsPage::None);
+            window.invoke_ask_for_room();
+            NewRoom::get(&window).set_name("Movies".into());
+            tell.send_modify(|now| now.rooms.push(mine("NEW", Role::Owner)));
+            NewRoom::get(&window).invoke_create();
+            until("it's made", || !NewRoom::get(&window).get_busy()).await;
+            assert_eq!(window.get_open(), "OTHER");
+            show();
+            assert_eq!(window.get_open(), "NEW");
             let _ = slint::quit_event_loop();
         };
         made_up::run(test);

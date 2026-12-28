@@ -63,6 +63,11 @@ impl PictureFrame {
         }
     }
 
+    /// Which dialog this is: another one has another number.
+    pub fn turn(&self) -> u32 {
+        self.frame.borrow().turn
+    }
+
     fn begin(&self) {
         {
             let mut frame = self.frame.borrow_mut();

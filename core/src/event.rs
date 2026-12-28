@@ -371,9 +371,14 @@ mod tests {
             if inside && data["room"].is_null() {
                 data["room"] = json!("SOFA");
             }
-            let once = told(picture(&before()), name, &data);
+            // It only says when to read the members again.
+            let told = |now: Now| Now {
+                members_news: picture(&before()).members_news,
+                ..told(now, name, &data)
+            };
+            let once = told(picture(&before()));
             assert_eq!(once, picture(&whole), "{name} {data}");
-            assert_eq!(told(once.clone(), name, &data), once, "twice: {name} {data}");
+            assert_eq!(told(once.clone()), once, "twice: {name} {data}");
         }
     }
 
@@ -382,6 +387,12 @@ mod tests {
         let was = picture(&before());
         let changed = told(was.clone(), "members.changed", &json!({ "code": "SOFA" }));
         assert_ne!(changed.members_news, was.members_news);
+        // One of them has another name.
+        let bia = json!({ "code": "BIA", "name": "Beatriz", "picture": null });
+        assert_ne!(
+            told(was.clone(), "person.changed", &bia).members_news,
+            was.members_news
+        );
         let Ok(Some(whole)) = read("snapshot", &before().to_string()) else {
             panic!("no picture");
         };

@@ -982,7 +982,6 @@ pub mod tests {
         assert_eq!((scene.get_squares(), scene.get_face()), (1.0, 104.0));
     }
 
-    /// Waits for what other threads do, for as long as a slow PC may need.
     fn png(colour: [u8; 4]) -> Vec<u8> {
         let mut bytes = std::io::Cursor::new(Vec::new());
         image::RgbaImage::from_pixel(600, 300, image::Rgba(colour))

@@ -268,6 +268,10 @@ impl Now {
                 {
                     (me.name, me.picture) = (name.clone(), picture.clone());
                 }
+                if matches!(change, Change::Renamed { .. }) {
+                    // It may be one of those whose list is open.
+                    self.members_news += 1;
+                }
                 self.room = self.room.map(|room| room.after(change));
             }
         }
