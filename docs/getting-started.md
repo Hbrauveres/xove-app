@@ -43,6 +43,8 @@ Press **Continue with Google**. Your browser opens; sign in there, and allow it 
 
 The browser goes straight to the API, so the API's Google client must allow `http://localhost:8080/api/login/oauth2/code/google` as a redirect address. Without it, Google says `redirect_uri_mismatch`.
 
+To use the API of another place, say where it is: `XOVE_API_URL=https://… ./run`. The app keeps its session and settings apart for each one, and answers to that API's own link: `xove-dev` for this PC, `xove-stage` for a name that starts with `stage.`, `xove` for any other.
+
 Nothing opens at the end? The API has another link: check `XOVE_APP_LINK`. The app that opens is the last one you ran.
 
 The window then shows who you are and what is live. **Enter the room** takes a seat, joins the video room without sending or watching anything, and shows who is here. One account is in the video room once: entering here takes the place of your browser's tab, and the other way around. Whoever was pushed out can enter again. Use a second account to see someone else arrive.
