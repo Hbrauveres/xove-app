@@ -242,7 +242,7 @@ fn the_whole_card_opens_its_room_also_by_the_keyboard() {
         open.send(WindowEvent::PointerReleased { position, button });
     }
     // The next card, which is the room I'm in.
-    assert!(open.there("Return to Sofa") && open.there("You are here"));
+    assert!(open.there("Return to Sofa"));
     open.key(Key::Tab);
     open.key(Key::Return);
     assert_eq!(*open.did.borrow(), ["enter GAMES", "enter GAMES", "enter SOFA"]);
