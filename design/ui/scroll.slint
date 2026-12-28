@@ -17,6 +17,8 @@ export component Scrolls inherits Rectangle {
     in property <length> bar-touch: Sizes.scroll-bar-touch;
     // As tall as everything in it.
     out property <length> whole: inside.preferred-height;
+    // It's all there soon after the first of it is hidden, or what's cut would show.
+    private property <length> fades-in: root.fades / 5;
     private property <bool> needed: root.whole > root.height;
 
     border-radius: root.round ? root.corner : 0px;
@@ -38,21 +40,22 @@ export component Scrolls inherits Rectangle {
         }
     }
 
+    // Each covers a line more than the edge, which may fall between two pixels.
     // Each comes and goes with what's past its edge, so the first and the last of it are never dimmed at the end.
     if root.needed && root.fades > 0: Rectangle {
         x: root.beside;
         width: parent.width - 2 * root.beside;
-        y: 0;
-        height: root.fades;
-        opacity: clamp(-page.content-y / root.fades, 0, 1);
+        y: -Sizes.line;
+        height: root.fades + Sizes.line;
+        opacity: clamp(-page.content-y / root.fades-in, 0, 1);
         background: @linear-gradient(180deg, root.behind 0%, root.behind.with-alpha(0) 100%);
     }
     if root.needed && root.fades > 0: Rectangle {
         x: root.beside;
         width: parent.width - 2 * root.beside;
-        y: parent.height - self.height;
-        height: root.fades;
-        opacity: clamp((page.content-height - page.height + page.content-y) / root.fades, 0, 1);
+        y: parent.height - root.fades;
+        height: root.fades + Sizes.line;
+        opacity: clamp((page.content-height - page.height + page.content-y) / root.fades-in, 0, 1);
         background: @linear-gradient(0deg, root.behind 0%, root.behind.with-alpha(0) 100%);
     }
 
