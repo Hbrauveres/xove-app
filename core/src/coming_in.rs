@@ -177,7 +177,7 @@ impl Api {
         self.reads(&format!("/api/rooms/{room}/asks")).await
     }
 
-    /// Lets them in or turns them away. Answers who still waits.
+    /// Lets them in or declines. Answers who still waits.
     pub async fn answer(&self, room: &str, person: &str, let_in: bool) -> Result<Vec<Asker>, Problem> {
         let how = if let_in { "let-in" } else { "turn-away" };
         let path = format!("/api/rooms/{room}/asks/{person}/{how}");

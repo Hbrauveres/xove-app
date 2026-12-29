@@ -549,7 +549,7 @@ pub mod tests {
             );
             xove.sent();
 
-            // A room's link: asked, turned away, and let in.
+            // A room's link: asked, declined, and let in.
             xove.enter("GAMES000").await;
             assert_eq!((window.get_open(), gate.get_step()), ("".into(), GateStep::Door));
             until("the card", || there(window, "Message (optional)")).await;
