@@ -1,5 +1,5 @@
 // The room before I'm in it: going in, waiting for a seat, and the seat that's held for me.
-import { App, Button, ButtonKind, Colours, FadesIn, Logo, Motion, Problem, Sizes, Space, Type, Words } from "@design";
+import { App, Button, ButtonKind, CalmAround, Colours, FadesIn, Logo, Motion, Problem, Sizes, Space, Type, Words } from "@design";
 import { RoomSizes, RoomStand, Watching } from "watching.slint";
 
 component Said inherits Text {
@@ -53,6 +53,15 @@ export component RoomCard inherits Rectangle {
     in property <bool> trying;
     private property <float> part: App.part;
     private property <RoomStand> stand: Watching.stand;
+    CalmAround {
+        at: {
+            on: true,
+            left: card.absolute-position.x,
+            top: card.absolute-position.y,
+            right: card.absolute-position.x + card.width,
+            bottom: card.absolute-position.y + card.height,
+        };
+    }
     card := Rectangle {
         width: RoomSizes.card * root.part;
         height: inside.preferred-height;
@@ -114,20 +123,18 @@ export component RoomCard inherits Rectangle {
     }
 }
 
-// Nobody shares: slow lines like a map's, and the logo asleep.
+// Nobody shares: the logo asleep, over the cloth.
 export component Quiet inherits Rectangle {
-    private property <length> wide: self.width;
-    private property <length> tall: self.height;
-    init => { Watching.quiet-sized(root.width, root.height); }
-    changed wide => { Watching.quiet-sized(root.width, root.height); }
-    changed tall => { Watching.quiet-sized(root.width, root.height); }
-    Image {
-        width: 100%;
-        height: 100%;
-        source: Watching.quiet-lines;
-        image-fit: fill;
-        opacity: Watching.quiet-lines.width > 0 ? 1 : 0;
-        animate opacity { duration: Motion.melt; easing: ease-out; }
+    CalmAround {
+        at: {
+            on: true,
+            left: root.absolute-position.x + (root.width - inside.preferred-width) / 2,
+            // From their middle, and far: a soft round place, where a rectangle's edges would show.
+            top: root.absolute-position.y + root.height / 2,
+            right: root.absolute-position.x + (root.width + inside.preferred-width) / 2,
+            bottom: root.absolute-position.y + root.height / 2,
+            fades: inside.preferred-height * 2,
+        };
     }
     FadesIn {
         height: inside.preferred-height;

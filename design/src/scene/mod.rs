@@ -3,7 +3,6 @@
 //! drawn on the graphics card, by `card.rs` and `scene.wgsl`, the cloth itself by `cloth.wgsl`.
 mod banner;
 mod card;
-mod contours;
 mod light;
 mod logo;
 mod moves;
@@ -11,7 +10,6 @@ mod page;
 
 pub use banner::whole as whole_banner;
 pub use card::has_graphics_card;
-pub use contours::Contours;
 pub use light::{Lights, Lit, REACH as LIGHT_REACH, grid_around};
 pub use moves::{Look, Mood};
 pub use page::{Goes, PageDrawn, PageWanted};
@@ -386,7 +384,8 @@ macro_rules! background_of {
                 let scene = Scene::get(window);
                 let banner = scene.get_banner_of();
                 let squares = Squares::get(window);
-                let (quiet, goes) = (squares.get_quiet(), squares.get_goes());
+                let (away, goes) = (squares.get_away(), squares.get_goes());
+                let quiet = if away { squares.get_words() } else { squares.get_quiet() };
                 let (card, bar) = (squares.get_card(), squares.get_bar());
                 let page = $crate::PageWanted {
                     home: squares.get_home(),
@@ -394,8 +393,9 @@ macro_rules! background_of {
                     quiet: quiet
                         .on
                         .then_some([quiet.left, quiet.top, quiet.right, quiet.bottom]),
+                    fades: quiet.fades,
                     goes: goes.on.then(|| $crate::Goes {
-                        card: if squares.get_home() {
+                        card: if squares.get_home() && !away {
                             [card.width, card.height]
                         } else {
                             [0.0; 2]

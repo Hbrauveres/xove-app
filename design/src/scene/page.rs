@@ -17,6 +17,8 @@ const BAR_MIDDLE: f32 = 48.0;
 /// A square of the cloth, as in `page.wgsl`, and how often it moves on.
 const CELL: f32 = 8.0;
 const STEP: f32 = 0.03;
+/// How far from what's quiet the cloth is whole again.
+const FADES: f32 = 52.0;
 /// A wave from one page to the next.
 const WAVE: f32 = 1.05;
 /// The middle of LIVE on a card, where the ring always begins.
@@ -31,6 +33,8 @@ pub struct PageWanted {
     pub part: f32,
     /// Where the live cards are: left, top, right and bottom. None: nobody is live.
     pub quiet: Option<[f32; 4]>,
+    /// How far from there the cloth is whole again. 0: the usual.
+    pub fades: f32,
     /// Someone goes live, and their room is in its place.
     pub goes: Option<Goes>,
     /// The bar: left, top, width and height, and how round it is.
@@ -93,6 +97,7 @@ pub(super) struct Page {
     came: f32,
     calm: f32,
     quiet: Option<[f32; 4]>,
+    fades: f32,
     since: Option<f32>,
 }
 
@@ -123,8 +128,11 @@ impl Page {
         }
         self.calm += (f32::from(u8::from(wanted.quiet.is_some())) - self.calm) * nearer(3.7);
         if let Some(to) = wanted.quiet {
-            let from = self.quiet.filter(|_| self.calm > 0.01).unwrap_or(to);
+            let last = self.quiet.filter(|_| self.calm > 0.01);
+            let from = last.unwrap_or(to);
             let along = nearer(6.3);
+            let fades = if last.is_some() { self.fades } else { wanted.fades };
+            self.fades = fades + (wanted.fades - fades) * along;
             self.quiet = Some(std::array::from_fn(|side| {
                 from[side] + (to[side] - from[side]) * along
             }));
@@ -135,6 +143,11 @@ impl Page {
             (Some(_), Some(since)) => Some(since + by),
         };
         self.since.is_some()
+    }
+
+    /// Never under the usual, also on its way back to it: the cloth would go with it.
+    fn fades(&self, part: f32) -> f32 {
+        (self.fades * DRAWN / part).max(FADES)
     }
 
     /// The cloth is still coming, or making room for the cards: that isn't left half way.
@@ -155,7 +168,7 @@ struct Folded {
     scale: f32,
     time: f32,
     /// How much of it has come and how calm it is, and then places on the page.
-    page: [f32; 7],
+    page: [f32; 8],
 }
 
 impl Folded {
@@ -166,7 +179,7 @@ impl Folded {
             || self.scale != last.scale
             || (self.time - last.time).abs() >= STEP
             || (0..2).any(|at| far(at) > 0.002)
-            || (2..7).any(|at| far(at) > 0.2)
+            || (2..8).any(|at| far(at) > 0.2)
     }
 }
 
@@ -250,6 +263,7 @@ impl PageCard {
             quiet: page.quiet.unwrap_or_default().map(drawn),
             calm: page.calm,
             came: page.came,
+            fades: page.fades(wanted.part),
             // The cloth begins under the title bar, and so does the bar.
             bar: [0.0, drawn(wanted.bar[1]), 0.0, 0.0],
             ..Values::default()
@@ -277,6 +291,7 @@ impl PageCard {
                 first.quiet[1],
                 first.quiet[2],
                 first.quiet[3],
+                first.fades,
             ],
         };
         let last = self.folded.as_ref().map(|(_, last)| last);
@@ -433,6 +448,7 @@ struct Values {
     cell: f32,
     grows: [f32; 4],
     corner: f32,
+    fades: f32,
     bar: [f32; 4],
     tones: [[f32; 4]; 2],
 }
@@ -453,7 +469,7 @@ impl Values {
             &[self.reach, self.cell],
             &self.grows,
             // The bar after it starts on a whole four.
-            &[self.corner, 0.0, 0.0, 0.0],
+            &[self.corner, self.fades, 0.0, 0.0],
             &self.bar,
         ];
         let first = parts.concat();
@@ -511,6 +527,27 @@ mod tests {
         wanted.goes = None;
         page.advance(&wanted, frame, false);
         assert_eq!(page.since, None);
+    }
+
+    #[test]
+    fn the_cloth_never_fades_nearer_than_the_usual() {
+        let mut wanted = PageWanted {
+            home: true,
+            part: DRAWN,
+            quiet: Some([0.0; 4]),
+            fades: 300.0,
+            ..PageWanted::default()
+        };
+        let mut page = Page::default();
+        assert_eq!(page.fades(wanted.part), FADES);
+        page.advance(&wanted, Duration::from_millis(16), false);
+        assert_eq!(page.fades(wanted.part), 300.0, "the first has its own at once");
+        wanted.fades = 0.0;
+        for _ in 0..200 {
+            page.advance(&wanted, Duration::from_millis(16), false);
+            assert!(page.fades(wanted.part) >= FADES);
+        }
+        assert_eq!(page.fades(wanted.part), FADES);
     }
 
     #[test]

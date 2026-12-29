@@ -10,7 +10,7 @@ use crate::{
 };
 use slint::{ComponentHandle, Global, Model, ModelRc, SharedString, Timer, TimerMode, VecModel, Weak};
 use std::{
-    cell::{Cell, RefCell},
+    cell::RefCell,
     rc::Rc,
     time::{Duration, Instant},
 };
@@ -38,8 +38,6 @@ const RESIZED: Duration = Duration::from_millis(150);
 /// A little longer than each takes.
 const GLIDES: Duration = Duration::from_millis(420);
 const LEAVES: Duration = Duration::from_millis(230);
-/// The lines hardly move: this often is enough.
-const LINES: Duration = Duration::from_millis(33);
 const SECOND: Duration = Duration::from_secs(1);
 
 #[derive(Clone)]
@@ -58,10 +56,6 @@ struct Inner {
     glides: Timer,
     leaves: Timer,
     ticks: Timer,
-    /// The lines behind an empty stage: how big they are, and since when they move.
-    quiet: Cell<[u32; 2]>,
-    lines: Timer,
-    since: Instant,
 }
 
 #[derive(Default)]
@@ -133,9 +127,6 @@ pub fn connect(
         glides: Timer::default(),
         leaves: Timer::default(),
         ticks: Timer::default(),
-        quiet: Cell::default(),
-        lines: Timer::default(),
-        since: Instant::now(),
     }));
     this.fill(window);
     this.listen(window, core);
@@ -320,15 +311,6 @@ impl Inside {
             },
         );
 
-        let (this, shown) = (self.clone(), window.as_weak());
-        watching.on_quiet_sized(move |width, height| {
-            let Some(window) = shown.upgrade() else { return };
-            let scale = window.window().scale_factor();
-            this.0
-                .quiet
-                .set([width, height].map(|side| (side * scale).round().max(0.0) as u32));
-            this.lines(&window);
-        });
         let look = self.when(|_, ()| {});
         watching.on_look(move || look(()));
         let shown = window.as_weak();
@@ -341,45 +323,6 @@ impl Inside {
         watching.on_accept(move || asks.accept());
         let asks = core.clone();
         watching.on_go_out(move || asks.go_out());
-    }
-
-    /// The lines move only while they're seen, in the window that's in use, and stand still when Windows shows no
-    /// animations.
-    fn lines(&self, window: &AppWindow) {
-        let scene = Scene::get(window);
-        let seen = {
-            let watching = Watching::get(window);
-            watching.get_stand() == RoomStand::Inside && !watching.get_any() && self.shows(window)
-        };
-        let size = seen.then(|| self.0.quiet.get());
-        let after = if scene.get_still() {
-            Duration::ZERO
-        } else {
-            self.0.since.elapsed()
-        };
-        let scale = window.window().scale_factor() * App::get(window).get_part();
-        if let Some(lines) = self.0.screen.contours(size, scale, after) {
-            Watching::get(window).set_quiet_lines(lines);
-        }
-        if size.is_none() {
-            self.0.lines.stop();
-            Watching::get(window).set_quiet_lines(slint::Image::default());
-        } else if !self.0.lines.running() {
-            let (this, shown) = (self.clone(), window.as_weak());
-            self.0.lines.start(TimerMode::Repeated, LINES, move || {
-                let Some(window) = shown.upgrade() else { return };
-                let first = Watching::get(&window).get_quiet_lines().size().width == 0;
-                if first || (Scene::get(&window).get_in_use() && !Scene::get(&window).get_still()) {
-                    this.lines(&window);
-                    window.window().request_redraw();
-                }
-            });
-        }
-    }
-
-    /// The room's page is what's on the screen.
-    fn shows(&self, window: &AppWindow) -> bool {
-        self.0.state.try_borrow().is_ok_and(|state| state.shows(window))
     }
 
     /// The first size counts at once, and the others when the window stops changing.
@@ -446,13 +389,6 @@ impl Inside {
 
     /// Shows everything as it is now, and asks for it.
     pub fn follow(&self) {
-        self.follow_all();
-        if let Some(window) = self.0.window.upgrade() {
-            self.lines(&window);
-        }
-    }
-
-    fn follow_all(&self) {
         let Some(window) = self.0.window.upgrade() else {
             return;
         };
