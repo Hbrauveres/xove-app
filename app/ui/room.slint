@@ -103,6 +103,25 @@ export component RoomPage inherits Rectangle {
             may-invite: root.may-invite;
             chosen(id) => { root.choose(id); }
         }
+        // Outside the column's round corner there's no light either, as beside it: a ring that leaves the corner free.
+        if !root.filled: Rectangle {
+            private property <length> corner: Sizes.rail-corner * root.part;
+            x: column.x + column.width - self.corner;
+            y: column.y;
+            z: 1;
+            width: self.corner;
+            height: self.corner;
+            clip: true;
+            Rectangle {
+                x: -1.5 * parent.corner;
+                y: -0.5 * parent.corner;
+                width: 3 * parent.corner;
+                height: 3 * parent.corner;
+                border-radius: 1.5 * parent.corner;
+                border-width: 0.5 * parent.corner;
+                border-color: Colours.ground;
+            }
+        }
         // The light stays off the window's own bar, and fades before it.
         if !root.filled: Rectangle {
             x: -root.absolute-position.x;
