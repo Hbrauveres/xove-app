@@ -96,7 +96,7 @@ A window that uses any of these ends with `Above { }`, its last piece. It tells 
 ## The bar on the left, and Home
 
 - **Everything grows with the window,** in five steps: 1 at 1280 × 720 and 1.2 from 1920 × 1080 on (`App.part`).
-- **`Rail` comes out of the title bar:** no top edge, and it fades in right under it. From the top: the logo, which is Home and spreads its corners when it's pointed at, drawn whole (`SpreadingSign`), because it's too small there for squares to keep its shape; my rooms; a + that creates a room or takes a room code; and at the foot the icons and my face, whose menu has the way out.
+- **`Rail` is a closed box under the title bar,** with an edge and round corners all around, as every panel beside it. From the top: the logo, which is Home and spreads its corners when it's pointed at, drawn whole (`SpreadingSign`), because it's too small there for squares to keep its shape; my rooms; a + that creates a room or takes a room code; and at the foot the icons and my face, whose menu has the way out.
 - **A room** is its picture or its first two letters. A small red ring on its top right corner, as a neon tube, is someone live. That it's a favorite, or mine, is only heard by a screen reader: the bar has no sign for it.
 - **What's open and the room I'm in are two marks,** and both can be on one room. Beside what's open, Home too, the bar's own edge is a neon tube, 2 px wide, and its light falls inwards, never outside the bar. The room I'm in has a neon frame, kept apart from its picture by a dark line so it's seen around any colour, and a soft glow around it, both in its picture's colours. Both blink on, as neon does (`Motion.strike`), and go out little by little. A tube's glass has some white in its colour, so it stands out from a picture of the same colour. Only the logo's red has none: it would turn pink (`Colours.glass`).
 - **Pointing at a room lights the edge beside it too,** shorter and dimmer, and it grows from its middle when the room opens. Each has its own light, in its place: none travels up or down the bar. The room gets a shade lighter and 3% bigger.
@@ -135,7 +135,7 @@ A window that uses any of these ends with `Above { }`, its last piece. It tells 
 
 Its pieces are the app's own, in `app/ui/room/`. Their sizes are in `RoomSizes`.
 
-- **The people column is beside the bar,** and fades in at its top as the bar does. Whoever shares comes first. It folds to faces, with LIVE under them.
+- **The people column is beside the bar,** a closed box like it, with the room's own colour from its top edge down. Whoever shares comes first. It folds to faces, with LIVE under them.
 - **The stage is always 16:9.** A stream of another shape is whole inside it. Its foot is on the same line in every view, and what's under it (the small ones, the switch between one and many) shares one middle line and never moves.
 - **The stage's light is the stream's own** (`scene/light.rs`): its colours just inside each edge, moving a little after it. It falls on the people column's colour, under what's written there, and stays off the window's bar. A menu turns it off. Without a graphics card there is none.
 - **What's over a video sits on dark glass** (`Glass`), and leaves soon after the mouse rests. It stays while the keyboard is in use.
