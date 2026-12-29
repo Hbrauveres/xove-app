@@ -4,7 +4,7 @@ use crate::{
     rooms::tests::{press, room, window},
     streams::Feeds,
 };
-use i_slint_backend_testing::{ElementHandle, mock_elapsed_time};
+use i_slint_backend_testing::{AccessibleRole, ElementHandle, mock_elapsed_time};
 use slint::platform::{PointerEventButton, WindowEvent};
 use std::sync::{Arc, Mutex};
 use xove_core::live;
@@ -615,4 +615,69 @@ fn the_switch_keeps_its_place_and_is_level_with_the_small_ones() {
     watching.invoke_show_all(true);
     settle();
     assert_eq!(place(&room.window, one), alone, "with many");
+}
+
+#[test]
+fn the_small_one_in_the_corner_is_pulled_bigger_and_smaller_and_keeps_its_shape() {
+    let room = Watched::new();
+    let camera = "Their camera, in the corner";
+    room.show(&now("BIA screen,BIA camera", &["BIA"]));
+    let watching = Watching::get(&room.window);
+    let [stage_x, stage_y, stage, tall] = place(&room.window, "Bia's screen");
+    // Where it's fixed, and the corner that's free.
+    for (right, low) in [(true, false), (true, true), (false, true), (false, false)] {
+        watching.set_corner_size(0.24);
+        watching.invoke_set_corner(right, low);
+        settle();
+        let before = place(&room.window, camera);
+        let [x, y, w, h] = place(&room.window, "Its size");
+        let to = |far: f32| {
+            let across = if right { -far } else { far };
+            let down = if low { -far } else { far } * 9.0 / 16.0;
+            [x + w / 2.0 + across, y + h / 2.0 + down]
+        };
+        drag(&room.window, "Its size", to(80.0));
+        let after = place(&room.window, camera);
+        assert!((after[2] - before[2] - 80.0).abs() < 1.0, "{before:?} {after:?}");
+        assert!((after[2] / after[3] - 16.0 / 9.0).abs() < 0.01);
+        let fixed = |[x, y, w, h]: [f32; 4]| [if right { x + w } else { x }, if low { y + h } else { y }];
+        let moved = [0, 1].map(|side| (fixed(before)[side] - fixed(after)[side]).abs());
+        assert!(moved.iter().all(|by| *by < 1.0), "it stays in its corner");
+        assert!(room.says("Bia's screen"), "that wasn't a press");
+    }
+    drag(&room.window, "Its size", [stage_x + stage, stage_y + tall]);
+    assert!(
+        (place(&room.window, camera)[2] / stage - 0.45).abs() < 0.01,
+        "the most"
+    );
+    drag(&room.window, "Its size", [stage_x, stage_y]);
+    assert!(
+        (place(&room.window, camera)[2] / stage - 0.14).abs() < 0.01,
+        "the least"
+    );
+}
+
+#[test]
+fn the_glow_is_made_stronger_and_weaker_in_the_stages_settings() {
+    let room = Watched::new();
+    room.show(&now("BIA screen", &["BIA"]));
+    let watching = Watching::get(&room.window);
+    press(&room.window, "Stream settings");
+    settle();
+    let strength = "Stage glow's strength";
+    let of = |window: &AppWindow| {
+        ElementHandle::find_by_accessible_label(window, strength)
+            .find(|piece| piece.accessible_role() == Some(AccessibleRole::Slider))
+            .expect(strength)
+    };
+    of(&room.window).invoke_accessible_increment_action();
+    assert!((watching.get_glow_level() - 0.55).abs() < 0.001);
+    // Dragged to its end in one go: the menu stays open under it.
+    let [x, y, wide, tall] = place(&room.window, strength);
+    drag(&room.window, strength, [x + wide + 40.0, y + tall / 2.0]);
+    assert_eq!(watching.get_glow_level(), 1.0);
+    assert_eq!(of(&room.window).accessible_value().unwrap(), "100%");
+    watching.invoke_set_glow(false);
+    settle();
+    assert_eq!(of(&room.window).accessible_enabled(), Some(false));
 }

@@ -209,6 +209,7 @@ export component Popover inherits Rectangle {
                     if event.text == Key.Escape || event.text == Key.Tab || event.text == Key.Backtab {
                         root.close();
                     } else if event.text == Key.Return || event.text == Key.Space || event.text == Key.UpArrow
+                        || event.text == Key.LeftArrow || event.text == Key.RightArrow
                         || event.text == Key.DownArrow || event.text == Key.Home || event.text == Key.End {
                         Keyboard.in-use = true;
                         root.key(event);

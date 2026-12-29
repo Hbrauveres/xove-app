@@ -83,6 +83,8 @@ export global Watching {
     // Where in the stage it is: the right, and the bottom.
     in-out property <bool> corner-right: true;
     in-out property <bool> corner-low;
+    // How much of its width it takes. The person makes it bigger or smaller.
+    in-out property <float> corner-size: 0.24;
     // Any stream at all.
     in property <bool> any;
 
@@ -90,6 +92,8 @@ export global Watching {
     in property <string> quality: "auto";
     in property <string> quality-now;
     in-out property <bool> glow: true;
+    // How strong it is, of the most it can be.
+    in-out property <float> glow-level: 0.5;
     in-out property <bool> folded;
     // The layout is changing, and everything glides to its place. At any other time it's there at once: a window that's
     // being resized would lag behind its own edge.
@@ -112,8 +116,10 @@ export global Watching {
     in property <int> sound-turn;
     callback set-quality(quality: string);
     callback set-glow(on: bool);
+    callback set-glow-level(level: float);
     callback set-folded(folded: bool);
     callback set-corner(right: bool, low: bool);
+    callback set-corner-size(size: float);
     // How big the places of the streams are now.
     callback sized(big-wide: length, big-tall: length, small-wide: length, small-tall: length, corner-wide: length, corner-tall: length);
     pure callback tile(count: int, place: int, width: length, height: length, gap: length) -> TileAt;
@@ -164,8 +170,13 @@ export global RoomSizes {
     out property <length> small-behind: 5px;
     out property <length> small-ring: 2px;
     out property <length> small-tools: 40px;
-    out property <length> corner-wide: 150px;
-    out property <length> corner-tall: 96px;
+    // The small one in the stage's corner: how much of the stage's width it takes, at least and at most, and each step
+    // of the keyboard.
+    out property <float> corner-least: 0.14;
+    out property <float> corner-most: 0.45;
+    out property <float> corner-step: 0.04;
+    out property <length> corner-grip: 24px;
+    out property <length> corner-grip-line: 3px;
     out property <length> corner-corner: 12px;
     out property <length> view-wide: 34px;
     out property <length> view-tall: 30px;
@@ -180,7 +191,8 @@ export global RoomSizes {
     out property <float> light-across: 128;
     out property <float> light-down: 72;
     out property <float> light-around: 38;
-    out property <float> light: 0.3;
+    // At its strongest.
+    out property <float> light: 0.6;
     out property <duration> glides: 350ms;
     out property <duration> turns: 7s;
     // The controls over a stream go this long after the mouse was still.

@@ -211,13 +211,15 @@ export component RoomPage inherits Rectangle {
         private property <length> tall: stage.height;
         function measure() {
             let one = Watching.tile(max(1, Watching.count), 0, stage.width, stage.height, RoomSizes.tiles-gap * root.part);
-            Watching.sized(one.width, one.height, RoomSizes.small-wide * root.part, RoomSizes.small-tall * root.part, RoomSizes.corner-wide * root.part, RoomSizes.corner-tall * root.part);
+            Watching.sized(one.width, one.height, RoomSizes.small-wide * root.part, RoomSizes.small-tall * root.part, one.width * Watching.corner-size, one.height * Watching.corner-size);
         }
         private property <int> count: Watching.count;
+        private property <float> corner-size: Watching.corner-size;
         init => { self.measure(); }
         changed wide => { self.measure(); }
         changed tall => { self.measure(); }
         changed count => { self.measure(); }
+        changed corner-size => { self.measure(); }
     }
     // Under the room's name, wherever that is.
     Rectangle {
