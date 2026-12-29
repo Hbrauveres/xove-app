@@ -9,6 +9,7 @@ use livekit::{
     webrtc::{
         video_frame::EncodedVideoCodec,
         video_stream::native::{NativeEncodedVideoStream, NativeEncodedVideoStreamOptions},
+        video_track::RtcVideoTrack,
     },
 };
 use std::{
@@ -31,6 +32,9 @@ use xove_core::{quality::Freezes, room::Code, view::Which};
 /// After this many failures in a row it waits a little before each new try.
 const FAILS: u32 = 3;
 const RESTS: Duration = Duration::from_secs(1);
+/// The library asks for a whole picture once. The video server drops that when it has just passed one on, as when the
+/// first one came before anyone here listened: without asking again, nothing would ever show.
+const ASKS_AGAIN: Duration = Duration::from_secs(1);
 /// Behind by this many, everything that waits is dropped, and the next whole picture is asked for.
 const MOST_WAITING: usize = 60;
 
@@ -154,6 +158,17 @@ impl Drop for Decoding {
 }
 
 pub fn decode(feeds: &Feeds, which: Which, track: RemoteVideoTrack, big: bool) -> std::io::Result<Decoding> {
+    decode_as(feeds, which, track.sid().to_string(), track.rtc_track(), big)
+}
+
+/// `sid` is what the video server calls it.
+pub(super) fn decode_as(
+    feeds: &Feeds,
+    which: Which,
+    sid: String,
+    track: RtcVideoTrack,
+    big: bool,
+) -> std::io::Result<Decoding> {
     let (stop, mut stopped) = watch::channel(());
     let quiet = Arc::new(AtomicBool::new(false));
     let (feeds, silent, work) = (feeds.clone(), quiet.clone(), Handle::current());
@@ -166,10 +181,10 @@ pub fn decode(feeds: &Feeds, which: Which, track: RemoteVideoTrack, big: bool) -
         let _ = unsafe { CoInitializeEx(None, COINIT_MULTITHREADED) };
         let mut options = NativeEncodedVideoStreamOptions::default();
         options.max_pending_frames = Some(MOST_WAITING);
-        let mut stream = NativeEncodedVideoStream::new(track.rtc_track(), options);
-        let sid = track.sid().to_string();
+        let mut stream = NativeEncodedVideoStream::new(track, options);
         let mut decoder: Option<(Codec, Decoder)> = None;
         let mut fails = 0;
+        let mut waits: Option<Instant> = None;
         loop {
             let next = work.block_on(async {
                 tokio::select! {
@@ -180,8 +195,13 @@ pub fn decode(feeds: &Feeds, which: Which, track: RemoteVideoTrack, big: bool) -
             let Some(frame) = next else { return };
             // It needs one that never came: a whole one has been asked for.
             if frame.after_gap {
+                if waits.get_or_insert_with(Instant::now).elapsed() >= ASKS_AGAIN {
+                    frame.request_keyframe();
+                    waits = None;
+                }
                 continue;
             }
+            waits = None;
             let codec = match frame.codec {
                 EncodedVideoCodec::H264 => Codec::H264,
                 EncodedVideoCodec::VP9 => Codec::Vp9,
