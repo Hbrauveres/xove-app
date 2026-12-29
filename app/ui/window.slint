@@ -263,7 +263,10 @@ export component AppWindow inherits Window {
 
     keys := FillsScreen {
         on <=> root.filled;
-        Cloth { on: root.showing == Showing.app && root.open == ""; }
+        Cloth {
+            on: root.showing == Showing.app && (root.open == "" || (RoomSettings.page == SettingsPage.none && !(Watching.stand == RoomStand.inside && Watching.any)));
+            away: root.open != "";
+        }
         // The bar comes after it, so Tab gets to the window's buttons last.
         if root.showing == Showing.app: FadesIn {
             private property <length> top: root.full-screen ? 0px : bar.height;

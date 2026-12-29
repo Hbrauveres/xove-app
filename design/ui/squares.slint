@@ -1,6 +1,8 @@
 // What moves in squares once Xovê is open. It's drawn on the graphics card (`scene/page.rs`): this says what's wanted,
 // and has the pictures. Without a graphics card there are none, and everything is just there.
 
+import { Motion } from "tokens.slint";
+
 // Someone goes live in this room: its first stream (-1), or one more, by its place in the card. First the room goes to
 // its place, and then it's `on`.
 export struct GoesLive { code: string, stream: int, on: bool }
@@ -8,8 +10,9 @@ export struct GoesLive { code: string, stream: int, on: bool }
 // The card it happens on, and the new picture there.
 export struct CardAt { width: length, height: length, corner: length, x: length, y: length, wide: length, tall: length }
 
-// The live cards, in the window.
-export struct QuietAt { on: bool, left: length, top: length, right: length, bottom: length }
+// What the cloth is calm around, in the window: the live cards, or the words of a room.
+// `fades`: how far from them the cloth is whole again; 0 is the usual.
+export struct QuietAt { on: bool, left: length, top: length, right: length, bottom: length, fades: length }
 
 // The bar, in the window.
 export struct BarAt { x: length, y: length, width: length, height: length, corner: length }
@@ -27,8 +30,11 @@ export global Squares {
     in property <bool> begun;
     in property <GoesLive> goes: { code: "", stream: -1, on: false };
 
+    // The cloth is seen. `away`: behind a room, and not Home.
     in-out property <bool> home;
+    in-out property <bool> away;
     in-out property <QuietAt> quiet;
+    in-out property <QuietAt> words;
     in-out property <CardAt> card;
     in-out property <BarAt> bar;
     // How far down the window the red dot of the room that goes live is.
@@ -42,12 +48,29 @@ export global Squares {
     public pure function plays(code: string) -> bool { root.goes.code != "" && root.goes.code == code && root.begun }
 }
 
-// Behind everything while Home is what shows: folds of cloth in squares, slowly on their way.
+// Says where a room's words are, for the cloth to be calm around them.
+export component CalmAround {
+    in property <QuietAt> at;
+    init => { Squares.words = root.at; }
+    changed at => { Squares.words = root.at; }
+}
+
+// Behind everything on Home, and in a room with no stream on its stage: folds of cloth in squares, slowly on their way.
 export component Cloth inherits Rectangle {
     in property <bool> on;
-    changed on => { Squares.home = root.on; }
-    init => { Squares.home = root.on; }
-    if root.on: Image {
+    // It's a room's.
+    in property <bool> away;
+    private property <float> shown: root.on ? 1 : 0;
+    animate shown { duration: root.on ? 0ms : Motion.arrive; easing: ease-out; }
+    changed on => { self.tell(); }
+    changed away => { self.tell(); }
+    init => { self.tell(); }
+    function tell() {
+        Squares.home = root.on;
+        Squares.away = root.away;
+    }
+    if root.shown > 0: Image {
+        opacity: root.shown;
         width: 100%;
         height: 100%;
         source: Squares.cloth;

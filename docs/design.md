@@ -56,7 +56,7 @@ The fonts are in `design/fonts/`, with their licences, and go inside the program
 - **Nothing appears, leaves or changes from one moment to the next.** What opens arrives from what opened it, and leaves the same way. A highlight glides to its next place. What's turned on grows in. The times are in `Motion`.
 - **Motion never makes anyone wait.** A choice acts at once, while its menu leaves.
 - **What doesn't fit scrolls inside its own piece,** with no bar to see (`Scrolls`). The piece stays where it is, and the window never scrolls. A page and the bar's rooms aren't cut at an edge with more past it: they fade into what's behind them (`fades`), and are whole at their end. They don't fade while the keyboard is in use: what it's on is seen whole. What the keyboard reaches always comes into sight.
-- **Only "is typing", the sleeping logo and the cloth behind the first screens and Home move by themselves.** The window is drawn again for as long as they do, so don't add another lightly. The cloth moves only while its window is the one in use, and otherwise costs nothing, once a screen that's coming has come.
+- **Only "is typing", the sleeping logo and the cloth behind the first screens, Home and an empty room move by themselves.** The window is drawn again for as long as they do, so don't add another lightly. The cloth moves only while its window is the one in use, and otherwise costs nothing, once a screen that's coming has come.
 - **What drifts slowly is drawn as lines, or on the graphics card.** Slint moves a picture by whole pixels, and those two by parts of one.
 - **Nothing moves when Windows shows no animations.** Slint skips `animate` by itself. What repeats for ever has to look right standing still.
 - **Something slow fades in its colour, not with `opacity`.** Slint moves what's half see-through by whole pixels, and slowly that stutters.
@@ -114,7 +114,7 @@ A window that uses any of these ends with `Above { }`, its last piece. It tells 
 - **Someone goes live in two steps:** first the room goes to its place, with nothing else moving, and then a ring of squares leaves LIVE and crosses the card, the picture grows out of squares right behind it, and a ring leaves the room's dot in the bar at the same moment. One more stream in a live room is the same, and the others make room for it first. The ring is like an LED screen: five reds, brighter in its middle, no glow and no white.
 - **Rooms go live one at a time** (`Turns`): a second one waits, as it was, until the first is done. Two streams that arrive together in one room have one ring. After a while with no news from the API, everything is shown at once instead.
 - **Going to another page is a wave of squares** from where the press was, in the room's own colours, or the logo's red going Home. The new page is behind it. It takes away a copy of the page that was there, made once at the press, before anything moves: Slint can't cut a page in any shape. Another press during a wave starts the next one at once, over what was there. The bar and the title bar show the new page at once.
-- **Behind Home there's cloth in squares,** grey and slow, also behind the bar. It fades out around the live cards, so nothing competes with them. It's drawn 30 times a second, only while Home shows and the window is in use.
+- **Behind Home, and a room with nothing on its stage, there's cloth in squares,** grey and slow, also behind the bar. It fades out around the live cards, so nothing competes with them. It's drawn 30 times a second, only while it shows and the window is in use.
 - **Home and the bar are drawn once, and kept as a picture** until something in them changes (`cache-rendering-hint`; not during a ring, which only the graphics card knows moves), or the cloth would have it all drawn again each time it moves. Home also stays behind a room's page: making its cards again would hold up the way back.
 - **The ring and the cloth are drawn on the graphics card** (`Squares`, `scene/page.rs`, `page.wgsl`), as what's behind the first screens is. When Windows shows no animations, or without a graphics card, everything is just there. Without a card the processor draws the window (`drawn_by` in `app/src/window.rs`), only where something changed, and there's no cloth.
 - **`Activity` is beside the cards:** who asks to join a room of mine, with the answer right there, then what happened. It keeps its place when there's nothing in it.
@@ -123,7 +123,7 @@ A window that uses any of these ends with `Above { }`, its last piece. It tells 
 ## A room's name, and its settings
 
 - **`TitleMenu` is the room's name at the top of its page.** Its menu has only what my role allows, and what leaves the room is red and last.
-- **A menu that stays, on the left of a page, is made of `quiet` pills:** only the one that's open has a body. "Cancel" and "Save" show at the top right only when there's something to save.
+- **A menu that stays, on the left of a page, is made of `quiet` pills:** their words start at the left, and only the one that's open has a body. "Cancel" and "Save" show at the top right only when there's something to save.
 - **A setting is a row:** its name on the left, what changes it on the right, and a line under it.
 - **`RoleChip` says a role with its colour.** The arrow is there only when it can be changed.
 - **A room's picture is square,** with round corners, and a person's is round. Without one there are the first two letters of its name.
@@ -142,7 +142,7 @@ Its pieces are the app's own, in `app/ui/room/`. Their sizes are in `RoomSizes`.
 - **White outlines the small one that's on the stage.**
 - **Side by side, each is as big as they all fit.** A tile glides to its new place when one comes or goes, and never because the window changes size.
 - **A small one can be dragged to the stage,** and a tile back to the row. What takes it says so before it's let go.
-- **With nobody sharing** there are slow lines, like a map's (`scene/contours.rs`), and the logo asleep. They move 30 times a second, only while they're seen and the window is in use.
+- **With nobody sharing** there's the logo asleep, over the same cloth as Home's. The cloth is also behind the card that lets me in. It's calm around the words or the card (`CalmAround`), and fades when a stream takes the stage.
 
 ## A room I'm not in yet
 

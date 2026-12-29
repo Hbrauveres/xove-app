@@ -18,7 +18,7 @@ use std::{
     time::{Duration, Instant},
 };
 use xove_core::{tiles, view::Which};
-use xove_design::{Contours, Lights, Lit};
+use xove_design::{Lights, Lit};
 
 /// The small ones wait this long for each other: every one that comes alone would draw the window once more.
 const TOGETHER: Duration = Duration::from_millis(25);
@@ -68,7 +68,6 @@ struct Place {
 struct Drawing {
     bridge: Bridge,
     lights: Lights,
-    contours: Contours,
 }
 
 type Show = Box<dyn Fn(&Spot, New)>;
@@ -144,7 +143,6 @@ impl Screen {
             Some(Drawing {
                 bridge,
                 lights: Lights::new(device, queue),
-                contours: Contours::new(device, queue),
             })
         });
         self.0
@@ -164,18 +162,6 @@ impl Screen {
 
     pub fn keep_still(&self, still: bool) {
         self.0.still.set(still);
-    }
-
-    /// The lines behind an empty stage, after this long. An image only when it's another one; without a graphics card,
-    /// never. With no size nobody sees them.
-    pub fn contours(&self, size: Option<[u32; 2]>, scale: f32, after: Duration) -> Option<Image> {
-        let mut drawing = self.0.drawing.borrow_mut();
-        let contours = &mut drawing.as_mut()?.contours;
-        let Some(size) = size else {
-            contours.forget();
-            return None;
-        };
-        contours.draw(size, scale, after)
     }
 
     /// Where streams are shown now, and how big. A place that isn't here any more lets go of what it had.
