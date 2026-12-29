@@ -194,6 +194,12 @@ impl PageCard {
         }
     }
 
+    /// Xovê closed its page: what a wave had isn't kept for whoever comes next.
+    pub fn forget(&mut self) {
+        self.waves = None;
+        self.wave.2 = Drawing::new(wgpu::Color::TRANSPARENT);
+    }
+
     /// Draws what's there now, in a window of this size, with `scale` of the screen's points to each of its pixels.
     pub fn draw(
         &mut self,
@@ -263,6 +269,9 @@ impl PageCard {
         if let Some(wave) = wave {
             let (pipeline, buffer, drawing) = &mut self.wave;
             if let Some(before) = wave.before.take() {
+                // Another picture, even of the same size: what's shown now is the page as it was, and only a new one takes
+                // its place.
+                *drawing = Drawing::new(wgpu::Color::TRANSPARENT);
                 self.waves = Some(Part {
                     group: group_of(&self.device, &self.queue, pipeline, buffer, &before),
                     pipeline: pipeline.clone(),

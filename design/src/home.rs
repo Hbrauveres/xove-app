@@ -97,6 +97,8 @@ pub struct Seen {
 pub struct Taken {
     /// The room where someone goes live, and which of its streams is the new one, when it was live already.
     pub starts: Option<(String, Option<usize>)>,
+    /// While someone's turn goes on in a room that was live already: where their stream is now, if it's still there.
+    pub playing: Option<Option<usize>>,
     /// These stay as they were: their turn is still to come.
     pub held: Vec<String>,
 }
@@ -106,6 +108,8 @@ pub struct Taken {
 pub struct Turns {
     shown: HashMap<String, Seen>,
     busy: bool,
+    /// The stream whose turn it is, and its room.
+    playing: Option<(String, String)>,
 }
 
 impl Turns {
@@ -136,9 +140,14 @@ impl Turns {
             }
             if let Some(stream) = new {
                 self.busy = true;
+                self.playing = stream.map(|at| (code.clone(), now.streams[at].clone()));
                 taken.starts = Some((code.clone(), stream));
             }
             self.shown.insert(code, now);
+        }
+        if let (Some((room, stream)), None) = (&self.playing, &taken.starts) {
+            let streams = self.shown.get(room).map(|seen| &seen.streams);
+            taken.playing = Some(streams.and_then(|streams| streams.iter().position(|one| one == stream)));
         }
         taken
     }
@@ -146,6 +155,7 @@ impl Turns {
     /// What was played is over, and the next one can come.
     pub fn done(&mut self) {
         self.busy = false;
+        self.playing = None;
     }
 }
 
@@ -267,6 +277,16 @@ mod tests {
         );
         let more = vec![seen("A", true, &["Leo", "Bia"])];
         assert_eq!(turns.take(more, false).starts, Some(("A".into(), Some(0))));
+        let mut place = |streams: &[&str]| turns.take(vec![seen("A", true, streams)], false).playing;
+        assert_eq!(
+            place(&["Bia", "Leo"]),
+            Some(Some(1)),
+            "it's followed to its new place"
+        );
+        assert_eq!(place(&["Leo"]), Some(Some(0)));
+        assert_eq!(place(&[]), Some(None), "it stopped");
+        turns.done();
+        assert_eq!(turns.take(vec![seen("A", true, &[])], false).playing, None);
     }
 
     #[test]

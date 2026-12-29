@@ -151,7 +151,9 @@ fn paint_wave(@builtin(position) place: vec4f) -> @location(0) vec4f {
     let far = (distance((cell + 0.5) * side / page.scale, page.middle) - front + (noise(cell * 0.22) - 0.5) * 56.0) / 74.0;
     let light = exp(-far * far);
     var under = vec4f(0.0);
-    if far >= 0.0 { under = vec4f(textureLoad(before, vec2i(place.xy), 0).rgb, 1.0); }
+    // A window that has grown since then has more than that page did.
+    let there = vec2u(place.xy) < textureDimensions(before);
+    if far >= 0.0 && there.x && there.y { under = vec4f(textureLoad(before, vec2i(place.xy), 0).rgb, 1.0); }
     if light < 0.03 { return vec4f(under.rgb, under.a * seen); }
     let tone = mix(page.one.rgb, page.other.rgb, soft(clamp(noise(cell * 0.05) * 2.0 - 0.5, 0.0, 1.0)))
         * (0.62 + 0.3 * noise(cell * 0.3 + vec2f(9.0, 0.0)));

@@ -16,8 +16,8 @@ import { Words } from "words.slint";
 // Someone in a room.
 export struct RoomFace { name: string, initials: string, picture: image }
 
-// Someone live in it: a still of their stream, or nothing yet, and who they are.
-export struct RoomStream { name: string, camera: bool, still: image, initials: string, picture: image }
+// Someone live in it, by their code: a still of their stream, or nothing yet, and who they are.
+export struct RoomStream { of: string, name: string, camera: bool, still: image, initials: string, picture: image }
 
 export struct RailRoom {
     code: string,

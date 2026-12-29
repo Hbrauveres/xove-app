@@ -1,5 +1,5 @@
 //! What the graphics card needs of a person's banner: one colour for each of its squares, and the colours it gives the
-//! lines. Both are worked out once.
+//! cloth. Both are worked out once.
 use crate::ambilight::{Picture, average};
 use slint::Rgba8Pixel;
 
@@ -9,7 +9,7 @@ const SHAPE: [f32; 2] = [440.0, 132.0];
 /// The cloth takes its colours from a few places of the banner, mixed over a small picture that's stretched.
 const PLACES: [usize; 2] = [8, 4];
 pub const TONES: [usize; 2] = [32, 18];
-/// The darkest colour a line has: a dark banner still gives lines that can be seen.
+/// The darkest colour the cloth gets: a dark banner still gives one that can be seen.
 const LEAST: f32 = 205.0;
 
 /// The banner as a whole picture, at most: as sharp as the largest window shows it.

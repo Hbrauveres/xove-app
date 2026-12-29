@@ -6,7 +6,8 @@ use slint::{
 };
 use std::{cell::RefCell, rc::Rc, time::Duration};
 use xove_design::{
-    GoesLive, HomeAsk, HomePart, HomePlan, HomeSpot, RailRoom, Roomed, Squares, home_plan, lights_of_roomed,
+    GoesLive, HomeAsk, HomePart, HomePlan, HomeSpot, RailRoom, RoomStream, Roomed, Squares, home_plan,
+    lights_of_roomed,
 };
 
 struct Open {
@@ -408,6 +409,65 @@ fn a_room_is_live_only_once_its_ring_begins() {
     squares.set_goes(goes(1, false));
     open.settle();
     assert_eq!(signs(), [1, 1]);
+}
+
+#[test]
+fn one_stream_more_than_fit_darkens_nobody_elses() {
+    let streams = |many| ModelRc::new(VecModel::from(vec![RoomStream::default(); many]));
+    let games = RailRoom {
+        live: true,
+        people: 5,
+        streams: streams(4),
+        ..room("Games")
+    };
+    let open = Open::with(vec![games]);
+    let squares = Squares::get(&open.window);
+    let goes = |stream| GoesLive {
+        code: "GAMES".into(),
+        stream,
+        on: true,
+    };
+    squares.set_goes(goes(3));
+    open.settle();
+    let card = squares.get_card();
+    assert!(
+        card.wide > 0.0 && card.tall > 0.0 && card.x > 1.0 && card.y > 1.0,
+        "the last of four"
+    );
+    open.window.get_rooms().set_row_data(
+        0,
+        RailRoom {
+            streams: streams(5),
+            ..open.rooms()[0].clone()
+        },
+    );
+    squares.set_goes(goes(4));
+    open.settle();
+    let card = squares.get_card();
+    assert_eq!((card.wide, card.tall), (0.0, 0.0));
+}
+
+#[test]
+fn a_card_that_comes_during_the_ring_says_where_it_is() {
+    let games = RailRoom {
+        live: true,
+        people: 1,
+        ..room("Games")
+    };
+    let open = Open::with(vec![]);
+    let squares = Squares::get(&open.window);
+    squares.set_goes(GoesLive {
+        code: "GAMES".into(),
+        stream: -1,
+        on: true,
+    });
+    open.settle();
+    assert_eq!(squares.get_card().width, 0.0, "it has no card yet");
+    let rooms = vec![games];
+    open.window.set_plan(home_plan!(rooms, 2));
+    open.window.set_rooms(ModelRc::new(VecModel::from(rooms)));
+    open.settle();
+    assert_eq!(squares.get_card().width, open.piece("Enter Games").size().width);
 }
 
 #[test]

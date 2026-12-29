@@ -205,10 +205,7 @@ impl Stage {
         at_once: bool,
     ) -> Vec<RailRoom> {
         let seen = rows.iter().map(|row| {
-            let streams = row
-                .streams
-                .iter()
-                .map(|one| format!("{} {}", one.name, one.camera));
+            let streams = row.streams.iter().map(|one| format!("{} {}", one.of, one.camera));
             let seen = Seen {
                 live: row.live,
                 streams: streams.collect(),
@@ -232,6 +229,13 @@ impl Stage {
                 on: false,
             };
             self.play(window, goes);
+        } else if let Some(place) = taken.playing {
+            let squares = Squares::get(window);
+            let stream = place.map_or(i32::MAX, |place| place as i32);
+            squares.set_goes(GoesLive {
+                stream,
+                ..squares.get_goes()
+            });
         }
         rows
     }
@@ -239,17 +243,21 @@ impl Stage {
     fn play(&self, window: &AppWindow, goes: GoesLive) {
         let squares = Squares::get(window);
         squares.set_begun(false);
-        squares.set_goes(goes.clone());
-        // Only Home has something that moves first.
+        squares.set_goes(goes);
+        // Only Home has something that moves first. Elsewhere, only time for the last ring to be gone.
         let moves = if window.get_open().is_empty() {
             MOVED
         } else {
-            Duration::ZERO
+            Duration::from_millis(50)
         };
         let shown = window.as_weak();
         Timer::single_shot(moves, move || {
             if let Some(window) = shown.upgrade() {
-                Squares::get(&window).set_goes(GoesLive { on: true, ..goes });
+                let squares = Squares::get(&window);
+                squares.set_goes(GoesLive {
+                    on: true,
+                    ..squares.get_goes()
+                });
             }
         });
         let (stage, shown) = (self.clone(), window.as_weak());
@@ -456,6 +464,7 @@ fn there(room: &Room, now: &Now, pictures: &Pictures) -> (Vec<RoomFace>, Vec<Roo
         picture: pictures.get(person.picture.as_ref()),
     });
     let streams = room.streams.iter().map(|stream| RoomStream {
+        of: stream.code.as_str().into(),
         name: stream.name.as_str().into(),
         camera: stream.kind == Kind::Camera,
         // Nobody sends stills yet.
@@ -896,6 +905,7 @@ mod tests {
             },
         };
         let stream = |name: &str, camera, code: &str| RoomStream {
+            of: name.into(),
             name: name.into(),
             camera,
             still: painted(code),
@@ -1099,6 +1109,22 @@ mod tests {
                             .save(folder.join(format!("wave-{to}-{size}-{at:04}.png")))
                             .unwrap();
                         }
+                        assert!(!Squares::get(&window).get_waves(), "it ends");
+                    }
+                    // Another press during a wave: the next one moves too.
+                    if name == "home" {
+                        for (to, after) in [("OTHER", 300), ("", 100)] {
+                            with_a_wave(&window, to, xove_design::tones_of(None), || {
+                                window.set_open(to.into());
+                            });
+                            let _ = wait(after).await;
+                            let wave = Squares::get(&window).get_wave();
+                            assert!(
+                                wave.to_rgba8().is_none(),
+                                "it's drawn on the graphics card, and no still copy"
+                            );
+                        }
+                        let _ = wait(1500).await;
                         assert!(!Squares::get(&window).get_waves(), "it ends");
                     }
                     // Someone goes live in the second room, and then one more in the first.

@@ -148,7 +148,14 @@ impl Background {
                     if let (Some((card, page)), Some(window)) = (&mut card, weak.upgrade()) {
                         let wanted = wanted(&window);
                         let new = if wanted.shown {
-                            drawn.draw(card, window.window(), wanted)
+                            let left = drawn.0.wave.take().is_some();
+                            if left {
+                                page.forget();
+                            }
+                            drawn.draw(card, window.window(), wanted).map(|mut new| {
+                                new.page.waved = left;
+                                new
+                            })
                         } else {
                             drawn.0.moves.borrow_mut().leave();
                             drawn.draw_page(page, window.window(), &wanted)

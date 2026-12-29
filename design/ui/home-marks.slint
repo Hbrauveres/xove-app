@@ -1,6 +1,7 @@
 // The marks of Home: the sign on a live room, and those on its two buttons.
 import { App } from "app.slint";
 import { Drawing } from "icon.slint";
+import { Scene } from "scene.slint";
 import { Colours, Motion, Sizes, Space, Type } from "tokens.slint";
 import { Words } from "words.slint";
 
@@ -60,10 +61,12 @@ export component CreateMark inherits Rectangle {
 export component CodeMark inherits HorizontalLayout {
     in property <float> part: 1;
     in property <bool> fills;
+    // Not when Windows shows no animations: a timer doesn't stop by itself.
+    private property <bool> moves: root.fills && !Scene.still;
     private property <int> step: 1;
-    private property <int> filled: root.fills ? min(3, mod(root.step, 6)) : 1;
-    changed fills => { root.step = 0; }
-    Timer { interval: Motion.types; running: root.fills; triggered => { root.step += 1; } }
+    private property <int> filled: root.moves ? min(3, mod(root.step, 6)) : 1;
+    changed moves => { root.step = 0; }
+    Timer { interval: Motion.types; running: root.moves; triggered => { root.step += 1; } }
     spacing: Space.hair * root.part;
     for box in 3: VerticalLayout {
         alignment: center;

@@ -112,21 +112,6 @@ export component Sign {
     Mark { lines: "M40.6 73a29.4 29.4 0 1 0 58.8 0a29.4 29.4 0 1 0 -58.8 0z"; color: Colours.logo-red.with-alpha(root.light); answers: 0ms; solid: true; }
 }
 
-// The mark that spreads its corners a little, as a button does when it's pointed at.
-export component SpreadingSign {
-    in property <bool> spread;
-    height: self.width;
-    private property <length> away: root.spread ? root.width * Sizes.logo-spreads / 208.57 : 0px;
-    animate away { duration: Motion.glide; easing: ease-out-quart; }
-
-    Mark { x: -root.away; y: -root.away; lines: "M31 5H5V31"; }
-    Mark { x: -root.away; y: root.away; lines: "M31 141H5V115"; }
-    Mark { x: root.away; y: root.away; lines: "M108 141H134V115"; }
-    Mark { x: root.away; y: -root.away; lines: "M108 5H134V31"; color: Colours.logo-red; }
-    Mark { lines: "M25 73a45 45 0 1 0 90 0a45 45 0 1 0 -90 0z"; }
-    Mark { lines: "M40.6 73a29.4 29.4 0 1 0 58.8 0a29.4 29.4 0 1 0 -58.8 0z"; color: Colours.logo-red; solid: true; }
-}
-
 component Letters inherits Mark {
     grid: 472;
     grid-x: 0;

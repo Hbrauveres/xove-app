@@ -117,7 +117,7 @@ component StreamTile inherits Rectangle {
     }
 }
 
-export component RoomCard inherits Rectangle {
+component RoomCard inherits Rectangle {
     in property <RailRoom> room;
     in property <HomePart> place;
     // The cards of its row are narrow.
@@ -135,12 +135,21 @@ export component RoomCard inherits Rectangle {
     private property <bool> plays: Squares.plays(root.room.code);
     private property <int> new-one: Squares.goes.stream;
     private property <bool> goes: Squares.goes.on && Squares.goes.code == root.room.code;
+    init => { self.tell(); }
     changed goes => { self.tell(); }
+    changed new-one => { self.tell(); }
     changed width => { self.tell(); }
     changed height => { self.tell(); }
     function tell() {
         if root.goes {
-            Squares.card = { width: root.width, height: root.height, corner: root.border-radius, x: root.new-one < 0 ? 0px : Sizes.line + root.across-of(root.new-one), y: root.new-one < 0 ? 0px : Sizes.line + root.down-of(root.new-one), wide: root.new-one < 0 ? root.width : root.wide-of(), tall: root.new-one < 0 ? root.preview : root.tall-of(root.new-one) };
+            // One more than fit has its ring, and no picture to bring.
+            Squares.card = {
+                width: root.width, height: root.height, corner: root.border-radius,
+                x: root.new-one < 0 ? 0px : Sizes.line + root.across-of(root.new-one),
+                y: root.new-one < 0 ? 0px : Sizes.line + root.down-of(root.new-one),
+                wide: root.new-one < 0 ? root.width : root.new-one < root.many ? root.wide-of() : 0px,
+                tall: root.new-one < 0 ? root.preview : root.new-one < root.many ? root.tall-of(root.new-one) : 0px,
+            };
         }
     }
 
