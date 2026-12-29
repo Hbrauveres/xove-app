@@ -51,7 +51,7 @@ Someone new asks to join, with a message or none, and waits for an admin's answe
 
 ## My rooms
 
-`app/src/rooms.rs` keeps the bar on the left and Home as `Now` says: favorites first, then the rooms I own, then the rest. Only what changed is redrawn, so a room that stays keeps its place and the keyboard. A picture is read once, away from the window; one that couldn't be read is tried again when the connection comes back.
+`app/src/rooms.rs` keeps the bar on the left and Home as `Now` says: favorites first, then the rooms I own, then the rest. Only what changed is redrawn, so a room that stays keeps its place and the keyboard. A picture is read once, away from the window; one that couldn't be read is tried again when the connection comes back. `app/src/trail.rs` remembers what showed, for the arrows and the mouse's side buttons: going back never enters or leaves a room, and a room that's gone is skipped.
 
 `app/src/room_settings.rs` makes a room, and has what its Owner changes: the picture and the name, who can ask to join, and its people. It asks the API away from the window and says a no where it was asked, or in a toast. What someone else changes meanwhile shows, except over what's being written. `room_picture.rs` is the square a room's picture is placed in; `placing.rs` is what it shares with my own picture and banner. `rows.rs` keeps a list on the screen as the news say, touching only what changed.
 
@@ -63,7 +63,7 @@ It's a normal Windows window whose title bar is drawn by Xovê, so moving, snapp
 
 - `app/src/frame.rs` is the only file that talks to Windows about it: which part is the bar, an edge or a button. It's checked by hand on a PC when Slint is updated.
 - `app/src/place.rs` has the rules for where it opens, and `app/src/one.rs` keeps it to one at a time for each API.
-- `app/src/window.rs` joins them to the screen's drawing, and puts the moving background behind the first screens ([How it looks](docs/design.md#the-first-screens)). It's drawn with Direct3D: Vulkan stretches the picture and stops while the window is resized.
+- `app/src/window.rs` joins them to the screen's drawing, and puts the moving background behind the first screens and Home ([How it looks](docs/design.md#the-first-screens)). It's drawn with Direct3D: Vulkan stretches the picture and stops while the window is resized.
 - When an edge is pulled outward, the new size is drawn before the window has it, so nothing empty shows.
 
 ## When it crashes

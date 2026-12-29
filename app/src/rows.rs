@@ -8,6 +8,16 @@ pub fn arrange<T: Clone + PartialEq + 'static>(
     rows: Vec<T>,
     code: impl Fn(&T) -> &SharedString,
 ) {
+    arrange_by(model, rows, code, T::eq);
+}
+
+/// The same, for rows with lists in them: to Slint two lists are never equal, so `same` says when two rows are.
+pub fn arrange_by<T: Clone + 'static>(
+    model: &VecModel<T>,
+    rows: Vec<T>,
+    code: impl Fn(&T) -> &SharedString,
+    same: impl Fn(&T, &T) -> bool,
+) {
     let place = |there: T| rows.iter().position(|row| code(row) == code(&there));
     let stay = in_a_row(&model.iter().map(place).collect::<Vec<_>>());
     for at in (0..model.row_count()).rev().filter(|at| !stay.contains(at)) {
@@ -16,7 +26,7 @@ pub fn arrange<T: Clone + PartialEq + 'static>(
     for (at, row) in rows.into_iter().enumerate() {
         match model.row_data(at) {
             Some(there) if code(&there) == code(&row) => {
-                if there != row {
+                if !same(&there, &row) {
                     model.set_row_data(at, row);
                 }
             }

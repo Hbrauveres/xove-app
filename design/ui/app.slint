@@ -6,6 +6,10 @@ export global App {
     in-out property <length> width;
     in-out property <length> height;
     private property <float> fits: min(root.width / Sizes.drawn-width, root.height / Sizes.drawn-height);
-    out property <float> part: root.fits >= 1 ? Sizes.app-most : root.fits >= 11 / 12 ? 1.15
+    private property <float> step: root.fits >= 1 ? Sizes.app-most : root.fits >= 11 / 12 ? 1.15
         : root.fits >= 10 / 12 ? 1.1 : root.fits >= 9 / 12 ? 1.05 : 1;
+    // Set only when it's another step. As a formula of the window's size it would count as new at every size, and each
+    // word would be measured again for it.
+    out property <float> part: root.step;
+    changed step => { root.part = root.step; }
 }

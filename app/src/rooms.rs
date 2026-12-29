@@ -1,13 +1,14 @@
 //! The bar on the left and the page beside it: my rooms and who I am, with their pictures.
 use crate::{
-    AppWindow, NewRoom, RailRoom, SettingsPage, UnderLight,
+    AppWindow, Floating, GoesLive, HomePart, HomePlan, HomeSpot, NewRoom, Pressed, RailRoom, RoomFace,
+    RoomSettings, RoomStream, Scene, SettingsPage, Squares, UnderLight,
     person::{initials, tag},
-    photo::FACE,
-    pictures::{Pictures, ROOM},
-    rows::arrange,
+    pictures::Pictures,
+    rows::arrange_by,
+    trail::Trail,
 };
-use slint::{ComponentHandle, Global, Image, Model, ModelRc, VecModel, Weak};
-use std::rc::Rc;
+use slint::{ComponentHandle, Global, Image, Model, ModelRc, SharedString, Timer, VecModel, Weak};
+use std::{cell::RefCell, collections::VecDeque, rc::Rc, time::Duration};
 use tokio::{
     runtime::Handle,
     sync::{mpsc, watch},
@@ -16,10 +17,11 @@ use xove_core::{
     api::Api,
     live::Core,
     now::{Link, Now, Seat},
+    room::{Kind, Room},
     rooms::{Action, MyRoom, Role, in_order},
     status,
 };
-use xove_design::Picture;
+use xove_design::{MOVED, Picture, Seen, Turns, WENT_LIVE};
 
 /// Fills the bar and Home, and goes where they're pressed.
 pub fn connect(window: &AppWindow, work: &Handle, api: &Api, core: &Core) {
@@ -41,51 +43,328 @@ pub fn connect(window: &AppWindow, work: &Handle, api: &Api, core: &Core) {
     window.on_accept(move || asks.accept());
     let asks = core.clone();
     window.on_go_out(move || asks.go_out());
-    let following = follow(core.now(), window.as_weak(), model, work.clone(), api.clone());
+    let trail = arrows(window, core.now());
+    let following = follow(
+        core.now(),
+        window.as_weak(),
+        model,
+        trail,
+        work.clone(),
+        api.clone(),
+    );
     slint::spawn_local(following).expect("the window's thread is this one");
 }
 
-/// The light on the card of the room I'm in.
+/// Somewhere to be: a room by its code, and Home by nothing. A page of the room's settings is a place of its own.
+#[derive(Clone, PartialEq)]
+struct Spot {
+    code: SharedString,
+    page: SettingsPage,
+}
+
+impl Spot {
+    fn shown(window: &AppWindow) -> Self {
+        Self {
+            code: window.get_open(),
+            page: RoomSettings::get(window).get_page(),
+        }
+    }
+}
+
+/// Where the person has been.
+type Been = Rc<RefCell<Trail<Spot>>>;
+
+/// Home, and back and forward over what showed before.
+fn arrows(window: &AppWindow, news: watch::Receiver<Now>) -> Been {
+    let trail: Been = Rc::new(RefCell::new(Trail::new(Spot::shown(window))));
+    let shown = window.as_weak();
+    window.on_go_home(move || {
+        if let Some(window) = shown.upgrade() {
+            go_home(&window);
+        }
+    });
+    let shown = window.as_weak();
+    window.on_show_room(move |code| {
+        if let Some(window) = shown.upgrade() {
+            let now = news.borrow().clone();
+            open(&window, &code, &now);
+        }
+    });
+    let (been, shown) = (trail.clone(), window.as_weak());
+    window.on_went(move || {
+        let Some(window) = shown.upgrade() else { return };
+        been.borrow_mut().visit(Spot::shown(&window));
+        show_arrows(&window, &been);
+    });
+    let (been, shown) = (trail.clone(), window.as_weak());
+    window.on_stepped(move |way| {
+        let Some(window) = shown.upgrade() else { return };
+        if way < 0 {
+            been.borrow_mut().back();
+        } else {
+            been.borrow_mut().forward();
+        }
+        show_arrows(&window, &been);
+    });
+    // The step is taken only once nothing holds it up: what isn't saved is asked about first.
+    let go = |way: i32| {
+        let (been, shown) = (trail.clone(), window.as_weak());
+        move || {
+            let Some(window) = shown.upgrade() else { return };
+            let to = {
+                let been = been.borrow();
+                let to = if way < 0 { been.before() } else { been.after() };
+                to.cloned()
+            };
+            if let Some(Spot { code, page }) = to {
+                window.invoke_go_along(code, page, way);
+            }
+        }
+    };
+    window.on_back(go(-1));
+    window.on_forward(go(1));
+    trail
+}
+
+fn show_arrows(window: &AppWindow, trail: &Been) {
+    let trail = trail.borrow();
+    window.set_can_go_back(trail.before().is_some());
+    window.set_can_go_forward(trail.after().is_some());
+}
+
+/// A room that's gone isn't somewhere to go back to, and neither are settings that are no longer mine to change.
+fn forget_gone(window: &AppWindow, trail: &Been, now: &Now) {
+    trail.borrow_mut().keep(|Spot { code, page }| {
+        let room = now.rooms.iter().find(|room| *code == room.code);
+        match page {
+            SettingsPage::None => code.is_empty() || room.is_some(),
+            _ => room.is_some_and(|room| room.role.may(Action::Settings)),
+        }
+    });
+    show_arrows(window, trail);
+}
+
+/// What's made from the rooms' pictures: their light in the bar, and the picture of an empty room on Home.
 fn lights(window: &AppWindow) {
     let lights = UnderLight::get(window);
-    let from = |picture: Image, draw: fn(Option<&Picture>) -> Picture| {
-        let picture = picture.to_rgba8_premultiplied();
-        Image::from_rgba8_premultiplied(draw(picture.as_ref()))
-    };
-    lights.on_glow(move |picture| from(picture, xove_design::glow_under));
-    lights.on_edge(move |picture| from(picture, xove_design::edge_under));
+    lights.on_without_colour(once_each(|picture| {
+        let grey = picture.map(xove_design::without_colour);
+        grey.map(Image::from_rgba8_premultiplied).unwrap_or_default()
+    }));
+    lights.on_around(once_each(|picture| {
+        Image::from_rgba8_premultiplied(xove_design::glow_around(picture))
+    }));
+    lights.on_tone(once_each(xove_design::tone_of));
+    // The bar and Home show it in two sizes. A window that's being resized goes through many: only the last are kept.
+    const SIZES: usize = 4;
+    let sizes: RefCell<VecDeque<([i32; 2], Made)>> = RefCell::default();
+    lights.on_fitted(move |picture, points, corner| {
+        let (mut sizes, asked) = (sizes.borrow_mut(), [points, corner]);
+        let place = sizes.iter().position(|(size, _)| *size == asked);
+        let place = place.unwrap_or_else(|| {
+            if sizes.len() == SIZES {
+                sizes.pop_front();
+            }
+            let [points, corner] = asked.map(|side| side.max(0) as usize);
+            let make = once_each(move |picture| {
+                let small = picture.map(|picture| xove_design::fitted(picture, points, corner));
+                small.map(Image::from_rgba8_premultiplied).unwrap_or_default()
+            });
+            sizes.push_back((asked, Box::new(make)));
+            sizes.len() - 1
+        });
+        (sizes[place].1)(picture)
+    });
+}
+
+/// Makes a picture of another.
+type Made = Box<dyn Fn(Image) -> Image>;
+
+/// What `make` makes of a picture, worked out once for each. Slint asks again whenever anything of a room changes, and
+/// its picture is seldom what did.
+fn once_each<T: Clone>(make: impl Fn(Option<&Picture>) -> T) -> impl Fn(Image) -> T {
+    /// More than the rooms of almost anyone. Past it, the first one goes.
+    const KEPT: usize = 64;
+    let made: RefCell<VecDeque<(Image, T)>> = RefCell::default();
+    move |picture| {
+        let mut made = made.borrow_mut();
+        if let Some((_, known)) = made.iter().find(|(of, _)| *of == picture) {
+            return known.clone();
+        }
+        let new = make(picture.to_rgba8_premultiplied().as_ref());
+        if made.len() == KEPT {
+            made.pop_front();
+        }
+        made.push_back((picture, new.clone()));
+        new
+    }
+}
+
+/// Someone goes live: first their room goes to its place, then they're live in it, and then it's the next one's turn.
+#[derive(Clone)]
+struct Stage {
+    turns: Rc<RefCell<Turns>>,
+    /// Told when a turn is over.
+    free: mpsc::UnboundedSender<()>,
+}
+
+impl Stage {
+    /// Plays who goes live, and gives back the rows as they're to be shown: a room that waits for its turn is as it was.
+    fn take(
+        &self,
+        window: &AppWindow,
+        old: &VecModel<RailRoom>,
+        mut rows: Vec<RailRoom>,
+        at_once: bool,
+    ) -> Vec<RailRoom> {
+        let seen = rows.iter().map(|row| {
+            let streams = row.streams.iter().map(|one| format!("{} {}", one.of, one.camera));
+            let seen = Seen {
+                live: row.live,
+                streams: streams.collect(),
+            };
+            (row.code.to_string(), seen)
+        });
+        let still = is_plain(window);
+        let taken = self.turns.borrow_mut().take(seen.collect(), at_once || still);
+        for row in rows
+            .iter_mut()
+            .filter(|row| taken.held.iter().any(|code| row.code == code))
+        {
+            if let Some(was) = old.iter().find(|was| was.code == row.code) {
+                (row.live, row.streams) = (was.live, was.streams);
+            }
+        }
+        if let Some((code, stream)) = taken.starts {
+            let goes = GoesLive {
+                code: code.into(),
+                stream: stream.map_or(-1, |stream| stream as i32),
+                on: false,
+            };
+            self.play(window, goes);
+        } else if let Some(place) = taken.playing {
+            let squares = Squares::get(window);
+            let stream = place.map_or(i32::MAX, |place| place as i32);
+            squares.set_goes(GoesLive {
+                stream,
+                ..squares.get_goes()
+            });
+        }
+        rows
+    }
+
+    fn play(&self, window: &AppWindow, goes: GoesLive) {
+        let squares = Squares::get(window);
+        squares.set_begun(false);
+        squares.set_goes(goes);
+        // Only Home has something that moves first. Elsewhere, only time for the last ring to be gone.
+        let moves = if window.get_open().is_empty() {
+            MOVED
+        } else {
+            Duration::from_millis(50)
+        };
+        let shown = window.as_weak();
+        Timer::single_shot(moves, move || {
+            if let Some(window) = shown.upgrade() {
+                let squares = Squares::get(&window);
+                squares.set_goes(GoesLive {
+                    on: true,
+                    ..squares.get_goes()
+                });
+            }
+        });
+        let (stage, shown) = (self.clone(), window.as_weak());
+        Timer::single_shot(moves + WENT_LIVE, move || {
+            if let Some(window) = shown.upgrade() {
+                let squares = Squares::get(&window);
+                squares.set_goes(GoesLive::default());
+                squares.set_begun(false);
+            }
+            stage.turns.borrow_mut().done();
+            let _ = stage.free.send(());
+        });
+    }
+}
+
+/// The pictures there are of my rooms, of me, and of the people in the room I'm in.
+fn shown(now: &Now) -> impl Iterator<Item = &String> {
+    let there = now.room.iter().flat_map(|room| {
+        let live = room.streams.iter().map(|stream| &stream.picture);
+        room.here.iter().map(|person| &person.picture).chain(live)
+    });
+    let mine = now.me.iter().map(|me| &me.picture);
+    let rooms = now.rooms.iter().map(|room| &room.picture);
+    rooms.chain(mine).chain(there).flatten()
 }
 
 async fn follow(
     mut news: watch::Receiver<Now>,
     window: Weak<AppWindow>,
     model: Rc<VecModel<RailRoom>>,
+    trail: Been,
     work: Handle,
     api: Api,
 ) {
     let (tell, mut read) = mpsc::unbounded_channel();
     let mut pictures = Pictures::default();
     let mut link = Link::Connecting;
+    let (free, mut turns) = mpsc::unbounded_channel();
+    let stage = Stage {
+        turns: Rc::default(),
+        free,
+    };
     loop {
         let now = news.borrow_and_update().clone();
-        if now.link == Link::Live && link != Link::Live {
+        // What happened while there was no news isn't happening now.
+        let back = now.link == Link::Live && link != Link::Live;
+        if back {
             pictures.try_again();
         }
         link = now.link;
-        let mine = now.me.as_ref().and_then(|me| me.picture.as_ref());
-        let mine = mine.map(|path| (path, FACE[0]));
-        let shown = now.rooms.iter().filter_map(|room| room.picture.as_ref());
-        let shown = shown.map(|path| (path, ROOM));
-        pictures.read(shown.chain(mine), &work, &api, &tell);
+        pictures.read(shown(&now), &work, &api, &tell);
         let Some(window) = window.upgrade() else {
             return;
         };
-        show(&window, &model, &now, &pictures);
+        show_with(&window, &model, &now, &pictures, |rows| {
+            stage.take(&window, &model, rows, back)
+        });
+        forget_gone(&window, &trail, &now);
         drop(window);
         tokio::select! {
             changed = news.changed() => if changed.is_err() { return },
+            Some(()) = turns.recv() => {}
             Some(one) = read.recv() => pictures.came(one),
         }
+    }
+}
+
+fn go_home(window: &AppWindow) {
+    with_a_wave(window, "", xove_design::tones_of(None), || {
+        window.set_open("".into())
+    });
+}
+
+/// Nothing is drawn in squares over the page: Windows shows no animations, or there's no graphics card to draw them.
+fn is_plain(window: &AppWindow) -> bool {
+    Scene::get(window).get_still() || Squares::get(window).get_plain()
+}
+
+/// Changes the page to this room's, or to Home, with a wave of squares from where the press was. What it takes away is
+/// a copy of the page that was there, made at the press, before anything moves.
+fn with_a_wave(window: &AppWindow, to: &str, tones: [slint::Color; 2], change: impl FnOnce()) {
+    // A dialog that's still leaving would be in the copy too.
+    let plays = window.get_open() != to && !is_plain(window) && !Floating::get(window).get_dialog_open();
+    let before = plays.then(|| window.window().take_snapshot().ok()).flatten();
+    change();
+    if let Some(before) = before {
+        let (from, [one, other]) = (Pressed::get(window), tones);
+        Squares::get(window).invoke_start_wave(
+            Image::from_rgba8(before),
+            from.get_x(),
+            from.get_y(),
+            one,
+            other,
+        );
     }
 }
 
@@ -94,20 +373,30 @@ pub fn open(window: &AppWindow, code: &str, now: &Now) -> bool {
     let room = window.get_rooms().iter().find(|room| room.code == code);
     let mine = room.is_some();
     if let Some(room) = room {
-        window.set_open_room(room);
-        window.set_open(code.into());
-        show_place(window, now);
+        let tones = xove_design::tones_of(room.picture.to_rgba8_premultiplied().as_ref());
+        with_a_wave(window, code, tones, || {
+            window.set_open_room(room);
+            window.set_open(code.into());
+            show_place(window, now);
+        });
     }
     mine
 }
 
-pub fn show(window: &AppWindow, model: &VecModel<RailRoom>, now: &Now, pictures: &Pictures) {
+/// Shows it all as it is now. `staged` holds back the rooms that wait for their turn.
+fn show_with(
+    window: &AppWindow,
+    model: &VecModel<RailRoom>,
+    now: &Now,
+    pictures: &Pictures,
+    staged: impl FnOnce(Vec<RailRoom>) -> Vec<RailRoom>,
+) {
     let rows = in_order(&now.rooms)
         .into_iter()
-        .map(|room| row(room, pictures))
+        .map(|room| row(room, now, pictures))
         .collect();
-    arrange(model, rows, |room| &room.code);
-    window.set_rooms_of_mine(now.rooms.iter().filter(|room| room.role == Role::Owner).count() as i32);
+    arrange_by(model, staged(rows), |room| &room.code, same);
+    place_on_home(window, model);
     let page = window.get_open();
     if may(window) != allowed(&page, now) {
         // What's open about it is for who I was there.
@@ -155,6 +444,16 @@ fn may(window: &AppWindow) -> [bool; 3] {
     ]
 }
 
+/// Where the rooms go on Home. Only when one's place is another do the cards move.
+fn place_on_home(window: &AppWindow, model: &VecModel<RailRoom>) {
+    let rooms: Vec<_> = model.iter().collect();
+    let old = window.get_home_plan();
+    let new = xove_design::home_plan!(rooms, old.turn + 1);
+    if !old.spots.iter().eq(new.spots.iter()) {
+        window.set_home_plan(new);
+    }
+}
+
 /// What the open page says of its room and of my place in it.
 fn show_place(window: &AppWindow, now: &Now) {
     let page = window.get_open();
@@ -184,7 +483,10 @@ fn show_place(window: &AppWindow, now: &Now) {
     });
 }
 
-fn row(room: &MyRoom, pictures: &Pictures) -> RailRoom {
+fn row(room: &MyRoom, now: &Now, pictures: &Pictures) -> RailRoom {
+    // The API says who's in the room I'm in, and only how many are in the others.
+    let inside = now.room.as_ref().filter(|_| now.seated_in() == Some(&room.code));
+    let (faces, streams) = inside.map_or_else(Default::default, |inside| there(inside, now, pictures));
     RailRoom {
         code: room.code.as_str().into(),
         name: room.name.as_str().into(),
@@ -194,17 +496,57 @@ fn row(room: &MyRoom, pictures: &Pictures) -> RailRoom {
         mine: room.role == Role::Owner,
         live: room.live,
         people: room.people as i32,
+        faces: ModelRc::new(VecModel::from(faces)),
+        streams: ModelRc::new(VecModel::from(streams)),
+        // Rooms have no description yet.
+        about: "".into(),
     }
 }
+
+/// Who's in a room, me first, and who's live in it.
+fn there(room: &Room, now: &Now, pictures: &Pictures) -> (Vec<RoomFace>, Vec<RoomStream>) {
+    let me = now.me.as_ref().map(|me| &me.code);
+    let (mine, others): (Vec<_>, Vec<_>) = room.here.iter().partition(|person| Some(&person.code) == me);
+    let faces = mine.into_iter().chain(others).map(|person| RoomFace {
+        name: person.name.as_str().into(),
+        initials: initials(&person.name).into(),
+        picture: pictures.get(person.picture.as_ref()),
+    });
+    let streams = room.streams.iter().map(|stream| RoomStream {
+        of: stream.code.as_str().into(),
+        name: stream.name.as_str().into(),
+        camera: stream.kind == Kind::Camera,
+        // Nobody sends stills yet.
+        still: Image::default(),
+        initials: initials(&stream.name).into(),
+        picture: pictures.get(stream.picture.as_ref()),
+    });
+    (faces.collect(), streams.collect())
+}
+
+/// Whether two rows show the same: two lists with the same in them aren't equal to Slint.
+fn same(one: &RailRoom, other: &RailRoom) -> bool {
+    let lists_apart = RailRoom {
+        faces: other.faces.clone(),
+        streams: other.streams.clone(),
+        ..one.clone()
+    };
+    lists_apart == *other
+        && one.faces.iter().eq(other.faces.iter())
+        && one.streams.iter().eq(other.streams.iter())
+}
+
+#[cfg(test)]
+mod drawn;
 
 #[cfg(test)]
 pub mod tests {
     use super::*;
-    use crate::{Member, RoomSettings, Showing};
+    use crate::Showing;
     use i_slint_backend_testing::{
         ElementHandle, MotionPreference, mock_elapsed_time, set_motion_preference,
     };
-    use std::time::Duration;
+    use std::cell::Cell;
 
     pub fn room(code: &str) -> MyRoom {
         MyRoom {
@@ -255,6 +597,144 @@ pub mod tests {
         assert_eq!(codes(&model), ["THREE", "ONE"]);
     }
 
+    /// Everything at once, with nothing played.
+    pub fn show(window: &AppWindow, model: &VecModel<RailRoom>, now: &Now, pictures: &Pictures) {
+        show_with(window, model, now, pictures, |rows| rows);
+    }
+
+    #[test]
+    fn a_pictures_light_is_worked_out_once() {
+        let times = Rc::new(RefCell::new(0));
+        let count = times.clone();
+        let light = once_each(move |_| {
+            *count.borrow_mut() += 1;
+            *count.borrow()
+        });
+        let picture = || Image::from_rgba8_premultiplied(Picture::new(2, 2));
+        let (one, other) = (picture(), picture());
+        assert_eq!(
+            [&one, &other, &one, &other].map(|of| light(of.clone())),
+            [1, 2, 1, 2]
+        );
+        // It doesn't grow for ever.
+        (0..64).for_each(|_| {
+            light(picture());
+        });
+        assert_eq!((light(one), *times.borrow()), (67, 67));
+    }
+
+    #[test]
+    fn the_logo_goes_home_and_the_way_back_is_there() {
+        let window = window();
+        let model = Rc::new(VecModel::default());
+        window.set_rooms(ModelRc::from(model.clone()));
+        let now = Now {
+            rooms: vec![room("ONE")],
+            ..Now::default()
+        };
+        show(&window, &model, &now, &Pictures::default());
+        assert!(open(&window, "ONE", &now));
+        assert_eq!(window.get_open(), "ONE");
+        go_home(&window);
+        assert_eq!(window.get_open(), "");
+        assert!(
+            !Squares::get(&window).get_waves(),
+            "no wave when Windows shows no animations"
+        );
+    }
+
+    #[test]
+    fn a_room_goes_to_its_place_before_it_goes_live_and_the_next_one_waits() {
+        let window = window();
+        Scene::get(&window).set_still(false);
+        Squares::get(&window).set_plain(false);
+        let model = Rc::new(VecModel::default());
+        window.set_rooms(ModelRc::from(model.clone()));
+        let (free, mut turns) = mpsc::unbounded_channel();
+        let stage = Stage {
+            turns: Rc::default(),
+            free,
+        };
+        let none = Pictures::default();
+        let mut now = Now {
+            rooms: vec![room("ONE"), room("TWO")],
+            ..Now::default()
+        };
+        let show = |now: &Now| {
+            show_with(&window, &model, now, &none, |rows| {
+                stage.take(&window, &model, rows, false)
+            })
+        };
+        let live = || model.iter().map(|room: RailRoom| room.live).collect::<Vec<_>>();
+        let goes = || Squares::get(&window).get_goes();
+        show(&now);
+        assert!(goes().code.is_empty());
+        now.rooms
+            .iter_mut()
+            .for_each(|room| (room.live, room.people) = (true, 1));
+        show(&now);
+        assert_eq!(
+            (live(), goes().code.as_str(), goes().on),
+            (vec![true, false], "ONE", false)
+        );
+        // News meanwhile changes neither.
+        show(&now);
+        assert_eq!(live(), [true, false]);
+        mock_elapsed_time(MOVED);
+        assert!(goes().on);
+        assert!(turns.try_recv().is_err());
+        mock_elapsed_time(WENT_LIVE);
+        assert!(goes().code.is_empty() && turns.try_recv().is_ok());
+        show(&now);
+        assert_eq!((live(), goes().code.as_str()), (vec![true, true], "TWO"));
+    }
+
+    #[test]
+    fn home_shows_who_is_in_the_room_im_in_me_first() {
+        let window = window();
+        let model = Rc::new(VecModel::default());
+        window.set_rooms(ModelRc::from(model.clone()));
+        let person = |code: &str, minute: u32| serde_json::json!({ "code": code, "name": code, "picture": null, "since": format!("2026-12-28T20:{minute:02}:00Z") });
+        let mut streaming = person("BIA", 3);
+        streaming["kind"] = "camera".into();
+        streaming["settings"] = serde_json::json!({ "quality": "720p", "mode": "motion" });
+        let inside = serde_json::json!({ "free": 5, "streams": [streaming], "here": [person("BIA", 1), person("ME", 2)] });
+        let mut now = Now {
+            rooms: vec![room("ONE"), room("TWO")],
+            me: Some(
+                serde_json::from_value(serde_json::json!({ "code": "ME", "name": "ME", "status": "MEMBER" }))
+                    .unwrap(),
+            ),
+            wants: Some("ONE".into()),
+            at: Some("ONE".into()),
+            seat: Seat::In,
+            room: Some(serde_json::from_value(inside).unwrap()),
+            ..Now::default()
+        };
+        (now.rooms[0].people, now.rooms[0].live) = (2, true);
+        let none = Pictures::default();
+        show(&window, &model, &now, &none);
+        let faces = |at| {
+            let room: RailRoom = model.row_data(at).unwrap();
+            room.faces
+                .iter()
+                .map(|face| face.name.into())
+                .collect::<Vec<String>>()
+        };
+        assert_eq!((faces(0), faces(1)), (vec!["ME".into(), "BIA".into()], vec![]));
+        let stream = model.row_data(0).unwrap().streams.row_data(0).unwrap();
+        assert_eq!((stream.name.as_str(), stream.camera), ("BIA", true));
+
+        // The same news again moves nothing and changes no row.
+        let (turn, before) = (window.get_home_plan().turn, model.row_data(0).unwrap());
+        show(&window, &model, &now, &none);
+        assert_eq!(window.get_home_plan().turn, turn);
+        assert!(model.row_data(0).unwrap() == before, "not even its lists are new");
+        now.rooms[1].people = 1;
+        show(&window, &model, &now, &none);
+        assert_eq!(window.get_home_plan().turn, turn + 1);
+    }
+
     #[test]
     fn a_room_that_is_gone_takes_its_page_with_it() {
         let window = window();
@@ -281,6 +761,128 @@ pub mod tests {
         now.rooms.clear();
         show(&window, &model, &now, &none);
         assert_eq!(window.get_open(), "");
+    }
+
+    #[test]
+    fn back_and_forward_change_what_shows_and_not_the_room_im_in() {
+        let window = window();
+        let model = Rc::new(VecModel::default());
+        window.set_rooms(ModelRc::from(model.clone()));
+        let mut now = Now {
+            rooms: vec![room("ONE"), room("TWO")],
+            wants: Some("TWO".into()),
+            seat: Seat::In,
+            ..Now::default()
+        };
+        let none = Pictures::default();
+        show(&window, &model, &now, &none);
+        let (_tell, news) = watch::channel(now.clone());
+        let trail = arrows(&window, news);
+        let entered = Rc::new(RefCell::new(0));
+        let count = entered.clone();
+        window.on_choose_room(move |_| *count.borrow_mut() += 1);
+        let settle = || i_slint_backend_testing::mock_elapsed_time(Duration::from_millis(50));
+        let can = || (window.get_can_go_back(), window.get_can_go_forward());
+        for code in ["ONE", "TWO"] {
+            open(&window, code, &now);
+            settle();
+        }
+        assert_eq!(can(), (true, false));
+        window.invoke_mouse_goes(false);
+        settle();
+        assert_eq!((window.get_open(), can()), ("ONE".into(), (true, true)));
+        window.invoke_back();
+        settle();
+        assert_eq!((window.get_open(), can()), ("".into(), (false, true)));
+        window.invoke_mouse_goes(false);
+        window.invoke_forward();
+        settle();
+        assert_eq!(
+            (window.get_open(), window.get_open_room().code),
+            ("ONE".into(), "ONE".into())
+        );
+        assert_eq!((window.get_in_room(), *entered.borrow()), ("TWO".into(), 0));
+
+        now.rooms.remove(0);
+        show(&window, &model, &now, &none);
+        forget_gone(&window, &trail, &now);
+        settle();
+        assert_eq!(
+            (window.get_open(), can()),
+            ("".into(), (false, true)),
+            "TWO is still ahead"
+        );
+    }
+
+    #[test]
+    fn back_and_forward_go_through_a_rooms_settings_and_ask_about_what_isnt_saved() {
+        let window = window();
+        window.window().set_size(slint::LogicalSize::new(1920.0, 1080.0));
+        let model = Rc::new(VecModel::default());
+        window.set_rooms(ModelRc::from(model.clone()));
+        let mine = MyRoom {
+            role: Role::Owner,
+            ..room("ONE")
+        };
+        let mut now = Now {
+            rooms: vec![mine, room("TWO")],
+            ..Now::default()
+        };
+        let none = Pictures::default();
+        show(&window, &model, &now, &none);
+        let (_tell, news) = watch::channel(now.clone());
+        let trail = arrows(&window, news);
+        let (opens, known) = (window.as_weak(), now.clone());
+        window.on_choose_room(move |code| {
+            open(&opens.unwrap(), &code, &known);
+        });
+        let settle = || (0..10).for_each(|_| mock_elapsed_time(Duration::from_millis(50)));
+        let settings = RoomSettings::get(&window);
+        let shown = || (window.get_open().to_string(), settings.get_page());
+        let can = || (window.get_can_go_back(), window.get_can_go_forward());
+        for (code, page) in [
+            ("ONE", SettingsPage::None),
+            ("ONE", SettingsPage::General),
+            ("TWO", SettingsPage::None),
+        ] {
+            window.invoke_go(code.into(), page);
+            settle();
+        }
+        window.invoke_back();
+        settle();
+        assert_eq!(shown(), ("ONE".into(), SettingsPage::General));
+
+        // The dialog comes after the page, which has a Cancel too.
+        let answer = |name: &str| {
+            let last = ElementHandle::find_by_accessible_label(&window, name).last();
+            last.expect(name).invoke_accessible_default_action();
+        };
+        // Nothing moves until it's answered, not even where I am between the two.
+        settings.set_name("Films".into());
+        settings.set_saved_name("ONE".into());
+        for forward in [true, false] {
+            window.invoke_mouse_goes(forward);
+            settle();
+            assert_eq!((shown().1, can()), (SettingsPage::General, (true, true)));
+            answer("Cancel");
+            settle();
+        }
+        window.invoke_mouse_goes(false);
+        settle();
+        answer("Leave");
+        settle();
+        assert_eq!(
+            (shown(), can()),
+            (("ONE".into(), SettingsPage::None), (true, true))
+        );
+
+        // The settings of a room that's no longer mine aren't somewhere to go.
+        now.rooms[0].role = Role::Member;
+        show(&window, &model, &now, &none);
+        forget_gone(&window, &trail, &now);
+        window.invoke_forward();
+        settle();
+        assert_eq!(shown(), ("TWO".into(), SettingsPage::None));
     }
 
     #[test]
@@ -408,219 +1010,52 @@ pub mod tests {
         assert!(window.get_seated());
     }
 
-    fn press(window: &AppWindow, name: &str) {
+    pub fn press(window: &AppWindow, name: &str) {
         let mut found = ElementHandle::find_by_accessible_label(window, name);
         found.next().expect(name).invoke_accessible_default_action();
     }
 
-    /// Home and a room's page, as they're really drawn. `XOVE_PICTURES` is a folder that exists.
     #[test]
-    #[ignore = "needs a graphics card and a screen, and a folder for the pictures"]
-    fn pictures_of_rooms() {
-        use slint::{
-            Image, platform::WindowEvent, winit_030::winit::platform::windows::EventLoopBuilderExtWindows,
+    fn home_stays_behind_a_rooms_page_and_nothing_on_it_can_be_pressed() {
+        use slint::platform::{PointerEventButton, WindowEvent};
+        let window = window();
+        window.window().set_size(slint::LogicalSize::new(1280.0, 720.0));
+        let model = Rc::new(VecModel::default());
+        window.set_rooms(ModelRc::from(model.clone()));
+        let now = Now {
+            rooms: vec![room("ONE")],
+            ..Now::default()
         };
-        let folder = std::path::PathBuf::from(crate::setting("XOVE_PICTURES").expect("XOVE_PICTURES"));
-        let mut events = slint::winit_030::winit::event_loop::EventLoop::with_user_event();
-        events.with_any_thread(true);
-        slint::BackendSelector::new()
-            .require_d3d()
-            .with_winit_event_loop_builder(events)
-            .select()
-            .unwrap();
-        let window = AppWindow::new().unwrap();
-        window.set_showing(Showing::App);
-        window.set_me("Hugo".into());
-        window.set_my_initials("HU".into());
-        window.set_my_code("#CZ7ZYB3S".into());
-        window.set_admin(true);
-        window.set_seated(true);
-        lights(&window);
-        let painted = |code: &str| {
-            let picture = xove_design::drawn(&xove_design::from_code(code)).unwrap();
-            Image::from_rgba8_premultiplied(xove_design::whole_banner(&picture).unwrap())
-        };
-        let named = |name: &str, letters: &str, favorite, mine, live, people| RailRoom {
-            code: name.into(),
-            name: name.into(),
-            letters: letters.into(),
-            favorite,
-            mine,
-            live,
-            people,
-            ..Default::default()
-        };
-        let mut rooms = vec![
-            named("Sofá", "So", true, true, true, 6),
-            named("Friday games", "Fr", true, false, false, 2),
-            named("Movies", "Mo", false, true, false, 0),
-            named("Racing", "Ra", false, false, true, 3),
-            named("Design", "De", false, false, false, 1),
-        ];
-        rooms[0].picture = painted("CZ7ZYB3S");
-        rooms[3].picture = painted("RACING01");
-        window.show().unwrap();
-        let shown = window.as_weak();
-        slint::spawn_local(async move {
-            const NAMES: [&str; 16] = [
-                "none",
-                "home",
-                "letters",
-                "room",
-                "many",
-                "between",
-                "end",
-                "hint",
-                "menu",
-                "title",
-                "create",
-                "general",
-                "changed",
-                "members",
-                "delete",
-                "hand-over",
-            ];
-            let window = shown.unwrap();
-            let wait = |millis| {
-                let (tell, told) = tokio::sync::oneshot::channel();
-                slint::Timer::single_shot(Duration::from_millis(millis), move || {
-                    let _ = tell.send(());
-                });
-                told
-            };
-            for (size, wide, tall) in [
-                ("smallest", 1280.0, 720.0),
-                ("full-hd", 1920.0, 1080.0),
-                ("large", 2560.0, 1360.0),
+        show(&window, &model, &now, &Pictures::default());
+        let chosen = Rc::new(Cell::new(0));
+        let count = chosen.clone();
+        window.on_choose_room(move |_| count.set(count.get() + 1));
+        let press = || {
+            let card = i_slint_backend_testing::ElementHandle::find_by_accessible_label(&window, "Enter ONE")
+                .find(|piece| piece.size().width > 100.0);
+            let position = slint::LogicalPosition::new(300.0, 160.0);
+            let button = PointerEventButton::Left;
+            for event in [
+                WindowEvent::PointerMoved { position },
+                WindowEvent::PointerPressed { position, button },
+                WindowEvent::PointerReleased { position, button },
             ] {
-                let scale = window.window().scale_factor();
-                let pixels = |side: f32| (side * scale) as u32;
-                window
-                    .window()
-                    .set_size(slint::PhysicalSize::new(pixels(wide), pixels(tall)));
-                for name in NAMES {
-                    // Some of them by name or size, instead of all: "members full-hd".
-                    let only = crate::setting("XOVE_PICTURES_ONLY").unwrap_or_default();
-                    let asked = |all: &[&str], one| {
-                        let mut some = only
-                            .split_whitespace()
-                            .filter(|word| all.contains(word))
-                            .peekable();
-                        some.peek().is_none() || some.any(|word| word == one)
-                    };
-                    if !asked(&NAMES, name) || !asked(&["smallest", "full-hd", "large"], size) {
-                        continue;
-                    }
-                    let mut shown = if name == "none" { vec![] } else { rooms.clone() };
-                    if ["many", "between", "end"].contains(&name) {
-                        shown
-                            .extend((1..20).map(|number| {
-                                named(&format!("Room {number}"), "Ro", false, false, false, 0)
-                            }));
-                    }
-                    window.set_rooms(ModelRc::new(VecModel::from(shown)));
-                    window.set_open_room(rooms[0].clone());
-                    let home = [
-                        "none", "home", "letters", "many", "between", "end", "hint", "menu", "create",
-                    ]
-                    .contains(&name);
-                    window.set_open(if home { "".into() } else { "Sofá".into() });
-                    let settings = RoomSettings::get(&window);
-                    settings.set_page(match name {
-                        "general" | "changed" | "delete" => SettingsPage::General,
-                        "members" | "hand-over" => SettingsPage::Members,
-                        _ => SettingsPage::None,
-                    });
-                    settings.set_saved_name("Sofá".into());
-                    settings.set_name(if name == "changed" {
-                        "Sofá da sala".into()
-                    } else {
-                        "Sofá".into()
-                    });
-                    let person = |name: &str, letters: &str, tag: &str, joined: &str| Member {
-                        code: tag.into(),
-                        name: name.into(),
-                        initials: letters.into(),
-                        tag: tag.into(),
-                        joined: joined.into(),
-                        ..Default::default()
-                    };
-                    let mut people = vec![
-                        person("Hugo Barros", "HB", "CZ7Z-YB3S", "11 months ago"),
-                        person("Rafa", "R", "RAFA-0001", "3 weeks ago"),
-                        person("Júlia Prado", "JP", "K2M4-PQ7T", "2 days ago"),
-                        person("Caio", "C", "9XWT-H3NB", "Yesterday"),
-                    ];
-                    (people[0].owner, people[1].moderator) = (true, true);
-                    settings.set_members(ModelRc::new(VecModel::from(people)));
-                    window.set_may_invite(true);
-                    window.set_may_settings(true);
-                    window.set_in_room(match name {
-                        "none" => "".into(),
-                        "letters" => "Friday games".into(),
-                        _ => "Sofá".into(),
-                    });
-                    let _ = wait(300).await;
-                    // The bar's rooms and Home's, from the top.
-                    let down = match name {
-                        "between" => -160.0,
-                        "end" => -9000.0,
-                        _ => 0.0,
-                    };
-                    for x in [40.0, 600.0] {
-                        for delta_y in [9000.0, down] {
-                            window.window().dispatch_event(WindowEvent::PointerScrolled {
-                                position: slint::LogicalPosition::new(x, 330.0),
-                                delta_x: 0.0,
-                                delta_y,
-                            });
-                        }
-                    }
-                    let _ = wait(300).await;
-                    // The middle of Settings, and of my face under it.
-                    let part = if size == "smallest" { 1.0 } else { 1.2 };
-                    let up = if name == "hint" { 81.0 } else { 39.0 };
-                    let position = slint::LogicalPosition::new(38.0 * part, tall - up * part);
-                    let button = slint::platform::PointerEventButton::Left;
-                    let mouse = match name {
-                        "hint" => vec![WindowEvent::PointerMoved { position }],
-                        "menu" => vec![
-                            WindowEvent::PointerMoved { position },
-                            WindowEvent::PointerPressed { position, button },
-                            WindowEvent::PointerReleased { position, button },
-                        ],
-                        _ => vec![WindowEvent::PointerExited],
-                    };
-                    mouse
-                        .into_iter()
-                        .for_each(|event| window.window().dispatch_event(event));
-                    match name {
-                        "title" => press(&window, "Sofá, room menu"),
-                        "create" => window.invoke_ask_for_room(),
-                        "delete" => press(&window, "Delete the room…"),
-                        "hand-over" => press(&window, "Rafa's role: Moderator"),
-                        _ => {}
-                    }
-                    let _ = wait(900).await;
-                    let picture = window.window().take_snapshot().unwrap();
-                    image::RgbaImage::from_raw(
-                        picture.width(),
-                        picture.height(),
-                        picture.as_bytes().to_vec(),
-                    )
-                    .unwrap()
-                    .save(folder.join(format!("rooms-{name}-{size}.png")))
-                    .unwrap();
-                    if ["menu", "title", "create", "delete", "hand-over"].contains(&name) {
-                        let text = slint::platform::Key::Escape.into();
-                        window.window().dispatch_event(WindowEvent::KeyPressed { text });
-                        let _ = wait(400).await;
-                    }
-                }
+                window.window().dispatch_event(event);
             }
-            slint::quit_event_loop().unwrap();
-        })
-        .unwrap();
-        slint::run_event_loop().unwrap();
+            mock_elapsed_time(Duration::from_millis(500));
+            card.is_some()
+        };
+        assert_eq!((press(), chosen.get()), (true, 1));
+        window.set_open("ONE".into());
+        mock_elapsed_time(Duration::from_millis(500));
+        press();
+        // The keyboard was on the card: it isn't any more.
+        let text = SharedString::from(slint::platform::Key::Return);
+        window.window().dispatch_event(WindowEvent::KeyPressed { text });
+        assert_eq!(chosen.get(), 1);
+        window.set_open("".into());
+        mock_elapsed_time(Duration::from_millis(500));
+        press();
+        assert_eq!(chosen.get(), 2, "it's back");
     }
 }

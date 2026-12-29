@@ -1,4 +1,4 @@
-// The screens before Xovê is open: one column in the middle of the window, over the height lines. Everything in it is
+// The screens before Xovê is open: one column in the middle of the window, over the cloth. Everything in it is
 // sized by `part`, so it grows and shrinks with the window.
 import { Button, ButtonKind } from "button.slint";
 import { CodeBoxes } from "code.slint";
@@ -14,7 +14,7 @@ import { Colours, Motion, Sizes, Space, Type } from "tokens.slint";
 import { Words } from "words.slint";
 
 export component Column inherits Rectangle {
-    // The lines behind it, what the logo says, and whose banner the lines take their colours from.
+    // The cloth behind it, what the logo says, and whose banner the cloth takes its colours from.
     in property <Place> place;
     in property <MarkMood> mood;
     in property <image> banner-of;
