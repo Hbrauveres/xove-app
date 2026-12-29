@@ -191,7 +191,7 @@ fn settings_for(window: &AppWindow, name: &str) {
     let settings = RoomSettings::get(window);
     settings.set_page(match name {
         "general" | "changed" | "delete" => SettingsPage::General,
-        "members" | "hand-over" => SettingsPage::Members,
+        "members" | "hand-over" | "transfer" | "remove" => SettingsPage::Members,
         _ => SettingsPage::None,
     });
     settings.set_saved_name("Sofá".into());
@@ -212,9 +212,10 @@ fn settings_for(window: &AppWindow, name: &str) {
         person("Caio", "9XWT-H3NB", "Yesterday"),
     ];
     (people[0].owner, people[1].moderator) = (true, true);
+    people[1].picture = painted("RAFA0001");
     settings.set_members(ModelRc::new(VecModel::from(people)));
     window.set_may_invite(true);
-    window.set_may_settings(true);
+    window.set_may_settings(name != "leave");
 }
 
 /// How many points between these sides (left, top, right and bottom) aren't as they were.
@@ -273,6 +274,9 @@ fn pictures_of_rooms() {
                 "members",
                 "delete",
                 "hand-over",
+                "transfer",
+                "remove",
+                "leave",
             ] {
                 if !asked(&[name, &format!("{name}-{size}")]) {
                     continue;
@@ -300,9 +304,8 @@ fn pictures_of_rooms() {
                 window.set_rooms(ModelRc::new(VecModel::from(shown)));
                 window.set_open_room(rooms[if name == "other" { 3 } else { 0 }].clone());
                 window.set_open(match name {
-                    "room" | "title" | "general" | "changed" | "members" | "delete" | "hand-over" => {
-                        "Sofá".into()
-                    }
+                    "room" | "title" | "general" | "changed" | "members" | "delete" | "hand-over"
+                    | "transfer" | "remove" | "leave" => "Sofá".into(),
                     "other" => "Racing".into(),
                     _ => "".into(),
                 });
@@ -351,6 +354,16 @@ fn pictures_of_rooms() {
                     "create" => window.invoke_ask_for_room(),
                     "delete" => press(window, "Delete the room…"),
                     "hand-over" => press(window, "Rafa's role: Moderator"),
+                    "remove" => press(window, "Remove"),
+                    "transfer" | "leave" => {
+                        let (menu, row) = match name {
+                            "leave" => ("Sofá, room menu", "Leave room…"),
+                            _ => ("Rafa's role: Moderator", "Transfer ownership…"),
+                        };
+                        press(window, menu);
+                        wait(300).await;
+                        press(window, row);
+                    }
                     _ => {}
                 }
                 wait(900).await;
@@ -498,7 +511,18 @@ fn pictures_of_rooms() {
                         .collect();
                     println!("{step} {size}: {} frames, those over 8 ms: {slow:?}", made.len());
                 }
-                if ["menu", "title", "create", "delete", "hand-over"].contains(&name) {
+                if [
+                    "menu",
+                    "title",
+                    "create",
+                    "delete",
+                    "hand-over",
+                    "transfer",
+                    "remove",
+                    "leave",
+                ]
+                .contains(&name)
+                {
                     let text = slint::platform::Key::Escape.into();
                     window.window().dispatch_event(WindowEvent::KeyPressed { text });
                     wait(400).await;
