@@ -185,7 +185,7 @@ pub fn alone_in(file: &str, name: &str, test: fn()) {
         i_slint_backend_testing::init_integration_test_with_system_time();
         return test();
     }
-    let ended = Command::new(std::env::current_exe().unwrap())
+    let ended = Command::new(crate::watch::this_program().unwrap())
         .args([
             &format!("{file}::{name}"),
             "--exact",
