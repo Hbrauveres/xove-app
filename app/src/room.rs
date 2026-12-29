@@ -234,8 +234,8 @@ impl Inside {
             }
         });
         watching.on_show_all(all);
-        let hide = self.when(|state, ()| state.view.hide_corner());
-        watching.on_hide_corner(move || hide(()));
+        let fold = self.when(|state, folded| state.view.fold_corner(folded));
+        watching.on_fold_corner(fold);
         let sound = self.when(|state, (id, on): (SharedString, bool)| {
             for sound in state.sounds_of(&id) {
                 state.hearing.set_muted(sound, !on);
@@ -289,17 +289,21 @@ impl Inside {
             watching.invoke_kept();
             this.follow();
         });
-        let (shown, writes) = (window.as_weak(), Timer::default());
-        watching.on_set_glow_level(move |level| {
-            let Some(window) = shown.upgrade() else { return };
-            Watching::get(&window).set_glow_level(level);
-            // Written once it rests, not at every step of the way.
+        // Written once it rests, not at every step of the way.
+        let writes = Rc::new(Timer::default());
+        let rests = move |window: &AppWindow| {
             let shown = window.as_weak();
             writes.start(TimerMode::SingleShot, RESTS, move || {
                 if let Some(window) = shown.upgrade() {
                     Watching::get(&window).invoke_kept();
                 }
             });
+        };
+        let (shown, level_rests) = (window.as_weak(), rests.clone());
+        watching.on_set_glow_level(move |level| {
+            let Some(window) = shown.upgrade() else { return };
+            Watching::get(&window).set_glow_level(level);
+            level_rests(&window);
         });
         let (this, shown) = (self.clone(), window.as_weak());
         watching.on_set_folded(move |folded| {
@@ -309,20 +313,14 @@ impl Inside {
             watching.set_folded(folded);
             watching.invoke_kept();
         });
-        let (this, shown) = (self.clone(), window.as_weak());
-        watching.on_set_corner(move |right, low| {
-            let Some(window) = shown.upgrade() else { return };
-            this.glide(&window);
-            let watching = Watching::get(&window);
-            watching.set_corner_right(right);
-            watching.set_corner_low(low);
-        });
         let shown = window.as_weak();
-        watching.on_set_corner_size(move |size| {
+        watching.on_set_corner(move |across, down, size| {
             let Some(window) = shown.upgrade() else { return };
             let watching = Watching::get(&window);
+            watching.set_corner_across(across);
+            watching.set_corner_down(down);
             watching.set_corner_size(size);
-            watching.invoke_kept();
+            rests(&window);
         });
         let (this, shown) = (self.clone(), window.as_weak());
         watching.on_sized(
@@ -522,13 +520,17 @@ impl Inside {
         self.big_rows(state, &big);
         side_by_side(&models.small, &models.small_moving, small);
 
+        let other = state.view.other(streams);
+        let folded = other.is_some() && state.view.is_corner_folded();
+        watching.set_corner_folded(folded);
+        // Before it comes: the button says which one it is.
+        watching.set_corner_camera(other.is_some_and(|which| which.kind == Kind::Camera));
         let corner = state.view.corner(streams);
         let name = corner.as_ref().map(id).unwrap_or_default();
         if watching.get_corner() != name {
             watching.set_corner_moving(Moving::default());
             watching.set_corner(name);
         }
-        watching.set_corner_camera(corner.is_some_and(|which| which.kind == Kind::Camera));
         watching.set_quality(
             match state.quality {
                 Quality::Auto => "auto",

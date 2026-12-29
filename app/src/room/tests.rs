@@ -244,6 +244,16 @@ fn every_stream_is_side_by_side_and_one_that_ends_leaves() {
     assert!(room.seen().is_empty() && room.heard().is_empty() && rows(&room) == 0);
 }
 
+/// The mouse goes to the middle of a piece, and the piece answers.
+fn point_at(window: &AppWindow, piece: &str) {
+    let [x, y, wide, tall] = place(window, piece);
+    let position = slint::LogicalPosition::new(x + wide / 2.0, y + tall / 2.0);
+    window
+        .window()
+        .dispatch_event(WindowEvent::PointerMoved { position });
+    settle();
+}
+
 #[test]
 fn i_am_live_as_anyone_else_and_my_screen_is_among_the_others() {
     let room = Watched::new();
@@ -281,26 +291,56 @@ fn i_am_live_as_anyone_else_and_my_screen_is_among_the_others() {
 }
 
 #[test]
-fn the_other_thing_they_share_is_in_the_corner() {
+fn the_other_thing_they_share_is_over_the_stage_and_folds_into_a_button() {
     let room = Watched::new();
+    let (camera, screen) = ("Their camera, over the stage", "Their screen, over the stage");
     room.show(&now("BIA screen,BIA camera", &["BIA"]));
-    assert!(room.says("Their camera, in the corner"));
-    // Its buttons come with the mouse.
-    let near = |x| {
-        let position = slint::LogicalPosition::new(x, 300.0);
-        room.window
-            .window()
-            .dispatch_event(WindowEvent::PointerMoved { position });
-        settle();
-    };
-    near(700.0);
+    let at = place(&room.window, camera);
     press(&room.window, "Swap with the stage");
     settle();
-    assert!(room.says("Their screen, in the corner") && room.says("Bia's camera"));
-    near(705.0);
-    press(&room.window, "Hide it");
+    assert!(room.says(screen) && room.says("Bia's camera"));
+    assert_eq!(place(&room.window, screen), at, "it stays where it was");
+    drag(&room.window, screen, [600.0, 400.0]);
+    away(&room.window);
+    let at = place(&room.window, screen);
+    press(&room.window, "Minimize");
     settle();
-    assert!(!room.says("Their screen, in the corner"));
+    assert!(!room.says(screen));
+    let downloads = |room: &Watched| room.seen().iter().filter(|(which, _)| which == "BIA screen").count();
+    let folded = downloads(&room);
+    press(&room.window, "Show their screen");
+    settle();
+    assert_eq!(place(&room.window, screen), at, "it opens where it was");
+    assert_eq!(downloads(&room), folded + 1, "folded, it isn't downloaded");
+    assert!(!room.says("Show their screen"));
+}
+
+#[test]
+fn the_small_one_rises_under_the_mouse_and_settles_when_it_leaves() {
+    let room = Watched::new();
+    let camera = "Their camera, over the stage";
+    room.show(&now("BIA screen,BIA camera", &["BIA"]));
+    let rests = place(&room.window, camera);
+    point_at(&room.window, camera);
+    let up = place(&room.window, camera);
+    assert!(up[1] < rests[1] && up[2] > rests[2], "{rests:?} {up:?}");
+    assert!((up[1] + up[3] - rests[1] - rests[3]).abs() < 0.1, "its foot stays");
+    away(&room.window);
+    assert_eq!(place(&room.window, camera), rests);
+    // Also when it goes from under the mouse by itself.
+    point_at(&room.window, camera);
+    Watching::get(&room.window).invoke_set_corner(0.0, 1.0, 0.24);
+    away(&room.window);
+    assert_eq!(place(&room.window, camera)[2], rests[2]);
+    point_at(&room.window, "Swap with the stage");
+    away(&room.window);
+    assert_eq!(place(&room.window, camera)[2], rests[2]);
+}
+
+/// The mouse leaves the window.
+fn away(window: &AppWindow) {
+    window.window().dispatch_event(WindowEvent::PointerExited);
+    settle();
 }
 
 #[test]
@@ -464,27 +504,20 @@ fn a_big_one_dragged_to_the_row_leaves_the_others_and_anywhere_else_it_stays() {
 }
 
 #[test]
-fn the_corner_goes_where_its_taken_and_stays_there_in_another_stream() {
+fn the_small_one_goes_anywhere_on_the_stage_and_never_past_its_edge() {
     let room = Watched::new();
-    let camera = "Their camera, in the corner";
+    let camera = "Their camera, over the stage";
     let streams = "BIA screen,BIA camera,LEO screen,LEO camera";
     room.show(&now(streams, &["BIA", "LEO"]));
-    let [stage_x, stage_y, wide, tall] = place(&room.window, "Bia's screen");
-    let middle = [stage_x + wide / 2.0, stage_y + tall / 2.0];
-    // Whether it's on the right, and whether it's low.
-    let corner = |room: &Watched| {
-        let [x, y, wide, tall] = place(&room.window, camera);
-        [x + wide / 2.0 > middle[0], y + tall / 2.0 > middle[1]]
-    };
-    assert_eq!(corner(&room), [true, false]);
-    // It's under the mouse all the way, though it moves with it.
-    let [x, y, w, h] = place(&room.window, camera);
-    let from = [x + w / 2.0, y + h / 2.0];
+    let stage = place(&room.window, "Bia's screen");
+    let middle = |[x, y, w, h]: [f32; 4]| [x + w / 2.0, y + h / 2.0];
+    // It rises under the mouse, and is there all the way.
+    point_at(&room.window, camera);
+    let from = middle(place(&room.window, camera));
     let to = [from[0] - 200.0, from[1] + 90.0];
     let at = |[x, y]: [f32; 2]| slint::LogicalPosition::new(x, y);
     let button = PointerEventButton::Left;
     let window = room.window.window();
-    window.dispatch_event(WindowEvent::PointerMoved { position: at(from) });
     window.dispatch_event(WindowEvent::PointerPressed {
         position: at(from),
         button,
@@ -492,29 +525,38 @@ fn the_corner_goes_where_its_taken_and_stays_there_in_another_stream() {
     for part in [0.2, 0.5, 0.8, 1.0] {
         let now = [0, 1].map(|side| from[side] + (to[side] - from[side]) * part);
         window.dispatch_event(WindowEvent::PointerMoved { position: at(now) });
-        let [x, y, w, h] = place(&room.window, camera);
-        let away = [x + w / 2.0 - now[0], y + h / 2.0 - now[1]];
-        assert!(
-            away.iter().all(|side| side.abs() < 1.0),
-            "{away:?} from the mouse"
-        );
+        let there = middle(place(&room.window, camera));
+        let off = [there[0] - now[0], there[1] - now[1]];
+        assert!(off.iter().all(|side| side.abs() < 1.0), "{off:?} from the mouse");
     }
     window.dispatch_event(WindowEvent::PointerReleased {
         position: at(to),
         button,
     });
     settle();
-    assert_eq!(
-        corner(&room),
-        [true, false],
-        "nearer to where it was, it goes back"
-    );
-    drag(&room.window, camera, [stage_x + 60.0, stage_y + tall - 60.0]);
-    assert_eq!(corner(&room), [false, true]);
+    let there = middle(place(&room.window, camera));
+    assert!((there[0] - to[0]).abs() < 1.0 && (there[1] - to[1]).abs() < 1.0);
     assert!(room.says("Bia's screen"), "that wasn't a press");
+    let inside = |[x, y, w, h]: [f32; 4]| {
+        x >= stage[0] && y >= stage[1] && x + w <= stage[0] + stage[2] && y + h <= stage[1] + stage[3]
+    };
+    for corner in [[0.0, 0.0], [1280.0, 0.0], [1280.0, 720.0], [0.0, 720.0]] {
+        drag(&room.window, camera, corner);
+        assert!(inside(place(&room.window, camera)), "{corner:?}");
+    }
+    away(&room.window);
+    let kept = place(&room.window, camera);
     press(&room.window, "Watch Leo's screen");
     settle();
-    assert_eq!(corner(&room), [false, true]);
+    assert_eq!(place(&room.window, camera), kept, "the same in another stream");
+    // It keeps its side when the window changes size.
+    room.window
+        .window()
+        .set_size(slint::LogicalSize::new(1600.0, 900.0));
+    settle();
+    let stage = place(&room.window, "Leo's screen");
+    let [x, y, _, h] = place(&room.window, camera);
+    assert!((x - stage[0]) < 20.0 && stage[1] + stage[3] - y - h < 20.0);
 }
 
 #[test]
@@ -653,44 +695,101 @@ fn the_switch_keeps_its_place_and_is_level_with_the_small_ones() {
     assert_eq!(place(&room.window, one), alone, "with many");
 }
 
+/// The button goes down at one place and up at another.
+fn pull(window: &AppWindow, from: [f32; 2], to: [f32; 2]) {
+    let at = |[x, y]: [f32; 2]| slint::LogicalPosition::new(x, y);
+    let button = PointerEventButton::Left;
+    let window = window.window();
+    window.dispatch_event(WindowEvent::PointerMoved { position: at(from) });
+    settle();
+    window.dispatch_event(WindowEvent::PointerPressed {
+        position: at(from),
+        button,
+    });
+    for part in [0.3, 0.7, 1.0] {
+        let now = [0, 1].map(|side| from[side] + (to[side] - from[side]) * part);
+        window.dispatch_event(WindowEvent::PointerMoved { position: at(now) });
+    }
+    window.dispatch_event(WindowEvent::PointerReleased {
+        position: at(to),
+        button,
+    });
+    window.dispatch_event(WindowEvent::PointerExited);
+    settle();
+}
+
 #[test]
-fn the_small_one_in_the_corner_is_pulled_bigger_and_smaller_and_keeps_its_shape() {
+fn the_small_one_is_pulled_by_any_side_or_corner_and_keeps_its_shape() {
     let room = Watched::new();
-    let camera = "Their camera, in the corner";
+    let camera = "Their camera, over the stage";
     room.show(&now("BIA screen,BIA camera", &["BIA"]));
     let watching = Watching::get(&room.window);
-    let [stage_x, stage_y, stage, tall] = place(&room.window, "Bia's screen");
-    // Where it's fixed, and the corner that's free.
-    for (right, low) in [(true, false), (true, true), (false, true), (false, false)] {
-        watching.set_corner_size(0.24);
-        watching.invoke_set_corner(right, low);
+    let stage = place(&room.window, "Bia's screen");
+    let shape = 16.0 / 9.0;
+    for (across, down) in [
+        (1, 1),
+        (1, -1),
+        (-1, 1),
+        (-1, -1),
+        (1, 0),
+        (-1, 0),
+        (0, 1),
+        (0, -1),
+    ] {
+        watching.invoke_set_corner(0.5, 0.5, 0.24);
         settle();
-        let before = place(&room.window, camera);
-        let [x, y, w, h] = place(&room.window, "Its size");
-        let to = |far: f32| {
-            let across = if right { -far } else { far };
-            let down = if low { -far } else { far } * 9.0 / 16.0;
-            [x + w / 2.0 + across, y + h / 2.0 + down]
-        };
-        drag(&room.window, "Its size", to(80.0));
-        let after = place(&room.window, camera);
-        assert!((after[2] - before[2] - 80.0).abs() < 1.0, "{before:?} {after:?}");
-        assert!((after[2] / after[3] - 16.0 / 9.0).abs() < 0.01);
-        let fixed = |[x, y, w, h]: [f32; 4]| [if right { x + w } else { x }, if low { y + h } else { y }];
-        let moved = [0, 1].map(|side| (fixed(before)[side] - fixed(after)[side]).abs());
-        assert!(moved.iter().all(|by| *by < 1.0), "it stays in its corner");
+        let [x, y, w, h] = place(&room.window, camera);
+        let (across, down) = (across as f32, down as f32);
+        let from = [
+            x + w / 2.0 + across * (w / 2.0 - 2.0),
+            y + h / 2.0 + down * (h / 2.0 - 2.0),
+        ];
+        let more = 64.0;
+        let to = [from[0] + across * more, from[1] + down * more / shape];
+        pull(&room.window, from, to);
+        let [x2, y2, w2, h2] = place(&room.window, camera);
+        assert!((w2 - w - more).abs() < 1.0, "{across} {down}: {w} became {w2}");
+        assert!((w2 / h2 - shape).abs() < 0.01);
+        // The other side is where it was, and a side that nobody pulled grows both ways.
+        let fixed = |at: f32, long: f32, by: f32| at + long * (1.0 - by) / 2.0;
+        assert!((fixed(x, w, across) - fixed(x2, w2, across)).abs() < 1.0);
+        assert!((fixed(y, h, down) - fixed(y2, h2, down)).abs() < 1.0);
         assert!(room.says("Bia's screen"), "that wasn't a press");
     }
-    drag(&room.window, "Its size", [stage_x + stage, stage_y + tall]);
+    // As big as the stage, and never past it; and never too small to see.
+    let corner = |[x, y, w, h]: [f32; 4]| [x + w - 2.0, y + h - 2.0];
+    pull(&room.window, corner(place(&room.window, camera)), [1280.0, 720.0]);
+    let [x, y, w, h] = place(&room.window, camera);
+    assert!(x + w <= stage[0] + stage[2] && y + h <= stage[1] + stage[3]);
+    pull(&room.window, corner([x, y, w, h]), [x, y]);
+    let least = place(&room.window, camera)[2];
+    assert!((least / stage[2] - 0.14).abs() < 0.01, "{least}");
+}
+
+#[test]
+fn the_keyboard_moves_the_small_one_and_changes_its_size() {
+    let room = Watched::new();
+    let camera = "Their camera, over the stage";
+    room.show(&now("BIA screen,BIA camera", &["BIA"]));
+    let watching = Watching::get(&room.window);
+    let size = ElementHandle::find_by_accessible_label(&room.window, "Its size")
+        .next()
+        .unwrap();
+    let before = place(&room.window, camera);
+    size.invoke_accessible_increment_action();
+    settle();
+    assert!((watching.get_corner_size() - 0.29).abs() < 0.001);
+    let after = place(&room.window, camera);
+    assert!(after[2] > before[2]);
     assert!(
-        (place(&room.window, camera)[2] / stage - 0.45).abs() < 0.01,
-        "the most"
+        (after[0] + after[2] - before[0] - before[2]).abs() < 1.0,
+        "from its side"
     );
-    drag(&room.window, "Its size", [stage_x, stage_y]);
-    assert!(
-        (place(&room.window, camera)[2] / stage - 0.14).abs() < 0.01,
-        "the least"
-    );
+    for _ in 0..30 {
+        size.invoke_accessible_decrement_action();
+    }
+    settle();
+    assert!((watching.get_corner_size() - 0.14).abs() < 0.001);
 }
 
 #[test]

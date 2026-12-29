@@ -48,8 +48,8 @@ struct Many {
 pub struct View {
     stage: Option<Which>,
     many: Option<Many>,
-    /// The small picture in the stage's corner was put away.
-    corner_hidden: bool,
+    /// The small picture over the stage was folded into its button.
+    corner_folded: bool,
 }
 
 impl View {
@@ -98,13 +98,15 @@ impl View {
         }
     }
 
-    /// The other thing that the one on the stage shares, small in its corner.
+    /// The other thing that the one on the stage shares.
+    pub fn other(&self, streams: &[Stream]) -> Option<Which> {
+        let stage = self.stage.as_ref().filter(|_| !self.is_many())?;
+        Some(stage.other()).filter(|which| which.is_live(streams))
+    }
+
+    /// The same one, while it shows, small over the stage.
     pub fn corner(&self, streams: &[Stream]) -> Option<Which> {
-        let other = self
-            .stage
-            .as_ref()
-            .filter(|_| !self.is_many() && !self.corner_hidden)?;
-        Some(other.other()).filter(|which| which.is_live(streams))
+        self.other(streams).filter(|_| !self.corner_folded)
     }
 
     /// The previews, one for each person, with what they share: who came first comes first, so nothing moves under the
@@ -151,7 +153,7 @@ impl View {
             self.add(which);
         } else {
             if self.stage.as_ref().is_some_and(|stage| stage.code != which.code) {
-                self.corner_hidden = false;
+                self.corner_folded = false;
             }
             self.stage = Some(which);
         }
@@ -199,8 +201,12 @@ impl View {
         }
     }
 
-    pub fn hide_corner(&mut self) {
-        self.corner_hidden = true;
+    pub fn is_corner_folded(&self) -> bool {
+        self.corner_folded
+    }
+
+    pub fn fold_corner(&mut self, folded: bool) {
+        self.corner_folded = folded;
     }
 }
 
@@ -269,7 +275,7 @@ pub mod tests {
     }
 
     #[test]
-    fn the_camera_beside_a_screen_is_in_the_corner_until_its_put_away() {
+    fn the_camera_beside_a_screen_is_over_it_until_its_folded() {
         let live = streams("BIA screen,BIA camera,LEO screen,LEO camera");
         let mut view = View::default().after(&live);
         assert_eq!(view.corner(&live), Some(which("BIA camera")));
@@ -279,9 +285,13 @@ pub mod tests {
             Some(which("BIA screen")),
             "they changed places"
         );
-        view.hide_corner();
+        view.fold_corner(true);
         view.pick(which("BIA screen"));
         assert_eq!(view.corner(&live), None);
+        assert_eq!(view.other(&live), Some(which("BIA camera")), "its button knows");
+        view.fold_corner(false);
+        assert_eq!(view.corner(&live), Some(which("BIA camera")));
+        view.fold_corner(true);
         view.pick(which("LEO screen"));
         assert_eq!(
             view.corner(&live),

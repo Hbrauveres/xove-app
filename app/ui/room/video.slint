@@ -1,0 +1,38 @@
+// A stream's picture, whole and in its own shape.
+import { App, Colours, FadesIn, Space, Type, Words } from "@design";
+import { Moving } from "watching.slint";
+import { Spinner } from "controls.slint";
+
+export component Video inherits Rectangle {
+    in property <Moving> moving;
+    in property <length> corner;
+    in property <string> loading;
+    // Nothing is on its way: it only says what it is.
+    in property <bool> rests;
+    in property <length> wide: self.width;
+    private property <float> shape: root.moving.shape > 0 ? root.moving.shape : 16 / 9;
+    background: Colours.panel;
+    border-radius: root.corner;
+    clip: true;
+    if root.moving.shape > 0: FadesIn {
+        width: min(root.width, root.height * root.shape);
+        height: self.width / root.shape;
+        Image { width: 100%; height: 100%; source: root.moving.picture; image-fit: fill; }
+    }
+    if root.moving.shape == 0 && root.loading != "": FadesIn {
+        VerticalLayout {
+            alignment: center;
+            spacing: Space.wide * App.part;
+            if !root.rests: HorizontalLayout { alignment: center; Spinner { } }
+            Words {
+                text: root.loading;
+                style: Type.sized(Type.text, App.part);
+                color: Colours.text-mid;
+                horizontal-alignment: center;
+                overflow: elide;
+                accessible-role: text;
+                accessible-label: self.text;
+            }
+        }
+    }
+}

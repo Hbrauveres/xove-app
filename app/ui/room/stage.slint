@@ -3,7 +3,9 @@
 import { App, Colours, EntryKind, FadesIn, Icons, Initials, Keyboard, Motion, PopMenu, Press, Sizes, Slider, Space, Type, Words } from "@design";
 import { ShareTools, Sharing } from "../sharing.slint";
 import { BigStream, Moving, RoomSizes, TileAt, Watching } from "watching.slint";
-import { Glass, LiveChip, RoundButton, Spinner } from "controls.slint";
+import { Glass, LiveChip, RoundButton } from "controls.slint";
+import { Corner, CornerButton } from "corner.slint";
+import { Video } from "video.slint";
 
 // The picture, whole, in its own shape, and the light around it.
 export component Light inherits Rectangle {
@@ -23,40 +25,6 @@ export component Light inherits Rectangle {
         source: root.moving.light;
         image-fit: fill;
         opacity: root.shown;
-    }
-}
-
-export component Video inherits Rectangle {
-    in property <Moving> moving;
-    in property <length> corner;
-    in property <string> loading;
-    // Nothing is on its way: it only says what it is.
-    in property <bool> rests;
-    in property <length> wide: self.width;
-    private property <float> shape: root.moving.shape > 0 ? root.moving.shape : 16 / 9;
-    background: Colours.panel;
-    border-radius: root.corner;
-    clip: true;
-    if root.moving.shape > 0: FadesIn {
-        width: min(root.width, root.height * root.shape);
-        height: self.width / root.shape;
-        Image { width: 100%; height: 100%; source: root.moving.picture; image-fit: fill; }
-    }
-    if root.moving.shape == 0 && root.loading != "": FadesIn {
-        VerticalLayout {
-            alignment: center;
-            spacing: Space.wide * App.part;
-            if !root.rests: HorizontalLayout { alignment: center; Spinner { } }
-            Words {
-                text: root.loading;
-                style: Type.sized(Type.text, App.part);
-                color: Colours.text-mid;
-                horizontal-alignment: center;
-                overflow: elide;
-                accessible-role: text;
-                accessible-label: self.text;
-            }
-        }
     }
 }
 
@@ -234,7 +202,7 @@ component Big inherits Placed {
                 { kind: EntryKind.option, id: "auto", text: @tr("Auto"), note: Watching.quality-now == "" ? "" : @tr("{} now", Watching.quality-now), on: Watching.quality == "auto", title: @tr("Quality, only for me") },
                 { kind: EntryKind.option, id: "1080", text: "1080p", on: Watching.quality == "1080" },
                 { kind: EntryKind.option, id: "720", text: "720p", on: Watching.quality == "720" },
-                { kind: EntryKind.toggle, id: "glow", text: @tr("Stage glow"), icon: Icons.sliders, under: @tr("colours around the stream"), on: Watching.glow, line: true },
+                { kind: EntryKind.toggle, id: "glow", text: @tr("Stage glow"), icon: Icons.glow, under: @tr("colours around the stream"), on: Watching.glow, line: true },
                 { kind: EntryKind.slider, id: "glow-level", text: @tr("Stage glow's strength"), off: !Watching.glow },
             ];
             level: Watching.glow-level;
@@ -261,122 +229,6 @@ component Big inherits Placed {
     }
 }
 
-// The other thing that the one on the stage shares, in a corner. It can be taken to another corner.
-component Corner inherits Rectangle {
-    private property <float> part: App.part;
-    private property <length> away: Space.wide * root.part;
-    in property <bool> awake;
-    in property <length> parent-wide;
-    in property <length> parent-tall;
-    private property <bool> held: press.moving;
-    // The controls at the foot of the stage stay free.
-    private property <length> low: root.parent-tall - self.height - root.away - (RoomSizes.pill + Space.small) * root.part;
-    private property <length> high: root.away + (Watching.corner-right ? 0px : (RoomSizes.pill + Space.small) * root.part);
-    private property <length> right: root.parent-wide - self.width - root.away;
-    // A part of the stage, with nothing left around it. A narrow one is as tall as a wide one would be.
-    private property <float> shape: Watching.corner-moving.shape > 0 ? Watching.corner-moving.shape : 16 / 9;
-    private property <float> narrow: min(1, root.shape * 9 / 16);
-    // Its free corner stays under the mouse, as near as its shape lets it.
-    private property <length> pulled-x: Watching.corner-right ? -grip.moved-x : grip.moved-x;
-    private property <length> pulled-y: Watching.corner-low ? -grip.moved-y : grip.moved-y;
-    private property <float> asked: (root.pulled-x + root.pulled-y / root.shape) / (1 + 1 / (root.shape * root.shape)) / (root.parent-wide * root.narrow);
-    private property <float> size: grip.moving ? root.within(Watching.corner-size + root.asked) : Watching.corner-size;
-    pure function within(size: float) -> float { clamp(size, RoomSizes.corner-least, RoomSizes.corner-most) }
-    function step(by: float) { Watching.set-corner-size(root.within(Watching.corner-size + by)); }
-    width: root.parent-wide * root.size * root.narrow;
-    height: self.width / root.shape;
-    // How far along its ways it is: what glides, so that its fixed corner stays where it is while its size changes.
-    private property <length> way: max(1px, root.right - root.away);
-    private property <length> fall: max(1px, root.low - root.high);
-    private property <float> across: root.held ? clamp((Watching.corner-right ? root.right : root.away) + press.moved-x - root.away, 0px, root.way) / root.way : Watching.corner-right ? 1 : 0;
-    private property <float> down: root.held ? (clamp((Watching.corner-low ? root.low : root.high) + press.moved-y, root.away, root.parent-tall - self.height - root.away) - root.high) / root.fall : Watching.corner-low ? 1 : 0;
-    x: root.away + root.across * root.way;
-    y: root.high + root.down * root.fall;
-    animate across, down { duration: root.held || !Watching.glides ? 0ms : Motion.flip; easing: ease-out-quart; }
-    border-radius: RoomSizes.corner-corner * root.part;
-    background: Colours.panel;
-    drop-shadow-color: Colours.shadow;
-    drop-shadow-blur: Space.wide;
-    accessible-role: button;
-    accessible-label: Watching.corner-camera ? @tr("Their camera, in the corner") : @tr("Their screen, in the corner");
-    accessible-action-default => { press.act(); }
-    Video { moving: Watching.corner-moving; corner: root.border-radius; }
-    Rectangle { border-radius: root.border-radius; border-width: Sizes.line; border-color: press.pointed ? Colours.white : Colours.veil-line; animate border-color { duration: Motion.touch; } }
-    press := Press {
-        corner: root.border-radius;
-        moves: true;
-        done => { Watching.pick(Watching.corner); }
-        let-go(x, y) => {
-            Watching.glides = true;
-            Watching.set-corner(root.x + root.width / 2 > root.parent-wide / 2, root.y + root.height / 2 > root.parent-tall / 2);
-        }
-    }
-    // Pulled by the corner that points into the stage.
-    private property <bool> grip-right: !Watching.corner-right;
-    private property <bool> grip-low: !Watching.corner-low;
-    if root.awake || press.pointed || grip.pointed || grip.moving || grip.ringed: FadesIn {
-        x: root.grip-right ? parent.width - self.width : 0px;
-        y: root.grip-low ? parent.height - self.height : 0px;
-        width: RoomSizes.corner-grip * root.part;
-        height: self.width;
-        clip: true;
-        // The edge itself, thicker around that corner.
-        Rectangle {
-            x: root.grip-right ? parent.width - self.width : 0px;
-            y: root.grip-low ? parent.height - self.height : 0px;
-            width: 2 * parent.width;
-            height: self.width;
-            border-radius: root.border-radius;
-            border-width: RoomSizes.corner-grip-line * root.part;
-            border-color: grip.pointed || grip.moving ? Colours.white : Colours.white.with-alpha(0.6);
-            animate border-color { duration: Motion.touch; }
-        }
-    }
-    Rectangle {
-        x: root.grip-right ? parent.width - self.width : 0px;
-        y: root.grip-low ? parent.height - self.height : 0px;
-        width: RoomSizes.corner-grip * root.part;
-        height: self.width;
-        accessible-role: slider;
-        accessible-label: @tr("Its size");
-        accessible-value: Math.round(Watching.corner-size * 100);
-        accessible-value-minimum: RoomSizes.corner-least * 100;
-        accessible-value-maximum: RoomSizes.corner-most * 100;
-        accessible-value-step: RoomSizes.corner-step * 100;
-        accessible-action-increment => { root.step(RoomSizes.corner-step); }
-        accessible-action-decrement => { root.step(-RoomSizes.corner-step); }
-        grip := Press {
-            corner: RoomSizes.corner-corner * root.part;
-            moves: true;
-            cursor: Watching.corner-right != Watching.corner-low ? MouseCursor.nesw-resize : MouseCursor.nwse-resize;
-            let-go(x, y) => { Watching.set-corner-size(root.size); }
-            key(event) => {
-                if event.text == Key.UpArrow || event.text == Key.RightArrow {
-                    root.step(RoomSizes.corner-step);
-                    return accept;
-                }
-                if event.text == Key.DownArrow || event.text == Key.LeftArrow {
-                    root.step(-RoomSizes.corner-step);
-                    return accept;
-                }
-                reject
-            }
-        }
-    }
-    if root.awake || press.pointed || grip.pointed: FadesIn {
-        // Never on the corner that it's pulled by.
-        x: root.grip-right && !root.grip-low ? Space.tiny * root.part : parent.width - self.width - Space.tiny * root.part;
-        y: Space.tiny * root.part;
-        width: tools.preferred-width;
-        height: tools.preferred-height;
-        tools := HorizontalLayout {
-            spacing: Space.hair * root.part;
-            Glass { tall: 24px; width: self.height; RoundButton { size: 22px; icon-size: Sizes.icon-small; icon: Icons.swap; name: @tr("Swap with the stage"); clicked => { Watching.pick(Watching.corner); } } }
-            Glass { tall: 24px; width: self.height; RoundButton { size: 22px; icon-size: Sizes.icon-small; icon: Icons.close; name: @tr("Hide it"); clicked => { Watching.hide-corner(); } } }
-        }
-    }
-}
-
 export component Stage inherits Rectangle {
     // A small stream is over it, on its way in.
     in property <bool> waits;
@@ -393,7 +245,11 @@ export component Stage inherits Rectangle {
     // The mouse moved a moment ago, or it's on a control, or the keyboard is in use.
     private property <bool> moved;
     private property <bool> held;
-    private property <bool> awake: root.moved || root.held || Keyboard.in-use;
+    private property <bool> on-corner;
+    private property <bool> awake: root.moved || root.held || root.on-corner || Keyboard.in-use;
+    // The small one was opened from its button, or folded, with the keyboard.
+    private property <bool> unfolds;
+    private property <bool> by-keys;
     private property <TileAt> one: Watching.tile(1, 0, root.width, root.height, 0px);
     function wake() {
         root.moved = true;
@@ -442,7 +298,28 @@ export component Stage inherits Rectangle {
         y: root.one.y;
         width: root.one.width;
         height: root.one.height;
-        Corner { awake: root.awake; parent-wide: parent.width; parent-tall: parent.height; }
+        Corner {
+            stage-wide: parent.width;
+            stage-tall: parent.height;
+            unfolds: root.unfolds;
+            came => { root.unfolds = false; }
+            folded => {
+                root.by-keys = Keyboard.in-use;
+                Watching.fold-corner(true);
+            }
+        }
+    }
+    if Watching.corner-folded && !Watching.many: CornerButton {
+        x: root.one.x + root.one.width - self.width - Space.wide * App.part;
+        y: root.one.y + Space.wide * App.part;
+        awake: root.awake;
+        takes-the-keyboard: root.by-keys;
+        changed near => { root.on-corner = self.near; }
+        clicked => {
+            root.on-corner = false;
+            root.unfolds = true;
+            Watching.fold-corner(false);
+        }
     }
     if root.waits: FadesIn {
         accessible-role: text;

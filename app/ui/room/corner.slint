@@ -1,0 +1,274 @@
+// The other thing that the one on the stage shares, small over it. It's anywhere on the stage, and as big as the person
+// wants. Folded, it's a button in the stage's corner that opens it again where it was.
+import { App, Colours, FadesIn, Icon, Icons, Keyboard, Motion, Press, Sizes, Space } from "@design";
+import { RoomSizes, Watching } from "watching.slint";
+import { Glass, RoundButton } from "controls.slint";
+import { Video } from "video.slint";
+
+// A side or a corner of it, which it's pulled by: -1 is the left or the top, 1 the right or the bottom.
+struct Side { across: int, down: int }
+
+component Edge inherits TouchArea {
+    in property <Side> side;
+    in property <length> thick;
+    // Of the whole piece.
+    in property <length> of-wide;
+    in property <length> of-tall;
+    // A corner reaches further along both of its sides, so it's easy to take hold of.
+    private property <length> reach: 2 * root.thick;
+    private property <length> from-x;
+    private property <length> from-y;
+    callback taken();
+    callback pulled(x: length, y: length);
+    callback let-go();
+    width: root.side.across == 0 ? root.of-wide - 2 * root.reach : root.side.down == 0 ? root.thick : root.reach;
+    height: root.side.down == 0 ? root.of-tall - 2 * root.reach : root.side.across == 0 ? root.thick : root.reach;
+    x: root.side.across == 0 ? root.reach : root.side.across < 0 ? 0px : root.of-wide - self.width;
+    y: root.side.down == 0 ? root.reach : root.side.down < 0 ? 0px : root.of-tall - self.height;
+    mouse-cursor: root.side.across == 0 ? MouseCursor.ns-resize : root.side.down == 0 ? MouseCursor.ew-resize : root.side.across == root.side.down ? MouseCursor.nwse-resize : MouseCursor.nesw-resize;
+    pointer-event(event) => {
+        if event.button == PointerEventButton.left && event.kind == PointerEventKind.down {
+            Keyboard.in-use = false;
+            root.from-x = self.absolute-position.x + self.mouse-x;
+            root.from-y = self.absolute-position.y + self.mouse-y;
+            root.taken();
+        } else if event.kind == PointerEventKind.up || event.kind == PointerEventKind.cancel {
+            root.let-go();
+        }
+    }
+    moved => { root.pulled(self.absolute-position.x + self.mouse-x - root.from-x, self.absolute-position.y + self.mouse-y - root.from-y); }
+}
+
+// Cut into the picture: a dark line with the light on its lower edge.
+component Grip inherits Rectangle {
+    width: RoomSizes.corner-grip * App.part;
+    height: self.width;
+    Icon { y: RoomSizes.corner-grip-edge * App.part; shape: Icons.grip; size: root.width; line: 1.85; color: Colours.white.with-alpha(0.45); }
+    Icon { y: 0; shape: Icons.grip; size: root.width; line: 2.4; color: Colours.ground.with-alpha(0.5); }
+}
+
+export component Corner inherits Rectangle {
+    private property <float> part: App.part;
+    in property <length> stage-wide;
+    in property <length> stage-tall;
+    // It was opened from its button, and comes out of it.
+    in property <bool> unfolds;
+    callback came();
+    callback folded();
+
+    // What it never goes past, so that there's room for it to rise.
+    private property <length> away: Space.normal * root.part;
+    private property <float> shape: Watching.corner-moving.shape > 0 ? Watching.corner-moving.shape : 16 / 9;
+    // A narrow one is as tall as a wide one would be.
+    private property <length> whole: root.stage-wide * min(1, root.shape * 9 / 16);
+    private property <length> most: min(root.stage-wide - 2 * root.away, (root.stage-tall - 2 * root.away) * root.shape);
+    private property <length> least: min(root.whole * RoomSizes.corner-least, root.most);
+
+    // Where it is while nobody holds it: how far along the room there is. What the keyboard does glides; a window that
+    // changes size takes it along at once.
+    private property <bool> steps;
+    private property <float> size: Watching.corner-size;
+    private property <float> across: Watching.corner-across;
+    private property <float> down: Watching.corner-down;
+    animate size, across, down { duration: root.steps ? Motion.flip : 0ms; easing: ease-out-quart; }
+    private property <length> rest-wide: clamp(root.whole * root.size, root.least, root.most);
+    private property <length> rest-x: root.away + root.across * root.way(root.rest-wide);
+    private property <length> rest-y: root.away + root.down * root.fall(root.rest-wide);
+    pure function way(wide: length) -> length { max(0px, root.stage-wide - wide - 2 * root.away) }
+    pure function fall(wide: length) -> length { max(0px, root.stage-tall - wide / root.shape - 2 * root.away) }
+
+    // As it was when it was taken by a side, and what it is now. The opposite side stays where it is.
+    private property <bool> pulling;
+    private property <Side> by;
+    private property <length> from-x;
+    private property <length> from-y;
+    private property <length> from-wide;
+    private property <length> pulled-x;
+    private property <length> pulled-y;
+    private property <length> room-across: root.by.across == 0 ? root.most : root.by.across > 0 ? root.stage-wide - root.away - root.from-x : root.from-x + root.from-wide - root.away;
+    private property <length> room-down: root.by.down == 0 ? root.most : (root.by.down > 0 ? root.stage-tall - root.away - root.from-y : root.from-y + root.from-wide / root.shape - root.away) * root.shape;
+    private property <length> asked: (root.by.across * root.pulled-x + root.by.down * root.pulled-y / root.shape) / (abs(root.by.across) + abs(root.by.down) / (root.shape * root.shape));
+    private property <length> pulled-wide: max(root.least, min(root.from-wide + root.asked, root.most, root.room-across, root.room-down));
+    private property <length> grown: root.pulled-wide - root.from-wide;
+
+    private property <length> wide: root.pulling ? root.pulled-wide : root.rest-wide;
+    private property <length> tall: root.wide / root.shape;
+    private property <length> left: root.pulling ? root.kept(root.from-x - root.grown * (1 - root.by.across) / 2, root.way(root.wide)) : press.moving ? root.kept(root.rest-x + press.moved-x, root.way(root.wide)) : root.rest-x;
+    private property <length> top: root.pulling ? root.kept(root.from-y - root.grown / root.shape * (1 - root.by.down) / 2, root.fall(root.wide)) : press.moving ? root.kept(root.rest-y + press.moved-y, root.fall(root.wide)) : root.rest-y;
+    pure function kept(at: length, room: length) -> length { clamp(at, root.away, root.away + room) }
+
+    function keep() {
+        let across = root.way(root.wide) > 0px ? (root.left - root.away) / root.way(root.wide) : Watching.corner-across;
+        let down = root.fall(root.wide) > 0px ? (root.top - root.away) / root.fall(root.wide) : Watching.corner-down;
+        root.steps = false;
+        Watching.set-corner(across, down, root.wide / root.whole);
+    }
+    function step(across: float, down: float, size: float) {
+        root.steps = true;
+        Watching.set-corner(clamp(Watching.corner-across + across, 0, 1), clamp(Watching.corner-down + down, 0, 1), clamp(Watching.corner-size + size, root.least / root.whole, root.most / root.whole));
+    }
+
+    // 0 is folded: it's where its button is, and as small.
+    private property <float> open: root.unfolds ? 0 : 1;
+    private property <bool> folding;
+    animate open { duration: Motion.flip; easing: ease-in-out-quad; }
+    private property <float> arrived: root.unfolds ? 1 : 0;
+    animate arrived { duration: Motion.arrive; easing: ease-out; }
+    opacity: root.arrived;
+    init => {
+        if root.open < 1 {
+            root.open = 1;
+        }
+        if root.arrived < 1 {
+            root.arrived = 1;
+        }
+        root.came();
+    }
+    function fold() {
+        root.folding = true;
+        root.open = 0;
+    }
+    Timer { running: root.folding; interval: Motion.flip; triggered => { root.folded(); } }
+
+    // Under the mouse it rises over the stream. It grows by as much at any size, so the side it's pulled by stays under
+    // the mouse, and its lower edge doesn't move: it would leave a mouse that's there, and come back, again and again.
+    private property <bool> near: over.has-hover || press.moving || root.pulling || press.ringed || size-press.ringed || swap.near || fold.near;
+    private property <float> up: root.near && !root.folding ? 1 : 0;
+    animate up { duration: Motion.release; easing: ease-out-quart; }
+    private property <length> lift: RoomSizes.corner-lift * root.part * root.up;
+    private property <length> small: RoomSizes.pill * root.part;
+    pure function between(folded: length, open: length) -> length { folded + (open - folded) * root.open }
+    x: root.between(root.stage-wide - root.small - Space.wide * root.part, root.left - root.lift);
+    y: root.between(Space.wide * root.part, root.top - 2 * root.lift / root.shape);
+    width: root.between(root.small, root.wide + 2 * root.lift);
+    height: root.between(root.small, root.tall + 2 * root.lift / root.shape);
+    border-radius: root.between(root.small / 2, RoomSizes.corner-corner * root.part);
+    background: Colours.panel;
+    drop-shadow-color: Colours.shadow;
+    drop-shadow-blur: Space.wide * root.part + (RoomSizes.corner-shadow * root.part - Space.wide * root.part) * root.up;
+    drop-shadow-offset-y: RoomSizes.corner-shadow-down * root.part * root.up;
+
+    accessible-role: button;
+    accessible-label: Watching.corner-camera ? @tr("Their camera, over the stage") : @tr("Their screen, over the stage");
+    accessible-action-default => { press.act(); }
+
+    over := TouchArea {
+        Video { moving: Watching.corner-moving; corner: root.border-radius; }
+        Rectangle {
+            border-radius: root.border-radius;
+            border-width: Sizes.line;
+            border-color: root.near ? Colours.white.with-alpha(0.75) : Colours.veil-line;
+            animate border-color { duration: Motion.touch; }
+        }
+        press := Press {
+            corner: root.border-radius;
+            moves: true;
+            cursor: self.moving ? MouseCursor.grabbing : MouseCursor.grab;
+            done => { Watching.pick(Watching.corner); }
+            let-go(x, y) => { root.keep(); }
+            key(event) => {
+                if event.text == Key.LeftArrow || event.text == Key.RightArrow {
+                    root.step(event.text == Key.LeftArrow ? -RoomSizes.corner-step : RoomSizes.corner-step, 0, 0);
+                    return accept;
+                }
+                if event.text == Key.UpArrow || event.text == Key.DownArrow {
+                    root.step(0, event.text == Key.UpArrow ? -RoomSizes.corner-step : RoomSizes.corner-step, 0);
+                    return accept;
+                }
+                reject
+            }
+        }
+        Rectangle {
+            x: Space.tiny * root.part;
+            y: parent.height - self.height - Space.tiny * root.part;
+            width: RoomSizes.corner-grip * root.part;
+            height: self.width;
+            accessible-role: slider;
+            accessible-label: @tr("Its size");
+            accessible-value: Math.round(Watching.corner-size * 100);
+            accessible-value-minimum: RoomSizes.corner-least * 100;
+            accessible-value-maximum: 100;
+            accessible-value-step: RoomSizes.corner-step * 100;
+            accessible-action-increment => { root.step(0, 0, RoomSizes.corner-step); }
+            accessible-action-decrement => { root.step(0, 0, -RoomSizes.corner-step); }
+            if root.near && !root.folding: FadesIn { Grip { } }
+            size-press := Press {
+                corner: Space.tiny;
+                key(event) => {
+                    if event.text == Key.UpArrow || event.text == Key.RightArrow {
+                        root.step(0, 0, RoomSizes.corner-step);
+                        return accept;
+                    }
+                    if event.text == Key.DownArrow || event.text == Key.LeftArrow {
+                        root.step(0, 0, -RoomSizes.corner-step);
+                        return accept;
+                    }
+                    reject
+                }
+            }
+        }
+        for side in [
+            { across: 0, down: -1 }, { across: 0, down: 1 }, { across: -1, down: 0 }, { across: 1, down: 0 },
+            { across: -1, down: -1 }, { across: 1, down: -1 }, { across: -1, down: 1 }, { across: 1, down: 1 },
+        ]: Edge {
+            side: side;
+            of-wide: root.width;
+            of-tall: root.height;
+            thick: RoomSizes.corner-edge * root.part;
+            taken => {
+                root.steps = false;
+                root.by = side;
+                root.from-x = root.rest-x;
+                root.from-y = root.rest-y;
+                root.from-wide = root.rest-wide;
+                root.pulled-x = 0px;
+                root.pulled-y = 0px;
+                root.pulling = true;
+            }
+            pulled(x, y) => {
+                root.pulled-x = x;
+                root.pulled-y = y;
+            }
+            let-go => {
+                if root.pulling {
+                    root.keep();
+                    root.pulling = false;
+                }
+            }
+        }
+        HorizontalLayout {
+            x: parent.width - self.width - Space.snug * root.part;
+            y: Space.snug * root.part;
+            width: self.preferred-width;
+            height: self.preferred-height;
+            spacing: Space.tiny * root.part;
+            opacity: root.near && !root.folding ? 1 : 0;
+            animate opacity { duration: Motion.touch; }
+            Glass { tall: 24px; width: self.height; swap := RoundButton { size: 22px; icon-size: Sizes.icon-small; icon: Icons.swap; name: @tr("Swap with the stage"); clicked => { Watching.pick(Watching.corner); } } }
+            Glass { tall: 24px; width: self.height; fold := RoundButton { size: 22px; icon-size: Sizes.icon-small; icon: Icons.minus; name: @tr("Minimize"); clicked => { root.fold(); } } }
+        }
+    }
+}
+
+// What's left of it on the stage: it opens it again.
+export component CornerButton inherits Glass {
+    // The keyboard folded it, and goes on here.
+    in property <bool> takes-the-keyboard;
+    in property <bool> awake;
+    out property <bool> near: button.near;
+    callback clicked();
+    width: self.height;
+    opacity: root.awake ? 1 : 0;
+    animate opacity { duration: Motion.touch; }
+    init => {
+        if root.takes-the-keyboard {
+            button.focus();
+        }
+    }
+    button := RoundButton {
+        size: RoomSizes.pill-face;
+        icon: Icons.small-view;
+        name: Watching.corner-camera ? @tr("Show their camera") : @tr("Show their screen");
+        clicked => { root.clicked(); }
+    }
+}
