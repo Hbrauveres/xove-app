@@ -1,17 +1,18 @@
-// The room that's open. For now what the app knows of it, in plain text: its real screen replaces this.
+// The room that's open: who is there, and what they share. Each part of it is in `room/`.
 import { InvitePanel } from "invites.slint";
-import { App, Entry, EntryKind, Icons, TitleMenu, Button, Colours, Scrolls, Sizes, Space, Type, Words } from "@design";
-
-component Part inherits VerticalLayout {
-    in property <string> name;
-    in property <string> says;
-    spacing: Space.hair;
-    Words { text: root.name; style: Type.subheading; horizontal-alignment: left; }
-    Text { text: root.says; font-family: Type.text.family; font-size: Type.text.size; color: Colours.text; wrap: word-wrap; }
-}
+import { PeopleColumn } from "room/people.slint";
+import { Previews, ViewSwitch } from "room/previews.slint";
+import { Stage } from "room/stage.slint";
+import { Quiet, RoomCard } from "room/waiting.slint";
+import { RoomSizes, RoomStand, Watching } from "room/watching.slint";
+import { Glass, RoundButton } from "room/controls.slint";
+import { App, Colours, Entry, FadesIn, Icons, Sizes, Space, TitleMenu, Type, Words } from "@design";
 
 export component RoomPage inherits Rectangle {
     in property <string> name;
+    in property <string> letters;
+    in property <image> picture;
+    in property <int> count;
     in property <bool> favorite;
     // How many wait to be let in.
     in property <int> asks;
@@ -20,77 +21,165 @@ export component RoomPage inherits Rectangle {
     in property <bool> may-invite;
     in property <bool> may-settings;
     in property <bool> may-leave;
+    // The window has only this.
+    in property <bool> filled;
     callback settings();
     callback mark(favorite: bool);
     callback leave();
-    in property <string> api;
-    in property <string> video;
-    in property <string> seat;
-    in property <string> people;
-    in property <string> streams;
-    in property <bool> can-enter;
-    in property <bool> can-accept;
-    in property <bool> can-exit;
-    callback enter();
-    callback accept();
-    callback go-out();
 
+    private property <float> part: App.part;
+    // How high the window's own bar is. None in full screen.
+    private property <length> bar: root.absolute-position.y - Sizes.rail-top * root.part;
+    private property <bool> inside: Watching.stand == RoomStand.inside;
     private property <Entry> invite: { id: "invite", text: @tr("Invite people"), icon: Icons.invite };
     private property <Entry> open-settings: { id: "settings", text: @tr("Room settings"), icon: Icons.settings, note: root.asks > 0 ? @tr("{} waiting", root.asks) : "" };
     private property <Entry> star: { id: "favorite", text: root.favorite ? @tr("Remove from favorites") : @tr("Add to favorites"), icon: root.favorite ? Icons.star-solid : Icons.star, line: root.may-invite };
     private property <Entry> out-of-it: { id: "leave", text: @tr("Leave room…"), icon: Icons.sign-out, bad: true, line: true };
-    title := Rectangle {
-        x: 0;
-        y: 0;
-        width: 100%;
-        height: Sizes.page-head * App.part;
+    private property <[Entry]> entries: root.may-settings ? [root.invite, root.open-settings, root.star]
+        : root.may-invite ? [root.invite, root.open-settings, root.star, root.out-of-it]
+        : [root.star, root.out-of-it];
+    function choose(id: string) {
+        if id == "invite" {
+            invites.open();
+        } else if id == "settings" {
+            root.settings();
+        } else if id == "favorite" {
+            root.mark(!root.favorite);
+        } else if id == "leave" {
+            root.leave();
+        }
+    }
+
+    if !root.inside: FadesIn {
         TitleMenu {
             x: 0;
+            y: (Sizes.page-head * root.part - self.height) / 2;
             width: min(self.preferred-width, parent.width);
             text: root.name;
             name: @tr("{}, room menu", root.name);
-            style: Type.sized(Type.title, App.part);
-            entries: root.may-settings ? [root.invite, root.open-settings, root.star]
-                : root.may-invite ? [root.invite, root.open-settings, root.star, root.out-of-it]
-                : [root.star, root.out-of-it];
-            chosen(id) => {
-                if id == "invite" {
-                    invites.open();
-                } else if id == "settings" {
-                    root.settings();
-                } else if id == "favorite" {
-                    root.mark(!root.favorite);
-                } else if id == "leave" {
-                    root.leave();
-                }
-            }
-            invites := InvitePanel {
-                width: 100%;
-                height: 100%;
-                room: root.name;
-                manage => { root.manage-invites(); }
-            }
+            style: Type.sized(Type.title, root.part);
+            entries: root.entries;
+            chosen(id) => { root.choose(id); }
+        }
+        RoomCard {
+            y: Sizes.page-head * root.part;
+            height: parent.height - 2 * self.y;
+            name: root.name;
+            letters: root.letters;
+            picture: root.picture;
+            people: root.count;
+            trying: Watching.trying;
         }
     }
-    Scrolls {
-        y: title.height + Sizes.page-side * App.part;
-        height: parent.height - self.y;
-        fades: Sizes.page-fades * App.part;
-        VerticalLayout {
-            spacing: Space.page;
-            padding-bottom: Space.page;
-            Part { name: @tr("Seat"); says: root.seat; }
-            HorizontalLayout {
-                spacing: Space.snug;
-                alignment: start;
-                if root.can-enter: Button { text: @tr("Enter room"); clicked => { root.enter(); } }
-                if root.can-accept: Button { text: @tr("Accept"); clicked => { root.accept(); } }
-                if root.can-exit: Button { text: @tr("Exit room"); clicked => { root.go-out(); } }
+    if root.inside: FadesIn {
+        clip: false;
+        private property <length> beside: root.filled ? 0px : column.x + column.width + RoomSizes.gap * root.part;
+        private property <bool> has-row: !root.filled && Watching.small.length > 0;
+        private property <bool> switch: !root.filled && Watching.any;
+        private property <length> foot: root.filled ? 0px : self.has-row || self.switch ? (RoomSizes.small-row + Space.snug) * root.part : Space.page * root.part;
+        column := PeopleColumn {
+            x: root.filled ? -self.width - Sizes.page-side * root.part : 0px;
+            y: -Sizes.rail-top * root.part;
+            height: parent.height + Sizes.rail-top * root.part - Sizes.rail-away * root.part;
+            // Over the stage's light, which shows a little through it.
+            z: 1;
+            visible: !root.filled;
+            animate width { duration: Watching.glides ? RoomSizes.glides : 0ms; easing: ease-in-out-quad; }
+            name: root.name;
+            letters: root.letters;
+            picture: root.picture;
+            entries: root.entries;
+            may-invite: root.may-invite;
+            chosen(id) => { root.choose(id); }
+        }
+        // The light stays off the window's own bar, and fades before it.
+        if !root.filled: Rectangle {
+            x: -root.absolute-position.x;
+            y: -root.absolute-position.y;
+            z: 1;
+            width: root.width - 2 * self.x;
+            height: root.bar;
+            background: Colours.ground;
+        }
+        if !root.filled: Rectangle {
+            x: stage.x - RoomSizes.gap * root.part;
+            y: -Sizes.rail-top * root.part;
+            z: 1;
+            width: root.width - self.x + Sizes.page-right * root.part;
+            height: stage.y - self.y;
+            background: @linear-gradient(180deg, Colours.ground 0%, Colours.ground.with-alpha(0) 100%);
+        }
+        if !Watching.any: Quiet {
+            x: parent.beside;
+            width: parent.width - self.x;
+        }
+        stage := Stage {
+            x: parent.beside;
+            y: root.filled ? 0px : Space.snug * root.part;
+            width: parent.width - self.x;
+            height: parent.height - self.y - parent.foot;
+            visible: Watching.any;
+            waits: previews.over-stage;
+            waits-for: Watching.many ? @tr("Add {} to multi-view", previews.over-name) : @tr("Watch side by side with {}", previews.over-name);
+        }
+        previews := Previews {
+            x: stage.x;
+            width: stage.width;
+            y: parent.height - self.height - Sizes.rail-away * root.part;
+            height: RoomSizes.small-row * root.part;
+            visible: parent.has-row;
+            stage-foot: stage.absolute-position.y + stage.height;
+        }
+        if self.switch: FadesIn {
+            x: parent.width - self.width;
+            y: parent.height - self.height - Sizes.rail-away * root.part;
+            width: views.width;
+            height: RoomSizes.small-row * root.part;
+            views := ViewSwitch { y: (parent.height - self.height) / 2; }
+            if Watching.many: Glass {
+                x: parent.width - self.width;
+                y: views.y - self.height - Space.snug * root.part;
+                width: self.height;
+                RoundButton { size: RoomSizes.pill-face; icon: Icons.fullscreen; name: @tr("Full screen"); clicked => { Watching.filled = true; } }
             }
-            Part { name: @tr("Here"); says: root.people; }
-            Part { name: @tr("Live"); says: root.streams; }
-            Part { name: @tr("Video"); says: root.video; }
-            Part { name: @tr("Connection"); says: root.api; }
+        }
+        if Watching.problem != "": FadesIn {
+            x: parent.beside + (parent.width - parent.beside - self.width) / 2;
+            y: Space.page * root.part;
+            width: problem.width;
+            height: problem.height;
+            problem := Glass {
+                width: why.preferred-width + 2 * Space.wide * root.part;
+                accessible-role: text;
+                accessible-label: Watching.problem;
+                accessible-live-region: polite;
+                why := Words { text: Watching.problem; style: Type.sized(Type.control, root.part); }
+            }
+        }
+        // How big each place is, for the videos to come at that size.
+        private property <length> wide: stage.width;
+        private property <length> tall: stage.height;
+        function measure() {
+            let one = Watching.tile(max(1, Watching.count), 0, stage.width, stage.height, RoomSizes.tiles-gap * root.part);
+            Watching.sized(one.width, one.height, RoomSizes.small-wide * root.part, RoomSizes.small-tall * root.part, RoomSizes.corner-wide * root.part, RoomSizes.corner-tall * root.part);
+        }
+        private property <int> count: Watching.count;
+        init => { self.measure(); }
+        changed wide => { self.measure(); }
+        changed tall => { self.measure(); }
+        changed count => { self.measure(); }
+    }
+    // Under the room's name, wherever that is.
+    Rectangle {
+        x: 0;
+        y: 0;
+        width: root.inside ? RoomSizes.column * root.part : root.width;
+        height: root.inside ? RoomSizes.top * root.part : Sizes.page-head * root.part;
+        invites := InvitePanel {
+            width: 100%;
+            height: 100%;
+            room: root.name;
+            manage => { root.manage-invites(); }
         }
     }
 }

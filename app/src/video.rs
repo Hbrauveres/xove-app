@@ -1,7 +1,8 @@
 //! The connection to the video server.
+use crate::streams::{Ears, Feeds, Tracks, Wanted};
 use livekit::{ConnectionState, DisconnectReason, Room, RoomEvent, RoomOptions, webrtc::stats::RtcStats};
 use std::time::Duration;
-use tokio::sync::mpsc::UnboundedReceiver;
+use tokio::sync::{mpsc::UnboundedReceiver, watch};
 use xove_core::{
     api::{Api, Problem, VideoPass},
     live::Core,
@@ -32,10 +33,18 @@ impl Pass {
     }
 }
 
+/// What the window wants to see and hear, and where it goes.
+#[derive(Clone)]
+pub struct Watching {
+    pub wanted: watch::Receiver<Wanted>,
+    pub feeds: Feeds,
+}
+
 /// Joins and stays joined, trying again until `closing`; then leaves, so the video server knows at once.
 /// `tell` hears every change, with this connection's id while there is one.
 pub async fn stay_connected(
     pass: Pass,
+    watching: Watching,
     closing: impl Future<Output = ()>,
     mut tell: impl FnMut(Video, Option<String>),
 ) {
@@ -50,18 +59,21 @@ pub async fn stay_connected(
             })?;
             let mut options = RoomOptions::default();
             options.auto_subscribe = false;
-            Room::connect(&url, &token, options)
+            // Before the room: what plays on this PC's speakers is chosen when the first connection is made.
+            let ears = Ears::open().await;
+            let (room, events) = Room::connect(&url, &token, options)
                 .await
-                .map_err(|e| Some(without_token(&e.to_string(), &token)))
+                .map_err(|e| Some(without_token(&e.to_string(), &token)))?;
+            Ok((room, events, ears))
         };
         let joined = tokio::select! {
             joined = join => joined,
             () = &mut closing => return,
         };
         let why = match joined {
-            Ok((room, mut events)) => {
+            Ok((room, mut events, _ears)) => {
                 tokio::select! {
-                    ended = follow(&room, &mut events, &mut tell) => {
+                    ended = follow(&room, &mut events, watching.clone(), &mut tell) => {
                         if ended == DisconnectReason::DuplicateIdentity {
                             // Joining again would push the other one out, and it would do the same.
                             if let Pass::Seat(_, core, room) = &pass {
@@ -97,20 +109,33 @@ pub async fn stay_connected(
 async fn follow(
     room: &Room,
     events: &mut UnboundedReceiver<RoomEvent>,
+    mut watching: Watching,
     tell: &mut impl FnMut(Video, Option<String>),
 ) -> DisconnectReason {
     let mut last = None;
     // Kept while it reconnects: it often comes back as the same connection, with no news of a join.
     let id = || Some(room.local_participant().sid().to_string());
+    let mut tracks = Tracks::new(watching.feeds.clone());
     let mut looks = tokio::time::interval(BETWEEN_LOOKS);
     loop {
         tokio::select! {
             event = events.recv() => match event {
                 Some(RoomEvent::Disconnected { reason }) => return reason,
-                Some(_) => {}
+                Some(event) => if tracks.hear(&event) {
+                    tracks.follow(room, &watching.wanted.borrow_and_update());
+                },
                 None => return DisconnectReason::UnknownReason,
             },
+            Ok(()) = watching.wanted.changed() => {
+                tracks.follow(room, &watching.wanted.borrow_and_update());
+            }
+            // One of two tracks has its first picture: the other one can go.
+            () = watching.feeds.someone_plays() => {
+                tracks.follow(room, &watching.wanted.borrow_and_update());
+            }
             _ = looks.tick() => {
+                // Someone's connection gets better or worse with no news of it.
+                tracks.follow(room, &watching.wanted.borrow_and_update());
                 let now = match room.connection_state() {
                     ConnectionState::Connected => (Video::Connected(route(room).await), id()),
                     ConnectionState::Reconnecting => (Video::NotReached(String::new()), id()),

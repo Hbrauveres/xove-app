@@ -3,7 +3,9 @@ use crate::{
     App, AppWindow, MarkMood, Place, Scene, Showing, Squares, WindowButton,
     frame::{Bar, Button, Frame, News, screens},
     place::{self, Rect, Saved},
-    settings, watch,
+    settings,
+    streams::Screen,
+    watch,
 };
 use slint::{
     BackendSelector, CloseRequestResponse, ComponentHandle, PhysicalSize, Timer, TimerMode,
@@ -56,8 +58,16 @@ pub enum Opens {
 }
 
 /// Shows it once it's ready, in its place, when the event loop starts. `file` remembers that place.
-pub fn open(window: &AppWindow, file: Option<PathBuf>, how: Opens) -> Result<(), slint::EventLoopError> {
+pub fn open(
+    window: &AppWindow,
+    file: Option<PathBuf>,
+    how: Opens,
+    videos: Option<&Screen>,
+) -> Result<(), slint::EventLoopError> {
     let background = background_of!(window);
+    if let Some(videos) = videos.cloned() {
+        background.on_card(move |card| videos.draw_on(card));
+    }
     settings::follow(
         window,
         file.as_ref().map(|file| file.with_file_name("settings.json")),

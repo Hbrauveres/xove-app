@@ -103,6 +103,11 @@ pub fn watching(room: &Room, which: &Which, me: &str, mine: bool) -> usize {
     others.count() + usize::from(mine)
 }
 
+/// The same, up to now.
+pub fn live_until_now(since: Timestamp) -> String {
+    live_for(since, Timestamp::now())
+}
+
 /// How long it has been live: "38:05", and "1:02:05" from an hour on.
 pub fn live_for(since: Timestamp, now: Timestamp) -> String {
     // This PC's clock can be behind the API's.

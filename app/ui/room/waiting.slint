@@ -1,0 +1,142 @@
+// The room before I'm in it: going in, waiting for a seat, and the seat that's held for me.
+import { App, Button, ButtonKind, Colours, FadesIn, Logo, Motion, Problem, Sizes, Space, Type, Words } from "@design";
+import { RoomSizes, RoomStand, Watching } from "watching.slint";
+
+component Said inherits Text {
+    wrap: word-wrap;
+    horizontal-alignment: center;
+    color: Colours.text-mid;
+    font-family: Type.text.family;
+    font-size: Type.text.size * App.part;
+    accessible-role: text;
+    accessible-label: self.text;
+    accessible-live-region: polite;
+}
+
+// The seat is held for this long: the ring empties with it.
+component Left inherits Rectangle {
+    private property <float> part: App.part;
+    private property <float> left: clamp(Watching.held / max(1, Watching.held-of), 0, 1);
+    animate left { duration: 1s; }
+    private property <angle> turn: root.left * 359.9deg;
+    width: RoomSizes.ring * root.part;
+    height: self.width;
+    border-radius: self.width / 2;
+    border-width: RoomSizes.ring-line * root.part;
+    border-color: Colours.high;
+    Path {
+        width: 100%;
+        height: 100%;
+        viewbox-width: 72;
+        viewbox-height: 72;
+        stroke: Colours.ok;
+        stroke-width: RoomSizes.ring-line * root.part;
+        stroke-line-cap: round;
+        MoveTo { x: 36; y: 2; }
+        ArcTo {
+            radius-x: 34;
+            radius-y: 34;
+            x: 36 + 34 * sin(root.turn);
+            y: 36 - 34 * cos(root.turn);
+            sweep: true;
+            large-arc: root.turn > 180deg;
+        }
+    }
+    Words { text: @tr("{} s", Watching.held); style: Type.sized(Type.number, 1.1 * root.part); }
+}
+
+export component RoomCard inherits Rectangle {
+    in property <string> name;
+    in property <string> letters;
+    in property <image> picture;
+    in property <int> people;
+    in property <bool> trying;
+    private property <float> part: App.part;
+    private property <RoomStand> stand: Watching.stand;
+    card := Rectangle {
+        width: RoomSizes.card * root.part;
+        height: inside.preferred-height;
+        border-radius: Sizes.card-corner * root.part;
+        border-width: Sizes.line;
+        border-color: Colours.line;
+        background: Colours.panel;
+        inside := VerticalLayout {
+            padding: Sizes.gate-side * root.part;
+            spacing: Space.normal * root.part;
+            HorizontalLayout {
+                alignment: center;
+                if root.stand == RoomStand.offered: Left { }
+                if root.stand != RoomStand.offered: Rectangle {
+                    width: Sizes.gate-icon * root.part;
+                    height: self.width;
+                    border-radius: Sizes.room-picture-corner * root.part;
+                    background: Colours.face;
+                    clip: true;
+                    if root.picture.width > 0: Image { width: 100%; height: 100%; source: root.picture; image-fit: cover; }
+                    if root.picture.width == 0: Words { text: root.letters; style: Type.sized(Type.heading, root.part); }
+                }
+            }
+            Words {
+                text: root.stand == RoomStand.offered ? @tr("A seat is available") : root.stand == RoomStand.waiting ? @tr("{} is full", root.name) : root.name;
+                style: Type.sized(Type.heading, root.part);
+                horizontal-alignment: center;
+                overflow: elide;
+                accessible-role: text;
+                accessible-label: self.text;
+            }
+            Said {
+                text: root.stand == RoomStand.offered ? @tr("Enter {} within {} seconds. Otherwise the seat passes to the next person and you return to the end of the queue.", root.name, Watching.held-of)
+                    : root.stand == RoomStand.waiting ? @tr("A seat is offered when one becomes available.")
+                    : root.people == 0 ? @tr("No one is here.") : root.people == 1 ? @tr("1 person is here.") : @tr("{} people are here.", root.people);
+            }
+            if root.stand == RoomStand.waiting: HorizontalLayout {
+                alignment: center;
+                Rectangle {
+                    height: Sizes.role * root.part;
+                    width: place.preferred-width + 2 * Space.wide * root.part;
+                    border-radius: self.height / 2;
+                    background: Colours.high;
+                    accessible-role: text;
+                    accessible-label: place.text;
+                    accessible-live-region: polite;
+                    place := Words { text: @tr("Position {} in queue", Watching.queue); style: Type.sized(Type.field-strong, root.part); }
+                }
+            }
+            if Watching.refused != "": Problem { text: Watching.refused; }
+            HorizontalLayout {
+                spacing: Space.snug;
+                if root.stand == RoomStand.waiting: Button { horizontal-stretch: 1; text: @tr("Leave queue"); clicked => { Watching.go-out(); } }
+                if root.stand == RoomStand.offered: Button { horizontal-stretch: 1; text: @tr("Decline"); clicked => { Watching.go-out(); } }
+                if root.stand == RoomStand.offered: Button { horizontal-stretch: 1; text: @tr("Enter room"); kind: ButtonKind.main; clicked => { Watching.accept(); } }
+                if root.stand == RoomStand.out: Button { horizontal-stretch: 1; text: root.trying ? @tr("Entering") : @tr("Enter room"); off: root.trying; kind: ButtonKind.main; clicked => { Watching.enter(); } }
+            }
+        }
+    }
+}
+
+// Nobody shares: slow lines like a map's, and the logo asleep.
+export component Quiet inherits Rectangle {
+    private property <length> wide: self.width;
+    private property <length> tall: self.height;
+    init => { Watching.quiet-sized(root.width, root.height); }
+    changed wide => { Watching.quiet-sized(root.width, root.height); }
+    changed tall => { Watching.quiet-sized(root.width, root.height); }
+    Image {
+        width: 100%;
+        height: 100%;
+        source: Watching.quiet-lines;
+        image-fit: fill;
+        opacity: Watching.quiet-lines.width > 0 ? 1 : 0;
+        animate opacity { duration: Motion.melt; easing: ease-out; }
+    }
+    FadesIn {
+        height: inside.preferred-height;
+        inside := VerticalLayout {
+            spacing: Space.small * App.part;
+            HorizontalLayout { alignment: center; Logo { asleep: true; size: RoomSizes.asleep * App.part; } }
+            Rectangle { height: Space.small * App.part; }
+            Words { text: @tr("No one is sharing"); style: Type.sized(Type.heading, App.part); horizontal-alignment: center; accessible-role: text; accessible-label: self.text; }
+            // "Share a screen or a camera to start.", and the two buttons that do it, come here.
+        }
+    }
+}

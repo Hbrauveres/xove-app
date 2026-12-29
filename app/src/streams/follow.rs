@@ -1,0 +1,149 @@
+//! Asks the video server for what the window wants, and nothing else.
+use super::{
+    feed::{Decoding, Feeds, decode},
+    orders::{Order, Sent, Wanted, orders},
+};
+use livekit::{
+    PlatformAudio, Room, RoomEvent,
+    publication::RemoteTrackPublication,
+    track::{RemoteTrack, TrackDimension, TrackKind},
+};
+use std::collections::HashMap;
+use tokio::time::Instant;
+use xove_core::quality::SMALL_TRACK;
+
+/// This PC's speakers, open for as long as this is kept.
+pub struct Ears(#[expect(dead_code, reason = "it plays until it's let go of")] PlatformAudio);
+
+impl Ears {
+    /// None: there's nothing to play on, and the room is only watched.
+    pub async fn open() -> Option<Self> {
+        let made = tokio::task::spawn_blocking(PlatformAudio::new).await.ok()?;
+        made.inspect_err(|error| eprintln!("There's nothing to play the sound on: {error}"))
+            .ok()
+            .map(Self)
+    }
+}
+
+/// What's asked for now, of one connection.
+pub struct Tracks {
+    feeds: Feeds,
+    decoding: HashMap<String, Decoding>,
+    /// How big each video was asked for, and how loud each sound was set.
+    sizes: HashMap<String, [u32; 2]>,
+    volumes: HashMap<String, f32>,
+}
+
+impl Drop for Tracks {
+    fn drop(&mut self) {
+        self.decoding.clear();
+        self.feeds.clear();
+    }
+}
+
+impl Tracks {
+    pub fn new(feeds: Feeds) -> Self {
+        Self {
+            feeds,
+            decoding: HashMap::new(),
+            sizes: HashMap::new(),
+            volumes: HashMap::new(),
+        }
+    }
+
+    /// Whether what's asked for has to be looked at again.
+    pub fn hear(&mut self, event: &RoomEvent) -> bool {
+        match event {
+            // The same one comes back after the connection was lost, as another object.
+            RoomEvent::TrackSubscribed { publication, .. }
+            | RoomEvent::TrackUnsubscribed { publication, .. } => {
+                self.forget(publication.sid().as_str());
+                true
+            }
+            RoomEvent::TrackPublished { .. }
+            | RoomEvent::TrackUnpublished { .. }
+            | RoomEvent::ParticipantDisconnected(_)
+            | RoomEvent::Reconnected => true,
+            _ => false,
+        }
+    }
+
+    fn forget(&mut self, track: &str) {
+        self.decoding.remove(track);
+        self.sizes.remove(track);
+        self.volumes.remove(track);
+    }
+
+    pub fn follow(&mut self, room: &Room, wanted: &Wanted) {
+        let mut all: Vec<(Sent, RemoteTrackPublication)> = Vec::new();
+        for (code, person) in room.remote_participants() {
+            for (track, publication) in person.track_publications() {
+                let sent = Sent {
+                    plays: self.feeds.plays(track.as_str()),
+                    track: track.to_string(),
+                    code: code.to_string(),
+                    source: publication.source(),
+                    name: publication.name(),
+                };
+                all.push((sent, publication));
+            }
+        }
+        // In one order every time: they come from a map.
+        all.sort_by(|(one, _), (other, _)| one.track.cmp(&other.track));
+        let (sent, publications): (Vec<_>, Vec<_>) = all.into_iter().unzip();
+        let now = Instant::now();
+        let orders = orders(&sent, wanted, |code| self.feeds.is_behind(code, now));
+        for gone in self.decoding.keys().cloned().collect::<Vec<_>>() {
+            if sent.iter().all(|sent| sent.track != gone) {
+                self.forget(&gone);
+            }
+        }
+        for ((sent, publication), order) in sent.iter().zip(&publications).zip(&orders) {
+            self.obey(sent, publication, *order);
+        }
+        let live = |which: &xove_core::view::Which| {
+            let asked = sent.iter().zip(&orders);
+            asked
+                .clone()
+                .any(|(sent, order)| *order != Order::No && sent.which().as_ref() == Some(which))
+        };
+        self.feeds.keep(live);
+    }
+
+    fn obey(&mut self, sent: &Sent, publication: &RemoteTrackPublication, order: Order) {
+        if order == Order::No {
+            if publication.is_desired() {
+                publication.set_subscribed(false);
+            }
+            return self.forget(&sent.track);
+        }
+        if !publication.is_desired() {
+            publication.set_subscribed(true);
+        }
+        // Its news come when it's here.
+        let Some(track) = publication.track() else { return };
+        match (order, track) {
+            (Order::Video(size), RemoteTrack::Video(track)) if publication.kind() == TrackKind::Video => {
+                if self.sizes.insert(sent.track.clone(), size) != Some(size) {
+                    publication.update_video_dimensions(TrackDimension(size[0], size[1]));
+                }
+                if !self.decoding.contains_key(&sent.track)
+                    && let Some(which) = sent.which()
+                {
+                    match decode(&self.feeds, which, track, sent.name != SMALL_TRACK) {
+                        Ok(decoding) => {
+                            self.decoding.insert(sent.track.clone(), decoding);
+                        }
+                        Err(error) => eprintln!("A video can't be decoded: {error}"),
+                    }
+                }
+            }
+            (Order::Audio(volume), RemoteTrack::Audio(track)) => {
+                if self.volumes.insert(sent.track.clone(), volume) != Some(volume) {
+                    track.rtc_track().set_volume(f64::from(volume));
+                }
+            }
+            _ => {}
+        }
+    }
+}

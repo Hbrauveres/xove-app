@@ -15,5 +15,8 @@ fn main() {
         let mut about = winresource::WindowsResource::new();
         about.set("FileDescription", "Xovê").set("ProductName", "Xovê");
         about.compile().expect("the name inside the program");
+        // Windows without its media parts still opens Xovê: they're looked for when the first video plays.
+        println!("cargo::rustc-link-arg=/DELAYLOAD:mfplat.dll");
+        println!("cargo::rustc-link-lib=dylib=delayimp");
     }
 }

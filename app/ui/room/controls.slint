@@ -1,0 +1,79 @@
+// The small pieces over a stream: dark glass with an edge, and round buttons in it.
+import { App, Body, Colours, Icon, Motion, Press, Shape, Sizes, Space, Type, Words } from "@design";
+import { RoomSizes } from "watching.slint";
+
+export component Glass inherits Rectangle {
+    in property <length> tall: RoomSizes.pill;
+    height: root.tall * App.part;
+    border-radius: self.height / 2;
+    border-width: Sizes.line;
+    border-color: Colours.veil-line;
+    background: Colours.over-picture;
+}
+
+export component RoundButton inherits Rectangle {
+    in property <Shape> icon;
+    in property <string> name;
+    in property <length> size: RoomSizes.hide;
+    in property <length> icon-size: Sizes.icon;
+    in property <bool> can-be-on;
+    in property <bool> on;
+    in property <bool> bad;
+    in property <bool> edge;
+    // The mouse or the keyboard is on it.
+    out property <bool> near: press.pointed || press.ringed;
+    callback clicked();
+    width: root.size * App.part;
+    height: self.width;
+    border-radius: self.width / 2;
+    forward-focus: press;
+    accessible-role: button;
+    accessible-label: root.name;
+    accessible-checkable: root.can-be-on;
+    accessible-checked: root.on;
+    accessible-action-default => { press.act(); }
+    Body {
+        border-radius: root.border-radius;
+        border-width: root.edge ? Sizes.line : 0px;
+        border-color: press.pointed ? Colours.line-lit : Colours.line;
+        background: Colours.shade(root.bad ? Colours.bad-shades : root.on ? Colours.veil-shades : root.edge ? Colours.raised-shades : Colours.clear-shades, press.pointed, press.pressed);
+        transform-scale: press.scale;
+    }
+    Icon {
+        shape: root.icon;
+        size: root.icon-size * App.part;
+        color: root.bad ? Colours.on-bad : Colours.text;
+        transform-scale: press.scale;
+    }
+    press := Press { corner: root.border-radius; done => { root.clicked(); } }
+}
+
+export component LiveChip inherits Rectangle {
+    in property <bool> tiny;
+    width: words.preferred-width + (root.tiny ? 2 * Space.tiny : 2 * Space.snug) * App.part;
+    height: (root.tiny ? 12px : 20px) * App.part;
+    border-radius: self.height / 2;
+    background: Colours.live;
+    words := Words { text: @tr("LIVE"); style: Type.sized(Type.chip, (root.tiny ? 0.7 : 1) * App.part); color: Colours.on-live; }
+}
+
+// Something is on its way. It turns by itself, and stands still when Windows shows no animations.
+export component Spinner inherits Rectangle {
+    in property <length> size: 28px;
+    private property <float> way: 0;
+    init => { root.way = 1; }
+    animate way { duration: 900ms; iteration-count: -1; }
+    width: root.size * App.part;
+    height: self.width;
+    Path {
+        width: 100%;
+        height: 100%;
+        viewbox-width: 24;
+        viewbox-height: 24;
+        commands: "M12 3a9 9 0 0 1 9 9";
+        stroke: Colours.text;
+        stroke-width: 2px * App.part;
+        stroke-line-cap: round;
+        transform-rotation: root.way * 360deg;
+    }
+}

@@ -12,11 +12,27 @@ workspace = true
 image = { version = "0.25", default-features = false, features = ["jpeg", "png"] }
 # Without `rustls`, only `ws://` is reached. The same certificates as the API's calls, in `core`.
 livekit = { version = "0.15.0", features = ["rustls-tls-webpki-roots"] }
+futures-util = { version = "0.3", default-features = false }
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
 # `unstable-winit-030`: the window under Slint's, for Windows' frame. It moves only with Slint.
-slint = { version = "~1.19.1", default-features = false, features = ["std", "compat-1-2", "backend-winit", "renderer-femtovg-wgpu", "renderer-software", "accessibility", "unstable-winit-030"] }
+slint = { version = "~1.19.1", default-features = false, features = ["std", "compat-1-2", "backend-winit", "renderer-femtovg-wgpu", "renderer-software", "accessibility", "unstable-winit-030", "unstable-wgpu-30"] }
 tokio = { version = "1", features = ["io-util", "macros", "net", "rt-multi-thread", "sync", "time"] }
+# What decodes the videos, on the graphics card. The same version as Slint's drawing: they share pictures.
+windows = { version = "0.62", features = [
+    "Win32_Foundation",
+    "Win32_Graphics_Direct3D",
+    "Win32_Graphics_Direct3D11",
+    "Win32_Graphics_Direct3D12",
+    "Win32_Graphics_Dxgi",
+    "Win32_Graphics_Dxgi_Common",
+    "Win32_Media_MediaFoundation",
+    "Win32_Security",
+    "Win32_System_Com",
+    "Win32_System_Com_StructuredStorage",
+    "Win32_System_LibraryLoader",
+    "Win32_System_Variant",
+] }
 windows-sys = { version = "0.61", features = [
     "Win32_Foundation",
     "Win32_Graphics_Dwm",
