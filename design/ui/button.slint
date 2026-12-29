@@ -217,7 +217,7 @@ export component Pill inherits Rectangle {
     in property <bool> can-be-on;
     in property <bool> on;
     in property <bool> off;
-    // One of a menu that stays: only the one that's on has a body.
+    // One of a menu that stays: only the one that's on has a body, and the words start at the left.
     in property <bool> quiet;
     private property <bool> bare: root.quiet && !root.on;
     in property <Pose> pose;
@@ -248,6 +248,7 @@ export component Pill inherits Rectangle {
     }
 
     words := Words {
+        x: root.quiet ? Sizes.pill-side : (parent.width - self.width) / 2;
         text: root.text;
         style: Type.control;
     }
