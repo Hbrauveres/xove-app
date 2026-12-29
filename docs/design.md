@@ -123,7 +123,7 @@ A window that uses any of these ends with `Above { }`, its last piece. It tells 
 ## A room's name, and its settings
 
 - **`TitleMenu` is the room's name at the top of its page.** Its menu has only what my role allows, and what leaves the room is red and last.
-- **A menu that stays, on the left of a page, is made of `quiet` pills:** only the one that's open has a body. "Cancel" and "Save" show at the top right only when there's something to save.
+- **A menu that stays, on the left of a page, is made of `quiet` pills:** their words start at the left, and only the one that's open has a body. "Cancel" and "Save" show at the top right only when there's something to save.
 - **A setting is a row:** its name on the left, what changes it on the right, and a line under it.
 - **`RoleChip` says a role with its colour.** The arrow is there only when it can be changed.
 - **A room's picture is square,** with round corners, and a person's is round. Without one there are the first two letters of its name.
