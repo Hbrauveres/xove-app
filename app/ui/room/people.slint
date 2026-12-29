@@ -2,7 +2,7 @@
 import { App, Body, Button, ButtonKind, Colours, Count, Entry, Icon, Icons, Initials, Keyboard, Label, LiveSign, Motion, MyMenu, OpensAt, PopMenu, Popover, Press, Scrolls, Sizes, Slider, Space, Toggle, Type, UnderLight, Words } from "@design";
 import { InvitePanel } from "../invites.slint";
 import { ShareControl } from "../sharing.slint";
-import { RoomPerson, RoomSizes, RoomStand, Watching } from "watching.slint";
+import { PersonAt, RoomPerson, RoomSizes, RoomStand, Watching } from "watching.slint";
 import { FoldButton, RoundButton } from "controls.slint";
 
 // What someone does now. Two things take turns, each row from a moment of its own.
@@ -85,23 +85,18 @@ component PersonInside inherits VerticalLayout {
     }
 }
 
-// How loud someone is for me, and only for me.
+// How loud someone is for me, and only for me. There's one in the room: whatever is someone's asks `PersonAt` for it.
 export component PersonMenu inherits Rectangle {
-    in property <RoomPerson> person;
-    out property <bool> is-open: pop.is-open;
-    private property <length> from-x;
-    private property <length> from-y;
     private property <length> tall: 170px * App.part;
-    public function open-at(x: length, y: length) {
-        root.from-x = x;
-        root.from-y = y;
-        pop.open();
-    }
+    private property <int> asked: PersonAt.asked;
+    changed asked => { pop.open(); }
+    private property <bool> is-open: pop.is-open;
+    changed is-open => { PersonAt.is-open = self.is-open; }
     pop := Popover {
-        name: root.person.name;
+        name: PersonAt.person.name;
         opens-at: OpensAt.point;
-        point-x: root.from-x;
-        point-y: root.from-y;
+        point-x: PersonAt.x - root.absolute-position.x;
+        point-y: PersonAt.y - root.absolute-position.y;
         wide: RoomSizes.person-menu * App.part;
         tall: root.tall;
         free: true;
@@ -109,7 +104,7 @@ export component PersonMenu inherits Rectangle {
             x: 0;
             y: 0;
             width: RoomSizes.person-menu * App.part;
-            person: root.person;
+            person: PersonAt.person;
             measured(height) => { root.tall = height; }
         }
     }
@@ -122,6 +117,10 @@ component PersonRow inherits Rectangle {
     in property <int> nth;
     private property <float> part: App.part;
     private property <bool> mine: root.person.code == Watching.me.code;
+    private property <bool> menu-open: PersonAt.is-open && PersonAt.from == root.person.code;
+    function open-menu(x: length, y: length) {
+        PersonAt.open(root.person, root.person.code, root.absolute-position.x + x, root.absolute-position.y + y);
+    }
     height: (root.folded ? (root.live ? RoomSizes.live-folded : RoomSizes.person-folded) : RoomSizes.person) * root.part;
     border-radius: Sizes.field-corner * root.part;
     forward-focus: press;
@@ -139,7 +138,7 @@ component PersonRow inherits Rectangle {
         x: root.folded ? 0px : -Space.snug * root.part;
         width: parent.width - 2 * self.x;
         border-radius: root.border-radius;
-        background: Colours.shade(Colours.clear-shades, press.pointed, press.pressed).with-alpha(press.pointed ? 0.6 : 0);
+        background: Colours.shade(Colours.clear-shades, press.pointed || root.menu-open, press.pressed).with-alpha(press.pointed || root.menu-open ? 0.6 : 0);
     }
     Initials {
         x: root.folded ? (parent.width - self.width) / 2 : 0px;
@@ -178,17 +177,16 @@ component PersonRow inherits Rectangle {
             if root.live && !Watching.looks {
                 Watching.pick(root.person.code + " screen");
             } else if !Watching.looks {
-                menu.open-at(root.width / 2, root.height);
+                root.open-menu(root.width / 2, root.height);
             }
         }
         // How loud they are for me.
         right(x, y) => {
             if !root.mine && !Watching.looks {
-                menu.open-at(x, y);
+                root.open-menu(x, y);
             }
         }
     }
-    menu := PersonMenu { person: root.person; }
 }
 
 // Me, at the foot. A press opens my menu, as my face in the bar does.

@@ -1,6 +1,6 @@
 //! Getting into a room with a code, and what the API says to me once: who asks to join, and what I was answered.
 use crate::{
-    AppWindow, Gate, GateStep, NewRoom, SettingsPage,
+    AppWindow, Gate, GateStep, NewRoom, RoomSettings, SettingsPage,
     join::{self, words},
     person::decoded,
     photo::FACE,
@@ -344,6 +344,19 @@ impl Way {
     fn told(&self, what: &Tell) {
         match what {
             Tell::Asked { name, who, .. } => self.toasts.note(format!("{who} asks to join {name}.")),
+            Tell::Gone { room, name } => {
+                let mine = self.gate(|window, _| {
+                    let settings = RoomSettings::get(window);
+                    let mine = settings.get_leaving() == room.as_str();
+                    if mine {
+                        settings.set_leaving("".into());
+                    }
+                    mine
+                });
+                if mine != Some(true) {
+                    self.toasts.note(format!("You are no longer in {name}."));
+                }
+            }
             Tell::Answered { room, name, let_in } => {
                 match (let_in, self.still(room, GateStep::Waiting)) {
                     (true, true) => {
@@ -1109,6 +1122,18 @@ pub mod tests {
             });
             until("the toast", || xove.toast() == "Leo asks to join Sofá.").await;
             until("the list", || screen.get_asks().row_count() == 1).await;
+
+            // A room that goes is said, unless it's me who asked for it.
+            xove.now(|now| now.rooms.push(room("GAMES000")));
+            xove.now(|now| *now = std::mem::take(now).after(Event::RoomGone("GAMES000".into())));
+            until("it's said", || xove.toast() == "You are no longer in GAMES000.").await;
+            crate::Toasts::get(window).invoke_dismiss();
+            until("no toast", || xove.toast().is_empty()).await;
+            xove.now(|now| now.rooms.push(room("GAMES000")));
+            RoomSettings::get(window).set_leaving("GAMES000".into());
+            xove.now(|now| *now = std::mem::take(now).after(Event::RoomGone("GAMES000".into())));
+            until("I left it", || RoomSettings::get(window).get_leaving().is_empty()).await;
+            assert_eq!(xove.toast(), "");
 
             // How many wait shows on the room's menu, and beside Invites.
             assert!(there(window, "2"));

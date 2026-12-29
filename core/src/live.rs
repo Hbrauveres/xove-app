@@ -631,7 +631,10 @@ const NO_ANSWER: &str = "The API didn't answer";
 #[cfg(test)]
 pub(crate) mod tests {
     use super::*;
-    use crate::now::Opening;
+    use crate::{
+        event::{Snapshot, Tell},
+        now::Opening,
+    };
     use bytes::Bytes;
     use std::{
         collections::VecDeque,
@@ -1350,8 +1353,17 @@ pub(crate) mod tests {
         seat(&line, SOFA, r#""status":"out""#);
         pass(100).await;
         let now = core.now().borrow().clone();
-        assert_eq!((now.wants, now.at, now.seat), (None, None, Seat::Out));
+        assert_eq!((&now.wants, &now.at, now.seat), (&None, &None, Seat::Out));
         assert_eq!((now.rooms.len(), api.asked("enter").len()), (1, 1));
+        assert!(matches!(&now.told[..], [(_, Tell::Gone { room, .. })] if room == SOFA));
+        // One that went while nothing was heard is told too.
+        let whole = Snapshot {
+            me: now.me.clone().unwrap(),
+            rooms: Some(vec![]),
+            inside: None,
+        };
+        let now = now.after(Event::Snapshot(Box::new(whole)));
+        assert!(matches!(now.told.last(), Some((2, Tell::Gone { room, .. })) if room == GAMES));
     }
 
     #[tokio::test(start_paused = true)]

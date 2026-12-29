@@ -1,6 +1,7 @@
 //! Anything, in any order: thousands of presses, drags, keys, streams that start and end and connections that drop. After
 //! each, what's on the screen is still right.
 use super::*;
+use crate::Floating;
 use i_slint_backend_testing::{MotionPreference, set_motion_preference};
 use std::collections::{HashMap, HashSet};
 use xove_core::tiles::Space;
@@ -853,7 +854,6 @@ fn whatever_goes_while_its_menu_is_open_breaks_nothing() {
 }
 
 #[test]
-#[ignore = "to fix: STAGE-F1"]
 fn escape_always_leaves_full_screen() {
     assert!(say(ESCAPE).is_empty());
 }
@@ -958,7 +958,6 @@ fn a_list_that_changes_under_an_open_menu_closes_nothing_but_the_menu() {
 }
 
 #[test]
-#[ignore = "to fix: ROOM-CRASH"]
 fn someone_who_leaves_while_their_menu_closes_closes_only_their_menu() {
     let press = |at: [f32; 2], button, times, waits| Op::Press {
         name: String::new(),
@@ -998,4 +997,28 @@ fn someone_who_leaves_while_their_menu_closes_closes_only_their_menu() {
     ];
     let (broke, _) = breaks(0, Some(script), 0, true);
     assert_eq!(broke, None);
+}
+
+#[test]
+fn a_room_that_goes_with_a_menu_open_leaves_the_next_one_its_keyboard_and_its_menus() {
+    let room = Watched::new();
+    let mut now = now("BIA screen,LEO camera", &["BIA", "LEO", "RAFA"]);
+    now.link = Link::Live;
+    room.show(&now);
+    pass(300);
+    press(&room.window, "Stream settings");
+    pass(300);
+    assert!(Floating::get(&room.window).get_menu_open());
+    room.window.set_open("".into());
+    pass(200);
+    assert!(!Floating::get(&room.window).get_menu_open());
+    room.window.set_open("SOFA".into());
+    room.show(&now);
+    pass(300);
+    press(&room.window, "Full screen");
+    pass(500);
+    assert!(Watching::get(&room.window).get_filled());
+    does(&room, &mut now, &Op::Key(slint::platform::Key::Escape));
+    pass(500);
+    assert!(!Watching::get(&room.window).get_filled());
 }

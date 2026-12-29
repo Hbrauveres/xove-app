@@ -1,8 +1,8 @@
 //! The room I'm in: who is there, what they share, and what of it I see and hear. What it decides is in the core's
 //! `view`, `hearing`, `quality` and `people`; here it goes to the window, to the video server and to the API.
 use crate::{
-    App, AppWindow, BigStream, Moving, Pressed, RoomPerson, RoomSettings, RoomSizes, RoomStand, RowPlace,
-    Scene, SettingsPage, SmallStream, Squares, StageSays, StreamAt, TileAt, Watching,
+    App, AppWindow, BigStream, Floating, Moving, PersonAt, Pressed, RoomPerson, RoomSettings, RoomSizes,
+    RoomStand, RowPlace, Scene, SettingsPage, SmallStream, Squares, StageSays, StreamAt, TileAt, Watching,
     person::{initials, tag},
     pictures::Pictures,
     rows::arrange_by,
@@ -202,7 +202,9 @@ async fn say_what_i_watch(api: Api, mut told: mpsc::UnboundedReceiver<(Code, Opt
 /// Why the video isn't there, over the stage. Nothing while it is.
 pub fn say_video(window: &AppWindow, video: &Video) {
     let says = match video {
-        Video::NotReached(_) | Video::TakenOver => video_line(video),
+        // Why is for whoever looks for the cause: it can have the server's address in it.
+        Video::NotReached(_) => video_line(&Video::NotReached(String::new())),
+        Video::TakenOver => video_line(video),
         _ => String::new(),
     };
     Watching::get(window).set_problem(says.into());
@@ -646,6 +648,13 @@ impl Inside {
             arrange_by(model, rows, |person| &person.code, same_person);
         };
         watching.set_me_live(live.iter().any(|row| row.code == me.code));
+        let menu = PersonAt::get(window);
+        let is_whose = |row: &Row| row.code == menu.get_person().code.as_str();
+        if menu.get_is_open() && !live.iter().chain(&others).any(is_whose) {
+            // They left, and there's nobody to be louder.
+            let floats = Floating::get(window);
+            floats.set_close_menu(floats.get_close_menu() + 1);
+        }
         fill(&self.0.models.live, live);
         fill(&self.0.models.others, others);
         let me = row(me);
@@ -715,6 +724,14 @@ impl Inside {
             watching.set_filled(false);
         }
         self.big_rows(window, state, view, &big, streams);
+        // What was being dragged may have ended. Nothing waits for it any more.
+        if !view.big().iter().any(|which| id(which) == watching.get_taken()) {
+            watching.set_taken("".into());
+        }
+        let brought = watching.get_brought();
+        if !small.iter().any(|row| row.id == brought) {
+            watching.set_brought("".into());
+        }
         side_by_side(&models.small, &models.small_moving, small);
 
         // From outside there's only what they say over the stage.
@@ -924,6 +941,10 @@ impl Inside {
                         big_moving.remove(at);
                         on_cloth.remove(at);
                     }
+                }
+                // The keyboard may have been on one of its buttons. Escape still leaves full screen.
+                if let Some(window) = this.0.window.upgrade().filter(AppWindow::get_filled) {
+                    window.invoke_takes_the_keyboard();
                 }
             });
         }

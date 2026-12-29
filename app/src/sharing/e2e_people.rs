@@ -218,15 +218,21 @@ fn while_it_starts_nothing_asks_for_it_again() {
     }
 }
 
+/// The picker, for what's shared already.
+fn changes(there: &There) {
+    press(&there.window, "Your share, menu");
+    settle();
+    press(&there.window, "Change what you share");
+    settle();
+}
+
 #[test]
-#[ignore = "to fix: PEOPLE-F2"]
 fn a_change_i_cancelled_isnt_there_the_next_time() {
     let there = There::new();
     let live = Choice::default();
     show(&there.window, Stand::Live(Source::Window(WindowId(1)), live));
     settle();
-    press(&there.window, "Change what you share");
-    settle();
+    changes(&there);
     there.lists(2);
     let other = if live.quality == Quality::Half {
         "1080p"
@@ -237,11 +243,11 @@ fn a_change_i_cancelled_isnt_there_the_next_time() {
     settle();
     press(&there.window, "Cancel");
     settle();
+    changes(&there);
     assert_eq!(chosen(&there.window), live);
 }
 
 #[test]
-#[ignore = "to fix: PEOPLE-F14"]
 fn i_can_stop_sharing_while_someone_else_is_on_the_stage() {
     let there = There::new();
     show(
@@ -249,11 +255,32 @@ fn i_can_stop_sharing_while_someone_else_is_on_the_stage() {
         Stand::Live(Source::Window(WindowId(1)), Choice::default()),
     );
     there.stage("BIA");
-    if !there.says("Stop sharing") {
-        press(&there.window, "Change what you share");
-        settle();
-    }
-    assert!(there.says("Stop sharing"));
+    assert!(!there.says("Stop sharing"));
+    press(&there.window, "Your share, menu");
+    settle();
+    let stopped = std::rc::Rc::new(std::cell::Cell::new(0));
+    let count = stopped.clone();
+    Sharing::get(&there.window).on_stop(move || count.set(count.get() + 1));
+    press(&there.window, "Stop sharing");
+    settle();
+    assert_eq!(stopped.get(), 1);
+    assert!(!there.says("Stop sharing"), "the menu is gone");
+}
+
+#[test]
+fn my_shares_menu_goes_when_it_ends_by_itself() {
+    let there = There::new();
+    show(
+        &there.window,
+        Stand::Live(Source::Window(WindowId(1)), Choice::default()),
+    );
+    settle();
+    press(&there.window, "Your share, menu");
+    settle();
+    assert!(there.says("Stop sharing") && there.says("Change what you share"));
+    show(&there.window, Stand::Not);
+    settle();
+    assert!(!there.says("Change what you share") && there.says("Share my screen"));
 }
 
 #[test]

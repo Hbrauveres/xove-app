@@ -111,7 +111,6 @@ fn the_buttons_of_a_page_grow_with_the_window_as_its_words_do() {
 }
 
 #[test]
-#[ignore = "to fix: DESIGN-F7"]
 fn a_video_that_cant_be_reached_is_said_without_the_programs_own_error() {
     let window = of(1280.0, 720.0);
     let why = "signal failure: ws failure: HTTP error: 503";

@@ -6,11 +6,12 @@ use crate::{
     pictures::{Pictures, Read},
     rows::arrange,
 };
-use slint::{ModelRc, SharedString, VecModel};
+use slint::{ComponentHandle, ModelRc, SharedString, Timer, TimerMode, VecModel, Weak};
 use std::{
     cell::{Cell, RefCell},
     collections::HashSet,
     rc::Rc,
+    time::Duration,
 };
 use tokio::{
     runtime::Handle,
@@ -26,6 +27,8 @@ use xove_core::{
 use xove_design::ToastLine;
 
 const NOT_DONE: &str = "Couldn't reach Xovê. Try again.";
+/// Until what couldn't be read is asked for again.
+const AGAIN: Duration = Duration::from_secs(5);
 
 /// Someone, and the room they ask to join: its code and its name.
 struct Ask {
@@ -43,6 +46,7 @@ impl Ask {
 /// Everything here is on the window's thread. The API is asked on `work`.
 #[derive(Clone)]
 struct Ways {
+    window: Weak<AppWindow>,
     work: Handle,
     api: Api,
     toasts: ToastLine,
@@ -60,6 +64,7 @@ struct Lists {
     answering: RefCell<HashSet<String>>,
     /// Counts what was asked: an answer to an older question is dropped.
     turn: Cell<u32>,
+    again: Timer,
 }
 
 pub fn connect(window: &AppWindow, work: &Handle, api: &Api, core: &Core, toasts: &ToastLine) {
@@ -69,6 +74,7 @@ pub fn connect(window: &AppWindow, work: &Handle, api: &Api, core: &Core, toasts
 pub fn listen(window: &AppWindow, work: &Handle, api: &Api, news: watch::Receiver<Now>, toasts: &ToastLine) {
     let (tell, read) = mpsc::unbounded_channel();
     let ways = Ways {
+        window: window.as_weak(),
         work: work.clone(),
         api: api.clone(),
         toasts: toasts.clone(),
@@ -80,6 +86,7 @@ pub fn listen(window: &AppWindow, work: &Handle, api: &Api, news: watch::Receive
             rooms: RefCell::default(),
             answering: RefCell::default(),
             turn: Cell::default(),
+            again: Timer::default(),
         }),
     };
     window.set_home_asks(ModelRc::from(ways.lists.shown.clone()));
@@ -136,7 +143,7 @@ impl Ways {
                 (room, named, answer)
             })
             .collect();
-        let mut asks = Vec::new();
+        let (mut asks, mut failed) = (Vec::new(), false);
         for (room, named, answer) in asking {
             match answer.await.unwrap_or(Err(Problem::NotReached)) {
                 Ok(some) => asks.extend(some.into_iter().map(|who| Ask {
@@ -146,6 +153,7 @@ impl Ways {
                 })),
                 // Those of this room that were read before stay.
                 Err(_) if turn == self.lists.turn.get() => {
+                    failed = true;
                     let mut read = self.lists.read.borrow_mut();
                     asks.extend(read.extract_if(.., |ask| ask.room == room));
                 }
@@ -157,6 +165,20 @@ impl Ways {
             asks.sort_by_key(|ask| ask.who.at);
             self.lists.read.replace(asks);
             self.show();
+            self.says_failed(failed);
+            if failed {
+                let this = self.clone();
+                let again = move || this.later(Self::read);
+                self.lists.again.start(TimerMode::SingleShot, AGAIN, again);
+            } else {
+                self.lists.again.stop();
+            }
+        }
+    }
+
+    fn says_failed(&self, failed: bool) {
+        if let Some(window) = self.window.upgrade() {
+            window.set_home_asks_failed(failed);
         }
     }
 

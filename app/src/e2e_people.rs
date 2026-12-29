@@ -451,7 +451,6 @@ fn a_menu_near_the_foot_of_the_smallest_window_stays_inside_it() {
 }
 
 #[test]
-#[ignore = "to fix: PEOPLE-F1"]
 fn a_lost_connection_is_said_in_the_room_too() {
     let room = There::new();
     let mut now = now("BIA screen", &["BIA"]);
@@ -487,7 +486,6 @@ fn trouble_with_the_video_of_my_room_isnt_said_over_one_i_only_look_into() {
 }
 
 #[test]
-#[ignore = "to fix: PEOPLE-F5"]
 fn what_the_video_server_answers_is_never_shown_as_it_is() {
     let room = There::new();
     room.show(&now("BIA screen", &["BIA"]));
@@ -604,7 +602,6 @@ fn everything_someone_does_is_said_and_not_only_the_first_of_it() {
 }
 
 #[test]
-#[ignore = "to fix: PEOPLE-F13"]
 fn a_menu_stays_open_when_its_person_starts_to_share() {
     let room = There::new();
     room.show(&now("BIA screen", &["BIA", "RAFA"]));

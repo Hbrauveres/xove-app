@@ -149,7 +149,6 @@ fn is_on(room: &Watched, what: &str) -> bool {
 }
 
 #[test]
-#[ignore = "to fix: STAGE-F1"]
 fn escape_leaves_full_screen_that_was_entered_with_a_real_click() {
     let room = room(ALL, &PEOPLE);
     click(&room, of(&room, "Full screen"));
@@ -160,7 +159,6 @@ fn escape_leaves_full_screen_that_was_entered_with_a_real_click() {
 }
 
 #[test]
-#[ignore = "to fix: STAGE-F1"]
 fn escape_leaves_full_screen_that_was_entered_with_the_keyboard() {
     let room = room(ALL, &PEOPLE);
     assert!(tab_to(&room, "Full screen"));
@@ -185,7 +183,6 @@ fn escape_leaves_full_screen_after_its_settings_were_opened_and_closed() {
 }
 
 #[test]
-#[ignore = "to fix: STAGE-F2"]
 fn a_big_one_that_ends_while_its_dragged_leaves_nothing_behind() {
     let room = many(ALL, &PEOPLE);
     let to = of(&room, "Rafa's screen");
@@ -200,7 +197,6 @@ fn a_big_one_that_ends_while_its_dragged_leaves_nothing_behind() {
 }
 
 #[test]
-#[ignore = "to fix: STAGE-F2"]
 fn a_small_one_that_ends_while_its_dragged_leaves_nothing_behind() {
     let room = room(ALL, &PEOPLE);
     let to = of(&room, "Bia's screen");
@@ -1048,7 +1044,6 @@ fn the_controls_leave_after_escape_with_the_mouse_on_the_picture() {
 }
 
 #[test]
-#[ignore = "to fix: STAGE-F1"]
 fn escape_leaves_full_screen_after_a_click_on_a_small_one_and_two_on_the_stage() {
     let room = room(ALL, &PEOPLE);
     click(&room, of(&room, "Watch Leo's camera"));

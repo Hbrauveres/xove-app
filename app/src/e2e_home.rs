@@ -16,7 +16,15 @@ use slint::{
     ComponentHandle, Global, LogicalPosition, LogicalSize, Model, ModelRc, SharedString, VecModel,
     platform::{Key, PointerEventButton, WindowEvent},
 };
-use std::{cell::Cell, rc::Rc, sync::Arc, time::Duration};
+use std::{
+    cell::Cell,
+    rc::Rc,
+    sync::{
+        Arc,
+        atomic::{AtomicBool, Ordering::SeqCst},
+    },
+    time::Duration,
+};
 use tokio::sync::watch;
 use xove_core::{
     live,
@@ -191,7 +199,6 @@ fn the_room_i_am_changing_to_is_not_marked_as_mine_before_the_api_lets_me_in() {
 }
 
 #[test]
-#[ignore = "to fix: HOME-F3"]
 fn going_back_from_full_screen_with_the_mouse_brings_the_bar_back() {
     let open = Open::new(SMALLEST);
     let work = tokio::runtime::Runtime::new().unwrap();
@@ -484,12 +491,11 @@ fn the_name_of_the_open_room_is_heard_once_in_the_title_bar() {
     assert_eq!(open.all("ROOM01").iter().filter(in_the_bar).count(), 1);
 }
 
-/// Each of these three starts the only loop a program can have, so each runs alone.
+/// It starts the only loop a program can have, so whoever uses it runs alone.
 fn asked_at(
     answer: impl Fn(&str) -> Answer + Send + Sync + 'static,
     then: impl AsyncFnOnce(Asked) + 'static,
 ) {
-    i_slint_backend_testing::init_integration_test_with_system_time();
     let work = tokio::runtime::Runtime::new().unwrap();
     let (api, asked) = made_up::api(answer);
     let window = AppWindow::new().unwrap();
@@ -530,14 +536,34 @@ fn there(window: &AppWindow, name: &str) -> bool {
 }
 
 #[test]
-#[ignore = "to fix: HOME-F7"]
 fn who_asks_cannot_be_read_and_home_does_not_say_there_is_nothing() {
-    asked_at(
-        |_| Answer::no(500),
-        async |home| {
-            made_up::pause().await;
-            made_up::pause().await;
-            assert!(!there(&home.window, "Nothing new"), "someone waits at SOFA0000");
+    crate::e2e_rooms::alone_in(
+        "e2e_home",
+        "who_asks_cannot_be_read_and_home_does_not_say_there_is_nothing",
+        || {
+            static WORKS: AtomicBool = AtomicBool::new(false);
+            asked_at(
+                |_| {
+                    if WORKS.load(SeqCst) {
+                        Answer::ok(LEO)
+                    } else {
+                        Answer::no(500)
+                    }
+                },
+                async |home| {
+                    let says = "Couldn't load who is asking to join. Trying again";
+                    until("it's said", || there(&home.window, says)).await;
+                    assert!(!there(&home.window, "Nothing new"), "someone waits at SOFA0000");
+                    // It asks again by itself.
+                    WORKS.store(true, SeqCst);
+                    let again = std::time::Instant::now();
+                    while !there(&home.window, "Let in") {
+                        assert!(again.elapsed() < Duration::from_secs(9));
+                        made_up::pause().await;
+                    }
+                    assert!(!there(&home.window, says));
+                },
+            );
         },
     );
 }
@@ -545,6 +571,7 @@ fn who_asks_cannot_be_read_and_home_does_not_say_there_is_nothing() {
 #[test]
 #[ignore = "to fix: HOME-F8"]
 fn an_answer_on_its_way_is_seen_and_takes_no_second_one() {
+    i_slint_backend_testing::init_integration_test_with_system_time();
     asked_at(
         |what| {
             if what.starts_with("POST") {

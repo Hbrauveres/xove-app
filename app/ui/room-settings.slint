@@ -30,6 +30,8 @@ export global RoomSettings {
     callback save();
     in property <[Member]> members;
     // Why they couldn't be read.
+    // The room I asked to leave, or to delete: its end is no surprise.
+    in-out property <string> leaving;
     in-out property <string> members-failed;
     callback read-members();
     // Something about one of them is on its way.

@@ -318,14 +318,26 @@ component AskButton inherits Rectangle {
     press := Press { corner: root.border-radius; done => { root.clicked(); } }
 }
 
+component NotRead inherits VerticalLayout {
+    alignment: center;
+    spacing: Space.hair * App.part;
+    accessible-role: text;
+    accessible-label: @tr("Couldn't load who is asking to join. Trying again");
+    accessible-live-region: polite;
+    Words { text: @tr("Couldn't load who is asking to join."); style: Type.sized(Type.field, App.part); color: Colours.text-mid; overflow: elide; }
+    Words { text: @tr("Trying again"); style: Type.sized(Type.small, App.part); color: Colours.text-muted; }
+}
+
 // What waits for me, and what happened. It has its place even while there's nothing in it.
 export component Activity inherits Rectangle {
     in property <[HomeAsk]> asks;
+    // Someone waits, and who it is couldn't be read. It's asked again by itself.
+    in property <bool> asks-failed;
     in property <[HomeEvent]> earlier;
     callback let-in(id: string);
     callback decline(id: string);
     private property <float> part: App.part;
-    private property <bool> bare: root.asks.length == 0 && root.earlier.length == 0;
+    private property <bool> bare: root.asks.length == 0 && root.earlier.length == 0 && !root.asks-failed;
 
     border-radius: Sizes.card-corner * root.part;
     border-width: Sizes.line;
@@ -334,6 +346,7 @@ export component Activity inherits Rectangle {
     accessible-role: groupbox;
     accessible-label: @tr("Activity");
     clip: true;
+    if root.asks-failed && root.asks.length == 0 && root.earlier.length == 0: FadesIn { NotRead { } }
     if root.bare: Words {
         text: @tr("Nothing new");
         style: Type.sized(Type.field, root.part);
@@ -354,7 +367,8 @@ export component Activity inherits Rectangle {
                 alignment: start;
                 padding-bottom: Sizes.activity-side * root.part;
                 spacing: Space.wide * root.part;
-                if root.asks.length > 0: PartName { name: @tr("Waiting for you"); }
+                if root.asks.length > 0 || (root.asks-failed && root.earlier.length > 0): PartName { name: @tr("Waiting for you"); }
+                if root.asks-failed && root.asks.length == 0 && root.earlier.length > 0: NotRead { }
                 for ask in root.asks: FadesIn {
                     height: asked.preferred-height;
                     asked := ActivityRow {
@@ -434,6 +448,7 @@ export component Home inherits Rectangle {
     in property <[RailRoom]> rooms;
     in property <HomePlan> plan;
     in property <[HomeAsk]> asks;
+    in property <bool> asks-failed;
     in property <[HomeEvent]> earlier;
     // The one I'm in, once I am: not while I wait for a seat.
     in property <string> in-room;
@@ -517,6 +532,7 @@ export component Home inherits Rectangle {
         width: Sizes.activity * root.part;
         height: parent.height - self.y - Sizes.rail-away * root.part;
         asks: root.asks;
+        asks-failed: root.asks-failed;
         earlier: root.earlier;
         let-in(id) => { root.let-in(id); }
         decline(id) => { root.decline(id); }

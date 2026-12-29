@@ -1,6 +1,6 @@
 // The room that's open: who is there, and what they share. Each part of it is in `room/`.
 import { InvitePanel } from "invites.slint";
-import { PeopleBack, PeopleColumn } from "room/people.slint";
+import { PeopleBack, PeopleColumn, PersonMenu } from "room/people.slint";
 import { Previews, ViewSwitch } from "room/previews.slint";
 import { Stage } from "room/stage.slint";
 import { Video } from "room/video.slint";
@@ -8,6 +8,27 @@ import { StageWords } from "room/waiting.slint";
 import { RoomSizes, TileAt, Watching } from "room/watching.slint";
 import { Glass } from "room/controls.slint";
 import { App, Colours, Entry, FadesIn, Icons, Motion, OnStage, Sizes, Space, Squares, Type, Words } from "@design";
+
+// Why the room may not be as it shows. It keeps its words while it leaves.
+component Trouble inherits Glass {
+    in property <string> says;
+    private property <string> last;
+    private property <bool> on: root.says != "";
+    init => { root.last = root.says; }
+    changed says => {
+        if root.on {
+            root.last = root.says;
+        }
+    }
+    width: why.preferred-width + 2 * Space.wide * App.part;
+    opacity: root.on ? 1 : 0;
+    animate opacity { duration: root.on ? Motion.arrive : Motion.leave; easing: ease-out; }
+    visible: self.opacity > 0;
+    accessible-role: text;
+    accessible-label: root.last;
+    accessible-live-region: polite;
+    why := Words { text: root.last; style: Type.sized(Type.control, App.part); }
+}
 
 export component RoomPage inherits Rectangle {
     in property <string> name;
@@ -24,6 +45,8 @@ export component RoomPage inherits Rectangle {
     in property <bool> may-leave;
     // The window has only this.
     in property <bool> filled;
+    // Why what shows may be out of date, or nothing.
+    in property <string> offline;
     callback settings();
     callback mark(favorite: bool);
     callback leave();
@@ -101,7 +124,7 @@ export component RoomPage inherits Rectangle {
             // The box that opens for one that's taken out is over the streams there.
             only-the-box: parent.to-the-foot;
             row-y: previews.y + previews.height - RoomSizes.small-tall * root.part - self.y;
-            waits: previews.over-stage;
+            waits: Watching.brought != "";
             waits-for: Watching.many ? @tr("Add {} to multi-view", previews.over-name) : @tr("Watch side by side with {}", previews.over-name);
         }
         StageWords {
@@ -148,18 +171,10 @@ export component RoomPage inherits Rectangle {
                 Rectangle { border-radius: RoomSizes.tile-corner * root.part; border-width: Sizes.line; border-color: Colours.line-lit; }
             }
         }
-        if Watching.problem != "": FadesIn {
+        Trouble {
             x: parent.beside + (parent.width - parent.beside - self.width) / 2;
             y: Space.page * root.part;
-            width: problem.width;
-            height: problem.height;
-            problem := Glass {
-                width: why.preferred-width + 2 * Space.wide * root.part;
-                accessible-role: text;
-                accessible-label: Watching.problem;
-                accessible-live-region: polite;
-                why := Words { text: Watching.problem; style: Type.sized(Type.control, root.part); }
-            }
+            says: root.offline != "" ? root.offline : Watching.problem;
         }
         // How big each place is, for the videos to come at that size.
         private property <length> wide: stage.width;
@@ -194,6 +209,7 @@ export component RoomPage inherits Rectangle {
         changed clear => { self.measure(); }
         changed corner-size => { self.measure(); }
     }
+    PersonMenu { x: 0; y: 0; width: 0px; height: 0px; }
     // Under the room's name, wherever that is.
     Rectangle {
         x: 0;

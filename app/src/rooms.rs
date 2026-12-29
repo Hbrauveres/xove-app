@@ -439,7 +439,8 @@ fn show_with(
     }
     match model.iter().find(|room| room.code == page) {
         Some(room) => window.set_open_room(room),
-        // It's gone, or I am.
+        // It's gone, or I am. Home comes as it does when it's asked for.
+        None if now.me.is_some() => go_home(window),
         None => window.set_open("".into()),
     }
     let mine = now.wants.as_ref().map_or("", String::as_str);
