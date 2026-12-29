@@ -1,4 +1,6 @@
 // What the room's screen shows, and what it asks for. The sizes are those of the drawings at 1280 by 720.
+import { Sizes, Space } from "@design";
+
 export struct RoomPerson {
     code: string,
     // As people read it.
@@ -9,6 +11,8 @@ export struct RoomPerson {
     // What they do now. More than one show in turns.
     lines: [string],
 }
+
+export struct TileAt { x: length, y: length, width: length, height: length }
 
 // A stream that plays big: on the stage, or beside the others.
 export struct BigStream {
@@ -22,6 +26,13 @@ export struct BigStream {
     // Its place among them. One that leaves keeps the last it had.
     place: int,
     leaves: bool,
+    // Where it stays while it leaves.
+    stays: TileAt,
+    // It grows from its small picture: which of the row's, and of how many. -1: it's just there.
+    from: int,
+    from-of: int,
+    // The others make room for it first.
+    waits: bool,
     sound: bool,
     volume: float,
     live-for: string,
@@ -58,8 +69,6 @@ export enum StageSays { nothing, live, empty, full, waiting, offered, start, cou
 
 // Where one taken off the stage goes in the row: before this one, or, when it `joins`, together with it.
 export struct RowPlace { at: int, joins: bool }
-
-export struct TileAt { x: length, y: length, width: length, height: length }
 
 export global Watching {
     in property <RoomStand> stand;
@@ -136,12 +145,15 @@ export global Watching {
     callback set-folded(folded: bool);
     callback set-corner(across: float, down: float, size: float);
     // How big the places of the streams are now.
-    callback sized(big-wide: length, big-tall: length, small-wide: length, small-tall: length, corner-wide: length, corner-tall: length);
+    callback sized(stage-wide: length, stage-tall: length, clear-wide: length, clear-tall: length, small-wide: length, small-tall: length, corner-wide: length, corner-tall: length);
     // Where the stage is in the window, and how far under the window's own bar.
     callback placed(x: length, y: length, under: length);
     // How big what the stage says is, or nothing.
     callback said(wide: length, tall: length);
-    pure callback tile(count: int, place: int, width: length, height: length, gap: length) -> TileAt;
+    // Where one of them goes on the stage. The right foot of it can be taken: nothing goes over that. `turn` changes with
+    // their shapes and how many there are.
+    pure callback tile(place: int, width: length, height: length, gap: length, clear-wide: length, clear-tall: length, turn: int) -> TileAt;
+    in property <int> tile-turn;
     // Something about how it looks was chosen, and is kept.
     callback kept();
     // Another page is open, or this one is again.
@@ -204,6 +216,8 @@ export global RoomSizes {
     out property <length> view-wide: 34px;
     out property <length> view-tall: 30px;
     out property <length> view-side: 16px;
+    out property <length> view-line: 16px;
+    out property <length> views: 3 * self.view-wide + 5 * Space.tiny + Sizes.line;
     out property <length> menu: 260px;
     out property <length> person-menu: 260px;
     // What the stage says: the space around it, between its lines, over its buttons and under each mark.
@@ -272,6 +286,8 @@ export global RoomSizes {
     // At its strongest.
     out property <float> light: 0.42;
     out property <duration> glides: 350ms;
+    // A new one comes when the others are nearly in their places.
+    out property <duration> comes-after: 200ms;
     out property <duration> turns: 7s;
     // The controls over a stream go this long after the mouse was still.
     out property <duration> rests: 2.5s;

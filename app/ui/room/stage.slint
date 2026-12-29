@@ -73,18 +73,36 @@ component Placed inherits Rectangle {
     in property <length> room-wide;
     in property <length> room-tall;
     in property <float> part: App.part;
-    private property <TileAt> at: Watching.tile(max(1, Watching.count), root.stream.place, root.room-wide, root.room-tall, RoomSizes.tiles-gap * root.part);
+    in property <length> clear-wide;
+    in property <length> clear-tall;
+    // Where the small pictures are, from the stage's top.
+    in property <length> row-y;
+    private property <TileAt> at: root.stream.leaves ? root.stream.stays : Watching.tile(root.stream.place, root.room-wide, root.room-tall, RoomSizes.tiles-gap * root.part, root.clear-wide, root.clear-tall, Watching.tile-turn);
     private property <duration> way: Watching.glides ? RoomSizes.glides : 0ms;
-    x: root.at.x;
-    y: root.at.y;
-    width: root.at.width;
-    height: root.at.height;
-    animate x, y, width, height { duration: root.way; easing: ease-in-out-quad; }
-    private property <float> came: 0;
-    init => { root.came = 1; }
-    animate came { duration: Motion.arrive; easing: ease-out; }
+    private property <length> to-x: root.at.x;
+    private property <length> to-y: root.at.y;
+    private property <length> to-wide: root.at.width;
+    private property <length> to-tall: root.at.height;
+    animate to-x, to-y, to-wide, to-tall { duration: root.way; easing: ease-in-out-quad; }
+    // From its small picture to its place.
+    private property <bool> grows: root.stream.from >= 0;
+    private property <float> grown: root.grows ? 0 : 1;
+    animate grown { duration: RoomSizes.glides; easing: ease-in-out-quad; }
+    private property <length> small-wide: RoomSizes.small-wide * root.part;
+    private property <length> next: root.small-wide + RoomSizes.small-gap * root.part;
+    private property <length> small-x: (root.room-wide - root.stream.from-of * root.next + RoomSizes.small-gap * root.part) / 2 + root.stream.from * root.next;
+    x: root.small-x + (root.to-x - root.small-x) * root.grown;
+    y: root.row-y + (root.to-y - root.row-y) * root.grown;
+    width: root.small-wide + (root.to-wide - root.small-wide) * root.grown;
+    height: RoomSizes.small-tall * root.part + (root.to-tall - RoomSizes.small-tall * root.part) * root.grown;
+    private property <float> came: root.grows ? 1 : 0;
+    init => {
+        root.came = 1;
+        root.grown = 1;
+    }
+    animate came { duration: Motion.arrive; delay: root.stream.waits ? RoomSizes.comes-after : 0ms; easing: ease-out; }
     opacity: root.stream.leaves ? 0 : root.came;
-    animate opacity { duration: Motion.arrive; easing: ease-out; }
+    animate opacity { duration: root.stream.leaves ? Motion.arrive : 0ms; easing: ease-out; }
 }
 
 component Glow inherits Placed {
@@ -231,6 +249,11 @@ component Big inherits Placed {
 }
 
 export component Stage inherits Rectangle {
+    // The right foot of it, which nothing covers.
+    in property <length> clear-wide;
+    in property <length> clear-tall;
+    // Where the small pictures are, or would be, from its top.
+    in property <length> row-y;
     // A small stream is over it, on its way in.
     in property <bool> waits;
     in property <string> waits-for;
@@ -242,7 +265,9 @@ export component Stage inherits Rectangle {
     out property <bool> landed;
     out property <length> taken-x;
     out property <length> taken-y;
-    out property <bool> over-row: root.taken >= 0 && root.taken-y > root.absolute-position.y + root.height;
+    out property <bool> over-row: root.taken >= 0 && root.taken-y > root.row-from;
+    // How far down the window the row begins. Those side by side can be there too.
+    private property <length> row-from: root.absolute-position.y + min(root.height, root.row-y);
     // The mouse moved a moment ago, or it's on a control, or the keyboard is in use.
     private property <bool> moved;
     private property <bool> held;
@@ -251,7 +276,7 @@ export component Stage inherits Rectangle {
     // The small one was opened from its button, or folded, with the keyboard.
     private property <bool> unfolds;
     private property <bool> by-keys;
-    private property <TileAt> one: Watching.tile(1, 0, root.width, root.height, 0px);
+    private property <TileAt> one: Watching.tile(0, root.width, root.height, 0px, 0px, 0px, Watching.tile-turn);
     function wake() {
         root.moved = true;
         rests.restart();
@@ -273,16 +298,22 @@ export component Stage inherits Rectangle {
         moving: Watching.big-moving[index];
         room-wide: root.width;
         room-tall: root.height;
+        clear-wide: root.clear-wide;
+        clear-tall: root.clear-tall;
+        row-y: root.row-y;
     }
     for stream[index] in Watching.big: Big {
         stream: stream;
         moving: Watching.big-moving[index];
         room-wide: root.width;
         room-tall: root.height;
+        clear-wide: root.clear-wide;
+        clear-tall: root.clear-tall;
+        row-y: root.row-y;
         awake: root.awake;
         waits: root.waits;
         held(on) => { root.held = on; }
-        foot: root.absolute-position.y + root.height;
+        foot: root.row-from;
         takes(x, y) => {
             root.taken-x = x;
             root.taken-y = y;

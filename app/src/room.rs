@@ -8,6 +8,7 @@ use crate::{
     rows::arrange_by,
     streams::{New, Screen, Seen, Shown, Spot, Swap, Wanted},
 };
+use grid::Grid;
 use outside::{Answer, Outside};
 use slint::{ComponentHandle, Global, Model, ModelRc, SharedString, Timer, TimerMode, VecModel, Weak};
 use std::{
@@ -27,8 +28,9 @@ use xove_core::{
     people::{People, Row, live_until_now, watching},
     quality::Quality,
     room::{Code, Kind, Room, Stream},
+    shapes::Shapes,
     status::{Video, video_line},
-    tiles::Tiles,
+    tiles::{Space, Tile},
     view::{View, Which},
 };
 
@@ -44,6 +46,8 @@ const RESTS: Duration = Duration::from_millis(400);
 /// How big a square of the cloth and of a stream is, and how much smaller than the words the dark behind them is.
 const CELL: f32 = 8.0 / 1.2;
 const WORDS: [f32; 2] = [70.0 / 1.2, 50.0 / 1.2];
+/// A new shape is looked at this often until it counts.
+const SETTLES: Duration = Duration::from_millis(50);
 const SECOND: Duration = Duration::from_secs(1);
 
 #[derive(Clone)]
@@ -64,6 +68,10 @@ struct Inner {
     glides: Timer,
     leaves: Timer,
     ticks: Timer,
+    grid: Rc<Grid>,
+    shapes: RefCell<Shapes>,
+    /// A shape that's new counts when this ends.
+    settles: Timer,
 }
 
 #[derive(Default)]
@@ -79,7 +87,9 @@ struct Models {
 /// The places of the streams, in the screen's points.
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
 struct Places {
-    big: [u32; 2],
+    stage: [u32; 2],
+    /// The right foot of it, which nothing covers.
+    clear: [u32; 2],
     small: [u32; 2],
     corner: [u32; 2],
     /// The stage's own, in the window, and how far under the window's bar.
@@ -154,6 +164,9 @@ pub fn connect(
         glides: Timer::default(),
         leaves: Timer::default(),
         ticks: Timer::default(),
+        grid: Rc::default(),
+        shapes: RefCell::default(),
+        settles: Timer::default(),
     }));
     this.fill(window);
     this.listen(window, core);
@@ -199,12 +212,14 @@ impl Inside {
         watching.set_big_moving(ModelRc::from(models.big_moving.clone()));
         watching.set_small(ModelRc::from(models.small.clone()));
         watching.set_small_moving(ModelRc::from(models.small_moving.clone()));
-        watching.on_tile(|count, place, width, height, gap| {
-            let count = usize::try_from(count).unwrap_or(0);
-            let tiles = Tiles::new(count, [width, height], gap);
-            let [x, y] = tiles.place(usize::try_from(place).unwrap_or(0).min(count.saturating_sub(1)));
-            let [width, height] = tiles.tile;
-            TileAt { x, y, width, height }
+        let grid = self.0.grid.clone();
+        watching.on_tile(move |place, width, height, gap, clear_wide, clear_tall, _| {
+            let space = Space {
+                size: [width, height],
+                gap,
+                clear: [clear_wide, clear_tall],
+            };
+            tile_at(grid.tile(usize::try_from(place).unwrap_or(0), space))
         });
     }
 
@@ -356,14 +371,15 @@ impl Inside {
         });
         let (this, shown) = (self.clone(), window.as_weak());
         watching.on_sized(
-            move |big_wide, big_tall, small_wide, small_tall, corner_wide, corner_tall| {
+            move |wide, tall, clear_wide, clear_tall, small_wide, small_tall, corner_wide, corner_tall| {
                 let Some(window) = shown.upgrade() else { return };
                 let scale = window.window().scale_factor();
                 let points =
                     |wide: f32, tall: f32| [wide, tall].map(|side| (side * scale).round().max(0.0) as u32);
                 let last = this.0.state.borrow().next_places;
                 this.resized(Places {
-                    big: points(big_wide, big_tall),
+                    stage: points(wide, tall),
+                    clear: points(clear_wide, clear_tall),
                     small: points(small_wide, small_tall),
                     corner: points(corner_wide, corner_tall),
                     ..last
@@ -408,7 +424,7 @@ impl Inside {
         let first = {
             let mut state = self.0.state.borrow_mut();
             state.next_places = places;
-            state.places.big == [0; 2]
+            state.places.stage == [0; 2]
         };
         let this = self.clone();
         let take = move || {
@@ -490,6 +506,7 @@ impl Inside {
         // I can be in one room, and hear it, while I look into another.
         let mine = state.streams().to_vec();
         state.view = std::mem::take(&mut state.view).after(&mine);
+        self.0.shapes.borrow_mut().keep(|which| which.is_live(&mine));
         let looks = !inside && !page.is_empty();
         let streams = if looks {
             let room = state.outside.room.as_ref();
@@ -668,6 +685,7 @@ impl Inside {
         let changes = watching.get_many() != view.is_many()
             || watching.get_count() != big.len() as i32
             || (small.is_empty() != (models.small.row_count() == 0));
+        self.arrange(window, state, view, &big);
         // The first ones are there at once: nothing was there before to glide from.
         if changes && watching.get_any() {
             self.glide(window);
@@ -719,6 +737,67 @@ impl Inside {
         }
     }
 
+    /// Those on the stage, with their shapes, get their places. Whoever leaves stays where it is.
+    fn arrange(&self, window: &AppWindow, state: &State, view: &View, big: &[&Stream]) {
+        let rows = &self.0.models.big;
+        let scale = window.window().scale_factor();
+        let gap = RoomSizes::get(window).get_tiles_gap() * App::get(window).get_part() * scale;
+        let were = self.0.grid.lay(state.places.space(gap));
+        let which = |stream: &&Stream| Which::from(*stream);
+        for (at, row) in rows.iter().enumerate() {
+            if !row.leaves && big.iter().all(|stream| id(&which(stream)) != row.id) {
+                let at_all = usize::try_from(row.place).unwrap_or(0);
+                let stays = were.get(at_all).copied().unwrap_or_default();
+                let stays = tile_at(stays.map(|side| side / scale));
+                rows.set_row_data(at, BigStream { stays, ..row });
+            }
+        }
+        let shapes = view.is_many().then(|| {
+            let shapes = self.0.shapes.borrow();
+            big.iter().map(|stream| shapes.of(&which(stream))).collect()
+        });
+        if let Some(turn) = self.0.grid.set(shapes) {
+            Watching::get(window).set_tile_turn(turn);
+        }
+    }
+
+    /// A picture of this size came. With another shape, everything takes its new place once it stays.
+    fn saw(&self, which: &Which, [wide, tall]: [u32; 2]) {
+        let shape = wide.max(1) as f32 / tall.max(1) as f32;
+        self.0.shapes.borrow_mut().saw(which, shape, Instant::now());
+        if !self.0.shapes.borrow().waits() || self.0.settles.running() {
+            return;
+        }
+        let this = self.clone();
+        self.0.settles.start(TimerMode::Repeated, SETTLES, move || {
+            let settled = this.0.shapes.borrow_mut().settle(Instant::now());
+            if !this.0.shapes.borrow().waits() {
+                this.0.settles.stop();
+            }
+            if !settled {
+                return;
+            }
+            if let Some(window) = this.0.window.upgrade() {
+                this.glide(&window);
+                this.follow();
+            }
+        });
+    }
+
+    /// One that was in the row grows from there. Another one waits until those on the stage made room for it.
+    fn comes(&self, row: BigStream, others: bool) -> BigStream {
+        let small = &self.0.models.small;
+        let from = small
+            .iter()
+            .position(|one| (one.id == row.id || one.behind == row.id) && !one.on_stage);
+        BigStream {
+            from: from.map_or(-1, |at| at as i32),
+            from_of: small.row_count() as i32,
+            waits: from.is_none() && others,
+            ..row
+        }
+    }
+
     /// One that isn't big any more fades where it is, and then goes. The others take their new places.
     fn big_rows(&self, window: &AppWindow, state: &State, view: &View, big: &[&Stream]) {
         let Models {
@@ -737,6 +816,7 @@ impl Inside {
             rows.set_row_data(0, self.big_row(state, stream, 0));
             return;
         }
+        let had = rows.row_count();
         let mut leaving = false;
         for (at, row) in rows.iter().enumerate() {
             if !row.leaves && big.iter().all(|stream| id(&Which::from(*stream)) != row.id) {
@@ -754,7 +834,11 @@ impl Inside {
                 }
                 None => {
                     big_moving.push(Moving::default());
-                    rows.push(row);
+                    rows.push(if view.is_many() {
+                        self.comes(row, had > 0)
+                    } else {
+                        row
+                    });
                 }
             }
         }
@@ -791,6 +875,10 @@ impl Inside {
             camera: stream.kind == Kind::Camera,
             place: place as i32,
             leaves: false,
+            stays: TileAt::default(),
+            from: -1,
+            from_of: 0,
+            waits: false,
             sound: state.hears(&which),
             volume: state.hearing.of(&sound, state.heard()).volume,
             live_for: live_until_now(stream.since).into(),
@@ -805,6 +893,7 @@ impl Inside {
         let (sizes, watching) = (RoomSizes::get(window), Watching::get(window));
         let (filled, many) = (watching.get_filled(), watching.get_many());
         let view = state.seen(looks);
+        let gap = sizes.get_tiles_gap() * part * scale;
         let mut seen = Vec::new();
         let mut spots = Vec::new();
         if state.shows(window) {
@@ -837,7 +926,7 @@ impl Inside {
                     cell,
                     corner: corner * part * scale,
                     above: places.under,
-                    opens: big && opens,
+                    opens: big && (opens || many),
                 };
                 spots.push((spot, shown));
                 if looks {
@@ -850,8 +939,16 @@ impl Inside {
                     quality: state.quality,
                 });
             };
-            for which in view.big() {
-                add(which.clone(), true, places.big, places.at, lit);
+            let tiles = self.0.grid.lay(places.space(gap));
+            for (which, [left, top, wide, tall]) in view.big().iter().zip(tiles) {
+                let room = [wide, tall].map(|side| side.round() as u32);
+                add(
+                    which.clone(),
+                    true,
+                    room,
+                    [places.at[0] + left, places.at[1] + top],
+                    lit,
+                );
             }
             if let Some(corner) = view.corner(streams).filter(|_| !looks) {
                 add(corner, false, places.corner, [0.0; 2], false);
@@ -865,12 +962,13 @@ impl Inside {
         let place = |which: Which| Spot { which, big: true };
         let swap = state.showed.one.clone().zip(state.only_one(looks));
         let swap = swap.filter(|(before, now)| before != now).map(|(before, now)| {
-            let [wide, tall] = state.places.big.map(|side| side.max(1) as f32);
+            let [left, top, wide, tall] = self.0.grid.lay(state.places.space(gap))[0];
+            let [wide, tall] = [wide, tall].map(|side| side.max(1.0));
             // One that ended gives its place from the foot of the stage, where the small ones are.
             let from = state.pressed.map_or([0.5, 1.0], |[x, y]| {
                 [
-                    (x * scale - state.places.at[0]) / wide,
-                    (y * scale - state.places.at[1]) / tall,
+                    (x * scale - state.places.at[0] - left) / wide,
+                    (y * scale - state.places.at[1] - top) / tall,
                 ]
             });
             Swap {
@@ -954,6 +1052,9 @@ impl Inside {
         let Some(window) = self.0.window.upgrade() else {
             return;
         };
+        if new.picture.is_some() {
+            self.saw(&spot.which, new.size);
+        }
         let (name, models) = (id(&spot.which), &self.0.models);
         let shape = new.size[0] as f32 / new.size[1].max(1) as f32;
         let moved = |last: Moving| Moving {
@@ -976,6 +1077,21 @@ impl Inside {
         let watching = Watching::get(&window);
         if watching.get_corner() == name {
             watching.set_corner_moving(moved(watching.get_corner_moving()));
+        }
+    }
+}
+
+fn tile_at([x, y, width, height]: Tile) -> TileAt {
+    TileAt { x, y, width, height }
+}
+
+impl Places {
+    fn space(&self, gap: f32) -> Space {
+        let sides = |sides: [u32; 2]| sides.map(|side| side as f32);
+        Space {
+            size: sides(self.stage),
+            gap,
+            clear: sides(self.clear),
         }
     }
 }
@@ -1081,6 +1197,7 @@ impl State {
     }
 }
 
+mod grid;
 mod outside;
 
 #[cfg(test)]

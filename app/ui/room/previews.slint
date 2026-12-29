@@ -249,7 +249,7 @@ component ViewButton inherits Rectangle {
 }
 
 export component ViewSwitch inherits Rectangle {
-    width: (2 * RoomSizes.view-wide + 3 * Space.tiny) * App.part;
+    width: RoomSizes.views * App.part;
     height: (RoomSizes.view-tall + 2 * Space.tiny) * App.part;
     border-radius: self.height / 2;
     border-width: Sizes.line;
@@ -260,5 +260,18 @@ export component ViewSwitch inherits Rectangle {
         spacing: Space.tiny * App.part;
         ViewButton { }
         ViewButton { many: true; }
+        VerticalLayout { alignment: center; Rectangle { width: Sizes.line; height: RoomSizes.view-line * App.part; background: Colours.line; } }
+        Rectangle {
+            width: RoomSizes.view-wide * App.part;
+            height: RoomSizes.view-tall * App.part;
+            border-radius: self.height / 2;
+            accessible-role: button;
+            accessible-label: @tr("Full screen");
+            accessible-action-default => { fill.act(); }
+            background: Colours.shade(Colours.clear-shades, fill.pointed, fill.pressed);
+            animate background { duration: Motion.touch; }
+            Icon { shape: Icons.fullscreen; size: Sizes.icon * App.part; color: fill.pointed ? Colours.text : Colours.text-muted; transform-scale: fill.scale; }
+            fill := Press { corner: parent.border-radius; done => { Watching.filled = true; } }
+        }
     }
 }

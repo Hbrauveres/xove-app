@@ -20,6 +20,7 @@ pub mod quality;
 pub mod room;
 pub mod rooms;
 pub mod rules;
+pub mod shapes;
 pub mod sharing;
 pub mod sign_in;
 pub mod since;
