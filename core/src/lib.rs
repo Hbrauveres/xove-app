@@ -16,6 +16,7 @@ pub mod profile;
 pub mod room;
 pub mod rooms;
 pub mod rules;
+pub mod sharing;
 pub mod sign_in;
 pub mod since;
 pub mod status;
