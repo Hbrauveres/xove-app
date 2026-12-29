@@ -81,6 +81,12 @@ fn wrong(what: &str) -> Error {
     Error::new(E_FAIL, what)
 }
 
+/// Whether a picture in memory has all its light and colours. There's a line of colours for each two of light, and with
+/// an odd number of them the last one has a line of its own.
+const fn is_whole(length: usize, stride: usize, rows: usize) -> bool {
+    stride > 1 && rows > 0 && length >= stride * (rows + rows.div_ceil(2))
+}
+
 fn start() -> Result<()> {
     // Some editions of Windows come without it, and a call into what isn't there would end the program.
     // SAFETY: a system library, only from Windows' own folder.
@@ -179,6 +185,8 @@ impl Decoder {
     pub fn decode(&mut self, bytes: &[u8], size: [u32; 2], mut each: impl FnMut(Picture)) -> Result<()> {
         if is_a_size(size) {
             self.size = size;
+        } else if size.iter().any(|side| *side > LARGEST) {
+            return Err(Error::new(E_INVALIDARG, "too big"));
         }
         let length = u32::try_from(bytes.len()).map_err(|_| Error::new(E_INVALIDARG, "too long"))?;
         // SAFETY: the buffer is as long as what's copied into it, and is locked while it is.
@@ -275,7 +283,7 @@ impl Decoder {
             buffer.Lock(&raw mut from, None, Some(&raw mut length))?;
             let bytes = std::slice::from_raw_parts(from, length as usize).to_vec();
             buffer.Unlock()?;
-            if bytes.len() < self.stride * self.rows * 3 / 2 {
+            if !is_whole(bytes.len(), self.stride, self.rows) {
                 return Err(wrong("half a picture"));
             }
             let what = What::InMemory {
@@ -455,6 +463,26 @@ pub mod tests {
             let _ = decoder.decode(&noise, [320, 180], |_| {});
             let _ = decoder.decode(&[], [320, 180], |_| {});
         }
+    }
+
+    #[test]
+    fn one_that_grows_too_big_is_refused() {
+        let pictures = sample(Codec::H264);
+        if let Ok(mut decoder) = Decoder::new(None, Codec::H264, [320, 180]) {
+            assert!(decoder.decode(&pictures[0], [320, 180], |_| {}).is_ok());
+            assert!(decoder.decode(&pictures[1], [LARGEST + 1, 180], |_| {}).is_err());
+            // Only a whole picture says its size.
+            assert!(decoder.decode(&pictures[1], [0, 0], |_| {}).is_ok());
+        }
+    }
+
+    #[test]
+    fn a_picture_with_an_odd_height_is_read_only_when_its_last_colours_came() {
+        assert!(!is_whole(16 * 9 * 3 / 2, 16, 9) && is_whole(16 * 14, 16, 9));
+        assert!(is_whole(16 * 12, 16, 8) && !is_whole(16 * 12 - 1, 16, 8));
+        assert!(!is_whole(0, 0, 0) && !is_whole(100, 1, 9) && !is_whole(100, 16, 0));
+        let made = coloured(&[128; 16 * 14], 16, 9, [16, 9], [16, 9]);
+        assert_eq!(made.as_slice().len(), 16 * 9);
     }
 
     #[test]

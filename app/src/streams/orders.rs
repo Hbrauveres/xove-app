@@ -55,13 +55,18 @@ impl Sent {
         Some(Which::new(&self.code, kind))
     }
 
+    /// The big one of a screen: what says whether my connection keeps up. A camera has no small one to go to.
+    pub fn is_big(&self) -> bool {
+        self.source == TrackSource::Screenshare && !self.is_small()
+    }
+
     fn is_small(&self) -> bool {
         self.source == TrackSource::Screenshare && self.name == SMALL_TRACK
     }
 }
 
-/// What to do with each track, in their order. `behind`: this person's big track doesn't arrive whole.
-pub fn orders(sent: &[Sent], wanted: &Wanted, behind: impl Fn(&str) -> bool) -> Vec<Order> {
+/// What to do with each track, in their order. `behind`: this stream's big track doesn't arrive whole.
+pub fn orders(sent: &[Sent], wanted: &Wanted, behind: impl Fn(&Which) -> bool) -> Vec<Order> {
     let one = |track: &Sent| {
         let sound = match track.source {
             TrackSource::ScreenshareAudio => Some(Part::Screen),
@@ -79,7 +84,7 @@ pub fn orders(sent: &[Sent], wanted: &Wanted, behind: impl Fn(&str) -> bool) -> 
         let Some(seen) = wanted.seen.iter().find(|seen| seen.which == which) else {
             return Order::No;
         };
-        let Ask { small, size } = ask(seen.big, seen.shown, seen.quality, behind(&track.code));
+        let Ask { small, size } = ask(seen.big, seen.shown, seen.quality, behind(&which));
         // The other one of the two, when there are two.
         let other = sent
             .iter()
@@ -116,6 +121,13 @@ mod tests {
             shown: if big { [1536, 864] } else { [192, 108] },
             quality: Quality::Auto,
         }
+    }
+
+    #[test]
+    fn only_a_screen_has_a_big_track() {
+        assert!(sent("BIA", TrackSource::Screenshare, "screen", true).is_big());
+        assert!(!sent("BIA", TrackSource::Screenshare, SMALL_TRACK, true).is_big());
+        assert!(!sent("BIA", TrackSource::Camera, "camera", true).is_big());
     }
 
     const STAGE: Order = Order::Video([1536, 864]);
@@ -172,7 +184,7 @@ mod tests {
         // A connection that's behind.
         let small = Order::Video([1280, 720]);
         assert_eq!(
-            orders(&both(false, true), &wanted(true), |code| code == "BIA"),
+            orders(&both(false, true), &wanted(true), |which| which.code == "BIA"),
             [Order::No, small]
         );
     }

@@ -3,8 +3,7 @@
 use std::{collections::VecDeque, time::Duration};
 use tokio::time::Instant;
 
-/// The names a sharer gives the two tracks of one screen.
-pub const BIG_TRACK: &str = "screen";
+/// The name a sharer gives the small one of a screen's two tracks.
 pub const SMALL_TRACK: &str = "screen-low";
 
 /// What I chose for the stage, only for me.
