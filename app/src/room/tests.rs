@@ -306,7 +306,12 @@ fn the_other_thing_they_share_is_over_the_stage_and_folds_into_a_button() {
     press(&room.window, "Minimize");
     settle();
     assert!(!room.says(screen));
-    let downloads = |room: &Watched| room.seen().iter().filter(|(which, _)| which == "BIA screen").count();
+    let downloads = |room: &Watched| {
+        room.seen()
+            .iter()
+            .filter(|(which, _)| which == "BIA screen")
+            .count()
+    };
     let folded = downloads(&room);
     press(&room.window, "Show their screen");
     settle();
@@ -324,7 +329,10 @@ fn the_small_one_rises_under_the_mouse_and_settles_when_it_leaves() {
     point_at(&room.window, camera);
     let up = place(&room.window, camera);
     assert!(up[1] < rests[1] && up[2] > rests[2], "{rests:?} {up:?}");
-    assert!((up[1] + up[3] - rests[1] - rests[3]).abs() < 0.1, "its foot stays");
+    assert!(
+        (up[1] + up[3] - rests[1] - rests[3]).abs() < 0.1,
+        "its foot stays"
+    );
     away(&room.window);
     assert_eq!(place(&room.window, camera), rests);
     // Also when it goes from under the mouse by itself.
