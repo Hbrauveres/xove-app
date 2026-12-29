@@ -18,6 +18,8 @@ export global Sharing {
     in property <SharingStand> stand;
     // I'm in a room, and its video is there.
     in property <bool> can;
+    // This window is on the screen that's shared, so my own picture isn't shown in it.
+    in property <bool> covered;
     // What's shared now, and what the picker has.
     in property <string> shared;
     in-out property <string> chosen;

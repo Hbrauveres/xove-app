@@ -120,6 +120,7 @@ component PersonRow inherits Rectangle {
     in property <bool> folded;
     in property <int> nth;
     private property <float> part: App.part;
+    private property <bool> mine: root.person.code == Watching.me.code;
     height: (root.folded ? RoomSizes.face + (root.live ? 12px : 8px) : RoomSizes.person) * root.part;
     border-radius: Sizes.field-corner * root.part;
     forward-focus: press;
@@ -151,7 +152,12 @@ component PersonRow inherits Rectangle {
         x: (RoomSizes.face + Space.normal) * root.part;
         width: parent.width - self.x - (root.live ? chip.width + Space.snug * root.part : 0px);
         alignment: center;
-        Words { text: root.person.name; style: Type.sized(Type.subheading, root.part); horizontal-alignment: left; overflow: elide; }
+        HorizontalLayout {
+            alignment: start;
+            spacing: Space.tiny * root.part;
+            Words { text: root.person.name; style: Type.sized(Type.subheading, root.part); horizontal-alignment: left; overflow: elide; }
+            if root.mine: Words { text: @tr("you"); style: Type.sized(Type.small, root.part); color: Colours.text-muted; }
+        }
         Lines { lines: root.person.lines; nth: root.nth; }
     }
     chip := LiveChip { x: parent.width - self.width; visible: root.live && !root.folded; }
@@ -165,7 +171,11 @@ component PersonRow inherits Rectangle {
             }
         }
         // How loud they are for me.
-        right(x, y) => { menu.open-at(x, y); }
+        right(x, y) => {
+            if !root.mine {
+                menu.open-at(x, y);
+            }
+        }
     }
     menu := PersonMenu { person: root.person; }
 }
@@ -359,7 +369,7 @@ export component PeopleColumn inherits Rectangle {
                 }
                 if !root.folded: Rectangle {
                     height: 40px * root.part;
-                    Named { x: 0; y: Space.normal * root.part; text: @tr("In this room"); number: Watching.others.length + 1; }
+                    Named { x: 0; y: Space.normal * root.part; text: @tr("In this room"); number: Watching.others.length + (Watching.me-live ? 0 : 1); }
                     if root.may-invite: RoundButton {
                         x: parent.width - self.width;
                         y: Space.small * root.part;

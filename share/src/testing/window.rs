@@ -15,7 +15,7 @@ use windows::{
         Graphics::Gdi::*,
         UI::WindowsAndMessaging::*,
     },
-    core::w,
+    core::{HSTRING, w},
 };
 
 /// Each corner's colour: red, green and blue.
@@ -40,6 +40,17 @@ unsafe extern "system" fn answer(window: HWND, what: u32, w: WPARAM, l: LPARAM) 
 
 impl TestWindow {
     pub fn open(width: i32, height: i32) -> Self {
+        Self::open_as(width, height, "Xovê's test", false)
+    }
+
+    /// `listed` as any program's window is, on the taskbar and in the picker of another program.
+    pub fn open_as(width: i32, height: i32, title: &str, listed: bool) -> Self {
+        let title = HSTRING::from(title);
+        let kind = if listed {
+            WS_EX_APPWINDOW
+        } else {
+            WS_EX_TOOLWINDOW | WS_EX_NOACTIVATE
+        };
         let size = Arc::new(Mutex::new((width, height)));
         let (still, busy, over) = <(Arc<AtomicBool>, Arc<AtomicI32>, Arc<AtomicBool>)>::default();
         let (say, hear) = mpsc::channel();
@@ -60,9 +71,9 @@ impl TestWindow {
             unsafe {
                 RegisterClassW(&class);
                 let window = CreateWindowExW(
-                    WS_EX_TOOLWINDOW | WS_EX_NOACTIVATE,
+                    kind,
                     class.lpszClassName,
-                    w!("Xovê's test"),
+                    &title,
                     WS_POPUP,
                     8,
                     8,
@@ -131,6 +142,13 @@ impl TestWindow {
     /// Squares of any colour, this large and all new each time, instead of the picture.
     pub fn be_busy(&self, side: i32) {
         self.busy.store(side, Ordering::Relaxed);
+    }
+
+    /// To the taskbar and back, without taking the keyboard from anyone.
+    pub fn minimise(id: WindowId, on: bool) {
+        let how = if on { SW_SHOWMINNOACTIVE } else { SW_SHOWNOACTIVATE };
+        // SAFETY: it only asks; a window that's gone doesn't answer.
+        let _ = unsafe { ShowWindowAsync(id.handle(), how) };
     }
 
     pub fn close(&mut self) {

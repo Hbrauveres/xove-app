@@ -45,7 +45,7 @@ case "${1:-open}" in
     shift
     python3 "$OLDPWD/tools/test_with_room.py" bash -c '
       "$0" test --package xove-share "$@" -- --include-ignored --test-threads=1 &&
-      "$0" test --package xove sharing::sharer -- --include-ignored --test-threads=1' "$cargo" "$@"
+      "$0" test --package xove -- sharing::sharer my_own_screen --include-ignored --test-threads=1' "$cargo" "$@"
     keep_lock
     ;;
   check)

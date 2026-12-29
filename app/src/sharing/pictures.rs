@@ -1,11 +1,11 @@
 //! Small pictures of what can be shared, taken again and again while the picker is open.
 use std::{
     sync::mpsc::{Receiver, RecvTimeoutError, Sender, channel},
-    time::Duration,
+    time::{Duration, Instant},
 };
 use tokio::sync::mpsc::{UnboundedReceiver, UnboundedSender, unbounded_channel};
 use xove_design::Picture;
-use xove_share::{Photographer, Screen, Small, Source, Window, icon, screens, windows};
+use xove_share::{Photographer, Screen, Small, Source, Window, WindowId, icon, screens, windows};
 
 /// Twice what a card is wide, for a screen of small points.
 const MOST: (u32, u32) = (480, 270);
@@ -23,20 +23,21 @@ pub enum Seen {
 /// It looks while this is there.
 pub struct Look(#[expect(dead_code, reason = "letting go of it is what says stop")] Sender<()>);
 
-/// On a thread of its own: each picture waits for Windows.
-pub fn look() -> (Look, UnboundedReceiver<Seen>) {
+/// On a thread of its own: each picture waits for Windows. `shared` stays in the list while it's minimised.
+pub fn look(shared: Option<WindowId>) -> (Look, UnboundedReceiver<Seen>) {
     let (stop, stopped) = channel();
     let (tell, seen) = unbounded_channel();
-    std::thread::spawn(move || go_round(&stopped, &tell));
+    std::thread::spawn(move || go_round(shared, &stopped, &tell));
     (Look(stop), seen)
 }
 
-fn go_round(stopped: &Receiver<()>, tell: &UnboundedSender<Seen>) {
+fn go_round(shared: Option<WindowId>, stopped: &Receiver<()>, tell: &UnboundedSender<Seen>) {
     let over = |wait: Duration| stopped.recv_timeout(wait) != Err(RecvTimeoutError::Timeout);
     // Without a card there are names, and no pictures.
     let photographer = Photographer::new().ok();
     loop {
-        let (windows, screens) = (windows(), screens());
+        let (windows, screens) = (windows(shared), screens());
+        let mut listed = Instant::now();
         let all = windows.iter().map(|one| (Source::Window(one.id), MOST));
         let all = all.chain(
             screens
@@ -50,6 +51,11 @@ fn go_round(stopped: &Receiver<()>, tell: &UnboundedSender<Seen>) {
         for (source, most) in all {
             if over(Duration::ZERO) {
                 return;
+            }
+            // With many windows a round is long, and one that closed can't wait for its end to leave the list.
+            if listed.elapsed() > ROUND {
+                let _ = tell.send(Seen::List(xove_share::windows(shared), xove_share::screens()));
+                listed = Instant::now();
             }
             // One that gives none keeps the one before.
             let picture = photographer.as_ref().and_then(|it| it.picture(source, most).ok());

@@ -1,7 +1,8 @@
 //! Each video that comes has a thread that decodes it, and leaves its newest picture here for the window.
 use super::{
     card::Card,
-    decoder::{Codec, Decoder, Picture},
+    decoder::{Codec, Decoder, Picture, What},
+    screen::Spot,
 };
 use futures_util::StreamExt;
 use livekit::{
@@ -27,6 +28,7 @@ use tokio::{
 };
 use windows::Win32::System::Com::{COINIT_MULTITHREADED, CoInitializeEx};
 use xove_core::{quality::Freezes, room::Code, view::Which};
+use xove_share::{Mirrored, Place, Source};
 
 /// After this many failures in a row it waits a little before each new try.
 const FAILS: u32 = 3;
@@ -48,12 +50,29 @@ struct Newest {
 /// Told when there's a new picture, by the thread that decoded it.
 type Tell = Box<dyn Fn(&Which) + Send + Sync>;
 
+/// My own screen among them. It comes from this PC, and not from the video server.
+#[derive(Default)]
+struct Mine {
+    which: Option<Which>,
+    source: Option<Source>,
+    /// Not to be shown. The window can be on the very screen that's shared: its picture would have itself inside, over
+    /// and over.
+    covered: bool,
+}
+
+/// The biggest it's shown on the stage, and in the row below.
+const MINE_BIG: (u32, u32) = (1280, 720);
+const MINE_SMALL: (u32, u32) = (480, 270);
+
 #[derive(Default)]
 struct Inside {
     newest: Mutex<HashMap<Which, Newest>>,
     freezes: Mutex<HashMap<Code, Freezes>>,
     card: Mutex<Option<Card>>,
     tell: Mutex<Option<Tell>>,
+    /// Where streams are shown now.
+    shown: Mutex<Vec<Spot>>,
+    mine: Mutex<Mine>,
     /// A track has its first picture: another one can go.
     plays: Notify,
 }
@@ -111,7 +130,8 @@ impl Feeds {
 
     /// Only these are still there.
     pub fn keep(&self, still: impl Fn(&Which) -> bool) {
-        open(&self.0.newest).retain(|which, _| still(which));
+        let mine = open(&self.0.mine).which.clone();
+        open(&self.0.newest).retain(|which, _| still(which) || mine.as_ref() == Some(which));
         // Someone's bad connection is remembered while they're there.
         let there = open(&self.0.newest);
         open(&self.0.freezes).retain(|code, _| there.keys().any(|which| which.code == *code));
@@ -119,6 +139,70 @@ impl Feeds {
 
     pub fn clear(&self) {
         self.keep(|_| false);
+    }
+
+    pub fn are_shown(&self, spots: Vec<Spot>) {
+        *open(&self.0.shown) = spots;
+    }
+
+    /// I share as this from now on, or nothing.
+    pub fn mine_is(&self, which: Option<Which>) {
+        self.mine_shows(None);
+        open(&self.0.mine).which = which;
+    }
+
+    /// What of this PC it is. None while it changes: nothing is shown then. Of a screen, nothing is either, until
+    /// `cover_mine` says that the window isn't on it.
+    pub fn mine_shows(&self, source: Option<Source>) {
+        let covered = !matches!(source, Some(Source::Window(_)));
+        open(&self.0.mine).source = source;
+        self.set_covered(covered);
+    }
+
+    /// Says nothing about another source than the one that's shared by now.
+    pub fn cover_mine(&self, source: Source, covered: bool) {
+        if open(&self.0.mine).source == Some(source) {
+            self.set_covered(covered);
+        }
+    }
+
+    fn set_covered(&self, covered: bool) {
+        let which = {
+            let mut mine = open(&self.0.mine);
+            mine.covered = covered;
+            mine.which.clone().filter(|_| covered)
+        };
+        if let Some(which) = which {
+            open(&self.0.newest).remove(&which);
+        }
+    }
+
+    /// Where my own picture goes now. None: it's nowhere, or no card draws the window.
+    pub fn mine_wanted(&self) -> Option<Place> {
+        let which = {
+            let mine = open(&self.0.mine);
+            mine.which.clone().filter(|_| !mine.covered)?
+        };
+        let big = {
+            let shown = open(&self.0.shown);
+            let places = shown.iter().filter(|spot| spot.which == which);
+            places.map(|spot| spot.big).max()?
+        };
+        let device = open(&self.0.card).as_ref()?.device.clone();
+        let most = if big { MINE_BIG } else { MINE_SMALL };
+        Some(Place { device, most })
+    }
+
+    pub fn mine_came(&self, picture: Mirrored) {
+        let which = {
+            let mine = open(&self.0.mine);
+            mine.which.clone().filter(|_| !mine.covered)
+        };
+        if let Some(which) = which {
+            let size = [picture.size.0, picture.size.1];
+            let what = What::Mine(picture);
+            self.came(&which, "mine", false, Picture { size, what });
+        }
     }
 
     fn came(&self, which: &Which, track: &str, big: bool, picture: Picture) {
@@ -247,7 +331,6 @@ fn decoder_for<'a>(
 
 #[cfg(test)]
 pub mod tests {
-    use super::super::decoder::What;
     use super::*;
     use std::sync::atomic::AtomicU32;
     use xove_core::room::Kind;

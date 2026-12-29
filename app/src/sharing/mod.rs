@@ -7,18 +7,24 @@ mod sharer;
 
 pub use sharer::Joined;
 
-use crate::{AppWindow, Shareable, Sharing, SharingStand, place, rows::arrange};
+use crate::{
+    AppWindow, Shareable, Sharing, SharingStand, frame::Frame, place, rows::arrange, streams::Feeds,
+};
 use log::Log;
 use pictures::{Look, Seen};
 use serde::{Deserialize, Serialize};
 use sharer::{Ask, Say, Sharer, Stand};
-use slint::{ComponentHandle, Global, Image, Model, ModelRc, VecModel};
+use slint::{
+    ComponentHandle, Global, Image, Model, ModelRc, Timer, TimerMode, VecModel,
+    winit_030::WinitWindowAccessor,
+};
 use std::{
     cell::{Cell, RefCell},
     collections::HashMap,
     fs,
     path::PathBuf,
     rc::Rc,
+    time::Duration,
 };
 use tokio::{
     runtime::Handle,
@@ -30,7 +36,10 @@ use xove_core::{
     sharing::{Choice, Mode, Quality},
 };
 use xove_design::ToastLine;
-use xove_share::{ScreenId, Source, WindowId};
+use xove_share::{ScreenId, Source, WindowId, is_seen_on};
+
+/// How often it's asked whether this window is on the screen that's shared.
+const LOOKS: Duration = Duration::from_millis(200);
 
 /// How I shared the last time, on this PC.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Serialize, Deserialize)]
@@ -52,13 +61,19 @@ struct Desk {
     turn: Cell<u32>,
 }
 
-/// `joined` is the video of the room I'm in, as `video.rs` says it. `folder` is where this PC's files are.
+/// The video of the room I'm in, as `video.rs` says it, and where its pictures go.
+pub struct Video {
+    pub joined: watch::Receiver<Option<Joined>>,
+    pub feeds: Feeds,
+}
+
+/// `folder` is where this PC's files are.
 pub fn connect(
     window: &AppWindow,
     work: &Handle,
     api: &Api,
     core: &Core,
-    joined: watch::Receiver<Option<Joined>>,
+    Video { joined, feeds }: Video,
     toasts: &ToastLine,
     folder: Option<PathBuf>,
 ) {
@@ -74,6 +89,7 @@ pub fn connect(
             stand,
             say,
             log: Log::new(folder.as_ref().map(|folder| folder.join("sharing.txt"))),
+            feeds: feeds.clone(),
         }
         .run(),
     );
@@ -94,12 +110,32 @@ pub fn connect(
         }
     });
     let here = window.as_weak();
+    let looks = Timer::default();
     follow(stands, move |stand| {
-        if let Some(window) = here.upgrade() {
-            show(&window, *stand);
-        }
+        let Some(window) = here.upgrade() else { return };
+        show(&window, *stand);
+        let Stand::Live(Source::Screen(screen), _) = *stand else {
+            looks.stop();
+            return;
+        };
+        let (here, feeds) = (here.clone(), feeds.clone());
+        let look = move || {
+            if let Some(window) = here.upgrade() {
+                cover(&window, &feeds, screen);
+            }
+        };
+        look();
+        looks.start(TimerMode::Repeated, LOOKS, look);
     });
     slint::spawn_local(say_all(said, toasts.clone())).expect("the window's thread is this one");
+}
+
+/// Of the screen this window is on, my own picture isn't shown in it: it would have itself inside, over and over.
+fn cover(window: &AppWindow, feeds: &Feeds, screen: ScreenId) {
+    let frame = window.window().with_winit_window(Frame::of).flatten();
+    let covered = frame.is_none_or(|frame| is_seen_on(frame.address(), screen));
+    feeds.cover_mine(Source::Screen(screen), covered);
+    Sharing::get(window).set_covered(covered);
 }
 
 /// Tells the window each change, on its own thread.
@@ -133,9 +169,13 @@ fn show(window: &AppWindow, stand: Stand) {
     });
     if let Stand::Live(source, choice) = stand {
         sharing.set_shared(id(source).into());
+        if matches!(source, Source::Window(_)) {
+            sharing.set_covered(false);
+        }
         choose(window, choice);
     } else {
         sharing.set_shared(Default::default());
+        sharing.set_covered(false);
     }
 }
 
@@ -221,7 +261,11 @@ impl Desk {
         }
         sharing.set_looked(false);
         self.turn.set(self.turn.get() + 1);
-        let (look, mut seen) = pictures::look();
+        let shared = source(&sharing.get_shared()).and_then(|source| match source {
+            Source::Window(window) => Some(window),
+            Source::Screen(_) => None,
+        });
+        let (look, mut seen) = pictures::look(shared);
         *self.look.borrow_mut() = Some(look);
         let (desk, turn, here) = (self.clone(), self.turn.get(), window.as_weak());
         slint::spawn_local(async move {
@@ -326,7 +370,6 @@ mod tests {
         BigStream, Moving, RailRoom, RoomPerson, RoomStand, Showing, TileAt, Watching, rooms::tests::press,
     };
     use i_slint_backend_testing::{ElementHandle, mock_elapsed_time};
-    use std::time::Duration;
     use xove_share::{Screen, Window};
 
     /// Never opened with a real list: that would look at this PC's windows.

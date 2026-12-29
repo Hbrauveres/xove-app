@@ -1,7 +1,7 @@
 // The streams that play big: one on the stage, or all of them side by side. It's the same picture in both: going from
 // one to the other it glides to its new place.
 import { App, Colours, EntryKind, FadesIn, Icons, Initials, Keyboard, Motion, PopMenu, Press, Sizes, Slider, Space, Type, Words } from "@design";
-import { ShareTools } from "../sharing.slint";
+import { ShareTools, Sharing } from "../sharing.slint";
 import { BigStream, Moving, RoomSizes, TileAt, Watching } from "watching.slint";
 import { Glass, LiveChip, RoundButton, Spinner } from "controls.slint";
 
@@ -120,7 +120,8 @@ component Placed inherits Rectangle {
 }
 
 component Glow inherits Placed {
-    Light { moving: root.moving; on: Watching.glow && !root.stream.leaves; }
+    private property <bool> covered: Sharing.covered && !root.stream.camera && root.stream.code == Watching.me.code;
+    Light { moving: root.moving; on: Watching.glow && !root.stream.leaves && !root.covered; }
 }
 
 component Big inherits Placed {
@@ -132,7 +133,7 @@ component Big inherits Placed {
     changed near => { root.held(root.near); }
     callback held(on: bool);
     private property <bool> alone: !Watching.many;
-    // The video server sends nobody their own screen back.
+    // It comes from this PC: the video server sends nobody their own.
     private property <bool> mine: !root.stream.camera && root.stream.code != "" && root.stream.code == Watching.me.code;
     private property <string> their: root.mine ? @tr("Your screen") : root.stream.camera ? @tr("{}'s camera", root.stream.name) : @tr("{}'s screen", root.stream.name);
     private property <length> corner: (Watching.filled && root.alone ? 0px : root.alone ? RoomSizes.stage-corner : RoomSizes.tile-corner) * root.part;
@@ -142,7 +143,7 @@ component Big inherits Placed {
     accessible-role: groupbox;
     accessible-label: root.their;
 
-    Video { moving: root.moving; corner: root.corner; loading: root.mine ? @tr("You are sharing your screen") : @tr("Loading {}", root.their); rests: root.mine; }
+    Video { moving: root.mine && Sharing.covered ? { shape: 0 } : root.moving; corner: root.corner; loading: root.mine && Sharing.covered ? @tr("You are sharing the screen this window is on") : root.mine ? @tr("You are sharing your screen") : @tr("Loading {}", root.their); rests: root.mine; }
 
     top := Glass {
         x: Space.wide * root.part;

@@ -1,6 +1,6 @@
 //! Keeps my screen in the room: starts it, says it to the API, sends it again after a cut, and notices when it ends.
 use super::log::Log;
-use crate::join::words;
+use crate::{join::words, streams::Feeds};
 use livekit::Room;
 use std::{
     sync::Arc,
@@ -10,8 +10,9 @@ use tokio::sync::{mpsc, watch};
 use xove_core::{
     api::{Api, Problem},
     now::{Link, Now},
-    room::Code,
+    room::{Code, Kind},
     sharing::{Choice, Connection, Ended, Note, Report, Way},
+    view::Which,
 };
 use xove_share::{Share, Source};
 
@@ -65,6 +66,8 @@ pub struct Sharer {
     pub stand: watch::Sender<Stand>,
     pub say: mpsc::UnboundedSender<Say>,
     pub log: Log,
+    /// Where my own picture goes.
+    pub feeds: Feeds,
 }
 
 /// What's being shared, and with whom.
@@ -162,11 +165,38 @@ impl Sharer {
             seconds: 0,
         };
         match self.send(&mut live).await {
-            Ok(()) => Ok(live),
+            Ok(()) => {
+                self.show_me(&live.share, source);
+                Ok(live)
+            }
             Err(why) => {
                 self.take_away(&live).await;
                 Err(why)
             }
+        }
+    }
+
+    /// My own picture, for my window. Without it everything else goes on.
+    fn show_me(&mut self, share: &Share, source: Source) {
+        let me = self
+            .news
+            .borrow()
+            .me
+            .as_ref()
+            .map(|me| Which::new(&me.code, Kind::Screen));
+        let Some(me) = me else { return };
+        self.feeds.mine_is(Some(me));
+        self.feeds.mine_shows(Some(source));
+        let (wants, takes) = (self.feeds.clone(), self.feeds.clone());
+        let mirrored = share.mirror(
+            move || wants.mine_wanted(),
+            move |picture| match picture {
+                Ok(picture) => takes.mine_came(picture),
+                Err(e) => eprintln!("My own screen can't be shown: {e:#}"),
+            },
+        );
+        if let Err(e) = mirrored {
+            self.log.line(&format!("not shown to me: {e:#}"));
         }
     }
 
@@ -200,6 +230,7 @@ impl Sharer {
         };
         let mut shown = before;
         if source != before {
+            self.feeds.mine_shows(None);
             match live.share.show(source).await {
                 Ok(()) => shown = source,
                 Err(e) => {
@@ -207,6 +238,7 @@ impl Sharer {
                     let _ = self.say.send(Say::Bad(NOT_CHANGED.into()));
                 }
             }
+            self.feeds.mine_shows(Some(shown));
         }
         if choice != live.choice {
             live.share.change(choice);
@@ -296,6 +328,7 @@ impl Sharer {
     async fn stop(&mut self, live: Option<Live>, why: &str) -> Option<Live> {
         let live = live?;
         self.stand.send_replace(Stand::Not);
+        self.feeds.mine_is(None);
         self.log.line(&format!("stopped after {} s: {why}", live.seconds));
         self.take_away(&live).await;
         None
@@ -388,6 +421,7 @@ mod tests {
         let folder = tempfile::tempdir().unwrap();
         let file = folder.path().join("sharing.txt");
         let log = Log::new(Some(file.clone()));
+        let feeds = Feeds::default();
         tokio::spawn(
             Sharer {
                 api,
@@ -397,6 +431,7 @@ mod tests {
                 stand,
                 say,
                 log,
+                feeds: feeds.clone(),
             }
             .run(),
         );

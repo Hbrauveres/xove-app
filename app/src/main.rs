@@ -232,7 +232,10 @@ fn app(
     let screen = Screen::new(&feeds);
     let (wants, wanted) = tokio::sync::watch::channel(Wanted::default());
     let inside = room::connect(&window, work.handle(), &api, &core, &screen, wants);
-    let watching = video::Watching { wanted, feeds };
+    let watching = video::Watching {
+        wanted,
+        feeds: feeds.clone(),
+    };
     rooms::connect(&window, work.handle(), &api, &core, &inside);
     let toasts = signing::toasts(&window);
     room_settings::connect(&window, work.handle(), &api, &core, &toasts);
@@ -241,7 +244,8 @@ fn app(
     gate::connect(&window, work.handle(), &api, &core, &toasts);
     let (lend, joined) = tokio::sync::watch::channel(None);
     let folder = place.as_deref().and_then(Path::parent).map(Path::to_owned);
-    sharing::connect(&window, work.handle(), &api, &core, joined, &toasts, folder);
+    let video = sharing::Video { joined, feeds };
+    sharing::connect(&window, work.handle(), &api, &core, video, &toasts, folder);
     let form = profile::Form::new(api.clone());
     profile::connect(&window, work.handle(), &form, &core);
     let desk_of_images = picture::connect(&window, work.handle(), &api, &core);

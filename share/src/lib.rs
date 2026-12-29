@@ -3,6 +3,7 @@
 mod capture;
 mod card;
 mod encode;
+mod mirror;
 mod send;
 mod sources;
 #[cfg(any(test, feature = "testing"))]
@@ -10,7 +11,10 @@ pub mod testing;
 #[cfg(test)]
 mod tests;
 
-pub use sources::{Photographer, Screen, ScreenId, Small, Source, Window, WindowId, icon, screens, windows};
+pub use mirror::{Mirrored, Place};
+pub use sources::{
+    Photographer, Screen, ScreenId, Small, Source, Window, WindowId, icon, is_seen_on, screens, windows,
+};
 
 use anyhow::{Context, Result};
 use capture::Capture;
@@ -152,6 +156,20 @@ impl Share {
         let card = self.common.card.clone();
         let capture = tokio::task::spawn_blocking(move || Capture::start(card, source)).await??;
         *lock(&self.common.capture) = Arc::new(capture);
+        Ok(())
+    }
+
+    /// Gives my own window what's shared, small, where and while `wanted` asks for it. `show` hears each picture on a thread
+    /// of its own, and once why there can be none.
+    pub fn mirror(
+        &self,
+        wanted: impl Fn() -> Option<Place> + Send + 'static,
+        show: impl Fn(Result<Mirrored>) + Send + 'static,
+    ) -> Result<()> {
+        let common = self.common.clone();
+        std::thread::Builder::new()
+            .name("my screen".into())
+            .spawn(move || mirror::run(&common, wanted, show))?;
         Ok(())
     }
 

@@ -4,8 +4,7 @@ use crate::{
     BigStream, Moving, RailRoom, RoomPerson, RoomStand, Showing, TileAt, Watching, rooms::tests::press,
 };
 use slint::winit_030::winit::{event_loop::EventLoop, platform::windows::EventLoopBuilderExtWindows};
-use slint::{Rgba8Pixel, SharedPixelBuffer, Timer};
-use std::time::Duration;
+use slint::{Rgba8Pixel, SharedPixelBuffer};
 
 async fn wait(millis: u64) {
     let (tell, told) = tokio::sync::oneshot::channel();

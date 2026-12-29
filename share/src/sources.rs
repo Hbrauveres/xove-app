@@ -12,7 +12,7 @@ use windows::{
     Win32::{
         Foundation::{CloseHandle, HWND, LPARAM, RECT, WPARAM},
         Graphics::{
-            Dwm::{DWMWA_CLOAKED, DwmGetWindowAttribute},
+            Dwm::{DWMWA_CLOAKED, DWMWA_EXTENDED_FRAME_BOUNDS, DwmGetWindowAttribute},
             Dxgi::Common::DXGI_FORMAT_B8G8R8A8_UNORM,
             Gdi::*,
         },
@@ -72,13 +72,14 @@ pub struct Screen {
     pub size: (u32, u32),
 }
 
-/// The windows a person would say are open, the one on top first. Never Xovê's own.
-pub fn windows() -> Vec<Window> {
+/// The windows a person would say are open, the one on top first. Never Xovê's own. `even` is there while it's minimised
+/// too, as one that's shared already.
+pub fn windows(even: Option<WindowId>) -> Vec<Window> {
     // SAFETY: only our own number.
     let own = unsafe { GetCurrentProcessId() };
     all_windows()
         .into_iter()
-        .filter(|id| offered(*id))
+        .filter(|id| offered(*id, even == Some(*id)))
         .filter_map(|id| {
             let process = id.process().filter(|process| *process != own)?;
             let title = title(id)?;
@@ -124,6 +125,33 @@ pub fn screens() -> Vec<Screen> {
     screens.into_iter().map(|(_, screen)| screen).collect()
 }
 
+/// Whether a window of ours can be seen on this screen. A maximised one reaches a few points into the screen beside it,
+/// and that isn't being there.
+pub fn is_seen_on(window: isize, screen: ScreenId) -> bool {
+    let window = WindowId(window).handle();
+    let (mut place, mut about) = (RECT::default(), MONITORINFO::default());
+    about.cbSize = size_of::<MONITORINFO>() as u32;
+    // SAFETY: questions, about things that may be gone, whose answers go to places of the right size.
+    let known = unsafe {
+        !IsIconic(window).as_bool()
+            && GetMonitorInfoW(screen.handle(), &mut about).as_bool()
+            && DwmGetWindowAttribute(
+                window,
+                DWMWA_EXTENDED_FRAME_BOUNDS,
+                (&raw mut place).cast(),
+                size_of::<RECT>() as u32,
+            )
+            .is_ok()
+    };
+    known && meets(place, about.rcMonitor)
+}
+
+fn meets(window: RECT, screen: RECT) -> bool {
+    const EDGE: i32 = 16;
+    window.right.min(screen.right) - window.left.max(screen.left) > EDGE
+        && window.bottom.min(screen.bottom) - window.top.max(screen.top) > EDGE
+}
+
 fn all_windows() -> Vec<WindowId> {
     unsafe extern "system" fn each(window: HWND, all: LPARAM) -> BOOL {
         // SAFETY: it's the list below, which waits for this.
@@ -137,12 +165,12 @@ fn all_windows() -> Vec<WindowId> {
 }
 
 /// Whether it's one that Alt+Tab shows, with something to capture.
-fn offered(id: WindowId) -> bool {
+fn offered(id: WindowId, even_minimised: bool) -> bool {
     let window = id.handle();
     let (mut cloaked, mut at) = (0u32, RECT::default());
     // SAFETY: questions about a window that may be gone, answered in what's ours.
     unsafe {
-        if !IsWindowVisible(window).as_bool() || IsIconic(window).as_bool() {
+        if !IsWindowVisible(window).as_bool() || (IsIconic(window).as_bool() && !even_minimised) {
             return false;
         }
         // On another desktop, or an app that Windows keeps asleep.
@@ -337,5 +365,26 @@ impl Photographer {
             height,
             points,
         })
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_window_is_on_every_screen_it_can_be_seen_on() {
+        let place = |left, top, right, bottom| RECT {
+            left,
+            top,
+            right,
+            bottom,
+        };
+        let (first, second) = (place(0, 0, 1920, 1080), place(1920, 0, 3840, 1080));
+        let across = place(1800, 100, 2600, 700);
+        assert!(meets(across, first) && meets(across, second));
+        let maximised = place(-8, -8, 1928, 1088);
+        assert!(meets(maximised, first) && !meets(maximised, second));
+        assert!(!meets(place(100, 1200, 900, 1800), first), "below it");
     }
 }

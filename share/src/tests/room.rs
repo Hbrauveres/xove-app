@@ -1,7 +1,8 @@
 //! From a window to a friend's screen, through a real video server. `./run test-share` starts it and says where it is.
 use super::WINDOW;
 use crate::{
-    Share,
+    Mirrored, Place, Share,
+    card::{Card, For, Scaler},
     testing::{
         friend::{Video, join, next},
         seen::Seen,
@@ -10,8 +11,13 @@ use crate::{
 };
 use std::{
     collections::BTreeSet,
+    sync::{
+        Arc,
+        atomic::{AtomicU32, Ordering},
+    },
     time::{Duration, Instant},
 };
+use windows::Win32::Graphics::Dxgi::Common::DXGI_FORMAT_B8G8R8A8_UNORM;
 use xove_core::sharing::{Choice, Ended, LOW, Limits, MAIN, Making, Mode, Quality, Report, Way};
 
 /// What comes in this long: the different pictures of the window, and the longest wait between two.
@@ -260,4 +266,67 @@ async fn the_hardest_picture_stays_within_the_limit() {
             .common
             .give_way(from, from.another(), || "said by the test".into());
     }
+}
+
+/// How long the card takes for my own picture, over a source of 1440p, and what it does to a share at 60.
+#[tokio::test(flavor = "multi_thread")]
+#[ignore = "needs a graphics card, a desk and a video server"]
+async fn my_own_picture_takes_little_from_what_is_sent() {
+    let card = Card::open().unwrap();
+    let from = card
+        .texture((2560, 1440), DXGI_FORMAT_B8G8R8A8_UNORM, For::Drawing)
+        .unwrap();
+    for to in [(1280, 720), (480, 270)] {
+        let onto = card
+            .texture(to, DXGI_FORMAT_B8G8R8A8_UNORM, For::Drawing)
+            .unwrap();
+        let through = card
+            .texture(to, DXGI_FORMAT_B8G8R8A8_UNORM, For::Reading)
+            .unwrap();
+        let scaler = Scaler::new(&card, (2560, 1440), to, false).unwrap();
+        // Reading it back is what waits for the card.
+        let whole = |times: u32| {
+            let begin = Instant::now();
+            (0..times).for_each(|_| scaler.draw(&from, &onto).unwrap());
+            card.read(&onto, &through, to.1 as usize, |_, _| ()).unwrap();
+            begin.elapsed()
+        };
+        whole(10);
+        let each = (whole(220) - whole(20)) / 200;
+        println!("1440p to {to:?}: {each:?} of the card each");
+        assert!(each < Duration::from_millis(3), "{each:?}");
+    }
+
+    let window = TestWindow::open(WINDOW.0 as i32, WINDOW.1 as i32);
+    let (me, mut friend) = (join("ME", "G").await, join("FRIEND", "G").await);
+    let share = Share::start(window.source(), Choice::default(), Limits::default())
+        .await
+        .unwrap();
+    share.publish(&me.room).await.unwrap();
+    let mut large = friend.watch(MAIN).await;
+    until_size(&mut large, (1920, 1080)).await;
+    let alone = second(&share).await;
+    let shown = Arc::new(AtomicU32::new(0));
+    let (there, counted) = (card.device.clone(), shown.clone());
+    let place = move || {
+        Some(Place {
+            device: there.clone(),
+            most: (1280, 720),
+        })
+    };
+    let show = move |picture: anyhow::Result<Mirrored>| {
+        assert_eq!(picture.unwrap().size, WINDOW);
+        counted.fetch_add(1, Ordering::Relaxed);
+    };
+    share.mirror(place, show).unwrap();
+    tokio::time::sleep(Duration::from_millis(500)).await;
+    shown.store(0, Ordering::Relaxed);
+    let both = second(&share).await;
+    let shown = shown.load(Ordering::Relaxed);
+    println!("{shown} of my own in a second");
+    assert!((20..=31).contains(&shown), "{shown}");
+    assert!(
+        alone.main.sent >= 55 && both.main.sent >= 55,
+        "{alone:?} {both:?}"
+    );
 }

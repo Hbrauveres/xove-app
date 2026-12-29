@@ -193,6 +193,8 @@ impl Screen {
             }
             changed
         };
+        let spots = wanted.iter().map(|(spot, _)| spot.clone());
+        self.0.feeds.are_shown(spots.collect());
         let mut now = self.0.now.borrow_mut();
         now.retain(|which, _| wanted.iter().any(|(spot, _)| spot.which == *which));
         self.draw(&now, &changed);
@@ -255,14 +257,15 @@ impl Screen {
             };
             let to = inside(picture.size, place.shown.room);
             match (&picture.what, &mut *drawing) {
-                (What::OnCard(on_card), Some(drawing)) => {
-                    match drawing.bridge.bring(on_card, picture.size, to, &mut place.round) {
+                (what @ (What::OnCard(_) | What::Mine(_)), Some(drawing)) => {
+                    let Some(piece) = what.piece() else { continue };
+                    match drawing.bridge.bring(piece, picture.size, to, &mut place.round) {
                         Ok(texture) => made.push((spot, picture.size, Made::OnCard(texture))),
                         Err(error) => eprintln!("A picture didn't get to the window: {error}"),
                     }
                 }
                 // The card it was on is gone. The next one comes on the new one.
-                (What::OnCard(_), None) => {}
+                (What::OnCard(_) | What::Mine(_), None) => {}
                 (What::InMemory { bytes, stride, rows }, _) => {
                     let small = coloured(bytes, *stride, *rows, picture.size, to);
                     made.push((spot, picture.size, Made::InMemory(Image::from_rgba8(small))));

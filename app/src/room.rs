@@ -510,6 +510,7 @@ impl Inside {
             let rows = rows.into_iter().map(row).collect();
             arrange_by(model, rows, |person| &person.code, same_person);
         };
+        watching.set_me_live(live.iter().any(|row| row.code == me.code));
         fill(&self.0.models.live, live);
         fill(&self.0.models.others, others);
         let me = row(me);

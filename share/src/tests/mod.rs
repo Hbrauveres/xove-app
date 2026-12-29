@@ -6,7 +6,7 @@ use crate::{
     capture::Capture,
     card::{Card, For, Scaler},
     encode::{self, Frame},
-    sources::{Photographer, Source, icon, screens, windows},
+    sources::{Photographer, Source, WindowId, icon, screens, windows},
     testing::{
         decode::Decoder,
         window::{CORNERS, TestWindow},
@@ -14,6 +14,8 @@ use crate::{
 };
 use std::{
     collections::BTreeSet,
+    io::Write,
+    process::{Command, Stdio},
     sync::Arc,
     time::{Duration, Instant},
 };
@@ -217,7 +219,7 @@ fn what_is_not_there_is_an_error() {
 #[test]
 fn the_list_never_has_our_own_windows() {
     let own = std::process::id();
-    let list = windows();
+    let list = windows(None);
     assert!(list.iter().all(|window| window.id.process() != Some(own)));
     assert!(
         list.iter()
@@ -241,4 +243,86 @@ fn a_window_has_an_icon_or_none() {
     assert!(clear && solid, "it has a shape");
     window.close();
     assert_eq!(icon_of(&window), None);
+}
+
+/// What the other program is told to open, and what it opened.
+const OTHERS: &str = "XOVE_TEST_OTHERS";
+
+/// Not a test: it's the other program of the one below, with windows of its own until its input ends. Each line closes
+/// one of them.
+#[test]
+#[ignore = "it's the other program of the next one"]
+fn other_program() {
+    let Ok(titles) = std::env::var(OTHERS) else { return };
+    let mut windows: Vec<_> = titles
+        .split('|')
+        .map(|title| {
+            let window = TestWindow::open_as(160, 90, title, true);
+            window.stay_still(true);
+            Some(window)
+        })
+        .collect();
+    for line in std::io::stdin().lines() {
+        let at: usize = line.unwrap().trim().parse().unwrap();
+        windows[at].take().unwrap().close();
+    }
+    windows.iter_mut().flatten().for_each(TestWindow::close);
+}
+
+#[test]
+#[ignore = "needs a graphics card and a desk"]
+fn many_windows_of_another_program_are_listed_as_they_come_and_go() {
+    const MANY: usize = 30;
+    let long = "A name that goes on and on ".repeat(12).trim().to_owned();
+    let mut titles: Vec<_> = (0..MANY).map(|at| format!("Xovê's test {at}")).collect();
+    titles[1].clone_from(&long);
+    let mut other = Command::new(std::env::current_exe().unwrap())
+        .args(["--exact", "tests::other_program", "--ignored"])
+        .env(OTHERS, titles.join("|"))
+        .stdin(Stdio::piped())
+        .stdout(Stdio::null())
+        .spawn()
+        .unwrap();
+    let process = other.id();
+    // Only its own: nothing else on this PC is looked at.
+    let its = |even: Option<WindowId>| {
+        let mut all = windows(even);
+        all.retain(|window| window.id.process() == Some(process));
+        all
+    };
+    wait("all of them", || its(None).len() == MANY);
+    let begin = Instant::now();
+    let all = its(None);
+    println!("listed in {:?}", begin.elapsed());
+    let named = |title: &str| all.iter().find(|one| one.title == title).map(|one| one.id);
+    let (first, longest) = (named(&titles[0]).unwrap(), named(&long).expect("its whole name"));
+    assert_eq!(Some(all[0].id), named(&titles[MANY - 1]), "the one on top first");
+
+    let photographer = Photographer::new().unwrap();
+    let most = (480, 270);
+    let begin = Instant::now();
+    for window in &all {
+        let small = photographer.picture(Source::Window(window.id), most).unwrap();
+        assert_eq!(small.points.len() as u32, small.width * small.height * 4);
+    }
+    println!("{MANY} pictures in {:?}", begin.elapsed());
+
+    let there = |id: WindowId, even: Option<WindowId>| its(even).iter().any(|one| one.id == id);
+    TestWindow::minimise(first, true);
+    wait("it isn't offered", || !there(first, None));
+    assert!(there(first, Some(first)), "unless it's the one that's shared");
+    let begin = Instant::now();
+    let picture = photographer.picture(Source::Window(first), most);
+    println!("minimised: a picture {}, {:?}", picture.is_ok(), begin.elapsed());
+    assert!(begin.elapsed() < Duration::from_secs(2));
+    TestWindow::minimise(first, false);
+    wait("it's offered again", || there(first, None));
+
+    let mut input = other.stdin.take().unwrap();
+    writeln!(input, "1").unwrap();
+    wait("it's gone", || !there(longest, Some(longest)));
+    assert!(photographer.picture(Source::Window(longest), most).is_err());
+    assert_eq!(its(None).len(), MANY - 1);
+    drop(input);
+    wait("it ended", || other.try_wait().unwrap().is_some());
 }
