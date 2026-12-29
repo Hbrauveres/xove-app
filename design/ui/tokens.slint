@@ -231,7 +231,7 @@ export global Motion {
         on ? root.strike(way) : fades
     }
     out property <duration> types: 180ms;
-    // The bar's logo comes in squares.
+    // The bar's logo comes in.
     out property <duration> sign-comes: 550ms;
     // A check grows in from this.
     out property <float> check-from: 0.4;
@@ -529,8 +529,9 @@ export global Sizes {
     out property <length> rail-here-corner: 6px;
     out property <length> rail-here-out: 11px;
     out property <float> rail-here-glow: 0.3;
-    // The logo in squares, in a window as big as the bar grows in.
-    out property <length> rail-sign: 38px;
+    // How tall the logo is in it, and how far its corners go when it's pointed at.
+    out property <length> rail-sign: 31.67px;
+    out property <length> rail-sign-spreads: 1.67px;
     // How tall the bar's edge is lit beside what's open and what's pointed at, and how far its light reaches into the
     // bar.
     out property <length> rail-lit: 34px;

@@ -3,6 +3,7 @@ import { App } from "app.slint";
 import { Icon } from "icon.slint";
 import { Icons, Shape } from "icons.slint";
 import { UnderLight } from "light.slint";
+import { SpreadingSign } from "logo.slint";
 import { Entry, EntryKind, PopMenu } from "menu.slint";
 import { FadesIn } from "motion.slint";
 import { OpensAt } from "popover.slint";
@@ -128,41 +129,6 @@ component EdgeLight inherits Rectangle {
         x: root.tube + column * self.wide;
         width: self.wide;
         background: @linear-gradient(180deg, root.tone.with-alpha(0) 0%, root.tone.with-alpha(strength) 28%, root.tone.with-alpha(strength) 72%, root.tone.with-alpha(0) 100%);
-    }
-}
-
-// Xovê's logo in squares, for the bar: each a whole number of the screen's pixels. It comes from its middle outwards.
-component SquareSign {
-    in property <bool> spread;
-    // Home is what shows. Coming back to it, the logo comes again.
-    in property <bool> current;
-    private property <float> dense: Sizes.line / 1phx * App.part / Sizes.app-most;
-    private property <int> point: max(2, Math.round(2 * self.dense));
-    private property <int> across: 2 * Math.round((Sizes.rail-sign * self.dense / self.point / 1px - 1) / 2) + 1;
-    private property <length> side: self.point * (self.across + 4) * 1phx;
-    private property <float> open: root.spread ? 1 : 0;
-    animate open { duration: Motion.glide; easing: ease-out-quart; }
-    private property <int> times: 0;
-    private property <float> came: root.times;
-    animate came { duration: Motion.sign-comes; easing: linear; }
-    init => { root.times = 1; }
-    changed current => {
-        if root.current {
-            root.times += 1;
-        }
-    }
-    // After the first time it leaves most of the way, and comes back.
-    private property <float> here: self.came <= 1 ? self.came : 1 - 0.7 * (1 - abs(2 * mod(self.came, 1) - 1));
-    height: self.width;
-    Image {
-        x: Math.round((parent.absolute-position.x + (parent.width - self.width) / 2) / 1phx) * 1phx - parent.absolute-position.x;
-        y: Math.round((parent.absolute-position.y + (parent.height - self.height) / 2) / 1phx) * 1phx - parent.absolute-position.y;
-        width: root.side;
-        height: root.side;
-        // As many steps as can be seen.
-        source: Squares.logo(root.point, root.across, Math.round(root.open * 40) / 40, Math.round(root.here * 40) / 40);
-        image-rendering: pixelated;
-        accessible-role: none;
     }
 }
 
@@ -399,7 +365,7 @@ export component Rail inherits Rectangle {
         corner: Sizes.tile-corner-medium * root.part;
         shows(on, of, name, soon, middle) => { root.show(on, of, name, soon, middle); }
         clicked => { root.home(); }
-        SquareSign { width: parent.width; spread: parent.lit; current: parent.current; }
+        SpreadingSign { width: 100%; height: 100%; tall: Sizes.rail-sign * root.part; spread: parent.lit; }
         EdgeLight {
             x: -(Sizes.rail * root.part - parent.width) / 2;
             open: logo.current;
