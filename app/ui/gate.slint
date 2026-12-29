@@ -42,7 +42,7 @@ export component EnterCode inherits Rectangle {
     }
     public function close() { dialog.close(); }
     dialog := Dialog {
-        title: @tr("Enter an invite code");
+        title: @tr("Enter a room code");
         effect: @tr("Type it, or paste an invite's link or a room's link.");
         action: @tr("Continue");
         kind: ButtonKind.main;
@@ -52,7 +52,7 @@ export component EnterCode inherits Rectangle {
         confirmed => { Gate.look(); }
         VerticalLayout {
             CodeBoxes {
-                name: @tr("Invite code");
+                name: @tr("Room code");
                 code <=> Gate.written;
                 accepted => { if !dialog.action-off && !Gate.looking { Gate.look(); } }
             }
@@ -80,7 +80,7 @@ export component GatePage inherits Rectangle {
                 Rectangle {
                     width: Sizes.gate-icon * App.part;
                     height: self.width;
-                    border-radius: Sizes.card-preview-corner;
+                    border-radius: Sizes.room-picture-corner;
                     background: Colours.raised;
                     clip: true;
                     if Gate.picture.width > 0: Image { width: 100%; height: 100%; source: Gate.picture; image-fit: cover; }

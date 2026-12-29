@@ -11,14 +11,14 @@ import { RoomPage } from "room.slint";
 import { NewRoom, RoomDialogs } from "room-dialogs.slint";
 import { RoomPicture } from "room-picture.slint";
 import { Member, RoomSettings, RoomSettingsPage, SettingsPage } from "room-settings.slint";
-import { Above, App, Brands, ButtonKind, Colours, Dialog, EntryKind, FadesIn, FillsScreen, Floating, Home, Keyboard, MarkMood, Motion, Place, Rail, RailHint, RailRoom, Scene, Sizes, TitleBar, ToastCard, ToastKind, Toasts, UnderLight, WindowButton } from "@design";
+import { Above, App, BarAt, Brands, ButtonKind, CardAt, Cloth, Colours, Dialog, EntryKind, FadesIn, FillsScreen, Floating, GoesLive, Home, HomeAsk, HomeEvent, HomePart, HomePlan, HomeSpot, Keyboard, MarkMood, Motion, PageWave, Place, Pressed, QuietAt, Rail, RailHint, RailRoom, RoomFace, RoomStream, Scene, Sizes, Squares, TitleBar, ToastCard, ToastKind, Toasts, UnderLight, WindowButton } from "@design";
 
 // What fills the window under its bar.
 // finishing: back from the browser, and the session is on its way.
 export enum Showing { opening, no-connection, too-many, crashed, sign-in, browser, finishing, is-this-you, ask, declined, pending, profile, app }
 
 export { CodeEdit, Codes } from "@design";
-export { AskRow, Gate, GateStep, InviteRow, Invites, Account, BannerColour, BannerEditor, BannerKind, BannerTab, Brands, Joining, MarkMood, Member, MyProfile, NewRoom, Person, PictureEditor, Place, ProfileView, RailRoom, RecentPhoto, RoomPicture, RoomSettings, Scene, SettingsPage, ToastCard, ToastKind, Toasts, UnderLight }
+export { AskRow, Gate, GateStep, InviteRow, Invites, Account, App, BannerColour, BannerEditor, BannerKind, BannerTab, BarAt, Brands, CardAt, Floating, GoesLive, HomeAsk, HomeEvent, HomePart, HomePlan, HomeSpot, Joining, MarkMood, Member, MyProfile, NewRoom, Person, PictureEditor, Place, Pressed, ProfileView, QuietAt, RailRoom, RecentPhoto, RoomFace, RoomPicture, RoomSettings, RoomStream, Scene, SettingsPage, Squares, ToastCard, ToastKind, Toasts, UnderLight }
 
 export component AppWindow inherits Window {
     in property <Showing> showing: Showing.opening;
@@ -48,7 +48,12 @@ export component AppWindow inherits Window {
 
     // My rooms, in the bar's order.
     in property <[RailRoom]> rooms;
-    in property <int> rooms-of-mine;
+    // Where each goes on Home, who asks to join one, and what happened.
+    in property <HomePlan> home-plan;
+    in property <[HomeAsk]> home-asks;
+    callback let-in(id: string);
+    callback decline(id: string);
+    in property <[HomeEvent]> home-earlier;
     // The room whose page shows, and its code. Empty on Home, whatever room I'm in.
     in-out property <string> open;
     in property <RailRoom> open-room;
@@ -79,27 +84,59 @@ export component AppWindow inherits Window {
         about-rooms.close-all();
     }
 
+    callback go-home();
+    // Back to what showed before, and forward again. It changes only what shows, never the room I'm in.
+    in property <bool> can-go-back;
+    in property <bool> can-go-forward;
+    callback back();
+    callback forward();
+    callback went();
+    changed open => { root.went(); }
+    private property <SettingsPage> settings-page: RoomSettings.page;
+    changed settings-page => { root.went(); }
+    // One step along where I've been was taken: 1 forward, or -1 back.
+    callback stepped(way: int);
+    // Only its page.
+    callback show-room(code: string);
+    // The mouse's own buttons for it. Behind a dialog nothing moves.
+    public function mouse-goes(forward: bool) {
+        if root.showing != Showing.app || Floating.dialog-open {
+            return;
+        }
+        Floating.close-menu += 1;
+        if forward && root.can-go-forward {
+            root.forward();
+        } else if !forward && root.can-go-back {
+            root.back();
+        }
+    }
+
     // Going somewhere else, once what isn't saved is saved or let go.
     private property <string> next;
     private property <SettingsPage> next-page;
+    private property <int> next-way;
     // Home's place, for a room I'm not in yet.
     private property <GateStep> next-gate;
-    public function go(code: string, page: SettingsPage) {
-        if code == root.open && page == RoomSettings.page && Gate.step == GateStep.none {
+    private property <bool> at-home: root.open == "" && Gate.step == GateStep.none;
+    public function go(code: string, page: SettingsPage) { root.go-along(code, page, 0); }
+    // The same, by a step back or forward: `way` is -1 or 1.
+    public function go-along(code: string, page: SettingsPage, way: int) {
+        if way == 0 && code == root.open && page == RoomSettings.page && Gate.step == GateStep.none && (code == "" || page != SettingsPage.none) {
             return;
         }
         root.next-gate = GateStep.none;
-        root.start(code, page);
+        root.start(code, page, way);
     }
     public function go-to-gate(step: GateStep) {
         root.next-gate = step;
-        root.start("", SettingsPage.none);
+        root.start("", SettingsPage.none, 0);
     }
-    function start(code: string, page: SettingsPage) {
+    function start(code: string, page: SettingsPage, way: int) {
         // Going somewhere is no longer waiting for a new room to open.
         NewRoom.made = "";
         root.next = code;
         root.next-page = page;
+        root.next-way = way;
         if RoomSettings.page == SettingsPage.general && RoomSettings.changed-it {
             about-rooms.ask-to-go();
         } else {
@@ -117,7 +154,23 @@ export component AppWindow inherits Window {
             }
             signing-out.close();
         }
-        Gate.step = root.next-gate;
+        if root.next-way != 0 {
+            root.stepped(root.next-way);
+        }
+        if root.next != root.open {
+            if root.next == "" {
+                root.go-home();
+            } else if root.next-way != 0 {
+                root.show-room(root.next);
+            } else {
+                root.choose-room(root.next);
+            }
+            // The page that was there is gone by now, with its settings.
+            RoomSettings.page = SettingsPage.none;
+        } else if root.next-way == 0 && root.next-page == SettingsPage.none && !from-settings {
+            // Its page shows already, and I may be in another one.
+            root.choose-room(root.next);
+        }
         if root.next-page != SettingsPage.none {
             root.open-settings();
         }
@@ -126,13 +179,8 @@ export component AppWindow inherits Window {
             Invites.read();
         }
         RoomSettings.page = root.next-page;
-        if root.next-page == SettingsPage.none {
-            if root.next == "" {
-                root.open = "";
-            } else if !(from-settings && root.next == root.open) {
-                root.choose-room(root.next);
-            }
-        }
+        // After the wave has its copy of the page that was there.
+        Gate.step = root.next-gate;
     }
 
     in property <string> me;
@@ -158,6 +206,8 @@ export component AppWindow inherits Window {
     in property <bool> bar-pressed;
     out property <length> bar-height: Sizes.title-bar;
     out property <length> bar-button: Sizes.window-button;
+    // As far as its arrows go, in a window as big as they grow in.
+    out property <length> bar-arrows: (Sizes.rail-away + Sizes.rail) * Sizes.app-most;
     out property <color> behind: Colours.ground;
     callback window-used(button: WindowButton);
     // The bar has a cog, for what's behind the first screens.
@@ -206,6 +256,7 @@ export component AppWindow inherits Window {
 
     keys := FillsScreen {
         on <=> root.filled;
+        Cloth { on: root.showing == Showing.app && root.open == ""; }
         // The bar comes after it, so Tab gets to the window's buttons last.
         if root.showing == Showing.app: FadesIn {
             private property <length> top: root.full-screen ? 0px : bar.height;
@@ -214,8 +265,10 @@ export component AppWindow inherits Window {
                 x: Sizes.rail-away * App.part;
                 y: parent.top;
                 height: parent.height - self.y - Sizes.rail-away * App.part;
+                cache-rendering-hint: Squares.goes.code == "";
                 rooms: root.rooms;
                 open: root.open;
+                in-room: root.seated ? root.in-room : "";
                 admin: root.admin;
                 me: root.me;
                 my-initials: root.my-initials;
@@ -235,17 +288,27 @@ export component AppWindow inherits Window {
                 if root.open == "" && Gate.step != GateStep.none: FadesIn {
                     GatePage { home => { root.go("", SettingsPage.none); } }
                 }
-                if root.open == "" && Gate.step == GateStep.none: FadesIn {
+                // Home stays while a room's page is open: making all its cards again would hold up the press.
+                Rectangle {
+                    private property <float> shown: root.at-home ? 1 : 0;
+                    animate shown { duration: root.at-home ? Motion.touch : 0ms; easing: ease-out; }
+                    visible: root.at-home;
+                    // Drawn again only when something in it changes, and not each time the cloth behind it moves. The
+                    // ring changes on the graphics card, where nobody notices, so it's always drawn during one.
+                    cache-rendering-hint: Squares.goes.code == "";
+                    opacity: self.shown;
                     Home {
                         rooms: root.rooms;
-                        mine: root.rooms-of-mine;
+                        plan: root.home-plan;
+                        asks: root.home-asks;
+                        earlier: root.home-earlier;
                         in-room: root.seated ? root.in-room : "";
-                        my-initials: root.my-initials;
-                        my-picture: root.my-picture;
                         problem: root.offline;
                         enter(code) => { root.choose-room(code); }
                         create => { root.ask-for-room(); }
                         enter-code => { root.ask-for-code(); }
+                        let-in(id) => { root.let-in(id); }
+                        decline(id) => { root.decline(id); }
                     }
                 }
                 if root.open != "" && RoomSettings.page != SettingsPage.none: FadesIn {
@@ -283,6 +346,7 @@ export component AppWindow inherits Window {
                     }
                 }
             }
+            PageWave { }
             RailHint { says: rail.says; bar: rail.x + rail.width; }
         }
         Entrance {
@@ -334,6 +398,11 @@ export component AppWindow inherits Window {
             where: root.showing != Showing.app ? "" : root.open == "" ? @tr("Home") : root.open-room.name;
             tile: root.open == "" ? "" : root.open-room.letters;
             tile-picture: root.open == "" ? no-picture.source : root.open-room.picture;
+            arrows: root.showing == Showing.app;
+            can-go-back: root.can-go-back;
+            can-go-forward: root.can-go-forward;
+            back => { root.back(); }
+            forward => { root.forward(); }
             maximized: root.maximized;
             pointed: root.bar-pointed;
             pressed: root.bar-pressed;

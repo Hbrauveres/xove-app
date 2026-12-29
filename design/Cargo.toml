@@ -17,6 +17,10 @@ png = "0.18"
 # `unstable-wgpu-30`: Slint's own connection to the graphics card, for the background (ADR-0162). It moves only with Slint.
 slint = { version = "~1.19.1", default-features = false, features = ["std", "compat-1-2", "backend-winit", "renderer-femtovg-wgpu", "accessibility", "unstable-wgpu-30"] }
 
+[target.'cfg(windows)'.dependencies]
+# Whether there's a graphics card. Slint's drawing already brings it.
+windows = { version = "0.62", features = ["Win32_Graphics_Direct3D", "Win32_Graphics_Direct3D12", "Win32_Graphics_Dxgi", "Win32_Graphics_Dxgi_Common"] }
+
 [build-dependencies]
 slint-build = "1.19.1"
 

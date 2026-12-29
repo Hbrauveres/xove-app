@@ -29,7 +29,7 @@ Every colour, text style, icon and small piece of the app is made once, in `desi
 | `marks.slint`, `faces.slint`, `typing.slint`, `logo.slint` | Chips, counts, badges and tags; people and rooms; "is typing"; the logo, its sign alone, and Xovê's name |
 | `copy.slint` | A button that copies some words, and says it did (`CopyButton`) |
 | `openers.slint` | Words that open a menu: the name at the top of a room, and someone's role in it |
-| `app.slint`, `rail.slint`, `home.slint` | Xovê once it's open: how big everything is, the bar on the left with the names beside it, and Home with a room's card |
+| `app.slint`, `rail.slint`, `home.slint`, `light.slint` | Xovê once it's open: how big everything is, the bar on the left with the names beside it, Home with a room's card, and the light a room's picture gives |
 | `page.slint`, `bench.slint`, `floats.slint` | The page above, and the windows the tests use. Not for the app |
 
 The fonts are in `design/fonts/`, with their licences, and go inside the program: IBM Plex Sans for text, IBM Plex Mono for labels and numbers, and Bricolage Grotesque for titles. The titles of the first screens are in IBM Plex Sans.
@@ -55,13 +55,13 @@ The fonts are in `design/fonts/`, with their licences, and go inside the program
 - **Nothing is joined with "·".** Each value has its own place.
 - **Nothing appears, leaves or changes from one moment to the next.** What opens arrives from what opened it, and leaves the same way. A highlight glides to its next place. What's turned on grows in. The times are in `Motion`.
 - **Motion never makes anyone wait.** A choice acts at once, while its menu leaves.
-- **What doesn't fit scrolls inside its own piece,** with its bar in there too (`Scrolls`). The piece stays where it is, and the window never scrolls. A page and the bar's rooms aren't cut at an edge with more past it: they fade into what's behind them (`fades`), and are whole at their end. They don't fade while the keyboard is in use: what it's on is seen whole. What the keyboard reaches always comes into sight.
-- **Only "is typing", the sleeping logo and the first screens' background move by themselves.** The window is drawn again for as long as they do, so don't add another lightly. The background moves only while its window is the one in use, and otherwise costs nothing, once a screen that's coming has come.
+- **What doesn't fit scrolls inside its own piece,** with no bar to see (`Scrolls`). The piece stays where it is, and the window never scrolls. A page and the bar's rooms aren't cut at an edge with more past it: they fade into what's behind them (`fades`), and are whole at their end. They don't fade while the keyboard is in use: what it's on is seen whole. What the keyboard reaches always comes into sight.
+- **Only "is typing", the sleeping logo and the cloth behind the first screens and Home move by themselves.** The window is drawn again for as long as they do, so don't add another lightly. The cloth moves only while its window is the one in use, and otherwise costs nothing, once a screen that's coming has come.
 - **What drifts slowly is drawn as lines, or on the graphics card.** Slint moves a picture by whole pixels, and those two by parts of one.
 - **Nothing moves when Windows shows no animations.** Slint skips `animate` by itself. What repeats for ever has to look right standing still.
 - **Something slow fades in its colour, not with `opacity`.** Slint moves what's half see-through by whole pixels, and slowly that stutters.
-- **Flat.** What floats is one solid colour with a thin edge and a soft shadow, but a toast, which gives light and has none. Nothing is shaded to look raised. Only a toast gives light of its own.
-- **Any other light comes from a picture that's on the screen,** never from chosen colours: a stream's (`ambilight.rs`), or a person's banner, which colours the lines behind the first screens.
+- **Flat.** What floats is one solid colour with a thin edge and a soft shadow, but a toast, which gives light and has none. Nothing is shaded to look raised. Only neon gives light of its own: a toast, LIVE, the red dot of a live room, and the light beside Home's logo.
+- **Any other light comes from a picture that's on the screen,** never from chosen colours: a stream's (`ambilight.rs`), or a person's banner, which colours the cloth behind the first screens.
 - **No panel blurs what's behind it,** for now.
 
 ## What floats
@@ -87,6 +87,7 @@ A window that uses any of these ends with `Above { }`, its last piece. It tells 
 `TitleBar` is 36 px high, in the window's own colour, which is also every screen's background (`Colours.ground`), with no line under it, no logo and no app name.
 
 - **In its middle, where the person is:** a room with its tile, or a page's name. It's centred on the window, takes at most 40% of it, and a longer name ends in "…". Before they're anywhere, it's empty.
+- **At the left, back and forward,** in the app only, right over the bar on the left and as wide as it (`arrows`). They change what shows, as in a browser, and never the room I'm in. A page of a room's settings is a place too, and what isn't saved is asked about first. With nowhere to go they're dim. A press nudges the arrow the way it points. The mouse's own side buttons do the same.
 - **At the right, minimize, maximize and close,** each 46 px wide like Windows' own, with signs in lines of whole pixels at any display scale. × turns red when pointed at.
 - **Left of them, a cog when there's something to set** (`settings`): on the first screens, only the mouse's effect on the background. It opens a menu under it, which ends where the cog does. Without anything to set there's no cog.
 - **In the app, Windows has the mouse over the bar,** or it couldn't show its layouts over maximize. So the window says which button is pointed at and pressed (`pointed`, `pressed`), and a press on the bar closes an open menu.
@@ -95,12 +96,29 @@ A window that uses any of these ends with `Above { }`, its last piece. It tells 
 ## The bar on the left, and Home
 
 - **Everything grows with the window,** in five steps: 1 at 1280 × 720 and 1.2 from 1920 × 1080 on (`App.part`).
-- **`Rail` comes out of the title bar:** no top edge, and it fades in right under it. From the top: the logo, which is Home and spreads its corners when it's pointed at; my rooms; a + that creates a room or takes an invite code; and at the foot the icons and my face, whose menu has the way out.
-- **A room** is its picture or its first two letters. A tab on its top edge has a star when it's a favorite and a crown when it's mine; a red dot is someone live. The open one has a white mark at the bar's edge.
+- **`Rail` comes out of the title bar:** no top edge, and it fades in right under it. From the top: the logo, in squares (`small_logo`), which is Home and spreads its corners when it's pointed at; my rooms; a + that creates a room or takes a room code; and at the foot the icons and my face, whose menu has the way out.
+- **A room** is its picture or its first two letters. A small red ring on its top right corner, as a neon tube, is someone live. That it's a favorite, or mine, is only heard by a screen reader: the bar has no sign for it.
+- **What's open and the room I'm in are two marks,** and both can be on one room. Beside what's open, Home too, the bar's own edge is a neon tube, 2 px wide, and its light falls inwards, never outside the bar. The room I'm in has a neon frame, kept apart from its picture by a dark line so it's seen around any colour, and a soft glow around it, both in its picture's colours. Both blink on, as neon does (`Motion.strike`), and go out little by little. A tube's glass has some white in its colour, so it stands out from a picture of the same colour. Only the logo's red has none: it would turn pink (`Colours.glass`).
+- **Pointing at a room lights the edge beside it too,** shorter and dimmer, and it grows from its middle when the room opens. Each has its own light, in its place: none travels up or down the bar. The room gets a shade lighter and 3% bigger.
+- **The light is the picture's:** its main colour on the edge, and each side's own around it (`beside.rs`). A pale one's is made clearer. A picture with no colour gives white, and a room with only its letters the logo's red.
+- **A room's photo is made as small as it's shown before it's drawn** (`fitted`): the graphics card would leave it grainy.
 - **Only the rooms scroll.** The rest of the bar stays where it is.
 - **`RailHint` shows the name of what's pointed at,** beside the bar, and glides from one to the next. It's a piece of its own, placed after the page: Tab goes through the bar first, and the name still shows over the page.
 - **What doesn't exist yet looks like the rest** and says "Soon", in its hint and to a screen reader. Pressing it does nothing.
-- **`Home` has a card for each room,** in the bar's order, all of them, mine, or the ones I was invited to. The whole card opens its room, and lights up under the mouse. The one I'm in is lit from under its picture, in the picture's colours, and the light goes round the card's corner and fades up its side (`under.rs`; the logo's red for a room with only its letters), has my face beside its name, and counts me first: "You and 5 others are here".
+- **`Home` has a card for each room, by what happens in it:** "Live now", "Hanging around" (people, nobody live) and "Offline" (empty), in the bar's order inside each part. A part with no rooms isn't there. `home.rs` says where each room goes (`home_plan!`), and the page only turns that into pixels.
+- **Live cards fill their rows:** three at most, and none alone under others (4 are 2 and 2, 5 are 3 and 2). A live card has its streams above its line: two side by side, three as one tall and two over each other, four as two by two. While there's no still of a stream, it shows who it is.
+- **A card glides to its new place when its room changes part,** and never because the window changes size (`HomePlan.turn`).
+- **An empty room has no colours** until it's pointed at.
+- **A card's line** is the room's photo, its name, what it's for, and the faces of who's there: five and how many more, or three when the card is narrow. While the faces aren't known, words say how many. A screen reader always hears the count, me first: "You and 5 others are here".
+- **LIVE is a neon sign** (`LiveSign`, `live-sign.svg`): red glass tubes on dark glass, each letter one line with a light middle, and a frame with a small gap. It's a picture and not text, so it's made for the size it's shown at. It springs up from nothing in a room that wasn't live, and flickers twice before it stays (`Motion.strike`, 0.9 s), as all the neon does.
+- **Someone goes live in two steps:** first the room goes to its place, with nothing else moving, and then a ring of squares leaves LIVE and crosses the card, the picture grows out of squares right behind it, and a ring leaves the room's dot in the bar at the same moment. One more stream in a live room is the same, and the others make room for it first. The ring is like an LED screen: five reds, brighter in its middle, no glow and no white.
+- **Rooms go live one at a time** (`Turns`): a second one waits, as it was, until the first is done. Two streams that arrive together in one room have one ring. After a while with no news from the API, everything is shown at once instead.
+- **Going to another page is a wave of squares** from where the press was, in the room's own colours, or the logo's red going Home. The new page is behind it. It takes away a copy of the page that was there, made once at the press, before anything moves: Slint can't cut a page in any shape. Another press during a wave starts the next one at once, over what was there. The bar and the title bar show the new page at once.
+- **Behind Home there's cloth in squares,** grey and slow, also behind the bar. It fades out around the live cards, so nothing competes with them. It's drawn 30 times a second, only while Home shows and the window is in use.
+- **Home and the bar are drawn once, and kept as a picture** until something in them changes (`cache-rendering-hint`; not during a ring, which only the graphics card knows moves), or the cloth would have it all drawn again each time it moves. Home also stays behind a room's page: making its cards again would hold up the way back.
+- **The ring and the cloth are drawn on the graphics card** (`Squares`, `scene/page.rs`, `page.wgsl`), as what's behind the first screens is. When Windows shows no animations, or without a graphics card, everything is just there. Without a card the processor draws the window (`drawn_by` in `app/src/window.rs`), only where something changed, and there's no cloth.
+- **`Activity` is beside the cards:** who asks to join a room of mine, with the answer right there, then what happened. It keeps its place when there's nothing in it.
+- **Home's two buttons have marks that move** when they're pointed at: the logo's corners open around a plus, and a code's boxes fill one after the other.
 
 ## A room's name, and its settings
 
@@ -136,16 +154,16 @@ Before Xovê is open there's only a column in the middle of the window, with no 
 
 ### What's behind them
 
-Height lines, as on a map, in squares of 8 px. They drift slowly and answer a press with a wave. They also sink under the mouse, for who turns it on with the cog (`Scene.follows-mouse`): it's off until then.
+The same grey cloth as behind Home (`cloth.wgsl`), in squares of 8 px. It moves slowly and answers a press with a wave of light. It also dims under the mouse, for who turns it on with the cog (`Scene.follows-mouse`): it's off until then.
 
-- **The lines are other ones each time Xovê opens,** and drift from there. They don't come out of the middle: that was tried, and looked worse.
-- **It's always dark and quiet around the words,** Xovê's name and the window's buttons.
-- **One height is red,** except when Xovê can't go on and when a person's colours take its place. Each screen has its own lines (`Look`), and one's turn slowly into the next one's.
+- **It's another part of the cloth each time Xovê opens,** and it moves on from there.
+- **It's always dark and quiet around the words,** Xovê's name and the window's buttons. **The title bar is clean on every screen, Home too:** the cloth begins under it, little by little.
+- **Each screen has its own light and speed** (`Look`), and one's turn slowly into the next one's. When Xovê can't go on it's dim and slow.
 - **The logo is in squares too,** each a whole number of the screen's pixels, so they're all the same size (`logo.rs`). Its squares come in from its middle outwards when a screen appears, and leave the same way when it changes. Then it's still, but while Xovê itself works its corners slowly open and close. When Xovê can't go on its light is out: it flickers now and then while Xovê is trying, and stays out after a crash.
-- **A person's banner is in squares,** with their face over its lower edge. It fades out at its edges, and twice as fast around the face. The lines take its colours.
+- **A person's banner is in squares,** with their face over its lower edge. It fades out at its edges, and twice as fast around the face. The cloth takes its colours.
 - **It turns into the whole picture while the face's own picture is placed** (`clean`): its squares melt from the edges to the face, which grows, and form again on the way back. The same goes for a banner while it's changed, unless its person wants it in squares.
-- **A new banner takes the place of the one before little by little,** and the lines' colours with it, except while something is dragged (`Scene.by-hand`): then it's there at once, under the hand.
-- **It's drawn on the graphics card** (`scene.wgsl`, `card.rs`), through the connection Slint has with it, and Slint shows the picture as any other. That connection is a part of Slint that can change in any version, so Slint is held to one (`~1.19`). Where there's no graphics card, the background is one plain colour.
+- **A new banner takes the place of the one before little by little,** and the cloth's colours with it, except while something is dragged (`Scene.by-hand`): then it's there at once, under the hand.
+- **It's drawn on the graphics card** (`cloth.wgsl`, `scene.wgsl`, `card.rs`), through the connection Slint has with it, and Slint shows the picture as any other. That connection is a part of Slint that can change in any version, so Slint is held to one (`~1.19`). Where there's no graphics card, the background is one plain colour.
 - **A window needs `background_of!`** to have it: it follows the window's `Scene`, and gives it the pictures. The window tells it where the mouse is.
 - **`./run pieces --measure` says how it does:** it fills the screen for about 12 seconds, with a made-up mouse, and prints the frames a second, how many were late, and how many of those because of what they took to make: the others waited for the screen or for another program.
 
@@ -166,6 +184,6 @@ Every piece says what it is, its name and its state. The words and icons inside 
 
 1. Its values go in `tokens.slint`, with a name. A test fails on a colour, text style or size written in a piece.
 2. If it can be pressed, it uses `Press`, which brings the states, the keys and the outline.
-3. It's exported from `design.slint` and shown on the page, in every state.
+3. It's exported from `design.slint` and shown on the page, in every state. The bar and Home need rooms around them: `design/tests/rail.rs` has them, and `pictures_of_rooms` in `app/src/rooms/drawn.rs` draws them.
 4. `design/tests/pieces.rs`, or `floats.rs` for what floats, `column.rs` for the first screens, `placing.rs` for placing a photo, `colours.rs` for a banner's colours and `code.rs` for a code, says what it does with the mouse and the keyboard, and what a screen reader hears. What only the real drawing can show is in `drawn.rs`: it needs a graphics card, so `./run test -- --ignored` runs it by hand.
 5. Look at it on a PC at 100%, 125%, 150% and 200%. `SLINT_SCALE_FACTOR` sets the scale for this page alone: `SLINT_SCALE_FACTOR=1.5 ./run pieces`.

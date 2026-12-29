@@ -2,16 +2,21 @@
 //! and the tests need to open them, and the line of toasts.
 mod ambilight;
 mod banner;
+mod beside;
 pub mod code;
+mod home;
 mod scene;
 mod toasts;
-mod under;
 
 pub use ambilight::{Grid, Picture, ambilight};
 pub use banner::{Hsv, Kept, MOST, Palette, Random, Spot, colour, drawn, from_code, written};
-pub use scene::{Background, Drawn, Look, Mood, Wanted, whole_banner};
+pub use beside::{fitted, glow_around, tone_of, tones_of};
+pub use home::{MOVED, Part, Plan, Seen, Spot as RoomSpot, Taken, Turns, WENT_LIVE, plan, without_colour};
+pub use scene::{
+    Background, Drawn, Goes, Look, Mood, PageDrawn, PageWanted, Wanted, has_graphics_card, small_logo,
+    whole_banner,
+};
 pub use toasts::{Card, ToastLine, follow};
-pub use under::{edge_under, glow_under};
 
 slint::include_modules!();
 
@@ -90,14 +95,51 @@ codes_of!(codes_of_coded, Coded);
 pub fn lights_of_roomed(window: &Roomed) {
     use slint::{Global, Image};
     let lights = UnderLight::get(window);
-    lights.on_glow(|picture| {
-        let picture = picture.to_rgba8_premultiplied();
-        Image::from_rgba8_premultiplied(glow_under(picture.as_ref()))
+    lights.on_without_colour(|picture| {
+        let grey = picture.to_rgba8_premultiplied().as_ref().map(without_colour);
+        grey.map(Image::from_rgba8_premultiplied).unwrap_or_default()
     });
-    lights.on_edge(|picture| {
-        let picture = picture.to_rgba8_premultiplied();
-        Image::from_rgba8_premultiplied(edge_under(picture.as_ref()))
+    lights.on_fitted(|picture, points, corner| {
+        let small = picture
+            .to_rgba8_premultiplied()
+            .map(|picture| fitted(&picture, points as usize, corner as usize));
+        small.map(Image::from_rgba8_premultiplied).unwrap_or_default()
     });
+    lights.on_around(|picture| {
+        let picture = picture.to_rgba8_premultiplied();
+        Image::from_rgba8_premultiplied(glow_around(picture.as_ref()))
+    });
+    lights.on_tone(|picture| tone_of(picture.to_rgba8_premultiplied().as_ref()));
+}
+
+/// Where a window's rooms go on Home, as its own types say it. `$turn` is a new number when they moved.
+#[macro_export]
+macro_rules! home_plan {
+    ($rooms:expr, $turn:expr) => {{
+        let plan = $crate::plan($rooms.iter().map(|room| (room.people.max(0) as u32, room.live)));
+        let spots: Vec<_> = plan
+            .spots
+            .iter()
+            .map(|spot| HomeSpot {
+                part: match spot.part {
+                    $crate::Part::Live => HomePart::Live,
+                    $crate::Part::Around => HomePart::Around,
+                    $crate::Part::Offline => HomePart::Offline,
+                },
+                row: spot.row as i32,
+                column: spot.column as i32,
+                columns: spot.columns as i32,
+            })
+            .collect();
+        HomePlan {
+            spots: slint::ModelRc::new(slint::VecModel::from(spots)),
+            live: plan.live as i32,
+            around: plan.around as i32,
+            offline: plan.offline as i32,
+            tall: plan.tall,
+            turn: $turn,
+        }
+    }};
 }
 
 /// The background of the page with every piece.

@@ -1,0 +1,77 @@
+// The marks of Home: the sign on a live room, and those on its two buttons.
+import { App } from "app.slint";
+import { Drawing } from "icon.slint";
+import { Scene } from "scene.slint";
+import { Colours, Motion, Sizes, Space, Type } from "tokens.slint";
+import { Words } from "words.slint";
+
+// LIVE, as a neon sign over a room's pictures: tubes on dark glass, as one picture, made for the size it's shown at.
+export component LiveSign inherits Image {
+    // It has just come on: it flickers once.
+    in property <bool> strikes;
+    // And it wasn't there before.
+    in property <bool> springs;
+    // Where its card is in the window.
+    in property <Point> card;
+    private property <float> part: App.part;
+    private property <float> way: 0;
+    private property <float> sprung: 0;
+    init => { root.way = 1; root.sprung = 1; }
+    animate way { duration: Motion.strikes; }
+    animate sprung { duration: Motion.springs; easing: Motion.springs-way; }
+    transform-scale: root.springs ? root.sprung : 1;
+    opacity: root.strikes ? Motion.strike(root.way) : 1;
+
+    // All on whole points of the screen, or the tubes would be soft.
+    x: Math.round((root.card.x + (Sizes.live-sign-in - Sizes.live-sign-light) * root.part) / 1phx) * 1phx - root.card.x;
+    y: Math.round((root.card.y + (Sizes.live-sign-in - Sizes.live-sign-light) * root.part) / 1phx) * 1phx - root.card.y;
+    width: Math.round(Sizes.live-sign-width * root.part / 1phx) * 1phx;
+    height: Math.round(Sizes.live-sign-height * root.part / 1phx) * 1phx;
+    source: @image-url("live-sign.svg");
+}
+
+// A plus inside the logo's corners, which open.
+export component CreateMark inherits Rectangle {
+    in property <length> size;
+    in property <bool> opens;
+    width: root.size;
+    height: root.size;
+    private property <float> open: root.opens ? Sizes.home-mark-opens : 1;
+    animate open { duration: Motion.glide; easing: ease-out-quart; }
+    private property <float> turned: root.opens ? 1 : 0;
+    animate turned { duration: Motion.glide; easing: ease-out-quart; }
+    Rectangle {
+        transform-scale: root.open;
+        Drawing { width: 100%; height: 100%; lines: "M2 8V2H8M2 16V22H8M22 16V22H16"; cap: LineCap.butt; join: LineJoin.miter; thickness: Sizes.home-mark-line; }
+        Drawing { width: 100%; height: 100%; lines: "M16 2H22V8"; cap: LineCap.butt; join: LineJoin.miter; thickness: Sizes.home-mark-line; color: Colours.logo-red; }
+    }
+    Rectangle {
+        transform-rotation: root.turned * 90deg;
+        Drawing { width: 100%; height: 100%; lines: "M12 7V17M7 12H17"; cap: LineCap.butt; thickness: Sizes.home-mark-line; }
+    }
+}
+
+// Three boxes of a code. They fill one after the other, again and again.
+export component CodeMark inherits HorizontalLayout {
+    in property <float> part: 1;
+    in property <bool> fills;
+    // Not when Windows shows no animations: a timer doesn't stop by itself.
+    private property <bool> moves: root.fills && !Scene.still;
+    private property <int> step: 1;
+    private property <int> filled: root.moves ? min(3, mod(root.step, 6)) : 1;
+    changed moves => { root.step = 0; }
+    Timer { interval: Motion.types; running: root.moves; triggered => { root.step += 1; } }
+    spacing: Space.hair * root.part;
+    for box in 3: VerticalLayout {
+        alignment: center;
+        Rectangle {
+            width: Sizes.home-code-box * root.part;
+            height: Sizes.home-code-box-tall * root.part;
+            border-radius: Sizes.home-code-box-corner * root.part;
+            border-width: Sizes.home-code-box-line * root.part;
+            border-color: Colours.text-mid;
+            background: box < root.filled ? Colours.white : Colours.none;
+            animate background { duration: Motion.touch; }
+        }
+    }
+}

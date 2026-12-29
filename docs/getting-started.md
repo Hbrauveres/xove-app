@@ -122,3 +122,11 @@ To look at the sign-in screens without signing in, this saves a picture of each 
 export XOVE_PICTURES='C:\Users\you\Pictures\xove' WSLENV=XOVE_PICTURES
 ./run test -p xove pictures -- --ignored
 ```
+
+To measure how evenly Home and a room's page move, this does everything a person does there, for half a minute, and says how long it took between two frames. After a change to either, compare it with `main`:
+
+```bash
+XOVE_ONLY=full-hd WSLENV=XOVE_ONLY ./run test --profile look -p xove pace -- --ignored --nocapture
+```
+
+With `WGPU_ADAPTER_NAME="Microsoft Basic Render Driver"`, named in `WSLENV` too, it's as on a computer without a graphics card.

@@ -1,46 +1,190 @@
-// Home: my rooms, each a card with who's in it, which opens the room.
+// Home: my rooms, by what happens in each. Live now, then those with people, then the empty ones, and beside them what
+// waits for me and what happened.
 import { App } from "app.slint";
-import { Button, ButtonKind, Pill } from "button.slint";
-import { Chip } from "marks.slint";
 import { FaceSize, Initials } from "faces.slint";
+import { CodeMark, CreateMark, LiveSign } from "home-marks.slint";
+import { Icon } from "icon.slint";
+import { Icons } from "icons.slint";
+import { UnderLight } from "light.slint";
 import { FadesIn } from "motion.slint";
-import { Press } from "press.slint";
-import { RailRoom } from "rail.slint";
+import { Body, Press } from "press.slint";
+import { RailRoom, RoomFace, RoomStream } from "rail.slint";
 import { Scrolls } from "scroll.slint";
+import { QuietAt, Squares } from "squares.slint";
 import { Colours, Motion, Sizes, Space, Type } from "tokens.slint";
 import { Words } from "words.slint";
 
-// The light under a room's picture, made from it (`under.rs`).
-export global UnderLight {
-    pure callback glow(picture: image) -> image;
-    pure callback edge(picture: image) -> image;
+export enum HomePart { live, around, offline }
+
+// Where a room goes: `home.rs` works it out.
+export struct HomeSpot { part: HomePart, row: int, column: int, columns: int }
+
+// The rooms' spots, in the rooms' own order, and how many rows each part has. `turn` counts the changes: the cards move
+// only for one, and never because the window changes size.
+export struct HomePlan { spots: [HomeSpot], live: int, around: int, offline: int, tall: bool, turn: int }
+
+// Someone who asks to join one of my rooms.
+export struct HomeAsk { id: string, name: string, initials: string, picture: image, room: string }
+
+// Something that happened: "Nina", "was live in Racing", "2 hours ago".
+export struct HomeEvent { name: string, what: string, when: string, initials: string, picture: image }
+
+component RoomPicture inherits Rectangle {
+    in property <RailRoom> room;
+    // Without its colours.
+    in property <bool> colourless;
+    private property <float> part: App.part;
+    private property <image> small: UnderLight.fitted(root.room.picture, Math.round(root.width / 1phx), Math.round(root.border-radius / 1phx));
+    width: Sizes.home-photo * root.part;
+    height: self.width;
+    border-radius: Sizes.rail-room-corner * root.part;
+    background: root.room.picture.width > 0 ? Colours.raised.with-alpha(0) : Colours.raised;
+    if root.room.picture.width > 0: Rectangle {
+        Image { width: 100%; height: 100%; source: UnderLight.without-colour(root.small); image-fit: cover; opacity: Sizes.home-offline; }
+        Image {
+            width: 100%;
+            height: 100%;
+            source: root.small;
+            image-fit: cover;
+            opacity: root.colourless ? 0 : 1;
+            animate opacity { duration: Motion.glide; }
+        }
+    }
+    if root.room.picture.width == 0: Words {
+        text: root.room.letters;
+        style: Type.sized(Type.home-letters, root.part);
+        color: root.colourless ? Colours.text-muted : Colours.text;
+    }
 }
 
-export component RoomCard inherits Rectangle {
+// Who's there: the first faces, each over the edge of the one before it, and how many more.
+component Faces inherits HorizontalLayout {
+    in property <[RoomFace]> faces;
+    in property <int> people;
+    in property <int> most;
+    private property <float> part: App.part;
+    private property <int> shown: min(root.faces.length, root.most);
+    alignment: end;
+    spacing: -Sizes.home-face-over * root.part;
+    for face[index] in root.faces: Rectangle {
+        private property <bool> fits: index < root.most;
+        visible: self.fits;
+        // One that isn't there takes back what being over the last one gives.
+        width: (self.fits ? Sizes.home-face-edge : Sizes.home-face-over) * root.part;
+        Rectangle {
+            width: Sizes.home-face-edge * root.part;
+            height: self.width;
+            border-radius: self.width / 2;
+            background: Colours.panel;
+            Initials { size: FaceSize.tiny; part: root.part; initials: face.initials; picture: face.picture; }
+        }
+    }
+    if root.shown > 0 && root.people > root.shown: Rectangle {
+        width: Sizes.home-face-edge * root.part;
+        Rectangle {
+            width: Sizes.face-tiny * root.part;
+            height: self.width;
+            border-radius: self.width / 2;
+            background: Colours.raised;
+            Words { text: "+" + (root.people - root.shown); style: Type.sized(Type.face-tiny, root.part); color: Colours.text-mid; }
+        }
+    }
+}
+
+// One stream of a live room: a still of it, and whose it is.
+component StreamTile inherits Rectangle {
+    in property <RoomStream> stream;
+    private property <float> part: App.part;
+    background: Colours.ground;
+    clip: true;
+    if root.stream.still.width > 0: Image { width: 100%; height: 100%; source: root.stream.still; image-fit: cover; }
+    // Until there's a still of it, who it is.
+    if root.stream.still.width == 0: Initials { size: FaceSize.large; part: root.part; initials: root.stream.initials; picture: root.stream.picture; }
+    Rectangle {
+        x: Sizes.home-inset * root.part;
+        y: parent.height - self.height - self.x;
+        width: min(said.preferred-width, parent.width - 2 * self.x);
+        height: Sizes.home-who * root.part;
+        border-radius: Sizes.home-who-corner * root.part;
+        background: Colours.over-picture;
+        said := HorizontalLayout {
+            padding-left: Space.snug * root.part;
+            padding-right: self.padding-left;
+            spacing: Space.small * root.part;
+            VerticalLayout { alignment: center; Icon { shape: root.stream.camera ? Icons.camera : Icons.monitor; size: Sizes.icon-small * root.part; } }
+            Words { text: root.stream.name; style: Type.sized(Type.control, root.part); overflow: elide; }
+        }
+    }
+}
+
+component RoomCard inherits Rectangle {
     in property <RailRoom> room;
-    // I'm in it now, and who I am.
+    in property <HomePart> place;
+    // The cards of its row are narrow.
+    in property <bool> narrow;
+    // How tall its streams' pictures are, once it's live.
+    in property <length> preview;
+    // I'm in it now.
     in property <bool> in-it;
-    in property <string> my-initials;
-    in property <image> my-picture;
     callback enter();
     private property <float> part: App.part;
-    private property <length> preview: max(Sizes.card-preview * root.part, App.width * Sizes.card-preview-part);
+    private property <bool> offline: root.place == HomePart.offline;
+    private property <bool> lit: press.pointed || press.ringed;
+    // Someone goes live in it: first it goes to its place with nothing new to see, and then the ring brings it.
+    private property <bool> waits: Squares.waits(root.room.code);
+    private property <bool> plays: Squares.plays(root.room.code);
+    private property <int> new-one: Squares.goes.stream;
+    private property <bool> goes: Squares.goes.on && Squares.goes.code == root.room.code;
+    init => { self.tell(); }
+    changed goes => { self.tell(); }
+    changed new-one => { self.tell(); }
+    changed width => { self.tell(); }
+    changed height => { self.tell(); }
+    function tell() {
+        if root.goes {
+            // One more than fit has its ring, and no picture to bring.
+            Squares.card = {
+                width: root.width, height: root.height, corner: root.border-radius,
+                x: root.new-one < 0 ? 0px : Sizes.line + root.across-of(root.new-one),
+                y: root.new-one < 0 ? 0px : Sizes.line + root.down-of(root.new-one),
+                wide: root.new-one < 0 ? root.width : root.new-one < root.many ? root.wide-of() : 0px,
+                tall: root.new-one < 0 ? root.preview : root.new-one < root.many ? root.tall-of(root.new-one) : 0px,
+            };
+        }
+    }
 
-    height: root.preview / Sizes.card-preview-shape + 2 * Sizes.card-side * root.part;
+    // Its streams: two side by side; three are one tall and two over each other; four are two by two. No more fit.
+    private property <int> many: min(root.room.streams.length, Sizes.home-streams);
+    private property <length> half-wide: (root.width - 2 * Sizes.line - Space.hair) / 2;
+    private property <length> half-tall: (root.preview - Sizes.line - Space.hair) / 2;
+    pure function across-of(index: int) -> length {
+        (root.many == 3 ? index > 0 : mod(index, 2) == 1) ? root.half-wide + Space.hair : 0px
+    }
+    pure function down-of(index: int) -> length {
+        (root.many == 3 ? index == 2 : index > 1) ? root.half-tall + Space.hair : 0px
+    }
+    pure function wide-of() -> length { root.many > 1 ? root.half-wide : root.width - 2 * Sizes.line }
+    pure function tall-of(index: int) -> length {
+        root.many == 4 || (root.many == 3 && index > 0) ? root.half-tall : root.preview - Sizes.line
+    }
+    private property <length> line: (root.offline ? Sizes.home-offline-line : Sizes.home-line) * root.part;
+
     border-radius: Sizes.card-corner * root.part;
     border-width: Sizes.line;
-    border-color: press.pointed || press.pressed ? Colours.line-lit : Colours.line;
+    border-color: root.lit || press.pressed ? Colours.line-lit : Colours.line;
     background: Colours.shade(Colours.panel-shades, press.pointed, press.pressed);
     animate background, border-color { duration: Motion.touch; }
     accessible-role: button;
     accessible-label: root.in-it ? @tr("Return to {}", root.room.name) : @tr("Enter {}", root.room.name);
-    accessible-description: root.who;
+    accessible-description: (root.room.live ? @tr("Someone is live. ") : "") + root.who;
     accessible-action-default => { press.act(); }
 
     // How many are in it, and the others when I'm one of them.
     private property <int> others: root.room.people - 1;
     private property <string> who: !root.in-it ? (root.room.people == 0 ? @tr("Nobody is here") : root.room.people == 1 ? @tr("1 person is here") : @tr("{} people are here", root.room.people))
         : root.others <= 0 ? @tr("Only you are here") : root.others == 1 ? @tr("You and 1 other are here") : @tr("You and {} others are here", root.others);
+    // The faces say who's here. Without them, words do.
+    private property <string> under: root.room.about != "" ? root.room.about : root.room.faces.length > 0 || root.offline ? "" : root.who;
 
     press := Press {
         corner: root.border-radius;
@@ -49,103 +193,286 @@ export component RoomCard inherits Rectangle {
         done => { root.enter(); }
     }
 
-    // The one I'm in is lit from under its picture, behind everything on it. The light is made for a room I've been in,
-    // and stays while it goes out.
-    private property <bool> lit;
-    private property <image> unlit;
-    init => { root.lit = root.in-it; }
-    changed in-it => { if root.in-it { root.lit = true; } }
-    Rectangle {
-        opacity: root.in-it ? 1 : 0;
-        animate opacity { duration: Motion.glide; easing: ease-out-quart; }
-        border-radius: root.border-radius;
+    if root.place == HomePart.live: FadesIn {
+        x: Sizes.line;
+        y: Sizes.line;
+        width: parent.width - 2 * Sizes.line;
+        height: root.preview - Sizes.line;
+        border-top-left-radius: root.border-radius - Sizes.line;
+        border-top-right-radius: self.border-top-left-radius;
+        background: Colours.ground;
         clip: true;
-        // The card's edge, round its corner: the light, and the card again inside it.
-        Rectangle {
-            x: 0;
-            y: parent.height - self.height;
-            width: Sizes.card-side * root.part + root.preview;
-            height: root.preview * Sizes.card-edge-tall;
-            Image { width: 100%; height: 100%; source: root.lit ? UnderLight.edge(root.room.picture) : root.unlit; }
-            Rectangle {
-                x: Sizes.card-lit;
-                y: 0;
-                width: parent.width - self.x;
-                height: parent.height - Sizes.card-lit;
-                border-bottom-left-radius: root.border-radius - Sizes.card-lit;
-                background: root.background;
-            }
-        }
-        Image {
-            x: 0;
-            y: parent.height - self.height;
-            width: root.preview * Sizes.card-glow-wide;
-            height: root.preview * Sizes.card-glow-tall;
-            source: root.lit ? UnderLight.glow(root.room.picture) : root.unlit;
+        for stream[index] in root.room.streams: StreamTile {
+            stream: stream;
+            visible: index < Sizes.home-streams && !(root.waits && (root.new-one < 0 || root.new-one == index));
+            x: root.across-of(index);
+            y: root.down-of(index);
+            width: root.wide-of();
+            height: root.tall-of(index);
+            // The others make room for a new one.
+            animate x, y, width, height { duration: root.waits && root.new-one >= 0 && index != root.new-one ? Motion.home-moves : 0ms; easing: Motion.home-way; }
         }
     }
-    Rectangle {
-        x: Sizes.card-side * root.part;
-        width: root.preview;
-        height: root.preview / Sizes.card-preview-shape;
-        border-radius: Sizes.card-preview-corner * root.part;
-        background: Colours.raised;
-        clip: true;
-        if root.room.picture.width > 0: Image { width: 100%; height: 100%; source: root.room.picture; image-fit: cover; }
-        if root.room.picture.width == 0: Words {
-            text: root.room.letters;
-            style: Type.sized(Type.card-letters, root.part);
-            color: Colours.text-muted;
+    HorizontalLayout {
+        y: parent.height - root.line;
+        height: root.line;
+        padding-left: (root.offline ? Sizes.home-offline-side : Sizes.home-side) * root.part;
+        padding-right: Sizes.home-end * root.part;
+        spacing: Sizes.home-photo-gap * root.part;
+        VerticalLayout { alignment: center; RoomPicture { room: root.room; colourless: root.offline && !root.lit; } }
+        VerticalLayout {
+            horizontal-stretch: 1;
+            alignment: center;
+            Words {
+                text: root.room.name;
+                style: Type.sized(Type.home-name, root.part);
+                color: root.offline && !root.lit ? Colours.text-muted : Colours.text;
+                horizontal-alignment: left;
+                overflow: elide;
+            }
+            if root.under != "": Words {
+                text: root.under;
+                style: Type.sized(Type.field, root.part);
+                color: Colours.text-muted;
+                horizontal-alignment: left;
+                overflow: elide;
+            }
         }
-        if root.room.live: FadesIn {
-            x: Space.small * root.part;
-            y: self.x;
-            width: live.preferred-width;
-            height: live.height;
-            live := Chip { text: @tr("Live"); live: true; }
+        VerticalLayout {
+            alignment: center;
+            Faces { faces: root.room.faces; people: root.room.people; most: root.narrow ? Sizes.home-faces-few : Sizes.home-faces; }
         }
+    }
+    if root.plays && root.place == HomePart.live: Image {
+        width: 100%;
+        height: 100%;
+        source: Squares.on-card;
+        image-fit: fill;
+        accessible-role: none;
+    }
+    // Over the ring, which starts from it.
+    if root.place == HomePart.live && !(root.waits && root.new-one < 0) && !root.plays: LiveSign { card: root.absolute-position; }
+    if root.place == HomePart.live && root.plays: LiveSign { card: root.absolute-position; strikes: true; springs: root.new-one < 0; }
+}
+
+// Gives the background where the live cards are.
+component Quiet { in-out property <QuietAt> at <=> Squares.quiet; }
+
+component PartName inherits Words {
+    in property <string> name;
+    text: root.name;
+    style: Type.sized(Type.home-part, App.part);
+    color: Colours.text-muted;
+    horizontal-alignment: left;
+    accessible-role: AccessibleRole.text;
+    accessible-label: root.name;
+}
+
+component ActivityRow inherits HorizontalLayout {
+    in property <string> initials;
+    in property <image> picture;
+    spacing: Sizes.home-photo-gap * App.part;
+    VerticalLayout { alignment: start; Initials { size: FaceSize.mark; part: App.part * Sizes.activity-face; initials: root.initials; picture: root.picture; } }
+    VerticalLayout {
+        horizontal-stretch: 1;
+        spacing: Space.hair * App.part;
+        @children
+    }
+}
+
+// Who did what, on one line: the names are brighter than the words between them.
+component Said inherits HorizontalLayout {
+    in property <string> name;
+    in property <string> what;
+    in property <string> where;
+    private property <float> part: App.part;
+    alignment: start;
+    spacing: Space.tiny * root.part;
+    Words { text: root.name; style: Type.sized(Type.field-strong, root.part); }
+    Words { text: root.what; style: Type.sized(Type.field, root.part); color: Colours.text-mid; overflow: elide; }
+    if root.where != "": Words { text: root.where; style: Type.sized(Type.field-strong, root.part); overflow: elide; }
+}
+
+// The answer to someone who asks. `main` lets them in.
+component AskButton inherits Rectangle {
+    in property <string> text;
+    in property <string> name;
+    in property <bool> main;
+    callback clicked();
+    private property <float> part: App.part;
+    height: Sizes.ask-button * root.part;
+    min-width: words.preferred-width + 2 * Sizes.ask-button-side * root.part;
+    preferred-width: self.min-width;
+    border-radius: Sizes.ask-button-corner * root.part;
+    forward-focus: press;
+    accessible-role: button;
+    accessible-label: root.text;
+    accessible-description: root.name;
+    accessible-action-default => { press.act(); }
+    Body {
+        border-radius: root.border-radius;
+        background: Colours.shade(root.main ? Colours.white-shades : Colours.high-shades, press.pointed, press.pressed);
+        transform-scale: press.scale;
+    }
+    words := Words { text: root.text; style: Type.sized(Type.field-strong, root.part); color: root.main ? Colours.ink : Colours.text; }
+    press := Press { corner: root.border-radius; done => { root.clicked(); } }
+}
+
+// What waits for me, and what happened. It has its place even while there's nothing in it.
+export component Activity inherits Rectangle {
+    in property <[HomeAsk]> asks;
+    in property <[HomeEvent]> earlier;
+    callback let-in(id: string);
+    callback decline(id: string);
+    private property <float> part: App.part;
+    private property <bool> bare: root.asks.length == 0 && root.earlier.length == 0;
+
+    border-radius: Sizes.card-corner * root.part;
+    border-width: Sizes.line;
+    border-color: Colours.line;
+    background: Colours.panel;
+    accessible-role: groupbox;
+    accessible-label: @tr("Activity");
+    clip: true;
+    if root.bare: Words {
+        text: @tr("Nothing new");
+        style: Type.sized(Type.field, root.part);
+        color: Colours.text-muted;
+        accessible-role: text;
+        accessible-label: self.text;
     }
     VerticalLayout {
-        x: (Sizes.card-side + Sizes.card-gap) * root.part + root.preview;
-        y: (parent.height - self.height) / 2;
-        width: parent.width - self.x - Sizes.card-right * root.part;
-        height: self.preferred-height;
-        spacing: Space.small * root.part;
-        HorizontalLayout {
-            alignment: start;
-            spacing: Space.small * root.part;
-            Words { text: root.room.name; style: Type.sized(Type.heading, root.part); overflow: elide; }
-            if root.in-it: FadesIn {
-                width: face.width;
-                face := Initials { size: FaceSize.mark; part: root.part; initials: root.my-initials; picture: root.my-picture; }
+        padding: Sizes.activity-side * root.part;
+        padding-bottom: 0px;
+        spacing: Space.wide * root.part;
+        Words { text: @tr("Activity"); style: Type.sized(Type.home-name, root.part); horizontal-alignment: left; }
+        list := Scrolls {
+            vertical-stretch: 1;
+            fades: Sizes.rail-list-fades * root.part;
+            behind: Colours.panel;
+            VerticalLayout {
+                alignment: start;
+                padding-bottom: Sizes.activity-side * root.part;
+                spacing: Space.wide * root.part;
+                if root.asks.length > 0: PartName { name: @tr("Waiting for you"); }
+                for ask in root.asks: FadesIn {
+                    height: asked.preferred-height;
+                    asked := ActivityRow {
+                        initials: ask.initials;
+                        picture: ask.picture;
+                        Rectangle {
+                            height: Sizes.activity-line * root.part;
+                            accessible-role: text;
+                            accessible-label: @tr("{} asks to join {}", ask.name, ask.room);
+                            Said { name: ask.name; what: @tr("asks to join"); where: ask.room; }
+                        }
+                        HorizontalLayout {
+                            alignment: start;
+                            padding-top: Space.small * root.part;
+                            spacing: Space.small * root.part;
+                            AskButton { text: @tr("Let in"); name: ask.name; main: true; clicked => { root.let-in(ask.id); } }
+                            AskButton { text: @tr("Decline"); name: ask.name; clicked => { root.decline(ask.id); } }
+                        }
+                    }
+                }
+                if root.earlier.length > 0: PartName { name: @tr("Earlier"); }
+                for one in root.earlier: ActivityRow {
+                    initials: one.initials;
+                    picture: one.picture;
+                    Rectangle {
+                        height: Sizes.activity-line * root.part;
+                        accessible-role: text;
+                        accessible-label: one.name + " " + one.what + ", " + one.when;
+                        Said { name: one.name; what: one.what; }
+                    }
+                    Words { text: one.when; style: Type.sized(Type.small, root.part); color: Colours.text-muted; horizontal-alignment: left; }
+                }
             }
-        }
-        Words {
-            text: root.who;
-            style: Type.sized(Type.field, root.part);
-            color: Colours.text-mid;
-            overflow: elide;
         }
     }
 }
 
-enum Shows { everything, mine, invited }
+// A button with a mark of its own, which moves when it's pointed at.
+component HomeButton inherits Rectangle {
+    in property <string> text;
+    in property <length> mark-wide;
+    out property <bool> lit: press.pointed || press.ringed;
+    callback clicked();
+    private property <float> part: App.part;
+    height: Sizes.home-button * root.part;
+    min-width: Sizes.home-button-side * 2 * root.part + root.mark-wide + Sizes.home-button-gap * root.part + words.preferred-width;
+    preferred-width: self.min-width;
+    horizontal-stretch: 0;
+    border-radius: Sizes.home-button-corner * root.part;
+    forward-focus: press;
+    accessible-role: button;
+    accessible-label: root.text;
+    accessible-action-default => { press.act(); }
+    Body {
+        border-radius: root.border-radius;
+        border-width: Sizes.line;
+        border-color: root.lit ? Colours.line-lit : Colours.line;
+        background: press.pressed ? Colours.ground : root.lit ? Colours.raised : Colours.panel;
+        transform-scale: press.scale;
+    }
+    Rectangle {
+        x: Sizes.home-button-side * root.part;
+        width: root.mark-wide;
+        transform-scale: press.scale;
+        @children
+    }
+    words := Words {
+        x: parent.width - self.width - Sizes.home-button-side * root.part;
+        width: self.preferred-width;
+        text: root.text;
+        style: Type.sized(Type.subheading, root.part * Sizes.home-button-words);
+    }
+    press := Press { corner: root.border-radius; done => { root.clicked(); } }
+}
 
 export component Home inherits Rectangle {
     in property <[RailRoom]> rooms;
-    // How many of them I own.
-    in property <int> mine;
+    in property <HomePlan> plan;
+    in property <[HomeAsk]> asks;
+    in property <[HomeEvent]> earlier;
     // The one I'm in, once I am: not while I wait for a seat.
     in property <string> in-room;
-    in property <string> my-initials;
-    in property <image> my-picture;
     // Why this may be out of date.
     in property <string> problem;
     callback enter(code: string);
     callback create();
     callback enter-code();
+    callback let-in(id: string);
+    callback decline(id: string);
     private property <float> part: App.part;
-    private property <Shows> shows;
+
+    // The parts, from the top of the list. A part with no rooms has no name and takes no place.
+    private property <length> named: Sizes.home-named * root.part;
+    private property <length> gap: Sizes.home-gap * root.part;
+    private property <length> between: Sizes.home-between * root.part;
+    private property <length> wide: root.width - (Sizes.activity + Sizes.home-beside) * root.part;
+    // A row of one or two is as tall as their pictures are wide, up to a part of the window.
+    private property <length> preview: root.plan.tall
+        ? min((root.wide - root.gap) / 2 * Sizes.home-shape, App.height * Sizes.home-preview-tall)
+        : min((root.wide - root.gap) / 2 * Sizes.home-shape, App.height * Sizes.home-preview-low);
+    private property <length> live-tall: root.preview + Sizes.home-line * root.part;
+    private property <length> around-tall: Sizes.home-line * root.part;
+    private property <length> offline-tall: Sizes.home-offline-line * root.part;
+    private property <length> around-y: root.plan.live == 0 ? 0px : root.named + root.plan.live * (root.live-tall + root.gap) - root.gap + root.between;
+    private property <length> offline-y: root.around-y + (root.plan.around == 0 ? 0px : root.named + root.plan.around * (root.around-tall + root.between-rows) - root.between-rows + root.between);
+    private property <length> between-rows: Sizes.home-row-gap * root.part;
+    private property <length> tall: root.offline-y + (root.plan.offline == 0 ? 0px : root.named + root.plan.offline * (root.offline-tall + root.between-rows));
+
+    // The cards move for a change of the plan, not for a change of the window's size.
+    private property <int> settled;
+    private property <bool> moves: root.plan.turn != root.settled;
+    private property <duration> glide: root.moves ? Motion.home-moves : 0ms;
+    init => { root.settled = root.plan.turn; }
+    Timer {
+        interval: Motion.home-settles;
+        running: root.moves;
+        triggered => { root.settled = root.plan.turn; }
+    }
 
     if root.rooms.length == 0: FadesIn {
         VerticalLayout {
@@ -154,58 +481,106 @@ export component Home inherits Rectangle {
             spacing: Sizes.page-side * root.part;
             Words { text: @tr("No rooms"); style: Type.sized(Type.title, root.part); horizontal-alignment: center; accessible-role: text; accessible-label: self.text; }
             Words { text: @tr("Rooms you create or are invited to appear here."); style: Type.sized(Type.text, root.part); color: Colours.text-mid; horizontal-alignment: center; accessible-role: text; accessible-label: self.text; }
-            HorizontalLayout {
-                alignment: center;
-                spacing: Space.snug;
-                Button { text: @tr("Create a room"); kind: ButtonKind.main; big: true; clicked => { root.create(); } }
-                Button { text: @tr("Enter an invite code"); big: true; clicked => { root.enter-code(); } }
+        }
+    }
+    HorizontalLayout {
+        y: 0;
+        height: Sizes.page-head * root.part;
+        spacing: Space.normal * root.part;
+        Words { text: root.rooms.length > 0 ? @tr("Your rooms") : ""; style: Type.sized(Type.title, root.part); horizontal-alignment: left; accessible-role: text; accessible-label: self.text; }
+        Rectangle { horizontal-stretch: 1; }
+        if root.problem != "": Words { text: root.problem; style: Type.sized(Type.field, root.part); color: Colours.text-muted; accessible-role: text; accessible-label: self.text; }
+        VerticalLayout {
+            alignment: center;
+            creates := HomeButton {
+                text: @tr("Create a room");
+                mark-wide: Sizes.home-mark * root.part;
+                clicked => { root.create(); }
+                CreateMark { size: Sizes.home-mark * root.part; opens: creates.lit; }
+            }
+        }
+        VerticalLayout {
+            alignment: center;
+            enters := HomeButton {
+                text: @tr("Enter a room code");
+                mark-wide: Sizes.home-code-mark * root.part;
+                clicked => { root.enter-code(); }
+                CodeMark { part: root.part; fills: enters.lit; }
             }
         }
     }
-    if root.rooms.length > 0: Rectangle {
-        head := HorizontalLayout {
-            y: 0;
-            height: Sizes.page-head * root.part;
-            spacing: Space.snug;
-            Words { text: @tr("Live now"); style: Type.sized(Type.title, root.part); horizontal-alignment: left; accessible-role: text; accessible-label: self.text; }
-            Rectangle { horizontal-stretch: 1; }
-            if root.problem != "": Words { text: root.problem; style: Type.sized(Type.field, root.part); color: Colours.text-muted; accessible-role: text; accessible-label: self.text; }
-            for which in [{ shows: Shows.everything, text: @tr("Everything") }, { shows: Shows.mine, text: @tr("My rooms") }, { shows: Shows.invited, text: @tr("Invited") }]: VerticalLayout {
-                alignment: center;
-                Pill { text: which.text; can-be-on: true; on: root.shows == which.shows; clicked => { root.shows = which.shows; } }
+    if root.rooms.length > 0: activity := Activity {
+        x: parent.width - self.width;
+        y: Sizes.home-top * root.part;
+        width: Sizes.activity * root.part;
+        height: parent.height - self.y - Sizes.rail-away * root.part;
+        asks: root.asks;
+        earlier: root.earlier;
+        let-in(id) => { root.let-in(id); }
+        decline(id) => { root.decline(id); }
+    }
+    list := Scrolls {
+        x: 0;
+        y: Sizes.home-top * root.part;
+        width: root.wide;
+        height: parent.height - self.y;
+        fades: Sizes.page-fades * root.part;
+        Rectangle {
+            height: root.tall + Sizes.page-side * root.part;
+            Quiet {
+                at: {
+                    on: root.plan.live > 0,
+                    left: cards.absolute-position.x,
+                    top: cards.absolute-position.y,
+                    right: cards.absolute-position.x + cards.width,
+                    bottom: cards.absolute-position.y + cards.height,
+                };
             }
-            VerticalLayout {
-                alignment: center;
-                padding-left: Space.small;
-                Button { text: @tr("Enter an invite code"); clicked => { root.enter-code(); } }
+            cards := Rectangle {
+                x: 0;
+                y: root.named;
+                width: root.wide;
+                height: max(0px, root.plan.live * (root.live-tall + root.gap) - root.gap);
             }
-        }
-        if (root.shows == Shows.mine && root.mine == 0) || (root.shows == Shows.invited && root.mine == root.rooms.length): FadesIn {
-            y: head.height;
-            Words {
-                text: root.shows == Shows.mine ? @tr("Rooms you create appear here.") : @tr("Rooms you are invited to appear here.");
-                style: Type.sized(Type.text, root.part);
-                color: Colours.text-mid;
-                accessible-role: text;
-                accessible-label: self.text;
-            }
-        }
-        Scrolls {
-            y: head.height + Sizes.page-side * root.part;
-            // Its bar is in the margin, beside the cards.
-            x: 0;
-            width: parent.width + Sizes.page-right * root.part;
-            height: parent.height - self.y;
-            fades: Sizes.page-fades * root.part;
-            VerticalLayout {
-                padding-right: Sizes.page-right * root.part;
-                padding-bottom: Sizes.page-side * root.part;
-                for room in root.rooms: VerticalLayout {
-                    if root.shows == Shows.everything || (root.shows == Shows.mine) == room.mine: VerticalLayout {
-                        padding-bottom: Space.normal * root.part;
-                        RoomCard { room: room; in-it: room.code == root.in-room; my-initials: root.my-initials; my-picture: root.my-picture; enter => { root.enter(room.code); } }
+            for part in [
+                { name: @tr("Live now"), many: root.plan.live, y: 0px, line: false },
+                { name: @tr("Hanging around"), many: root.plan.around, y: root.around-y, line: false },
+                { name: @tr("Offline"), many: root.plan.offline, y: root.offline-y, line: true },
+            ]: Rectangle {
+                x: 0;
+                y: part.y;
+                animate y { duration: root.glide; easing: Motion.home-way; }
+                width: root.wide;
+                height: root.named;
+                if part.many > 0: FadesIn {
+                    HorizontalLayout {
+                        spacing: Space.normal * root.part;
+                        VerticalLayout { alignment: start; PartName { name: part.name; } }
+                        if part.line: VerticalLayout {
+                            horizontal-stretch: 1;
+                            padding-top: Sizes.home-named-line * root.part;
+                            alignment: start;
+                            Rectangle { height: Sizes.line; background: Colours.line; }
+                        }
                     }
                 }
+            }
+            for room[index] in root.rooms: card := RoomCard {
+                private property <HomeSpot> spot: root.plan.spots[index];
+                private property <length> column: (root.wide - (self.spot.columns - 1) * root.gap) / max(1, self.spot.columns);
+                room: room;
+                place: self.spot.part;
+                narrow: self.spot.columns > 2;
+                preview: root.preview;
+                in-it: room.code == root.in-room;
+                enter => { root.enter(room.code); }
+                x: self.spot.column * (self.column + root.gap);
+                y: root.named + (self.spot.part == HomePart.live ? self.spot.row * (root.live-tall + root.gap)
+                    : self.spot.part == HomePart.around ? root.around-y + self.spot.row * (root.around-tall + root.between-rows)
+                    : root.offline-y + self.spot.row * (root.offline-tall + root.between-rows));
+                width: self.column;
+                height: self.spot.part == HomePart.live ? root.live-tall : self.spot.part == HomePart.around ? root.around-tall : root.offline-tall;
+                animate x, y, width, height { duration: root.glide; easing: Motion.home-way; }
             }
         }
     }

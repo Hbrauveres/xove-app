@@ -106,7 +106,7 @@ export component Crop inherits Placer {
     in property <float> part: 1;
     filled: root.photo.width > 0;
     height: self.width;
-    border-radius: root.square ? Sizes.card-preview-corner : self.width / 2;
+    border-radius: root.square ? Sizes.room-picture-corner : self.width / 2;
     background: root.square ? Colours.raised : Colours.face;
 
     if root.filled: Rectangle {
@@ -122,7 +122,7 @@ export component Crop inherits Placer {
         }
     }
     if !root.filled && root.square && root.initials == "": Icon { shape: Icons.picture; size: Sizes.icon-large; color: Colours.text-muted; }
-    if !root.filled && root.square: Words { text: root.initials; style: Type.card-letters; color: Colours.text-muted; }
+    if !root.filled && root.square: Words { text: root.initials; style: Type.room-picture-letters; color: Colours.text-muted; }
     if !root.filled && !root.square: Initials {
         initials: root.initials;
         size: FaceSize.column;
