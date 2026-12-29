@@ -5,9 +5,10 @@ use crate::{
     person::{initials, tag},
     pictures::{Pictures, Read},
     room_picture::{self, PictureFrame, ToSend},
+    rooms,
     rows::arrange,
 };
-use slint::{ComponentHandle, Global, Model, ModelRc, SharedString, VecModel, Weak};
+use slint::{ComponentHandle, Global, ModelRc, SharedString, VecModel, Weak};
 use std::{
     cell::{Cell, RefCell},
     rc::Rc,
@@ -228,12 +229,7 @@ impl Settings {
                     self.toasts
                         .warning("The room was created without its picture. Add it in Room settings.");
                 }
-                // What the window shows can still be behind the news: only what it lists can be opened.
-                if window.get_rooms().iter().any(|listed| listed.code == room) {
-                    window.invoke_go(room.into(), SettingsPage::None);
-                } else {
-                    screen.set_made(room.into());
-                }
+                rooms::open_once_listed(&window, &room);
             }
             Err(problem) => screen.set_failed(words(problem, NOT_DONE).into()),
         }
@@ -464,10 +460,11 @@ pub mod tests {
     use crate::{
         made_up::{self, Answer, until},
         room_picture::tests::file,
-        rooms::{self, tests::room},
+        rooms::tests::room,
         signing,
     };
     use i_slint_backend_testing::ElementHandle;
+    use slint::Model;
     use std::sync::atomic::{AtomicBool, Ordering::SeqCst};
 
     const PEOPLE: &str = r#"[
@@ -478,7 +475,7 @@ pub mod tests {
         MyRoom { role, ..room(code) }
     }
 
-    fn there(window: &AppWindow, name: &str) -> bool {
+    pub fn there(window: &AppWindow, name: &str) -> bool {
         ElementHandle::find_by_accessible_label(window, name)
             .next()
             .is_some()
@@ -637,7 +634,7 @@ pub mod tests {
     }
 
     /// Presses the one with these words, as whoever listens to the screen does, once it's there.
-    async fn press(window: &AppWindow, name: &str) {
+    pub async fn press(window: &AppWindow, name: &str) {
         let last = || ElementHandle::find_by_accessible_label(window, name).last();
         until(name, || {
             last().is_some_and(|one| one.accessible_enabled() != Some(false))

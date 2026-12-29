@@ -3,7 +3,7 @@
 mod ambilight;
 mod banner;
 mod beside;
-mod code;
+pub mod code;
 mod home;
 mod scene;
 mod toasts;

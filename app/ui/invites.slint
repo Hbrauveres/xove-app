@@ -1,0 +1,288 @@
+// Bringing people into a room: the panel under its name, and the Invites page of its settings.
+import { App, Button, ButtonKind, Colours, CopyButton, Count, Dropdown, Face, FadesIn, OpensAt, Popover, Problem, RailRoom, Sizes, Space, Type, Words } from "@design";
+
+export struct InviteRow {
+    id: string,
+    // As it's written, and its link. Only of the ones I made.
+    code: string,
+    link: string,
+    by: string,
+    by-initials: string,
+    by-picture: image,
+    // "Expires in 6 hours", or what else it waits for.
+    says: string,
+    used-by: string,
+    used-initials: string,
+    used-picture: image,
+}
+
+export struct AskRow {
+    code: string,
+    name: string,
+    tag: string,
+    initials: string,
+    picture: image,
+    message: string,
+    since: string,
+}
+
+export global Invites {
+    in property <[AskRow]> asks;
+    in property <[InviteRow]> unused;
+    in property <[InviteRow]> used;
+    // The room's fixed link.
+    in property <string> room-link;
+    // The one just made, its code, and how long it lasts.
+    in-out property <string> link;
+    in-out property <string> code;
+    in-out property <string> lasts;
+    in-out property <bool> making;
+    // Why it wasn't made, and why the lists couldn't be read.
+    in-out property <string> failed;
+    in-out property <string> not-read;
+    // The lists are this room's: until then they say nothing about it.
+    in-out property <bool> known;
+    // The invite or the person something is on its way about.
+    in-out property <string> busy-with;
+    // An hour, a day or a week.
+    callback make(lasts: int);
+    callback read();
+    callback revoke(id: string);
+    callback answer(person: string, let-in: bool);
+    // What was made for another room isn't for this one.
+    callback begin();
+}
+
+component LinkLine inherits Rectangle {
+    in property <string> text;
+    height: Sizes.field;
+    border-radius: Sizes.field-corner;
+    border-width: Sizes.line;
+    border-color: Colours.line;
+    background: Colours.panel;
+    accessible-role: AccessibleRole.text;
+    accessible-label: root.text;
+    Words {
+        x: Sizes.field-side;
+        width: parent.width - 2 * self.x;
+        text: root.text;
+        style: Type.sized(Type.code, App.part);
+        overflow: elide;
+        horizontal-alignment: left;
+    }
+}
+
+component PanelInside inherits VerticalLayout {
+    in property <string> room;
+    callback manage();
+    callback measured(height: length);
+    init => { root.measured(self.preferred-height); }
+    changed preferred-height => { root.measured(self.preferred-height); }
+    width: Sizes.invite-panel;
+    padding: Space.wide;
+    spacing: Space.snug;
+    alignment: start;
+    Words { text: @tr("Invite to {}", root.room); style: Type.field-strong; horizontal-alignment: left; overflow: elide; }
+    Words { text: @tr("For one person. Expires in 1 day."); style: Type.small; color: Colours.text-muted; horizontal-alignment: left; }
+    if Invites.link == "": Button {
+        text: @tr("Create and copy a link");
+        kind: ButtonKind.main;
+        off: Invites.making;
+        clicked => { Invites.make(1); }
+    }
+    if Invites.link != "": HorizontalLayout {
+        spacing: Space.small;
+        init => { copies.copy(); }
+        LinkLine { horizontal-stretch: 1; text: Invites.link; }
+        VerticalLayout { alignment: center; copies := CopyButton { copies: Invites.link; } }
+    }
+    if Invites.failed != "": Problem { text: Invites.failed; }
+    Button { kind: ButtonKind.plain; text: @tr("Manage invites"); clicked => { root.manage(); } }
+}
+
+// It hangs from the room's name.
+export component InvitePanel inherits Rectangle {
+    in property <string> room;
+    callback manage();
+    private property <length> tall;
+
+    public function open() {
+        Invites.begin();
+        pop.open();
+    }
+
+    pop := Popover {
+        name: @tr("Invite to {}", root.room);
+        opens-at: OpensAt.below;
+        free: true;
+        corner: Sizes.card-corner;
+        wide: Sizes.invite-panel;
+        tall: root.tall;
+        PanelInside {
+            room: root.room;
+            measured(height) => { root.tall = height; }
+            manage => {
+                pop.close();
+                root.manage();
+            }
+        }
+    }
+}
+
+component Group inherits VerticalLayout {
+    in property <string> name;
+    in property <int> number;
+    in property <string> none;
+    padding-top: Space.page;
+    HorizontalLayout {
+        height: Sizes.field;
+        spacing: Space.snug;
+        alignment: start;
+        Words { text: root.name; style: Type.sized(Type.field-strong, App.part); accessible-role: text; accessible-label: self.text; }
+        if root.number > 0: VerticalLayout { alignment: center; Count { number: root.number; } }
+    }
+    Rectangle { height: Sizes.line; background: Colours.line; }
+    if root.number == 0 && Invites.known: VerticalLayout {
+        padding-top: Space.normal;
+        Words { text: root.none; style: Type.sized(Type.small, App.part); color: Colours.text-muted; horizontal-alignment: left; accessible-role: text; accessible-label: self.text; }
+    }
+    @children
+}
+
+component Line inherits FadesIn {
+    in property <string> name;
+    height: Sizes.member-row * App.part + Sizes.line;
+    accessible-role: groupbox;
+    accessible-label: root.name;
+    HorizontalLayout {
+        height: Sizes.member-row * App.part;
+        spacing: Space.normal;
+        @children
+    }
+    Rectangle { y: parent.height - self.height; height: Sizes.line; background: Colours.line; }
+}
+
+component Who inherits HorizontalLayout {
+    in property <string> name;
+    in property <string> under;
+    in property <bool> is-code;
+    in property <string> initials;
+    in property <image> picture;
+    spacing: Space.normal;
+    VerticalLayout { alignment: center; Face { name: root.name; initials: root.initials; picture: root.picture; part: App.part; } }
+    VerticalLayout {
+        alignment: center;
+        Words { text: root.name; style: Type.sized(Type.field-strong, App.part); horizontal-alignment: left; overflow: elide; }
+        if root.under != "": Words { text: root.under; style: Type.sized(root.is-code ? Type.code : Type.small, App.part); color: Colours.text-muted; horizontal-alignment: left; overflow: elide; }
+    }
+}
+
+export component InvitesPage inherits VerticalLayout {
+    in property <RailRoom> room;
+    alignment: start;
+
+    // What's written and copied reads best in a column, as General. The lists take the whole page.
+    HorizontalLayout {
+        alignment: start;
+        VerticalLayout {
+            width: min(root.width, Sizes.settings-column * App.part);
+            HorizontalLayout {
+                spacing: Space.normal;
+                VerticalLayout {
+                    horizontal-stretch: 1;
+                    alignment: center;
+                    spacing: Space.hair;
+                    Words { text: @tr("New invite"); style: Type.sized(Type.field-strong, App.part); horizontal-alignment: left; }
+                    Words { text: @tr("For one person."); style: Type.sized(Type.small, App.part); color: Colours.text-muted; horizontal-alignment: left; }
+                }
+                VerticalLayout { alignment: center; Words { text: @tr("Expires in"); style: Type.sized(Type.small, App.part); color: Colours.text-mid; } }
+                VerticalLayout {
+                    alignment: center;
+                    lasts := Dropdown {
+                        width: Sizes.invite-lasts;
+                        name: @tr("Expires in");
+                        options: [@tr("1 hour"), @tr("1 day"), @tr("1 week")];
+                        chosen: 1;
+                        off: Invites.making;
+                    }
+                }
+                VerticalLayout { alignment: center; Button { text: @tr("Create invite"); kind: ButtonKind.main; off: Invites.making; clicked => { Invites.make(lasts.chosen); } } }
+            }
+            Problem { text: Invites.failed; }
+            if Invites.link != "": FadesIn {
+                VerticalLayout {
+                    padding-top: Space.normal;
+                    spacing: Space.small;
+                    HorizontalLayout {
+                        spacing: Space.small;
+                        LinkLine { horizontal-stretch: 1; text: Invites.link; }
+                        VerticalLayout { alignment: center; CopyButton { copies: Invites.link; } }
+                    }
+                    Words { text: @tr("Code {}. Expires in {}.", Invites.code, Invites.lasts); style: Type.sized(Type.small, App.part); color: Colours.text-muted; horizontal-alignment: left; accessible-role: text; accessible-label: self.text; }
+                }
+            }
+
+            Rectangle { height: Space.page; }
+            VerticalLayout {
+                spacing: Space.small;
+                Words { text: @tr("Room link"); style: Type.sized(Type.field-strong, App.part); horizontal-alignment: left; }
+                Words {
+                    text: root.room.asking ? @tr("Anyone on Xovê with this link can ask to join.") : @tr("Ask to join is off. This link opens nothing for people outside the room.");
+                    style: Type.sized(Type.small, App.part);
+                    color: Colours.text-muted;
+                    horizontal-alignment: left;
+                    accessible-role: text;
+                    accessible-label: self.text;
+                }
+                HorizontalLayout {
+                    spacing: Space.small;
+                    LinkLine { horizontal-stretch: 1; text: Invites.room-link; }
+                    VerticalLayout { alignment: center; CopyButton { text: @tr("Copy link"); copies: Invites.room-link; } }
+                }
+            }
+        }
+    }
+
+    if Invites.not-read != "": HorizontalLayout {
+        alignment: start;
+        spacing: Space.normal;
+        padding-top: Space.page;
+        VerticalLayout { alignment: center; Words { text: Invites.not-read; style: Type.field; color: Colours.text-mid; accessible-role: text; accessible-label: self.text; } }
+        Button { text: @tr("Try again"); kind: ButtonKind.plain; clicked => { Invites.read(); } }
+    }
+
+    Group {
+        name: @tr("Asked to join");
+        number: Invites.asks.length;
+        none: @tr("Nobody is waiting.");
+        for one in Invites.asks: Line {
+            name: one.name;
+            Who { horizontal-stretch: 1; name: one.name; under: one.message != "" ? one.message : one.tag; is-code: one.message == ""; initials: one.initials; picture: one.picture; }
+            Words { text: one.since; style: Type.sized(Type.small, App.part); color: Colours.text-muted; }
+            VerticalLayout { alignment: center; Button { text: @tr("Decline"); off: Invites.busy-with != ""; clicked => { Invites.answer(one.code, false); } } }
+            VerticalLayout { alignment: center; Button { text: @tr("Let in"); kind: ButtonKind.main; off: Invites.busy-with != ""; clicked => { Invites.answer(one.code, true); } } }
+        }
+    }
+    Group {
+        name: @tr("Unused");
+        number: Invites.unused.length;
+        none: @tr("No invites are open.");
+        for one in Invites.unused: Line {
+            name: one.code != "" ? one.code : @tr("An invite by {}", one.by);
+            Who { horizontal-stretch: 1; name: one.by; under: one.code; is-code: true; initials: one.by-initials; picture: one.by-picture; }
+            Words { text: one.says; style: Type.sized(Type.small, App.part); color: Colours.text-mid; accessible-role: text; accessible-label: self.text; }
+            if one.link != "": VerticalLayout { alignment: center; CopyButton { text: @tr("Copy link"); copies: one.link; } }
+            VerticalLayout { alignment: center; Button { text: @tr("Revoke"); off: Invites.busy-with != ""; clicked => { Invites.revoke(one.id); } } }
+        }
+    }
+    Group {
+        name: @tr("Used");
+        number: Invites.used.length;
+        none: @tr("Nobody has used an invite yet.");
+        for one in Invites.used: Line {
+            name: @tr("{}, invited by {}", one.used-by, one.by);
+            Who { horizontal-stretch: 1; name: one.used-by; under: @tr("Invited by {}", one.by); initials: one.used-initials; picture: one.used-picture; }
+            Words { text: one.says; style: Type.sized(Type.small, App.part); color: Colours.text-muted; }
+        }
+    }
+}

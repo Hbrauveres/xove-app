@@ -1,7 +1,8 @@
 // A room's settings: their menu on the left, and General or Members.
-import { App, Body, Button, ButtonKind, Colours, Entry, EntryKind, Face, FadesIn, Field, IconButton, IconButtonKind, Icons, Icon, Pill, Press, Problem, RailRoom, RoleChip, Scrolls, Sizes, Space, Toggle, Type, Words } from "@design";
+import { InvitesPage } from "invites.slint";
+import { App, Body, Button, ButtonKind, Colours, Count, Entry, EntryKind, Face, FadesIn, Field, IconButton, IconButtonKind, Icons, Icon, Pill, Press, Problem, RailRoom, RoleChip, Scrolls, Sizes, Space, Toggle, Type, Words } from "@design";
 
-export enum SettingsPage { none, general, members }
+export enum SettingsPage { none, general, members, invites }
 
 export struct Member {
     code: string,
@@ -63,6 +64,8 @@ component Row inherits VerticalLayout {
 
 component Side inherits Rectangle {
     in property <string> name;
+    in property <bool> owner;
+    in property <int> asks;
     callback back();
     callback goes(page: SettingsPage);
     border-radius: Sizes.card-corner * App.part;
@@ -83,8 +86,12 @@ component Side inherits Rectangle {
                 Words { text: @tr("Room settings"); style: Type.sized(Type.small, App.part); color: Colours.text-muted; horizontal-alignment: left; }
             }
         }
-        for one in [{ page: SettingsPage.general, name: @tr("General") }, { page: SettingsPage.members, name: @tr("Members") }]:
-            Pill { text: one.name; can-be-on: true; quiet: true; on: RoomSettings.page == one.page; clicked => { root.goes(one.page); } }
+        for one in root.owner ? [{ page: SettingsPage.general, name: @tr("General") }, { page: SettingsPage.members, name: @tr("Members") }, { page: SettingsPage.invites, name: @tr("Invites") }]
+            : [{ page: SettingsPage.invites, name: @tr("Invites") }]: Rectangle {
+            height: pill.height;
+            pill := Pill { width: 100%; text: one.name; can-be-on: true; quiet: true; on: RoomSettings.page == one.page; clicked => { root.goes(one.page); } }
+            if one.page == SettingsPage.invites && root.asks > 0: Count { x: parent.width - self.width - Space.snug; number: root.asks; }
+        }
     }
 }
 
@@ -243,7 +250,10 @@ export component RoomSettingsPage inherits Rectangle {
     callback back();
     callback asks(what: Asks, who: Member);
     private property <Member> nobody;
-    private property <bool> general: RoomSettings.page != SettingsPage.members;
+    in property <bool> owner;
+    // It keeps its page while it fades.
+    private property <SettingsPage> page: RoomSettings.page == SettingsPage.none ? SettingsPage.general : RoomSettings.page;
+    private property <bool> general: self.page == SettingsPage.general;
 
     side := Side {
         x: 0;
@@ -251,17 +261,19 @@ export component RoomSettingsPage inherits Rectangle {
         width: Sizes.settings-menu * App.part;
         height: parent.height - Sizes.rail-away * App.part;
         name: root.room.name;
+        owner: root.owner;
+        asks: root.room.asks;
         back => { root.back(); }
         goes(page) => { root.goes(page); }
     }
-    page := Rectangle {
+    beside := Rectangle {
         x: side.width + Sizes.settings-side * App.part;
         width: parent.width - self.x;
         head := HorizontalLayout {
             y: 0;
             height: Sizes.page-head * App.part;
             spacing: Space.snug;
-            Words { text: root.general ? @tr("General") : @tr("Members"); style: Type.sized(Type.title, App.part); horizontal-alignment: left; accessible-role: text; accessible-label: self.text; }
+            Words { text: root.general ? @tr("General") : root.page == SettingsPage.members ? @tr("Members") : @tr("Invites"); style: Type.sized(Type.title, App.part); horizontal-alignment: left; accessible-role: text; accessible-label: self.text; }
             Rectangle { horizontal-stretch: 1; }
             // They're there only with something to save.
             if root.general && (RoomSettings.changed-it || RoomSettings.saving): FadesIn {
@@ -297,10 +309,11 @@ export component RoomSettingsPage inherits Rectangle {
                 padding-bottom: Sizes.page-side * App.part;
                 alignment: center;
                 VerticalLayout {
-                    // One column in the middle; the members' is wider, as wide as fits.
-                    width: root.general ? min(Sizes.settings-column * App.part, page.width - 2 * Sizes.page-right * App.part) : page.width;
+                    // One column in the middle; the others' are wider, as wide as fits.
+                    width: root.general ? min(Sizes.settings-column * App.part, beside.width - 2 * Sizes.page-right * App.part) : beside.width;
                     if root.general: FadesIn { General { room: root.room; asks(what) => { root.asks(what, root.nobody); } } }
-                    if !root.general: FadesIn { Members { asks(what, who) => { root.asks(what, who); } } }
+                    if root.page == SettingsPage.members: FadesIn { Members { asks(what, who) => { root.asks(what, who); } } }
+                    if root.page == SettingsPage.invites: FadesIn { InvitesPage { room: root.room; } }
                 }
             }
         }

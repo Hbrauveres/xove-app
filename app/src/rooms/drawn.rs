@@ -2,7 +2,7 @@
 //! they only run by hand. `WGPU_ADAPTER_NAME="Microsoft Basic Render Driver"` is a computer without a graphics card.
 use super::tests::press;
 use super::*;
-use crate::{App, HomeAsk, HomeEvent, MarkMood, Member, Place, Showing};
+use crate::{App, Gate, GateStep, HomeAsk, HomeEvent, MarkMood, Member, Place, Showing};
 use slint::{platform::WindowEvent, winit_030::winit::platform::windows::EventLoopBuilderExtWindows};
 use std::{cell::Cell, time::Instant};
 
@@ -190,6 +190,7 @@ fn say(what: &str, made: &[(Instant, Duration)]) {
 fn settings_for(window: &AppWindow, name: &str) {
     let settings = RoomSettings::get(window);
     settings.set_page(match name {
+        "invites" | "invites-moderator" => SettingsPage::Invites,
         "general" | "changed" | "delete" => SettingsPage::General,
         "members" | "hand-over" | "transfer" | "remove" => SettingsPage::Members,
         _ => SettingsPage::None,
@@ -215,7 +216,26 @@ fn settings_for(window: &AppWindow, name: &str) {
     people[1].picture = painted("RAFA0001");
     settings.set_members(ModelRc::new(VecModel::from(people)));
     window.set_may_invite(true);
-    window.set_may_settings(name != "leave");
+    window.set_may_settings(!["invites-moderator", "leave"].contains(&name));
+    crate::invites::tests::sample(window, name == "invites");
+}
+
+/// The card of a room I'm not in yet, for the pictures that show it.
+fn gate_for(window: &AppWindow, name: &str) {
+    let gate = Gate::get(window);
+    gate.set_name("Friday movies".into());
+    gate.set_letters("FM".into());
+    gate.set_by("Júlia Prado".into());
+    gate.set_again("23 hours".into());
+    gate.set_why("Someone already used this invite.".into());
+    gate.set_step(match name {
+        "gate-invite" => GateStep::Invite,
+        "gate-door" => GateStep::Door,
+        "gate-wrong" => GateStep::Wrong,
+        "gate-waiting" => GateStep::Waiting,
+        "gate-later" => GateStep::Later,
+        _ => GateStep::None,
+    });
 }
 
 /// How many points between these sides (left, top, right and bottom) aren't as they were.
@@ -277,6 +297,16 @@ fn pictures_of_rooms() {
                 "transfer",
                 "remove",
                 "leave",
+                "invite",
+                "invites",
+                "invites-moderator",
+                "add",
+                "enter",
+                "gate-invite",
+                "gate-door",
+                "gate-wrong",
+                "gate-waiting",
+                "gate-later",
             ] {
                 if !asked(&[name, &format!("{name}-{size}")]) {
                     continue;
@@ -304,12 +334,15 @@ fn pictures_of_rooms() {
                 window.set_rooms(ModelRc::new(VecModel::from(shown)));
                 window.set_open_room(rooms[if name == "other" { 3 } else { 0 }].clone());
                 window.set_open(match name {
-                    "room" | "title" | "general" | "changed" | "members" | "delete" | "hand-over"
-                    | "transfer" | "remove" | "leave" => "Sofá".into(),
                     "other" => "Racing".into(),
+                    "room" | "title" | "general" | "changed" | "members" | "delete" | "hand-over"
+                    | "transfer" | "remove" | "leave" | "invite" | "invites" | "invites-moderator" => {
+                        "Sofá".into()
+                    }
                     _ => "".into(),
                 });
                 settings_for(window, name);
+                gate_for(window, name);
                 window.set_can_go_back(name == "room");
                 window.set_in_room(match name {
                     "none" => "".into(),
@@ -353,6 +386,13 @@ fn pictures_of_rooms() {
                     "title" => press(window, "Sofá, room menu"),
                     "create" => window.invoke_ask_for_room(),
                     "delete" => press(window, "Delete the room…"),
+                    "add" => press(window, "Add a room"),
+                    "enter" => window.invoke_ask_for_code(),
+                    "invite" => {
+                        press(window, "Sofá, room menu");
+                        wait(300).await;
+                        press(window, "Invite people");
+                    }
                     "hand-over" => press(window, "Rafa's role: Moderator"),
                     "remove" => press(window, "Remove"),
                     "transfer" | "leave" => {
@@ -517,6 +557,9 @@ fn pictures_of_rooms() {
                     "create",
                     "delete",
                     "hand-over",
+                    "invite",
+                    "add",
+                    "enter",
                     "transfer",
                     "remove",
                     "leave",

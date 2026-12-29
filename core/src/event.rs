@@ -31,7 +31,18 @@ pub enum Event {
     RoomGone(Code),
     /// Who is in one of my rooms for good, or their roles, changed.
     Members,
+    /// Something to say to me once.
+    Tell(Tell),
     Access(Access),
+}
+
+/// What's said once, and is nowhere else.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum Tell {
+    /// Someone asks to join a room I look after.
+    Asked { room: Code, name: String, who: String },
+    /// What I asked was answered.
+    Answered { room: Code, name: String, let_in: bool },
 }
 
 #[derive(Clone, Debug, PartialEq, Deserialize)]
@@ -86,6 +97,22 @@ pub fn read(name: &str, data: &str) -> Result<Option<Event>, Unreadable> {
     struct Status {
         status: Access,
     }
+    #[derive(Deserialize)]
+    struct Asker {
+        name: String,
+    }
+    #[derive(Deserialize)]
+    struct Asked {
+        code: Code,
+        name: String,
+        asker: Asker,
+    }
+    #[derive(Deserialize)]
+    struct Answered {
+        code: Code,
+        name: String,
+        r#in: bool,
+    }
     fn json<T: DeserializeOwned>(data: &str) -> Option<T> {
         serde_json::from_str(data).ok()
     }
@@ -112,6 +139,24 @@ pub fn read(name: &str, data: &str) -> Result<Option<Event>, Unreadable> {
                 code: o.code,
                 people: o.people,
                 live: o.live,
+            }));
+        }
+        "room.asked" => {
+            return Ok(json(data).map(|asked: Asked| {
+                Event::Tell(Tell::Asked {
+                    room: asked.code,
+                    name: asked.name,
+                    who: asked.asker.name,
+                })
+            }));
+        }
+        "room.answered" => {
+            return Ok(json(data).map(|answered: Answered| {
+                Event::Tell(Tell::Answered {
+                    room: answered.code,
+                    name: answered.name,
+                    let_in: answered.r#in,
+                })
             }));
         }
         "access.updated" => return Ok(json(data).map(|s: Status| Event::Access(s.status))),
@@ -397,6 +442,32 @@ mod tests {
             panic!("no picture");
         };
         assert_ne!(changed.clone().after(whole).members_news, changed.members_news);
+    }
+
+    #[test]
+    fn what_is_said_once_is_kept_with_its_number() {
+        let who = json!({ "code": "BIA", "name": "Bia", "picture": null });
+        let mut now = told(
+            picture(&before()),
+            "room.asked",
+            &json!({ "code": "SOFA", "name": "Sofa", "asker": who }),
+        );
+        for _ in 0..12 {
+            now = told(
+                now,
+                "room.answered",
+                &json!({ "code": "GAMES", "name": "Games", "in": true }),
+            );
+        }
+        assert_eq!(now.told.len(), 8, "the oldest go");
+        let (number, last) = now.told.last().unwrap();
+        assert_eq!(*number, 13);
+        let answered = Tell::Answered {
+            room: "GAMES".into(),
+            name: "Games".into(),
+            let_in: true,
+        };
+        assert_eq!(*last, answered);
     }
 
     #[test]

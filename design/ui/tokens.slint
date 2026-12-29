@@ -201,6 +201,8 @@ export global Motion {
     // Nothing appears, leaves or changes from one moment to the next. Slint skips all of it when Windows shows no
     // animations. A colour answering the mouse; something arriving; leaving; a highlight or a toast changing place.
     out property <duration> touch: 140ms;
+    // How long a button says that it did.
+    out property <duration> said: 2s;
     // Going down under a press is quicker than coming back, so even the shortest click is seen.
     out property <duration> press: 50ms;
     out property <duration> release: 220ms;
@@ -567,6 +569,13 @@ export global Sizes {
     out property <length> settings-control: 300px;
     out property <length> settings-row: 64px;
     out property <length> member-row: 56px;
+    // The invite's panel, how long one lasts, and the card that shows a room before going in.
+    out property <length> invite-panel: 340px;
+    out property <length> invite-lasts: 130px;
+    out property <length> gate: 400px;
+    out property <length> gate-side: 28px;
+    out property <length> gate-icon: 56px;
+    out property <length> gate-message: 84px;
     out property <length> member-role: 200px;
     out property <length> member-joined: 130px;
     out property <length> member-remove: 90px;

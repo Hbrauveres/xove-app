@@ -16,7 +16,7 @@ use tokio::{
 use xove_core::{
     api::Api,
     live::Core,
-    now::{Link, Now, Seat},
+    now::{Link, Now, Opening, Seat},
     room::{Kind, Room},
     rooms::{Action, MyRoom, Role, in_order},
     status,
@@ -308,6 +308,7 @@ async fn follow(
     let (tell, mut read) = mpsc::unbounded_channel();
     let mut pictures = Pictures::default();
     let mut link = Link::Connecting;
+    let mut setting_up = false;
     let (free, mut turns) = mpsc::unbounded_channel();
     let stage = Stage {
         turns: Rc::default(),
@@ -329,6 +330,9 @@ async fn follow(
             stage.take(&window, &model, rows, back)
         });
         forget_gone(&window, &trail, &now);
+        if let Some(room) = first_room(&mut setting_up, &now) {
+            window.invoke_go(room.code.as_str().into(), SettingsPage::None);
+        }
         drop(window);
         tokio::select! {
             changed = news.changed() => if changed.is_err() { return },
@@ -381,6 +385,35 @@ pub fn open(window: &AppWindow, code: &str, now: &Now) -> bool {
         });
     }
     mine
+}
+
+/// Someone new, right after their profile, with a room already: it's the one their invite was for.
+fn first_room<'a>(setting_up: &mut bool, now: &'a Now) -> Option<&'a MyRoom> {
+    match now.opening() {
+        Opening::SetUp => {
+            *setting_up = true;
+            None
+        }
+        // It waits for the connection, or going in would be lost.
+        Opening::Done if *setting_up && now.link == Link::Live => {
+            *setting_up = false;
+            now.rooms.first()
+        }
+        Opening::Done => None,
+        _ => {
+            *setting_up = false;
+            None
+        }
+    }
+}
+
+/// A room I just came into. What the window shows can still be behind the news: only what it lists can be opened.
+pub fn open_once_listed(window: &AppWindow, room: &str) {
+    if window.get_rooms().iter().any(|listed| listed.code == room) {
+        window.invoke_go(room.into(), SettingsPage::None);
+    } else {
+        NewRoom::get(window).set_made(room.into());
+    }
 }
 
 /// Shows it all as it is now. `staged` holds back the rooms that wait for their turn.
@@ -496,6 +529,8 @@ fn row(room: &MyRoom, now: &Now, pictures: &Pictures) -> RailRoom {
         mine: room.role == Role::Owner,
         live: room.live,
         people: room.people as i32,
+        asking: room.asking,
+        asks: room.asks as i32,
         faces: ModelRc::new(VecModel::from(faces)),
         streams: ModelRc::new(VecModel::from(streams)),
         // Rooms have no description yet.
@@ -558,6 +593,7 @@ pub mod tests {
             asking: false,
             people: 0,
             live: false,
+            asks: 0,
         }
     }
 
@@ -572,6 +608,36 @@ pub mod tests {
         window.set_showing(Showing::App);
         window.show().unwrap();
         window
+    }
+
+    #[test]
+    fn someone_new_goes_to_the_room_of_their_invite_after_their_profile() {
+        let at = |set_up, link| Now {
+            link,
+            me: serde_json::from_value(serde_json::json!({
+                "code": "HUGO", "name": "Hugo", "picture": null, "status": "MEMBER", "setUp": set_up,
+            }))
+            .unwrap(),
+            loaded: true,
+            rooms: vec![room("SOFA")],
+            ..Now::default()
+        };
+        let opens = |steps: &[(bool, Link)]| {
+            let mut setting_up = false;
+            let mut opened = vec![];
+            for (set_up, link) in steps {
+                let now = at(*set_up, *link);
+                opened.extend(first_room(&mut setting_up, &now).map(|room| room.code.clone()));
+            }
+            opened
+        };
+        assert_eq!(
+            opens(&[(true, Link::Live), (false, Link::Live), (false, Link::Live)]),
+            ["SOFA"]
+        );
+        let cut = [(true, Link::Live), (false, Link::Cut), (false, Link::Live)];
+        assert_eq!(opens(&cut), ["SOFA"], "it waits for the connection");
+        assert!(opens(&[(false, Link::Live)]).is_empty(), "not new here");
     }
 
     #[test]
@@ -895,8 +961,13 @@ pub mod tests {
             ),
             (
                 Role::Moderator,
-                vec!["Invite people", "Add to favorites", "Leave room…"],
-                vec!["Room settings"],
+                vec![
+                    "Invite people",
+                    "Room settings",
+                    "Add to favorites",
+                    "Leave room…",
+                ],
+                vec![],
             ),
             (
                 Role::Member,

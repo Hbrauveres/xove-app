@@ -1,0 +1,413 @@
+//! Bringing people into the open room: its invites, its link, and who asks to join.
+use crate::{
+    AppWindow, AskRow, InviteRow, Invites, RoomSettings, SettingsPage,
+    join::words,
+    person::{initials, tag},
+    pictures::{Pictures, Read},
+    rows::arrange,
+};
+use slint::{ComponentHandle, Global, ModelRc, VecModel, Weak};
+use std::{
+    cell::{Cell, RefCell},
+    rc::Rc,
+};
+use tokio::{
+    runtime::Handle,
+    sync::{mpsc, watch},
+};
+use xove_core::{
+    api::{Api, Problem},
+    coming_in::{Asker, Invite, Lasts, State, written},
+    live::Core,
+    now::{Link, Now},
+    room::Code,
+    since,
+};
+use xove_design::ToastLine;
+
+const NOT_DONE: &str = "Couldn't reach Xovê. Try again.";
+const NOT_READ: &str = "Couldn't load the invites.";
+const LASTS: [Lasts; 3] = [Lasts::Hour, Lasts::Day, Lasts::Week];
+
+/// Everything here is on the window's thread. The API is asked on `work`.
+#[derive(Clone)]
+struct Ways {
+    window: Weak<AppWindow>,
+    work: Handle,
+    api: Api,
+    toasts: ToastLine,
+    lists: Rc<Lists>,
+}
+
+struct Lists {
+    asks: Rc<VecModel<AskRow>>,
+    unused: Rc<VecModel<InviteRow>>,
+    used: Rc<VecModel<InviteRow>>,
+    /// As last read, to show them again when a face comes.
+    read: RefCell<(Vec<Asker>, Vec<Invite>)>,
+    /// Which room that was.
+    room: RefCell<Code>,
+    faces: RefCell<Pictures>,
+    tell: mpsc::UnboundedSender<Read>,
+    /// Counts what was asked: an answer to an older question is dropped.
+    turn: Cell<u32>,
+}
+
+pub fn connect(window: &AppWindow, work: &Handle, api: &Api, core: &Core, toasts: &ToastLine) {
+    let (ways, read) = ways(window, work, api, toasts);
+    slint::spawn_local(ways.follow(core.now(), read)).expect("the window's thread is this one");
+}
+
+fn ways(
+    window: &AppWindow,
+    work: &Handle,
+    api: &Api,
+    toasts: &ToastLine,
+) -> (Ways, mpsc::UnboundedReceiver<Read>) {
+    let (tell, read) = mpsc::unbounded_channel();
+    let lists = Lists {
+        asks: Rc::default(),
+        unused: Rc::default(),
+        used: Rc::default(),
+        read: RefCell::default(),
+        room: RefCell::default(),
+        faces: RefCell::default(),
+        tell,
+        turn: Cell::default(),
+    };
+    let ways = Ways {
+        window: window.as_weak(),
+        work: work.clone(),
+        api: api.clone(),
+        toasts: toasts.clone(),
+        lists: Rc::new(lists),
+    };
+    let screen = Invites::get(window);
+    screen.set_asks(ModelRc::from(ways.lists.asks.clone()));
+    screen.set_unused(ModelRc::from(ways.lists.unused.clone()));
+    screen.set_used(ModelRc::from(ways.lists.used.clone()));
+    let here = ways.clone();
+    screen.on_begin(move || here.begin());
+    let here = ways.clone();
+    screen.on_read(move || here.later(Ways::read));
+    let here = ways.clone();
+    screen.on_make(move |lasts| {
+        let lasts = LASTS[usize::try_from(lasts).unwrap_or(1).min(2)];
+        // Now, and not when the asking starts: a second press comes sooner.
+        here.screen(|screen| screen.set_making(true));
+        here.later(move |here| here.make(lasts));
+    });
+    let here = ways.clone();
+    screen.on_revoke(move |id| {
+        here.screen(|screen| screen.set_busy_with(id.clone()));
+        here.later(move |here| here.revoke(id.into()));
+    });
+    let here = ways.clone();
+    screen.on_answer(move |person, let_in| {
+        here.screen(|screen| screen.set_busy_with(person.clone()));
+        here.later(move |here| here.answer(person.into(), let_in));
+    });
+    (ways, read)
+}
+
+impl Ways {
+    fn screen(&self, change: impl FnOnce(&Invites)) {
+        if let Some(window) = self.window.upgrade() {
+            change(&Invites::get(&window));
+        }
+    }
+
+    fn later<F: Future<Output = ()> + 'static>(&self, what: impl FnOnce(Self) -> F) {
+        slint::spawn_local(what(self.clone())).expect("the window's thread is this one");
+    }
+
+    async fn ask<T, F>(&self, what: impl FnOnce(Api) -> F) -> Result<T, Problem>
+    where
+        T: Send + 'static,
+        F: Future<Output = Result<T, Problem>> + Send + 'static,
+    {
+        let asking = self.work.spawn(what(self.api.clone()));
+        asking.await.unwrap_or(Err(Problem::NotReached))
+    }
+
+    fn room(&self) -> Code {
+        let window = self.window.upgrade();
+        window.map(|window| window.get_open().into()).unwrap_or_default()
+    }
+
+    fn on_its_page(&self) -> bool {
+        let window = self.window.upgrade();
+        window.is_some_and(|window| RoomSettings::get(&window).get_page() == SettingsPage::Invites)
+    }
+
+    /// Someone else is signed in, or nobody: the codes were for whoever made them.
+    fn forget(&self) {
+        self.lists.turn.set(self.lists.turn.get() + 1);
+        self.lists.room.replace(Code::default());
+        self.has(Vec::new(), Vec::new());
+        self.screen(|screen| {
+            screen.set_known(false);
+            screen.set_link("".into());
+            screen.set_code("".into());
+        });
+    }
+
+    /// For the open room, with nothing left from another or from before.
+    fn begin(&self) {
+        let room = self.room();
+        let link = self.api.link(true, &room);
+        self.screen(|screen| {
+            screen.set_room_link(link.into());
+            screen.set_link("".into());
+            screen.set_making(false);
+            screen.set_failed("".into());
+            screen.set_not_read("".into());
+            screen.set_busy_with("".into());
+        });
+        if *self.lists.room.borrow() != room {
+            self.lists.room.replace(room);
+            self.screen(|screen| screen.set_known(false));
+            self.has(Vec::new(), Vec::new());
+        }
+    }
+
+    async fn make(self, lasts: Lasts) {
+        let room = self.room();
+        let asked = room.clone();
+        self.screen(|screen| screen.set_failed("".into()));
+        let answer = self.ask(async move |api| api.invite(&asked, lasts).await).await;
+        if self.room() != room {
+            return;
+        }
+        self.screen(|screen| {
+            screen.set_making(false);
+            match answer {
+                Ok(invite) => {
+                    let code = invite.code.unwrap_or_default();
+                    screen.set_code(written(&code).into());
+                    screen.set_lasts(since::left_from_now(invite.ends_at).into());
+                    screen.set_link(self.api.link(false, &code).into());
+                }
+                Err(problem) => screen.set_failed(words(problem, NOT_DONE).into()),
+            }
+        });
+        if self.on_its_page() {
+            self.read().await;
+        }
+    }
+
+    async fn revoke(self, id: String) {
+        let room = self.room();
+        let asked = room.clone();
+        let answer = self.ask(async move |api| api.revoke(&asked, &id).await).await;
+        if self.room() != room {
+            return;
+        }
+        self.screen(|screen| screen.set_busy_with("".into()));
+        if let Err(problem) = answer {
+            self.toasts.bad(words(problem, NOT_DONE));
+        }
+        self.read().await;
+    }
+
+    async fn answer(self, person: Code, let_in: bool) {
+        let room = self.room();
+        let answer = self
+            .ask(async move |api| api.answer(&room, &person, let_in).await)
+            .await;
+        self.screen(|screen| screen.set_busy_with("".into()));
+        if let Err(problem) = answer {
+            self.toasts.bad(words(problem, NOT_DONE));
+        }
+        self.read().await;
+    }
+
+    async fn read(self) {
+        let turn = self.lists.turn.get() + 1;
+        self.lists.turn.set(turn);
+        let room = self.room();
+        let asked = room.clone();
+        let answer = self
+            .ask(async move |api| tokio::try_join!(api.askers(&asked), api.invites(&asked)))
+            .await;
+        if turn != self.lists.turn.get() || self.room() != room || !self.on_its_page() {
+            return;
+        }
+        match answer {
+            Ok((asks, invites)) => {
+                self.screen(|screen| {
+                    screen.set_not_read("".into());
+                    screen.set_known(true);
+                });
+                self.has(asks, invites);
+            }
+            // Those that were read before stay.
+            Err(_) => self.screen(|screen| screen.set_not_read(NOT_READ.into())),
+        }
+    }
+
+    fn has(&self, asks: Vec<Asker>, invites: Vec<Invite>) {
+        self.lists.read.replace((asks, invites));
+        self.show();
+    }
+
+    fn show(&self) {
+        let read = self.lists.read.borrow();
+        let (asks, invites) = &*read;
+        let mut faces = self.lists.faces.borrow_mut();
+        let named = invites
+            .iter()
+            .flat_map(|one| [one.by.as_ref(), one.used_by.as_ref()])
+            .flatten()
+            .filter_map(|who| who.picture.as_ref());
+        let shown = asks.iter().filter_map(|one| one.picture.as_ref()).chain(named);
+        faces.read(shown, &self.work, &self.api, &self.lists.tell);
+        let ask = |one: &Asker| AskRow {
+            code: one.code.as_str().into(),
+            name: one.name.as_str().into(),
+            tag: tag(&one.code).into(),
+            initials: initials(&one.name).into(),
+            picture: faces.get(one.picture.as_ref()),
+            message: one.message.as_deref().unwrap_or_default().into(),
+            since: since::until_now(one.at).into(),
+        };
+        arrange(&self.lists.asks, asks.iter().map(ask).collect(), |row| &row.code);
+        let row = |one: &Invite| {
+            let name = |who: &Option<_>| -> String {
+                let who: &Option<xove_core::coming_in::Named> = who;
+                who.as_ref()
+                    .map_or("Someone no longer on Xovê".into(), |who| who.name.clone())
+            };
+            let face = |who: &Option<xove_core::coming_in::Named>| {
+                faces.get(who.as_ref().and_then(|who| who.picture.as_ref()))
+            };
+            let (by, used_by) = (name(&one.by), name(&one.used_by));
+            InviteRow {
+                id: one.id.as_str().into(),
+                code: one.code.as_deref().map(written).unwrap_or_default().into(),
+                link: one
+                    .code
+                    .as_deref()
+                    .map(|code| self.api.link(false, code))
+                    .unwrap_or_default()
+                    .into(),
+                by_initials: initials(&by).into(),
+                by_picture: face(&one.by),
+                by: by.into(),
+                says: match (one.state, one.used_at) {
+                    (State::Used, Some(at)) => since::until_now(at),
+                    (State::Waiting, _) => "Waiting for an admin".into(),
+                    _ => format!("Expires in {}", since::left_from_now(one.ends_at)),
+                }
+                .into(),
+                used_initials: initials(&used_by).into(),
+                used_picture: face(&one.used_by),
+                used_by: used_by.into(),
+            }
+        };
+        let some = |states: &[State]| -> Vec<InviteRow> {
+            let these = invites.iter().filter(|one| states.contains(&one.state));
+            these.map(row).collect()
+        };
+        arrange(&self.lists.unused, some(&[State::Open, State::Waiting]), |row| {
+            &row.id
+        });
+        arrange(&self.lists.used, some(&[State::Used]), |row| &row.id);
+    }
+
+    async fn follow(self, mut news: watch::Receiver<Now>, mut read: mpsc::UnboundedReceiver<Read>) {
+        let (mut link, mut seen, mut who) = (Link::Connecting, (0, 0), None);
+        loop {
+            let now = news.borrow_and_update().clone();
+            let me = now.me.as_ref().map(|me| me.code.clone());
+            if who.is_some() && me != who {
+                self.forget();
+            }
+            who = me;
+            if now.link == Link::Live && link != Link::Live {
+                self.lists.faces.borrow_mut().try_again();
+            }
+            link = now.link;
+            let room = self.room();
+            let asks = now
+                .rooms
+                .iter()
+                .find(|one| one.code == room)
+                .map_or(0, |one| one.asks);
+            if seen != (now.members_news, asks) && self.on_its_page() {
+                self.later(Self::read);
+            }
+            seen = (now.members_news, asks);
+            tokio::select! {
+                changed = news.changed() => if changed.is_err() { return },
+                Some(one) = read.recv() => {
+                    self.lists.faces.borrow_mut().came(one);
+                    self.show();
+                }
+            }
+        }
+    }
+}
+
+#[cfg(test)]
+pub mod tests {
+    use super::*;
+
+    /// As `connect`, with made-up news.
+    pub fn listen(
+        window: &AppWindow,
+        work: &Handle,
+        api: &Api,
+        news: watch::Receiver<Now>,
+        toasts: &ToastLine,
+    ) {
+        let (ways, read) = ways(window, work, api, toasts);
+        slint::spawn_local(ways.follow(news, read)).unwrap();
+    }
+
+    /// For the pictures of the page: with a new invite just made, or without.
+    pub fn sample(window: &AppWindow, made: bool) {
+        let screen = Invites::get(window);
+        let link = "https://xove.app/i/K7Q2-PX9M";
+        screen.set_link(if made { link.into() } else { "".into() });
+        screen.set_code("K7Q2-PX9M".into());
+        screen.set_lasts("1 day".into());
+        screen.set_room_link("https://xove.app/r/SOFA-0000".into());
+        let ask = |name: &str, letters: &str, message: &str, since: &str| AskRow {
+            code: name.into(),
+            name: name.into(),
+            tag: "9XWT-H3NB".into(),
+            initials: letters.into(),
+            message: message.into(),
+            since: since.into(),
+            ..Default::default()
+        };
+        screen.set_known(true);
+        screen.set_asks(ModelRc::new(VecModel::from(vec![
+            ask(
+                "Caio",
+                "C",
+                "Rafa's friend, from the Friday group",
+                "5 minutes ago",
+            ),
+            ask("Lia Moura", "LM", "", "Yesterday"),
+        ])));
+        let row = |by: &str, code: &str, says: &str, used_by: &str, letters: &str| InviteRow {
+            id: says.into(),
+            code: code.into(),
+            link: if code.is_empty() { "".into() } else { link.into() },
+            by: by.into(),
+            by_initials: initials(by).into(),
+            says: says.into(),
+            used_by: used_by.into(),
+            used_initials: letters.into(),
+            ..Default::default()
+        };
+        screen.set_unused(ModelRc::new(VecModel::from(vec![
+            row("Hugo Barros", "K7Q2-PX9M", "Expires in 23 hours", "", ""),
+            row("Rafa", "", "Expires in 6 days", "", ""),
+        ])));
+        let used = row("Hugo Barros", "", "3 weeks ago", "Júlia Prado", "JP");
+        screen.set_used(ModelRc::new(VecModel::from(vec![used])));
+    }
+}

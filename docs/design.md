@@ -27,6 +27,7 @@ Every colour, text style, icon and small piece of the app is made once, in `desi
 | `brands.slint` | The marks of the other networks, in the order of `Network::ALL` in `core/` |
 | `scroll.slint` | What scrolls inside its own piece |
 | `marks.slint`, `faces.slint`, `typing.slint`, `logo.slint` | Chips, counts, badges and tags; people and rooms; "is typing"; the logo, its sign alone, and Xovê's name |
+| `copy.slint` | A button that copies some words, and says it did (`CopyButton`) |
 | `openers.slint` | Words that open a menu: the name at the top of a room, and someone's role in it |
 | `app.slint`, `rail.slint`, `home.slint`, `light.slint` | Xovê once it's open: how big everything is, the bar on the left with the names beside it, Home with a room's card, and the light a room's picture gives |
 | `page.slint`, `bench.slint`, `floats.slint` | The page above, and the windows the tests use. Not for the app |
@@ -95,7 +96,7 @@ A window that uses any of these ends with `Above { }`, its last piece. It tells 
 ## The bar on the left, and Home
 
 - **Everything grows with the window,** in five steps: 1 at 1280 × 720 and 1.2 from 1920 × 1080 on (`App.part`).
-- **`Rail` comes out of the title bar:** no top edge, and it fades in right under it. From the top: the logo, which is Home and spreads its corners when it's pointed at, drawn whole (`SpreadingSign`), because it's too small there for squares to keep its shape; my rooms; create a room; and at the foot the icons and my face, whose menu has the way out.
+- **`Rail` comes out of the title bar:** no top edge, and it fades in right under it. From the top: the logo, which is Home and spreads its corners when it's pointed at, drawn whole (`SpreadingSign`), because it's too small there for squares to keep its shape; my rooms; a + that creates a room or takes a room code; and at the foot the icons and my face, whose menu has the way out.
 - **A room** is its picture or its first two letters. A small red ring on its top right corner, as a neon tube, is someone live. That it's a favorite, or mine, is only heard by a screen reader: the bar has no sign for it.
 - **What's open and the room I'm in are two marks,** and both can be on one room. Beside what's open, Home too, the bar's own edge is a neon tube, 2 px wide, and its light falls inwards, never outside the bar. The room I'm in has a neon frame, kept apart from its picture by a dark line so it's seen around any colour, and a soft glow around it, both in its picture's colours. Both blink on, as neon does (`Motion.strike`), and go out little by little. A tube's glass has some white in its colour, so it stands out from a picture of the same colour. Only the logo's red has none: it would turn pink (`Colours.glass`).
 - **Pointing at a room lights the edge beside it too,** shorter and dimmer, and it grows from its middle when the room opens. Each has its own light, in its place: none travels up or down the bar. The room gets a shade lighter and 3% bigger.
@@ -127,6 +128,13 @@ A window that uses any of these ends with `Above { }`, its last piece. It tells 
 - **`RoleChip` says a role with its colour.** The arrow is there only when it can be changed.
 - **A room's picture is square,** with round corners, and a person's is round. Without one there are the first two letters of its name.
 - **What can't be undone asks for the room's name,** written again.
+- **What's copied says so in its button,** for two seconds. There's no toast for it.
+- **A list that needs an answer has its buttons at the end of the row,** the white one last.
+
+## A room I'm not in yet
+
+- **One card in the middle, in Home's place:** the room's picture, its name, one line, and what I can do. It's the same card while I ask, wait and am answered. "Back to Home" is always there.
+- **A code is written in its boxes,** wherever one is asked for. Pasting a whole link fills them.
 
 ## The first screens
 

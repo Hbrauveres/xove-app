@@ -2,6 +2,7 @@
 // sized by `part`, so it grows and shrinks with the window.
 import { Button, ButtonKind } from "button.slint";
 import { CodeBoxes } from "code.slint";
+import { ColumnLabel } from "column-field.slint";
 import { FaceSize, Initials } from "faces.slint";
 import { GoogleMark } from "google.slint";
 import { Icon } from "icon.slint";
@@ -336,19 +337,17 @@ export component ColumnSignedIn inherits VerticalLayout {
 export component ColumnCode inherits VerticalLayout {
     in property <bool> large: Scene.part >= Sizes.word-grows;
     in property <string> name;
+    // At the other end of its name, such as "Optional".
+    in property <string> note;
     in-out property <string> code <=> boxes.code;
     out property <bool> caret-shown: boxes.caret-shown;
     callback accepted <=> boxes.accepted;
     alignment: start;
-    spacing: Space.small;
 
-    Words {
-        text: root.name;
-        style: root.large ? Type.column-foot : Type.small;
-        color: Colours.text-muted;
-    }
+    ColumnLabel { name: root.name; note: root.note; }
     boxes := CodeBoxes {
         name: root.name;
+        hint-said: root.note;
         large: root.large;
     }
 }

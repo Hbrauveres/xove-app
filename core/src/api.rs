@@ -138,6 +138,10 @@ impl Api {
         read(self.post(&format!("/api/rooms/{room}/video"), None).await?).await
     }
 
+    pub(crate) fn site(&self) -> &Url {
+        &self.address
+    }
+
     pub(crate) fn request(&self, method: Method, path: &str) -> Result<RequestBuilder, Problem> {
         let url = self.address.join(path).map_err(|_| Problem::NotReached)?;
         // Without it the API makes a session of nobody for each no, to remember what a page wanted.

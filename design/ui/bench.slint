@@ -295,6 +295,7 @@ export component Roomed inherits Window {
         home => { root.did("home"); }
         chosen(code) => { root.did("open " + code); }
         create => { root.did("create"); }
+        enter-code => { root.did("enter"); }
         sign-out => { root.did("sign out"); }
     }
     Home {
@@ -305,7 +306,6 @@ export component Roomed inherits Window {
         asks: root.asks;
         earlier: root.earlier;
         in-room: root.in-room;
-        can-enter-code: true;
         enter(code) => { root.did("enter " + code); }
         enter-code => { root.did("enter a code"); }
         let-in(id) => { root.did("let in " + id); }

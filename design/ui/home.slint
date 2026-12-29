@@ -395,7 +395,6 @@ export component Activity inherits Rectangle {
 // A button with a mark of its own, which moves when it's pointed at.
 component HomeButton inherits Rectangle {
     in property <string> text;
-    in property <bool> soon;
     in property <length> mark-wide;
     out property <bool> lit: press.pointed || press.ringed;
     callback clicked();
@@ -408,7 +407,6 @@ component HomeButton inherits Rectangle {
     forward-focus: press;
     accessible-role: button;
     accessible-label: root.text;
-    accessible-description: root.soon ? @tr("Soon") : "";
     accessible-action-default => { press.act(); }
     Body {
         border-radius: root.border-radius;
@@ -429,7 +427,7 @@ component HomeButton inherits Rectangle {
         text: root.text;
         style: Type.sized(Type.subheading, root.part * Sizes.home-button-words);
     }
-    press := Press { corner: root.border-radius; done => { if !root.soon { root.clicked(); } } }
+    press := Press { corner: root.border-radius; done => { root.clicked(); } }
 }
 
 export component Home inherits Rectangle {
@@ -441,7 +439,8 @@ export component Home inherits Rectangle {
     in property <string> in-room;
     // Why this may be out of date.
     in property <string> problem;
-    in property <bool> can-enter-code;
+    // Something else is in its place, on the same background.
+    in property <bool> away;
     callback enter(code: string);
     callback create();
     callback enter-code();
@@ -506,7 +505,6 @@ export component Home inherits Rectangle {
             alignment: center;
             enters := HomeButton {
                 text: @tr("Enter a room code");
-                soon: !root.can-enter-code;
                 mark-wide: Sizes.home-code-mark * root.part;
                 clicked => { root.enter-code(); }
                 CodeMark { part: root.part; fills: enters.lit; }
@@ -533,7 +531,7 @@ export component Home inherits Rectangle {
             height: root.tall + Sizes.page-side * root.part;
             Quiet {
                 at: {
-                    on: root.plan.live > 0,
+                    on: root.plan.live > 0 && !root.away,
                     left: cards.absolute-position.x,
                     top: cards.absolute-position.y,
                     right: cards.absolute-position.x + cards.width,

@@ -1,6 +1,6 @@
 //! Everything the app knows right now, in one place.
 use crate::{
-    event::Event,
+    event::{Event, Tell},
     room::{Change, Code, Room},
     rooms::MyRoom,
 };
@@ -135,6 +135,8 @@ pub enum Link {
     SignedOut,
 }
 
+const MOST_TOLD: usize = 8;
+
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct Now {
     pub link: Link,
@@ -144,6 +146,8 @@ pub struct Now {
     pub rooms: Vec<MyRoom>,
     /// Goes up when who is in one of my rooms may have changed: whoever shows them reads them again.
     pub members_news: u32,
+    /// The last things said to me once, each with its number: whoever says them remembers the last one it said.
+    pub told: Vec<(u32, Tell)>,
     /// The room I chose here, and want to be in.
     pub wants: Option<Code>,
     /// The room the API has me in, which another Xovê of mine may have chosen. `seat` and `room` are about it.
@@ -243,6 +247,13 @@ impl Now {
                 }
             }
             Event::Members => self.members_news += 1,
+            Event::Tell(what) => {
+                let number = self.told.last().map_or(1, |(number, _)| number + 1);
+                self.told.push((number, what));
+                if self.told.len() > MOST_TOLD {
+                    self.told.remove(0);
+                }
+            }
             Event::RoomGone(code) => {
                 self.rooms.retain(|mine| mine.code != code);
                 self.stand(&code, Seat::Out);
