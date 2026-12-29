@@ -136,6 +136,10 @@ fn pictures_of_the_room() {
                 "end-150",
                 "end-300",
                 "grow-150",
+                "add-150",
+                "add-300",
+                "alone-150",
+                "alone-300",
                 "lift",
                 "empty",
                 "empty-folded",
@@ -143,6 +147,12 @@ fn pictures_of_the_room() {
                 "settings",
                 "person",
                 "filled",
+                "filled-many",
+                "sound",
+                "me",
+                "small",
+                "small-sound",
+                "small-menu",
                 "out",
                 "out-one",
                 "out-empty",
@@ -158,7 +168,9 @@ fn pictures_of_the_room() {
                 "opens-250",
             ] {
                 // That one covers the whole screen, and shows only when it's asked for.
-                if !((only.is_empty() && name != "filled") || only.split(',').any(|one| one == name)) {
+                if !((only.is_empty() && !name.starts_with("filled"))
+                    || only.split(',').any(|one| one == name))
+                {
                     continue;
                 }
                 // Half a screen.
@@ -169,7 +181,9 @@ fn pictures_of_the_room() {
                 let watching = Watching::get(&window);
                 let streams = match name {
                     "one" => "BIA screen",
-                    "corner" | "corner-free" | "corner-away" => "BIA screen,LEO camera,BIA camera",
+                    "corner" | "corner-free" | "corner-away" | "small-sound" => {
+                        "BIA screen,LEO camera,BIA camera"
+                    }
                     "many" | "back" => "BIA screen,LEO camera,RAFA screen,GIL screen,BIA camera,NINA screen",
                     "mixed" => "BIA screen,NINA screen",
                     "empty" | "empty-folded" | "out-empty" => "",
@@ -226,13 +240,18 @@ fn pictures_of_the_room() {
                     | "end-300" => {
                         watching.invoke_show_all(true);
                     }
-                    "two" | "lift" => watching.invoke_add("LEO camera".into()),
+                    "two" | "lift" | "alone-150" | "alone-300" => watching.invoke_add("LEO camera".into()),
                     "filled" => watching.set_filled(true),
+                    "small-sound" => watching.invoke_set_sound("LEO camera".into(), false),
+                    "filled-many" => {
+                        watching.invoke_show_all(true);
+                        watching.set_filled(true);
+                    }
                     _ => {}
                 }
                 let middle = slint::LogicalPosition::new(wide * 0.6, tall * 0.4);
                 window.window().dispatch_event(
-                    if ["awake", "corner", "corner-away", "filled"].contains(&name) {
+                    if ["awake", "corner", "corner-away", "filled", "filled-many", "sound"].contains(&name) {
                         WindowEvent::PointerMoved { position: middle }
                     } else {
                         WindowEvent::PointerExited
@@ -249,6 +268,37 @@ fn pictures_of_the_room() {
                             .dispatch_event(WindowEvent::PointerMoved { position });
                     }
                     "person" => press(&window, "Davi"),
+                    "me" => press(&window, "Hugo, your menu"),
+                    "sound" | "small" | "small-sound" | "small-menu" => {
+                        // Its buttons are only there once the mouse is on it.
+                        if name == "small-sound" {
+                            let [x, y, across, down] = place(&window, "Watch Leo's camera");
+                            let position = slint::LogicalPosition::new(x + across / 2.0, y + down / 2.0);
+                            window
+                                .window()
+                                .dispatch_event(WindowEvent::PointerMoved { position });
+                            wait(300).await;
+                        }
+                        let what = match name {
+                            "sound" => "Mute Bia",
+                            "small-sound" => "Turn Leo's sound on",
+                            _ => "Watch Leo's camera",
+                        };
+                        let [x, y, across, down] = place(&window, what);
+                        let position = slint::LogicalPosition::new(x + across / 2.0, y + down / 2.0);
+                        window
+                            .window()
+                            .dispatch_event(WindowEvent::PointerMoved { position });
+                        if name == "small-menu" {
+                            let button = slint::platform::PointerEventButton::Right;
+                            window
+                                .window()
+                                .dispatch_event(WindowEvent::PointerPressed { position, button });
+                            window
+                                .window()
+                                .dispatch_event(WindowEvent::PointerReleased { position, button });
+                        }
+                    }
                     // On its way back to the row, not let go yet.
                     "back" | "lift" | "over" => {
                         let [x, y, across, down] = place(&window, "Leo's camera");
@@ -277,6 +327,8 @@ fn pictures_of_the_room() {
                 {
                     match what {
                         "arrive" => inside.show(&window, &whole, &Pictures::default()),
+                        "add" => watching.invoke_add("LEO camera".into()),
+                        "alone" => press(&window, "Watch Rafa's screen"),
                         "grow" => watching.invoke_show_all(true),
                         "start" => {
                             let more = self::now("BIA screen,LEO camera,RAFA screen,GIL screen", &people);

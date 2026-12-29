@@ -291,6 +291,21 @@ component RoomSpot inherits Spot {
 // Gives what's drawn in squares the bar's place.
 component Place { in-out property <BarAt> at <=> Squares.bar; }
 
+// What opens from my face, wherever it is.
+export component MyMenu inherits PopMenu {
+    callback sign-out();
+    entries: [
+        { kind: EntryKind.action, id: "profile", text: @tr("Profile"), icon: Icons.person, note: @tr("Soon"), off: true },
+        { kind: EntryKind.action, id: "settings", text: @tr("Settings"), icon: Icons.settings, note: @tr("Soon"), off: true },
+        { kind: EntryKind.action, id: "sign-out", text: @tr("Sign out…"), icon: Icons.sign-out, line: true },
+    ];
+    chosen(id) => {
+        if id == "sign-out" {
+            root.sign-out();
+        }
+    }
+}
+
 export component Rail inherits Rectangle {
     in property <[RailRoom]> rooms;
     // The room that's open. Empty on Home.
@@ -459,7 +474,7 @@ export component Rail inherits Rectangle {
                     Image { width: 100%; height: 100%; source: root.my-picture; image-fit: cover; }
                 }
                 if root.my-picture.width == 0: Words { text: root.my-initials; style: Type.sized(Type.face, root.part); }
-                menu := PopMenu {
+                menu := MyMenu {
                     name: root.me;
                     person: root.me;
                     person-initials: root.my-initials;
@@ -468,12 +483,7 @@ export component Rail inherits Rectangle {
                     opens-at: OpensAt.beside;
                     // Clear of the bar, which ends past my face.
                     gap: (Sizes.rail - Sizes.rail-face) / 2 * root.part + Space.snug;
-                    entries: [
-                        { kind: EntryKind.action, id: "profile", text: @tr("Profile"), icon: Icons.person, note: @tr("Soon"), off: true },
-                        { kind: EntryKind.action, id: "settings", text: @tr("Settings"), icon: Icons.settings, note: @tr("Soon"), off: true },
-                        { kind: EntryKind.action, id: "sign-out", text: @tr("Sign out…"), icon: Icons.sign-out, line: true },
-                    ];
-                    chosen(id) => { if id == "sign-out" { root.sign-out(); } }
+                    sign-out => { root.sign-out(); }
                 }
             }
         }

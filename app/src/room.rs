@@ -751,6 +751,8 @@ impl Inside {
             face: self.0.pictures.borrow().get(stream.picture.as_ref()),
             camera: which.kind == Kind::Camera,
             sound: state.hears(which),
+            volume: state.hearing.of(&Sound::of(which), state.heard()).volume,
+            tag: tag(&which.code).into(),
         }
     }
 
@@ -931,6 +933,7 @@ impl Inside {
         BigStream {
             id: id(&which),
             code: stream.code.as_str().into(),
+            tag: tag(&stream.code).into(),
             name: stream.name.as_str().into(),
             initials: initials(&stream.name).into(),
             face: self.0.pictures.borrow().get(stream.picture.as_ref()),
@@ -1263,6 +1266,8 @@ impl State {
 mod grid;
 mod outside;
 
+#[cfg(test)]
+mod demo;
 #[cfg(test)]
 mod drawn;
 #[cfg(test)]

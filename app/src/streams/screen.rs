@@ -272,9 +272,9 @@ impl Screen {
                             (place.lit, place.lit_at) = (last.lit, last.lit_at);
                             place.arrives = Some(arrives);
                         }
-                        // One that plays already only gets another place.
-                        _ if has => {}
-                        _ => place.arrives = Some(arrives),
+                        _ => {
+                            place.arrives = comes(spot, has, arrives.arrival).map(Arrives::new);
+                        }
                     }
                 }
                 // I'm out of its room: covered again.
@@ -397,6 +397,7 @@ impl Screen {
                     from: arrives.from,
                     corner: shown.corner,
                     gone: arrival.gone.unwrap_or_default(),
+                    plays: arrival.plays,
                 };
                 // Covered, or with no picture yet, it stands still, and isn't drawn again.
                 if arrives.drawn == Some(along) && !std::mem::take(&mut arrives.fresh) {
@@ -637,6 +638,17 @@ impl Screen {
     }
 }
 
+/// How one that wasn't there comes, when it takes nobody's place: whatever goes to the stage comes in squares. `waits`
+/// is for one with no picture yet.
+fn comes(spot: &Spot, has_picture: bool, waits: Arrival) -> Option<Arrival> {
+    match (has_picture, spot.big) {
+        (true, true) => Some(Arrival::quick()),
+        // Off the stage, it only gets another place.
+        (true, false) => None,
+        (false, _) => Some(waits),
+    }
+}
+
 enum Made {
     OnCard(wgpu::Texture),
     InMemory(Image),
@@ -659,6 +671,23 @@ fn inside(size: [u32; 2], room: [u32; 2]) -> [u32; 2] {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn whatever_goes_to_the_stage_comes_in_squares() {
+        let spot = |big| Spot {
+            which: Which::new("BIA", xove_core::room::Kind::Screen),
+            big,
+        };
+        let waits = || Arrival::waiting(true, true);
+        assert_eq!(comes(&spot(true), true, waits()), Some(Arrival::quick()));
+        assert_eq!(comes(&spot(true), false, waits()), Some(waits()));
+        assert_eq!(
+            comes(&spot(false), true, waits()),
+            None,
+            "and back in the row it doesn't"
+        );
+        assert_eq!(comes(&spot(false), false, waits()), Some(waits()));
+    }
 
     #[test]
     fn a_picture_is_as_big_as_its_place_and_keeps_its_shape() {

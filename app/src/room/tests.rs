@@ -819,6 +819,213 @@ fn full_screen_is_the_stage_alone_and_escape_or_the_last_stream_ends_it() {
 }
 
 #[test]
+fn full_screen_has_one_way_in_and_a_way_out_in_both_views() {
+    let room = Watched::new();
+    room.show(&now("BIA screen,LEO camera", &["BIA", "LEO"]));
+    let how_many = |what: &str| ElementHandle::find_by_accessible_label(&room.window, what).count();
+    for view in ["One stream", "Multi-view: every stream"] {
+        press(&room.window, view);
+        settle();
+        assert_eq!(
+            (how_many("Full screen"), how_many("Exit full screen")),
+            (1, 0),
+            "{view}"
+        );
+        press(&room.window, "Full screen");
+        settle();
+        assert!(room.window.get_filled(), "{view}");
+        assert_eq!(
+            (how_many("Full screen"), how_many("Exit full screen")),
+            (0, 1),
+            "{view}"
+        );
+        press(&room.window, "Exit full screen");
+        settle();
+        assert!(!room.window.get_filled(), "{view}");
+    }
+}
+
+#[test]
+fn whats_over_the_stage_comes_with_the_mouse_and_leaves_when_it_rests() {
+    let room = Watched::new();
+    room.show(&now("BIA screen,LEO camera", &["BIA", "LEO"]));
+    settle();
+    let shows = |what: &str| {
+        let piece = ElementHandle::find_by_accessible_label(&room.window, what).next();
+        piece.expect(what).computed_opacity() > 0.5
+    };
+    let rests = || (0..5).for_each(|_| settle());
+    let settings = "Stream settings";
+    assert!(!shows(settings));
+    point_at(&room.window, "Bia's screen");
+    assert!(shows(settings) && shows("Mute Bia"));
+    rests();
+    assert!(!shows(settings));
+    // In full screen the way out does the same, with one and with all of them.
+    press(&room.window, "Multi-view: every stream");
+    press(&room.window, "Full screen");
+    settle();
+    rests();
+    assert!(!shows("Exit full screen"));
+    point_at(&room.window, "Leo's camera");
+    assert!(shows("Exit full screen"));
+    rests();
+    assert!(!shows("Exit full screen"));
+}
+
+#[test]
+fn the_volume_is_a_button_until_the_mouse_is_on_it() {
+    let room = Watched::new();
+    room.show(&now("BIA screen", &["BIA"]));
+    let mute = || {
+        let found = |what: &str| {
+            let first = ElementHandle::find_by_accessible_label(&room.window, what).next();
+            first.is_some().then(|| place(&room.window, what))
+        };
+        found("Mute Bia")
+            .or_else(|| found("Turn Bia's sound on"))
+            .unwrap()
+    };
+    let slider = || place(&room.window, "Bia's volume");
+    let hover = |[x, y, wide, tall]: [f32; 4]| {
+        let position = slint::LogicalPosition::new(x + wide / 2.0, y + tall / 2.0);
+        room.window
+            .window()
+            .dispatch_event(WindowEvent::PointerMoved { position });
+        settle();
+    };
+    let volume = || Watching::get(&room.window).get_big().row_data(0).unwrap().volume;
+    let (button, before) = (PointerEventButton::Left, volume());
+    let press_slider = || {
+        let [x, y, wide, tall] = slider();
+        let position = slint::LogicalPosition::new(x + wide * 0.25, y + tall / 2.0);
+        let window = room.window.window();
+        window.dispatch_event(WindowEvent::PointerMoved { position });
+        window.dispatch_event(WindowEvent::PointerPressed { position, button });
+        window.dispatch_event(WindowEvent::PointerReleased { position, button });
+    };
+    hover(place(&room.window, "Bia's screen"));
+    press_slider();
+    assert_eq!(volume(), before, "closed, there's only the picture there");
+    settle();
+    hover(place(&room.window, "Bia's screen"));
+    hover(mute());
+    press_slider();
+    settle();
+    assert_ne!(volume(), before, "open");
+    hover(slider());
+    press_slider();
+    settle();
+    let kept = volume();
+    hover(place(&room.window, "Bia's screen"));
+    press_slider();
+    assert_eq!(volume(), kept, "closed again");
+}
+
+#[test]
+fn a_small_one_has_its_buttons_inside_and_its_persons_menu() {
+    let room = Watched::new();
+    room.show(&now("BIA screen,LEO camera,LEO screen", &["BIA", "LEO"]));
+    let small = if room.says("Watch Leo's camera") {
+        "Watch Leo's camera"
+    } else {
+        "Watch Leo's screen"
+    };
+    point_at(&room.window, small);
+    settle();
+    let [x, y, wide, tall] = place(&room.window, small);
+    let inside = |what: &str| {
+        let [left, top, across, down] = place(&room.window, what);
+        assert!(
+            left >= x && top >= y && left + across <= x + wide && top + down <= y + tall,
+            "{what}"
+        );
+        [left, left + across]
+    };
+    let sound = if room.says("Mute Leo") {
+        "Mute Leo"
+    } else {
+        "Turn Leo's sound on"
+    };
+    let many = ElementHandle::find_by_accessible_label(
+        &room.window,
+        "Watch Leo's screen side by side with the stage",
+    );
+    let many = if many.count() > 0 {
+        "Watch Leo's screen"
+    } else {
+        "Watch Leo's camera"
+    }
+    .to_owned()
+        + " side by side with the stage";
+    inside(&many);
+    // Open, its line stops before the ones at the right, with two of them there.
+    point_at(&room.window, sound);
+    settle();
+    let line = inside("Leo's volume");
+    assert!(line[0] > inside(sound)[1] && line[1] < inside(&many)[0] - (inside(&many)[1] - inside(&many)[0]));
+    let position = slint::LogicalPosition::new(x + wide / 2.0, y + tall / 2.0);
+    let button = PointerEventButton::Right;
+    let window = room.window.window();
+    window.dispatch_event(WindowEvent::PointerMoved { position });
+    window.dispatch_event(WindowEvent::PointerPressed { position, button });
+    window.dispatch_event(WindowEvent::PointerReleased { position, button });
+    settle();
+    assert!(
+        room.says("Mute Leo for me") && room.says("Bia's screen"),
+        "and he isn't put on the stage"
+    );
+}
+
+#[test]
+fn the_mouses_other_button_on_a_big_one_opens_its_persons_menu_in_both_views() {
+    let room = Watched::new();
+    let mut now = now("BIA screen,HUGO screen", &["BIA", "LEO"]);
+    now.room.as_mut().unwrap().here.retain(|one| one.code != "LEO");
+    room.show(&now);
+    let right = |what: &str| {
+        let [x, y, wide, ..] = place(&room.window, what);
+        // On the name, at its upper left.
+        let position = slint::LogicalPosition::new(x + wide * 0.05, y + 30.0);
+        let button = PointerEventButton::Right;
+        let window = room.window.window();
+        window.dispatch_event(WindowEvent::PointerMoved { position });
+        window.dispatch_event(WindowEvent::PointerPressed { position, button });
+        window.dispatch_event(WindowEvent::PointerReleased { position, button });
+        settle();
+        let opened =
+            room.says("Mute for me") || room.says("Mute Bia for me") || room.says("Mute Hugo for me");
+        let floating = crate::Floating::get(&room.window);
+        floating.set_close_menu(floating.get_close_menu() + 1);
+        settle();
+        opened
+    };
+    assert!(right("Bia's screen"), "alone");
+    press(&room.window, "Multi-view: every stream");
+    settle();
+    assert!(right("Bia's screen"), "side by side");
+    assert!(!right("Your screen"), "mine has none");
+    assert_eq!(room.inside.0.models.big.row_count(), 2, "and nothing was moved");
+}
+
+#[test]
+fn my_row_opens_my_menu_with_the_names_and_without() {
+    let room = Watched::new();
+    room.show(&now("", &["BIA"]));
+    for folded in [false, true] {
+        Watching::get(&room.window).invoke_set_folded(folded);
+        settle();
+        assert!(!room.says("Sign out…"));
+        press(&room.window, "Hugo, your menu");
+        settle();
+        assert!(room.says("Sign out…"), "folded: {folded}");
+        let floating = crate::Floating::get(&room.window);
+        floating.set_close_menu(floating.get_close_menu() + 1);
+        settle();
+    }
+}
+
+#[test]
 fn the_switch_keeps_its_place_and_is_level_with_the_small_ones() {
     let room = Watched::new();
     let one = "One stream";

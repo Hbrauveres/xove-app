@@ -19,6 +19,8 @@ export struct BigStream {
     // Whose, and which of theirs.
     id: string,
     code: string,
+    // As people read it.
+    tag: string,
     name: string,
     initials: string,
     face: image,
@@ -61,6 +63,9 @@ export struct SmallStream {
     face: image,
     camera: bool,
     sound: bool,
+    volume: float,
+    // As people read it.
+    tag: string,
 }
 
 export enum RoomStand { out, waiting, offered, full, inside }
@@ -185,14 +190,22 @@ export global RoomSizes {
     out property <length> room-folded-corner: 12px;
     out property <length> hide: 30px;
     out property <length> person: 46px;
+    // Folded, a face, and one with LIVE hanging from it.
+    out property <length> person-folded: 40px;
+    out property <length> live-folded: 52px;
     out property <length> person-line: 17px;
     out property <length> face: 32px;
     out property <length> control: 32px;
+    out property <length> full-steps: 1.5px;
     out property <length> pill: 34px;
     out property <length> pill-in: 12px;
     out property <length> pill-face: 26px;
     out property <length> pill-small: 26px;
+    out property <length> pill-small-face: 22px;
     out property <length> volume: 90px;
+    out property <length> volume-short: 54px;
+    // On a small picture, clear of the two at its right.
+    out property <length> volume-small: 38px;
     out property <length> stage-corner: 16px;
     out property <length> tile-corner: 12px;
     out property <length> tiles-gap: 8px;
@@ -207,7 +220,6 @@ export global RoomSizes {
     out property <length> small-label: 22px;
     out property <length> small-behind: 5px;
     out property <length> small-ring: 2px;
-    out property <length> small-tools: 40px;
     // The small one over the stage: how much of the stage's width it takes at least, and each step of the keyboard.
     out property <float> corner-least: 0.14;
     out property <float> corner-step: 0.05;

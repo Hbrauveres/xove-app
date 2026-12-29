@@ -934,11 +934,12 @@ pub mod tests {
             assert_eq!((window.get_open(), gate.get_step()), ("".into(), GateStep::Wrong));
             OFFLINE.store(true, SeqCst);
             gate.invoke_sent("1NV1TE00".into(), true);
-            until("the dialog", || there(window, "Continue")).await;
-            assert_eq!(
-                (gate.get_written(), gate.get_not_found()),
-                ("1NV1TE00".into(), NOT_DONE.into())
-            );
+            // The dialog from before can still be on its way out.
+            until("the dialog, about this one", || {
+                there(window, "Continue") && gate.get_written() == "1NV1TE00"
+            })
+            .await;
+            assert_eq!(gate.get_not_found(), NOT_DONE);
             OFFLINE.store(false, SeqCst);
             press(window, "Continue").await;
             until("the card", || gate.get_step() == GateStep::Invite).await;

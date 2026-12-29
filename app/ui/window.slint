@@ -350,6 +350,7 @@ export component AppWindow inherits Window {
                         settings => { root.go(root.open, root.may-settings ? SettingsPage.general : SettingsPage.invites); }
                         mark(favorite) => { root.mark-favorite(favorite); }
                         leave => { about-rooms.ask-to-leave(); }
+                        sign-out => { signing-out.open(); }
                     }
                 }
             }

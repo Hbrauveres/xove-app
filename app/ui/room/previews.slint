@@ -1,7 +1,8 @@
 // Under the stage: a small picture of every stream, to put on the stage, or beside what's there.
 import { App, Colours, Dashes, FadesIn, Icon, Icons, Initials, Motion, Press, Sizes, Space, Type, Words } from "@design";
 import { Moving, RoomSizes, RowPlace, SmallStream, Watching } from "watching.slint";
-import { Glass, RoundButton } from "controls.slint";
+import { FullMark, Glass, RoundButton, Sound } from "controls.slint";
+import { PersonMenu } from "people.slint";
 import { Video } from "video.slint";
 import { Sharing } from "../sharing.slint";
 
@@ -100,6 +101,12 @@ component Small inherits Rectangle {
         corner: RoomSizes.tile-corner * root.part;
         moves: true;
         done => { Watching.pick(root.stream.id); }
+        // How loud they are for me, as in the list.
+        right(x, y) => {
+            if !root.mine && !Watching.looks {
+                menu.open-at(x, y);
+            }
+        }
         let-go(x, y) => {
             if self.absolute-position.y + y < root.stage-foot {
                 Watching.add(root.stream.id);
@@ -107,36 +114,43 @@ component Small inherits Rectangle {
             root.over(false, "");
         }
     }
-    // What can be done with it without putting it on the stage. It stays while the mouse is on its way there.
-    private property <bool> near: !Watching.looks && (press.pointed || press.ringed || bridge.has-hover || sound.near || swap.near || many.near) && !press.moving;
-    // Hidden, they'd still answer the mouse on its way over the stage.
+    // What can be done with it without putting it on the stage, in its upper corners.
+    private property <bool> near: !Watching.looks && (press.pointed || press.ringed || sound.near || swap.near || many.near || menu.is-open) && !press.moving;
+    // Hidden, they'd still answer the mouse on its way over them.
     private property <bool> open;
     changed near => { root.open = root.near; }
-    bridge := TouchArea {
-        enabled: !Watching.looks && (press.pointed || root.near);
-        x: 0;
-        y: -RoomSizes.small-tools * root.part;
-        width: front.width;
-        height: RoomSizes.small-tools * root.part + root.behind;
-    }
-    tools := HorizontalLayout {
+    Rectangle {
         visible: root.open || self.opacity > 0;
         opacity: root.open ? 1 : 0;
         animate opacity { duration: Motion.touch; }
-        x: (front.width - self.preferred-width) / 2;
-        y: -RoomSizes.small-tools * root.part;
-        width: self.preferred-width;
-        height: RoomSizes.small-tools * root.part;
-        padding-bottom: Space.small * root.part;
+        x: Space.small * root.part;
+        y: root.behind + Space.small * root.part;
+        width: front.width - 2 * self.x;
+        height: RoomSizes.pill-small * root.part;
+        sound := Sound {
+            visible: !root.mine;
+            x: 0;
+            tall: RoomSizes.pill-small;
+            long: RoomSizes.volume-small;
+            id: root.stream.id;
+            name: root.stream.name;
+            on: root.stream.sound;
+            volume: root.stream.volume;
+        }
         Glass {
-            HorizontalLayout {
-                padding: Space.tiny * root.part;
-                spacing: Space.tiny * root.part;
-                sound := RoundButton { visible: !root.mine; width: !root.mine ? RoomSizes.pill-face * root.part : 0px; size: RoomSizes.pill-face; icon: root.stream.sound ? Icons.sound : Icons.sound-muted; name: root.stream.sound ? @tr("Mute {}", root.stream.name) : @tr("Turn {}'s sound on", root.stream.name); clicked => { Watching.set-sound(root.stream.id, !root.stream.sound); } }
-                swap := RoundButton { visible: root.stream.behind != ""; width: root.stream.behind != "" ? RoomSizes.pill-face * root.part : 0px; size: RoomSizes.pill-face; icon: Icons.swap; name: root.stream.camera ? @tr("Watch {}'s screen", root.stream.name) : @tr("Watch {}'s camera", root.stream.name); clicked => { Watching.pick(root.stream.behind); } }
-                many := RoundButton { size: RoomSizes.pill-face; icon: Icons.tiles; name: Watching.many ? @tr("Add {} to multi-view", root.inside) : @tr("Watch {} side by side with the stage", root.inside); clicked => { Watching.add(root.stream.id); } }
+            x: parent.width - self.width;
+            tall: RoomSizes.pill-small;
+            width: right.preferred-width;
+            right := HorizontalLayout {
+                padding: Space.hair * root.part;
+                spacing: root.stream.behind != "" ? Space.hair * root.part : 0px;
+                swap := RoundButton { visible: root.stream.behind != ""; width: root.stream.behind != "" ? self.size * root.part : 0px; size: RoomSizes.pill-small-face; icon-size: Sizes.icon-small; icon: Icons.swap; name: root.stream.camera ? @tr("Watch {}'s screen", root.stream.name) : @tr("Watch {}'s camera", root.stream.name); clicked => { Watching.pick(root.stream.behind); } }
+                many := RoundButton { size: RoomSizes.pill-small-face; icon-size: Sizes.icon-small; icon: Icons.tiles; name: Watching.many ? @tr("Add {} to multi-view", root.inside) : @tr("Watch {} side by side with the stage", root.inside); clicked => { Watching.add(root.stream.id); } }
             }
         }
+    }
+    menu := PersonMenu {
+        person: { code: root.stream.code, tag: root.stream.tag, name: root.stream.name, initials: root.stream.initials, picture: root.stream.face };
     }
 }
 
@@ -268,7 +282,7 @@ export component ViewSwitch inherits Rectangle {
             accessible-action-default => { fill.act(); }
             background: Colours.shade(Colours.clear-shades, fill.pointed, fill.pressed);
             animate background { duration: Motion.touch; }
-            Icon { shape: Icons.fullscreen; size: Sizes.icon * App.part; color: fill.pointed ? Colours.text : Colours.text-muted; transform-scale: fill.scale; }
+            FullMark { near: fill.pointed; ink: fill.pointed ? Colours.text : Colours.text-muted; transform-scale: fill.scale; }
             fill := Press { corner: parent.border-radius; done => { Watching.filled = true; } }
         }
     }

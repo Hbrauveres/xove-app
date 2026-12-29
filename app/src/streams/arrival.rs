@@ -8,6 +8,8 @@ const HOLDS: f32 = 0.25;
 /// The squares become the picture, and the cloth makes room for one that comes where nothing was.
 const CLEARS: f32 = 0.9;
 const OPENS: f32 = 0.6;
+/// One that plays already comes to the stage: as quick as a swap, and it's there just after it grew to its place.
+const QUICK: f32 = 0.45;
 /// From one stream to another.
 const SWAPS: f32 = 0.38;
 /// One that ended leaves.
@@ -40,8 +42,11 @@ pub struct Arrival {
     pub swap: Option<f32>,
     /// How much of it has gone. None: it's staying.
     pub gone: Option<f32>,
+    /// It was seen somewhere else before it came here.
+    pub plays: bool,
     has_cover: bool,
     seen_for: f32,
+    clears: f32,
     begun: bool,
 }
 
@@ -56,9 +61,22 @@ impl Arrival {
             words: [0.0; 2],
             swap: None,
             gone: None,
+            plays: false,
             has_cover,
             seen_for: 0.0,
+            clears: CLEARS,
             begun: false,
+        }
+    }
+
+    /// It plays already, as a small one, and comes to the stage: its own squares, which turn at once.
+    pub fn quick() -> Self {
+        Self {
+            far: 0.0,
+            seen_for: HOLDS,
+            clears: QUICK,
+            plays: true,
+            ..Self::waiting(true, false)
         }
     }
 
@@ -135,7 +153,7 @@ impl Arrival {
             self.seen_for += by;
             let holds = if self.has_cover { HOLDS } else { 0.0 };
             if self.seen_for > holds && self.open > 0.5 {
-                self.live = (self.live + by / CLEARS).min(1.0);
+                self.live = (self.live + by / self.clears).min(1.0);
             }
         }
         !self.is_whole() && (follows || self.open < 1.0 || arrives)
@@ -214,6 +232,22 @@ mod tests {
         assert!(!still.advance(FRAME, Around { still: true, ..seen }) && still.is_whole());
         let mut swaps = Arrival::swapping();
         assert!(!swaps.advance(FRAME, Around { still: true, ..seen }) && swaps.is_whole());
+    }
+
+    #[test]
+    fn one_that_plays_already_is_in_squares_at_first_and_whole_in_less_than_half_a_second() {
+        let seen = Around {
+            seen: true,
+            ..Around::default()
+        };
+        let mut one = Arrival::quick();
+        assert!(one.advance(FRAME, seen));
+        assert!(one.live > 0.0 && one.live < 0.1 && one.far == 0.0 && one.open == 1.0 && one.plays);
+        assert!(goes_on(&mut one, 40, seen) && !one.is_whole());
+        goes_on(&mut one, 6, seen);
+        assert!(one.is_whole());
+        let mut still = Arrival::quick();
+        assert!(!still.advance(FRAME, Around { still: true, ..seen }) && still.is_whole());
     }
 
     #[test]

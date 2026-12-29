@@ -1,10 +1,11 @@
 // The streams that play big: one on the stage, or all of them side by side. It's the same picture in both: going from
 // one to the other it glides to its new place.
-import { App, Colours, EntryKind, FadesIn, Icons, Initials, Keyboard, Motion, PopMenu, Press, Sizes, Slider, Space, Squares, StreamAt, Type, Words } from "@design";
+import { App, Colours, EntryKind, FadesIn, Icons, Initials, Keyboard, Motion, PopMenu, Press, Sizes, Space, Squares, StreamAt, Type, Words } from "@design";
 import { ShareTools, Sharing } from "../sharing.slint";
 import { BigStream, Moving, RoomSizes, TileAt, Watching } from "watching.slint";
-import { Glass, LiveChip, RoundButton } from "controls.slint";
+import { ExitFull, Glass, RoundButton, Sound } from "controls.slint";
 import { Corner, CornerButton } from "corner.slint";
+import { PersonMenu } from "people.slint";
 import { Video } from "video.slint";
 
 // The picture, whole, in its own shape, and the light around it.
@@ -25,43 +26,6 @@ export component Light inherits Rectangle {
         source: root.moving.light;
         image-fit: fill;
         opacity: root.shown;
-    }
-}
-
-component Sound inherits Glass {
-    in property <string> id;
-    in property <string> name;
-    in property <bool> on;
-    in property <float> volume;
-    in property <bool> short;
-    out property <bool> near: button.near;
-    width: self.preferred-width;
-    preferred-width: inside.preferred-width;
-    inside := HorizontalLayout {
-        padding-left: Space.tiny * App.part;
-        padding-right: (root.short ? Space.tiny : RoomSizes.pill-in) * App.part;
-        spacing: Space.small * App.part;
-        VerticalLayout {
-            alignment: center;
-            button := RoundButton {
-                size: root.short ? 22px : RoomSizes.pill-face;
-                can-be-on: true;
-                icon: root.on ? Icons.sound : Icons.sound-muted;
-                name: root.on ? @tr("Mute {}", root.name) : @tr("Turn {}'s sound on", root.name);
-                clicked => { Watching.set-sound(root.id, !root.on); }
-            }
-        }
-        VerticalLayout {
-            alignment: center;
-            Slider {
-                width: (root.short ? 0.6 : 1) * RoomSizes.volume * App.part;
-                name: @tr("{}'s volume", root.name);
-                value: root.on ? root.volume : 0;
-                said: Math.round(self.value * 100) + "%";
-                step: 0.05;
-                asks(volume) => { Watching.set-volume(root.id, volume); }
-            }
-        }
     }
 }
 
@@ -141,9 +105,11 @@ component Big inherits Placed {
     // Something is being brought to it.
     in property <bool> waits;
     // The mouse is on one of its controls.
-    private property <bool> near: sound.near || (settings-pill.near && root.alone);
+    private property <bool> near: sound.near || menu-of.is-open || (settings-pill.near && root.alone);
     changed near => { root.held(root.near); }
     callback held(on: bool);
+    // The mouse moved on it.
+    callback stirs();
     // It's being taken back to the row: where the mouse is, in the window.
     callback takes(x: length, y: length);
     callback let-go(done: bool);
@@ -163,12 +129,14 @@ component Big inherits Placed {
 
     // Under the controls. What is left behind is dim.
     Rectangle { border-radius: root.corner; background: Colours.ground.with-alpha(root.taken ? 0.7 : 0); animate background { duration: Motion.touch; } }
-    if !root.alone && !root.stream.leaves: TouchArea {
+    if !root.stream.leaves && !Watching.looks: TouchArea {
         function at-x() -> length { self.absolute-position.x + self.mouse-x }
         function at-y() -> length { self.absolute-position.y + self.mouse-y }
         double-clicked => { Watching.filled = !Watching.filled; }
+        changed mouse-x => { root.stirs(); }
+        changed mouse-y => { root.stirs(); }
         moved => {
-            if !root.taken && (abs(self.mouse-x - self.pressed-x) > Sizes.drags || abs(self.mouse-y - self.pressed-y) > Sizes.drags) {
+            if !root.alone && !root.taken && self.pressed && (abs(self.mouse-x - self.pressed-x) > Sizes.drags || abs(self.mouse-y - self.pressed-y) > Sizes.drags) {
                 root.taken = true;
             }
             if root.taken {
@@ -176,6 +144,10 @@ component Big inherits Placed {
             }
         }
         pointer-event(event) => {
+            // How loud they are for me, as in the list.
+            if event.kind == PointerEventKind.down && event.button == PointerEventButton.right && !root.mine {
+                menu-of.open-at(self.mouse-x, self.mouse-y);
+            }
             if root.taken && (event.kind == PointerEventKind.up || event.kind == PointerEventKind.cancel) {
                 root.taken = false;
                 root.let-go(event.kind == PointerEventKind.up);
@@ -183,6 +155,9 @@ component Big inherits Placed {
         }
     }
 
+    menu-of := PersonMenu {
+        person: { code: root.stream.code, tag: root.stream.tag, name: root.stream.name, initials: root.stream.initials, picture: root.stream.face };
+    }
     top := Glass {
         visible: !Watching.looks;
         x: Space.wide * root.part;
@@ -193,11 +168,10 @@ component Big inherits Placed {
         clip: true;
         about := HorizontalLayout {
             padding-left: (root.alone ? Space.tiny : RoomSizes.pill-in) * root.part;
-            padding-right: (root.alone ? RoomSizes.pill-in : Space.tiny) * root.part;
+            padding-right: RoomSizes.pill-in * root.part;
             spacing: Space.snug * root.part;
             if root.alone: VerticalLayout { alignment: center; Initials { part: root.part * RoomSizes.pill-face / RoomSizes.face; initials: root.stream.initials; picture: root.stream.face; } }
             Words { text: root.stream.name; style: Type.sized(Type.field-strong, root.part); overflow: elide; }
-            VerticalLayout { alignment: center; LiveChip { } }
             if root.alone: Words { text: root.stream.live-for; style: Type.sized(Type.number, root.part); }
             if root.alone && root.stream.watching > 0: Words { text: @tr("{} watching", root.stream.watching); style: Type.sized(Type.field, root.part); color: Colours.text-mid; }
         }
@@ -213,7 +187,7 @@ component Big inherits Placed {
         x: Space.wide * root.part;
         y: parent.height - self.height - Space.wide * root.part;
         tall: root.alone ? RoomSizes.pill : RoomSizes.pill-small;
-        short: !root.alone;
+        long: root.alone ? RoomSizes.volume : RoomSizes.volume-short;
         opacity: root.tools;
         id: root.stream.id;
         name: root.stream.name;
@@ -222,16 +196,24 @@ component Big inherits Placed {
     }
     settings-pill := Glass {
         visible: root.alone && !Watching.looks;
-        out property <bool> near: settings.near || full.near || menu.is-open;
+        out property <bool> near: settings.near || leaves-full || menu.is-open;
+        private property <bool> leaves-full;
         x: parent.width - self.width - Space.wide * root.part;
         y: parent.height - self.height - Space.wide * root.part;
-        width: (2 * RoomSizes.pill-face + 3 * Space.tiny) * root.part;
+        width: inside.preferred-width;
         opacity: root.tools;
-        HorizontalLayout {
+        inside := HorizontalLayout {
             padding: Space.tiny * root.part;
             spacing: Space.tiny * root.part;
             settings := RoundButton { size: RoomSizes.pill-face; icon: Icons.settings; name: @tr("Stream settings"); on: menu.is-open; clicked => { menu.open(); } }
-            full := RoundButton { size: RoomSizes.pill-face; icon: Icons.fullscreen; name: Watching.filled ? @tr("Exit full screen") : @tr("Full screen"); clicked => { Watching.filled = !Watching.filled; } }
+            // The way in is in the switch under the stage, which full screen doesn't have.
+            if Watching.filled: ExitFull {
+                changed near => { settings-pill.leaves-full = self.near; }
+                clicked => {
+                    settings-pill.leaves-full = false;
+                    Watching.filled = false;
+                }
+            }
         }
         menu := PopMenu {
             x: 0;
@@ -264,7 +246,7 @@ component Big inherits Placed {
         y: Space.wide * root.part;
         tall: RoomSizes.pill-small;
         width: self.height;
-        RoundButton { size: 22px; icon-size: Sizes.icon-small; icon: Icons.close; name: @tr("Take {} out of multi-view", root.mine ? @tr("your screen") : root.their); clicked => { Watching.take-out(root.stream.id); } }
+        RoundButton { size: RoomSizes.pill-small-face; icon-size: Sizes.icon-small; icon: Icons.close; name: @tr("Take {} out of multi-view", root.mine ? @tr("your screen") : root.their); clicked => { Watching.take-out(root.stream.id); } }
     }
     // Something from the row is over it.
     if root.waits: FadesIn {
@@ -299,7 +281,8 @@ export component Stage inherits Rectangle {
     private property <bool> moved;
     private property <bool> held;
     private property <bool> on-corner;
-    private property <bool> awake: root.moved || root.held || root.on-corner || Keyboard.in-use;
+    private property <bool> on-exit;
+    private property <bool> awake: root.moved || root.held || root.on-corner || root.on-exit || Keyboard.in-use;
     // The small one was opened from its button, or folded, with the keyboard.
     private property <bool> unfolds;
     private property <bool> by-keys;
@@ -341,6 +324,7 @@ export component Stage inherits Rectangle {
         awake: root.awake;
         waits: root.waits || (root.taken >= 0 && root.taken != index && !root.over-row && !stream.leaves && root.taken-x > self.absolute-position.x && root.taken-x < self.absolute-position.x + self.width && root.taken-y > self.absolute-position.y && root.taken-y < self.absolute-position.y + self.height);
         held(on) => { root.held = on; }
+        stirs => { root.wake(); }
         takes(x, y) => {
             root.taken-x = x;
             root.taken-y = y;
@@ -384,6 +368,21 @@ export component Stage inherits Rectangle {
             root.on-corner = false;
             root.unfolds = true;
             Watching.fold-corner(false);
+        }
+    }
+    // One stream has it beside its settings.
+    if Watching.filled && Watching.many: Glass {
+        x: parent.width - self.width - Space.wide * App.part;
+        y: parent.height - self.height - Space.wide * App.part;
+        width: self.height;
+        opacity: root.awake ? 1 : 0;
+        animate opacity { duration: Motion.touch; }
+        ExitFull {
+            changed near => { root.on-exit = self.near; }
+            clicked => {
+                root.on-exit = false;
+                Watching.filled = false;
+            }
         }
     }
     if root.waits: FadesIn {

@@ -31,6 +31,17 @@ export component LiveSign inherits Image {
     source: @image-url("live-sign.svg");
 }
 
+// The same sign for under a face, drawn to be read at that size.
+export component LiveSignSmall inherits Image {
+    private property <float> way: 0;
+    init => { root.way = 1; }
+    animate way { duration: Motion.strikes-small; }
+    opacity: Motion.strike(root.way);
+    width: Math.round(Sizes.live-sign-small-width * App.part / 1phx) * 1phx;
+    height: Math.round(Sizes.live-sign-small-height * App.part / 1phx) * 1phx;
+    source: @image-url("live-sign-small.svg");
+}
+
 // A plus inside the logo's corners, which open.
 export component CreateMark inherits Rectangle {
     in property <length> size;

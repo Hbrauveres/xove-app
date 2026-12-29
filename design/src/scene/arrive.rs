@@ -50,6 +50,8 @@ pub struct Along {
     pub corner: f32,
     /// How much of it has gone.
     pub gone: f32,
+    /// It played already: with no cover either, its squares have its own colours from the start.
+    pub plays: bool,
 }
 
 impl Arrivals {
@@ -207,7 +209,7 @@ impl Along {
                 self.cell,
                 // Of nothing there are only the dark ones.
                 if now.is_none() { 1.0 } else { self.far },
-                f32::from(u8::from(!covered)),
+                f32::from(u8::from(!covered && !self.plays)),
                 self.live,
             ],
             &[self.open, self.hole, self.waits, self.swap.unwrap_or_default()],

@@ -1,6 +1,6 @@
 // The small pieces over a stream: dark glass with an edge, and round buttons in it.
-import { App, Body, Colours, Icon, Motion, Press, Shape, Sizes, Space, Type, Words } from "@design";
-import { RoomSizes } from "watching.slint";
+import { App, Body, Colours, Drawing, Icon, Icons, Motion, Press, Shape, Sizes, Slider, Space, Type, Words } from "@design";
+import { RoomSizes, Watching } from "watching.slint";
 
 export component Glass inherits Rectangle {
     in property <length> tall: RoomSizes.pill;
@@ -64,13 +64,46 @@ export component FoldButton inherits RoundButton {
     }
 }
 
-export component LiveChip inherits Rectangle {
-    in property <bool> tiny;
-    width: words.preferred-width + (root.tiny ? 2 * Space.tiny : 2 * Space.snug) * App.part;
-    height: (root.tiny ? 12px : 20px) * App.part;
-    border-radius: self.height / 2;
-    background: Colours.live;
-    words := Words { text: @tr("LIVE"); style: Type.sized(Type.chip, (root.tiny ? 0.7 : 1) * App.part); color: Colours.on-live; }
+// A round button. Under the mouse it opens into how loud it is.
+export component Sound inherits Glass {
+    in property <string> id;
+    in property <string> name;
+    in property <bool> on;
+    in property <float> volume;
+    // How long the line is.
+    in property <length> long: RoomSizes.volume;
+    out property <bool> near: over.has-hover || button.near || loud.busy;
+    private property <float> part: App.part;
+    private property <length> aside: (root.height - button.width) / 2;
+    private property <float> open: root.near ? 1 : 0;
+    animate open { duration: Motion.flip; easing: ease-out-quart; }
+    width: root.height + root.open * (Space.tiny * root.part + loud.width + RoomSizes.pill-in * root.part - root.aside);
+    over := TouchArea {
+        button := RoundButton {
+            x: root.aside;
+            size: root.tall < RoomSizes.pill ? RoomSizes.pill-small-face : RoomSizes.pill-face;
+            can-be-on: true;
+            icon: root.on ? Icons.sound : Icons.sound-muted;
+            name: root.on ? @tr("Mute {}", root.name) : @tr("Turn {}'s sound on", root.name);
+            clicked => { Watching.set-sound(root.id, !root.on); }
+        }
+        Rectangle {
+            x: root.aside + button.width;
+            width: parent.width - self.x;
+            // Open, the outline of the keyboard goes past it.
+            clip: root.open < 1;
+            opacity: root.open;
+            loud := Slider {
+                x: Space.tiny * root.part;
+                width: root.long * root.part;
+                name: @tr("{}'s volume", root.name);
+                value: root.on ? root.volume : 0;
+                said: Math.round(self.value * 100) + "%";
+                step: 0.05;
+                asks(volume) => { Watching.set-volume(root.id, volume); }
+            }
+        }
+    }
 }
 
 // Something is on its way. It turns by itself, and stands still when Windows shows no animations.
@@ -92,4 +125,41 @@ export component Spinner inherits Rectangle {
         stroke-line-cap: round;
         transform-rotation: root.way * 360deg;
     }
+}
+
+// Four corners. They point out to fill the screen and in to leave it, and go a little that way under the mouse.
+export component FullMark inherits Rectangle {
+    in property <bool> leaves;
+    in property <bool> near;
+    in property <color> ink: Colours.text;
+    width: Sizes.icon * App.part;
+    height: self.width;
+    // The way out begins as the way in, and its corners turn.
+    private property <angle> turned: 0deg;
+    init => {
+        if root.leaves {
+            root.turned = 180deg;
+        }
+    }
+    animate turned { duration: Motion.glide; easing: Motion.steps-way; }
+    private property <length> goes: !root.near ? 0px : (root.leaves ? -1 : 1) * RoomSizes.full-steps * App.part;
+    animate goes { duration: Motion.flip; easing: Motion.steps-way; }
+    // On the icons' grid of 24.
+    private property <length> cell: root.width / 24;
+    for corner[index] in [{ x: -1, y: -1 }, { x: 1, y: -1 }, { x: 1, y: 1 }, { x: -1, y: 1 }]: Drawing {
+        width: 5 * root.cell;
+        height: self.width;
+        x: (root.width - self.width) / 2 + corner.x * (5.5 * root.cell + root.goes);
+        y: (root.height - self.height) / 2 + corner.y * (5.5 * root.cell + root.goes);
+        transform-rotation: index * 90deg + root.turned;
+        grid: 5;
+        lines: "M0 5V0H5";
+        color: root.ink;
+    }
+}
+
+export component ExitFull inherits RoundButton {
+    size: RoomSizes.pill-face;
+    name: @tr("Exit full screen");
+    FullMark { leaves: true; near: root.near; }
 }
