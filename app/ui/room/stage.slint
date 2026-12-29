@@ -111,13 +111,13 @@ component Big inherits Placed {
     private property <bool> mine: !root.stream.camera && root.stream.code != "" && root.stream.code == Watching.me.code;
     private property <string> their: root.mine ? @tr("Your screen") : root.stream.camera ? @tr("{}'s camera", root.stream.name) : @tr("{}'s screen", root.stream.name);
     private property <length> corner: (Watching.filled && root.alone ? 0px : root.alone ? RoomSizes.stage-corner : RoomSizes.tile-corner) * root.part;
-    private property <float> tools: root.awake || !root.alone ? 1 : 0;
+    private property <float> tools: !Watching.looks && (root.awake || !root.alone) ? 1 : 0;
     animate tools { duration: Motion.touch; }
 
     accessible-role: groupbox;
-    accessible-label: root.their;
+    accessible-label: Watching.looks ? @tr("{}, covered", root.their) : root.their;
 
-    Video { moving: root.mine && Sharing.covered ? { shape: 0 } : root.moving; corner: root.corner; loading: root.mine && Sharing.covered ? @tr("You are sharing the screen this window is on") : root.mine ? @tr("You are sharing your screen") : @tr("Loading {}", root.their); rests: root.mine; }
+    Video { moving: root.mine && Sharing.covered ? { shape: 0 } : root.moving; corner: root.corner; loading: Watching.looks ? "" : root.mine && Sharing.covered ? @tr("You are sharing the screen this window is on") : root.mine ? @tr("You are sharing your screen") : @tr("Loading {}", root.their); rests: root.mine; }
 
     // Under the controls. What is left behind is dim.
     Rectangle { border-radius: root.corner; background: Colours.ground.with-alpha(root.taken ? 0.7 : 0); animate background { duration: Motion.touch; } }
@@ -142,6 +142,7 @@ component Big inherits Placed {
     }
 
     top := Glass {
+        visible: !Watching.looks;
         x: Space.wide * root.part;
         y: Space.wide * root.part;
         tall: root.alone ? RoomSizes.pill : RoomSizes.pill-small;
@@ -166,7 +167,7 @@ component Big inherits Placed {
         height: self.preferred-height;
     }
     sound := Sound {
-        visible: !root.mine;
+        visible: !root.mine && !Watching.looks;
         x: Space.wide * root.part;
         y: parent.height - self.height - Space.wide * root.part;
         tall: root.alone ? RoomSizes.pill : RoomSizes.pill-small;
@@ -178,7 +179,7 @@ component Big inherits Placed {
         volume: root.stream.volume;
     }
     settings-pill := Glass {
-        visible: root.alone;
+        visible: root.alone && !Watching.looks;
         out property <bool> near: settings.near || full.near || menu.is-open;
         x: parent.width - self.width - Space.wide * root.part;
         y: parent.height - self.height - Space.wide * root.part;
@@ -259,7 +260,11 @@ export component Stage inherits Rectangle {
     move := TouchArea {
         changed mouse-x => { root.wake(); }
         changed mouse-y => { root.wake(); }
-        double-clicked => { Watching.filled = !Watching.filled; }
+        double-clicked => {
+            if !Watching.looks {
+                Watching.filled = !Watching.filled;
+            }
+        }
     }
     rests := Timer { running: root.moved; interval: RoomSizes.rests; triggered => { root.moved = false; } }
     // Every light is behind every picture.

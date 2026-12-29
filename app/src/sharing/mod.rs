@@ -399,6 +399,7 @@ mod tests {
         window.set_open("SOFA".into());
         let watching = Watching::get(&window);
         watching.set_stand(RoomStand::Inside);
+        watching.set_says(crate::StageSays::Start);
         watching.set_me(RoomPerson {
             code: "ME".into(),
             ..Default::default()

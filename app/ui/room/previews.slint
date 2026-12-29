@@ -30,7 +30,8 @@ component Small inherits Rectangle {
     height: RoomSizes.small-tall * root.part + root.behind;
     opacity: root.came;
     accessible-role: button;
-    accessible-label: root.stream.on-stage ? @tr("{}, on the stage", root.their) : Watching.many ? @tr("Add {}", root.inside) : @tr("Watch {}", root.inside);
+    accessible-enabled: !Watching.looks;
+    accessible-label: Watching.looks ? @tr("{}, covered", root.their) : root.stream.on-stage ? @tr("{}, on the stage", root.their) : Watching.many ? @tr("Add {}", root.inside) : @tr("Watch {}", root.inside);
     accessible-action-default => { press.act(); }
 
     if root.behind > 0: Rectangle {
@@ -63,7 +64,7 @@ component Small inherits Rectangle {
         Video { moving: root.mine && !root.stream.camera && Sharing.covered ? { shape: 0 } : root.moving; corner: RoomSizes.tile-corner * root.part; }
         Rectangle {
             border-radius: RoomSizes.tile-corner * root.part;
-            border-width: root.stream.on-stage ? RoomSizes.small-ring : Sizes.line;
+            border-width: Watching.looks ? 0px : root.stream.on-stage ? RoomSizes.small-ring : Sizes.line;
             border-color: root.stream.on-stage ? Colours.white : press.pointed ? Colours.line-lit : Colours.line;
             animate border-color { duration: Motion.touch; }
         }
@@ -95,6 +96,7 @@ component Small inherits Rectangle {
         animate ink { duration: Motion.touch; }
     }
     press := Press {
+        off: Watching.looks;
         corner: RoomSizes.tile-corner * root.part;
         moves: !root.stream.on-stage;
         done => { Watching.pick(root.stream.id); }
@@ -106,12 +108,12 @@ component Small inherits Rectangle {
         }
     }
     // What can be done with it without putting it on the stage. It stays while the mouse is on its way there.
-    private property <bool> near: (press.pointed || press.ringed || bridge.has-hover || sound.near || swap.near || many.near) && !press.moving;
+    private property <bool> near: !Watching.looks && (press.pointed || press.ringed || bridge.has-hover || sound.near || swap.near || many.near) && !press.moving;
     // Hidden, they'd still answer the mouse on its way over the stage.
     private property <bool> open;
     changed near => { root.open = root.near; }
     bridge := TouchArea {
-        enabled: press.pointed || root.near;
+        enabled: !Watching.looks && (press.pointed || root.near);
         x: 0;
         y: -RoomSizes.small-tools * root.part;
         width: front.width;

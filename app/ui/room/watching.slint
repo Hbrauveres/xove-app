@@ -34,6 +34,8 @@ export struct Moving {
     light: image,
     // How wide it is for its height. 0: nothing came yet.
     shape: float,
+    // Over all of its place while it's covered, or on its way: the picture is in it by then.
+    squares: image,
 }
 
 export struct SmallStream {
@@ -49,8 +51,10 @@ export struct SmallStream {
     sound: bool,
 }
 
-// quiet: nobody shares.
 export enum RoomStand { out, waiting, offered, full, inside }
+
+// What the stage says, with its mark. `start`: I'm in, and nobody shares. `count`: nobody told more than how many there are.
+export enum StageSays { nothing, live, empty, full, waiting, offered, start, count }
 
 // Where one taken off the stage goes in the row: before this one, or, when it `joins`, together with it.
 export struct RowPlace { at: int, joins: bool }
@@ -60,6 +64,14 @@ export struct TileAt { x: length, y: length, width: length, height: length }
 export global Watching {
     in property <RoomStand> stand;
     in property <int> queue;
+    // I'm not in the room: I only look, and see none of its streams.
+    in property <bool> looks;
+    in property <StageSays> says;
+    // Who it's about, as it's read: "Bia, Leo and Rafa".
+    in property <string> says-who;
+    in property <bool> says-many;
+    // How many wait for a seat.
+    in property <int> waiting;
     // Of the seat that's held for me: seconds left, and how many there were.
     in property <int> held;
     in property <int> held-of: 60;
@@ -125,6 +137,10 @@ export global Watching {
     callback set-corner(across: float, down: float, size: float);
     // How big the places of the streams are now.
     callback sized(big-wide: length, big-tall: length, small-wide: length, small-tall: length, corner-wide: length, corner-tall: length);
+    // Where the stage is in the window, and how far under the window's own bar.
+    callback placed(x: length, y: length, under: length);
+    // How big what the stage says is, or nothing.
+    callback said(wide: length, tall: length);
     pure callback tile(count: int, place: int, width: length, height: length, gap: length) -> TileAt;
     // Something about how it looks was chosen, and is kept.
     callback kept();
@@ -150,7 +166,7 @@ export global RoomSizes {
     out property <length> room-corner: 14px;
     out property <length> room-folded: 40px;
     out property <length> room-folded-corner: 12px;
-    out property <length> hide: 28px;
+    out property <length> hide: 30px;
     out property <length> person: 46px;
     out property <length> person-line: 17px;
     out property <length> face: 32px;
@@ -190,16 +206,71 @@ export global RoomSizes {
     out property <length> view-side: 16px;
     out property <length> menu: 260px;
     out property <length> person-menu: 260px;
-    out property <length> card: 400px;
-    out property <length> ring: 72px;
-    out property <length> ring-line: 4px;
+    // What the stage says: the space around it, between its lines, over its buttons and under each mark.
+    // How much of me shows while I only look.
+    out property <float> snoops: 0.55;
+    out property <length> says-top: 28.33px;
+    out property <length> says-side: 40px;
+    out property <length> says-foot: 31.67px;
+    out property <length> says-gap: 8.33px;
+    out property <length> says-buttons: 15px;
+    out property <length> says-rises: 4.17px;
+    out property <length> says-button: 39.17px;
+    out property <length> says-button-side: 28.33px;
+    out property <length> says-icon: 18.33px;
+    out property <length> says-title: 42.5px;
+    out property <length> says-line: 22.5px;
+    out property <length> over-faces: 6.67px;
+    out property <length> under-faces: 15px;
+    out property <length> under-queue: 18.33px;
+    out property <length> over-logo: 10.2px;
+    out property <length> under-logo: 9.8px;
     out property <length> asleep: 64px;
+    // The cloth is calm around it: half of that box, and how far from it the cloth is whole again.
+    out property <length> says-calm-wide: 141.67px;
+    out property <length> says-calm-tall: 79.17px;
+    out property <length> says-calm-lower: 27px;
+    out property <length> says-calm-fades: 200px;
+    out property <length> join: 36.67px;
+    // The live faces: how many show, how far apart, the dark around each, and the picture of its ring.
+    out property <int> live-faces: 4;
+    out property <length> live-face: 48.33px;
+    out property <length> live-face-next: 50px;
+    out property <length> live-face-gap: 5.83px;
+    out property <length> live-ring: 108.33px;
+    // The queue by the door: how many show, each one's place, and the pictures with their light around them.
+    out property <int> queue-most: 5;
+    out property <length> queue-wide: 245px;
+    out property <length> queue-tall: 53.33px;
+    out property <length> queue-aside: 46.67px;
+    out property <length> queue-person: 28.33px;
+    out property <length> queue-person-light: 108.33px;
+    out property <length> queue-person-light-tall: 126.67px;
+    out property <length> queue-first: 163.33px;
+    out property <length> queue-next: 35px;
+    out property <length> queue-inside: 212.5px;
+    out property <length> queue-hop: 2.5px;
+    out property <length> queue-door: 208.33px;
+    out property <length> queue-door-light: 40px;
+    out property <length> queue-door-above: 36.67px;
+    out property <length> queue-door-wide: 116.67px;
+    out property <length> queue-door-tall: 136.67px;
+    // The seat that's held for me. Its light is this many lines, one over the other.
+    out property <length> held: 73.33px;
+    out property <length> held-line: 2.5px;
+    out property <int> held-light: 16;
+    out property <length> held-light-next: 4.17px;
+    // LIVE beside a name, with its light, which goes this far past the row's end.
+    out property <length> live-sign-past: 1px;
+    // The two arrows that fold the names, under the mouse.
+    out property <length> fold-near: 1.25px;
+    out property <length> fold-far: 2.08px;
     // As the light is made: how many of its parts the picture has across and down, and how many are around it.
     out property <float> light-across: 128;
     out property <float> light-down: 72;
     out property <float> light-around: 38;
     // At its strongest.
-    out property <float> light: 0.6;
+    out property <float> light: 0.42;
     out property <duration> glides: 350ms;
     out property <duration> turns: 7s;
     // The controls over a stream go this long after the mouse was still.

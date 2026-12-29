@@ -1,0 +1,10 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="-48 -44 140 164">
+  <!-- The room's door, and its light on the floor. -->
+  <defs><filter id="light" filterUnits="userSpaceOnUse" x="-48" y="-44" width="140" height="164" color-interpolation-filters="sRGB"><feGaussianBlur in="SourceGraphic" stdDeviation="2" result="b0"/><feMerge result="m0"><feMergeNode in="b0"/><feMergeNode in="SourceGraphic"/></feMerge><feGaussianBlur in="m0" stdDeviation="8" result="b1"/><feFlood flood-color="#ff1a2c"/><feComposite in2="b1" operator="in" result="b1"/><feMerge result="m1"><feMergeNode in="b1"/><feMergeNode in="m0"/></feMerge><feGaussianBlur in="m1" stdDeviation="16" result="b2"/><feFlood flood-color="#ff1a2c"/><feComposite in2="b2" operator="in" result="b2"/><feMerge result="m2"><feMergeNode in="b2"/><feMergeNode in="m1"/></feMerge></filter><filter id="soft" filterUnits="userSpaceOnUse" x="-6" y="60" width="56" height="34"><feGaussianBlur stdDeviation="1.6"/></filter><linearGradient id="gone" gradientUnits="userSpaceOnUse" x1="0" y1="66" x2="0" y2="88"><stop offset="0" stop-color="#ff1f30"/><stop offset="1" stop-color="#ff1f30" stop-opacity="0"/></linearGradient></defs>
+  <g fill="none" stroke-width="2.4" stroke-linecap="butt" stroke-linejoin="miter">
+    <path d="M4 63V3H40V63" stroke="#ff1a2c" filter="url(#light)" opacity="1"/>
+    <path d="M4 63V3H40V63" stroke="#ff1f30"/>
+    <path d="M4 63V3H40V63" stroke="#ffb9bb" stroke-width=".95"/>
+    <path d="M2.5 66H5.5V88H2.5ZM38.5 66H41.5V88H38.5Z" stroke="none" fill="url(#gone)" filter="url(#soft)" opacity=".5"/>
+  </g>
+</svg>

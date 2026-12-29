@@ -51,6 +51,19 @@ export component RoundButton inherits Rectangle {
     press := Press { corner: root.border-radius; off: root.off; done => { root.clicked(); } }
 }
 
+// Folds the names. Its two arrows go a little to the left under the mouse, the first one farther.
+export component FoldButton inherits RoundButton {
+    size: RoomSizes.hide;
+    edge: true;
+    name: @tr("Hide the names");
+    for arrow in [{ lines: "M17 6l-6 6 6 6", goes: RoomSizes.fold-near }, { lines: "M11 6l-6 6 6 6", goes: RoomSizes.fold-far }]: Icon {
+        x: (root.width - self.width) / 2 - (root.near ? arrow.goes * App.part : 0px);
+        animate x { duration: Motion.flip; easing: Motion.steps-way; }
+        shape: { lines: arrow.lines };
+        size: Sizes.icon * App.part;
+    }
+}
+
 export component LiveChip inherits Rectangle {
     in property <bool> tiny;
     width: words.preferred-width + (root.tiny ? 2 * Space.tiny : 2 * Space.snug) * App.part;

@@ -8,12 +8,12 @@ import { Account, MyProfile, ProfileView } from "profile.slint";
 import { EnterCode, Gate, GatePage, GateStep } from "gate.slint";
 import { AskRow, InviteRow, Invites } from "invites.slint";
 import { RoomPage } from "room.slint";
-import { BigStream, Moving, RoomPerson, RoomSizes, RoomStand, RowPlace, SmallStream, TileAt, Watching } from "room/watching.slint";
+import { BigStream, Moving, RoomPerson, RoomSizes, RoomStand, RowPlace, SmallStream, StageSays, TileAt, Watching } from "room/watching.slint";
 import { NewRoom, RoomDialogs } from "room-dialogs.slint";
 import { RoomPicture } from "room-picture.slint";
 import { Shareable, SharePicker, Sharing, SharingStand } from "sharing.slint";
 import { Member, RoomSettings, RoomSettingsPage, SettingsPage } from "room-settings.slint";
-import { Above, App, BarAt, Brands, ButtonKind, CardAt, Cloth, Colours, Dialog, EntryKind, FadesIn, FillsScreen, Floating, GoesLive, Home, HomeAsk, HomeEvent, HomePart, HomePlan, HomeSpot, Keyboard, MarkMood, Motion, PageWave, Place, Pressed, QuietAt, Rail, RailHint, RailRoom, RoomFace, RoomStream, Scene, Sizes, Squares, TitleBar, ToastCard, ToastKind, Toasts, UnderLight, WindowButton } from "@design";
+import { Above, App, BarAt, Brands, ButtonKind, CardAt, Cloth, Colours, Dialog, EntryKind, FadesIn, FillsScreen, Floating, GoesLive, Home, HomeAsk, HomeEvent, HomePart, HomePlan, HomeSpot, Keyboard, MarkMood, Motion, OnStage, PageWave, Place, Pressed, QuietAt, Rail, RailHint, RailRoom, RoomFace, RoomStream, Scene, Sizes, Squares, TitleBar, ToastCard, ToastKind, Toasts, UnderLight, WindowButton } from "@design";
 
 // What fills the window under its bar.
 // finishing: back from the browser, and the session is on its way.
@@ -21,8 +21,8 @@ export enum Showing { opening, no-connection, too-many, crashed, sign-in, browse
 
 export { CodeEdit, Codes } from "@design";
 export { Shareable, Sharing, SharingStand }
-export { BigStream, Moving, RoomPerson, RoomSizes, RoomStand, RowPlace, SmallStream, TileAt, Watching }
-export { AskRow, Gate, GateStep, InviteRow, Invites, Account, App, BannerColour, BannerEditor, BannerKind, BannerTab, BarAt, Brands, CardAt, Floating, GoesLive, HomeAsk, HomeEvent, HomePart, HomePlan, HomeSpot, Joining, MarkMood, Member, MyProfile, NewRoom, Person, PictureEditor, Place, Pressed, ProfileView, QuietAt, RailRoom, RecentPhoto, RoomFace, RoomPicture, RoomSettings, RoomStream, Scene, SettingsPage, Squares, ToastCard, ToastKind, Toasts, UnderLight }
+export { BigStream, Moving, RoomPerson, RoomSizes, RoomStand, RowPlace, SmallStream, StageSays, TileAt, Watching }
+export { AskRow, Gate, GateStep, InviteRow, Invites, Account, App, BannerColour, BannerEditor, BannerKind, BannerTab, BarAt, Brands, CardAt, Floating, GoesLive, HomeAsk, HomeEvent, HomePart, HomePlan, HomeSpot, Joining, MarkMood, Member, MyProfile, NewRoom, OnStage, Person, PictureEditor, Place, Pressed, ProfileView, QuietAt, RailRoom, RecentPhoto, RoomFace, RoomPicture, RoomSettings, RoomStream, Scene, SettingsPage, Squares, ToastCard, ToastKind, Toasts, UnderLight }
 
 export component AppWindow inherits Window {
     in property <Showing> showing: Showing.opening;
@@ -264,7 +264,7 @@ export component AppWindow inherits Window {
     keys := FillsScreen {
         on <=> root.filled;
         Cloth {
-            on: root.showing == Showing.app && (root.open == "" || (RoomSettings.page == SettingsPage.none && !(Watching.stand == RoomStand.inside && Watching.any)));
+            on: root.showing == Showing.app && (root.open == "" || (RoomSettings.page == SettingsPage.none && !Watching.filled));
             away: root.open != "";
         }
         // The bar comes after it, so Tab gets to the window's buttons last.
@@ -272,6 +272,8 @@ export component AppWindow inherits Window {
             private property <length> top: root.full-screen ? 0px : bar.height;
             private property <length> beside: rail.x + rail.width + Sizes.page-side * App.part;
             rail := Rail {
+                // Its glass is over the light of what plays.
+                z: 1;
                 visible: !Watching.filled;
                 x: Sizes.rail-away * App.part;
                 y: parent.top;
@@ -351,8 +353,8 @@ export component AppWindow inherits Window {
                     }
                 }
             }
-            PageWave { }
-            RailHint { says: rail.says; bar: rail.x + rail.width; }
+            PageWave { z: 2; }
+            RailHint { z: 2; says: rail.says; bar: rail.x + rail.width; }
         }
         Entrance {
             private property <bool> crashed: root.reason == Showing.crashed;

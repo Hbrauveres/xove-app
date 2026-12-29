@@ -1,0 +1,202 @@
+// The marks over the words of a room that's only looked into: who is live, the queue by the door, and the seat that's
+// held for me. All of them are neon, as the LIVE sign. Their sizes are the drawing's at 1280 by 720.
+import { App, Colours, Motion, Scene, Type, Words } from "@design";
+import { RoomPerson, RoomSizes, Watching } from "watching.slint";
+
+component LiveFace inherits Rectangle {
+    in property <RoomPerson> person;
+    in property <int> nth;
+    private property <float> part: App.part;
+    private property <float> came: 0;
+    init => { root.came = 1; }
+    animate came { duration: Motion.pops; delay: root.nth * Motion.pops-next; easing: Motion.pops-way; }
+    // Its light goes round among them: up at a quarter of its turn, and down again before the next one's.
+    private property <float> turn: Scene.still ? 0 : mod(animation-tick() - root.nth * Motion.on-air-next, Motion.on-air) / Motion.on-air;
+    private property <float> lit: root.turn < 0.25 ? root.turn / 0.25 : root.turn < 0.6 ? (0.6 - root.turn) / 0.35 : 0;
+    private property <float> soft: root.lit * root.lit * (3 - 2 * root.lit);
+    width: RoomSizes.live-face-next * root.part;
+    height: RoomSizes.live-face * root.part;
+    Rectangle {
+        width: RoomSizes.live-face * root.part;
+        height: self.width;
+        opacity: clamp(root.came, 0, 1);
+        transform-scale: 0.6 + 0.4 * root.came;
+        Rectangle {
+            width: (RoomSizes.live-face + 2 * RoomSizes.live-face-gap) * root.part;
+            height: self.width;
+            border-radius: self.width / 2;
+            background: Colours.ground;
+        }
+        for picture[at] in [@image-url("marks/live-ring.svg"), @image-url("marks/live-ring-lit.svg")]: Image {
+            width: RoomSizes.live-ring * root.part;
+            height: self.width;
+            source: picture;
+            opacity: at == 0 ? 1 : root.soft;
+        }
+        Rectangle {
+            border-radius: self.width / 2;
+            background: Colours.stage-face;
+            clip: true;
+            if root.person.picture.width > 0: Image { width: 100%; height: 100%; source: root.person.picture; image-fit: cover; }
+            if root.person.picture.width == 0: Words { text: root.person.initials; style: Type.sized(Type.stage-face, root.part); }
+        }
+    }
+}
+
+// Whoever is live, each a little over the one before.
+export component LiveFaces inherits HorizontalLayout {
+    alignment: center;
+    accessible-role: none;
+    for person[index] in Watching.live: Rectangle {
+        width: index < RoomSizes.live-faces ? RoomSizes.live-face-next * App.part : 0px;
+        height: RoomSizes.live-face * App.part;
+        if index < RoomSizes.live-faces: LiveFace { person: person; nth: index; }
+    }
+}
+
+// One place in the line. The same ones go round: whoever went in comes back at the end, unseen.
+component InLine inherits Rectangle {
+    // 0 is the first one.
+    in property <int> place;
+    in property <int> count;
+    in property <bool> me;
+    // Through the door.
+    in property <bool> goes;
+    private property <float> part: App.part;
+    private property <bool> there: root.place < root.count;
+    private property <duration> way: root.goes ? Motion.walks : Motion.steps;
+    private property <float> hop: Scene.still ? 1 : mod(animation-tick() - root.place * Motion.hops-next, Motion.hops) / Motion.hops;
+    width: RoomSizes.queue-person * root.part;
+    height: RoomSizes.queue-tall * root.part;
+    x: (root.goes ? RoomSizes.queue-inside : root.there ? RoomSizes.queue-first - root.place * RoomSizes.queue-next : -RoomSizes.queue-next) * root.part;
+    animate x { duration: root.way; easing: root.goes ? Motion.walks-way : Motion.steps-way; }
+    opacity: root.goes || !root.there ? 0 : root.me ? 1 : max(0.35, 1 - 0.2 * root.place);
+    animate opacity { duration: root.goes ? Motion.arrive : Motion.home-moves; delay: root.goes ? Motion.walks - Motion.arrive : 0ms; }
+    Image {
+        // A small hop, now and then, one after the other.
+        y: (parent.height - self.height) / 2 - (root.hop < 0.05 ? root.hop / 0.05 : root.hop < 0.09 ? (0.09 - root.hop) / 0.04 : 0) * RoomSizes.queue-hop * root.part;
+        width: RoomSizes.queue-person-light * root.part;
+        height: RoomSizes.queue-person-light-tall * root.part;
+        source: root.me ? @image-url("marks/queue-me.svg") : @image-url("marks/queue-other.svg");
+    }
+}
+
+// The queue by the room's door. It only moves when the queue does: the door opens, the first one goes in, and the rest
+// take a step.
+export component QueueLine inherits Rectangle {
+    // Mine, from 1. 0: I'm not in it.
+    in property <int> place;
+    in property <int> waiting;
+    // What the words say, a step behind the queue.
+    in-out property <int> said-place;
+    in-out property <int> said-waiting;
+    private property <float> part: App.part;
+    private property <bool> open;
+    private property <bool> goes;
+    private property <int> head;
+    private property <int> count: min(RoomSizes.queue-most, max(root.said-place, root.said-waiting));
+    width: RoomSizes.queue-wide * root.part;
+    height: RoomSizes.queue-tall * root.part;
+    accessible-role: none;
+
+    init => { root.settle(); }
+    changed place => { root.follow(root.place > 0 && root.said-place > 0 && root.place < root.said-place); }
+    changed waiting => { root.follow(root.place == 0 && root.waiting < root.said-waiting); }
+    function settle() {
+        root.said-place = root.place;
+        root.said-waiting = root.waiting;
+    }
+    function follow(shorter: bool) {
+        if root.open {
+            // It's being told already, and settles on what's true by then.
+            return;
+        }
+        if shorter && !Scene.still {
+            root.open = true;
+        } else if root.place == 0 || root.place >= root.said-place || Scene.still {
+            root.settle();
+        }
+    }
+    Timer { interval: Motion.door-waits; running: root.open && !root.goes; triggered => { root.goes = true; } }
+    Timer {
+        interval: Motion.door-shuts;
+        running: root.goes;
+        triggered => {
+            root.head += 1;
+            root.goes = false;
+            root.open = false;
+            root.settle();
+        }
+    }
+    for slot in RoomSizes.queue-most + 1: InLine {
+        private property <int> from-first: mod(slot - root.head, RoomSizes.queue-most + 1);
+        place: self.from-first;
+        count: root.count;
+        me: root.said-place > 0 && self.from-first == root.said-place - 1;
+        goes: root.goes && self.from-first == 0;
+    }
+    for door in [
+        { shape: @image-url("marks/door-shut.svg"), open: false },
+        { shape: @image-url("marks/door-open.svg"), open: true },
+    ]: Image {
+        x: (RoomSizes.queue-door - RoomSizes.queue-door-light) * root.part;
+        y: -RoomSizes.queue-door-above * root.part;
+        width: RoomSizes.queue-door-wide * root.part;
+        height: RoomSizes.queue-door-tall * root.part;
+        source: door.shape;
+        opacity: door.open == root.open ? 1 : 0;
+        animate opacity { duration: Motion.flip; }
+    }
+}
+
+component Arc inherits Path {
+    in property <float> left;
+    in property <length> thick;
+    private property <angle> turn: clamp(root.left, 0, 0.9999) * 360deg;
+    // Slint keeps the whole line inside the piece: it's as much bigger, for the line to be on the ring.
+    width: RoomSizes.held * App.part + self.stroke-width;
+    height: self.width;
+    viewbox-width: 88;
+    viewbox-height: 88;
+    stroke-width: root.thick * App.part;
+    MoveTo { x: 44; y: 2; }
+    ArcTo {
+        radius-x: 42;
+        radius-y: 42;
+        x: 44 + 42 * sin(root.turn);
+        y: 44 - 42 * cos(root.turn);
+        sweep: true;
+        large-arc: root.turn > 180deg;
+    }
+}
+
+// The seat that's held for me: the ring empties with the seconds, and its colour goes with them.
+export component HeldRing inherits Rectangle {
+    private property <float> part: App.part;
+    private property <float> seconds: Watching.held;
+    animate seconds { duration: 1s; }
+    private property <float> left: clamp(root.seconds / max(1, Watching.held-of), 0, 1);
+    private property <float> red: clamp((14 - root.seconds) / 6, 0, 1);
+    private property <color> colour: Colours.held-last.mix(Colours.held-soon.mix(Colours.held-long, clamp((30 - root.seconds) / 10, 0, 1)), root.red);
+    private property <color> tube: Colours.on-bad.mix(root.colour, 0.34 - 0.2 * root.red);
+    // The last ten beat.
+    private property <float> beat: Watching.held > 10 || Scene.still ? 1 : 1 - 0.65 * mod(animation-tick(), 1s) / 1s;
+    width: RoomSizes.held * root.part;
+    height: self.width;
+    border-radius: self.width / 2;
+    background: Colours.bar-glass.with-alpha(0.75);
+    accessible-role: none;
+    Arc { left: 1; thick: RoomSizes.held-line; stroke: root.colour.mix(Colours.panel, 0.16); }
+    Rectangle {
+        opacity: root.beat;
+        // Its light, soft from the tube out.
+        for ring in RoomSizes.held-light: Arc {
+            left: root.left;
+            thick: RoomSizes.held-light-next * (1 + ring);
+            stroke: root.colour.with-alpha(0.153 * pow(0.757, 1 + ring));
+            stroke-line-cap: round;
+        }
+    }
+    Arc { left: root.left; thick: RoomSizes.held-line; stroke: root.tube; stroke-line-cap: round; }
+    Words { text: @tr("{} s", Watching.held); style: Type.sized(Type.button-big, root.part); }
+}

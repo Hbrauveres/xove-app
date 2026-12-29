@@ -1,0 +1,9 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="-48 -44 130 152">
+  <!-- Me in the queue, as the LIVE sign: the light of its tubes, the tubes, then what burns inside them. -->
+  <defs><filter id="light" filterUnits="userSpaceOnUse" x="-48" y="-44" width="130" height="152" color-interpolation-filters="sRGB"><feGaussianBlur in="SourceGraphic" stdDeviation="2" result="b0"/><feMerge result="m0"><feMergeNode in="b0"/><feMergeNode in="SourceGraphic"/></feMerge><feGaussianBlur in="m0" stdDeviation="8" result="b1"/><feFlood flood-color="#ff1a2c"/><feComposite in2="b1" operator="in" result="b1"/><feMerge result="m1"><feMergeNode in="b1"/><feMergeNode in="m0"/></feMerge><feGaussianBlur in="m1" stdDeviation="18" result="b2"/><feFlood flood-color="#ff1a2c"/><feComposite in2="b2" operator="in" result="b2"/><feMerge result="m2"><feMergeNode in="b2"/><feMergeNode in="m1"/></feMerge></filter></defs>
+  <g fill="none" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round">
+    <path d="M17 5A7 7 0 1 1 16.99 5ZM9 25H25Q29.4 25 27.9 29.2L18.7 55.2Q17 59.6 15.3 55.2L6.1 29.2Q4.6 25 9 25Z" stroke="#ff1a2c" filter="url(#light)" opacity="1"/>
+    <path d="M17 5A7 7 0 1 1 16.99 5ZM9 25H25Q29.4 25 27.9 29.2L18.7 55.2Q17 59.6 15.3 55.2L6.1 29.2Q4.6 25 9 25Z" stroke="#ff1f30"/>
+    <path d="M17 5A7 7 0 1 1 16.99 5ZM9 25H25Q29.4 25 27.9 29.2L18.7 55.2Q17 59.6 15.3 55.2L6.1 29.2Q4.6 25 9 25Z" stroke="#ffb9bb" stroke-width=".95"/>
+  </g>
+</svg>

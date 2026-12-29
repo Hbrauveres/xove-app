@@ -11,15 +11,20 @@ export component Video inherits Rectangle {
     in property <bool> rests;
     in property <length> wide: self.width;
     private property <float> shape: root.moving.shape > 0 ? root.moving.shape : 16 / 9;
-    background: Colours.panel;
+    // In squares, what's behind them shows between them, and the picture is in them once there's one.
+    private property <bool> squared: root.moving.squares.width > 0;
+    background: root.squared ? Colours.none : Colours.panel;
     border-radius: root.corner;
-    clip: true;
+    // Its squares are drawn with round corners already. Clipped, the window would keep an old picture of them.
+    clip: !root.squared;
     if root.moving.shape > 0: FadesIn {
+        visible: !root.squared;
         width: min(root.width, root.height * root.shape);
         height: self.width / root.shape;
         Image { width: 100%; height: 100%; source: root.moving.picture; image-fit: fill; }
     }
-    if root.moving.shape == 0 && root.loading != "": FadesIn {
+    if root.squared: Image { width: 100%; height: 100%; source: root.moving.squares; image-fit: fill; }
+    if root.moving.shape == 0 && root.loading != "" && !root.squared: FadesIn {
         VerticalLayout {
             alignment: center;
             spacing: Space.wide * App.part;
