@@ -65,6 +65,7 @@ fn pictures_of_the_room() {
     window.set_rooms(ModelRc::new(VecModel::from(rooms)));
     window.set_open("SOFA".into());
     window.set_in_room("SOFA".into());
+    crate::Sharing::get(&window).set_can(true);
     crate::rooms::lights(&window);
     let work = tokio::runtime::Runtime::new().unwrap();
     let (api, _) = made_up::api(|_| made_up::Answer::no(404));
