@@ -1,6 +1,5 @@
 //! Windows' own decoder, on the processor: what a friend's browser does with our frames.
-use super::seen::Seen;
-use crate::encode::Frame;
+use crate::{encode::Frame, testing::seen::Seen};
 use std::mem::ManuallyDrop;
 use windows::Win32::{
     Media::MediaFoundation::*,

@@ -1,4 +1,4 @@
-//! A small window of our own, with pictures made for it: the only thing the tests ever capture.
+//! A small window of our own, with pictures made for it.
 use crate::sources::{Source, WindowId};
 use std::{
     sync::{
@@ -48,8 +48,11 @@ impl TestWindow {
             let (size, still, busy, over) = its;
             let mut drawn = 0;
             let mut now = *size.lock().unwrap();
+            // SAFETY: Windows' own icon for a program.
+            let icon = unsafe { LoadIconW(None, IDI_APPLICATION) }.unwrap();
             let class = WNDCLASSW {
                 lpfnWndProc: Some(answer),
+                hIcon: icon,
                 lpszClassName: w!("xove-share-test"),
                 ..Default::default()
             };

@@ -8,8 +8,13 @@ publish.workspace = true
 [lints]
 workspace = true
 
+[features]
+# What the app's tests borrow from this part's.
+testing = ["dep:futures-util"]
+
 [dependencies]
 anyhow = "1"
+futures-util = { version = "0.3", default-features = false, optional = true }
 livekit = { version = "0.15.0", features = ["rustls-tls-webpki-roots"] }
 tokio = { version = "1", features = ["rt", "sync", "time"] }
 windows = { version = "0.62", features = [

@@ -5,12 +5,14 @@ mod card;
 mod encode;
 mod send;
 mod sources;
+#[cfg(any(test, feature = "testing"))]
+pub mod testing;
 #[cfg(test)]
 mod tests;
 
-pub use sources::{Photographer, Screen, ScreenId, Small, Source, Window, WindowId, screens, windows};
+pub use sources::{Photographer, Screen, ScreenId, Small, Source, Window, WindowId, icon, screens, windows};
 
-use anyhow::Result;
+use anyhow::{Context, Result};
 use capture::Capture;
 use card::Card;
 use livekit::{Room, RoomEvent, track::LocalTrack};
@@ -82,17 +84,11 @@ impl Share {
         let me = room.local_participant();
         let limits = lock(&self.common.asked).limits;
         self.hear_who_takes_it(room);
-        let mut main = None;
         for line in [&self.main, &self.low] {
-            let sent = me
-                .publish_track(LocalTrack::Video(line.track()), line.options(limits))
+            me.publish_track(LocalTrack::Video(line.track()), line.options(limits))
                 .await?;
-            main.get_or_insert(sent.sid().to_string());
         }
-        Ok(Connection {
-            participant: me.sid().to_string(),
-            track: main.unwrap_or_default(),
-        })
+        self.connection(room).context("it isn't in the room")
     }
 
     /// Until both tracks were taken once, or the room is over.
@@ -114,6 +110,17 @@ impl Share {
                 }
             }
         });
+    }
+
+    /// What the API has to know now. After a cut, the library may have sent it again as another track.
+    pub fn connection(&self, room: &Room) -> Option<Connection> {
+        let me = room.local_participant();
+        let sent = me.track_publications().into_values();
+        let main = sent.into_iter().find(|sent| sent.name() == self.main.name())?;
+        Some(Connection {
+            participant: me.sid().to_string(),
+            track: main.sid().to_string(),
+        })
     }
 
     /// Takes it out of this room. It can be sent again, there or to another.

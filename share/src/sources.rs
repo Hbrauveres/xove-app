@@ -10,11 +10,11 @@ use std::{
 };
 use windows::{
     Win32::{
-        Foundation::{CloseHandle, HWND, LPARAM, RECT},
+        Foundation::{CloseHandle, HWND, LPARAM, RECT, WPARAM},
         Graphics::{
             Dwm::{DWMWA_CLOAKED, DwmGetWindowAttribute},
             Dxgi::Common::DXGI_FORMAT_B8G8R8A8_UNORM,
-            Gdi::{EnumDisplayMonitors, GetMonitorInfoW, HDC, HMONITOR, MONITORINFO},
+            Gdi::*,
         },
         Storage::FileSystem::{GetFileVersionInfoSizeW, GetFileVersionInfoW, VerQueryValueW},
         System::Threading::{
@@ -226,12 +226,79 @@ fn description(path: &str) -> Option<String> {
     }
 }
 
-/// A small picture, 4 bytes a point: red, green, blue and 255.
+/// A small picture, 4 bytes a point: red, green, blue and how solid it is, which the three already count.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Small {
     pub width: u32,
     pub height: u32,
     pub points: Vec<u8>,
+}
+
+/// The program's icon, as its window has it.
+pub fn icon(id: WindowId) -> Option<Small> {
+    const SIDE: i32 = 32;
+    let window = id.handle();
+    // SAFETY: questions to a window that may be gone or not answer, which is waited for a moment only. Its icon stays the
+    // program's; everything made here is let go here.
+    unsafe {
+        let ask = |which: u32| {
+            let mut answer = 0;
+            let how = SMTO_ABORTIFHUNG | SMTO_BLOCK;
+            SendMessageTimeoutW(
+                window,
+                WM_GETICON,
+                WPARAM(which as usize),
+                LPARAM(0),
+                how,
+                50,
+                Some(&mut answer),
+            );
+            answer
+        };
+        let found = [ICON_BIG, ICON_SMALL2]
+            .into_iter()
+            .map(ask)
+            .find(|icon| *icon != 0);
+        let icon = found
+            .or_else(|| Some(GetClassLongPtrW(window, GCLP_HICON)).filter(|icon| *icon != 0))
+            .or_else(|| Some(GetClassLongPtrW(window, GCLP_HICONSM)).filter(|icon| *icon != 0))?;
+        let about = BITMAPINFO {
+            bmiHeader: BITMAPINFOHEADER {
+                biSize: size_of::<BITMAPINFOHEADER>() as u32,
+                biWidth: SIDE,
+                biHeight: -SIDE, // from the top
+                biPlanes: 1,
+                biBitCount: 32,
+                ..Default::default()
+            },
+            ..Default::default()
+        };
+        let page = CreateCompatibleDC(None);
+        let mut points = std::ptr::null_mut();
+        let made = CreateDIBSection(Some(page), &about, DIB_RGB_COLORS, &mut points, None, 0);
+        let small = made.ok().and_then(|picture| {
+            let before = SelectObject(page, picture.into());
+            let drawn = DrawIconEx(page, 0, 0, HICON(icon as *mut _), SIDE, SIDE, 0, None, DI_NORMAL);
+            let _ = GdiFlush();
+            let bytes = std::slice::from_raw_parts(points.cast::<u8>(), (SIDE * SIDE * 4) as usize);
+            let points = bytes
+                .as_chunks()
+                .0
+                .iter()
+                .flat_map(|[blue, green, red, clear]| [*red, *green, *blue, *clear]);
+            let points = points.collect();
+            SelectObject(page, before);
+            let _ = DeleteObject(picture.into());
+            drawn.ok()?;
+            Some(Small {
+                width: SIDE as u32,
+                height: SIDE as u32,
+                points,
+            })
+        });
+        let _ = DeleteDC(page);
+        small
+    }
 }
 
 /// Takes small pictures of windows and screens, on the card.

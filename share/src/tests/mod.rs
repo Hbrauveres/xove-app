@@ -2,14 +2,13 @@
 //! `./run test-share` does. Everything captured here is a window of the test's own.
 mod decode;
 mod room;
-mod seen;
-mod window;
 
 use crate::{
     capture::Capture,
     card::{Card, For, Scaler},
     encode::{self, Frame},
-    sources::{Photographer, Source, screens, windows},
+    sources::{Photographer, Source, icon, screens, windows},
+    testing::window::{CORNERS, TestWindow},
 };
 use decode::Decoder;
 use std::{
@@ -17,7 +16,6 @@ use std::{
     sync::Arc,
     time::{Duration, Instant},
 };
-use window::{CORNERS, TestWindow};
 use windows::Win32::Graphics::Dxgi::Common::DXGI_FORMAT_NV12;
 use xove_core::sharing::{Copy, Mode, Way};
 
@@ -226,4 +224,20 @@ fn the_list_never_has_our_own_windows() {
     );
     let sizes = screens().into_iter().map(|screen| screen.size);
     assert!(sizes.into_iter().all(|(width, height)| width > 0 && height > 0));
+}
+
+#[test]
+#[ignore = "needs a desk"]
+fn a_window_has_an_icon_or_none() {
+    let mut window = TestWindow::open(WINDOW.0 as i32, WINDOW.1 as i32);
+    let icon_of = |window: &TestWindow| icon(window.id);
+    let seen = icon_of(&window).expect("Windows' own for programs, which the test window asks for");
+    assert_eq!(seen.points.len() as u32, seen.width * seen.height * 4);
+    let (clear, solid) = (
+        seen.points.chunks(4).any(|p| p[3] == 0),
+        seen.points.chunks(4).any(|p| p[3] == 255),
+    );
+    assert!(clear && solid, "it has a shape");
+    window.close();
+    assert_eq!(icon_of(&window), None);
 }
