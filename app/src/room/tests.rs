@@ -406,10 +406,22 @@ fn a_big_one_dragged_to_the_row_leaves_the_others_and_anywhere_else_it_stays() {
         !room.says("Take Leo back to the row"),
         "nothing is left of the drag"
     );
+    let mut opened = [0.0; 4];
     drag_and(&room.window, "Leo's camera", [700.0, 660.0], || {
         assert!(room.says("Take Leo back to the row"), "said before it's let go");
         assert_eq!(big(&room).len(), 3);
+        settle();
+        opened = place(&room.window, "Drop here");
     });
+    assert!(!room.says("Drop here"));
+    let landed = place(&room.window, "Add Leo's camera");
+    assert!(
+        opened
+            .iter()
+            .zip(landed)
+            .all(|(one, other)| (one - other).abs() < 1.0),
+        "{opened:?} opened, and it's at {landed:?}"
+    );
     assert_eq!(big(&room), ["BIA screen", "RAFA screen"]);
     assert!(room.says("Add Leo's camera"), "it's in the row again");
     assert!(!room.says("Take Leo back to the row"));
@@ -582,4 +594,25 @@ fn full_screen_is_the_stage_alone_and_escape_or_the_last_stream_ends_it() {
     fill(&room);
     room.show(&now("", &["BIA", "LEO"]));
     assert!(!room.window.get_filled() && room.says("No one is sharing"));
+}
+
+#[test]
+fn the_switch_keeps_its_place_and_is_level_with_the_small_ones() {
+    let room = Watched::new();
+    let one = "One stream";
+    room.show(&now("BIA screen", &["BIA", "LEO"]));
+    let alone = place(&room.window, one);
+    room.show(&now("BIA screen,LEO camera", &["BIA", "LEO"]));
+    let middle = |[_, y, _, tall]: [f32; 4]| y + tall / 2.0;
+    let small = place(&room.window, "Watch Leo's camera");
+    assert!((middle(alone) - middle(small)).abs() < 1.0);
+    let watching = Watching::get(&room.window);
+    for folded in [true, false] {
+        watching.invoke_set_folded(folded);
+        settle();
+        assert_eq!(place(&room.window, one), alone, "folded: {folded}");
+    }
+    watching.invoke_show_all(true);
+    settle();
+    assert_eq!(place(&room.window, one), alone, "with many");
 }

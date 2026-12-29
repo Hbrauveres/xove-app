@@ -127,6 +127,24 @@ impl View {
         people
     }
 
+    /// Where a big one would be among the previews if it was taken out: before which of those there are now, and
+    /// whether it joins one of them, as their other thing.
+    pub fn place_in_row(&self, which: &Which, streams: &[Stream]) -> (usize, bool) {
+        let now = self.previews(streams);
+        if let Some(at) = now.iter().position(|theirs| theirs[0].code == which.code) {
+            return (at, true);
+        }
+        let mut after = self.clone();
+        after.take_out(which);
+        let before = after
+            .previews(streams)
+            .into_iter()
+            .take_while(|theirs| theirs[0].code != which.code)
+            .filter(|theirs| now.iter().any(|one| one[0].code == theirs[0].code))
+            .count();
+        (before, false)
+    }
+
     /// Puts it on the stage. Side by side, it comes in beside the others.
     pub fn pick(&mut self, which: Which) {
         if self.is_many() {
@@ -289,6 +307,28 @@ pub mod tests {
         assert_eq!(places(&view), ["BIA screen,BIA camera", "LEO screen"]);
         view.add(which("BIA screen"));
         assert_eq!(places(&view), ["BIA camera"], "what's side by side has none");
+    }
+
+    #[test]
+    fn one_taken_out_has_its_place_in_the_row_before_it_goes_there() {
+        let live = streams("BIA screen,LEO camera,ANA screen,BIA camera,GIL screen");
+        let mut view = View::default().after(&live);
+        view.show_all(&live);
+        let place = |view: &View, one: &str| view.place_in_row(&which(one), &live);
+        assert_eq!(place(&view, "ANA screen"), (0, false), "the row is empty");
+        view.take_out(&which("ANA screen"));
+        assert_eq!(
+            place(&view, "LEO camera"),
+            (0, false),
+            "before Ana, who came later"
+        );
+        assert_eq!(place(&view, "GIL screen"), (1, false));
+        view.take_out(&which("BIA camera"));
+        assert_eq!(
+            place(&view, "BIA screen"),
+            (1, true),
+            "with her camera, after Ana"
+        );
     }
 
     #[test]

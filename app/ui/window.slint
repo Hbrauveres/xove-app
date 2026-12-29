@@ -8,7 +8,7 @@ import { Account, MyProfile, ProfileView } from "profile.slint";
 import { EnterCode, Gate, GatePage, GateStep } from "gate.slint";
 import { AskRow, InviteRow, Invites } from "invites.slint";
 import { RoomPage } from "room.slint";
-import { BigStream, Moving, RoomPerson, RoomStand, SmallStream, TileAt, Watching } from "room/watching.slint";
+import { BigStream, Moving, RoomPerson, RoomStand, RowPlace, SmallStream, TileAt, Watching } from "room/watching.slint";
 import { NewRoom, RoomDialogs } from "room-dialogs.slint";
 import { RoomPicture } from "room-picture.slint";
 import { Member, RoomSettings, RoomSettingsPage, SettingsPage } from "room-settings.slint";
@@ -19,7 +19,7 @@ import { Above, App, BarAt, Brands, ButtonKind, CardAt, Cloth, Colours, Dialog, 
 export enum Showing { opening, no-connection, too-many, crashed, sign-in, browser, finishing, is-this-you, ask, declined, pending, profile, app }
 
 export { CodeEdit, Codes } from "@design";
-export { BigStream, Moving, RoomPerson, RoomStand, SmallStream, TileAt, Watching }
+export { BigStream, Moving, RoomPerson, RoomStand, RowPlace, SmallStream, TileAt, Watching }
 export { AskRow, Gate, GateStep, InviteRow, Invites, Account, App, BannerColour, BannerEditor, BannerKind, BannerTab, BarAt, Brands, CardAt, Floating, GoesLive, HomeAsk, HomeEvent, HomePart, HomePlan, HomeSpot, Joining, MarkMood, Member, MyProfile, NewRoom, Person, PictureEditor, Place, Pressed, ProfileView, QuietAt, RailRoom, RecentPhoto, RoomFace, RoomPicture, RoomSettings, RoomStream, Scene, SettingsPage, Squares, ToastCard, ToastKind, Toasts, UnderLight }
 
 export component AppWindow inherits Window {

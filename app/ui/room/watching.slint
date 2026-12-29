@@ -52,6 +52,9 @@ export struct SmallStream {
 // quiet: nobody shares.
 export enum RoomStand { out, waiting, offered, full, inside }
 
+// Where one taken off the stage goes in the row: before this one, or, when it `joins`, together with it.
+export struct RowPlace { at: int, joins: bool }
+
 export struct TileAt { x: length, y: length, width: length, height: length }
 
 export global Watching {
@@ -96,6 +99,7 @@ export global Watching {
     callback pick(id: string);
     callback add(id: string);
     callback take-out(id: string);
+    pure callback row-place(id: string) -> RowPlace;
     callback show-all(many: bool);
     callback hide-corner();
     callback set-sound(id: string, on: bool);
@@ -152,6 +156,8 @@ export global RoomSizes {
     out property <length> tiles-gap: 8px;
     out property <length> small-wide: 160px;
     out property <length> small-tall: 90px;
+    // The most that a stage with room to spare goes down, for its foot to be on the same line in every view.
+    out property <length> rests-lower: 24px;
     out property <length> small-gap: 10px;
     out property <length> small-row: 104px;
     out property <length> small-label: 22px;
@@ -174,7 +180,7 @@ export global RoomSizes {
     out property <float> light-across: 128;
     out property <float> light-down: 72;
     out property <float> light-around: 38;
-    out property <float> light: 0.62;
+    out property <float> light: 0.3;
     out property <duration> glides: 350ms;
     out property <duration> turns: 7s;
     // The controls over a stream go this long after the mouse was still.

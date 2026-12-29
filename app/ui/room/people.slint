@@ -194,6 +194,21 @@ component Named inherits HorizontalLayout {
     VerticalLayout { alignment: center; Count { number: root.number; } }
 }
 
+// The column's own colour. It's apart: the stage's light falls on it, and what's written is over the light.
+export component PeopleBack inherits Rectangle {
+    clip: true;
+    // Its top fades into the window: only its sides and its foot have an edge.
+    Rectangle {
+        y: -Sizes.rail-corner * App.part;
+        height: parent.height - self.y;
+        border-radius: Sizes.rail-corner * App.part;
+        border-width: Sizes.line;
+        border-color: Colours.line;
+        // With some of the cloth through it, when that's what is behind.
+        background: Colours.panel.brighter(10%).with-alpha(0.82);
+    }
+}
+
 export component PeopleColumn inherits Rectangle {
     in property <string> name;
     in property <string> letters;
@@ -212,16 +227,6 @@ export component PeopleColumn inherits Rectangle {
     accessible-role: groupbox;
     accessible-label: @tr("People in {}", root.name);
 
-    // Its top fades into the window: only its sides and its foot have an edge.
-    Rectangle {
-        y: -Sizes.rail-corner * root.part;
-        height: parent.height - self.y;
-        border-radius: Sizes.rail-corner * root.part;
-        border-width: Sizes.line;
-        border-color: Colours.line;
-        // With some of the stage's light through it.
-        background: Colours.panel.brighter(10%).with-alpha(0.82);
-    }
     Rectangle {
         y: 0;
         height: RoomSizes.top * root.part;

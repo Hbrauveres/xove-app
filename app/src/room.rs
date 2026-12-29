@@ -1,8 +1,8 @@
 //! The room I'm in: who is there, what they share, and what of it I see and hear. What it decides is in the core's
 //! `view`, `hearing`, `quality` and `people`; here it goes to the window, to the video server and to the API.
 use crate::{
-    App, AppWindow, BigStream, Moving, RoomPerson, RoomSettings, RoomStand, Scene, SettingsPage, SmallStream,
-    TileAt, Watching,
+    AppWindow, BigStream, Moving, RoomPerson, RoomSettings, RoomStand, RowPlace, Scene, SettingsPage,
+    SmallStream, TileAt, Watching,
     person::{initials, tag},
     pictures::Pictures,
     rows::arrange_by,
@@ -216,6 +216,13 @@ impl Inside {
             }
         });
         watching.on_take_out(out);
+        let this = self.clone();
+        watching.on_row_place(move |id| {
+            let state = this.0.state.borrow();
+            let place = which(&id).map(|which| state.view.place_in_row(&which, state.streams()));
+            let (at, joins) = place.unwrap_or_default();
+            RowPlace { at: at as i32, joins }
+        });
         let all = self.when(|state, many| {
             let streams = state.now.room.as_ref().map(|room| room.streams.clone());
             if many {

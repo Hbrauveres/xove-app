@@ -385,7 +385,11 @@ macro_rules! background_of {
                 let banner = scene.get_banner_of();
                 let squares = Squares::get(window);
                 let (away, goes) = (squares.get_away(), squares.get_goes());
-                let quiet = if away { squares.get_words() } else { squares.get_quiet() };
+                let quiet = if away {
+                    squares.get_words()
+                } else {
+                    squares.get_quiet()
+                };
                 let (card, bar) = (squares.get_card(), squares.get_bar());
                 let page = $crate::PageWanted {
                     home: squares.get_home(),
