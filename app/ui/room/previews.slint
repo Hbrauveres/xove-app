@@ -61,7 +61,7 @@ component Small inherits Rectangle {
         transform-rotation: press.moving ? -4deg : 0deg;
         transform-scale: press.moving ? 1.06 : press.scale;
         animate transform-rotation { duration: Motion.flip; easing: ease-out-quart; }
-        Video { moving: root.mine && !root.stream.camera && Sharing.covered ? { shape: 0 } : root.moving; corner: RoomSizes.tile-corner * root.part; }
+        Video { moving: root.mine && !root.stream.camera && Sharing.covered ? { shape: 0 } : root.moving; corner: RoomSizes.tile-corner * root.part; between: Colours.ground; }
         Rectangle {
             border-radius: RoomSizes.tile-corner * root.part;
             border-width: Watching.looks ? 0px : root.stream.on-stage ? RoomSizes.small-ring : Sizes.line;

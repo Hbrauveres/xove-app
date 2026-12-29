@@ -114,7 +114,8 @@ impl Arrivals {
             cells: Drawing::new(wgpu::Color::TRANSPARENT),
             squares: Drawing::new(wgpu::Color::TRANSPARENT),
         });
-        let off = along.at.map(|side| side.rem_euclid(along.cell));
+        // Whole points, or the gaps across wouldn't be as wide as the ones down.
+        let off = along.at.map(|side| side.rem_euclid(along.cell).round());
         let view = |of: Option<&wgpu::Texture>| {
             of.map_or_else(
                 || self.none.clone(),

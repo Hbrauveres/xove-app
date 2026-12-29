@@ -11,7 +11,7 @@ component LiveFace inherits Rectangle {
     init => { root.came = 1; }
     animate came { duration: Motion.pops; delay: root.nth * Motion.pops-next; easing: Motion.pops-way; }
     // Its light goes round among them: up at a quarter of its turn, and down again before the next one's.
-    private property <float> turn: Scene.still ? 0 : mod(animation-tick() - root.nth * Motion.on-air-next, Motion.on-air) / Motion.on-air;
+    private property <float> turn: Scene.still || !Scene.in-use ? 0 : mod(animation-tick() - root.nth * Motion.on-air-next, Motion.on-air) / Motion.on-air;
     private property <float> lit: root.turn < 0.25 ? root.turn / 0.25 : root.turn < 0.6 ? (0.6 - root.turn) / 0.35 : 0;
     private property <float> soft: root.lit * root.lit * (3 - 2 * root.lit);
     width: RoomSizes.live-face-next * root.part;
@@ -65,7 +65,7 @@ component InLine inherits Rectangle {
     private property <float> part: App.part;
     private property <bool> there: root.place < root.count;
     private property <duration> way: root.goes ? Motion.walks : Motion.steps;
-    private property <float> hop: Scene.still ? 1 : mod(animation-tick() - root.place * Motion.hops-next, Motion.hops) / Motion.hops;
+    private property <float> hop: Scene.still || !Scene.in-use ? 1 : mod(animation-tick() - root.place * Motion.hops-next, Motion.hops) / Motion.hops;
     width: RoomSizes.queue-person * root.part;
     height: RoomSizes.queue-tall * root.part;
     x: (root.goes ? RoomSizes.queue-inside : root.there ? RoomSizes.queue-first - root.place * RoomSizes.queue-next : -RoomSizes.queue-next) * root.part;
@@ -180,7 +180,7 @@ export component HeldRing inherits Rectangle {
     private property <color> colour: Colours.held-last.mix(Colours.held-soon.mix(Colours.held-long, clamp((30 - root.seconds) / 10, 0, 1)), root.red);
     private property <color> tube: Colours.on-bad.mix(root.colour, 0.34 - 0.2 * root.red);
     // The last ten beat.
-    private property <float> beat: Watching.held > 10 || Scene.still ? 1 : 1 - 0.65 * mod(animation-tick(), 1s) / 1s;
+    private property <float> beat: Watching.held > 10 || Scene.still || !Scene.in-use ? 1 : 1 - 0.65 * mod(animation-tick(), 1s) / 1s;
     width: RoomSizes.held * root.part;
     height: self.width;
     border-radius: self.width / 2;
