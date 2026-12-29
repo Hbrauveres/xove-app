@@ -351,7 +351,7 @@ impl Inside {
             let watching = Watching::get(window);
             watching.get_stand() == RoomStand::Inside && !watching.get_any() && self.shows(window)
         };
-        let size = Some(self.0.quiet.get()).filter(|_| seen);
+        let size = seen.then(|| self.0.quiet.get());
         let after = if scene.get_still() {
             Duration::ZERO
         } else {

@@ -184,6 +184,93 @@ mod tests {
     use std::pin::pin;
     use tokio::{io::AsyncReadExt, net::TcpListener};
 
+    /// Cameras from `XOVE_CAMERAS`, such as "a,b", in the room of `XOVE_LIVEKIT_TOKEN`: each is asked for, comes still
+    /// encoded, and is decoded on the graphics card. Then only one is wanted, and the others stop.
+    #[tokio::test(flavor = "multi_thread")]
+    #[ignore = "needs a video server, and someone who shares"]
+    async fn cameras_come_from_a_real_video_server() {
+        use crate::streams::{
+            Seen,
+            card::{Card, tests::drawing},
+            decoder::What,
+        };
+        use std::{
+            collections::BTreeMap,
+            sync::{Arc, Mutex},
+        };
+        use xove_core::{quality::Quality, room::Kind, view::Which};
+
+        let named = crate::setting("XOVE_CAMERAS").expect("XOVE_CAMERAS");
+        let all: Vec<_> = named
+            .split(',')
+            .map(|code| Which::new(code, Kind::Camera))
+            .collect();
+        let wants = |which: &[Which]| Wanted {
+            seen: which
+                .iter()
+                .map(|which| Seen {
+                    which: which.clone(),
+                    big: true,
+                    shown: [1280, 720],
+                    quality: Quality::Auto,
+                })
+                .collect(),
+            ..Wanted::default()
+        };
+        let drawing = tokio::task::spawn_blocking(drawing).await.unwrap();
+        let feeds = Feeds::default();
+        feeds.draw_on(drawing.as_ref().and_then(|(device, _)| Card::of(device).ok()));
+        let came: Arc<Mutex<BTreeMap<String, u32>>> = Arc::default();
+        let counts = came.clone();
+        feeds.on_picture(move |which| *counts.lock().unwrap().entry(which.code.clone()).or_default() += 1);
+        let (want, wanted) = watch::channel(wants(&all));
+        let pass = Pass::Test {
+            address: crate::setting("XOVE_LIVEKIT_URL").expect("XOVE_LIVEKIT_URL"),
+            token: crate::setting("XOVE_LIVEKIT_TOKEN").expect("XOVE_LIVEKIT_TOKEN"),
+        };
+        let watching = Watching {
+            wanted,
+            feeds: feeds.clone(),
+        };
+        let (close, closing) = tokio::sync::oneshot::channel::<()>();
+        let joined = tokio::spawn(stay_connected(
+            pass,
+            watching,
+            async {
+                let _ = closing.await;
+            },
+            |video, _| println!("{video:?}"),
+        ));
+        let look = async |seconds: u64| {
+            came.lock().unwrap().clear();
+            tokio::time::sleep(Duration::from_secs(seconds)).await;
+            came.lock().unwrap().clone()
+        };
+        look(8).await;
+        let five = look(5).await;
+        for which in &all {
+            let (came, size) = (five.get(&which.code), feeds.size(which));
+            println!("{}: {came:?} pictures in 5 s, {size:?}", which.code);
+            let what = feeds.take(which).expect("the newest one").what;
+            assert_eq!(
+                matches!(what, What::OnCard(_)),
+                drawing.is_some(),
+                "where it was decoded"
+            );
+        }
+        want.send(wants(&all[..1])).unwrap();
+        look(2).await;
+        let one = look(3).await;
+        println!("then: {one:?}");
+        close.send(()).unwrap();
+        joined.await.unwrap();
+        assert!(
+            all.iter()
+                .all(|which| five.get(&which.code).is_some_and(|came| *came > 50))
+        );
+        assert_eq!(one.keys().collect::<Vec<_>>(), [&all[0].code]);
+    }
+
     /// What every encrypted connection starts with.
     const HELLO: u8 = 0x16;
 

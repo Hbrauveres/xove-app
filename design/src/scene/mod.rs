@@ -154,7 +154,7 @@ impl Background {
                     drawn.0.plain.set(by == wgpu::DeviceType::Cpu);
                     drawn.0.banner.take();
                     if let Some(told) = drawn.0.on_card.borrow_mut().as_mut() {
-                        told(Some((device, queue)).filter(|_| !drawn.0.plain.get()));
+                        told((!drawn.0.plain.get()).then_some((device, queue)));
                     }
                 }
                 (RenderingState::RenderingTeardown, _) => {

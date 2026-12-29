@@ -130,6 +130,14 @@ export XOVE_VIDEOS='C:\Users\you\Videos\xove' WSLENV=XOVE_PICTURES:XOVE_VIDEOS
 ./run test -p xove pictures_of_the_room -- --ignored --nocapture
 ```
 
+To see video come from a real server, share from it with [LiveKit's own tool](https://github.com/livekit/livekit-cli), `lk perf load-test --video-publishers 6 --video-codec h264 --identity-prefix cam`, and make a token that may watch in the same room. The test counts the pictures and says where they were decoded. It plays no sound:
+
+```bash
+export XOVE_LIVEKIT_URL=ws://127.0.0.1:7880 XOVE_LIVEKIT_TOKEN=… XOVE_CAMERAS=cam_pub_0,cam_pub_1
+export WSLENV=XOVE_LIVEKIT_URL:XOVE_LIVEKIT_TOKEN:XOVE_CAMERAS
+./run test -p xove cameras_come -- --ignored --nocapture
+```
+
 To measure how evenly Home and a room's page move, this does everything a person does there, for half a minute, and says how long it took between two frames. After a change to either, compare it with `main`:
 
 ```bash

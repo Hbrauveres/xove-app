@@ -342,7 +342,7 @@ impl Bridge {
 }
 
 #[cfg(test)]
-mod tests {
+pub mod tests {
     use super::super::decoder::{
         Codec, Decoder, What,
         tests::{LEFT, RIGHT, is_near, sample},
@@ -351,7 +351,7 @@ mod tests {
     use std::sync::mpsc;
 
     /// The graphics card, as Slint opens it. None on a computer without one.
-    fn drawing() -> Option<(wgpu::Device, wgpu::Queue)> {
+    pub fn drawing() -> Option<(wgpu::Device, wgpu::Queue)> {
         if !xove_design::has_graphics_card() {
             return None;
         }
