@@ -300,6 +300,7 @@ export component AppWindow inherits Window {
                     Home {
                         rooms: root.rooms;
                         plan: root.home-plan;
+                        away: Gate.step != GateStep.none;
                         asks: root.home-asks;
                         earlier: root.home-earlier;
                         in-room: root.seated ? root.in-room : "";
