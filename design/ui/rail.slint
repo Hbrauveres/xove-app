@@ -218,10 +218,12 @@ component RoomSpot inherits Spot {
     private property <bool> glows;
     private property <image> none;
     private property <color> colour: root.glows ? UnderLight.tone(root.room.picture) : Colours.logo-red;
-    // Whole pixels of the screen, right against the picture: between two, the tube turns grey.
+    // The tube, and the dark line that keeps it apart from the picture, whatever its colours. Whole pixels of the
+    // screen: between two, both turn grey.
     private property <length> to-x: Math.round(root.absolute-position.x / 1phx) * 1phx - root.absolute-position.x;
     private property <length> to-y: Math.round(root.absolute-position.y / 1phx) * 1phx - root.absolute-position.y;
     private property <length> tube: Math.round(Sizes.rail-here * root.part / 1phx) * 1phx;
+    private property <length> gap: max(1, Math.round(Sizes.rail-here-gap * root.part / 1phx)) * 1phx;
     // It blinks on, as neon does, and goes out little by little.
     private property <float> way: root.in-it ? 1 : 0;
     animate way { duration: Motion.strikes; }
@@ -248,14 +250,14 @@ component RoomSpot inherits Spot {
     }
     // The room I'm in is in a neon frame of its picture's colour.
     Rectangle {
-        x: root.to-x - root.tube;
-        y: root.to-y - root.tube;
-        width: parent.width + 2 * root.tube;
+        x: root.to-x - root.tube - root.gap;
+        y: root.to-y - root.tube - root.gap;
+        width: parent.width + 2 * (root.tube + root.gap);
         height: self.width;
         border-radius: Sizes.rail-here-corner * root.part;
         border-width: root.tube;
         border-color: Colours.glass(root.colour);
-        background: Colours.panel;
+        background: root.colour.mix(Colours.panel, Colours.rail-here-gap);
         drop-shadow-blur: Sizes.rail-here-out * root.part;
         drop-shadow-color: root.colour.with-alpha(Colours.toast-glow-out);
         opacity: root.tube-light;
@@ -274,7 +276,7 @@ component RoomSpot inherits Spot {
         border-radius: root.corner;
         clip: true;
         transform-scale: root.grown;
-        Image { width: 100%; height: 100%; source: root.room.picture; image-fit: cover; }
+        Image { width: 100%; height: 100%; source: UnderLight.fitted(root.room.picture, Math.round(root.width / 1phx)); image-fit: cover; }
         Rectangle {
             background: Colours.veil-line;
             opacity: root.lit ? 1 : 0;

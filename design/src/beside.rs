@@ -12,9 +12,10 @@ const READ: usize = 16;
 /// Colours are put together by their hue, in this many groups: the one with the most colour gives the edge's.
 const HUES: usize = 12;
 /// Less colour than this, all together, is none.
-const PLAIN: f32 = 0.012;
-/// How bright the edge's colour is made.
+const PLAIN: f32 = 0.003;
+/// How bright the edge's colour is made, and how far from grey at least: a pale photo's light has a colour too.
 const BRIGHT: f32 = 0.88;
+const CLEAR: f32 = 0.55;
 
 /// The room in the glow's picture, and how far the glow goes past it. `rail.slint` has the same shape.
 const ROOM: usize = 30;
@@ -78,6 +79,25 @@ pub fn glow_around(picture: Option<&Picture>) -> Picture {
     made
 }
 
+/// The square in the picture's middle in this many points on each side, each the average of what it covers: the graphics
+/// card only looks at a few of them, and a photo made that small comes out grainy. A smaller picture stays as it is.
+pub fn fitted(picture: &Picture, side: usize) -> Picture {
+    let (wide, tall) = (picture.width() as usize, picture.height() as usize);
+    let whole = wide.min(tall);
+    if side == 0 || whole <= side {
+        return picture.clone();
+    }
+    let part = |at: usize, from: usize| from + at * whole / side..from + (at + 1) * whole / side;
+    let mut made = Picture::new(side as u32, side as u32);
+    for (index, to) in made.make_mut_slice().iter_mut().enumerate() {
+        let columns = part(index % side, (wide - whole) / 2);
+        let rows = part(index / side, (tall - whole) / 2);
+        let [r, g, b, a] = average(picture, &columns, &rows).map(|part| (part * 255.0).round() as u8);
+        *to = Rgba8Pixel { r, g, b, a };
+    }
+    made
+}
+
 /// The square in the picture's middle, as the bar shows it. None when it's too small to have one.
 fn read(picture: &Picture) -> Option<[[f32; 3]; READ * READ]> {
     let (wide, tall) = (picture.width() as usize, picture.height() as usize);
@@ -124,7 +144,9 @@ fn main_colour(read: &[[f32; 3]]) -> [f32; 3] {
         return WHITE;
     }
     let colour = sum.map(|part| part / whole);
-    colour.map(|part| part * BRIGHT / ends(colour).0)
+    let (most, least) = ends(colour);
+    let more = (CLEAR * most / (most - least)).max(1.0);
+    colour.map(|part| (most - (most - part) * more) * BRIGHT / most)
 }
 
 /// The picture's colours as a light: stronger, and bright enough to be seen around a dark picture.
@@ -172,6 +194,28 @@ mod tests {
         });
         let [r, g, b] = tone(Some(&sea));
         assert!(b > 215 && r < 60 && g < 80, "{r} {g} {b}");
+    }
+
+    #[test]
+    fn a_pale_photo_gives_a_clear_colour() {
+        // Greys with a little green in them, as grass on a dull day.
+        let [r, g, b] = tone(Some(&picture(|_, _| [110, 125, 75])));
+        assert!(g > 215 && b < 110 && r < g, "{r} {g} {b}");
+    }
+
+    #[test]
+    fn a_picture_is_made_small_from_all_of_it() {
+        // Lines of one point, and no colour of them is lost.
+        let lines = picture(|x, _| if x % 2 == 0 { [200, 0, 0] } else { [0, 0, 200] });
+        let small = fitted(&lines, 32);
+        assert_eq!((small.width(), small.height()), (32, 32));
+        assert!(
+            small
+                .as_slice()
+                .iter()
+                .all(|point| (point.r, point.b, point.a) == (100, 100, 255))
+        );
+        assert_eq!(fitted(&lines, 200).width(), 96, "never bigger");
     }
 
     #[test]

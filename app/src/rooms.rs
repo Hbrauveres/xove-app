@@ -165,7 +165,22 @@ fn lights(window: &AppWindow) {
         Image::from_rgba8_premultiplied(xove_design::glow_around(picture))
     }));
     lights.on_tone(once_each(xove_design::tone_of));
+    // The bar and Home show it in two sizes, and a window can go from one screen to another.
+    let sizes: RefCell<HashMap<i32, Made>> = RefCell::default();
+    lights.on_fitted(move |picture, points| {
+        let mut sizes = sizes.borrow_mut();
+        let small = sizes.entry(points).or_insert_with(|| {
+            Box::new(once_each(move |picture| {
+                let small = picture.map(|picture| xove_design::fitted(picture, points as usize));
+                small.map(Image::from_rgba8_premultiplied).unwrap_or_default()
+            }))
+        });
+        small(picture)
+    });
 }
+
+/// Makes a picture of another.
+type Made = Box<dyn Fn(Image) -> Image>;
 
 /// What `make` makes of a picture, worked out once for each. Slint asks again whenever anything of a room changes, and
 /// its picture is seldom what did.

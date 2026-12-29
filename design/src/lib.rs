@@ -10,7 +10,7 @@ mod toasts;
 
 pub use ambilight::{Grid, Picture, ambilight};
 pub use banner::{Hsv, Kept, MOST, Palette, Random, Spot, colour, drawn, from_code, written};
-pub use beside::{glow_around, tone_of, tones_of};
+pub use beside::{fitted, glow_around, tone_of, tones_of};
 pub use home::{MOVED, Part, Plan, Seen, Spot as RoomSpot, Taken, Turns, WENT_LIVE, plan, without_colour};
 pub use scene::{
     Background, Drawn, Goes, Look, Mood, PageDrawn, PageWanted, Wanted, small_logo, whole_banner,
@@ -97,6 +97,12 @@ pub fn lights_of_roomed(window: &Roomed) {
     lights.on_without_colour(|picture| {
         let grey = picture.to_rgba8_premultiplied().as_ref().map(without_colour);
         grey.map(Image::from_rgba8_premultiplied).unwrap_or_default()
+    });
+    lights.on_fitted(|picture, points| {
+        let small = picture
+            .to_rgba8_premultiplied()
+            .map(|picture| fitted(&picture, points as usize));
+        small.map(Image::from_rgba8_premultiplied).unwrap_or_default()
     });
     lights.on_around(|picture| {
         let picture = picture.to_rgba8_premultiplied();

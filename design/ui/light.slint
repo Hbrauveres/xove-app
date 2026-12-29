@@ -1,8 +1,10 @@
-// The light a room's picture gives, made from it.
+// What's made from a room's picture: itself as small as it's shown, and the light it gives.
 export global UnderLight {
     // It without its colours, for a room with nobody in it (`home.rs`).
     pure callback without-colour(picture: image) -> image;
     // Around it in the bar, and the colour of the bar's edge beside it (`beside.rs`).
     pure callback around(picture: image) -> image;
     pure callback tone(picture: image) -> color;
+    // The square in its middle, this many of the screen's points on each side.
+    pure callback fitted(picture: image, points: int) -> image;
 }

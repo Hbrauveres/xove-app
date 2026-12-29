@@ -34,17 +34,18 @@ component RoomPicture inherits Rectangle {
     // Without its colours.
     in property <bool> colourless;
     private property <float> part: App.part;
+    private property <image> small: UnderLight.fitted(root.room.picture, Math.round(root.width / 1phx));
     width: Sizes.home-photo * root.part;
     height: self.width;
     border-radius: Sizes.rail-room-corner * root.part;
     background: Colours.raised;
     clip: true;
     if root.room.picture.width > 0: Rectangle {
-        Image { width: 100%; height: 100%; source: UnderLight.without-colour(root.room.picture); image-fit: cover; opacity: Sizes.home-offline; }
+        Image { width: 100%; height: 100%; source: UnderLight.without-colour(root.small); image-fit: cover; opacity: Sizes.home-offline; }
         Image {
             width: 100%;
             height: 100%;
-            source: root.room.picture;
+            source: root.small;
             image-fit: cover;
             opacity: root.colourless ? 0 : 1;
             animate opacity { duration: Motion.glide; }
