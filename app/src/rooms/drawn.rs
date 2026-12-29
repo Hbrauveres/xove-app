@@ -229,6 +229,7 @@ fn gate_for(window: &AppWindow, name: &str) {
     gate.set_again("23 hours".into());
     gate.set_why("Someone already used this invite.".into());
     gate.set_step(match name {
+        "gate-mine" => GateStep::Mine,
         "gate-invite" => GateStep::Invite,
         "gate-door" => GateStep::Door,
         "gate-wrong" => GateStep::Wrong,
@@ -302,6 +303,7 @@ fn pictures_of_rooms() {
                 "invites-moderator",
                 "add",
                 "enter",
+                "gate-mine",
                 "gate-invite",
                 "gate-door",
                 "gate-wrong",

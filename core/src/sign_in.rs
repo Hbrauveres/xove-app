@@ -1,4 +1,4 @@
-//! Signing in through the person's own browser: what it opens, which link answers it, and the session it brings.
+//! What comes back from the browser. Mostly it's signing in through the person's own browser: what it opens, which link answers it, and the session it brings.
 //!
 //! The app makes a secret and sends only its fingerprint through the browser. The link that comes back holds a code
 //! that's worth nothing without the secret, so it doesn't matter who else sees it.
@@ -48,11 +48,21 @@ pub enum Failed {
     NotReached,
 }
 
+/// The code in a link that people send each other.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Sent {
+    pub code: String,
+    /// To an invite, and not to a room.
+    pub invite: bool,
+}
+
 /// What the window has to do.
 #[derive(Debug, PartialEq, Eq)]
 pub enum Do {
     OpenBrowser(Url),
     ComeForward,
+    /// Someone followed a link to an invite or a room. Any site can open one: it's only shown.
+    Show(Sent),
     Say(Failed),
 }
 
@@ -184,7 +194,7 @@ impl<D: Door> Work<D> {
                 }
                 Some(Ask::Cancel) => self.over(),
                 Some(Ask::Link(link)) => {
-                    self.send(Do::ComeForward);
+                    self.came(&link);
                     let answer = read(&link, &self.scheme);
                     if answer.is_some() {
                         self.tabs = self.tabs.saturating_sub(1);
@@ -203,12 +213,24 @@ impl<D: Door> Work<D> {
         }
     }
 
+    /// Any link brings it forward, and one that's sent between people is shown.
+    fn came(&self, link: &str) {
+        self.send(Do::ComeForward);
+        if let Some(sent) = sent(link, &self.scheme) {
+            self.send(Do::Show(sent));
+        }
+    }
+
     async fn finish(&mut self, code: &str) {
         let Some(one) = &self.under_way else { return };
         self.tell.send_replace(Step::Finishing);
         let answer = self.door.trade(code, &one.secret).await;
         // What was asked meanwhile was for the one that has just ended.
-        while self.asked.try_recv().is_ok() {}
+        while let Ok(ask) = self.asked.try_recv() {
+            if let Ask::Link(link) = ask {
+                self.came(&link);
+            }
+        }
         match answer {
             Ok(()) => {
                 (self.under_way, self.tabs, self.another) = (None, 0, false);
@@ -251,27 +273,48 @@ impl<D: Door> Work<D> {
     }
 }
 
-/// The code in a link of ours, or why there's none. `None` for any other link.
-fn read(link: &str, scheme: &str) -> Option<Result<String, Failed>> {
+/// What a link of ours is about, and the one thing it says. `None` for any other link.
+fn parts(link: &str, scheme: &str) -> Option<(String, String, String)> {
     let link = Url::parse(link).ok()?;
     // Browsers may add the `/`.
     let ours = link.scheme() == scheme
-        && link.host_str() == Some("signed-in")
         && matches!(link.path(), "" | "/")
         && link.port().is_none()
-        && link.username().is_empty();
-    if !ours {
+        && link.username().is_empty()
+        && link.password().is_none();
+    let mut said = link.query_pairs();
+    match (said.next(), said.next()) {
+        (Some((name, value)), None) if ours => {
+            Some((link.host_str()?.into(), name.into_owned(), value.into_owned()))
+        }
+        _ => None,
+    }
+}
+
+/// A code is 8 letters and digits. The API says what it opens.
+fn sent(link: &str, scheme: &str) -> Option<Sent> {
+    let (about, name, code) = parts(link, scheme)?;
+    let invite = match about.as_str() {
+        "invite" => true,
+        "room" => false,
+        _ => return None,
+    };
+    let is_code = code.len() == 8 && code.bytes().all(|letter| letter.is_ascii_alphanumeric());
+    (name == "code" && is_code).then(|| Sent {
+        code: code.to_ascii_uppercase(),
+        invite,
+    })
+}
+
+/// The code of a sign-in, or why there's none. `None` for any other link.
+fn read(link: &str, scheme: &str) -> Option<Result<String, Failed>> {
+    let (about, name, value) = parts(link, scheme)?;
+    if about != "signed-in" {
         return None;
     }
-    let mut parts = link.query_pairs();
-    let (Some((name, value)), None) = (parts.next(), parts.next()) else {
-        return None;
-    };
     let plain = |c: char| c.is_ascii_alphanumeric() || matches!(c, '-' | '_');
-    match &*name {
-        "code" if (16..=256).contains(&value.len()) && value.chars().all(plain) => {
-            Some(Ok(value.into_owned()))
-        }
+    match name.as_str() {
+        "code" if (16..=256).contains(&value.len()) && value.chars().all(plain) => Some(Ok(value)),
         "error" if value == "email-not-verified" => Some(Err(Failed::EmailNotVerified)),
         "error" => Some(Err(Failed::NotCompleted)),
         _ => None,
@@ -518,6 +561,44 @@ mod tests {
     }
 
     #[tokio::test(start_paused = true)]
+    async fn a_link_to_an_invite_or_a_room_is_only_shown() {
+        let mut here = here().await;
+        here.desk.start();
+        pass(0).await;
+        here.opened();
+        for (link, invite) in [
+            ("xove-dev://invite?code=K7Q2PX9M", true),
+            ("xove-dev://room/?code=k7q2px9m", false),
+        ] {
+            here.link(link).await;
+            let code = "K7Q2PX9M".into();
+            assert_eq!(here.to_do.try_recv(), Ok(Do::Show(Sent { code, invite })));
+            assert_eq!(here.step(), Step::Browser, "the sign-in goes on");
+        }
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn a_link_to_a_room_isnt_lost_while_a_sign_in_ends() {
+        let mut here = here().await;
+        here.desk.start();
+        pass(0).await;
+        here.opened();
+        // Both wait at once: the second is there while the first is traded.
+        here.desk.link(format!("xove-dev://signed-in?code={CODE}"));
+        here.desk.link("xove-dev://room?code=K7Q2PX9M".into());
+        pass(0).await;
+        let sent = Sent {
+            code: "K7Q2PX9M".into(),
+            invite: false,
+        };
+        let mut shown = false;
+        while let Ok(what) = here.to_do.try_recv() {
+            shown |= what == Do::Show(sent.clone());
+        }
+        assert!(shown);
+    }
+
+    #[tokio::test(start_paused = true)]
     async fn any_other_link_changes_nothing() {
         let mut here = here().await;
         here.desk.start();
@@ -535,6 +616,16 @@ mod tests {
             format!("xove-dev://signed-in?code={CODE}&error=x"),
             format!("xove-dev://signed-in/more?code={CODE}"),
             format!("xove-dev://signed-out?code={CODE}"),
+            format!("xove-dev://invite?code={CODE}"),
+            "xove-dev://open".into(),
+            "xove-dev://invite?code=K7Q2-PX9M".into(),
+            "xove-dev://invite?code=K7Q2PX9".into(),
+            "xove-dev://invite?code=K7Q2PX9M&go=1".into(),
+            "xove-dev://invite?go=K7Q2PX9M".into(),
+            "xove-dev://invite/K7Q2PX9M".into(),
+            "xove-dev://room?code=../../me".into(),
+            "xove-dev://delete?code=K7Q2PX9M".into(),
+            "xove://invite?code=K7Q2PX9M".into(),
             format!("xove-dev://me@signed-in?code={CODE}"),
             format!("xove://signed-in?code={CODE}"),
             format!("https://signed-in?code={CODE}"),

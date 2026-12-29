@@ -22,6 +22,12 @@ pub fn for_whom(window: &AppWindow, email: &str) {
     }
 }
 
+/// A code from a link goes in the request of whoever is signed in, whose screen this may not be yet.
+pub fn invited(window: &AppWindow, email: &str, code: &str) {
+    for_whom(window, email);
+    Joining::get(window).set_invite(code.into());
+}
+
 pub fn connect(window: &AppWindow, work: &Handle, api: &Api, core: &Core) {
     let joining = Joining::get(window);
     joining.on_wrong(|message| said(rules::message(&message)));

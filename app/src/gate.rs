@@ -1,23 +1,41 @@
 //! Getting into a room with a code, and what the API says to me once: who asks to join, and what I was answered.
 use crate::{
-    AppWindow, Gate, GateStep, NewRoom, SettingsPage, join::words, person::decoded, photo::FACE, rooms,
+    AppWindow, Gate, GateStep, NewRoom, SettingsPage,
+    join::{self, words},
+    person::decoded,
+    photo::FACE,
+    rooms,
 };
-use slint::{ComponentHandle, Global, Image, Weak};
-use std::{cell::Cell, rc::Rc};
-use tokio::{runtime::Handle, sync::watch};
+use slint::{ComponentHandle, Global, Image, Model, Weak};
+use std::{
+    cell::{Cell, RefCell},
+    rc::Rc,
+};
+use tokio::{
+    runtime::Handle,
+    sync::{Notify, watch},
+};
 use xove_core::{
     api::{Api, Problem},
     coming_in::{Door, InvitedTo, Opens},
     event::Tell,
     live::Core,
-    now::{Link, Now},
+    now::{Link, Now, Opening},
     rooms::letters,
-    rules, since,
+    rules,
+    sign_in::Sent,
+    since,
 };
-use xove_design::ToastLine;
+use xove_design::{Picture, ToastLine};
 
 const NOT_DONE: &str = "Couldn't reach Xovê. Try again.";
 const TOO_MANY: &str = "Too many tries. Wait a minute.";
+
+struct Kept {
+    sent: Sent,
+    /// Who has it in their request for access. Someone else may sign in instead.
+    given: Option<String>,
+}
 
 #[derive(Clone)]
 struct Way {
@@ -27,6 +45,11 @@ struct Way {
     toasts: ToastLine,
     /// Another one for each person: an answer to what someone else asked is dropped.
     whose: Rc<Cell<u32>>,
+    /// Another one for each code that's looked up: only the last answer counts.
+    looks: Rc<Cell<u32>>,
+    /// From a link, until Xovê is open for whoever is signed in. Only the last one counts.
+    sent: Rc<RefCell<Option<Kept>>>,
+    came: Rc<Notify>,
 }
 
 pub fn connect(window: &AppWindow, work: &Handle, api: &Api, core: &Core, toasts: &ToastLine) {
@@ -41,6 +64,9 @@ fn way(window: &AppWindow, work: &Handle, api: &Api, toasts: &ToastLine) -> Way 
         api: api.clone(),
         toasts: toasts.clone(),
         whose: Rc::default(),
+        looks: Rc::default(),
+        sent: Rc::default(),
+        came: Rc::default(),
     };
     let gate = Gate::get(window);
     let here = way.clone();
@@ -48,6 +74,30 @@ fn way(window: &AppWindow, work: &Handle, api: &Api, toasts: &ToastLine) -> Way 
         // Now, and not when the asking starts: a second press comes sooner.
         here.gate(|_, gate| gate.set_looking(true));
         here.later(Way::look);
+    });
+    let here = way.clone();
+    gate.on_sent(move |code, invite| {
+        let code = code.into();
+        here.sent.replace(Some(Kept {
+            sent: Sent { code, invite },
+            given: None,
+        }));
+        here.came.notify_one();
+    });
+    let here = way.clone();
+    gate.on_enter_mine(move || {
+        let code = here.code();
+        let mine = here.gate(|window, _| {
+            let mine = window.get_rooms().iter().any(|room| room.code == code.as_str());
+            if mine {
+                window.invoke_go(code.as_str().into(), SettingsPage::None);
+            }
+            mine
+        });
+        // I was removed while the card showed: it says where I stand now.
+        if mine == Some(false) {
+            here.later(move |here| here.follow_link(Sent { code, invite: false }));
+        }
     });
     let here = way.clone();
     gate.on_go_in(move || {
@@ -114,31 +164,16 @@ impl Way {
 
     /// From the dialog: what the code opens, or why it opens nothing, which stays in the dialog.
     async fn look(self) {
-        let whose = self.whose.get();
+        let last = self.looks_up();
         let code = self.gate(|_, gate| gate.get_written()).unwrap_or_default();
         let asked = code.to_string();
         self.gate(|_, gate| gate.set_not_found("".into()));
-        let answer = self
-            .ask(async move |api| {
-                let opens = api.what_opens(&asked).await?;
-                let path = match &opens {
-                    Opens::Invite(to) => &to.picture,
-                    Opens::Door(door) => &door.picture,
-                };
-                // A picture that can't be read is no reason to stay out.
-                let bytes = match path {
-                    Some(path) => api.picture(path).await.ok(),
-                    None => None,
-                };
-                let made = tokio::task::spawn_blocking(move || decoded(&bytes?, Some(FACE[0])));
-                Ok((opens, made.await.ok().flatten()))
-            })
-            .await;
-        if self.whose.get() != whose {
+        let answer = self.ask(async move |api| seen(api, &asked, true).await).await;
+        if !last() {
             return;
         }
         self.gate(|window, gate| {
-            // The dialog can't be closed meanwhile, but what's written can change: then it's asked again.
+            // What's written can change meanwhile: then it's asked again.
             gate.set_looking(false);
             if gate.get_written() != code {
                 return;
@@ -148,12 +183,78 @@ impl Way {
                 Ok((opens, picture)) => {
                     window.invoke_close_code();
                     gate.set_code(code);
-                    gate.set_picture(picture.map(Image::from_rgba8_premultiplied).unwrap_or_default());
-                    gate.set_message("".into());
-                    show(window, opens);
+                    show(window, opens, picture, false);
                 }
             }
         });
+    }
+
+    /// Whether it's still the last code looked up, by the same person.
+    fn looks_up(&self) -> impl Fn() -> bool + use<> {
+        self.looks.set(self.looks.get() + 1);
+        let (looks, look) = (self.looks.clone(), self.looks.get());
+        let (whose, me) = (self.whose.clone(), self.whose.get());
+        move || looks.get() == look && whose.get() == me
+    }
+
+    /// From a link, once Xovê is open. It shows the room, also one I'm in, and waits for a press: any site can open one.
+    async fn follow_link(self, sent: Sent) {
+        let last = self.looks_up();
+        self.gate(|window, gate| {
+            gate.set_looking(false);
+            window.invoke_close_code();
+        });
+        let asked = sent.code.clone();
+        let answer = self
+            .ask(async move |api| seen(api, &asked, sent.invite).await)
+            .await;
+        if !last() {
+            return;
+        }
+        self.gate(|window, gate| match answer {
+            Ok((opens, picture)) => {
+                gate.set_code(sent.code.into());
+                show(window, opens, picture, true);
+            }
+            // The step comes with the going: what isn't saved may keep me where I am.
+            Err(Problem::Refused(why)) => {
+                gate.set_busy(false);
+                gate.set_failed("".into());
+                gate.set_why(why.into());
+                window.invoke_go_to_gate(GateStep::Wrong);
+            }
+            // It can be tried again from where a code is written.
+            Err(problem) => {
+                window.invoke_ask_for_code();
+                gate.set_written(sent.code.into());
+                gate.set_not_found(why(problem).into());
+            }
+        });
+    }
+
+    /// Whoever isn't a member yet finds an invite's code in their request. A room's waits until they are.
+    fn follow_sent(&self, now: &Now) {
+        let opening = now.opening();
+        let mut kept = self.sent.borrow_mut();
+        if opening == Opening::Done && now.link == Link::Live {
+            if let Some(kept) = kept.take() {
+                self.later(move |here| here.follow_link(kept.sent));
+            }
+            return;
+        }
+        let Some(me) = &now.me else { return };
+        let given = |kept: &Kept| kept.given.as_ref() == Some(&me.code);
+        match opening {
+            Opening::MayAsk { .. } => {
+                if let Some(kept) = kept.as_mut().filter(|kept| kept.sent.invite && !given(kept)) {
+                    kept.given = Some(me.code.clone());
+                    self.gate(|window, _| join::invited(window, &me.email, &kept.sent.code));
+                }
+            }
+            // It went with their request.
+            Opening::Asked => drop(kept.take_if(|kept| given(kept))),
+            _ => {}
+        }
     }
 
     async fn go_in(self) {
@@ -310,17 +411,54 @@ impl Way {
                 self.later(Self::look_again);
             }
             link = now.link;
-            if news.changed().await.is_err() {
-                return;
+            self.follow_sent(&now);
+            tokio::select! {
+                changed = news.changed() => if changed.is_err() { return },
+                () = self.came.notified() => {}
             }
         }
     }
 }
 
-fn show(window: &AppWindow, opens: Opens) {
+/// What a code opens, and the picture of its room.
+/// `invite`: it may be an invite's.
+async fn seen(api: Api, code: &str, invite: bool) -> Result<(Opens, Option<Picture>), Problem> {
+    let opens = if invite {
+        api.what_opens(code).await?
+    } else {
+        api.opens_a_room(code).await?
+    };
+    let path = match &opens {
+        Opens::Invite(to) => &to.picture,
+        Opens::Door(door) => &door.picture,
+    };
+    // One that can't be read is no reason to stay out.
+    let bytes = match path {
+        Some(path) => api.picture(path).await.ok(),
+        None => None,
+    };
+    let made = tokio::task::spawn_blocking(move || decoded(&bytes?, Some(FACE[0])));
+    Ok((opens, made.await.ok().flatten()))
+}
+
+/// `asks`: also before opening a room I'm in.
+fn show(window: &AppWindow, opens: Opens, picture: Option<Picture>, asks: bool) {
     let gate = Gate::get(window);
+    gate.set_picture(picture.map(Image::from_rgba8_premultiplied).unwrap_or_default());
+    gate.set_message("".into());
+    let (Opens::Invite(InvitedTo { room, name, .. }) | Opens::Door(Door { room, name, .. })) = &opens;
     gate.set_failed("".into());
     gate.set_busy(false);
+    if let Some(room) = room.as_ref().filter(|_| asks) {
+        // I'm looking at it already.
+        if window.get_open() != room.as_str() {
+            gate.set_code(room.as_str().into());
+            gate.set_name(name.as_str().into());
+            gate.set_letters(letters(name).into());
+            window.invoke_go_to_gate(GateStep::Mine);
+        }
+        return;
+    }
     match opens {
         Opens::Invite(to) => {
             if let Some(room) = to.room {
@@ -383,7 +521,7 @@ pub mod tests {
         signing,
     };
     use i_slint_backend_testing::ElementHandle;
-    use slint::{Model, ModelRc, VecModel};
+    use slint::{ModelRc, VecModel};
     use std::{
         rc::Rc,
         sync::{
@@ -670,6 +808,140 @@ pub mod tests {
             xove.now(|now| *now = Now::default());
             until("it's empty", || gate.get_step() == GateStep::None).await;
             assert_eq!((gate.get_code(), gate.get_message()), ("".into(), "".into()));
+            let _ = slint::quit_event_loop();
+        };
+        made_up::run(test);
+    }
+
+    /// Links, for whoever is signed in and whoever isn't yet. Run by `made_up`, with the window alive.
+    pub fn a_link_shows_its_room_and_waits_for_a_press() {
+        static OFFLINE: AtomicBool = AtomicBool::new(false);
+        static REMOVED: AtomicBool = AtomicBool::new(false);
+        let xove = Xove::new(vec![], |what| match what {
+            _ if OFFLINE.load(SeqCst) => Answer::no(503),
+            "GET /api/invites/1NV1TE00" => Answer::ok(
+                r#"{"name":"Movies","picture":null,"by":"Ana","endsAt":"2027-01-01T00:00:00Z","room":null}"#,
+            ),
+            // A room's link never spends a try at an invite.
+            "GET /api/invites/H0ME0000" => Answer::no(429),
+            "GET /api/doors/H0ME0000" => Answer::ok(
+                r#"{"name":"Home room","picture":null,"room":"H0ME0000","waiting":false,"again":null}"#,
+            ),
+            "GET /api/doors/0THER000" if REMOVED.load(SeqCst) => {
+                Answer::ok(r#"{"name":"Other","picture":null,"room":null,"waiting":false,"again":null}"#)
+            }
+            "GET /api/doors/0THER000" => Answer::ok(
+                r#"{"name":"Other","picture":null,"room":"0THER000","waiting":false,"again":null}"#,
+            ),
+            "GET /api/doors/BUSY0000" => Answer::no(429),
+            "GET /api/invites/0LD00000" => Answer {
+                status: 410,
+                body: r#"{"detail":"This invite has ended."}"#.into(),
+            },
+            _ => Answer::no(404),
+        });
+        let test = async move {
+            let window = &xove.window;
+            let gate = Gate::get(window);
+            let joining = crate::Joining::get(window);
+            let person = |code: &str, status: &str| {
+                serde_json::from_value(serde_json::json!({
+                    "code": code, "name": code, "picture": null, "status": status, "email": code,
+                }))
+                .unwrap()
+            };
+
+            // Signed out: it waits, and only the last one counts.
+            xove.now(|now| {
+                *now = Now {
+                    link: Link::SignedOut,
+                    ..Now::default()
+                }
+            });
+            gate.invoke_sent("0LD00000".into(), true);
+            gate.invoke_sent("1NV1TE00".into(), true);
+            made_up::pause().await;
+            assert!(gate.get_step() == GateStep::None && xove.sent().is_empty());
+
+            // Not a member yet: it's in their request.
+            xove.now(|now| {
+                *now = Now {
+                    link: Link::Live,
+                    me: person("NEW", "NONE"),
+                    ..Now::default()
+                };
+            });
+            until("their request has it", || joining.get_invite() == "1NV1TE00").await;
+            assert_eq!(joining.get_whose(), "NEW");
+
+            // It was the wrong account. The other one's card, once, and nothing goes in by itself.
+            xove.now(|now| {
+                now.me = person("ANA", "MEMBER");
+                now.rooms = vec![room("H0ME0000")];
+            });
+            until("the card", || gate.get_step() == GateStep::Invite).await;
+            press(window, "Back to Home").await;
+            xove.now(|now| now.rooms.push(room("OTHER")));
+            made_up::pause().await;
+            assert_eq!(gate.get_step(), GateStep::None, "once");
+
+            // Also a room I'm in waits for a press.
+            gate.invoke_sent("H0ME0000".into(), false);
+            until("the card", || there(window, "You are a member of this room.")).await;
+            assert_eq!(window.get_open(), "");
+            press(window, "Enter room").await;
+            until("I'm in", || window.get_open() == "H0ME0000").await;
+            assert!(xove.sent().is_empty(), "nothing was used or asked");
+
+            // Removed while the card shows: nothing waits to open by itself.
+            gate.invoke_sent("0THER000".into(), false);
+            until("the card", || gate.get_step() == GateStep::Mine).await;
+            REMOVED.store(true, SeqCst);
+            press(window, "Enter room").await;
+            until("where I stand", || gate.get_step() == GateStep::Door).await;
+            assert_eq!(crate::NewRoom::get(window).get_made(), "");
+
+            // What isn't saved keeps me where I am, and nothing of the card is left behind.
+            window.invoke_go("H0ME0000".into(), SettingsPage::None);
+            window.invoke_go("H0ME0000".into(), SettingsPage::General);
+            RoomSettings::get(window).set_name("Not saved".into());
+            gate.invoke_sent("0LD00000".into(), true);
+            until("it asks", || there(window, "Leave without saving?")).await;
+            assert_eq!(gate.get_step(), GateStep::None);
+            press(window, "Cancel").await;
+            made_up::pause().await;
+            assert_eq!(
+                (window.get_open(), gate.get_step()),
+                ("H0ME0000".into(), GateStep::None)
+            );
+            let settings = RoomSettings::get(window);
+            settings.set_name(settings.get_saved_name());
+
+            // A press on its way when another link comes, which can't be looked up: the first is still said.
+            gate.invoke_sent("1NV1TE00".into(), true);
+            until("the card", || gate.get_step() == GateStep::Invite).await;
+            press(window, "Enter room").await;
+            gate.invoke_sent("BUSY0000".into(), false);
+            until("both were answered", || {
+                !gate.get_busy() && gate.get_not_found() == TOO_MANY
+            })
+            .await;
+            window.invoke_close_code();
+
+            // From a room, one that can't be used says why. Without the API, it can be tried again.
+            gate.invoke_sent("0LD00000".into(), true);
+            until("the no", || there(window, "This invite has ended.")).await;
+            assert_eq!((window.get_open(), gate.get_step()), ("".into(), GateStep::Wrong));
+            OFFLINE.store(true, SeqCst);
+            gate.invoke_sent("1NV1TE00".into(), true);
+            until("the dialog", || there(window, "Continue")).await;
+            assert_eq!(
+                (gate.get_written(), gate.get_not_found()),
+                ("1NV1TE00".into(), NOT_DONE.into())
+            );
+            OFFLINE.store(false, SeqCst);
+            press(window, "Continue").await;
+            until("the card", || gate.get_step() == GateStep::Invite).await;
             let _ = slint::quit_event_loop();
         };
         made_up::run(test);

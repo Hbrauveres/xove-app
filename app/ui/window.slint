@@ -125,8 +125,6 @@ export component AppWindow inherits Window {
             return;
         }
         root.next-gate = GateStep.none;
-        // Going somewhere is no longer waiting for a new room to open.
-        NewRoom.made = "";
         root.start(code, page, way);
     }
     public function go-to-gate(step: GateStep) {
@@ -134,6 +132,8 @@ export component AppWindow inherits Window {
         root.start("", SettingsPage.none, 0);
     }
     function start(code: string, page: SettingsPage, way: int) {
+        // Going somewhere is no longer waiting for a new room to open.
+        NewRoom.made = "";
         root.next = code;
         root.next-page = page;
         root.next-way = way;
@@ -147,6 +147,13 @@ export component AppWindow inherits Window {
         let from-settings = RoomSettings.page != SettingsPage.none;
         // Whatever is asked is about where I was.
         about-rooms.close-all();
+        if root.next-gate != GateStep.none {
+            // A link brings its card at any time, and nothing stays over it.
+            if !NewRoom.busy {
+                about-rooms.close-create();
+            }
+            signing-out.close();
+        }
         if root.next-way != 0 {
             root.stepped(root.next-way);
         }
