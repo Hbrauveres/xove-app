@@ -1087,6 +1087,84 @@ pub mod tests {
     }
 
     #[test]
+    fn a_question_shows_the_picture_of_what_it_is_about() {
+        use i_slint_backend_testing::ElementQuery;
+        let window = window();
+        window.window().set_size(slint::LogicalSize::new(1920.0, 1080.0));
+        let settle = || (0..6).for_each(|_| mock_elapsed_time(Duration::from_millis(200)));
+        let shows_a_picture = |menu: &str, row: &str, question: &str| {
+            for name in [menu, row].iter().filter(|name| !name.is_empty()) {
+                press(&window, name);
+                settle();
+            }
+            let asked = ElementHandle::find_by_accessible_label(&window, question).next();
+            assert!(asked.is_some(), "{question}");
+            let tile = ElementQuery::from_root(&window)
+                .match_inherits("Dialog")
+                .match_descendants()
+                .match_inherits("Initials")
+                .find_first()
+                .expect(question);
+            let has = tile
+                .query_descendants()
+                .match_inherits("Image")
+                .find_first()
+                .is_some();
+            let text = SharedString::from(slint::platform::Key::Escape);
+            window
+                .window()
+                .dispatch_event(slint::platform::WindowEvent::KeyPressed { text });
+            settle();
+            has
+        };
+        for with in [true, false] {
+            let picture = if with {
+                Image::from_rgba8_premultiplied(xove_design::Picture::new(4, 4))
+            } else {
+                Image::default()
+            };
+            window.set_open("ONE".into());
+            window.set_open_room(RailRoom {
+                code: "ONE".into(),
+                name: "Sofá".into(),
+                letters: "So".into(),
+                picture: picture.clone(),
+                ..Default::default()
+            });
+            window.set_may_settings(false);
+            let settings = RoomSettings::get(&window);
+            settings.set_page(SettingsPage::None);
+            settle();
+            assert_eq!(
+                shows_a_picture("Sofá, room menu", "Leave room…", "Leave Sofá?"),
+                with
+            );
+            window.set_may_settings(true);
+            settings.set_page(SettingsPage::General);
+            settle();
+            assert_eq!(shows_a_picture("", "Delete the room…", "Delete Sofá?"), with);
+            settings.set_members(ModelRc::new(VecModel::from(vec![crate::Member {
+                code: "RAFA".into(),
+                name: "Rafa".into(),
+                initials: "R".into(),
+                picture,
+                ..Default::default()
+            }])));
+            settings.set_page(SettingsPage::Members);
+            settle();
+            assert_eq!(shows_a_picture("", "Remove", "Remove Rafa from Sofá?"), with);
+            assert_eq!(
+                shows_a_picture(
+                    "Rafa's role: Member",
+                    "Transfer ownership…",
+                    "Transfer Sofá to Rafa?"
+                ),
+                with
+            );
+        }
+    }
+
+    #[test]
     fn home_stays_behind_a_rooms_page_and_nothing_on_it_can_be_pressed() {
         use slint::platform::{PointerEventButton, WindowEvent};
         let window = window();

@@ -192,7 +192,7 @@ fn settings_for(window: &AppWindow, name: &str) {
     settings.set_page(match name {
         "invites" | "invites-moderator" => SettingsPage::Invites,
         "general" | "changed" | "delete" => SettingsPage::General,
-        "members" | "hand-over" => SettingsPage::Members,
+        "members" | "hand-over" | "transfer" | "remove" => SettingsPage::Members,
         _ => SettingsPage::None,
     });
     settings.set_saved_name("Sofá".into());
@@ -213,9 +213,10 @@ fn settings_for(window: &AppWindow, name: &str) {
         person("Caio", "9XWT-H3NB", "Yesterday"),
     ];
     (people[0].owner, people[1].moderator) = (true, true);
+    people[1].picture = painted("RAFA0001");
     settings.set_members(ModelRc::new(VecModel::from(people)));
     window.set_may_invite(true);
-    window.set_may_settings(name != "invites-moderator");
+    window.set_may_settings(!["invites-moderator", "leave"].contains(&name));
     crate::invites::tests::sample(window, name == "invites");
 }
 
@@ -294,6 +295,9 @@ fn pictures_of_rooms() {
                 "members",
                 "delete",
                 "hand-over",
+                "transfer",
+                "remove",
+                "leave",
                 "invite",
                 "invites",
                 "invites-moderator",
@@ -334,7 +338,9 @@ fn pictures_of_rooms() {
                 window.set_open(match name {
                     "other" => "Racing".into(),
                     "room" | "title" | "general" | "changed" | "members" | "delete" | "hand-over"
-                    | "invite" | "invites" | "invites-moderator" => "Sofá".into(),
+                    | "transfer" | "remove" | "leave" | "invite" | "invites" | "invites-moderator" => {
+                        "Sofá".into()
+                    }
                     _ => "".into(),
                 });
                 settings_for(window, name);
@@ -390,6 +396,16 @@ fn pictures_of_rooms() {
                         press(window, "Invite people");
                     }
                     "hand-over" => press(window, "Rafa's role: Moderator"),
+                    "remove" => press(window, "Remove"),
+                    "transfer" | "leave" => {
+                        let (menu, row) = match name {
+                            "leave" => ("Sofá, room menu", "Leave room…"),
+                            _ => ("Rafa's role: Moderator", "Transfer ownership…"),
+                        };
+                        press(window, menu);
+                        wait(300).await;
+                        press(window, row);
+                    }
                     _ => {}
                 }
                 wait(900).await;
@@ -546,6 +562,9 @@ fn pictures_of_rooms() {
                     "invite",
                     "add",
                     "enter",
+                    "transfer",
+                    "remove",
+                    "leave",
                 ]
                 .contains(&name)
                 {
