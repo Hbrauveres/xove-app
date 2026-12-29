@@ -347,25 +347,30 @@ impl Photographer {
             }
             std::thread::sleep(Duration::from_millis(2));
         }
-        let picture = capture.picture();
-        let picture = picture.as_ref().context("it gave no picture")?;
-        let (_, _, width, height) = xove_core::sharing::fit(picture.size, most);
-        let size = (width, height);
-        let small = self.0.texture(size, DXGI_FORMAT_B8G8R8A8_UNORM, For::Drawing)?;
-        Scaler::new(&self.0, picture.size, size, false)?.draw(&picture.texture, &small)?;
-        let through = self.0.texture(size, DXGI_FORMAT_B8G8R8A8_UNORM, For::Reading)?;
-        let points = self.0.read(&small, &through, height as usize, |bytes, pitch| {
-            let rows = bytes.chunks_exact(pitch).map(|row| &row[..width as usize * 4]);
-            rows.flat_map(|row| row.as_chunks().0)
-                .flat_map(|[blue, green, red, _]| [*red, *green, *blue, 255])
-                .collect()
-        })?;
-        Ok(Small {
-            width,
-            height,
-            points,
-        })
+        small(&self.0, &capture, most)
     }
+}
+
+/// What's captured now, in its own shape inside `most`.
+pub(crate) fn small(card: &Card, capture: &Capture, most: (u32, u32)) -> Result<Small> {
+    let picture = capture.picture();
+    let picture = picture.as_ref().context("it gave no picture")?;
+    let (_, _, width, height) = xove_core::sharing::fit(picture.size, most);
+    let size = (width, height);
+    let small = card.texture(size, DXGI_FORMAT_B8G8R8A8_UNORM, For::Drawing)?;
+    Scaler::new(card, picture.size, size, false)?.draw(&picture.texture, &small)?;
+    let through = card.texture(size, DXGI_FORMAT_B8G8R8A8_UNORM, For::Reading)?;
+    let points = card.read(&small, &through, height as usize, |bytes, pitch| {
+        let rows = bytes.chunks_exact(pitch).map(|row| &row[..width as usize * 4]);
+        rows.flat_map(|row| row.as_chunks().0)
+            .flat_map(|[blue, green, red, _]| [*red, *green, *blue, 255])
+            .collect()
+    })?;
+    Ok(Small {
+        width,
+        height,
+        points,
+    })
 }
 
 #[cfg(test)]
