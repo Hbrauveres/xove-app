@@ -1,0 +1,140 @@
+// Words that open a menu under them: a room's name, and someone's role in it.
+import { Icon } from "icon.slint";
+import { Icons } from "icons.slint";
+import { Entry, PopMenu } from "menu.slint";
+import { Body, Press } from "press.slint";
+import { Colours, Motion, Sizes, Space, TextStyle, Type } from "tokens.slint";
+import { Words } from "words.slint";
+
+// The name at the top of a page. It ends in "…" when it doesn't fit.
+export component TitleMenu inherits Rectangle {
+    in property <string> text;
+    // What a screen reader says: "Sofá, room menu".
+    in property <string> name: root.text;
+    in property <TextStyle> style: Type.title;
+    in property <[Entry]> entries;
+    callback chosen(id: string);
+
+    height: root.style.size * 1.4;
+    preferred-width: words.preferred-width + Sizes.icon + Space.snug + 2 * Space.snug;
+    min-width: 0;
+    forward-focus: press;
+    accessible-role: button;
+    accessible-label: root.name;
+    accessible-expandable: true;
+    accessible-expanded: menu.is-open;
+    accessible-action-default => { press.act(); }
+
+    // The words begin where the page does, so what's lit goes a little out of it.
+    Body {
+        x: -Space.snug;
+        width: parent.width + Space.snug;
+        border-radius: Sizes.field-corner;
+        background: Colours.shade(Colours.clear-shades, press.pointed || menu.is-open, press.pressed);
+    }
+    words := Words {
+        x: 0;
+        width: min(self.preferred-width, parent.width - Sizes.icon - 2 * Space.snug);
+        text: root.text;
+        style: root.style;
+        horizontal-alignment: left;
+        overflow: elide;
+    }
+    Icon {
+        x: words.width + Space.snug;
+        shape: Icons.chevron-down;
+        color: Colours.text-mid;
+        transform-rotation: menu.is-open ? 180deg : 0deg;
+        animate transform-rotation { duration: Motion.flip; easing: ease-in-out-quad; }
+    }
+    press := Press { corner: Sizes.field-corner; done => { menu.open(); } }
+    menu := PopMenu {
+        name: root.name;
+        entries: root.entries;
+        chosen(id) => { root.chosen(id); }
+    }
+}
+
+// What someone is in a room. It opens the others only when there's something to choose.
+export component RoleChip inherits Rectangle {
+    in property <string> role;
+    in property <color> colour;
+    // Whose, for a screen reader: "Rafa's role: Member".
+    in property <string> name;
+    in property <[Entry]> entries;
+    in property <bool> off;
+    callback chosen(id: string);
+    private property <bool> opens: root.entries.length > 0;
+
+    height: Sizes.role;
+    min-width: inside.preferred-width;
+    preferred-width: self.min-width;
+    horizontal-stretch: 0;
+    opacity: root.off ? Sizes.off : 1;
+    animate opacity { duration: Motion.touch; }
+    forward-focus: press;
+    accessible-role: button;
+    accessible-label: root.name;
+    accessible-enabled: root.opens && !root.off;
+    accessible-expandable: root.opens;
+    accessible-expanded: menu.is-open;
+    accessible-action-default => { press.act(); }
+
+    Body {
+        border-radius: self.height / 2;
+        border-width: Sizes.line;
+        border-color: press.pointed ? Colours.line-lit : Colours.line;
+        background: Colours.shade(Colours.clear-shades, press.pointed || menu.is-open, press.pressed);
+    }
+    inside := HorizontalLayout {
+        padding-left: Sizes.role-side;
+        padding-right: Sizes.role-side;
+        spacing: Space.small;
+        VerticalLayout {
+            alignment: center;
+            Rectangle { width: Sizes.live-dot; height: self.width; border-radius: self.width / 2; background: root.colour; }
+        }
+        Words { text: root.role; style: Type.small; }
+        if root.opens: VerticalLayout {
+            alignment: center;
+            Icon { shape: Icons.chevron-down; size: Sizes.role-arrow; color: Colours.text-mid; }
+        }
+    }
+    press := Press { off: root.off || !root.opens; corner: root.height / 2; done => { menu.open(); } }
+    menu := PopMenu {
+        name: root.name;
+        wide: Sizes.role-menu;
+        entries: root.entries;
+        chosen(id) => { root.chosen(id); }
+    }
+}
+
+// Why something wasn't taken, under it. Nothing around it jumps: it opens its own place.
+export component Problem inherits Rectangle {
+    in property <string> text;
+    private property <string> last;
+    private property <bool> open: root.text != "";
+    height: root.open ? words.preferred-height + Space.small : 0px;
+    opacity: root.open ? 1 : 0;
+    clip: true;
+    animate height, opacity { duration: Motion.arrive; easing: ease-out; }
+    init => { root.last = root.text; }
+    // It keeps its words until it's closed.
+    changed text => {
+        if root.text != "" {
+            root.last = root.text;
+        }
+    }
+    words := Text {
+        y: Space.small;
+        width: 100%;
+        text: root.last;
+        wrap: word-wrap;
+        color: Colours.bad-words;
+        font-family: Type.small.family; // own value: `Words` has one line, and this wraps
+        font-size: Type.small.size; // own value: the same
+        accessible-role: AccessibleRole.text;
+        accessible-label: root.text;
+        accessible-live-region: polite;
+    }
+}

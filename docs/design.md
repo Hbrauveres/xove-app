@@ -27,6 +27,7 @@ Every colour, text style, icon and small piece of the app is made once, in `desi
 | `brands.slint` | The marks of the other networks, in the order of `Network::ALL` in `core/` |
 | `scroll.slint` | What scrolls inside its own piece |
 | `marks.slint`, `faces.slint`, `typing.slint`, `logo.slint` | Chips, counts, badges and tags; people and rooms; "is typing"; the logo, its sign alone, and Xovê's name |
+| `openers.slint` | Words that open a menu: the name at the top of a room, and someone's role in it |
 | `app.slint`, `rail.slint`, `home.slint`, `light.slint` | Xovê once it's open: how big everything is, the bar on the left with the names beside it, Home with a room's card, and the light a room's picture gives |
 | `page.slint`, `bench.slint`, `floats.slint` | The page above, and the windows the tests use. Not for the app |
 
@@ -68,7 +69,7 @@ A window that uses any of these ends with `Above { }`, its last piece. It tells 
 
 - **The window** needs room for the biggest of them: they don't scroll. The app's is never smaller than 1280 × 720, or than the screen's free space.
 - **A menu** (`PopMenu`) goes inside what opens it, and takes its rows as a list. `open()` opens it beside that, with an arrow to its middle, or under it, `open-at(x, y)` at the pointer. It flips to stay inside the window, and says what was chosen by its `id`. One is open at a time.
-- **A dialog** (`Dialog`) goes straight inside the window, never in a row or behind an `if`. It says what will happen before it does. `confirmed` is the only way anything changes: Cancel, the × and Escape close it. So does a click outside, unless something was typed. When it can't be undone, the keyboard starts on Cancel. What's written inside it, such as a field, goes under its title.
+- **A dialog** (`Dialog`) goes straight inside the window, never in a row or behind an `if`. It says what will happen before it does. One about a room or a person shows their picture, or their letters when there is none. `confirmed` is the only way anything changes: Cancel, the × and Escape close it. So does a click outside, unless something was typed. When it can't be undone, the keyboard starts on Cancel. What's written inside it, such as a field, goes under its title. One that `waits` stays open after it's confirmed, `busy` until there's an answer: a no is said inside it, with what was written still there.
 - **A toast** says one line, without taking the keyboard. It comes from Rust, through the window's `ToastLine`:
 
   | | Its colour and icon | It stays |
@@ -85,7 +86,7 @@ A window that uses any of these ends with `Above { }`, its last piece. It tells 
 `TitleBar` is 36 px high, in the window's own colour, which is also every screen's background (`Colours.ground`), with no line under it, no logo and no app name.
 
 - **In its middle, where the person is:** a room with its tile, or a page's name. It's centred on the window, takes at most 40% of it, and a longer name ends in "…". Before they're anywhere, it's empty.
-- **At the left, back and forward,** in the app only, right over the bar on the left and as wide as it (`arrows`). They change what shows, as in a browser, and never the room I'm in. With nowhere to go they're dim. A press nudges the arrow the way it points. The mouse's own side buttons do the same.
+- **At the left, back and forward,** in the app only, right over the bar on the left and as wide as it (`arrows`). They change what shows, as in a browser, and never the room I'm in. A page of a room's settings is a place too, and what isn't saved is asked about first. With nowhere to go they're dim. A press nudges the arrow the way it points. The mouse's own side buttons do the same.
 - **At the right, minimize, maximize and close,** each 46 px wide like Windows' own, with signs in lines of whole pixels at any display scale. × turns red when pointed at.
 - **Left of them, a cog when there's something to set** (`settings`): on the first screens, only the mouse's effect on the background. It opens a menu under it, which ends where the cog does. Without anything to set there's no cog.
 - **In the app, Windows has the mouse over the bar,** or it couldn't show its layouts over maximize. So the window says which button is pointed at and pressed (`pointed`, `pressed`), and a press on the bar closes an open menu.
@@ -117,6 +118,15 @@ A window that uses any of these ends with `Above { }`, its last piece. It tells 
 - **The ring and the cloth are drawn on the graphics card** (`Squares`, `scene/page.rs`, `page.wgsl`), as what's behind the first screens is. When Windows shows no animations, or without a graphics card, everything is just there. Without a card the processor draws the window (`drawn_by` in `app/src/window.rs`), only where something changed, and there's no cloth.
 - **`Activity` is beside the cards:** who asks to join a room of mine, with the answer right there, then what happened. It keeps its place when there's nothing in it.
 - **Home's two buttons have marks that move** when they're pointed at: the logo's corners open around a plus, and a code's boxes fill one after the other.
+
+## A room's name, and its settings
+
+- **`TitleMenu` is the room's name at the top of its page.** Its menu has only what my role allows, and what leaves the room is red and last.
+- **A menu that stays, on the left of a page, is made of `quiet` pills:** their words start at the left, and only the one that's open has a body. "Cancel" and "Save" show at the top right only when there's something to save.
+- **A setting is a row:** its name on the left, what changes it on the right, and a line under it.
+- **`RoleChip` says a role with its colour.** The arrow is there only when it can be changed.
+- **A room's picture is square,** with round corners, and a person's is round. Without one there are the first two letters of its name.
+- **What can't be undone asks for the room's name,** written again.
 
 ## The first screens
 

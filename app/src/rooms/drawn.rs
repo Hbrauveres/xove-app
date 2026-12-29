@@ -1,7 +1,8 @@
 //! Home and a room's page as they're really drawn: pictures of them, and how evenly they move. Both need a screen, so
 //! they only run by hand. `WGPU_ADAPTER_NAME="Microsoft Basic Render Driver"` is a computer without a graphics card.
+use super::tests::press;
 use super::*;
-use crate::{App, HomeAsk, HomeEvent, MarkMood, Place, Showing};
+use crate::{App, HomeAsk, HomeEvent, MarkMood, Member, Place, Showing};
 use slint::{platform::WindowEvent, winit_030::winit::platform::windows::EventLoopBuilderExtWindows};
 use std::{cell::Cell, time::Instant};
 
@@ -134,7 +135,6 @@ fn staged() -> Staged {
         happened("Nina", "was live in Racing", "2 hours ago"),
         happened("Davi", "joined Friday games", "Yesterday"),
     ])));
-    window.set_can_create(true);
     window.set_in_use(true);
     let background = xove_design::background_of!(&window);
     let frames = Frames::default();
@@ -186,6 +186,38 @@ fn say(what: &str, made: &[(Instant, Duration)]) {
     );
 }
 
+/// A room's settings, for the pictures that show them.
+fn settings_for(window: &AppWindow, name: &str) {
+    let settings = RoomSettings::get(window);
+    settings.set_page(match name {
+        "general" | "changed" | "delete" => SettingsPage::General,
+        "members" | "hand-over" | "transfer" | "remove" => SettingsPage::Members,
+        _ => SettingsPage::None,
+    });
+    settings.set_saved_name("Sofá".into());
+    let changed = name == "changed";
+    settings.set_name(if changed { "Sofá da sala" } else { "Sofá" }.into());
+    let person = |name: &str, tag: &str, joined: &str| Member {
+        code: tag.into(),
+        name: name.into(),
+        initials: initials(name).into(),
+        tag: tag.into(),
+        joined: joined.into(),
+        ..Default::default()
+    };
+    let mut people = vec![
+        person("Hugo Barros", "CZ7Z-YB3S", "11 months ago"),
+        person("Rafa", "RAFA-0001", "3 weeks ago"),
+        person("Júlia Prado", "K2M4-PQ7T", "2 days ago"),
+        person("Caio", "9XWT-H3NB", "Yesterday"),
+    ];
+    (people[0].owner, people[1].moderator) = (true, true);
+    people[1].picture = painted("RAFA0001");
+    settings.set_members(ModelRc::new(VecModel::from(people)));
+    window.set_may_invite(true);
+    window.set_may_settings(name != "leave");
+}
+
 /// How many points between these sides (left, top, right and bottom) aren't as they were.
 fn changed(before: &Picture, now: &Picture, [left, top, right, bottom]: [usize; 4]) -> usize {
     let wide = now.width() as usize;
@@ -223,8 +255,28 @@ fn pictures_of_rooms() {
                 .window()
                 .set_size(slint::PhysicalSize::new(pixels(wide), pixels(tall)));
             for name in [
-                "none", "home", "quiet", "one", "four", "room", "other", "many", "between", "end", "hint",
+                "none",
+                "home",
+                "quiet",
+                "one",
+                "four",
+                "room",
+                "other",
+                "many",
+                "between",
+                "end",
+                "hint",
                 "menu",
+                "title",
+                "create",
+                "general",
+                "changed",
+                "members",
+                "delete",
+                "hand-over",
+                "transfer",
+                "remove",
+                "leave",
             ] {
                 if !asked(&[name, &format!("{name}-{size}")]) {
                     continue;
@@ -252,10 +304,12 @@ fn pictures_of_rooms() {
                 window.set_rooms(ModelRc::new(VecModel::from(shown)));
                 window.set_open_room(rooms[if name == "other" { 3 } else { 0 }].clone());
                 window.set_open(match name {
-                    "room" => "Sofá".into(),
+                    "room" | "title" | "general" | "changed" | "members" | "delete" | "hand-over"
+                    | "transfer" | "remove" | "leave" => "Sofá".into(),
                     "other" => "Racing".into(),
                     _ => "".into(),
                 });
+                settings_for(window, name);
                 window.set_can_go_back(name == "room");
                 window.set_in_room(match name {
                     "none" => "".into(),
@@ -295,6 +349,23 @@ fn pictures_of_rooms() {
                 mouse
                     .into_iter()
                     .for_each(|event| window.window().dispatch_event(event));
+                match name {
+                    "title" => press(window, "Sofá, room menu"),
+                    "create" => window.invoke_ask_for_room(),
+                    "delete" => press(window, "Delete the room…"),
+                    "hand-over" => press(window, "Rafa's role: Moderator"),
+                    "remove" => press(window, "Remove"),
+                    "transfer" | "leave" => {
+                        let (menu, row) = match name {
+                            "leave" => ("Sofá, room menu", "Leave room…"),
+                            _ => ("Rafa's role: Moderator", "Transfer ownership…"),
+                        };
+                        press(window, menu);
+                        wait(300).await;
+                        press(window, row);
+                    }
+                    _ => {}
+                }
                 wait(900).await;
                 let from = Instant::now();
                 let picture = window.window().take_snapshot().unwrap();
@@ -440,9 +511,21 @@ fn pictures_of_rooms() {
                         .collect();
                     println!("{step} {size}: {} frames, those over 8 ms: {slow:?}", made.len());
                 }
-                if name == "menu" {
+                if [
+                    "menu",
+                    "title",
+                    "create",
+                    "delete",
+                    "hand-over",
+                    "transfer",
+                    "remove",
+                    "leave",
+                ]
+                .contains(&name)
+                {
                     let text = slint::platform::Key::Escape.into();
                     window.window().dispatch_event(WindowEvent::KeyPressed { text });
+                    wait(400).await;
                 }
             }
         }

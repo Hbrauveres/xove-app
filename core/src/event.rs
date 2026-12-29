@@ -29,6 +29,8 @@ pub enum Event {
     },
     /// I'm no longer in this room, or there's no such room any more.
     RoomGone(Code),
+    /// Who is in one of my rooms for good, or their roles, changed.
+    Members,
     Access(Access),
 }
 
@@ -104,6 +106,7 @@ pub fn read(name: &str, data: &str) -> Result<Option<Event>, Unreadable> {
         }
         "room.updated" => return Ok(json(data).map(|of: Of<MyRoom>| Event::MyRoom(of.room))),
         "room.gone" => return Ok(json(data).map(|w: Who| Event::RoomGone(w.code))),
+        "members.changed" => return Ok(Some(Event::Members)),
         "room.now" => {
             return Ok(json(data).map(|o: Outside| Event::RoomNow {
                 code: o.code,
@@ -368,10 +371,32 @@ mod tests {
             if inside && data["room"].is_null() {
                 data["room"] = json!("SOFA");
             }
-            let once = told(picture(&before()), name, &data);
+            // It only says when to read the members again.
+            let told = |now: Now| Now {
+                members_news: picture(&before()).members_news,
+                ..told(now, name, &data)
+            };
+            let once = told(picture(&before()));
             assert_eq!(once, picture(&whole), "{name} {data}");
-            assert_eq!(told(once.clone(), name, &data), once, "twice: {name} {data}");
+            assert_eq!(told(once.clone()), once, "twice: {name} {data}");
         }
+    }
+
+    #[test]
+    fn the_members_are_worth_reading_again_after_a_change_and_after_a_cut() {
+        let was = picture(&before());
+        let changed = told(was.clone(), "members.changed", &json!({ "code": "SOFA" }));
+        assert_ne!(changed.members_news, was.members_news);
+        // One of them has another name.
+        let bia = json!({ "code": "BIA", "name": "Beatriz", "picture": null });
+        assert_ne!(
+            told(was.clone(), "person.changed", &bia).members_news,
+            was.members_news
+        );
+        let Ok(Some(whole)) = read("snapshot", &before().to_string()) else {
+            panic!("no picture");
+        };
+        assert_ne!(changed.clone().after(whole).members_news, changed.members_news);
     }
 
     #[test]

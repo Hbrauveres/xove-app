@@ -277,7 +277,6 @@ export component Roomed inherits Window {
     // The one I'm in.
     in property <string> in-room: root.open;
     in property <bool> admin: true;
-    in property <bool> can-create;
     in property <HomePlan> plan;
     in property <[HomeAsk]> asks;
     in property <[HomeEvent]> earlier;
@@ -290,7 +289,6 @@ export component Roomed inherits Window {
         open: root.open;
         in-room: root.in-room;
         admin: root.admin;
-        can-create: root.can-create;
         me: "Hugo";
         my-initials: "HU";
         my-code: "#CZ7ZYB3S";
@@ -307,7 +305,6 @@ export component Roomed inherits Window {
         asks: root.asks;
         earlier: root.earlier;
         in-room: root.in-room;
-        can-create: root.can-create;
         can-enter-code: true;
         enter(code) => { root.did("enter " + code); }
         enter-code => { root.did("enter a code"); }

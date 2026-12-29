@@ -17,11 +17,15 @@ export component Dialog inherits Rectangle {
     in property <ButtonKind> kind: ButtonKind.bad;
     // Until what it needs is filled in.
     in property <bool> action-off;
+    // It stays open when it's confirmed, for whoever has to wait for an answer: they close it. Meanwhile it's `busy`.
+    in property <bool> waits;
+    in property <bool> busy;
     // The keyboard starts on the action. If it can't be undone, on Cancel.
     in property <bool> can-be-undone;
-    // Whose, or which room, it is about.
+    // Whose, or which room, it is about: the letters, and the picture that's there instead when there's one.
     in property <string> face;
     in property <string> room;
+    in property <image> picture;
     out property <bool> is-open: pop.is-open && !root.leaving;
     callback confirmed();
     callback cancelled();
@@ -29,7 +33,7 @@ export component Dialog inherits Rectangle {
     private property <bool> wanted;
     private property <bool> leaving;
     // The menu that's open, or the dialog before this one, gives the keyboard back first.
-    private property <bool> busy: Floating.menu-open || Floating.dialog-open;
+    private property <bool> taken: Floating.menu-open || Floating.dialog-open;
 
     // From 0, gone, to 1, in its place.
     private property <float> shown: 0;
@@ -47,7 +51,7 @@ export component Dialog inherits Rectangle {
         if root.is-open {
             return;
         }
-        if root.busy {
+        if root.taken {
             root.wanted = true;
             Floating.close-menu += 1;
         } else {
@@ -85,15 +89,17 @@ export component Dialog inherits Rectangle {
     }
 
     function cancel() {
-        if !root.leaving {
+        if !root.leaving && !root.busy {
             root.close();
             root.cancelled();
         }
     }
 
     function confirm() {
-        if !root.leaving {
-            root.close();
+        if !root.leaving && !root.busy {
+            if !root.waits {
+                root.close();
+            }
             root.confirmed();
         }
     }
@@ -104,10 +110,10 @@ export component Dialog inherits Rectangle {
         }
     }
 
-    changed busy => { root.take-turn(); }
+    changed taken => { root.take-turn(); }
 
     function take-turn() {
-        if root.wanted && !root.busy {
+        if root.wanted && !root.taken {
             root.show-now();
         }
     }
@@ -180,11 +186,11 @@ export component Dialog inherits Rectangle {
                             spacing: Sizes.dialog-gap;
                             if root.face != "": VerticalLayout {
                                 alignment: center;
-                                Initials { initials: root.face; size: FaceSize.medium; }
+                                Initials { initials: root.face; picture: root.picture; size: FaceSize.medium; }
                             }
                             if root.room != "": VerticalLayout {
                                 alignment: center;
-                                Initials { initials: root.room; square: true; size: FaceSize.medium; }
+                                Initials { initials: root.room; picture: root.picture; square: true; size: FaceSize.medium; }
                             }
                             VerticalLayout {
                                 alignment: center;
@@ -228,13 +234,13 @@ export component Dialog inherits Rectangle {
                                 alignment: end;
                                 spacing: Space.snug;
                                 padding-right: Sizes.dialog-side + Sizes.line;
-                                VerticalLayout { alignment: center; cancel := Button { text: @tr("Cancel"); clicked => { root.cancel(); } } }
+                                VerticalLayout { alignment: center; cancel := Button { text: @tr("Cancel"); off: root.busy; clicked => { root.cancel(); } } }
                                 VerticalLayout {
                                     alignment: center;
                                     action := Button {
                                         text: root.action;
                                         kind: root.kind;
-                                        off: root.action-off;
+                                        off: root.action-off || root.busy;
                                         clicked => { root.confirm(); }
                                     }
                                 }
@@ -247,6 +253,7 @@ export component Dialog inherits Rectangle {
                         y: Sizes.dialog-top + Sizes.line + (header.height - Sizes.dialog-top - Sizes.line - Sizes.dialog-under - self.height) / 2;
                         icon: Icons.close;
                         name: @tr("Close");
+                        off: root.busy;
                         clicked => { root.cancel(); }
                     }
                 }

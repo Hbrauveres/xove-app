@@ -1,5 +1,5 @@
 // The room that's open. For now what the app knows of it, in plain text: its real screen replaces this.
-import { App, Button, Colours, Scrolls, Sizes, Space, Type, Words } from "@design";
+import { App, Entry, EntryKind, Icons, TitleMenu, Button, Colours, Scrolls, Sizes, Space, Type, Words } from "@design";
 
 component Part inherits VerticalLayout {
     in property <string> name;
@@ -11,6 +11,14 @@ component Part inherits VerticalLayout {
 
 export component RoomPage inherits Rectangle {
     in property <string> name;
+    in property <bool> favorite;
+    // What my role allows.
+    in property <bool> may-invite;
+    in property <bool> may-settings;
+    in property <bool> may-leave;
+    callback settings();
+    callback mark(favorite: bool);
+    callback leave();
     in property <string> api;
     in property <string> video;
     in property <string> seat;
@@ -23,17 +31,34 @@ export component RoomPage inherits Rectangle {
     callback accept();
     callback go-out();
 
-    title := Words {
+    private property <Entry> invite: { id: "invite", text: @tr("Invite people"), icon: Icons.invite, note: @tr("Soon"), off: true };
+    private property <Entry> open-settings: { id: "settings", text: @tr("Room settings"), icon: Icons.settings };
+    private property <Entry> star: { id: "favorite", text: root.favorite ? @tr("Remove from favorites") : @tr("Add to favorites"), icon: root.favorite ? Icons.star-solid : Icons.star, line: root.may-invite };
+    private property <Entry> out-of-it: { id: "leave", text: @tr("Leave room…"), icon: Icons.sign-out, bad: true, line: true };
+    title := Rectangle {
         x: 0;
         y: 0;
         width: 100%;
         height: Sizes.page-head * App.part;
-        text: root.name;
-        style: Type.sized(Type.title, App.part);
-        horizontal-alignment: left;
-        overflow: elide;
-        accessible-role: text;
-        accessible-label: self.text;
+        TitleMenu {
+            x: 0;
+            width: min(self.preferred-width, parent.width);
+            text: root.name;
+            name: @tr("{}, room menu", root.name);
+            style: Type.sized(Type.title, App.part);
+            entries: root.may-settings ? [root.invite, root.open-settings, root.star]
+                : root.may-invite ? [root.invite, root.star, root.out-of-it]
+                : [root.star, root.out-of-it];
+            chosen(id) => {
+                if id == "settings" {
+                    root.settings();
+                } else if id == "favorite" {
+                    root.mark(!root.favorite);
+                } else if id == "leave" {
+                    root.leave();
+                }
+            }
+        }
     }
     Scrolls {
         y: title.height + Sizes.page-side * App.part;

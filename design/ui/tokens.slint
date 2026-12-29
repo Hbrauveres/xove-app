@@ -86,6 +86,10 @@ export global Colours {
 
     // One shade lighter when pointed at, one shade darker when pressed.
     out property <Shades> raised-shades: { rest: #1e1e22, pointed: #323239, pressed: #17171a };
+    // What someone is in a room.
+    out property <color> owner: #e5243b;
+    out property <color> moderator: #8a63d9;
+    out property <color> member: #8b8b94;
     out property <Shades> face-shades: { rest: #3a3a43, pointed: #4a4a54, pressed: #303038 };
     out property <Shades> panel-shades: { rest: #151518, pointed: #1a1a1e, pressed: #111113 };
     out property <Shades> high-shades: { rest: #29292e, pointed: #404048, pressed: #1f1f23 };
@@ -171,6 +175,7 @@ export global Type {
     out property <TextStyle> face: { family: root.body, size: 12px, weight: 600 };
     // A room in the bar on the left without a picture, then on Home, with its name, its part's and LIVE.
     out property <TextStyle> rail-room: { family: root.display, size: 11px, weight: 700 };
+    out property <TextStyle> room-picture-letters: { family: root.display, size: 34px, weight: 700 };
     out property <TextStyle> home-letters: { family: root.display, size: 12px, weight: 700 };
     out property <TextStyle> home-name: { family: root.display, size: 15px, weight: 700 };
     out property <TextStyle> home-part: { family: root.body, size: 12px, weight: 500 };
@@ -550,6 +555,24 @@ export global Sizes {
     out property <length> rail-plus: 15px;
     out property <length> rail-face: 34px;
     out property <length> hint: 28px;
+    // Someone's role in a room.
+    out property <length> role: 26px;
+    out property <length> role-side: 10px;
+    out property <length> role-arrow: 12px;
+    out property <length> role-menu: 270px;
+    // A room's settings: their menu, the page's side, the column in its middle, and where a control starts in it.
+    out property <length> settings-menu: 220px;
+    out property <length> settings-side: 18px;
+    out property <length> settings-column: 640px;
+    out property <length> settings-control: 300px;
+    out property <length> settings-row: 64px;
+    out property <length> member-row: 56px;
+    out property <length> member-role: 200px;
+    out property <length> member-joined: 130px;
+    out property <length> member-remove: 90px;
+    // A room's picture: where it's placed, and the small one that opens that.
+    out property <length> room-placed: 220px;
+    out property <length> room-tile: 72px;
     // A page beside the bar, and a room's card on Home. The preview has a part of the window's width.
     out property <length> page-side: 14px;
     out property <length> page-right: 18px;
@@ -557,6 +580,9 @@ export global Sizes {
     // Over how much of it a page's list fades out, where there's more.
     out property <length> page-fades: 72px;
     out property <length> card-corner: 16px;
+    // A room's picture where it's chosen, and its ring under the mouse.
+    out property <length> room-picture-corner: 12px;
+    out property <length> room-picture-ring: 2px;
     // Home. Where its list starts, a part's name with its place, the gaps, and the box beside the list.
     out property <length> home-top: 56px;
     out property <length> home-named: 22px;

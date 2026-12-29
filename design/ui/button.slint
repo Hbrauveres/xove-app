@@ -217,6 +217,9 @@ export component Pill inherits Rectangle {
     in property <bool> can-be-on;
     in property <bool> on;
     in property <bool> off;
+    // One of a menu that stays: only the one that's on has a body, and the words start at the left.
+    in property <bool> quiet;
+    private property <bool> bare: root.quiet && !root.on;
     in property <Pose> pose;
     callback clicked();
 
@@ -239,12 +242,13 @@ export component Pill inherits Rectangle {
     Body {
         border-radius: root.border-radius;
         border-width: Sizes.line;
-        border-color: press.pointed ? Colours.line-lit : Colours.line;
-        background: Colours.shade(root.on ? Colours.high-shades : Colours.raised-shades, press.pointed, press.pressed);
+        border-color: root.bare ? Colours.clear-shades.rest : press.pointed ? Colours.line-lit : Colours.line;
+        background: Colours.shade(root.on ? Colours.high-shades : root.bare ? Colours.clear-shades : Colours.raised-shades, press.pointed, press.pressed);
         transform-scale: press.scale;
     }
 
     words := Words {
+        x: root.quiet ? Sizes.pill-side : (parent.width - self.width) / 2;
         text: root.text;
         style: Type.control;
     }

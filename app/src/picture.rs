@@ -1,22 +1,20 @@
 //! Placing my picture, or my banner's image: the photo behind its frame, the ones used before, and what the API makes of
 //! it.
 use crate::{
-    AppWindow, MyProfile, PictureEditor, Placed, ProfileView, RecentPhoto, Scene, choose_file, frame::Frame,
-    join::words, photo,
+    AppWindow, MyProfile, PictureEditor, ProfileView, RecentPhoto, Scene,
+    join::words,
+    photo,
+    placing::{Placing, from_file},
 };
-use slint::{
-    ComponentHandle, Global, Image, Model, ModelRc, SharedString, VecModel, Weak,
-    winit_030::WinitWindowAccessor,
-};
+use slint::{ComponentHandle, Global, Image, Model, ModelRc, SharedString, VecModel, Weak};
 use std::{
     cell::{OnceCell, RefCell},
-    path::PathBuf,
     rc::Rc,
 };
 use tokio::{runtime::Handle, task::spawn_blocking};
 use xove_core::{
     api::{Api, Problem},
-    crop::{self, Crop, Framed, Photo, Shape, View},
+    crop::{Crop, Framed, Photo},
     live::Core,
     now::{Banner, Me},
     profile::{FileKind, Kind, Profile, Recent},
@@ -26,9 +24,6 @@ use xove_design::Picture;
 
 const NOT_SAVED: &str = "Couldn't save the image. Try again.";
 const NOT_LOADED: &str = "Couldn't load the image. Try again.";
-/// The window tells a turn of the wheel in fewer pixels than a browser does, and the zoom is made for a browser's.
-const WHEEL: f64 = 100.0 / 60.0;
-
 /// Where the photo came from, so it's sent only once.
 #[derive(Clone)]
 enum From {
@@ -38,39 +33,14 @@ enum From {
 
 struct Open {
     from: From,
-    size: Framed,
-    shown: Picture,
-    view: View,
+    at: Placing,
     /// How it was when it opened. None for a new one, which is always there to save.
     was: Option<Crop>,
 }
 
 impl Open {
-    fn crop(&self) -> Crop {
-        self.size.crop(self.view)
-    }
-
     fn changed(&self) -> bool {
-        self.was != Some(self.crop())
-    }
-
-    fn placed(&self) -> Placed {
-        let [width, height] = self.size.drawn(self.view.zoom);
-        let across = self.size.shape.width();
-        Placed {
-            width: width as f32,
-            height: height as f32,
-            x: (self.view.x / across) as f32,
-            y: (self.view.y / across) as f32,
-        }
-    }
-
-    fn cut(&self) -> Option<Picture> {
-        let most = match self.size.shape {
-            Shape::Square => photo::FACE,
-            Shape::Banner => photo::BANNER,
-        };
-        photo::cut(&self.shown, self.size.photo, self.crop(), most)
+        self.was != Some(self.at.crop())
     }
 }
 
@@ -137,26 +107,11 @@ pub fn connect(window: &AppWindow, work: &Handle, api: &Api, core: &Core) -> Des
     let here = desk.clone();
     screen.on_pick(move |index| here.pick(index as usize));
     let here = desk.clone();
-    screen.on_moved(move |x, y| {
-        here.place(|open| {
-            let across = open.size.shape.width();
-            View {
-                x: open.view.x + f64::from(x) * across,
-                y: open.view.y + f64::from(y) * across,
-                ..open.view
-            }
-        });
-    });
+    screen.on_moved(move |x, y| here.place(|photo| photo.moved(x, y)));
     let here = desk.clone();
-    screen.on_wheel(move |pixels, x, y| {
-        here.place(|open| {
-            let at = [x, y].map(|at| f64::from(at) * open.size.shape.width());
-            let zoom = crop::wheel(open.view.zoom, f64::from(pixels) * WHEEL);
-            open.size.zoomed(open.view, zoom, at)
-        });
-    });
+    screen.on_wheel(move |pixels, x, y| here.place(|photo| photo.wheel(pixels, x, y)));
     let here = desk.clone();
-    screen.on_zoom_to(move |zoom| here.place(|open| open.size.zoomed(open.view, zoom.into(), [0.0; 2])));
+    screen.on_zoom_to(move |zoom| here.place(|photo| photo.zoom_to(zoom)));
     let here = desk.clone();
     screen.on_save(move || here.later(Desk::save));
     let here = desk.clone();
@@ -311,9 +266,9 @@ impl Desk {
             let mut editor = self.editor.borrow_mut();
             editor.turn += 1;
             editor.open = open;
-            let photo = editor.open.as_ref().map(|open| open.shown.clone());
+            let photo = editor.open.as_ref().map(|open| open.at.shown.clone());
             let photo = photo.map(Image::from_rgba8_premultiplied).unwrap_or_default();
-            let most = editor.open.as_ref().map_or(1.0, |open| open.size.most());
+            let most = editor.open.as_ref().map_or(1.0, |open| open.at.size.most());
             self.screen(|_, screen| {
                 screen.set_photo(photo);
                 screen.set_most(most as f32);
@@ -328,17 +283,17 @@ impl Desk {
         let editor = self.editor.borrow();
         self.screen(|_, screen| {
             let open = editor.open.as_ref();
-            screen.set_zoom(open.map_or(1.0, |open| open.view.zoom as f32));
+            screen.set_zoom(open.map_or(1.0, |open| open.at.view.zoom as f32));
             screen.set_changed_it(open.is_some_and(Open::changed));
             if let Some(open) = open {
-                screen.set_placed(open.placed());
+                screen.set_placed(open.at.placed());
             }
         });
     }
 
-    fn place(&self, to: impl FnOnce(&Open) -> View) {
+    fn place(&self, to: impl FnOnce(&mut Placing)) {
         if let Some(open) = &mut self.editor.borrow_mut().open {
-            open.view = open.size.within(to(open));
+            to(&mut open.at);
         }
         self.show_place();
         self.told(News::Placed { by_hand: true });
@@ -346,7 +301,7 @@ impl Desk {
 
     /// What the banner's frame holds.
     pub fn cut(&self) -> Option<Picture> {
-        self.editor.borrow().open.as_ref().and_then(Open::cut)
+        self.editor.borrow().open.as_ref().and_then(|open| open.at.cut())
     }
 
     pub fn has_open(&self) -> bool {
@@ -358,28 +313,25 @@ impl Desk {
     }
 
     async fn choose(self) {
-        let owner = self.window.upgrade().and_then(|window| {
-            let frame = window.window().with_winit_window(Frame::of);
-            frame.flatten()
-        });
-        let Some(owner) = owner else { return };
         let turn = self.editor.borrow().turn;
         self.screen(|_, screen| screen.set_busy(true));
-        let path = choose_file::picture(owner.address()).await;
+        let shape = self.editor.borrow().kind.shape();
+        let chosen = from_file(&self.window, &self.work, shape).await;
         // Closed meanwhile: what's there now is someone else's to say.
         if !self.same(turn) {
             return;
         }
-        if let Some(path) = path {
-            self.say("");
-            let read = self.read(path).await;
-            if !self.same(turn) {
-                return;
+        match chosen {
+            Some(Ok(file)) => {
+                self.say("");
+                self.show(Some(Open {
+                    from: From::File(file.bytes, file.kind),
+                    at: file.placing,
+                    was: None,
+                }));
             }
-            match read {
-                Ok(open) => self.show(Some(open)),
-                Err(why) => self.say(why),
-            }
+            Some(Err(why)) => self.say(why),
+            None => {}
         }
         self.screen(|_, screen| screen.set_busy(false));
     }
@@ -387,21 +339,6 @@ impl Desk {
     fn framed(&self, photo: Photo) -> Framed {
         let shape = self.editor.borrow().kind.shape();
         Framed { photo, shape }
-    }
-
-    async fn read(&self, path: PathBuf) -> Result<Open, &'static str> {
-        let reading = self.work.spawn_blocking(move || {
-            let bytes = photo::file(&path)?;
-            photo::open(&bytes).map(|opened| (bytes, opened))
-        });
-        let (bytes, opened) = reading.await.map_err(|_| photo::NOT_READ)??;
-        Ok(Open {
-            from: From::File(bytes, opened.kind),
-            size: self.framed(opened.size),
-            shown: opened.shown,
-            view: View::START,
-            was: None,
-        })
     }
 
     /// One used before, where it was left.
@@ -435,11 +372,13 @@ impl Desk {
                     let view = size.view(recent.crop);
                     desk.show(Some(Open {
                         from: From::Used(recent.code),
-                        view,
                         // Another one than the one in use is there to save as it is.
                         was: recent.in_use.then(|| size.crop(view)),
-                        size,
-                        shown: opened.shown,
+                        at: Placing {
+                            size,
+                            shown: opened.shown,
+                            view,
+                        },
                     }));
                 }
                 None => desk.say(NOT_LOADED),
@@ -494,7 +433,7 @@ impl Desk {
         let sending = {
             let editor = self.editor.borrow();
             let open = editor.open.as_ref();
-            open.map(|open| (editor.turn, editor.kind, open.from.clone(), open.crop()))
+            open.map(|open| (editor.turn, editor.kind, open.from.clone(), open.at.crop()))
         };
         let Some((turn, kind, from, crop)) = sending else {
             return Ok(None);
@@ -582,6 +521,7 @@ impl Desk {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use xove_core::crop::{Shape, View};
 
     #[test]
     fn theres_something_to_save_once_its_another_photo_or_another_place() {
@@ -600,19 +540,21 @@ mod tests {
         };
         let mut open = Open {
             from: From::Used("P1".into()),
-            size,
-            shown: Picture::new(1, 1),
-            view: size.view(crop),
+            at: Placing {
+                size,
+                shown: Picture::new(1, 1),
+                view: size.view(crop),
+            },
             was: Some(crop),
         };
         assert!(!open.changed());
-        open.view.x += 40.0;
+        open.at.view.x += 40.0;
         assert!(open.changed());
-        open.view.x -= 40.0;
+        open.at.view.x -= 40.0;
         open.was = None;
         assert!(open.changed(), "a new one");
-        open.view = View::START;
-        let placed = open.placed();
+        open.at.view = View::START;
+        let placed = open.at.placed();
         assert_eq!((placed.width, placed.height, placed.x), (1.5, 1.0, 0.0));
     }
 }

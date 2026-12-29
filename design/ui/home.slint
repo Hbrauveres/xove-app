@@ -441,7 +441,6 @@ export component Home inherits Rectangle {
     in property <string> in-room;
     // Why this may be out of date.
     in property <string> problem;
-    in property <bool> can-create;
     in property <bool> can-enter-code;
     callback enter(code: string);
     callback create();
@@ -498,7 +497,6 @@ export component Home inherits Rectangle {
             alignment: center;
             creates := HomeButton {
                 text: @tr("Create a room");
-                soon: !root.can-create;
                 mark-wide: Sizes.home-mark * root.part;
                 clicked => { root.create(); }
                 CreateMark { size: Sizes.home-mark * root.part; opens: creates.lit; }

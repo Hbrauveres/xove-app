@@ -6,13 +6,16 @@ import { Person } from "person.slint";
 import { PictureEditor, RecentPhoto } from "picture-editor.slint";
 import { Account, MyProfile, ProfileView } from "profile.slint";
 import { RoomPage } from "room.slint";
-import { Above, App, BarAt, Brands, ButtonKind, CardAt, Cloth, Colours, Dialog, EntryKind, FadesIn, FillsScreen, Floating, GoesLive, Home, PageWave, Pressed, HomeAsk, HomeEvent, HomePart, HomePlan, HomeSpot, Keyboard, MarkMood, Motion, Place, QuietAt, Rail, RailHint, RailRoom, RoomFace, RoomStream, Scene, Sizes, Squares, TitleBar, ToastCard, ToastKind, Toasts, UnderLight, WindowButton } from "@design";
+import { NewRoom, RoomDialogs } from "room-dialogs.slint";
+import { RoomPicture } from "room-picture.slint";
+import { Member, RoomSettings, RoomSettingsPage, SettingsPage } from "room-settings.slint";
+import { Above, App, BarAt, Brands, ButtonKind, CardAt, Cloth, Colours, Dialog, EntryKind, FadesIn, FillsScreen, Floating, GoesLive, Home, HomeAsk, HomeEvent, HomePart, HomePlan, HomeSpot, Keyboard, MarkMood, Motion, PageWave, Place, Pressed, QuietAt, Rail, RailHint, RailRoom, RoomFace, RoomStream, Scene, Sizes, Squares, TitleBar, ToastCard, ToastKind, Toasts, UnderLight, WindowButton } from "@design";
 
 // What fills the window under its bar.
 // finishing: back from the browser, and the session is on its way.
 export enum Showing { opening, no-connection, too-many, crashed, sign-in, browser, finishing, is-this-you, ask, declined, pending, profile, app }
 
-export { App, Pressed, BarAt, CardAt, GoesLive, QuietAt, Squares, HomeAsk, HomeEvent, HomePart, HomePlan, HomeSpot, RoomFace, RoomStream, Account, BannerColour, BannerEditor, BannerKind, BannerTab, Brands, Joining, MarkMood, MyProfile, Person, PictureEditor, Place, ProfileView, RailRoom, RecentPhoto, Scene, ToastCard, ToastKind, Toasts, UnderLight }
+export { Account, App, BannerColour, BannerEditor, BannerKind, BannerTab, BarAt, Brands, CardAt, Floating, GoesLive, HomeAsk, HomeEvent, HomePart, HomePlan, HomeSpot, Joining, MarkMood, Member, MyProfile, NewRoom, Person, PictureEditor, Place, Pressed, ProfileView, QuietAt, RailRoom, RecentPhoto, RoomFace, RoomPicture, RoomSettings, RoomStream, Scene, SettingsPage, Squares, ToastCard, ToastKind, Toasts, UnderLight }
 
 export component AppWindow inherits Window {
     in property <Showing> showing: Showing.opening;
@@ -54,6 +57,26 @@ export component AppWindow inherits Window {
     // I have a seat in it. Until then I wait for one.
     in property <bool> seated;
     callback choose-room(code: string);
+    // What my role in the open one allows.
+    in property <bool> may-invite;
+    in property <bool> may-settings;
+    in property <bool> may-leave;
+    // The settings' page is opening: what's saved, and who is in the room.
+    callback open-settings();
+    callback mark-favorite(favorite: bool);
+    callback leave-room();
+    callback delete-room();
+    callback save-room-picture();
+    callback remove-room-picture();
+    public function ask-for-room() { about-rooms.open-create(); }
+    public function close-create() { about-rooms.close-create(); }
+    public function close-room-picture() { about-rooms.close-picture(); }
+    // It's gone, or it's no longer mine to look after.
+    public function close-settings() {
+        RoomSettings.page = SettingsPage.none;
+        about-rooms.close-all();
+    }
+
     callback go-home();
     // Back to what showed before, and forward again. It changes only what shows, never the room I'm in.
     in property <bool> can-go-back;
@@ -62,6 +85,12 @@ export component AppWindow inherits Window {
     callback forward();
     callback went();
     changed open => { root.went(); }
+    private property <SettingsPage> settings-page: RoomSettings.page;
+    changed settings-page => { root.went(); }
+    // One step along where I've been was taken: 1 forward, or -1 back.
+    callback stepped(way: int);
+    // Only its page.
+    callback show-room(code: string);
     // The mouse's own buttons for it. Behind a dialog nothing moves.
     public function mouse-goes(forward: bool) {
         if root.showing != Showing.app || Floating.dialog-open {
@@ -74,8 +103,53 @@ export component AppWindow inherits Window {
             root.back();
         }
     }
-    in property <bool> can-create;
-    callback create-room();
+
+    // Going somewhere else, once what isn't saved is saved or let go.
+    private property <string> next;
+    private property <SettingsPage> next-page;
+    private property <int> next-way;
+    public function go(code: string, page: SettingsPage) { root.go-along(code, page, 0); }
+    // The same, by a step back or forward: `way` is -1 or 1.
+    public function go-along(code: string, page: SettingsPage, way: int) {
+        if way == 0 && code == root.open && page == RoomSettings.page && (code == "" || page != SettingsPage.none) {
+            return;
+        }
+        root.next = code;
+        root.next-page = page;
+        root.next-way = way;
+        if RoomSettings.page == SettingsPage.general && RoomSettings.changed-it {
+            about-rooms.ask-to-go();
+        } else {
+            root.arrive();
+        }
+    }
+    function arrive() {
+        let from-settings = RoomSettings.page != SettingsPage.none;
+        // Whatever is asked is about where I was.
+        about-rooms.close-all();
+        if root.next-way != 0 {
+            root.stepped(root.next-way);
+        }
+        if root.next != root.open {
+            if root.next == "" {
+                root.go-home();
+            } else if root.next-way != 0 {
+                root.show-room(root.next);
+            } else {
+                root.choose-room(root.next);
+            }
+            // The page that was there is gone by now, with its settings.
+            RoomSettings.page = SettingsPage.none;
+        } else if root.next-way == 0 && root.next-page == SettingsPage.none && !from-settings {
+            // Its page shows already, and I may be in another one.
+            root.choose-room(root.next);
+        }
+        if root.next-page != SettingsPage.none {
+            root.open-settings();
+        }
+        RoomSettings.page = root.next-page;
+    }
+
     in property <string> me;
     in property <string> my-initials;
     in property <string> my-code;
@@ -167,10 +241,9 @@ export component AppWindow inherits Window {
                 my-initials: root.my-initials;
                 my-code: root.my-code;
                 my-picture: root.my-picture;
-                can-create: root.can-create;
-                home => { root.go-home(); }
-                chosen(code) => { root.choose-room(code); }
-                create => { root.create-room(); }
+                home => { root.go("", SettingsPage.none); }
+                chosen(code) => { root.go(code, SettingsPage.none); }
+                create => { root.ask-for-room(); }
                 sign-out => { signing-out.open(); }
             }
             Rectangle {
@@ -193,15 +266,29 @@ export component AppWindow inherits Window {
                         asks: root.home-asks;
                         earlier: root.home-earlier;
                         in-room: root.seated ? root.in-room : "";
-                        can-create: root.can-create;
                         problem: root.offline;
                         enter(code) => { root.choose-room(code); }
-                        create => { root.create-room(); }
+                        create => { root.ask-for-room(); }
                     }
                 }
-                if root.open != "": FadesIn {
+                if root.open != "" && RoomSettings.page != SettingsPage.none: FadesIn {
+                    RoomSettingsPage {
+                        room: root.open-room;
+                        goes(page) => { root.go(root.open, page); }
+                        back => { root.go(root.open, SettingsPage.none); }
+                        asks(what, who) => { about-rooms.ask(what, who); }
+                    }
+                }
+                if root.open != "" && RoomSettings.page == SettingsPage.none: FadesIn {
                     RoomPage {
                         name: root.open-room.name;
+                        favorite: root.open-room.favorite;
+                        may-invite: root.may-invite;
+                        may-settings: root.may-settings;
+                        may-leave: root.may-leave;
+                        settings => { root.go(root.open, SettingsPage.general); }
+                        mark(favorite) => { root.mark-favorite(favorite); }
+                        leave => { about-rooms.ask-to-leave(); }
                         api: root.api-status;
                         video: root.video-status;
                         seat: root.seat;
@@ -294,6 +381,18 @@ export component AppWindow inherits Window {
     }
 
     no-picture := Image { visible: false; }
+    about-rooms := RoomDialogs {
+        x: 0;
+        y: 0;
+        width: 100%;
+        height: 100%;
+        room: root.open-room;
+        lets-go => { root.arrive(); }
+        delete-room => { root.delete-room(); }
+        leave-room => { root.leave-room(); }
+        save-picture => { root.save-room-picture(); }
+        remove-picture => { root.remove-room-picture(); }
+    }
     signing-out := Dialog {
         title: @tr("Sign out?");
         effect: @tr("You are signed out on this computer.");

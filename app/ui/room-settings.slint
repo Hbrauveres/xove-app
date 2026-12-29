@@ -1,0 +1,308 @@
+// A room's settings: their menu on the left, and General or Members.
+import { App, Body, Button, ButtonKind, Colours, Entry, EntryKind, Face, FadesIn, Field, IconButton, IconButtonKind, Icons, Icon, Pill, Press, Problem, RailRoom, RoleChip, Scrolls, Sizes, Space, Toggle, Type, Words } from "@design";
+
+export enum SettingsPage { none, general, members }
+
+export struct Member {
+    code: string,
+    name: string,
+    tag: string,
+    initials: string,
+    picture: image,
+    owner: bool,
+    moderator: bool,
+    joined: string,
+}
+
+export global RoomSettings {
+    in-out property <SettingsPage> page;
+    // As saved, and as written.
+    in-out property <string> saved-name;
+    in-out property <bool> saved-asking;
+    in-out property <string> name;
+    in-out property <bool> asking;
+    out property <bool> changed-it: self.name != self.saved-name || self.asking != self.saved-asking;
+    in-out property <bool> saving;
+    in-out property <string> failed;
+    // What's wrong with the name while it's written, or nothing.
+    pure callback name-wrong(name: string) -> string;
+    callback save();
+    in property <[Member]> members;
+    // Why they couldn't be read.
+    in-out property <string> members-failed;
+    callback read-members();
+    // Something about one of them is on its way.
+    in-out property <string> busy-with;
+    callback give(code: string, moderator: bool);
+    callback remove(code: string);
+    callback hand-over(code: string);
+}
+
+// Asks first: it's a dialog of the window.
+export enum Asks { picture, delete, remove, hand-over }
+
+component Row inherits VerticalLayout {
+    in property <string> name;
+    in property <string> under;
+    HorizontalLayout {
+        min-height: Sizes.settings-row * App.part;
+        VerticalLayout {
+            width: Sizes.settings-control * App.part;
+            alignment: center;
+            spacing: Space.hair;
+            Words { text: root.name; style: Type.sized(Type.field-strong, App.part); horizontal-alignment: left; }
+            if root.under != "": Words { text: root.under; style: Type.sized(Type.small, App.part); color: Colours.text-muted; horizontal-alignment: left; }
+        }
+        VerticalLayout {
+            alignment: center;
+            @children
+        }
+    }
+    Rectangle { height: Sizes.line; background: Colours.line; }
+}
+
+component Side inherits Rectangle {
+    in property <string> name;
+    callback back();
+    callback goes(page: SettingsPage);
+    border-radius: Sizes.card-corner * App.part;
+    border-width: Sizes.line;
+    border-color: Colours.line;
+    background: Colours.panel;
+    VerticalLayout {
+        padding: Sizes.page-side * App.part;
+        spacing: Space.small * App.part;
+        alignment: start;
+        HorizontalLayout {
+            spacing: Space.snug;
+            padding-bottom: Space.small;
+            VerticalLayout { alignment: center; IconButton { icon: Icons.chevron-left; name: @tr("Back to the room"); kind: IconButtonKind.plain; clicked => { root.back(); } } }
+            VerticalLayout {
+                alignment: center;
+                Words { text: root.name; style: Type.sized(Type.field-strong, App.part); horizontal-alignment: left; overflow: elide; }
+                Words { text: @tr("Room settings"); style: Type.sized(Type.small, App.part); color: Colours.text-muted; horizontal-alignment: left; }
+            }
+        }
+        for one in [{ page: SettingsPage.general, name: @tr("General") }, { page: SettingsPage.members, name: @tr("Members") }]:
+            Pill { text: one.name; can-be-on: true; quiet: true; on: RoomSettings.page == one.page; clicked => { root.goes(one.page); } }
+    }
+}
+
+// The room's picture, which opens where it's placed.
+component RoomPictureButton inherits Rectangle {
+    in property <RailRoom> room;
+    callback clicked();
+    width: Sizes.room-tile * App.part;
+    height: self.width;
+    forward-focus: press;
+    accessible-role: button;
+    accessible-label: @tr("Change the room's picture");
+    accessible-action-default => { press.act(); }
+    Body {
+        border-radius: Sizes.room-picture-corner;
+        background: Colours.shade(Colours.raised-shades, press.pointed, press.pressed);
+        transform-scale: press.scale;
+    }
+    if root.room.picture.width > 0: Rectangle {
+        border-radius: Sizes.room-picture-corner;
+        clip: true;
+        transform-scale: press.scale;
+        Image { width: 100%; height: 100%; source: root.room.picture; image-fit: cover; }
+    }
+    if root.room.picture.width == 0: Words { text: root.room.letters; style: Type.sized(Type.heading, App.part); }
+    Rectangle {
+        x: parent.width - self.width + Space.tiny;
+        y: parent.height - self.height + Space.tiny;
+        width: Sizes.role;
+        height: self.width;
+        border-radius: self.width / 2;
+        border-width: Sizes.room-picture-ring;
+        border-color: Colours.ground;
+        background: Colours.high;
+        Icon { shape: Icons.edit; size: Sizes.role-arrow; }
+    }
+    press := Press { corner: Sizes.room-picture-corner; done => { root.clicked(); } }
+}
+
+component General inherits VerticalLayout {
+    in property <RailRoom> room;
+    callback asks(what: Asks);
+    private property <string> wrong: RoomSettings.name-wrong(RoomSettings.name);
+    alignment: start;
+    Row {
+        name: @tr("Picture and name");
+        HorizontalLayout {
+            spacing: Space.normal;
+            padding-top: Space.normal;
+            padding-bottom: Space.normal;
+            VerticalLayout {
+                alignment: center;
+                RoomPictureButton { room: root.room; clicked => { root.asks(Asks.picture); } }
+            }
+            VerticalLayout {
+                alignment: center;
+                Field { name: @tr("The room's name"); text <=> RoomSettings.name; off: RoomSettings.saving; accepted => { if RoomSettings.changed-it && root.wrong == "" { RoomSettings.save(); } } }
+                Problem { text: root.wrong != "" ? root.wrong : RoomSettings.failed; }
+            }
+        }
+    }
+    Row {
+        name: @tr("Ask to join");
+        under: @tr("People with the room's link can ask.");
+        HorizontalLayout {
+            alignment: start;
+            Toggle { name: @tr("Ask to join"); on <=> RoomSettings.asking; off: RoomSettings.saving; }
+        }
+    }
+    Row {
+        name: @tr("Delete the room");
+        under: @tr("For everyone. This cannot be undone.");
+        HorizontalLayout {
+            alignment: start;
+            Button { text: @tr("Delete the room…"); kind: ButtonKind.bad; clicked => { root.asks(Asks.delete); } }
+        }
+    }
+}
+
+component Members inherits VerticalLayout {
+    callback asks(what: Asks, who: Member);
+    alignment: start;
+    HorizontalLayout {
+        height: Sizes.field;
+        Words { horizontal-stretch: 1; text: @tr("Person"); style: Type.sized(Type.small, App.part); color: Colours.text-muted; horizontal-alignment: left; }
+        Words { width: Sizes.member-role * App.part; text: @tr("Role"); style: Type.sized(Type.small, App.part); color: Colours.text-muted; horizontal-alignment: left; }
+        Words { width: Sizes.member-joined * App.part; text: @tr("Joined"); style: Type.sized(Type.small, App.part); color: Colours.text-muted; horizontal-alignment: left; }
+        Rectangle { width: Sizes.member-remove; }
+    }
+    Rectangle { height: Sizes.line; background: Colours.line; }
+    if RoomSettings.members-failed != "": HorizontalLayout {
+        alignment: start;
+        spacing: Space.normal;
+        padding-top: Space.normal;
+        VerticalLayout { alignment: center; Words { text: RoomSettings.members-failed; style: Type.field; color: Colours.text-mid; accessible-role: text; accessible-label: self.text; } }
+        Button { text: @tr("Try again"); clicked => { RoomSettings.read-members(); } }
+    }
+    for one in RoomSettings.members: FadesIn {
+        height: Sizes.member-row * App.part + Sizes.line;
+        accessible-role: groupbox;
+        accessible-label: one.name;
+        HorizontalLayout {
+            height: Sizes.member-row * App.part;
+            HorizontalLayout {
+                horizontal-stretch: 1;
+                spacing: Space.normal;
+                VerticalLayout { alignment: center; Face { name: one.name; initials: one.initials; picture: one.picture; part: App.part; } }
+                VerticalLayout {
+                    alignment: center;
+                    Words { text: one.name; style: Type.sized(Type.field-strong, App.part); horizontal-alignment: left; overflow: elide; }
+                    Words { text: one.tag; style: Type.sized(Type.code, App.part); color: Colours.text-muted; horizontal-alignment: left; }
+                }
+            }
+            HorizontalLayout {
+                width: Sizes.member-role * App.part;
+                alignment: start;
+                VerticalLayout {
+                    alignment: center;
+                    RoleChip {
+                        role: one.owner ? @tr("Owner") : one.moderator ? @tr("Moderator") : @tr("Member");
+                        name: @tr("{}'s role: {}", one.name, self.role);
+                        colour: one.owner ? Colours.owner : one.moderator ? Colours.moderator : Colours.member;
+                        off: RoomSettings.busy-with != "";
+                        entries: one.owner ? [] : [
+                            { kind: EntryKind.option, id: "moderator", text: @tr("Moderator"), under: @tr("Invites, lets people in, stops streams"), on: one.moderator },
+                            { kind: EntryKind.option, id: "member", text: @tr("Member"), under: @tr("Watches, shares and chats"), on: !one.moderator },
+                            { kind: EntryKind.action, id: "hand-over", text: @tr("Transfer ownership…"), icon: Icons.crown-solid, line: true },
+                        ];
+                        chosen(id) => {
+                            if id == "hand-over" {
+                                root.asks(Asks.hand-over, one);
+                            } else if (id == "moderator") != one.moderator {
+                                RoomSettings.give(one.code, id == "moderator");
+                            }
+                        }
+                    }
+                }
+            }
+            Words { width: Sizes.member-joined * App.part; text: one.joined; style: Type.sized(Type.field, App.part); color: Colours.text-mid; horizontal-alignment: left; }
+            HorizontalLayout {
+                width: Sizes.member-remove;
+                alignment: end;
+                VerticalLayout {
+                    alignment: center;
+                    if !one.owner: Pill { text: @tr("Remove"); off: RoomSettings.busy-with != ""; clicked => { root.asks(Asks.remove, one); } }
+                }
+            }
+        }
+        Rectangle { y: parent.height - self.height; height: Sizes.line; background: Colours.line; }
+    }
+}
+
+export component RoomSettingsPage inherits Rectangle {
+    in property <RailRoom> room;
+    callback goes(page: SettingsPage);
+    callback back();
+    callback asks(what: Asks, who: Member);
+    private property <Member> nobody;
+    private property <bool> general: RoomSettings.page != SettingsPage.members;
+
+    side := Side {
+        x: 0;
+        y: 0;
+        width: Sizes.settings-menu * App.part;
+        height: parent.height - Sizes.rail-away * App.part;
+        name: root.room.name;
+        back => { root.back(); }
+        goes(page) => { root.goes(page); }
+    }
+    page := Rectangle {
+        x: side.width + Sizes.settings-side * App.part;
+        width: parent.width - self.x;
+        head := HorizontalLayout {
+            y: 0;
+            height: Sizes.page-head * App.part;
+            spacing: Space.snug;
+            Words { text: root.general ? @tr("General") : @tr("Members"); style: Type.sized(Type.title, App.part); horizontal-alignment: left; accessible-role: text; accessible-label: self.text; }
+            Rectangle { horizontal-stretch: 1; }
+            // They're there only with something to save.
+            if root.general && (RoomSettings.changed-it || RoomSettings.saving): FadesIn {
+                HorizontalLayout {
+                    spacing: Space.snug;
+                    VerticalLayout {
+                        alignment: center;
+                        Button {
+                            text: @tr("Cancel");
+                            off: RoomSettings.saving;
+                            clicked => {
+                                RoomSettings.name = RoomSettings.saved-name;
+                                RoomSettings.asking = RoomSettings.saved-asking;
+                                RoomSettings.failed = "";
+                            }
+                        }
+                    }
+                    VerticalLayout {
+                        alignment: center;
+                        Button { text: @tr("Save"); kind: ButtonKind.main; off: RoomSettings.saving || RoomSettings.name-wrong(RoomSettings.name) != ""; clicked => { RoomSettings.save(); } }
+                    }
+                }
+            }
+        }
+        Scrolls {
+            x: 0;
+            y: head.height + Sizes.page-side * App.part;
+            width: parent.width + Sizes.page-right * App.part;
+            height: parent.height - self.y;
+            fades: Sizes.page-fades * App.part;
+            HorizontalLayout {
+                padding-right: Sizes.page-right * App.part;
+                padding-bottom: Sizes.page-side * App.part;
+                alignment: center;
+                VerticalLayout {
+                    // One column in the middle; the members' is wider, as wide as fits.
+                    width: root.general ? min(Sizes.settings-column * App.part, page.width - 2 * Sizes.page-right * App.part) : page.width;
+                    if root.general: FadesIn { General { room: root.room; asks(what) => { root.asks(what, root.nobody); } } }
+                    if !root.general: FadesIn { Members { asks(what, who) => { root.asks(what, who); } } }
+                }
+            }
+        }
+    }
+}
