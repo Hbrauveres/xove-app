@@ -26,6 +26,8 @@ export struct BigStream {
     // Its place among them. One that leaves keeps the last it had.
     place: int,
     leaves: bool,
+    // It ended, and goes in squares.
+    ends: bool,
     // Where it stays while it leaves.
     stays: TileAt,
     // It grows from its small picture: which of the row's, and of how many. -1: it's just there.
@@ -58,7 +60,6 @@ export struct SmallStream {
     initials: string,
     face: image,
     camera: bool,
-    on-stage: bool,
     sound: bool,
 }
 
@@ -123,11 +124,15 @@ export global Watching {
     // The layout is changing, and everything glides to its place. At any other time it's there at once: a window that's
     // being resized would lag behind its own edge.
     in-out property <bool> glides;
+    // They start this much later: one that ended goes first.
+    in property <duration> glides-after;
     in-out property <bool> filled;
 
     callback pick(id: string);
     callback add(id: string);
     callback take-out(id: string);
+    // One of those side by side was let go here on the stage: it changes places with the one that's there.
+    callback swap-at(id: string, x: length, y: length);
     pure callback row-place(id: string) -> RowPlace;
     callback show-all(many: bool);
     callback fold-corner(folded: bool);
@@ -196,6 +201,8 @@ export global RoomSizes {
     // The most that a stage with room to spare goes down, for its foot to be on the same line in every view.
     out property <length> rests-lower: 24px;
     out property <length> small-gap: 10px;
+    // This near its box, one that's taken out is over it.
+    out property <length> box-near: 20px;
     out property <length> small-row: 104px;
     out property <length> small-label: 22px;
     out property <length> small-behind: 5px;

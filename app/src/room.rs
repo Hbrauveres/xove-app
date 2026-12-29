@@ -2,7 +2,7 @@
 //! `view`, `hearing`, `quality` and `people`; here it goes to the window, to the video server and to the API.
 use crate::{
     App, AppWindow, BigStream, Moving, Pressed, RoomPerson, RoomSettings, RoomSizes, RoomStand, RowPlace,
-    Scene, SettingsPage, SmallStream, Squares, StageSays, TileAt, Watching,
+    Scene, SettingsPage, SmallStream, Squares, StageSays, StreamAt, TileAt, Watching,
     person::{initials, tag},
     pictures::Pictures,
     rows::arrange_by,
@@ -40,6 +40,9 @@ const HELD: u32 = 60;
 const RESIZED: Duration = Duration::from_millis(150);
 /// A little longer than each takes.
 const GLIDES: Duration = Duration::from_millis(420);
+/// One that ended goes in squares, and the others start for its place a little before it's gone.
+const ENDS: Duration = Duration::from_millis(400);
+const ENDS_FIRST: Duration = Duration::from_millis(200);
 const LEAVES: Duration = Duration::from_millis(230);
 /// A slider that moved is written down once it rests this long.
 const RESTS: Duration = Duration::from_millis(400);
@@ -80,6 +83,8 @@ struct Models {
     others: Rc<VecModel<RoomPerson>>,
     big: Rc<VecModel<BigStream>>,
     big_moving: Rc<VecModel<Moving>>,
+    /// What the cloth makes room for.
+    on_cloth: Rc<VecModel<StreamAt>>,
     small: Rc<VecModel<SmallStream>>,
     small_moving: Rc<VecModel<Moving>>,
 }
@@ -209,6 +214,7 @@ impl Inside {
         watching.set_live(ModelRc::from(models.live.clone()));
         watching.set_others(ModelRc::from(models.others.clone()));
         watching.set_big(ModelRc::from(models.big.clone()));
+        Squares::get(window).set_streams(ModelRc::from(models.on_cloth.clone()));
         watching.set_big_moving(ModelRc::from(models.big_moving.clone()));
         watching.set_small(ModelRc::from(models.small.clone()));
         watching.set_small_moving(ModelRc::from(models.small_moving.clone()));
@@ -265,6 +271,12 @@ impl Inside {
             }
         });
         watching.on_take_out(out);
+        let (this, shown) = (self.clone(), window.as_weak());
+        watching.on_swap_at(move |id, x, y| {
+            if let (Some(window), Some(one)) = (shown.upgrade(), which(&id)) {
+                this.swap_at(&window, &one, [x, y]);
+            }
+        });
         let this = self.clone();
         watching.on_row_place(move |id| {
             let state = this.0.state.borrow();
@@ -355,7 +367,7 @@ impl Inside {
         let (this, shown) = (self.clone(), window.as_weak());
         watching.on_set_folded(move |folded| {
             let Some(window) = shown.upgrade() else { return };
-            this.glide(&window);
+            this.glide(&window, Duration::ZERO);
             let watching = Watching::get(&window);
             watching.set_folded(folded);
             watching.invoke_kept();
@@ -442,14 +454,18 @@ impl Inside {
     }
 
     /// Everything goes to its new place, instead of being there at once.
-    fn glide(&self, window: &AppWindow) {
-        Watching::get(window).set_glides(true);
+    fn glide(&self, window: &AppWindow, after: Duration) {
+        let watching = Watching::get(window);
+        watching.set_glides_after(after.as_millis() as i64);
+        watching.set_glides(true);
         let shown = window.as_weak();
-        self.0.glides.start(TimerMode::SingleShot, GLIDES, move || {
-            if let Some(window) = shown.upgrade() {
-                Watching::get(&window).set_glides(false);
-            }
-        });
+        self.0
+            .glides
+            .start(TimerMode::SingleShot, GLIDES + after, move || {
+                if let Some(window) = shown.upgrade() {
+                    Watching::get(&window).set_glides(false);
+                }
+            });
     }
 
     /// The news, with the faces there are.
@@ -543,13 +559,14 @@ impl Inside {
         let models = &self.0.models;
         models.big.set_vec(vec![]);
         models.big_moving.set_vec(vec![]);
+        models.on_cloth.set_vec(vec![]);
         models.small.set_vec(vec![]);
         models.small_moving.set_vec(vec![]);
         let watching = Watching::get(window);
         watching.set_corner("".into());
         watching.set_corner_moving(Moving::default());
         watching.set_any(false);
-        self.0.screen.wants(&[], None);
+        self.0.screen.wants(&[], None, &[]);
     }
 
     pub fn answers(&self) -> Option<mpsc::UnboundedReceiver<Answer>> {
@@ -620,7 +637,7 @@ impl Inside {
             };
             outside::people(now, room, &line)
         } else {
-            People::of(now, state.view.big().first())
+            People::of(now, state.view.main())
         };
         self.say(&watching, state, &all, looks);
         let People { live, others, me } = all;
@@ -671,15 +688,11 @@ impl Inside {
             .iter()
             .filter_map(|which| found(streams, which))
             .collect();
-        let small: Vec<_> = if streams.len() > 1 {
-            view.previews(streams)
-        } else {
-            vec![]
-        };
+        let small = view.previews(streams);
         let small: Vec<_> = small
             .iter()
             .filter_map(|theirs| Some((theirs, found(streams, theirs.first()?)?)))
-            .map(|(theirs, stream)| self.small_row(state, view, theirs, stream))
+            .map(|(theirs, stream)| self.small_row(state, theirs, stream))
             .collect();
         let models = &self.0.models;
         let changes = watching.get_many() != view.is_many()
@@ -688,7 +701,12 @@ impl Inside {
         self.arrange(window, state, view, &big);
         // The first ones are there at once: nothing was there before to glide from.
         if changes && watching.get_any() {
-            self.glide(window);
+            let ended = models.big.iter().filter(|row| !row.leaves).any(|row| {
+                let which = which(&row.id);
+                which.is_some_and(|which| !which.is_live(streams))
+            });
+            let after = ended && !Squares::get(window).get_plain() && !big.is_empty();
+            self.glide(window, if after { ENDS_FIRST } else { Duration::ZERO });
         }
         watching.set_many(view.is_many());
         watching.set_count(big.len() as i32);
@@ -696,7 +714,7 @@ impl Inside {
         if streams.is_empty() || looks {
             watching.set_filled(false);
         }
-        self.big_rows(window, state, view, &big);
+        self.big_rows(window, state, view, &big, streams);
         side_by_side(&models.small, &models.small_moving, small);
 
         // From outside there's only what they say over the stage.
@@ -722,7 +740,7 @@ impl Inside {
         watching.set_sound_turn(watching.get_sound_turn().wrapping_add(1));
     }
 
-    fn small_row(&self, state: &State, view: &View, theirs: &[Which], stream: &Stream) -> SmallStream {
+    fn small_row(&self, state: &State, theirs: &[Which], stream: &Stream) -> SmallStream {
         let which = &theirs[0];
         SmallStream {
             id: id(which),
@@ -732,9 +750,32 @@ impl Inside {
             initials: initials(&stream.name).into(),
             face: self.0.pictures.borrow().get(stream.picture.as_ref()),
             camera: which.kind == Kind::Camera,
-            on_stage: !view.is_many() && view.big().first() == Some(which),
             sound: state.hears(which),
         }
+    }
+
+    /// One was let go here on the stage, in the window's measure.
+    fn swap_at(&self, window: &AppWindow, one: &Which, at: [f32; 2]) {
+        let scale = window.window().scale_factor();
+        let gap = RoomSizes::get(window).get_tiles_gap() * App::get(window).get_part() * scale;
+        {
+            let state = &mut *self.0.state.borrow_mut();
+            let is_there = |[left, top, wide, tall]: &Tile| {
+                let [x, y] = [at[0] * scale - left, at[1] * scale - top];
+                (0.0..*wide).contains(&x) && (0.0..*tall).contains(&y)
+            };
+            let tiles = self.0.grid.lay(state.places.space(gap));
+            let there = tiles.iter().position(is_there);
+            let Some(other) = there.and_then(|there| state.view.big().get(there).cloned()) else {
+                return;
+            };
+            if other == *one {
+                return;
+            }
+            state.view.swap(one, &other);
+        }
+        self.glide(window, Duration::ZERO);
+        self.follow();
     }
 
     /// Those on the stage, with their shapes, get their places. Whoever leaves stays where it is.
@@ -778,7 +819,7 @@ impl Inside {
                 return;
             }
             if let Some(window) = this.0.window.upgrade() {
-                this.glide(&window);
+                this.glide(&window, Duration::ZERO);
                 this.follow();
             }
         });
@@ -789,7 +830,7 @@ impl Inside {
         let small = &self.0.models.small;
         let from = small
             .iter()
-            .position(|one| (one.id == row.id || one.behind == row.id) && !one.on_stage);
+            .position(|one| one.id == row.id || one.behind == row.id);
         BigStream {
             from: from.map_or(-1, |at| at as i32),
             from_of: small.row_count() as i32,
@@ -799,7 +840,7 @@ impl Inside {
     }
 
     /// One that isn't big any more fades where it is, and then goes. The others take their new places.
-    fn big_rows(&self, window: &AppWindow, state: &State, view: &View, big: &[&Stream]) {
+    fn big_rows(&self, window: &AppWindow, state: &State, view: &View, big: &[&Stream], streams: &[Stream]) {
         let Models {
             big: rows,
             big_moving,
@@ -817,12 +858,21 @@ impl Inside {
             return;
         }
         let had = rows.row_count();
+        let goes_in_squares = had > 1 && !Squares::get(window).get_plain();
         let mut leaving = false;
         for (at, row) in rows.iter().enumerate() {
             if !row.leaves && big.iter().all(|stream| id(&Which::from(*stream)) != row.id) {
-                rows.set_row_data(at, BigStream { leaves: true, ..row });
+                let ends = goes_in_squares && which(&row.id).is_some_and(|which| !which.is_live(streams));
+                rows.set_row_data(
+                    at,
+                    BigStream {
+                        leaves: true,
+                        ends,
+                        ..row
+                    },
+                );
+                leaving = true;
             }
-            leaving |= rows.row_data(at).is_some_and(|row| row.leaves);
         }
         for (place, stream) in big.iter().enumerate() {
             let row = self.big_row(state, stream, place);
@@ -834,7 +884,8 @@ impl Inside {
                 }
                 None => {
                     big_moving.push(Moving::default());
-                    rows.push(if view.is_many() {
+                    self.0.models.on_cloth.push(StreamAt::default());
+                    rows.push(if view.is_many() || had > 1 {
                         self.comes(row, had > 0)
                     } else {
                         row
@@ -842,14 +893,25 @@ impl Inside {
                 }
             }
         }
-        if leaving && !self.0.leaves.running() {
+        if leaving {
             let this = self.clone();
-            self.0.leaves.start(TimerMode::SingleShot, LEAVES, move || {
-                let Models { big, big_moving, .. } = &this.0.models;
+            let after = if rows.iter().any(|row| row.ends) {
+                ENDS
+            } else {
+                LEAVES
+            };
+            self.0.leaves.start(TimerMode::SingleShot, after, move || {
+                let Models {
+                    big,
+                    big_moving,
+                    on_cloth,
+                    ..
+                } = &this.0.models;
                 for at in (0..big.row_count()).rev() {
                     if big.row_data(at).is_some_and(|row| row.leaves) {
                         big.remove(at);
                         big_moving.remove(at);
+                        on_cloth.remove(at);
                     }
                 }
             });
@@ -859,7 +921,7 @@ impl Inside {
     fn big_row(&self, state: &State, stream: &Stream, place: usize) -> BigStream {
         let which = Which::from(stream);
         let sound = state.sounds_of(&id(&which)).remove(0);
-        let mine = place == 0;
+        let mine = state.view.main() == Some(&which);
         let my_code = state.my_code();
         let watching = state
             .now
@@ -875,6 +937,7 @@ impl Inside {
             camera: stream.kind == Kind::Camera,
             place: place as i32,
             leaves: false,
+            ends: false,
             stays: TileAt::default(),
             from: -1,
             from_of: 0,
@@ -953,10 +1016,8 @@ impl Inside {
             if let Some(corner) = view.corner(streams).filter(|_| !looks) {
                 add(corner, false, places.corner, [0.0; 2], false);
             }
-            if streams.len() > 1 {
-                for theirs in view.previews(streams) {
-                    add(theirs[0].clone(), false, places.small, [0.0; 2], false);
-                }
+            for theirs in view.previews(streams) {
+                add(theirs[0].clone(), false, places.small, [0.0; 2], false);
             }
         }
         let place = |which: Which| Spot { which, big: true };
@@ -980,7 +1041,9 @@ impl Inside {
         if !window.get_open().is_empty() {
             self.0.screen.covers(state.outside.covers());
         }
-        self.0.screen.wants(&spots, swap.as_ref());
+        let ended = self.0.models.big.iter().filter(|row| row.ends);
+        let ended: Vec<_> = ended.filter_map(|row| Some(place(which(&row.id)?))).collect();
+        self.0.screen.wants(&spots, swap.as_ref(), &ended);
         self.0.wants.send_if_modified(|last| {
             let changed = last.seen != seen;
             if changed {
@@ -1014,7 +1077,7 @@ impl Inside {
             changed
         });
         if let Some(room) = state.room.clone().filter(|_| state.now.link == Link::Live) {
-            let watch = (room, state.view.big().first().cloned());
+            let watch = (room, state.view.main().cloned());
             if state.told.as_ref() != Some(&watch) {
                 state.told = Some(watch.clone());
                 let _ = self.0.tell.send(watch);
@@ -1041,7 +1104,7 @@ impl Inside {
             return;
         };
         let state = self.0.state.borrow();
-        let first = state.view.big().first();
+        let first = state.view.main();
         let size = first.and_then(|which| self.0.screen.size(which));
         let now = size.map_or(String::new(), |[wide, tall]| format!("{}p", wide.min(tall)));
         Watching::get(&window).set_quality_now(now.into());
@@ -1177,7 +1240,7 @@ impl State {
 
     /// Whose sound comes by itself: whoever is on the stage, or first of those side by side.
     fn heard(&self) -> Option<&str> {
-        self.view.big().first().map(|which| which.code.as_str())
+        self.view.main().map(|which| which.code.as_str())
     }
 
     /// What a stream's sound button is about. Someone who shares one thing has their voice in it too.

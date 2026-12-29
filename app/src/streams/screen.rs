@@ -234,13 +234,28 @@ impl Screen {
     }
 
     /// Where streams are shown now, and how big. A place that isn't here any more lets go of what it had.
-    pub fn wants(&self, wanted: &[(Spot, Shown)], swap: Option<&Swap>) {
+    /// Those that `ended` still go in squares, from their last picture.
+    pub fn wants(&self, wanted: &[(Spot, Shown)], swap: Option<&Swap>, ended: &[Spot]) {
         let on_card = self.0.drawing.borrow().is_some();
         let covers = self.0.covers.borrow();
         let changed: Vec<Spot> = {
             let mut places = self.0.places.borrow_mut();
             let mut before = swap.and_then(|swap| places.remove(&swap.before).map(|place| (swap, place)));
-            places.retain(|spot, _| wanted.iter().any(|(one, _)| one == spot));
+            places.retain(|spot, place| {
+                let leaves = |place: &Place| {
+                    let arrives = place.arrives.as_ref();
+                    arrives.is_some_and(|one| one.arrival.gone.is_some())
+                };
+                if wanted.iter().any(|(one, _)| one == spot) {
+                    // It's back before it was gone.
+                    return !leaves(place);
+                }
+                if ended.contains(spot) && place.came.is_some() && !leaves(place) {
+                    place.arrives = Some(Arrives::new(Arrival::leaving()));
+                    place.shown.lit = false;
+                }
+                leaves(place)
+            });
             let mut changed = Vec::new();
             for (spot, shown) in wanted {
                 let there = places.contains_key(spot);
@@ -332,6 +347,7 @@ impl Screen {
         let at = Instant::now();
         let mut new = Vec::new();
         let mut goes_on = false;
+        let mut gone = Vec::new();
         {
             let mut drawing = this.drawing.borrow_mut();
             let Some(Drawing { arrivals, covers, .. }) = &mut *drawing else {
@@ -357,6 +373,10 @@ impl Screen {
                 goes_on |= arrives
                     .arrival
                     .advance(by.min(Duration::from_millis(100)), around);
+                if arrives.arrival.is_gone() {
+                    gone.push(spot.clone());
+                    continue;
+                }
                 if arrives.arrival.is_whole() {
                     place.arrives = None;
                     new.push((spot.clone(), Image::default()));
@@ -376,6 +396,7 @@ impl Screen {
                     words: arrival.words,
                     from: arrives.from,
                     corner: shown.corner,
+                    gone: arrival.gone.unwrap_or_default(),
                 };
                 // Covered, or with no picture yet, it stands still, and isn't drawn again.
                 if arrives.drawn == Some(along) && !std::mem::take(&mut arrives.fresh) {
@@ -402,6 +423,8 @@ impl Screen {
                 }
             }
         }
+        // Its row goes in a moment, and keeps its last squares until then.
+        this.places.borrow_mut().retain(|spot, _| !gone.contains(spot));
         this.stepped.set(goes_on.then_some(at));
         if let Some(show) = &*this.show.borrow() {
             for (spot, squares) in new {

@@ -1,6 +1,6 @@
 // The streams that play big: one on the stage, or all of them side by side. It's the same picture in both: going from
 // one to the other it glides to its new place.
-import { App, Colours, EntryKind, FadesIn, Icons, Initials, Keyboard, Motion, PopMenu, Press, Sizes, Slider, Space, Type, Words } from "@design";
+import { App, Colours, EntryKind, FadesIn, Icons, Initials, Keyboard, Motion, PopMenu, Press, Sizes, Slider, Space, Squares, StreamAt, Type, Words } from "@design";
 import { ShareTools, Sharing } from "../sharing.slint";
 import { BigStream, Moving, RoomSizes, TileAt, Watching } from "watching.slint";
 import { Glass, LiveChip, RoundButton } from "controls.slint";
@@ -83,7 +83,7 @@ component Placed inherits Rectangle {
     private property <length> to-y: root.at.y;
     private property <length> to-wide: root.at.width;
     private property <length> to-tall: root.at.height;
-    animate to-x, to-y, to-wide, to-tall { duration: root.way; easing: ease-in-out-quad; }
+    animate to-x, to-y, to-wide, to-tall { duration: root.way; delay: Watching.glides-after; easing: ease-in-out-quad; }
     // From its small picture to its place.
     private property <bool> grows: root.stream.from >= 0;
     private property <float> grown: root.grows ? 0 : 1;
@@ -101,13 +101,39 @@ component Placed inherits Rectangle {
         root.grown = 1;
     }
     animate came { duration: Motion.arrive; delay: root.stream.waits ? RoomSizes.comes-after : 0ms; easing: ease-out; }
-    opacity: root.stream.leaves ? 0 : root.came;
+    opacity: root.stream.leaves && !root.stream.ends ? 0 : root.came;
     animate opacity { duration: root.stream.leaves ? Motion.arrive : 0ms; easing: ease-out; }
 }
 
 component Glow inherits Placed {
+    // Which row it is.
+    in property <int> nth;
     private property <bool> covered: Sharing.covered && !root.stream.camera && root.stream.code == Watching.me.code;
     Light { moving: root.moving; on: Watching.glow && !root.stream.leaves && !root.covered; }
+    // The cloth makes room for it, and takes its light.
+    private property <float> shape: root.moving.shape > 0 ? root.moving.shape : 16 / 9;
+    private property <length> its-wide: min(root.width, root.height * root.shape);
+    private property <length> light-wide: root.its-wide * (1 + 2 * RoomSizes.light-around / (root.shape >= 16 / 9 ? RoomSizes.light-across : RoomSizes.light-down * root.shape));
+    private property <length> light-tall: root.its-wide / root.shape * (1 + 2 * RoomSizes.light-around / (root.shape >= 16 / 9 ? RoomSizes.light-across / root.shape : RoomSizes.light-down));
+    private property <StreamAt> on-cloth: {
+        on: !root.stream.leaves,
+        id: root.stream.id,
+        x: root.absolute-position.x,
+        y: root.absolute-position.y,
+        width: root.width,
+        height: root.height,
+        corner: (Watching.many ? RoomSizes.tile-corner : RoomSizes.stage-corner) * root.part,
+        lit: !Watching.looks && Watching.glow && Watching.glow-level > 0 && !root.covered && root.moving.light.width > 0,
+        light: root.moving.light,
+        light-x: root.absolute-position.x + (root.width - root.light-wide) / 2,
+        light-y: root.absolute-position.y + (root.height - root.light-tall) / 2,
+        light-width: root.light-wide,
+        light-height: root.light-tall,
+    };
+    function says() { Squares.streams[root.nth] = root.on-cloth; }
+    changed on-cloth => { root.says(); }
+    changed nth => { root.says(); }
+    init => { root.says(); }
 }
 
 component Big inherits Placed {
@@ -120,16 +146,14 @@ component Big inherits Placed {
     callback held(on: bool);
     // It's being taken back to the row: where the mouse is, in the window.
     callback takes(x: length, y: length);
-    callback let-go(there: bool);
-    // How far down the window the stage goes.
-    in property <length> foot;
+    callback let-go(done: bool);
     private property <bool> taken;
     private property <bool> alone: !Watching.many;
     // It comes from this PC: the video server sends nobody their own.
     private property <bool> mine: !root.stream.camera && root.stream.code != "" && root.stream.code == Watching.me.code;
     private property <string> their: root.mine ? @tr("Your screen") : root.stream.camera ? @tr("{}'s camera", root.stream.name) : @tr("{}'s screen", root.stream.name);
     private property <length> corner: (Watching.filled && root.alone ? 0px : root.alone ? RoomSizes.stage-corner : RoomSizes.tile-corner) * root.part;
-    private property <float> tools: !Watching.looks && (root.awake || !root.alone) ? 1 : 0;
+    private property <float> tools: !Watching.looks && !root.stream.leaves && (root.awake || !root.alone) ? 1 : 0;
     animate tools { duration: Motion.touch; }
 
     accessible-role: groupbox;
@@ -139,7 +163,7 @@ component Big inherits Placed {
 
     // Under the controls. What is left behind is dim.
     Rectangle { border-radius: root.corner; background: Colours.ground.with-alpha(root.taken ? 0.7 : 0); animate background { duration: Motion.touch; } }
-    if !root.alone: TouchArea {
+    if !root.alone && !root.stream.leaves: TouchArea {
         function at-x() -> length { self.absolute-position.x + self.mouse-x }
         function at-y() -> length { self.absolute-position.y + self.mouse-y }
         double-clicked => { Watching.filled = !Watching.filled; }
@@ -154,7 +178,7 @@ component Big inherits Placed {
         pointer-event(event) => {
             if root.taken && (event.kind == PointerEventKind.up || event.kind == PointerEventKind.cancel) {
                 root.taken = false;
-                root.let-go(event.kind == PointerEventKind.up && self.at-y() > root.foot);
+                root.let-go(event.kind == PointerEventKind.up);
             }
         }
     }
@@ -235,7 +259,7 @@ component Big inherits Placed {
             }
         }
     }
-    if !root.alone: Glass {
+    if !root.alone && !root.stream.leaves: Glass {
         x: parent.width - self.width - Space.wide * root.part;
         y: Space.wide * root.part;
         tall: RoomSizes.pill-small;
@@ -254,6 +278,8 @@ export component Stage inherits Rectangle {
     in property <length> clear-tall;
     // Where the small pictures are, or would be, from its top.
     in property <length> row-y;
+    // One is taken out only over its box, in the middle, and not over all of the row.
+    in property <bool> only-the-box;
     // A small stream is over it, on its way in.
     in property <bool> waits;
     in property <string> waits-for;
@@ -265,7 +291,8 @@ export component Stage inherits Rectangle {
     out property <bool> landed;
     out property <length> taken-x;
     out property <length> taken-y;
-    out property <bool> over-row: root.taken >= 0 && root.taken-y > root.row-from;
+    out property <bool> over-row: root.taken >= 0 && !Watching.filled && root.taken-y > root.row-from - (root.only-the-box ? RoomSizes.box-near * App.part : 0px)
+        && (!root.only-the-box || abs(root.taken-x - root.absolute-position.x - root.width / 2) < (RoomSizes.small-wide / 2 + RoomSizes.box-near) * App.part);
     // How far down the window the row begins. Those side by side can be there too.
     private property <length> row-from: root.absolute-position.y + min(root.height, root.row-y);
     // The mouse moved a moment ago, or it's on a control, or the keyboard is in use.
@@ -294,6 +321,7 @@ export component Stage inherits Rectangle {
     rests := Timer { running: root.moved; interval: RoomSizes.rests; triggered => { root.moved = false; } }
     // Every light is behind every picture.
     for stream[index] in Watching.big: Glow {
+        nth: index;
         stream: stream;
         moving: Watching.big-moving[index];
         room-wide: root.width;
@@ -311,9 +339,8 @@ export component Stage inherits Rectangle {
         clear-tall: root.clear-tall;
         row-y: root.row-y;
         awake: root.awake;
-        waits: root.waits;
+        waits: root.waits || (root.taken >= 0 && root.taken != index && !root.over-row && !stream.leaves && root.taken-x > self.absolute-position.x && root.taken-x < self.absolute-position.x + self.width && root.taken-y > self.absolute-position.y && root.taken-y < self.absolute-position.y + self.height);
         held(on) => { root.held = on; }
-        foot: root.row-from;
         takes(x, y) => {
             root.taken-x = x;
             root.taken-y = y;
@@ -321,11 +348,13 @@ export component Stage inherits Rectangle {
             root.taken-id = stream.id;
             root.taken = index;
         }
-        let-go(there) => {
-            root.landed = there;
+        let-go(done) => {
+            root.landed = done && root.over-row;
             root.taken = -1;
-            if there {
+            if root.landed {
                 Watching.take-out(stream.id);
+            } else if done {
+                Watching.swap-at(stream.id, root.taken-x - root.absolute-position.x, root.taken-y - root.absolute-position.y);
             }
         }
     }

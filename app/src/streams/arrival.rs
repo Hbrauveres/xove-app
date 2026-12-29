@@ -10,6 +10,8 @@ const CLEARS: f32 = 0.9;
 const OPENS: f32 = 0.6;
 /// From one stream to another.
 const SWAPS: f32 = 0.38;
+/// One that ended leaves.
+const LEAVES: f32 = 0.38;
 /// The dark behind the words follows them this much of the way in a second.
 const FOLLOWS: f32 = 9.0;
 /// Its light comes on once this much of it is there.
@@ -36,6 +38,8 @@ pub struct Arrival {
     pub hole: f32,
     pub words: [f32; 2],
     pub swap: Option<f32>,
+    /// How much of it has gone. None: it's staying.
+    pub gone: Option<f32>,
     has_cover: bool,
     seen_for: f32,
     begun: bool,
@@ -51,6 +55,7 @@ impl Arrival {
             hole: 0.0,
             words: [0.0; 2],
             swap: None,
+            gone: None,
             has_cover,
             seen_for: 0.0,
             begun: false,
@@ -61,6 +66,16 @@ impl Arrival {
     pub fn swapping() -> Self {
         Self {
             swap: Some(0.0),
+            far: 0.0,
+            live: 1.0,
+            ..Self::waiting(true, false)
+        }
+    }
+
+    /// It ended: its last picture goes.
+    pub fn leaving() -> Self {
+        Self {
+            gone: Some(0.0),
             far: 0.0,
             live: 1.0,
             ..Self::waiting(true, false)
@@ -79,6 +94,10 @@ impl Arrival {
         if let Some(swap) = &mut self.swap {
             *swap = if still { 1.0 } else { swap.max(0.0) + by / SWAPS };
             return !self.is_whole();
+        }
+        if let Some(gone) = &mut self.gone {
+            *gone = if still { 1.0 } else { gone.max(0.0) + by / LEAVES };
+            return *gone < 1.0;
         }
         let to = around.words.filter(|_| around.covered);
         let along = if still || first {
@@ -124,10 +143,17 @@ impl Arrival {
 
     /// The picture is all there: it doesn't need squares any more.
     pub fn is_whole(&self) -> bool {
+        if self.gone.is_some() {
+            return false;
+        }
         match self.swap {
             Some(swap) => swap >= 1.0,
             None => self.live >= 1.0 && self.hole == 0.0 && self.open >= 1.0,
         }
+    }
+
+    pub fn is_gone(&self) -> bool {
+        self.gone.is_some_and(|gone| gone >= 1.0)
     }
 
     pub fn is_lit(&self) -> bool {
@@ -188,6 +214,15 @@ mod tests {
         assert!(!still.advance(FRAME, Around { still: true, ..seen }) && still.is_whole());
         let mut swaps = Arrival::swapping();
         assert!(!swaps.advance(FRAME, Around { still: true, ..seen }) && swaps.is_whole());
+    }
+
+    #[test]
+    fn one_that_ended_is_gone_in_less_than_half_a_second_and_never_whole() {
+        let mut one = Arrival::leaving();
+        assert!(goes_on(&mut one, 37, Around::default()));
+        assert!(!one.is_whole() && !one.is_gone());
+        assert!(!goes_on(&mut one, 2, Around::default()));
+        assert!(one.is_gone() && !one.is_whole());
     }
 
     #[test]

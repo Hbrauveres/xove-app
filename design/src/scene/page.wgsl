@@ -22,29 +22,34 @@ struct Page {
     corner: f32,
     // How far from what's quiet the cloth is whole again.
     fades: f32,
-    // How round the stage is, and how much of the cloth has made room for it.
-    stage_corner: f32,
-    open: f32,
+    // How many streams there are.
+    many: f32,
+    spare: f32,
     // The bar, which a wave between two pages leaves alone, as `quiet` is written, and the wave's two colours.
     bar: vec4f,
     one: vec4f,
     other: vec4f,
-    // The stage, the people beside it, as `quiet` is written, and its light: left, top, width and height.
-    stage: vec4f,
+    // The people beside the streams, as `quiet` is written.
     people: vec4f,
-    light: vec4f,
-    // How much of its light is there.
-    lit: f32,
-    spare_1: f32,
-    spare_2: f32,
-    spare_3: f32,
+    // Each stream as `quiet` is written, its light as left, top, width and height, and then how round it is, how much of
+    // the cloth has made room for it and how much of its light is there.
+    streams: array<vec4f, 8>,
+    lights: array<vec4f, 8>,
+    ways: array<vec4f, 8>,
 }
 
 @group(0) @binding(0) var<uniform> page: Page;
 // The page before this one, for a wave. For the cloth, its folds.
 @group(0) @binding(1) var before: texture_2d<f32>;
-@group(0) @binding(2) var light: texture_2d<f32>;
-@group(0) @binding(3) var mixed: sampler;
+@group(0) @binding(2) var mixed: sampler;
+@group(0) @binding(3) var light_0: texture_2d<f32>;
+@group(0) @binding(4) var light_1: texture_2d<f32>;
+@group(0) @binding(5) var light_2: texture_2d<f32>;
+@group(0) @binding(6) var light_3: texture_2d<f32>;
+@group(0) @binding(7) var light_4: texture_2d<f32>;
+@group(0) @binding(8) var light_5: texture_2d<f32>;
+@group(0) @binding(9) var light_6: texture_2d<f32>;
+@group(0) @binding(10) var light_7: texture_2d<f32>;
 
 @vertex
 fn all(@builtin(vertex_index) corner: u32) -> @builtin(position) vec4f {
@@ -82,24 +87,53 @@ fn beyond(at: vec2f, sides: vec4f, corner: f32) -> f32 {
     return length(max(past, vec2f(0.0))) + min(max(past.x, past.y), 0.0) - corner;
 }
 
+fn light_of(stream: i32, at: vec2f) -> vec3f {
+    let there = (at - page.lights[stream].xy) / page.lights[stream].zw;
+    switch stream {
+        case 0: { return textureSampleLevel(light_0, mixed, there, 0.0).rgb; }
+        case 1: { return textureSampleLevel(light_1, mixed, there, 0.0).rgb; }
+        case 2: { return textureSampleLevel(light_2, mixed, there, 0.0).rgb; }
+        case 3: { return textureSampleLevel(light_3, mixed, there, 0.0).rgb; }
+        case 4: { return textureSampleLevel(light_4, mixed, there, 0.0).rgb; }
+        case 5: { return textureSampleLevel(light_5, mixed, there, 0.0).rgb; }
+        case 6: { return textureSampleLevel(light_6, mixed, there, 0.0).rgb; }
+        default: { return textureSampleLevel(light_7, mixed, there, 0.0).rgb; }
+    }
+}
+
 @fragment
 fn paint_cloth(@builtin(position) place: vec4f) -> @location(0) vec4f {
     let side = side_of(8.0);
     let cell = floor(place.xy / side);
     let at = (cell + 0.5) * side / page.scale;
     let folds = textureLoad(before, vec2i(cell), 0);
-    let from_stage = beyond(at, page.stage, page.stage_corner);
-    let near = page.lit * exp(-max(from_stage, 0.0) / 95.0);
+    // Each stream takes the cloth from under it, and those that are near light it together, the nearest the most.
+    var under = 0.0;
+    var near = 0.0;
+    var quiet = 0.0;
+    var its = vec3f(0.0);
+    var all_of_it = 0.0;
+    for (var stream = 0; stream < i32(page.many); stream++) {
+        let way = page.ways[stream];
+        let from_it = beyond(at, page.streams[stream], way.x);
+        if from_it < 0.0 { under = max(under, smoothstep(0.0, 1.0, way.y)); }
+        let lit = way.z * exp(-max(from_it, 0.0) / 95.0);
+        near = max(near, lit);
+        quiet = max(quiet, max(way.z, 0.5 * way.y));
+        if lit > 0.002 {
+            its += lit * lit * light_of(stream, at);
+            all_of_it += lit * lit;
+        }
+    }
     var bright = max((folds.r * 255.0 + folds.g) / 255.0 * BRIGHTEST, 0.22 * near);
-    if from_stage < 0.0 { bright *= 1.0 - smoothstep(0.0, 1.0, page.open); }
+    bright *= 1.0 - under;
     if bright < 0.05 { return vec4f(GROUND, 1.0); }
     let square = covered(place.xy, side, side * 0.5 * (0.14 + 0.66 * sqrt(min(bright, 1.0))));
     let top = smoothstep(0.0, 0.25, at.y * page.scale / page.size.y) * 0.55 + 0.45;
     let below = clear_of_title(at.y, page.bar.y);
     let past = length(max(max(page.quiet.xy - at, at - page.quiet.zw), vec2f(0.0)));
     let calm = mix(1.0, smoothstep(6.0, page.fades, past), page.calm);
-    // The stream lights the room: the cloth goes quiet, most of all under it, and takes a little of its colours near it.
-    let quiet = max(page.lit, 0.5 * page.open);
+    // The streams light the room: the cloth goes quiet, most of all at the foot, and takes a little of their colours.
     let foot = smoothstep(page.size.y / page.scale - 150.0, page.size.y / page.scale - 10.0, at.y);
     let dim = (1.0 - 0.66 * quiet) * (1.0 - 0.5 * quiet * foot);
     var solid = (0.1 + 0.9 * bright) * square * top * below * calm * page.came * (CLOTH * dim + 0.17 * near);
@@ -108,10 +142,7 @@ fn paint_cloth(@builtin(position) place: vec4f) -> @location(0) vec4f {
     let glass = min(beyond(point, page.bar, page.corner), beyond(point, page.people, page.corner));
     solid = clamp(solid * mix(0.4, 1.0, clamp(glass, 0.0, 1.0)), 0.0, 1.0);
     var colour = cloth_grey(folds.b);
-    if near > 0.0 {
-        let its = textureSampleLevel(light, mixed, (at - page.light.xy) / page.light.zw, 0.0).rgb;
-        colour = mix(colour, its, min(1.0, near * 1.5));
-    }
+    if all_of_it > 0.0 { colour = mix(colour, its / all_of_it, min(1.0, near * 1.5)); }
     return vec4f(mix(GROUND, colour, solid), 1.0);
 }
 

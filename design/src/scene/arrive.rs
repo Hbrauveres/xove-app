@@ -48,6 +48,8 @@ pub struct Along {
     pub from: [f32; 2],
     /// How round the place's corners are: what clips it in the window would keep an old picture of it.
     pub corner: f32,
+    /// How much of it has gone.
+    pub gone: f32,
 }
 
 impl Arrivals {
@@ -212,7 +214,7 @@ impl Along {
             &[self.words, self.from].concat(),
             &where_in(self.size, now),
             &where_in(self.size, old),
-            &[self.corner],
+            &[self.corner, self.gone],
         ];
         let parts = parts.concat();
         all[..parts.len()].copy_from_slice(&parts);

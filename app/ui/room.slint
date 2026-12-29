@@ -5,7 +5,7 @@ import { Previews, ViewSwitch } from "room/previews.slint";
 import { Stage } from "room/stage.slint";
 import { Video } from "room/video.slint";
 import { StageWords } from "room/waiting.slint";
-import { Moving, RoomSizes, Watching } from "room/watching.slint";
+import { RoomSizes, Watching } from "room/watching.slint";
 import { Glass } from "room/controls.slint";
 import { App, Colours, Entry, FadesIn, Icons, Motion, OnStage, Sizes, Space, Squares, Type, Words } from "@design";
 
@@ -92,10 +92,12 @@ export component RoomPage inherits Rectangle {
             width: parent.width - self.x;
             height: parent.height - parent.top - parent.lower - parent.foot;
             // As its streams do, or they'd jump before they glide.
-            animate y { duration: Watching.glides ? RoomSizes.glides : 0ms; easing: ease-in-out-quad; }
+            animate y { duration: Watching.glides ? RoomSizes.glides : 0ms; delay: Watching.glides-after; easing: ease-in-out-quad; }
             visible: Watching.any;
             clear-wide: parent.clear-wide;
             clear-tall: parent.clear-tall;
+            // The box that opens for one that's taken out is over the streams there.
+            only-the-box: parent.to-the-foot;
             row-y: previews.y + previews.height - RoomSizes.small-tall * root.part - self.y;
             waits: previews.over-stage;
             waits-for: Watching.many ? @tr("Add {} to multi-view", previews.over-name) : @tr("Watch side by side with {}", previews.over-name);
@@ -115,7 +117,7 @@ export component RoomPage inherits Rectangle {
             y: parent.height - self.height - Sizes.rail-away * root.part;
             height: RoomSizes.small-row * root.part;
             visible: parent.has-row || self.opens;
-            awaits: stage.taken >= 0;
+            awaits: stage.taken >= 0 && !root.filled;
             awaited: stage.taken-id;
             awaited-name: stage.taken-name;
             over-place: stage.over-row;
@@ -178,24 +180,9 @@ export component RoomPage inherits Rectangle {
         changed left => { self.measure-place(); }
         changed high => { self.measure-place(); }
         changed under => { self.measure-place(); }
-        // The cloth makes room for what plays, and takes its light.
-        private property <Moving> first: Watching.big-moving.length > 0 ? Watching.big-moving[0] : { shape: 0 };
-        private property <float> shape: self.first.shape > 0 ? self.first.shape : 16 / 9;
-        private property <length> lit-wide: min(self.wide, self.tall * self.shape) * (1 + 2 * RoomSizes.light-around / (self.shape >= 16 / 9 ? RoomSizes.light-across : RoomSizes.light-down * self.shape));
-        private property <length> lit-tall: min(self.wide, self.tall * self.shape) / self.shape * (1 + 2 * RoomSizes.light-around / (self.shape >= 16 / 9 ? RoomSizes.light-across / self.shape : RoomSizes.light-down));
+        // The cloth makes room for what plays.
         private property <OnStage> on-stage: {
-            on: Watching.any && !root.filled,
-            x: self.left,
-            y: self.high,
-            width: self.wide,
-            height: self.tall,
-            corner: RoomSizes.stage-corner * root.part,
-            lit: !Watching.many && !Watching.looks && Watching.glow && Watching.glow-level > 0 && self.first.light.width > 0,
-            light: self.first.light,
-            light-x: self.left + (self.wide - self.lit-wide) / 2,
-            light-y: self.high + (self.tall - self.lit-tall) / 2,
-            light-width: self.lit-wide,
-            light-height: self.lit-tall,
+            on: Watching.any && (Watching.many || !root.filled),
             people: { x: column.absolute-position.x, y: column.absolute-position.y, width: column.width, height: column.height, corner: Sizes.rail-corner * root.part },
         };
         changed on-stage => { Squares.stage = self.on-stage; }

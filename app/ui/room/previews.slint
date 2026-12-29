@@ -31,7 +31,7 @@ component Small inherits Rectangle {
     opacity: root.came;
     accessible-role: button;
     accessible-enabled: !Watching.looks;
-    accessible-label: Watching.looks ? @tr("{}, covered", root.their) : root.stream.on-stage ? @tr("{}, on the stage", root.their) : Watching.many ? @tr("Add {}", root.inside) : @tr("Watch {}", root.inside);
+    accessible-label: Watching.looks ? @tr("{}, covered", root.their) : @tr("Watch {}", root.inside);
     accessible-action-default => { press.act(); }
 
     if root.behind > 0: Rectangle {
@@ -64,8 +64,8 @@ component Small inherits Rectangle {
         Video { moving: root.mine && !root.stream.camera && Sharing.covered ? { shape: 0 } : root.moving; corner: RoomSizes.tile-corner * root.part; between: Colours.ground; }
         Rectangle {
             border-radius: RoomSizes.tile-corner * root.part;
-            border-width: Watching.looks ? 0px : root.stream.on-stage ? RoomSizes.small-ring : Sizes.line;
-            border-color: root.stream.on-stage ? Colours.white : press.pointed ? Colours.line-lit : Colours.line;
+            border-width: Watching.looks ? 0px : Sizes.line;
+            border-color: press.pointed ? Colours.line-lit : Colours.line;
             animate border-color { duration: Motion.touch; }
         }
         Rectangle {
@@ -98,7 +98,7 @@ component Small inherits Rectangle {
     press := Press {
         off: Watching.looks;
         corner: RoomSizes.tile-corner * root.part;
-        moves: !root.stream.on-stage;
+        moves: true;
         done => { Watching.pick(root.stream.id); }
         let-go(x, y) => {
             if self.absolute-position.y + y < root.stage-foot {
@@ -129,14 +129,12 @@ component Small inherits Rectangle {
         height: RoomSizes.small-tools * root.part;
         padding-bottom: Space.small * root.part;
         Glass {
-            // Mine has no sound here, and can have nothing else to do.
-            visible: !root.mine || root.stream.behind != "" || !root.stream.on-stage;
             HorizontalLayout {
                 padding: Space.tiny * root.part;
                 spacing: Space.tiny * root.part;
                 sound := RoundButton { visible: !root.mine; width: !root.mine ? RoomSizes.pill-face * root.part : 0px; size: RoomSizes.pill-face; icon: root.stream.sound ? Icons.sound : Icons.sound-muted; name: root.stream.sound ? @tr("Mute {}", root.stream.name) : @tr("Turn {}'s sound on", root.stream.name); clicked => { Watching.set-sound(root.stream.id, !root.stream.sound); } }
                 swap := RoundButton { visible: root.stream.behind != ""; width: root.stream.behind != "" ? RoomSizes.pill-face * root.part : 0px; size: RoomSizes.pill-face; icon: Icons.swap; name: root.stream.camera ? @tr("Watch {}'s screen", root.stream.name) : @tr("Watch {}'s camera", root.stream.name); clicked => { Watching.pick(root.stream.behind); } }
-                many := RoundButton { visible: !root.stream.on-stage; width: !root.stream.on-stage ? RoomSizes.pill-face * root.part : 0px; size: RoomSizes.pill-face; icon: Icons.tiles; name: @tr("Side by side with the stage"); clicked => { Watching.add(root.stream.id); } }
+                many := RoundButton { size: RoomSizes.pill-face; icon: Icons.tiles; name: Watching.many ? @tr("Add {} to multi-view", root.inside) : @tr("Watch {} side by side with the stage", root.inside); clicked => { Watching.add(root.stream.id); } }
             }
         }
     }
