@@ -276,6 +276,8 @@ fn many_windows_of_another_program_are_listed_as_they_come_and_go() {
     let long = "A name that goes on and on ".repeat(12).trim().to_owned();
     let mut titles: Vec<_> = (0..MANY).map(|at| format!("Xovê's test {at}")).collect();
     titles[1].clone_from(&long);
+    // This very test, started again by itself: nothing is trusted because of its path.
+    // nosemgrep: rust.lang.security.current-exe.current-exe
     let mut other = Command::new(std::env::current_exe().unwrap())
         .args(["--exact", "tests::other_program", "--ignored"])
         .env(OTHERS, titles.join("|"))
