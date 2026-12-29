@@ -5,6 +5,7 @@ use crate::{
     live::Server,
     now::{Me, Seat},
     sign_in::Door,
+    view::Which,
 };
 use bytes::Bytes;
 use futures_util::StreamExt;
@@ -136,6 +137,18 @@ impl Api {
     /// The way into a room's video, for the next two minutes. Only for someone with a seat in it.
     pub async fn video_pass(&self, room: &str) -> Result<VideoPass, Problem> {
         read(self.post(&format!("/api/rooms/{room}/video"), None).await?).await
+    }
+
+    /// Tells what's on my stage in a room, so the others see it. Nothing: an empty stage.
+    pub async fn watching(&self, room: &str, what: Option<&Which>) -> Result<(), Problem> {
+        let body = what.map_or_else(
+            || json!({}),
+            |Which { code, kind }| json!({ "sharerCode": code, "kind": kind.word() }),
+        );
+        let path = format!("/api/rooms/{room}/watching");
+        self.change(Method::PUT, &path, |call| call.json(&body))
+            .await
+            .map(drop)
     }
 
     pub(crate) fn site(&self) -> &Url {
@@ -297,6 +310,7 @@ pub(crate) async fn read<T: DeserializeOwned>(answer: Response) -> Result<T, Pro
 #[cfg(test)]
 pub(crate) mod tests {
     use super::*;
+    use crate::room::Kind;
     use tokio::io::{AsyncReadExt, AsyncWriteExt};
     use tokio::net::TcpListener;
 
@@ -375,6 +389,18 @@ pub(crate) mod tests {
                 "{asked}"
             );
         }
+    }
+
+    #[tokio::test]
+    async fn the_others_are_told_what_is_on_my_stage() {
+        let (api, asked) = api(vec![("204 No Content", ""), ("204 No Content", "")]).await;
+        let bia = Which::new("BIA", Kind::Camera);
+        assert_eq!(api.watching("SOFA", Some(&bia)).await, Ok(()));
+        assert_eq!(api.watching("SOFA", None).await, Ok(()));
+        let asked = asked.await.unwrap();
+        assert!(asked[0].starts_with("put /api/rooms/sofa/watching "));
+        assert!(asked[0].contains(r#""sharercode":"bia""#) && asked[0].contains(r#""kind":"camera""#));
+        assert!(asked[1].ends_with("{}"));
     }
 
     #[tokio::test]
