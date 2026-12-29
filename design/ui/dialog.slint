@@ -22,9 +22,10 @@ export component Dialog inherits Rectangle {
     in property <bool> busy;
     // The keyboard starts on the action. If it can't be undone, on Cancel.
     in property <bool> can-be-undone;
-    // Whose, or which room, it is about.
+    // Whose, or which room, it is about: the letters, and the picture that's there instead when there's one.
     in property <string> face;
     in property <string> room;
+    in property <image> picture;
     out property <bool> is-open: pop.is-open && !root.leaving;
     callback confirmed();
     callback cancelled();
@@ -185,11 +186,11 @@ export component Dialog inherits Rectangle {
                             spacing: Sizes.dialog-gap;
                             if root.face != "": VerticalLayout {
                                 alignment: center;
-                                Initials { initials: root.face; size: FaceSize.medium; }
+                                Initials { initials: root.face; picture: root.picture; size: FaceSize.medium; }
                             }
                             if root.room != "": VerticalLayout {
                                 alignment: center;
-                                Initials { initials: root.room; square: true; size: FaceSize.medium; }
+                                Initials { initials: root.room; picture: root.picture; square: true; size: FaceSize.medium; }
                             }
                             VerticalLayout {
                                 alignment: center;
