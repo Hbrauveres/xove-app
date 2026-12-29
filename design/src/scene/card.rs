@@ -5,10 +5,7 @@ use super::{
     moves::{Moves, PRESSES},
 };
 use crate::ambilight::Picture;
-use slint::{
-    Image,
-    wgpu_30::wgpu::{self, util::DeviceExt},
-};
+use slint::{Image, wgpu_30::wgpu};
 
 pub(super) const FORMAT: wgpu::TextureFormat = wgpu::TextureFormat::Rgba8Unorm;
 const GROUND: wgpu::Color = wgpu::Color {
@@ -38,8 +35,8 @@ const APART: wgpu::BlendState = {
         alpha: both(wgpu::BlendOperation::Add),
     }
 };
-/// How many numbers the ground is made from, across and down.
-const NUMBERS: u32 = 256;
+/// The cloth, for every program that draws it.
+pub(super) const CLOTH: &str = include_str!("cloth.wgsl");
 /// `Scene` in `scene.wgsl`: these numbers, then the waves.
 const NUMBERS_FIRST: usize = 20;
 const VALUES: usize = NUMBERS_FIRST + PRESSES * 4;
@@ -56,7 +53,7 @@ pub(super) struct Drawing {
     picture: Option<wgpu::Texture>,
 }
 
-/// A banner as the card has it: the colours it gives the lines, its squares' and itself.
+/// A banner as the card has it: the colours it gives the cloth, its squares' and itself.
 struct Banner {
     tones: wgpu::Texture,
     squares: wgpu::Texture,
@@ -67,15 +64,16 @@ pub struct Card {
     device: wgpu::Device,
     queue: wgpu::Queue,
     values: wgpu::Buffer,
-    numbers: wgpu::TextureView,
     mixed: wgpu::Sampler,
     /// The banner that's shown, and the one before it, while one takes the other's place.
     now: Banner,
     before: Banner,
-    line: Part,
+    cloth: Part,
+    /// Which part of it this is.
+    part: [f32; 2],
     square: Part,
     whole: Part,
-    lines: Drawing,
+    behind: Drawing,
     banner: Drawing,
 }
 
@@ -89,13 +87,13 @@ pub struct Room {
 /// The pictures that are new since the last time: the others are drawn over in their place.
 #[derive(Default)]
 pub struct New {
-    pub lines: Option<Image>,
+    pub cloth: Option<Image>,
     pub banner: Option<Image>,
 }
 
 impl Card {
     pub fn new(device: &wgpu::Device, queue: &wgpu::Queue, ground: u32) -> Self {
-        let shader = device.create_shader_module(wgpu::include_wgsl!("scene.wgsl"));
+        let shader = device.create_shader_module(program(include_str!("scene.wgsl")));
         let pipeline = |entry, paint, blend| pipeline(device, &shader, entry, paint, blend);
         let values = device.create_buffer(&wgpu::BufferDescriptor {
             label: Some("background's values"),
@@ -103,57 +101,39 @@ impl Card {
             usage: wgpu::BufferUsages::UNIFORM | wgpu::BufferUsages::COPY_DST,
             mapped_at_creation: false,
         });
-        let read = wgpu::TextureUsages::TEXTURE_BINDING;
-        let numbers = device.create_texture_with_data(
-            queue,
-            &described([NUMBERS, NUMBERS], wgpu::TextureFormat::R32Float, read),
-            wgpu::util::TextureDataOrder::default(),
-            &numbers(ground)
-                .flat_map(|number| (f32::from(number) / 65_535.0).to_le_bytes())
-                .collect::<Vec<_>>(),
-        );
-        let numbers = numbers.create_view(&wgpu::TextureViewDescriptor::default());
         let mixed = device.create_sampler(&wgpu::SamplerDescriptor {
             mag_filter: wgpu::FilterMode::Linear,
             min_filter: wgpu::FilterMode::Linear,
             ..Default::default()
         });
         let [now, before] = [(); 2].map(|()| Banner::empty(device, banner::WHOLE.map(|side| side as u32)));
-        let [line, square, whole] = [
+        let [folds, square, whole] = [
             pipeline("square", "paint", wgpu::BlendState::PREMULTIPLIED_ALPHA_BLENDING),
             pipeline("banner_square", "paint_apart", APART),
             pipeline("banner_whole", "paint_whole", APART),
         ];
-        let [line, square, whole] =
-            [(line, LINE), (square, SQUARE), (whole, WHOLE)].map(|(pipeline, reads)| {
-                let group = group(
-                    device,
-                    &pipeline,
-                    reads,
-                    &values,
-                    &numbers,
-                    &mixed,
-                    [&now, &before],
-                );
+        let [folds, square, whole] =
+            [(folds, FOLDS), (square, SQUARE), (whole, WHOLE)].map(|(pipeline, reads)| {
+                let group = group(device, &pipeline, reads, &values, &mixed, [&now, &before]);
                 Part { pipeline, group }
             });
         Self {
             device: device.clone(),
             queue: queue.clone(),
             values,
-            numbers,
             mixed,
             now,
             before,
-            line,
+            cloth: folds,
+            part: part_of(ground),
             square,
             whole,
-            lines: Drawing::new(GROUND),
+            behind: Drawing::new(GROUND),
             banner: Drawing::new(wgpu::Color::TRANSPARENT),
         }
     }
 
-    /// The banner as it is, and its colours for its squares and for the lines. With `swaps`, the last one is kept too,
+    /// The banner as it is, and its colours for its squares and for the cloth. With `swaps`, the last one is kept too,
     /// for this one to take its place little by little.
     pub fn take_banner(&mut self, whole: &Picture, squares: &Picture, swaps: bool) {
         if swaps {
@@ -182,7 +162,7 @@ impl Card {
         }
         if swaps || is_new {
             for (part, reads) in [
-                (&mut self.line, LINE),
+                (&mut self.cloth, FOLDS),
                 (&mut self.square, SQUARE),
                 (&mut self.whole, WHOLE),
             ] {
@@ -191,7 +171,6 @@ impl Card {
                     &part.pipeline,
                     reads,
                     &self.values,
-                    &self.numbers,
                     &self.mixed,
                     [&self.now, &self.before],
                 );
@@ -206,7 +185,7 @@ impl Card {
 
     /// Draws it all as it is now.
     pub fn draw(&mut self, room: Room, moves: &Moves) -> New {
-        let bytes: Vec<u8> = values(room, moves)
+        let bytes: Vec<u8> = values(room, self.part, moves)
             .iter()
             .flat_map(|value| value.to_le_bytes())
             .collect();
@@ -215,11 +194,11 @@ impl Card {
             .device
             .create_command_encoder(&wgpu::CommandEncoderDescriptor::default());
         let mut new = New {
-            lines: self.lines.draw(
+            cloth: self.behind.draw(
                 &self.device,
                 &mut orders,
                 room.size,
-                &[(&self.line, squares(room))],
+                &[(&self.cloth, squares(room))],
             ),
             banner: None,
         };
@@ -273,8 +252,8 @@ pub(super) fn pipeline(
 }
 
 /// What each part of the program reads besides the values, by the numbers in `scene.wgsl`.
-const LINE: &[u32] = &[1, 2, 3, 6];
-const SQUARE: &[u32] = &[1, 4, 7];
+const FOLDS: &[u32] = &[2, 3, 6];
+const SQUARE: &[u32] = &[4, 7];
 const WHOLE: &[u32] = &[3, 5, 8];
 
 fn group(
@@ -282,7 +261,6 @@ fn group(
     pipeline: &wgpu::RenderPipeline,
     reads: &[u32],
     values: &wgpu::Buffer,
-    numbers: &wgpu::TextureView,
     mixed: &wgpu::Sampler,
     [now, before]: [&Banner; 2],
 ) -> wgpu::BindGroup {
@@ -298,7 +276,6 @@ fn group(
     let entry = |binding: u32| {
         let resource = match binding {
             0 => values.as_entire_binding(),
-            1 => wgpu::BindingResource::TextureView(numbers),
             3 => wgpu::BindingResource::Sampler(mixed),
             2 => wgpu::BindingResource::TextureView(&views[0]),
             other => wgpu::BindingResource::TextureView(&views[other as usize - 3]),
@@ -377,7 +354,7 @@ fn squares(Room { size, scale }: Room) -> u32 {
 }
 
 /// In the order of `Scene` in `scene.wgsl`.
-fn values(Room { size, scale }: Room, moves: &Moves) -> [f32; VALUES] {
+fn values(Room { size, scale }: Room, part: [f32; 2], moves: &Moves) -> [f32; VALUES] {
     let look = &moves.look;
     let mut values = [0.0; VALUES];
     values[..NUMBERS_FIRST].copy_from_slice(&[
@@ -387,9 +364,9 @@ fn values(Room { size, scale }: Room, moves: &Moves) -> [f32; VALUES] {
         moves.time,
         look.quiet[0],
         look.quiet[1],
-        look.lines,
+        part[0],
+        part[1],
         look.light,
-        look.red,
         moves.under_mouse,
         moves.mouse[0],
         moves.mouse[1],
@@ -429,14 +406,17 @@ pub(super) fn described(
     }
 }
 
-/// The ground's numbers. Each `ground` has its own hills, all of the same kind.
-fn numbers(ground: u32) -> impl Iterator<Item = u16> {
-    std::iter::successors(Some(ground), |last| {
-        Some(last.wrapping_mul(1_103_515_245).wrapping_add(12_345) & 0x7fff_ffff)
-    })
-    .skip(1)
-    .take((NUMBERS * NUMBERS) as usize)
-    .map(|number| (number >> 8) as u16)
+/// `cloth.wgsl`, and what's drawn with it.
+pub(super) fn program(what: &str) -> wgpu::ShaderModuleDescriptor<'static> {
+    wgpu::ShaderModuleDescriptor {
+        label: None,
+        source: wgpu::ShaderSource::Wgsl([CLOTH, what].concat().into()),
+    }
+}
+
+/// Which part of the cloth is behind the first screens, by a number: far enough from the others to look like another.
+fn part_of(ground: u32) -> [f32; 2] {
+    [ground % 97, ground / 97 % 89].map(|along| along as f32 * 300.0)
 }
 
 #[cfg(test)]
@@ -444,18 +424,14 @@ mod tests {
     use super::*;
 
     #[test]
-    fn each_ground_has_its_own_hills_of_the_same_kind() {
-        let made = |ground| numbers(ground).collect::<Vec<u16>>();
-        assert_eq!(made(9), made(9));
-        assert_ne!(made(9), made(10));
-        for ground in [0, 9, 10, 77_777, u32::MAX] {
-            let made = made(ground);
-            assert_eq!(made.len(), 65_536);
-            // As many low places as high ones.
-            for quarter in 0..4 {
-                let within = made.iter().filter(|number| **number / 16_384 == quarter).count();
-                assert!((15_000..18_000).contains(&within), "{ground}: {within}");
-            }
+    fn each_time_its_another_part_of_the_cloth() {
+        assert_ne!(part_of(9), part_of(10));
+        for ground in [0, 9, 77_777, u32::MAX] {
+            assert!(
+                part_of(ground)
+                    .iter()
+                    .all(|along| (0.0..30_000.0).contains(along))
+            );
         }
     }
 
@@ -469,7 +445,8 @@ mod tests {
 
     #[test]
     fn the_program_is_right() {
-        let program = wgpu::naga::front::wgsl::parse_str(include_str!("scene.wgsl")).unwrap();
+        let program =
+            wgpu::naga::front::wgsl::parse_str(&[CLOTH, include_str!("scene.wgsl")].concat()).unwrap();
         let size = program.global_variables.iter().find_map(|(_, one)| {
             let kind = &program.types[one.ty].inner;
             matches!(kind, wgpu::naga::TypeInner::Struct { .. }).then(|| kind.size(program.to_ctx()))

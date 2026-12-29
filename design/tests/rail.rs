@@ -411,6 +411,41 @@ fn a_room_is_live_only_once_its_ring_begins() {
 }
 
 #[test]
+fn the_neon_blinks_on_and_goes_out_little_by_little() {
+    let open = Open::with(vec![room("Sofa")]);
+    set_motion_preference(MotionPreference::NoPreference);
+    let light = || {
+        let edges = ElementHandle::find_by_element_type_name(&open.window, "EdgeLight");
+        let room = edges.max_by(|a, b| a.absolute_position().y.total_cmp(&b.absolute_position().y));
+        room.unwrap().computed_opacity()
+    };
+    // Every 30 ms, for a second.
+    let seen = || -> Vec<f32> {
+        (0..34)
+            .map(|_| {
+                mock_elapsed_time(Duration::from_millis(30));
+                light()
+            })
+            .collect()
+    };
+    // Read before too, as when it's drawn: only then can it move.
+    assert_eq!(light(), 0.0);
+    open.window.set_open("SOFA".into());
+    let on = seen();
+    let bright = on.iter().position(|light| *light > 0.8).unwrap();
+    let dark = bright + on[bright..].iter().position(|light| *light < 0.2).unwrap();
+    assert!(
+        on[dark..].iter().any(|light| *light > 0.9),
+        "it comes back: {on:?}"
+    );
+    assert_eq!(on.last(), Some(&1.0));
+    open.window.set_open("".into());
+    let off = seen();
+    assert!(off.is_sorted_by(|a, b| a >= b), "it never blinks out: {off:?}");
+    assert_eq!(off.last(), Some(&0.0));
+}
+
+#[test]
 fn whoever_asks_to_join_is_let_in_or_not_from_home() {
     let open = Open::with(vec![room("Sofa")]);
     assert!(open.there("Nothing new") && !open.there("Waiting for you"));

@@ -47,7 +47,7 @@ fn stands_out(strip: &[[u8; 3]]) -> u8 {
 
 #[test]
 #[ignore = "needs a graphics card and a screen"]
-fn the_lines_leave_the_middle_quiet_and_take_the_banners_colours() {
+fn the_cloth_leaves_the_middle_quiet_and_takes_the_banners_colours() {
     let folder = Path::new(env!("CARGO_TARGET_TMPDIR"));
     let status = Command::new(env!("CARGO_BIN_EXE_pieces"))
         .arg("--pictures")
@@ -59,12 +59,12 @@ fn the_lines_leave_the_middle_quiet_and_take_the_banners_colours() {
 
     let calm = Picture::open(&folder.join("first.png"));
     assert!(
-        stands_out(&calm.strip([0.02, 0.2], [0.2, 0.8])) >= 60,
-        "no lines at the left"
+        stands_out(&calm.strip([0.02, 0.2], [0.2, 0.8])) >= 15,
+        "no cloth at the left"
     );
     // Beside the logo, and under the last piece.
     for (across, down) in [([0.42, 0.47], [0.3, 0.37]), ([0.42, 0.58], [0.75, 0.76])] {
-        assert!(stands_out(&calm.strip(across, down)) <= 8, "lines near the words");
+        assert!(stands_out(&calm.strip(across, down)) <= 8, "cloth near the words");
     }
 
     // The banner is purple at the left and coral at the right.

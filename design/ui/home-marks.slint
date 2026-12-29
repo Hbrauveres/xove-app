@@ -10,8 +10,7 @@ export component LiveSign inherits Rectangle {
     in property <bool> strikes;
     private property <float> part: App.part;
     private property <float> way: 0;
-    private property <float> light: !root.strikes || root.way >= 1 ? 1 : root.way < 0.08 ? 0.9 : root.way < 0.26 ? 0.12
-        : root.way < 0.38 ? 1 : root.way < 0.55 ? 0.4 : 1;
+    private property <float> light: root.strikes ? Motion.strike(root.way) : 1;
     init => { root.way = 1; }
     animate way { duration: Motion.strikes; }
 

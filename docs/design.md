@@ -59,7 +59,7 @@ The fonts are in `design/fonts/`, with their licences, and go inside the program
 - **Nothing moves when Windows shows no animations.** Slint skips `animate` by itself. What repeats for ever has to look right standing still.
 - **Something slow fades in its colour, not with `opacity`.** Slint moves what's half see-through by whole pixels, and slowly that stutters.
 - **Flat.** What floats is one solid colour with a thin edge and a soft shadow, but a toast, which gives light and has none. Nothing is shaded to look raised. Only a toast gives light of its own.
-- **Any other light comes from a picture that's on the screen,** never from chosen colours: a stream's (`ambilight.rs`), or a person's banner, which colours the lines behind the first screens.
+- **Any other light comes from a picture that's on the screen,** never from chosen colours: a stream's (`ambilight.rs`), or a person's banner, which colours the cloth behind the first screens.
 - **No panel blurs what's behind it,** for now.
 
 ## What floats
@@ -96,7 +96,7 @@ A window that uses any of these ends with `Above { }`, its last piece. It tells 
 - **Everything grows with the window,** in five steps: 1 at 1280 × 720 and 1.2 from 1920 × 1080 on (`App.part`).
 - **`Rail` comes out of the title bar:** no top edge, and it fades in right under it. From the top: the logo, in squares (`small_logo`), which is Home and spreads its corners when it's pointed at; my rooms; create a room; and at the foot the icons and my face, whose menu has the way out.
 - **A room** is its picture or its first two letters. A small red ring on its top right corner, as a neon tube, is someone live. That it's a favorite, or mine, is only heard by a screen reader: the bar has no sign for it.
-- **What's open and the room I'm in are two marks,** and both can be on one room. Beside what's open, Home too, the bar's own edge is lit: its line changes colour, no thicker, and a little light falls inwards, never outside the bar. The room I'm in has a neon frame and a soft glow around it, both in its picture's colours.
+- **What's open and the room I'm in are two marks,** and both can be on one room. Beside what's open, Home too, the bar's own edge is a neon tube, 2 px wide, and its light falls inwards, never outside the bar. The room I'm in has a neon frame and a soft glow around it, both in its picture's colours. Both blink on, as neon does (`Motion.strike`), and go out little by little. A tube's glass has some white in its colour, but not in a red: it would turn pink (`Colours.glass`).
 - **Pointing at a room lights the edge beside it too,** shorter and dimmer, and it grows from its middle when the room opens. Each has its own light, in its place: none travels up or down the bar. The room gets a shade lighter and 3% bigger.
 - **The light is the picture's:** its main colour on the edge, and each side's own around it (`beside.rs`). A picture with no colour gives white, and a room with only its letters the logo's red.
 - **Only the rooms scroll.** The rest of the bar stays where it is.
@@ -134,16 +134,16 @@ Before Xovê is open there's only a column in the middle of the window, with no 
 
 ### What's behind them
 
-Height lines, as on a map, in squares of 8 px. They drift slowly and answer a press with a wave. They also sink under the mouse, for who turns it on with the cog (`Scene.follows-mouse`): it's off until then.
+The same grey cloth as behind Home (`cloth.wgsl`), in squares of 8 px. It moves slowly and answers a press with a wave of light. It also dims under the mouse, for who turns it on with the cog (`Scene.follows-mouse`): it's off until then.
 
-- **The lines are other ones each time Xovê opens,** and drift from there. They don't come out of the middle: that was tried, and looked worse.
-- **It's always dark and quiet around the words,** Xovê's name and the window's buttons.
-- **One height is red,** except when Xovê can't go on and when a person's colours take its place. Each screen has its own lines (`Look`), and one's turn slowly into the next one's.
+- **It's another part of the cloth each time Xovê opens,** and it moves on from there.
+- **It's always dark and quiet around the words,** Xovê's name and the window's buttons. **The title bar is clean on every screen, Home too:** the cloth begins under it, little by little.
+- **Each screen has its own light and speed** (`Look`), and one's turn slowly into the next one's. When Xovê can't go on it's dim and slow.
 - **The logo is in squares too,** each a whole number of the screen's pixels, so they're all the same size (`logo.rs`). Its squares come in from its middle outwards when a screen appears, and leave the same way when it changes. Then it's still, but while Xovê itself works its corners slowly open and close. When Xovê can't go on its light is out: it flickers now and then while Xovê is trying, and stays out after a crash.
-- **A person's banner is in squares,** with their face over its lower edge. It fades out at its edges, and twice as fast around the face. The lines take its colours.
+- **A person's banner is in squares,** with their face over its lower edge. It fades out at its edges, and twice as fast around the face. The cloth takes its colours.
 - **It turns into the whole picture while the face's own picture is placed** (`clean`): its squares melt from the edges to the face, which grows, and form again on the way back. The same goes for a banner while it's changed, unless its person wants it in squares.
-- **A new banner takes the place of the one before little by little,** and the lines' colours with it, except while something is dragged (`Scene.by-hand`): then it's there at once, under the hand.
-- **It's drawn on the graphics card** (`scene.wgsl`, `card.rs`), through the connection Slint has with it, and Slint shows the picture as any other. That connection is a part of Slint that can change in any version, so Slint is held to one (`~1.19`). Where there's no graphics card, the background is one plain colour.
+- **A new banner takes the place of the one before little by little,** and the cloth's colours with it, except while something is dragged (`Scene.by-hand`): then it's there at once, under the hand.
+- **It's drawn on the graphics card** (`cloth.wgsl`, `scene.wgsl`, `card.rs`), through the connection Slint has with it, and Slint shows the picture as any other. That connection is a part of Slint that can change in any version, so Slint is held to one (`~1.19`). Where there's no graphics card, the background is one plain colour.
 - **A window needs `background_of!`** to have it: it follows the window's `Scene`, and gives it the pictures. The window tells it where the mouse is.
 - **`./run pieces --measure` says how it does:** it fills the screen for about 12 seconds, with a made-up mouse, and prints the frames a second, how many were late, and how many of those because of what they took to make: the others waited for the screen or for another program.
 

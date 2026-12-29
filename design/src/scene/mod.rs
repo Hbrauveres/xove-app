@@ -1,6 +1,6 @@
-//! The background of the screens before Xovê is open: slow height lines in small squares that answer the mouse, with
+//! The background of the screens before Xovê is open: a slow cloth in small squares that answers the mouse, with
 //! Xovê's logo and a person's banner in squares too. What moves is in `moves.rs`; the logo in `logo.rs`; the rest is
-//! drawn on the graphics card, by `card.rs` and `scene.wgsl`.
+//! drawn on the graphics card, by `card.rs` and `scene.wgsl`, the cloth itself by `cloth.wgsl`.
 mod banner;
 mod card;
 mod logo;
@@ -47,7 +47,7 @@ pub struct Wanted {
     /// The banner is being changed by hand right now: it shows each change at once, instead of going from one to the
     /// other.
     pub by_hand: bool,
-    /// The lines sink under the mouse.
+    /// The cloth dims under the mouse.
     pub follows_mouse: bool,
     /// How many of Slint's pixels one of the drawing's is.
     pub part: f32,
@@ -58,7 +58,7 @@ pub struct Wanted {
 /// What it gives the window to show: only what's new.
 #[derive(Default)]
 pub struct Drawn {
-    pub lines: Option<Image>,
+    pub cloth: Option<Image>,
     pub banner: Option<Image>,
     pub mark: Option<Image>,
     pub page: PageDrawn,
@@ -128,7 +128,7 @@ impl Background {
             took: Cell::default(),
         }));
         let (drawn, weak, mut card) = (this.clone(), window.as_weak(), None);
-        // Other lines each time Xovê opens, and the same ones until it closes, even on a new card.
+        // Another part of the cloth each time Xovê opens, and the same one until it closes, even on a new card.
         let ground = RandomState::new().hash_one(0) as u32;
         // Refused only where there's no graphics card, as in the tests.
         let _ = window
@@ -201,7 +201,7 @@ impl Background {
         };
         let new = card.draw(room, &moves);
         Some(Drawn {
-            lines: new.lines,
+            cloth: new.cloth,
             banner: new.banner.or(dropped.then(Image::default)),
             mark: self.mark(logo::point_for(MARK * room.scale), &moves),
             page: PageDrawn::default(),
@@ -233,11 +233,14 @@ impl Background {
         if let Some(wave) = wave.as_mut().filter(|wave| wave.before.is_none()) {
             wave.since += by.as_secs_f32();
         }
+        if wave.is_some() {
+            page.is_whole();
+        }
         let waved = wave.as_ref().is_some_and(Wave::is_over);
         if waved {
             *wave = None;
         }
-        let moves = rings || wave.is_some();
+        let moves = rings || wave.is_some() || page.settles(&wanted.page);
         // Once more after it ends, to let go of what it had.
         this.moving.set(moves || waved);
         if !moves && wanted.in_use && !wanted.still && !this.waits.replace(true) {
@@ -403,8 +406,8 @@ macro_rules! background_of {
             },
             |window, new| {
                 let scene = Scene::get(window);
-                if let Some(lines) = new.lines {
-                    scene.set_lines(lines);
+                if let Some(cloth) = new.cloth {
+                    scene.set_cloth(cloth);
                 }
                 if let Some(banner) = new.banner {
                     scene.set_banner(banner);

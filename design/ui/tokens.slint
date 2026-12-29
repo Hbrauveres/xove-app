@@ -100,6 +100,11 @@ export global Colours {
     // White can't get lighter: it gets darker, and darker again.
     out property <Shades> white-shades: { rest: #f4f3f5, pointed: #dad9dc, pressed: #bebdc2 };
 
+    // A colour as the glass of a neon tube: with some white, and the nearer to red the less, because that turns pink.
+    public pure function glass(tone: color) -> color {
+        tone.mix(root.on-bad, 1 - (1 - root.toast-tube) * clamp((min(tone.to-hsv().hue, 360 - tone.to-hsv().hue) - 10) / 30, 0, 1))
+    }
+
     public pure function shade(of: Shades, pointed: bool, pressed: bool) -> color {
         pressed ? of.pressed : pointed ? of.pointed : of.rest
     }
@@ -205,6 +210,14 @@ export global Motion {
     out property <duration> home-settles: 680ms;
     // A neon sign comes on, and a code's boxes fill, one each.
     out property <duration> strikes: 900ms;
+    // Its light this far on its way: it blinks before it stays.
+    public pure function strike(way: float) -> float {
+        way >= 1 ? 1 : way < 0.08 ? 0.9 : way < 0.26 ? 0.12 : way < 0.38 ? 1 : way < 0.55 ? 0.4 : 1
+    }
+    // A light that blinks on and `fades` out. Both are always read: Slint only moves what something was reading before.
+    public pure function neon(on: bool, way: float, fades: float) -> float {
+        on ? root.strike(way) : fades
+    }
     out property <duration> types: 180ms;
     // The bar's logo comes in squares.
     out property <duration> sign-comes: 550ms;
@@ -504,10 +517,9 @@ export global Sizes {
     // How far the glow of the one I'm in goes past it: `beside.rs` draws it.
     out property <length> rail-glow: 12px;
     // The neon frame of the room I'm in, this far outside it, and how much of its picture's own glow is left under it.
-    out property <length> rail-here: 2px;
+    out property <length> rail-here: 1.7px;
     out property <length> rail-here-corner: 6px;
-    out property <length> rail-here-tube: 1.3px;
-    out property <length> rail-here-out: 9px;
+    out property <length> rail-here-out: 11px;
     out property <float> rail-here-glow: 0.3;
     // The logo in squares, in a window as big as the bar grows in.
     out property <length> rail-sign: 38px;
@@ -515,13 +527,14 @@ export global Sizes {
     // bar.
     out property <length> rail-lit: 34px;
     out property <length> rail-lit-near: 18px;
-    out property <length> rail-lit-reach: 11px;
+    out property <length> rail-lit-reach: 13.3px;
+    out property <length> rail-lit-tube: 2px;
     out property <length> rail-list-top: 12px;
     // Over how much of it the rooms fade out, where there are more.
     out property <length> rail-list-fades: 32px;
     out property <length> live-dot: 8px;
-    out property <length> live-dot-tube: 1.3px;
-    out property <length> live-dot-glow: 7px;
+    out property <length> live-dot-tube: 1.6px;
+    out property <length> live-dot-glow: 9px;
     out property <length> live-dot-out: 2px;
     out property <length> live-dot-ring: 2px;
     out property <length> rail-icon: 21px;

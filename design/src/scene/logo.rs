@@ -95,7 +95,8 @@ pub fn small_logo(point: u32, across: u32, open: f32, came: f32) -> Picture {
     let soft = unit * 1.55;
     let middle = (all / 2) as f32;
     let mut picture = Picture::new(all * point, all * point);
-    let dim = if point > 2 { 0.3 } else { 0.45 };
+    // Bright, as Xovê's own sign: the squares are still apart, and that's all the dark there is.
+    let dim = if point > 2 { 0.5 } else { 0.72 };
     for (index, drawn) in picture.make_mut_slice().iter_mut().enumerate() {
         let (x, y) = (index as u32 % (all * point), index as u32 / (all * point));
         let [a, b] = [x / point, y / point].map(|cell| (cell as f32 - middle) * unit);
@@ -112,7 +113,7 @@ pub fn small_logo(point: u32, across: u32, open: f32, came: f32) -> Picture {
         let red = (lens >= ring && lens >= corner) || (corner > ring && a > 0.0 && b < 0.0);
         let colour = if red { RED } else { [245.0, 245.0, 246.0] };
         let here = (came * 1.8 - far / TALL).clamp(0.0, 1.0);
-        let mut solid = (most * 1.1).min(1.0) * here * here * (3.0 - 2.0 * here);
+        let mut solid = (most * 1.35).min(1.0) * here * here * (3.0 - 2.0 * here);
         if x % point == point - 1 || y % point == point - 1 {
             solid *= dim;
         }

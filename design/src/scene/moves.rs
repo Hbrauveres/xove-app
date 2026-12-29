@@ -1,6 +1,6 @@
-//! What moves in the background, worked out without a graphics card: how far the lines have drifted, the ground under
+//! What moves in the background, worked out without a graphics card: how far the cloth has moved, the light under
 //! the mouse, the waves of a press, the logo's corners and light, how much of the banner has come, and the way from one
-//! screen's lines to the next one's.
+//! screen's cloth to the next one's.
 use std::time::Duration;
 
 /// A wave is gone after this many seconds.
@@ -9,58 +9,43 @@ const PRESS_LASTS: f32 = 3.0;
 pub const PRESSES: usize = 4;
 /// A window that was stopped for a while goes on from where it was, instead of jumping.
 const LONGEST_STEP: f32 = 0.05;
-/// How fast the lines drift: slow enough to read over them.
-const DRIFT: f32 = 1.8;
 /// Where the drift begins.
 const BEGINS: f32 = 8.0;
 
-/// How the lines are on one screen. Everything is measured as on a window 1920 wide.
+/// How the cloth is on one screen. Everything is measured as on a window 1920 wide.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct Look {
     /// Half the quiet area around the words, across and down.
     pub quiet: [f32; 2],
-    pub lines: f32,
     pub light: f32,
-    /// How much of the red line is red.
-    pub red: f32,
-    /// How much of the lines' colour is the person's own, from their banner.
+    /// How much of the cloth's colour is the person's own, from their banner.
     pub person: f32,
     pub speed: f32,
 }
 
 impl Look {
-    pub const OPENING: Self = Self::of([0.21, 0.37], 6.8, 0.9, 1.2);
-    pub const SIGN_IN: Self = Self::of([0.2, 0.34], 7.5, 1.0, 1.0);
-    pub const BROWSER: Self = Self::of([0.22, 0.36], 6.5, 0.8, 1.0);
+    pub const OPENING: Self = Self::of([0.21, 0.37], 0.9, 1.2);
+    pub const SIGN_IN: Self = Self::of([0.2, 0.34], 1.0, 1.0);
+    pub const BROWSER: Self = Self::of([0.22, 0.36], 0.8, 1.0);
     pub const PERSON: Self = Self {
-        red: 0.0,
         person: 1.0,
-        ..Self::of([0.23, 0.46], 7.0, 0.95, 1.0)
+        ..Self::of([0.23, 0.46], 0.95, 1.0)
     };
-    /// Room for what's written, and no red.
-    pub const ASK: Self = Self {
-        red: 0.0,
-        ..Self::of([0.25, 0.52], 5.5, 0.6, 0.7)
-    };
-    pub const PENDING: Self = Self::of([0.22, 0.32], 6.0, 0.75, 0.6);
+    /// Room for what's written.
+    pub const ASK: Self = Self::of([0.25, 0.52], 0.6, 0.7);
+    pub const PENDING: Self = Self::of([0.22, 0.32], 0.75, 0.6);
     pub const PROFILE: Self = Self {
-        red: 0.0,
         person: 1.0,
-        ..Self::of([0.25, 0.56], 6.0, 0.75, 0.8)
+        ..Self::of([0.25, 0.56], 0.75, 0.8)
     };
-    /// When Xovê can't go on: few lines, dim, slower and with no red.
-    pub const STOPPED: Self = Self {
-        red: 0.0,
-        ..Self::of([0.24, 0.4], 4.5, 0.42, 0.35)
-    };
+    /// When Xovê can't go on: dim and slow.
+    pub const STOPPED: Self = Self::of([0.24, 0.4], 0.6, 0.35);
 
     /// `quiet` is in parts of a window of 1920 by 1080.
-    const fn of(quiet: [f32; 2], lines: f32, light: f32, speed: f32) -> Self {
+    const fn of(quiet: [f32; 2], light: f32, speed: f32) -> Self {
         Self {
             quiet: [quiet[0] * 1920.0, quiet[1] * 1080.0],
-            lines,
             light,
-            red: 1.0,
             person: 0.0,
             speed,
         }
@@ -73,9 +58,7 @@ impl Look {
                 step(self.quiet[0], next.quiet[0]),
                 step(self.quiet[1], next.quiet[1]),
             ],
-            lines: step(self.lines, next.lines),
             light: step(self.light, next.light),
-            red: step(self.red, next.red),
             person: step(self.person, next.person),
             speed: step(self.speed, next.speed),
         }
@@ -144,7 +127,7 @@ pub struct Moves {
     pub banner_came: f32,
     /// How far a new banner is in taking the last one's place, from 0 to 1.
     swap: f32,
-    /// The lines sink under the mouse.
+    /// The cloth dims under the mouse.
     pub follows_mouse: bool,
     /// As the window says: how much of the banner is in squares, and the face's size.
     pub squares: f32,
@@ -263,19 +246,15 @@ impl Moves {
         self.logo_came = 0.0;
     }
 
-    /// This screen has all come: its logo, its lines' colours and its light. What drifts never ends.
+    /// This screen has all come: its logo, its cloth's colours and its light. What drifts never ends.
     pub fn has_come(&self) -> bool {
         let near = |[from, to]: [f32; 2]| (from - to).abs() < 0.01;
         let [now, next] = [&self.look, &self.next];
         !self.logo_leaves
             && self.logo_came == self.logo_goes_to()
-            && [
-                [now.light, next.light],
-                [now.red, next.red],
-                [now.person, next.person],
-            ]
-            .into_iter()
-            .all(near)
+            && [[now.light, next.light], [now.person, next.person]]
+                .into_iter()
+                .all(near)
             && near([self.lit, self.light_of(false)])
             && (self.mood == Mood::Working || self.turn == 0.0)
             && self.swap == 1.0
@@ -291,7 +270,7 @@ impl Moves {
         if self.has_logo { 1.0 } else { 0.0 }
     }
 
-    /// The screen that's shown now, by its lines, and whether it has the logo.
+    /// The screen that's shown now, by its cloth, and whether it has the logo.
     pub fn become_like(&mut self, look: Look, has_logo: bool) {
         // The logo is at another height on each screen, so it leaves one and comes in on the next.
         self.logo_leaves |= self.next != look && self.logo_came > 0.0;
@@ -332,7 +311,7 @@ impl Moves {
         // The same way there however many frames a second there are.
         let part = |speed: f32| 1.0 - (-by * speed).exp();
         self.look = self.look.towards(self.next, part(4.0));
-        self.time += by * self.look.speed * DRIFT;
+        self.time += by * self.look.speed;
         if let Some(to) = self.pointed {
             for (at, to) in self.mouse.iter_mut().zip(to) {
                 *at += (to - *at) * part(9.0);
@@ -398,7 +377,6 @@ mod tests {
 
     const QUIET: Look = Look {
         light: 0.4,
-        lines: 4.5,
         speed: 0.35,
         ..Look::SIGN_IN
     };

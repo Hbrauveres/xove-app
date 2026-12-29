@@ -1,6 +1,6 @@
 //! What moves in squares once Xovê is open: the cloth behind Home, and the ring of someone going live. This says what's
 //! there now, `page.wgsl` draws it.
-use super::card::{Drawing, FORMAT, Part, described, pipeline};
+use super::card::{Drawing, FORMAT, Part, described, pipeline, program};
 use crate::ambilight::Picture;
 use slint::{Color, Image, wgpu_30::wgpu};
 use std::time::Duration;
@@ -113,7 +113,7 @@ impl Page {
             self.came = if still {
                 1.0
             } else {
-                (self.came + by * 1.8).min(1.0)
+                (self.came + by * 5.0).min(1.0)
             };
         } else {
             self.came = 0.0;
@@ -133,6 +133,17 @@ impl Page {
         };
         self.since.is_some()
     }
+
+    /// The cloth is still coming, or making room for the cards: that isn't left half way.
+    pub fn settles(&self, wanted: &PageWanted) -> bool {
+        let calm = f32::from(u8::from(wanted.quiet.is_some()));
+        wanted.home && (self.came < 1.0 || (self.calm - calm).abs() > 0.01)
+    }
+
+    /// Behind a wave Home is whole from the start.
+    pub fn is_whole(&mut self) {
+        self.came = 1.0;
+    }
 }
 
 /// The graphics card's side of it.
@@ -149,7 +160,7 @@ pub(super) struct PageCard {
 
 impl PageCard {
     pub fn new(device: &wgpu::Device, queue: &wgpu::Queue) -> Self {
-        let shader = device.create_shader_module(wgpu::include_wgsl!("page.wgsl"));
+        let shader = device.create_shader_module(program(include_str!("page.wgsl")));
         let made = |paint| {
             let pipeline = pipeline(device, &shader, "all", paint, wgpu::BlendState::REPLACE);
             let values = device.create_buffer(&wgpu::BufferDescriptor {
@@ -204,6 +215,8 @@ impl PageCard {
             quiet: page.quiet.unwrap_or_default().map(drawn),
             calm: page.calm,
             came: page.came,
+            // The cloth begins under the title bar, and so does the bar.
+            bar: [0.0, drawn(wanted.bar[1]), 0.0, 0.0],
             ..Values::default()
         };
         let mut on =
@@ -373,7 +386,10 @@ mod tests {
 
     #[test]
     fn the_program_is_right() {
-        let program = wgpu::naga::front::wgsl::parse_str(include_str!("page.wgsl")).unwrap();
+        let program = wgpu::naga::front::wgsl::parse_str(
+            &[super::super::card::CLOTH, include_str!("page.wgsl")].concat(),
+        )
+        .unwrap();
         let size = program.global_variables.iter().find_map(|(_, one)| {
             let kind = &program.types[one.ty].inner;
             matches!(kind, wgpu::naga::TypeInner::Struct { .. }).then(|| kind.size(program.to_ctx()))
@@ -392,6 +408,7 @@ mod tests {
         };
         assert!(!page.advance(&wanted, frame, false));
         assert!(page.calm > 0.0 && page.calm < 0.2, "little by little");
+        assert!(page.settles(&wanted));
         assert_eq!(
             page.quiet, wanted.quiet,
             "and the first ones have it where they are"
@@ -399,6 +416,7 @@ mod tests {
         for _ in 0..20 {
             page.advance(&wanted, frame, false);
         }
+        assert_eq!(page.came, 1.0, "a fifth of a second");
         wanted.quiet = Some([0.0, 0.0, 100.0, 250.0]);
         wanted.goes = Some(Goes::default());
         assert!(page.advance(&wanted, frame, false));
