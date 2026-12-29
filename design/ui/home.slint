@@ -319,13 +319,14 @@ component AskButton inherits Rectangle {
 }
 
 component NotRead inherits VerticalLayout {
+    in property <TextHorizontalAlignment> side: TextHorizontalAlignment.left;
     alignment: center;
     spacing: Space.hair * App.part;
     accessible-role: text;
     accessible-label: @tr("Couldn't load who is asking to join. Trying again");
     accessible-live-region: polite;
-    Words { text: @tr("Couldn't load who is asking to join."); style: Type.sized(Type.field, App.part); color: Colours.text-mid; overflow: elide; }
-    Words { text: @tr("Trying again"); style: Type.sized(Type.small, App.part); color: Colours.text-muted; }
+    Words { text: @tr("Couldn't load who is asking to join."); style: Type.sized(Type.field, App.part); color: Colours.text-mid; overflow: elide; horizontal-alignment: root.side; }
+    Words { text: @tr("Trying again"); style: Type.sized(Type.small, App.part); color: Colours.text-muted; horizontal-alignment: root.side; }
 }
 
 // What waits for me, and what happened. It has its place even while there's nothing in it.
@@ -346,7 +347,7 @@ export component Activity inherits Rectangle {
     accessible-role: groupbox;
     accessible-label: @tr("Activity");
     clip: true;
-    if root.asks-failed && root.asks.length == 0 && root.earlier.length == 0: FadesIn { NotRead { } }
+    if root.asks-failed && root.asks.length == 0 && root.earlier.length == 0: FadesIn { NotRead { side: TextHorizontalAlignment.center; } }
     if root.bare: Words {
         text: @tr("Nothing new");
         style: Type.sized(Type.field, root.part);

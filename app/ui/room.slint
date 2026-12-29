@@ -173,7 +173,8 @@ export component RoomPage inherits Rectangle {
         }
         Trouble {
             x: parent.beside + (parent.width - parent.beside - self.width) / 2;
-            y: Space.page * root.part;
+            // Inside what plays, at its top, and never across its edge.
+            y: Watching.any ? stage.y + max(0px, parent.alone.y) + Space.wide * root.part : Space.page * root.part;
             says: root.offline != "" ? root.offline : Watching.problem;
         }
         // How big each place is, for the videos to come at that size.

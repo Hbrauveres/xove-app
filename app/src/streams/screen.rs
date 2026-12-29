@@ -120,6 +120,7 @@ const WAITS: f32 = 0.8;
 const WAITS_SMALL: f32 = 0.608;
 
 struct Drawing {
+    queue: wgpu::Queue,
     bridge: Bridge,
     lights: Lights,
     arrivals: Arrivals,
@@ -205,6 +206,7 @@ impl Screen {
                 .inspect_err(|error| eprintln!("The graphics card can't decode videos: {error}"))
                 .ok()?;
             Some(Drawing {
+                queue: queue.clone(),
                 bridge,
                 lights: Lights::new(device, queue),
                 arrivals: Arrivals::new(device, queue),
@@ -500,6 +502,13 @@ impl Screen {
         let this = &self.0;
         let mut drawing = this.drawing.borrow_mut();
         let mut places = this.places.borrow_mut();
+        if let Some(Drawing { bridge, queue, .. }) = &mut *drawing {
+            let rounds = spots.iter().filter_map(|spot| places.get(spot)?.round.as_ref());
+            if let Err(error) = bridge.take_back(queue, rounds) {
+                eprintln!("The window doesn't give the pictures back: {error}");
+                return;
+            }
+        }
         let mut made = Vec::new();
         for spot in spots {
             let (Some(place), Some(picture)) = (places.get_mut(spot), now.get(&spot.which)) else {

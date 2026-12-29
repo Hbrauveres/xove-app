@@ -18,7 +18,7 @@ use xove_core::{
     api::Api,
     live::Core,
     now::{Link, Now, Opening, Seat},
-    room::{Kind, Room},
+    room::{Code, Kind, Room},
     rooms::{Action, MyRoom, Role, in_order},
     status,
 };
@@ -389,6 +389,42 @@ pub fn open(window: &AppWindow, code: &str, now: &Now) -> bool {
     mine
 }
 
+/// Whether this is still a room of mine. None: it isn't known yet.
+fn goes_back(now: &Now, room: &str) -> Option<bool> {
+    let known = now.link == Link::Live && now.opening() == Opening::Done;
+    known.then(|| now.rooms.iter().any(|mine| mine.code == room))
+}
+
+/// Keeps whoever watches for a crash told of the room I'm in, and after one goes back into it.
+pub async fn stays_known(core: Core, window: Weak<AppWindow>, back_to: Option<Code>) {
+    let mut news = core.now();
+    if let Some(room) = back_to {
+        let listed = match news.wait_for(|now| goes_back(now, &room).is_some()).await {
+            Ok(now) => goes_back(&now, &room) == Some(true),
+            Err(_) => return,
+        };
+        if let Some(window) = window
+            .upgrade()
+            .filter(|window| listed && window.get_open().is_empty())
+        {
+            // Opened by the news, which the window may not have yet.
+            open_once_listed(&window, &room);
+            core.enter(room);
+        }
+    }
+    let mut last = None;
+    loop {
+        let room = news.borrow_and_update().seated_in().cloned();
+        if room != last {
+            crate::watch::in_room(room.as_deref());
+            last = room;
+        }
+        if news.changed().await.is_err() {
+            return;
+        }
+    }
+}
+
 /// Someone new, right after their profile, with a room already: it's the one their invite was for.
 fn first_room<'a>(setting_up: &mut bool, now: &'a Now) -> Option<&'a MyRoom> {
     match now.opening() {
@@ -612,6 +648,10 @@ pub mod tests {
             rooms: vec![room("SOFA")],
             ..Now::default()
         };
+        // After a crash, once what's mine is known.
+        assert_eq!(goes_back(&at(false, Link::Connecting), "SOFA"), None);
+        assert_eq!(goes_back(&at(false, Link::Live), "SOFA"), Some(true));
+        assert_eq!(goes_back(&at(false, Link::Live), "GONE"), Some(false));
         let opens = |steps: &[(bool, Link)]| {
             let mut setting_up = false;
             let mut opened = vec![];

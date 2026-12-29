@@ -455,9 +455,9 @@ fn a_lost_connection_is_said_in_the_room_too() {
     let room = There::new();
     let mut now = now("BIA screen", &["BIA"]);
     now.link = Link::Cut;
-    room.window.set_offline("Not reached. Trying again".into());
+    room.window.set_offline("Connection lost. Trying again".into());
     room.show(&now);
-    let seen = ElementHandle::find_by_accessible_label(&room.window, "Not reached. Trying again")
+    let seen = ElementHandle::find_by_accessible_label(&room.window, "Connection lost. Trying again")
         .any(|one| one.size().width > 0.0 && one.absolute_position().x > 0.0);
     assert!(seen && !room.window.get_open().is_empty());
 }

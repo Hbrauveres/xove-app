@@ -342,7 +342,7 @@ fn a_lost_connection_is_said_on_home_with_room_for_it_and_the_rooms_stay() {
         let mut now = news(many(3));
         open.show(&now);
         for (link, line) in [
-            (Link::Cut, "Not reached. Trying again"),
+            (Link::Cut, "Connection lost. Trying again"),
             (Link::Connecting, "Connecting"),
             (
                 Link::TooMany,
@@ -360,7 +360,7 @@ fn a_lost_connection_is_said_on_home_with_room_for_it_and_the_rooms_stay() {
         }
         now.link = Link::Live;
         open.show(&now);
-        assert!(!open.says("Not reached. Trying again") && open.says("Enter ROOM01"));
+        assert!(!open.says("Connection lost. Trying again") && open.says("Enter ROOM01"));
     }
 }
 
@@ -374,7 +374,7 @@ fn the_line_about_a_lost_connection_fades_in() {
     now.link = Link::Cut;
     show(&open.window, &open.model, &now, &Pictures::default());
     mock_elapsed_time(Duration::from_millis(1));
-    let line = open.all("Not reached. Trying again").remove(0);
+    let line = open.all("Connection lost. Trying again").remove(0);
     assert!(line.computed_opacity() < 0.5, "{}", line.computed_opacity());
 }
 

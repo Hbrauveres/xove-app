@@ -4,7 +4,7 @@ use crate::{
     frame::{Bar, Button, Frame, News, screens},
     place::{self, Rect, Saved},
     settings,
-    streams::Screen,
+    streams::{Screen, card::when_lost},
     watch,
 };
 use slint::{
@@ -68,7 +68,17 @@ pub fn open(
     if let Some(videos) = videos.cloned() {
         let steps = videos.clone();
         background.before(move || steps.step());
-        background.on_card(move |card| videos.draw_on(card));
+        background.on_card(move |card| {
+            if let Some((device, _)) = card {
+                // Nothing of the window can be drawn any more. It ends at once, and opens again where it was.
+                when_lost(device, |why| {
+                    let error: Box<dyn std::error::Error> =
+                        format!("the graphics card is gone: {why}").into();
+                    watch::failed(&*error)
+                });
+            }
+            videos.draw_on(card);
+        });
     }
     settings::follow(
         window,

@@ -173,6 +173,12 @@ fn pictures_of_the_room() {
                 "swap-120",
                 "swap-220",
                 "opens-250",
+                "lost",
+                "lost-many",
+                "filled-lost",
+                "sharing",
+                "asks-failed",
+                "asks-earlier",
             ] {
                 // That one covers the whole screen, and shows only when it's asked for.
                 if !((only.is_empty() && !name.starts_with("filled"))
@@ -227,6 +233,19 @@ fn pictures_of_the_room() {
                         (now.wants, now.at) = (None, None);
                     }
                 }
+                window.set_offline(if name.contains("lost") {
+                    "Connection lost. Trying again".into()
+                } else {
+                    "".into()
+                });
+                let asks = name.starts_with("asks");
+                window.set_open(if asks { "" } else { "SOFA" }.into());
+                window.set_home_asks_failed(asks);
+                crate::Sharing::get(&window).set_stand(if name == "sharing" {
+                    crate::SharingStand::Live
+                } else {
+                    crate::SharingStand::None
+                });
                 watching.set_filled(false);
                 watching.invoke_show_all(false);
                 watching.invoke_set_folded(name.ends_with("folded"));
@@ -251,7 +270,8 @@ fn pictures_of_the_room() {
                         watching.invoke_add("LEO camera".into())
                     }
                     "tall" => watching.invoke_pick("NINA screen".into()),
-                    "filled" => watching.set_filled(true),
+                    "filled" | "filled-lost" => watching.set_filled(true),
+                    "lost-many" => watching.invoke_show_all(true),
                     "small-sound" => watching.invoke_set_sound("LEO camera".into(), false),
                     "settings-many" => watching.invoke_show_all(true),
                     "filled-many" => {
@@ -280,6 +300,7 @@ fn pictures_of_the_room() {
                     }
                     "person" => press(&window, "Davi"),
                     "me" => press(&window, "Hugo, your menu"),
+                    "sharing" => press(&window, "Your share, menu"),
                     "sound" | "small" | "small-sound" | "small-menu" => {
                         // Its buttons are only there once the mouse is on it.
                         if name == "small-sound" {

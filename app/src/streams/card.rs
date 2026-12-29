@@ -80,6 +80,15 @@ impl Card {
     }
 }
 
+/// Told when Windows took the card away: it was reset, or its driver changed. Not when we let go of it.
+pub fn when_lost(drawing: &wgpu::Device, tell: impl Fn(String) + Send + 'static) {
+    drawing.set_device_lost_callback(move |reason, why| {
+        if reason != wgpu::DeviceLostReason::Destroyed {
+            tell(why);
+        }
+    });
+}
+
 /// One texture with two owners: the decoders' side writes it, and the window's reads it.
 struct Shared {
     written: ID3D11Texture2D,
@@ -107,6 +116,32 @@ pub struct Round {
     next: usize,
 }
 
+impl Round {
+    fn after(&self) -> usize {
+        (self.next + 1) % ROUND
+    }
+}
+
+/// One counter that both sides have.
+fn counter(card: &Card, drawing: &wgpu::Device) -> Result<(ID3D11Fence, ID3D12Fence)> {
+    let mut ours: Option<ID3D11Fence> = None;
+    let mut theirs: Option<ID3D12Fence> = None;
+    // SAFETY: both devices are alive, the places are ours, and the handle is closed once the other side has it.
+    unsafe {
+        let device: ID3D11Device5 = card.device.cast()?;
+        device.CreateFence(0, D3D11_FENCE_FLAG_SHARED, &raw mut ours)?;
+        let handle = ours
+            .as_ref()
+            .ok_or_else(|| wrong("no counter"))?
+            .CreateSharedHandle(None, GENERIC_ALL.0, None)?;
+        let hal = drawing.as_hal::<Dx12>().ok_or_else(|| wrong("not Direct3D 12"))?;
+        let opened = hal.raw_device().OpenSharedHandle(handle, &raw mut theirs);
+        let _ = CloseHandle(handle);
+        opened?;
+    }
+    ours.zip(theirs).ok_or_else(|| wrong("no counter"))
+}
+
 /// From the decoders' side to the window's.
 pub struct Bridge {
     card: Card,
@@ -116,31 +151,23 @@ pub struct Bridge {
     made: ID3D11Fence,
     awaited: ID3D12Fence,
     count: u64,
+    /// The other way round: the decoders' side waits, on the card, until the window has read what it writes over.
+    read: ID3D11Fence,
+    given: ID3D12Fence,
+    returned: u64,
     /// By the size of what comes, and whether it's of a screen.
     converters: HashMap<([u32; 2], bool), Converter>,
 }
 
 impl Bridge {
     pub fn new(card: Card, drawing: &wgpu::Device) -> Result<Self> {
-        let mut made: Option<ID3D11Fence> = None;
-        let mut awaited: Option<ID3D12Fence> = None;
-        // SAFETY: both devices are alive, the places are ours, and the handle is closed once the other side has it.
+        // SAFETY: the device is alive, and so is its queue while this has it.
         let queue = unsafe {
-            let device: ID3D11Device5 = card.device.cast()?;
-            device.CreateFence(0, D3D11_FENCE_FLAG_SHARED, &raw mut made)?;
-            let handle = made
-                .as_ref()
-                .ok_or_else(|| wrong("no counter"))?
-                .CreateSharedHandle(None, GENERIC_ALL.0, None)?;
             let hal = drawing.as_hal::<Dx12>().ok_or_else(|| wrong("not Direct3D 12"))?;
-            let opened = hal.raw_device().OpenSharedHandle(handle, &raw mut awaited);
-            let _ = CloseHandle(handle);
-            opened?;
             hal.raw_queue().clone()
         };
-        let (Some(made), Some(awaited)) = (made, awaited) else {
-            return Err(wrong("no counter"));
-        };
+        let (made, awaited) = counter(&card, drawing)?;
+        let (read, given) = counter(&card, drawing)?;
         Ok(Self {
             card,
             drawing: drawing.clone(),
@@ -148,12 +175,46 @@ impl Bridge {
             made,
             awaited,
             count: 0,
+            read,
+            given,
+            returned: 0,
             converters: HashMap::new(),
         })
     }
 
     pub fn card(&self) -> &Card {
         &self.card
+    }
+
+    /// Before `bring`: the texture each of these writes next comes back from the window's side. Direct3D 11 may touch one
+    /// only in the common state, and once Direct3D 12 has read it. Without this a card can stop, and Windows resets it.
+    pub fn take_back<'a>(
+        &mut self,
+        drawing: &wgpu::Queue,
+        rounds: impl Iterator<Item = &'a Round>,
+    ) -> Result<()> {
+        let mut back = rounds.map(|round| &round.all[round.after()].read).peekable();
+        if back.peek().is_none() {
+            return Ok(());
+        }
+        let mut work = self
+            .drawing
+            .create_command_encoder(&wgpu::CommandEncoderDescriptor::default());
+        let common = back.map(|texture| wgpu::wgt::TextureTransition {
+            texture,
+            selector: None,
+            // What Direct3D 12 calls the common state.
+            state: wgpu::wgt::TextureUses::PRESENT,
+        });
+        work.transition_resources(std::iter::empty(), common);
+        drawing.submit([work.finish()]);
+        self.returned += 1;
+        // SAFETY: both counters are the same one, and only go up.
+        unsafe {
+            self.queue.Signal(&self.given, self.returned)?;
+            let context: ID3D11DeviceContext4 = self.card.context.cast()?;
+            context.Wait(&self.read, self.returned)
+        }
     }
 
     /// The picture in colours, at this size. It can be drawn after `hand_over`.
@@ -176,7 +237,7 @@ impl Bridge {
         let Some(round) = round else {
             return Err(wrong("nowhere to go"));
         };
-        round.next = (round.next + 1) % ROUND;
+        round.next = round.after();
         let shared = &round.all[round.next];
         let whole = |size: [u32; 2]| RECT {
             left: 0,
@@ -451,6 +512,8 @@ pub mod tests {
         assert!(streams.len() >= 2, "every card decodes H.264");
         let mut shown = vec![None; streams.len()];
         for picture in 0..12 {
+            let rounds = streams.iter().filter_map(|(_, _, round, _)| round.as_ref());
+            bridge.take_back(&queue, rounds).unwrap();
             for (at, (decoder, parts, round, to)) in streams.iter_mut().enumerate() {
                 let mut last = None;
                 decoder
@@ -477,6 +540,54 @@ pub mod tests {
         }
         bridge.keep(&[]);
         assert!(bridge.converters.is_empty());
+    }
+
+    /// In a program of its own: all of a program's Direct3D 12 is one device, and this takes it away.
+    #[test]
+    fn a_card_that_is_lost_is_told_at_once() {
+        crate::e2e_rooms::alone_in(
+            "streams::card::tests",
+            "a_card_that_is_lost_is_told_at_once",
+            loses_the_card,
+        );
+    }
+
+    fn loses_the_card() {
+        let Some((device, queue)) = drawing() else {
+            println!("no graphics card here");
+            return;
+        };
+        let (tell, told) = mpsc::channel();
+        when_lost(&device, move |why| {
+            let _ = tell.send(why);
+        });
+        assert!(told.try_recv().is_err());
+        // SAFETY: only this test's own device goes, as when Windows resets the card.
+        unsafe {
+            let hal = device.as_hal::<Dx12>().unwrap();
+            let raw: windows::Win32::Graphics::Direct3D12::ID3D12Device5 = hal.raw_device().cast().unwrap();
+            raw.RemoveDevice();
+        }
+        let work = device.create_command_encoder(&wgpu::CommandEncoderDescriptor::default());
+        queue.submit([work.finish()]);
+        let _ = device.poll(wgpu::PollType::Poll);
+        assert!(told.try_recv().is_ok(), "nobody was told");
+    }
+
+    #[test]
+    fn a_window_that_closes_is_no_lost_card() {
+        let Some((device, queue)) = drawing() else {
+            println!("no graphics card here");
+            return;
+        };
+        let (tell, told) = mpsc::channel();
+        when_lost(&device, move |why| {
+            let _ = tell.send(why);
+        });
+        drop(queue);
+        device.destroy();
+        let _ = device.poll(wgpu::PollType::Poll);
+        assert!(told.try_recv().is_err());
     }
 
     /// A small window of the test's own, from its capture to a texture of the window's.
@@ -527,6 +638,7 @@ pub mod tests {
         while begin.elapsed() < Duration::from_secs(2) {
             let picture = next().await;
             assert_eq!(picture.size, [480, 270]);
+            bridge.take_back(&queue, round.iter()).unwrap();
             let texture = bridge
                 .bring(picture.what.piece().unwrap(), picture.size, to, &mut round)
                 .unwrap();

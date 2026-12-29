@@ -36,7 +36,7 @@ pub fn link_line(link: Link) -> &'static str {
     match link {
         Link::Connecting => "Connecting",
         Link::Live => "Connected",
-        Link::Cut => "Not reached. Trying again",
+        Link::Cut => "Connection lost. Trying again",
         Link::TooMany => "Too many Xovês are open with this account. Trying again",
         Link::SignedOut => "Signed out",
     }
@@ -131,8 +131,8 @@ pub fn video_line(video: &Video) -> String {
         Video::Connected(None) => "Connected".into(),
         Video::Connected(Some(Route::Udp)) => "Connected over UDP".into(),
         Video::Connected(Some(Route::Tcp)) => "Connected over TCP".into(),
-        Video::NotReached(why) if why.is_empty() => "Not reached. Trying again".into(),
-        Video::NotReached(why) => format!("Not reached. Trying again ({why})"),
+        Video::NotReached(why) if why.is_empty() => "Can't reach the video. Trying again".into(),
+        Video::NotReached(why) => format!("Can't reach the video. Trying again ({why})"),
     }
 }
 
@@ -178,7 +178,7 @@ mod tests {
             link: Link::Cut,
             ..now()
         };
-        assert_eq!(link_line(cut.link), "Not reached. Trying again");
+        assert_eq!(link_line(cut.link), "Connection lost. Trying again");
         assert!(people_line(&cut).starts_with("Out of date\n"));
         assert!(streams_line(&cut).starts_with("Out of date\n"));
     }
@@ -205,11 +205,11 @@ mod tests {
     fn a_lost_video_server_says_why_when_it_is_known() {
         assert_eq!(
             video_line(&Video::NotReached("refused".into())),
-            "Not reached. Trying again (refused)"
+            "Can't reach the video. Trying again (refused)"
         );
         assert_eq!(
             video_line(&Video::NotReached(String::new())),
-            "Not reached. Trying again"
+            "Can't reach the video. Trying again"
         );
     }
 
