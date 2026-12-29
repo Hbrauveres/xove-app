@@ -1,6 +1,5 @@
 //! What needs a real graphics card, a desk to put a window on, or a video server, isn't run by `./run test`:
 //! `./run test-share` does. Everything captured here is a window of the test's own.
-mod decode;
 mod room;
 
 use crate::{
@@ -8,9 +7,11 @@ use crate::{
     card::{Card, For, Scaler},
     encode::{self, Frame},
     sources::{Photographer, Source, icon, screens, windows},
-    testing::window::{CORNERS, TestWindow},
+    testing::{
+        decode::Decoder,
+        window::{CORNERS, TestWindow},
+    },
 };
-use decode::Decoder;
 use std::{
     collections::BTreeSet,
     sync::Arc,
@@ -104,7 +105,7 @@ fn plays_back(way: Way, copy: Copy, size: (u32, u32)) {
         let mut decoder = Decoder::open();
         let seen: Vec<_> = frames[from..]
             .iter()
-            .flat_map(|(frame, _)| decoder.decode(frame, copy.height as usize))
+            .flat_map(|(frame, _)| decoder.decode(&frame.bytes, frame.time_us, copy.height as usize))
             .collect();
         assert!(
             seen.len() + 4 >= frames.len() - from,

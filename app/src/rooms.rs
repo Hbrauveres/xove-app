@@ -4,6 +4,7 @@ use crate::{
     RoomSettings, RoomStream, Scene, SettingsPage, Squares, UnderLight,
     person::{initials, tag},
     pictures::Pictures,
+    room::Inside,
     rows::arrange_by,
     trail::Trail,
 };
@@ -24,7 +25,7 @@ use xove_core::{
 use xove_design::{MOVED, Picture, Seen, Turns, WENT_LIVE};
 
 /// Fills the bar and Home, and goes where they're pressed.
-pub fn connect(window: &AppWindow, work: &Handle, api: &Api, core: &Core) {
+pub fn connect(window: &AppWindow, work: &Handle, api: &Api, core: &Core, inside: &Inside) {
     let model = Rc::new(VecModel::default());
     window.set_rooms(ModelRc::from(model.clone()));
     lights(window);
@@ -39,16 +40,13 @@ pub fn connect(window: &AppWindow, work: &Handle, api: &Api, core: &Core) {
             asks.enter(code.into());
         }
     });
-    let asks = core.clone();
-    window.on_accept(move || asks.accept());
-    let asks = core.clone();
-    window.on_go_out(move || asks.go_out());
     let trail = arrows(window, core.now());
     let following = follow(
         core.now(),
         window.as_weak(),
         model,
         trail,
+        inside.clone(),
         work.clone(),
         api.clone(),
     );
@@ -145,7 +143,7 @@ fn forget_gone(window: &AppWindow, trail: &Been, now: &Now) {
 }
 
 /// What's made from the rooms' pictures: their light in the bar, and the picture of an empty room on Home.
-fn lights(window: &AppWindow) {
+pub fn lights(window: &AppWindow) {
     let lights = UnderLight::get(window);
     lights.on_without_colour(once_each(|picture| {
         let grey = picture.map(xove_design::without_colour);
@@ -302,6 +300,7 @@ async fn follow(
     window: Weak<AppWindow>,
     model: Rc<VecModel<RailRoom>>,
     trail: Been,
+    inside: Inside,
     work: Handle,
     api: Api,
 ) {
@@ -329,6 +328,7 @@ async fn follow(
         show_with(&window, &model, &now, &pictures, |rows| {
             stage.take(&window, &model, rows, back)
         });
+        inside.show(&window, &now, &pictures);
         forget_gone(&window, &trail, &now);
         if let Some(room) = first_room(&mut setting_up, &now) {
             window.invoke_go(room.code.as_str().into(), SettingsPage::None);
@@ -494,21 +494,7 @@ fn show_place(window: &AppWindow, now: &Now) {
     window.set_may_invite(invite);
     window.set_may_settings(settings);
     window.set_may_leave(leave);
-    // Where I stand is said only on the page of the room it's about.
-    window
-        .set_can_accept(now.at.as_deref() == Some(page.as_str()) && matches!(now.seat, Seat::Offered { .. }));
-    let about = now.at.as_deref() == Some(page.as_str()) || now.at.is_none();
-    let unknown = Now {
-        me: now.me.clone(),
-        link: now.link,
-        ..Now::default()
-    };
-    let here = if about { now } else { &unknown };
-    window.set_seat(status::seat_line(here).into());
-    window.set_people(status::people_line(here).into());
-    window.set_streams(status::streams_line(here).into());
     let line = status::link_line(now.link);
-    window.set_api_status(line.into());
     window.set_offline(if now.link == Link::Live {
         "".into()
     } else {
@@ -1056,7 +1042,7 @@ pub mod tests {
     }
 
     #[test]
-    fn coming_back_to_a_room_shows_what_happened_meanwhile() {
+    fn a_seat_thats_offered_isnt_mine_yet() {
         let window = window();
         let model = Rc::new(VecModel::default());
         window.set_rooms(ModelRc::from(model.clone()));
@@ -1064,26 +1050,97 @@ pub mod tests {
             rooms: vec![room("ONE")],
             wants: Some("ONE".into()),
             at: Some("ONE".into()),
-            seat: Seat::Waiting { place: 1 },
+            seat: Seat::Offered { seconds: 60 },
             ..Now::default()
         };
-        let none = Pictures::default();
-        show(&window, &model, &now, &none);
-        now.seat = Seat::Offered { seconds: 60 };
-        show(&window, &model, &now, &none);
-        assert!(!window.get_can_accept(), "Home has no such button");
-        assert!(!window.get_seated(), "a seat that's offered isn't mine yet");
-        open(&window, "ONE", &now);
-        assert!(window.get_can_accept());
-        assert_eq!(window.get_seat(), status::seat_line(&now));
+        show(&window, &model, &now, &Pictures::default());
+        assert!(!window.get_seated());
         now.seat = Seat::In;
-        show(&window, &model, &now, &none);
+        show(&window, &model, &now, &Pictures::default());
         assert!(window.get_seated());
     }
 
     pub fn press(window: &AppWindow, name: &str) {
         let mut found = ElementHandle::find_by_accessible_label(window, name);
         found.next().expect(name).invoke_accessible_default_action();
+    }
+
+    #[test]
+    fn a_question_shows_the_picture_of_what_it_is_about() {
+        use i_slint_backend_testing::ElementQuery;
+        let window = window();
+        window.window().set_size(slint::LogicalSize::new(1920.0, 1080.0));
+        let settle = || (0..6).for_each(|_| mock_elapsed_time(Duration::from_millis(200)));
+        let shows_a_picture = |menu: &str, row: &str, question: &str| {
+            for name in [menu, row].iter().filter(|name| !name.is_empty()) {
+                press(&window, name);
+                settle();
+            }
+            let asked = ElementHandle::find_by_accessible_label(&window, question).next();
+            assert!(asked.is_some(), "{question}");
+            let tile = ElementQuery::from_root(&window)
+                .match_inherits("Dialog")
+                .match_descendants()
+                .match_inherits("Initials")
+                .find_first()
+                .expect(question);
+            let has = tile
+                .query_descendants()
+                .match_inherits("Image")
+                .find_first()
+                .is_some();
+            let text = SharedString::from(slint::platform::Key::Escape);
+            window
+                .window()
+                .dispatch_event(slint::platform::WindowEvent::KeyPressed { text });
+            settle();
+            has
+        };
+        for with in [true, false] {
+            let picture = if with {
+                Image::from_rgba8_premultiplied(xove_design::Picture::new(4, 4))
+            } else {
+                Image::default()
+            };
+            window.set_open("ONE".into());
+            window.set_open_room(RailRoom {
+                code: "ONE".into(),
+                name: "Sofá".into(),
+                letters: "So".into(),
+                picture: picture.clone(),
+                ..Default::default()
+            });
+            window.set_may_settings(false);
+            let settings = RoomSettings::get(&window);
+            settings.set_page(SettingsPage::None);
+            settle();
+            assert_eq!(
+                shows_a_picture("Sofá, room menu", "Leave room…", "Leave Sofá?"),
+                with
+            );
+            window.set_may_settings(true);
+            settings.set_page(SettingsPage::General);
+            settle();
+            assert_eq!(shows_a_picture("", "Delete the room…", "Delete Sofá?"), with);
+            settings.set_members(ModelRc::new(VecModel::from(vec![crate::Member {
+                code: "RAFA".into(),
+                name: "Rafa".into(),
+                initials: "R".into(),
+                picture,
+                ..Default::default()
+            }])));
+            settings.set_page(SettingsPage::Members);
+            settle();
+            assert_eq!(shows_a_picture("", "Remove", "Remove Rafa from Sofá?"), with);
+            assert_eq!(
+                shows_a_picture(
+                    "Rafa's role: Member",
+                    "Transfer ownership…",
+                    "Transfer Sofá to Rafa?"
+                ),
+                with
+            );
+        }
     }
 
     #[test]

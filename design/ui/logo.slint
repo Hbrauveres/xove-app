@@ -112,6 +112,44 @@ export component Sign {
     Mark { lines: "M40.6 73a29.4 29.4 0 1 0 58.8 0a29.4 29.4 0 1 0 -58.8 0z"; color: Colours.logo-red.with-alpha(root.light); answers: 0ms; solid: true; }
 }
 
+// The mark for the bar, `tall` as its corners are. They're each on whole pixels, or their thin lines turn grey, and spread
+// a little when it's pointed at.
+export component SpreadingSign {
+    in property <length> tall;
+    in property <bool> spread;
+    private property <length> unit: root.tall / 146;
+    private property <length> away: root.spread ? Sizes.rail-sign-spreads * root.tall / Sizes.rail-sign : 0px;
+    animate away { duration: Motion.glide; easing: ease-out-quart; }
+    private property <float> came;
+    init => { root.came = 1; }
+    animate came { duration: Motion.sign-comes; easing: ease-out-quart; }
+    opacity: root.came;
+
+    // Where its four sides are.
+    private property <length> left: root.whole(root.absolute-position.x + (root.width - 139 * root.unit) / 2) - root.absolute-position.x;
+    private property <length> top: root.whole(root.absolute-position.y + (root.height - root.tall) / 2) - root.absolute-position.y;
+    private property <length> wide: root.whole(139 * root.unit);
+    private property <length> high: root.whole(root.tall);
+    pure function whole(place: length) -> length { Math.round(place / 1phx) * 1phx }
+
+    for part in [
+        { lines: "M31 5H5V31", right: 0, down: 0, spreads: 1, marked: false, solid: false },
+        { lines: "M108 5H134V31", right: 1, down: 0, spreads: 1, marked: true, solid: false },
+        { lines: "M108 141H134V115", right: 1, down: 1, spreads: 1, marked: false, solid: false },
+        { lines: "M31 141H5V115", right: 0, down: 1, spreads: 1, marked: false, solid: false },
+        { lines: "M25 73a45 45 0 1 0 90 0a45 45 0 1 0 -90 0z", right: 0.5, down: 0.5, spreads: 0, marked: false, solid: false },
+        { lines: "M40.6 73a29.4 29.4 0 1 0 58.8 0a29.4 29.4 0 1 0 -58.8 0z", right: 0.5, down: 0.5, spreads: 0, marked: true, solid: true },
+    ]: Mark {
+        width: 208.57 * root.unit;
+        height: self.width;
+        x: root.left - 34.79 * root.unit + part.right * (root.wide - 139 * root.unit) + part.spreads * (2 * part.right - 1) * root.away;
+        y: root.top - 31.29 * root.unit + part.down * (root.high - root.tall) + part.spreads * (2 * part.down - 1) * root.away;
+        lines: part.lines;
+        solid: part.solid;
+        color: part.marked ? Colours.logo-red : Colours.logo;
+    }
+}
+
 component Letters inherits Mark {
     grid: 472;
     grid-x: 0;

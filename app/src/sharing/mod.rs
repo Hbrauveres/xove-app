@@ -322,7 +322,9 @@ impl Desk {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::{RailRoom, Showing, rooms::tests::press};
+    use crate::{
+        BigStream, Moving, RailRoom, RoomPerson, RoomStand, Showing, TileAt, Watching, rooms::tests::press,
+    };
     use i_slint_backend_testing::{ElementHandle, mock_elapsed_time};
     use std::time::Duration;
     use xove_share::{Screen, Window};
@@ -352,6 +354,18 @@ mod tests {
             ..Default::default()
         });
         window.set_open("SOFA".into());
+        let watching = Watching::get(&window);
+        watching.set_stand(RoomStand::Inside);
+        watching.set_me(RoomPerson {
+            code: "ME".into(),
+            ..Default::default()
+        });
+        watching.on_tile(|_, _, width, height, _| TileAt {
+            x: 0.0,
+            y: 0.0,
+            width,
+            height,
+        });
         Sharing::get(&window).set_can(true);
         window.show().unwrap();
         settle();
@@ -364,6 +378,20 @@ mod tests {
 
     fn there(window: &AppWindow, name: &str) -> Option<ElementHandle> {
         ElementHandle::find_by_accessible_label(window, name).next()
+    }
+
+    /// One screen on the stage, of this person.
+    fn stage(window: &AppWindow, whose: &str) {
+        let watching = Watching::get(window);
+        let stream = BigStream {
+            id: format!("{whose} screen").into(),
+            code: whose.into(),
+            ..Default::default()
+        };
+        watching.set_any(true);
+        watching.set_count(1);
+        watching.set_big(ModelRc::new(VecModel::from(vec![stream])));
+        watching.set_big_moving(ModelRc::new(VecModel::from(vec![Moving::default()])));
     }
 
     fn windows(numbers: &[isize]) -> Vec<Window> {
@@ -479,12 +507,20 @@ mod tests {
             ..Choice::default()
         };
         show(&window, Stand::Live(Source::Window(WindowId(5)), choice));
+        stage(&window, "BIA");
+        settle();
+        // Someone else's screen has no such buttons, and mine changes from my controls.
+        assert!(
+            there(&window, "Stop sharing").is_none() && there(&window, "Change what you share").is_some()
+        );
+        stage(&window, "ME");
         settle();
         assert_eq!((sharing.get_shared().as_str(), chosen(&window)), ("w5", choice));
         assert!(there(&window, "Share my screen").is_none() && there(&window, "Change window").is_some());
         press(&window, "Stop sharing");
         assert!(matches!(asked.try_recv(), Ok(Ask::Stop)));
         show(&window, Stand::Not);
+        Watching::get(&window).set_any(false);
         sharing.set_can(false);
         settle();
         assert_eq!(

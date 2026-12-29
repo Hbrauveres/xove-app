@@ -6,11 +6,21 @@ use serde_json::Value;
 /// A person outside the API: their 8-character code.
 pub type Code = String;
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Deserialize)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, PartialOrd, Ord, Deserialize)]
 #[serde(rename_all = "lowercase")]
 pub enum Kind {
     Screen,
     Camera,
+}
+
+impl Kind {
+    /// As the API and a person say it.
+    pub fn word(self) -> &'static str {
+        match self {
+            Self::Screen => "screen",
+            Self::Camera => "camera",
+        }
+    }
 }
 
 /// What a stream is sent with, in the API's words, so one this app doesn't know still shows.

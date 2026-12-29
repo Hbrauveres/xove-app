@@ -6,19 +6,21 @@ use xove_core::sharing::fit;
 pub struct Seen {
     pub width: usize,
     pub height: usize,
-    /// How far apart the rows are, of the brightness and of the colours.
-    pub rows: (usize, usize),
-    pub y: Vec<u8>,
-    pub u: Vec<u8>,
-    pub v: Vec<u8>,
+    /// How many rows the brightness has, with those a video adds below. The colours come after them.
+    pub rows: usize,
+    pub bytes: Vec<u8>,
 }
 
 impl Seen {
     /// Red, green and blue at a point, read as every browser reads this video (BT.709, 16 to 235).
     pub fn at(&self, x: usize, y: usize) -> [i32; 3] {
-        let half = (y / 2) * self.rows.1 + x / 2;
-        let light = 1.164 * (f64::from(self.y[y * self.rows.0 + x]) - 16.0);
-        let (u, v) = (f64::from(self.u[half]) - 128.0, f64::from(self.v[half]) - 128.0);
+        let bright = self.bytes[y * self.width + x];
+        let colours = (self.rows + y / 2) * self.width + x / 2 * 2;
+        let light = 1.164 * (f64::from(bright) - 16.0);
+        let (u, v) = (
+            f64::from(self.bytes[colours]) - 128.0,
+            f64::from(self.bytes[colours + 1]) - 128.0,
+        );
         [
             light + 1.793 * v,
             light - 0.213 * u - 0.533 * v,

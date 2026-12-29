@@ -259,7 +259,7 @@ export component InvitesPage inherits VerticalLayout {
             name: one.name;
             Who { horizontal-stretch: 1; name: one.name; under: one.message != "" ? one.message : one.tag; is-code: one.message == ""; initials: one.initials; picture: one.picture; }
             Words { text: one.since; style: Type.sized(Type.small, App.part); color: Colours.text-muted; }
-            VerticalLayout { alignment: center; Button { text: @tr("Turn away"); off: Invites.busy-with != ""; clicked => { Invites.answer(one.code, false); } } }
+            VerticalLayout { alignment: center; Button { text: @tr("Decline"); off: Invites.busy-with != ""; clicked => { Invites.answer(one.code, false); } } }
             VerticalLayout { alignment: center; Button { text: @tr("Let in"); kind: ButtonKind.main; off: Invites.busy-with != ""; clicked => { Invites.answer(one.code, true); } } }
         }
     }

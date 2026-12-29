@@ -116,6 +116,7 @@ export component RoomDialogs inherits Rectangle {
         effect: @tr("A new invite is needed to return.");
         action: @tr("Leave room");
         room: root.room.letters;
+        picture: root.room.picture;
         confirmed => { root.leave-room(); }
     }
     for-room := Dialog {
@@ -124,6 +125,7 @@ export component RoomDialogs inherits Rectangle {
         action: @tr("Delete room");
         action-off: root.typed != root.room.name;
         room: root.room.letters;
+        picture: root.room.picture;
         confirmed => { root.delete-room(); }
         VerticalLayout {
             spacing: Space.snug;
@@ -136,6 +138,7 @@ export component RoomDialogs inherits Rectangle {
         effect: @tr("A new invite is needed to return.");
         action: @tr("Remove");
         face: root.who.initials;
+        picture: root.who.picture;
         confirmed => { RoomSettings.remove(root.who.code); }
     }
     hand-over := Dialog {
@@ -144,6 +147,7 @@ export component RoomDialogs inherits Rectangle {
         action: @tr("Transfer");
         action-off: root.typed != root.room.name;
         face: root.who.initials;
+        picture: root.who.picture;
         confirmed => { RoomSettings.hand-over(root.who.code); }
         VerticalLayout {
             spacing: Space.snug;

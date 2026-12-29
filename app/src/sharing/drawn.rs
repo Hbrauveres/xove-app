@@ -1,6 +1,8 @@
 //! The picker as it's really drawn, over made-up windows: nothing of this PC is ever in it. By hand, as it needs a screen.
 use super::*;
-use crate::{App, RailRoom, Showing, rooms::tests::press};
+use crate::{
+    BigStream, Moving, RailRoom, RoomPerson, RoomStand, Showing, TileAt, Watching, rooms::tests::press,
+};
 use slint::winit_030::winit::{event_loop::EventLoop, platform::windows::EventLoopBuilderExtWindows};
 use slint::{Rgba8Pixel, SharedPixelBuffer, Timer};
 use std::time::Duration;
@@ -62,6 +64,40 @@ fn icon(number: u32) -> Image {
     Image::from_rgba8_premultiplied(picture)
 }
 
+/// The room's page as someone in it has it. Mine is the only stream when `live`.
+fn in_the_room(window: &AppWindow) {
+    let watching = Watching::get(window);
+    watching.set_stand(RoomStand::Inside);
+    watching.set_me(RoomPerson {
+        code: "ME".into(),
+        name: "Hugo".into(),
+        initials: "HU".into(),
+        ..Default::default()
+    });
+    watching.on_tile(|_, _, width, height, _| TileAt {
+        x: 0.0,
+        y: 0.0,
+        width,
+        height,
+    });
+}
+
+fn my_screen(window: &AppWindow, live: bool) {
+    let watching = Watching::get(window);
+    let mine = BigStream {
+        id: "ME screen".into(),
+        code: "ME".into(),
+        name: "Hugo".into(),
+        initials: "HU".into(),
+        live_for: "12:40".into(),
+        ..Default::default()
+    };
+    watching.set_any(live);
+    watching.set_count(i32::from(live));
+    watching.set_big(ModelRc::new(VecModel::from_iter(live.then_some(mine))));
+    watching.set_big_moving(ModelRc::new(VecModel::from_iter(live.then(Moving::default))));
+}
+
 /// `XOVE_PICTURES` is a folder that exists.
 #[test]
 #[ignore = "needs a screen, and a folder for the pictures"]
@@ -82,6 +118,7 @@ fn pictures_of_the_picker() {
         ..Default::default()
     });
     window.set_open("SOFA".into());
+    in_the_room(&window);
     let sharing = Sharing::get(&window);
     sharing.set_can(true);
     sharing.set_rate(1);
@@ -128,6 +165,7 @@ fn pictures_of_the_picker() {
                 } else {
                     SharingStand::None
                 });
+                my_screen(&window, live);
                 sharing.set_looked(true);
                 sharing.set_part(i32::from(name == "screens"));
                 sharing.set_chosen(if name == "screens" { "s0" } else { "w0" }.into());
@@ -157,7 +195,6 @@ fn pictures_of_the_picker() {
                 }
             }
         }
-        println!("part: {}", App::get(&window).get_part());
         window.hide().unwrap();
         let _ = slint::quit_event_loop();
     })

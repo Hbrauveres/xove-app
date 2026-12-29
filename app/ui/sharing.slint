@@ -1,5 +1,7 @@
 // Sharing my screen: the buttons in the room, and choosing what is shared and how.
-import { Body, Button, ButtonKind, Choice, Colours, Dialog, FadesIn, Motion, Press, Scrolls, Sizes, Space, Type, Words } from "@design";
+import { Body, Button, ButtonKind, Choice, Colours, Dialog, FadesIn, Icons, Motion, Press, Scrolls, Sizes, Space, Type, Words } from "@design";
+import { RoundButton } from "room/controls.slint";
+import { RoomSizes } from "room/watching.slint";
 
 // starting: until the others can see it.
 export enum SharingStand { none, starting, live }
@@ -21,6 +23,9 @@ export global Sharing {
     in-out property <string> chosen;
     in property <[Shareable]> windows;
     in property <[Shareable]> screens;
+    // Goes up each time the picker is asked for, from wherever.
+    in-out property <int> asked;
+    public function choose() { self.asked += 1; }
     // The lists have come.
     in property <bool> looked;
     // Of each choice, which one.
@@ -154,7 +159,8 @@ export component SharePicker inherits Rectangle {
     private property <bool> cannot: !Sharing.can && !root.live;
     changed cannot => { if root.cannot { picker.close(); } }
 
-    public function open() {
+    private property <int> asked: Sharing.asked;
+    changed asked => {
         Sharing.opened();
         picker.open();
     }
@@ -197,23 +203,29 @@ export component SharePicker inherits Rectangle {
     }
 }
 
-// Where the room has them: to begin, or to change and stop.
-export component ShareButtons inherits HorizontalLayout {
-    callback choose();
-    alignment: start;
+// Where nobody shares yet.
+export component ShareButton inherits Button {
+    text: Sharing.stand == SharingStand.starting ? @tr("Starting") : @tr("Share my screen");
+    off: !Sharing.can || Sharing.stand != SharingStand.none;
+    clicked => { Sharing.choose(); }
+}
+
+// Over my own screen: to change it and to stop.
+export component ShareTools inherits HorizontalLayout {
     spacing: Space.snug;
-    if Sharing.stand != SharingStand.live: Button {
-        text: Sharing.stand == SharingStand.starting ? @tr("Starting") : @tr("Share my screen");
-        off: !Sharing.can || Sharing.stand == SharingStand.starting;
-        clicked => { root.choose(); }
-    }
-    if Sharing.stand == SharingStand.live: Button {
-        text: @tr("Change window");
-        clicked => { root.choose(); }
-    }
-    if Sharing.stand == SharingStand.live: Button {
-        text: @tr("Stop sharing");
-        kind: ButtonKind.bad;
-        clicked => { Sharing.stop(); }
-    }
+    Button { text: @tr("Change window"); clicked => { Sharing.choose(); } }
+    Button { text: @tr("Stop sharing"); kind: ButtonKind.bad; clicked => { Sharing.stop(); } }
+}
+
+// Among my controls. While I share it's lit, and changes what I share.
+export component ShareControl inherits RoundButton {
+    private property <bool> live: Sharing.stand == SharingStand.live;
+    size: RoomSizes.control;
+    edge: true;
+    can-be-on: true;
+    on: self.live;
+    off: Sharing.stand == SharingStand.starting || (!Sharing.can && !self.live);
+    icon: Icons.share-screen;
+    name: self.live ? @tr("Change what you share") : @tr("Share my screen");
+    clicked => { Sharing.choose(); }
 }

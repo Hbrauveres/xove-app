@@ -1,9 +1,9 @@
 //! Windows' own decoder, on the processor: what a friend's browser does with our frames.
-use crate::{encode::Frame, testing::seen::Seen};
+use super::seen::Seen;
 use std::mem::ManuallyDrop;
 use windows::Win32::{
     Media::MediaFoundation::*,
-    System::Com::{CLSCTX_INPROC_SERVER, CoCreateInstance},
+    System::Com::{CLSCTX_INPROC_SERVER, CoCreateInstance, CoIncrementMTAUsage},
 };
 
 pub struct Decoder {
@@ -15,6 +15,8 @@ impl Decoder {
     pub fn open() -> Self {
         // SAFETY: plain calls; a wrong answer fails the test.
         unsafe {
+            CoIncrementMTAUsage().unwrap();
+            MFStartup(MF_VERSION, MFSTARTUP_LITE).unwrap();
             let decoder: IMFTransform =
                 CoCreateInstance(&CMSH264DecoderMFT, None, CLSCTX_INPROC_SERVER).unwrap();
             decoder
@@ -49,18 +51,18 @@ impl Decoder {
     }
 
     /// Gives it a frame, and takes the pictures that come out; `height` is without the rows a video adds below.
-    pub fn decode(&mut self, frame: &Frame, height: usize) -> Vec<Seen> {
+    pub fn decode(&mut self, frame: &[u8], time_us: i64, height: usize) -> Vec<Seen> {
         // SAFETY: the memory is ours from Lock to Unlock, as long as the frame.
         unsafe {
-            let buffer = MFCreateMemoryBuffer(frame.bytes.len() as u32).unwrap();
+            let buffer = MFCreateMemoryBuffer(frame.len() as u32).unwrap();
             let mut into = std::ptr::null_mut();
             buffer.Lock(&mut into, None, None).unwrap();
-            into.copy_from_nonoverlapping(frame.bytes.as_ptr(), frame.bytes.len());
+            into.copy_from_nonoverlapping(frame.as_ptr(), frame.len());
             buffer.Unlock().unwrap();
-            buffer.SetCurrentLength(frame.bytes.len() as u32).unwrap();
+            buffer.SetCurrentLength(frame.len() as u32).unwrap();
             let sample = MFCreateSample().unwrap();
             sample.AddBuffer(&buffer).unwrap();
-            sample.SetSampleTime(frame.time_us * 10).unwrap();
+            sample.SetSampleTime(time_us * 10).unwrap();
             self.decoder.ProcessInput(0, &sample, 0).unwrap();
         }
         std::iter::from_fn(|| self.take(height)).collect()
@@ -94,15 +96,11 @@ impl Decoder {
                 let bytes = std::slice::from_raw_parts(data, length as usize).to_vec();
                 buffer.Unlock().unwrap();
                 let (width, rows) = self.size;
-                let (y, colours) = bytes.split_at(width * rows);
-                let colours = &colours[..width * height / 2];
                 return Some(Seen {
                     width,
                     height,
-                    rows: (width, width / 2),
-                    y: y[..width * height].to_vec(),
-                    u: colours.iter().copied().step_by(2).collect(),
-                    v: colours.iter().copied().skip(1).step_by(2).collect(),
+                    rows,
+                    bytes,
                 });
             }
         }

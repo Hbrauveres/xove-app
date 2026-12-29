@@ -8,6 +8,7 @@ import { Account, MyProfile, ProfileView } from "profile.slint";
 import { EnterCode, Gate, GatePage, GateStep } from "gate.slint";
 import { AskRow, InviteRow, Invites } from "invites.slint";
 import { RoomPage } from "room.slint";
+import { BigStream, Moving, RoomPerson, RoomStand, SmallStream, TileAt, Watching } from "room/watching.slint";
 import { NewRoom, RoomDialogs } from "room-dialogs.slint";
 import { RoomPicture } from "room-picture.slint";
 import { Shareable, SharePicker, Sharing, SharingStand } from "sharing.slint";
@@ -20,6 +21,7 @@ export enum Showing { opening, no-connection, too-many, crashed, sign-in, browse
 
 export { CodeEdit, Codes } from "@design";
 export { Shareable, Sharing, SharingStand }
+export { BigStream, Moving, RoomPerson, RoomStand, SmallStream, TileAt, Watching }
 export { AskRow, Gate, GateStep, InviteRow, Invites, Account, App, BannerColour, BannerEditor, BannerKind, BannerTab, BarAt, Brands, CardAt, Floating, GoesLive, HomeAsk, HomeEvent, HomePart, HomePlan, HomeSpot, Joining, MarkMood, Member, MyProfile, NewRoom, Person, PictureEditor, Place, Pressed, ProfileView, QuietAt, RailRoom, RecentPhoto, RoomFace, RoomPicture, RoomSettings, RoomStream, Scene, SettingsPage, Squares, ToastCard, ToastKind, Toasts, UnderLight }
 
 export component AppWindow inherits Window {
@@ -193,17 +195,20 @@ export component AppWindow inherits Window {
     // Why what shows may be out of date, or nothing.
     in property <string> offline;
 
-    in property <string> api-status;
-    in property <string> video-status;
-    in property <string> seat;
-    in property <string> people;
-    in property <string> streams;
-    in property <bool> can-accept;
-    callback accept();
-    callback go-out();
 
     // The window itself. Its size, and how small it gets, are set with Windows' own frame.
     in-out property <bool> filled <=> root.full-screen;
+    // The stage alone, over the whole screen. Out of full screen, it's back with the room.
+    private property <bool> stage-filled: Watching.filled;
+    changed stage-filled => { root.filled = root.stage-filled; }
+    private property <bool> room-shows: root.open != "" && RoomSettings.page == SettingsPage.none;
+    private property <string> room-page: root.room-shows ? root.open : "";
+    changed room-page => { Watching.look(); }
+    changed filled => {
+        if !root.filled {
+            Watching.filled = false;
+        }
+    }
     in property <WindowButton> bar-pointed;
     in property <bool> bar-pressed;
     out property <length> bar-height: Sizes.title-bar;
@@ -264,6 +269,7 @@ export component AppWindow inherits Window {
             private property <length> top: root.full-screen ? 0px : bar.height;
             private property <length> beside: rail.x + rail.width + Sizes.page-side * App.part;
             rail := Rail {
+                visible: !Watching.filled;
                 x: Sizes.rail-away * App.part;
                 y: parent.top;
                 height: parent.height - self.y - Sizes.rail-away * App.part;
@@ -283,9 +289,9 @@ export component AppWindow inherits Window {
                 sign-out => { signing-out.open(); }
             }
             Rectangle {
-                x: parent.beside;
-                y: parent.top + Sizes.rail-top * App.part;
-                width: parent.width - self.x - Sizes.page-right * App.part;
+                x: Watching.filled ? 0px : parent.beside;
+                y: Watching.filled ? 0px : parent.top + Sizes.rail-top * App.part;
+                width: parent.width - self.x - (Watching.filled ? 0px : Sizes.page-right * App.part);
                 height: parent.height - self.y;
                 if root.open == "" && Gate.step != GateStep.none: FadesIn {
                     GatePage { home => { root.go("", SettingsPage.none); } }
@@ -302,6 +308,7 @@ export component AppWindow inherits Window {
                     Home {
                         rooms: root.rooms;
                         plan: root.home-plan;
+                        away: Gate.step != GateStep.none;
                         asks: root.home-asks;
                         earlier: root.home-earlier;
                         in-room: root.seated ? root.in-room : "";
@@ -325,27 +332,19 @@ export component AppWindow inherits Window {
                 if root.open != "" && RoomSettings.page == SettingsPage.none: FadesIn {
                     RoomPage {
                         name: root.open-room.name;
+                        letters: root.open-room.letters;
+                        picture: root.open-room.picture;
+                        count: root.open-room.people;
                         favorite: root.open-room.favorite;
                         may-invite: root.may-invite;
                         may-settings: root.may-settings;
                         may-leave: root.may-leave;
                         asks: root.open-room.asks;
+                        filled: Watching.filled;
                         manage-invites => { root.go(root.open, SettingsPage.invites); }
                         settings => { root.go(root.open, root.may-settings ? SettingsPage.general : SettingsPage.invites); }
                         mark(favorite) => { root.mark-favorite(favorite); }
                         leave => { about-rooms.ask-to-leave(); }
-                        api: root.api-status;
-                        video: root.video-status;
-                        seat: root.seat;
-                        people: root.people;
-                        streams: root.streams;
-                        can-enter: root.in-room != root.open;
-                        can-accept: root.can-accept;
-                        can-exit: root.in-room == root.open;
-                        enter => { root.choose-room(root.open); }
-                        accept => { root.accept(); }
-                        go-out => { root.go-out(); }
-                        choose-share => { choosing-share.open(); }
                     }
                 }
             }

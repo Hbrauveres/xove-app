@@ -3,13 +3,11 @@ use super::WINDOW;
 use crate::{
     Share,
     testing::{
-        friend::{join, next},
+        friend::{Video, join, next},
         seen::Seen,
         window::TestWindow,
     },
 };
-use futures_util::StreamExt;
-use livekit::webrtc::video_stream::native::NativeVideoStream;
 use std::{
     collections::BTreeSet,
     time::{Duration, Instant},
@@ -17,11 +15,7 @@ use std::{
 use xove_core::sharing::{Choice, Ended, LOW, Limits, MAIN, Making, Mode, Quality, Report, Way};
 
 /// What comes in this long: the different pictures of the window, and the longest wait between two.
-async fn for_a_while(
-    video: &mut NativeVideoStream,
-    time: Duration,
-    window: (u32, u32),
-) -> (usize, usize, Duration) {
+async fn for_a_while(video: &mut Video, time: Duration, window: (u32, u32)) -> (usize, usize, Duration) {
     let (begin, mut last, mut longest) = (Instant::now(), Instant::now(), Duration::ZERO);
     let (mut numbers, mut all) = (BTreeSet::new(), 0);
     while begin.elapsed() < time {
@@ -36,7 +30,7 @@ async fn for_a_while(
 }
 
 /// Waits until the video has this size: what was on its way still comes.
-async fn until_size(video: &mut NativeVideoStream, size: (usize, usize)) -> Seen {
+async fn until_size(video: &mut Video, size: (usize, usize)) -> Seen {
     for _ in 0..300 {
         let seen = next(video).await;
         if (seen.width, seen.height) == size {
@@ -108,6 +102,35 @@ async fn a_window_reaches_who_watches_and_nothing_is_made_for_nobody() {
 
     share.unpublish(&me.room).await;
     assert!(me.room.local_participant().track_publications().is_empty());
+}
+
+/// The first whole picture has gone by, and the video server drops a request for another one right after it.
+#[tokio::test(flavor = "multi_thread")]
+#[ignore = "needs a graphics card, a desk and a video server"]
+async fn who_starts_to_look_a_moment_late_sees_it_too() {
+    let window = TestWindow::open(WINDOW.0 as i32, WINDOW.1 as i32);
+    let (me, mut friend) = (join("ME", "F").await, join("FRIEND", "F").await);
+    let share = Share::start(window.source(), Choice::default(), Limits::default())
+        .await
+        .unwrap();
+    share.publish(&me.room).await.unwrap();
+    let mut asked = 0;
+    for late in [20, 60, 120, 200, 300] {
+        let track = friend.take(MAIN).await;
+        tokio::time::sleep(Duration::from_millis(late)).await;
+        let mut video = Video::new(&track);
+        let from = Instant::now();
+        next(&mut video).await.shows(WINDOW);
+        println!(
+            "{late} ms late: seen after {:?}, asked again {}",
+            from.elapsed(),
+            video.asked
+        );
+        asked += video.asked;
+        friend.leave(MAIN);
+        tokio::time::sleep(Duration::from_millis(300)).await;
+    }
+    assert!(asked > 0, "nobody was late enough to say anything about it");
 }
 
 #[tokio::test(flavor = "multi_thread")]

@@ -2,7 +2,7 @@
 
 [Xovê](https://xove.app) is a private place where invited friends share their screens and cameras and watch each other. This is its desktop app: a Windows program written in Rust, with no web page inside.
 
-**It's being built, screen by screen.** You sign in with your own browser, see your rooms and go into one. The room itself is still in plain text: who is in it and what is live, as it changes.
+**It's being built, screen by screen.** You sign in with your own browser, see your rooms, go into one and watch what is shared there. Sharing comes next.
 
 ## The parts
 
@@ -12,6 +12,7 @@
 | `app/` | The program: its window ([Slint](https://slint.dev)) and the connection to the video server ([LiveKit](https://livekit.io)) |
 | `share/` | My screen: capturing a window or a screen, encoding it on the graphics card and sending it. AMD's own headers, under their licence, are in `share/amf/` |
 | `design/` | How it looks: the colours, text, icons and small pieces every window uses, and a page that shows them ([How it looks](docs/design.md)). |
+| `vendor/` | LiveKit's libraries with our changes ([what they are](vendor/README.md)) |
 | `tools/` | A test token for a video server on your own PC, and the server that `./run test-share` starts |
 | `run` | Builds the app on Windows and opens it, from WSL |
 
@@ -61,6 +62,16 @@ Someone new asks to join, with a message or none, and waits for an admin's answe
 Someone new can put an invite in their request for access. After their profile, the room it was for opens by itself.
 
 Choosing a room shows its page and goes in. Home shows over the room I'm in, and doesn't leave it.
+
+## Inside a room
+
+What is shown and heard is decided in `core/`, as plain functions: who is where (`people.rs`), what is on the stage or side by side (`view.rs`), how big each tile is (`tiles.rs`), which of a screen's two tracks to ask for (`quality.rs`) and how loud each sound is (`hearing.rs`). `app/src/room.rs` takes the news and the presses there, and fills the window.
+
+- **Only what shows is downloaded,** at the size it shows. The window says how big each place is; `app/src/streams/orders.rs` compares what is wanted with what was asked for. On Home, or minimized, no video comes, and the sound goes on.
+- **The graphics card decodes the video,** and it never passes through the processor's memory. LiveKit's library hands it over still encoded (`vendor/`), Windows' own decoder opens it on a thread of its own (`decoder.rs`), and `card.rs` brings each picture to the card's device that draws the window. Without a graphics card the processor does both.
+- **A broken video never closes the app:** its decoder starts again and asks for a whole picture. A size over 8192 isn't opened.
+- **Too much freezing** moves the big one to the small track for 30 seconds, when the quality is "Auto".
+- **Whoever is on the stage is heard.** A small one is silent, and its sound isn't downloaded, until it's turned on. These choices last until Xovê closes; the stage's light and the folded column are kept in `settings.json`.
 
 ### A link to a room
 

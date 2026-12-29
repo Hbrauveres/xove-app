@@ -439,6 +439,8 @@ export component Home inherits Rectangle {
     in property <string> in-room;
     // Why this may be out of date.
     in property <string> problem;
+    // Something else is in its place, on the same background.
+    in property <bool> away;
     callback enter(code: string);
     callback create();
     callback enter-code();
@@ -529,7 +531,7 @@ export component Home inherits Rectangle {
             height: root.tall + Sizes.page-side * root.part;
             Quiet {
                 at: {
-                    on: root.plan.live > 0,
+                    on: root.plan.live > 0 && !root.away,
                     left: cards.absolute-position.x,
                     top: cards.absolute-position.y,
                     right: cards.absolute-position.x + cards.width,

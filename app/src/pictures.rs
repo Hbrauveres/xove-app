@@ -10,7 +10,7 @@ use xove_design::Picture;
 pub type Read = (String, Option<Picture>);
 
 /// The pictures read so far, by their address: a new picture has a new one. None while it's read, or when it can't be.
-#[derive(Default)]
+#[derive(Clone, Default)]
 pub struct Pictures(HashMap<String, Option<Image>>);
 
 impl Pictures {

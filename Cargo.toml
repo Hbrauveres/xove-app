@@ -1,6 +1,8 @@
 [workspace]
 members = ["core", "app", "design", "share"]
 resolver = "3"
+# LiveKit's libraries, with our changes: `vendor/README.md`.
+exclude = ["vendor"]
 
 [workspace.package]
 version = "0.0.0"
@@ -25,3 +27,9 @@ overflow-checks = false
 [profile.release]
 lto = "fat"
 codegen-units = 1
+
+# LiveKit's published libraries with our changes: `vendor/README.md`.
+[patch.crates-io]
+livekit = { path = "vendor/livekit" }
+libwebrtc = { path = "vendor/libwebrtc" }
+webrtc-sys = { path = "vendor/webrtc-sys" }

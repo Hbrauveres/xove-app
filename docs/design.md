@@ -14,7 +14,7 @@ Every colour, text style, icon and small piece of the app is made once, in `desi
 | `tokens.slint` | The named values: `Colours`, `Type`, `Space`, `Sizes`, and `Motion`, how long everything that moves takes. The only file where a piece's colour, text style or size may be written |
 | `words.slint` | Text in one of those styles, and the small label above a group |
 | `icons.slint`, `icon.slint` | Every icon as lines on a 24 × 24 grid, and what draws them |
-| `press.slint` | What anything pressable does with the mouse and the keyboard, and the shape that dips under a press |
+| `press.slint` | What anything pressable does with the mouse and the keyboard, a right-click and a drag too, and the shape that dips under a press |
 | `motion.slint` | What fades in, and the highlight that glides |
 | `button.slint`, `field.slint`, `code.slint`, `dropdown.slint`, `switches.slint`, `slider.slint` | The pieces to press, fill in, choose and drag |
 | `floating.slint`, `popover.slint` | What everything that floats shares: the panel, `Above`, and how a menu or a list opens, stays inside the window and leaves |
@@ -70,7 +70,7 @@ A window that uses any of these ends with `Above { }`, its last piece. It tells 
 
 - **The window** needs room for the biggest of them: they don't scroll. The app's is never smaller than 1280 × 720, or than the screen's free space.
 - **A menu** (`PopMenu`) goes inside what opens it, and takes its rows as a list. `open()` opens it beside that, with an arrow to its middle, or under it, `open-at(x, y)` at the pointer. It flips to stay inside the window, and says what was chosen by its `id`. One is open at a time.
-- **A dialog** (`Dialog`) goes straight inside the window, never in a row or behind an `if`. It says what will happen before it does. `confirmed` is the only way anything changes: Cancel, the × and Escape close it. So does a click outside, unless something was typed. When it can't be undone, the keyboard starts on Cancel. What's written inside it, such as a field, goes under its title. One that shows pictures can be `wide`. One that `waits` stays open after it's confirmed, `busy` until there's an answer: a no is said inside it, with what was written still there.
+- **A dialog** (`Dialog`) goes straight inside the window, never in a row or behind an `if`. It says what will happen before it does. One about a room or a person shows their picture, or their letters when there is none. `confirmed` is the only way anything changes: Cancel, the × and Escape close it. So does a click outside, unless something was typed. When it can't be undone, the keyboard starts on Cancel. What's written inside it, such as a field, goes under its title. One that shows pictures can be `wide`. One that `waits` stays open after it's confirmed, `busy` until there's an answer: a no is said inside it, with what was written still there.
 - **A toast** says one line, without taking the keyboard. It comes from Rust, through the window's `ToastLine`:
 
   | | Its colour and icon | It stays |
@@ -96,7 +96,7 @@ A window that uses any of these ends with `Above { }`, its last piece. It tells 
 ## The bar on the left, and Home
 
 - **Everything grows with the window,** in five steps: 1 at 1280 × 720 and 1.2 from 1920 × 1080 on (`App.part`).
-- **`Rail` comes out of the title bar:** no top edge, and it fades in right under it. From the top: the logo, in squares (`small_logo`), which is Home and spreads its corners when it's pointed at; my rooms; a + that creates a room or takes a room code; and at the foot the icons and my face, whose menu has the way out.
+- **`Rail` comes out of the title bar:** no top edge, and it fades in right under it. From the top: the logo, which is Home and spreads its corners when it's pointed at, drawn whole (`SpreadingSign`), because it's too small there for squares to keep its shape; my rooms; a + that creates a room or takes a room code; and at the foot the icons and my face, whose menu has the way out.
 - **A room** is its picture or its first two letters. A small red ring on its top right corner, as a neon tube, is someone live. That it's a favorite, or mine, is only heard by a screen reader: the bar has no sign for it.
 - **What's open and the room I'm in are two marks,** and both can be on one room. Beside what's open, Home too, the bar's own edge is a neon tube, 2 px wide, and its light falls inwards, never outside the bar. The room I'm in has a neon frame, kept apart from its picture by a dark line so it's seen around any colour, and a soft glow around it, both in its picture's colours. Both blink on, as neon does (`Motion.strike`), and go out little by little. A tube's glass has some white in its colour, so it stands out from a picture of the same colour. Only the logo's red has none: it would turn pink (`Colours.glass`).
 - **Pointing at a room lights the edge beside it too,** shorter and dimmer, and it grows from its middle when the room opens. Each has its own light, in its place: none travels up or down the bar. The room gets a shade lighter and 3% bigger.
@@ -131,6 +131,19 @@ A window that uses any of these ends with `Above { }`, its last piece. It tells 
 - **What's copied says so in its button,** for two seconds. There's no toast for it.
 - **A list that needs an answer has its buttons at the end of the row,** the white one last.
 
+## Inside a room
+
+Its pieces are the app's own, in `app/ui/room/`. Their sizes are in `RoomSizes`.
+
+- **The people column is beside the bar,** and fades in at its top as the bar does. Whoever shares comes first. It folds to faces, with LIVE under them.
+- **The stage is always 16:9.** A stream of another shape is whole inside it.
+- **The stage's light is the stream's own** (`scene/light.rs`): its colours just inside each edge, moving a little after it. It stays under the window's bar and the column. A menu turns it off. Without a graphics card there is none.
+- **What's over a video sits on dark glass** (`Glass`), and leaves soon after the mouse rests. It stays while the keyboard is in use.
+- **White outlines the small one that's on the stage.**
+- **Side by side, each is as big as they all fit.** A tile glides to its new place when one comes or goes, and never because the window changes size.
+- **A small one can be dragged to the stage,** and a tile back to the row. What takes it says so before it's let go.
+- **With nobody sharing** there are slow lines, like a map's (`scene/contours.rs`), and the logo asleep. They move 30 times a second, only while they're seen and the window is in use.
+
 ## A room I'm not in yet
 
 - **One card in the middle, in Home's place:** the room's picture, its name, one line, and what I can do. It's the same card while I ask, wait and am answered. "Back to Home" is always there.
@@ -144,6 +157,8 @@ A wide dialog (`SharePicker` in `app/ui/sharing.slint`): windows, three in a row
 - **What's chosen has a white outline and a lighter card.** It's the one place where the outline isn't the keyboard's.
 - **A card never moves** while the picker is open: a new window comes last, and one that closed goes.
 - **A picture keeps its shape** inside 16 by 9, and fades in when it comes. Before it, or without one, its program's icon is there.
+- **It's reached from three places:** the button of an empty stage, the one among my controls, lit while I share, and "Change window" over my own screen, beside "Stop sharing".
+- **My own screen on the stage has no picture of itself.** It says that I'm sharing.
 - **It's as tall with one screen as with twenty windows:** only the cards scroll.
 
 ## The first screens
@@ -169,7 +184,7 @@ The same grey cloth as behind Home (`cloth.wgsl`), in squares of 8 px. It moves 
 - **It's another part of the cloth each time Xovê opens,** and it moves on from there.
 - **It's always dark and quiet around the words,** Xovê's name and the window's buttons. **The title bar is clean on every screen, Home too:** the cloth begins under it, little by little.
 - **Each screen has its own light and speed** (`Look`), and one's turn slowly into the next one's. When Xovê can't go on it's dim and slow.
-- **The logo is in squares too,** each a whole number of the screen's pixels, so they're all the same size (`logo.rs`). Its squares come in from its middle outwards when a screen appears, and leave the same way when it changes. Then it's still, but while Xovê itself works its corners slowly open and close. When Xovê can't go on its light is out: it flickers now and then while Xovê is trying, and stays out after a crash.
+- **Behind signing in, the logo is in squares too,** each a whole number of the screen's pixels, so they're all the same size (`logo.rs`). Its squares come in from its middle outwards when a screen appears, and leave the same way when it changes. Then it's still, but while Xovê itself works its corners slowly open and close. When Xovê can't go on its light is out: it flickers now and then while Xovê is trying, and stays out after a crash.
 - **A person's banner is in squares,** with their face over its lower edge. It fades out at its edges, and twice as fast around the face. The cloth takes its colours.
 - **It turns into the whole picture while the face's own picture is placed** (`clean`): its squares melt from the edges to the face, which grows, and form again on the way back. The same goes for a banner while it's changed, unless its person wants it in squares.
 - **A new banner takes the place of the one before little by little,** and the cloth's colours with it, except while something is dragged (`Scene.by-hand`): then it's there at once, under the hand.

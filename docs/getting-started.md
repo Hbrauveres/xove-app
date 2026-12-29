@@ -49,7 +49,7 @@ A link to an invite or a room opens this app too, from the API's own address: `h
 
 Nothing opens at the end? The API has another link: check `XOVE_APP_LINK`. The app that opens is the last one you ran.
 
-The window then shows your rooms. Choosing one takes a seat, joins its video without sending or watching anything, and shows who is here. These rooms are the app's: the web app doesn't show them. One account is in one room once, so another Xovê of yours that enters takes this one's place. Use a second account to see someone else arrive.
+The window then shows your rooms. Choosing one takes a seat, joins its video, and shows who is here and what they share. These rooms are the app's: the web app doesn't show them. One account is in one room once, so another Xovê of yours that enters takes this one's place. Use a second account to see someone else arrive.
 
 ### A second account
 
@@ -131,6 +131,13 @@ To look at the sign-in screens without signing in, this saves a picture of each 
 ```bash
 export XOVE_PICTURES='C:\Users\you\Pictures\xove' WSLENV=XOVE_PICTURES
 ./run test -p xove pictures -- --ignored
+```
+
+The room has pictures of its own, with made-up people. The videos are `1.h264` to `6.h264` in a folder: 1920 × 1080, the last one 720 × 1280, with an access unit delimiter before each picture (`aud=1` in x264). The window stays under the others:
+
+```bash
+export XOVE_VIDEOS='C:\Users\you\Videos\xove' WSLENV=XOVE_PICTURES:XOVE_VIDEOS
+./run test -p xove pictures_of_the_room -- --ignored --nocapture
 ```
 
 To measure how evenly Home and a room's page move, this does everything a person does there, for half a minute, and says how long it took between two frames. After a change to either, compare it with `main`:
