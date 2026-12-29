@@ -3,7 +3,6 @@ use crate::{
     AppWindow, Member as Row, NewRoom, RoomPicture, RoomSettings, SettingsPage,
     join::{said, words},
     person::{initials, tag},
-    photo::FACE,
     pictures::{Pictures, Read},
     room_picture::{self, PictureFrame, ToSend},
     rooms,
@@ -414,12 +413,7 @@ impl Settings {
         let all = self.people.all.borrow();
         let mut faces = self.people.faces.borrow_mut();
         let shown = all.iter().filter_map(|one| one.picture.as_ref());
-        faces.read(
-            shown.map(|path| (path, FACE[0])),
-            &self.work,
-            &self.api,
-            &self.people.tell,
-        );
+        faces.read(shown, &self.work, &self.api, &self.people.tell);
         let row = |one: &Member| Row {
             code: one.code.as_str().into(),
             name: one.name.as_str().into(),
@@ -535,7 +529,7 @@ pub mod tests {
             let toast = || crate::Toasts::get(&window).get_text().to_string();
             let now = |change: &dyn Fn(&mut Now)| {
                 tell.send_modify(|now| change(now));
-                rooms::show(&window, &model, &tell.borrow().clone(), &Pictures::default());
+                rooms::tests::show(&window, &model, &tell.borrow().clone(), &Pictures::default());
             };
             let sent = || -> Vec<(String, String)> {
                 let mut changes = changes.lock().unwrap();
@@ -701,7 +695,7 @@ pub mod tests {
             let screen = RoomSettings::get(&window);
             let picture = crate::RoomPicture::get(&window);
             let toast = || crate::Toasts::get(&window).get_text().to_string();
-            let show = || rooms::show(&window, &model, &tell.borrow().clone(), &Pictures::default());
+            let show = || rooms::tests::show(&window, &model, &tell.borrow().clone(), &Pictures::default());
             let sent = || -> Vec<String> {
                 let mut changes = changes.lock().unwrap();
                 changes.drain(..).map(|one| one.what).collect()

@@ -106,12 +106,12 @@ component RoomPictureButton inherits Rectangle {
     accessible-label: @tr("Change the room's picture");
     accessible-action-default => { press.act(); }
     Body {
-        border-radius: Sizes.card-preview-corner;
+        border-radius: Sizes.room-picture-corner;
         background: Colours.shade(Colours.raised-shades, press.pointed, press.pressed);
         transform-scale: press.scale;
     }
     if root.room.picture.width > 0: Rectangle {
-        border-radius: Sizes.card-preview-corner;
+        border-radius: Sizes.room-picture-corner;
         clip: true;
         transform-scale: press.scale;
         Image { width: 100%; height: 100%; source: root.room.picture; image-fit: cover; }
@@ -123,12 +123,12 @@ component RoomPictureButton inherits Rectangle {
         width: Sizes.role;
         height: self.width;
         border-radius: self.width / 2;
-        border-width: Sizes.rail-tab-ring;
+        border-width: Sizes.room-picture-ring;
         border-color: Colours.ground;
         background: Colours.high;
         Icon { shape: Icons.edit; size: Sizes.role-arrow; }
     }
-    press := Press { corner: Sizes.card-preview-corner; done => { root.clicked(); } }
+    press := Press { corner: Sizes.room-picture-corner; done => { root.clicked(); } }
 }
 
 component General inherits VerticalLayout {

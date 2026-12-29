@@ -61,7 +61,7 @@ export component Entrance inherits Column {
     callback its-me();
     callback unstop();
 
-    // What's in the column. It leaves before the next step comes; the lines and the logo change at once.
+    // What's in the column. It leaves before the next step comes; the cloth and the logo change at once.
     private property <Step> shown;
     private property <bool> ready: root.on && !root.leaving && !root.busy;
     changing: grows.running;

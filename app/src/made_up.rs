@@ -131,6 +131,7 @@ fn with_the_window_alive() {
     crate::room_settings::tests::a_room_is_made_changed_and_handed_over();
     crate::gate::tests::a_code_shows_its_room_and_an_answer_is_heard();
     crate::gate::tests::a_late_answer_changes_nothing_that_is_not_its_own();
+    crate::gate::tests::whoever_asks_is_answered_from_home();
     crate::gate::tests::people_are_invited_and_answered();
     crate::room_settings::tests::what_cannot_be_undone_asks_first_and_a_no_is_always_said();
 }

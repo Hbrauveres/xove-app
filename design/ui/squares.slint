@@ -1,0 +1,74 @@
+// What moves in squares once Xovê is open. It's drawn on the graphics card (`scene/page.rs`): this says what's wanted,
+// and has the pictures. Without a graphics card there are none, and everything is just there.
+
+// Someone goes live in this room: its first stream (-1), or one more, by its place in the card. First the room goes to
+// its place, and then it's `on`.
+export struct GoesLive { code: string, stream: int, on: bool }
+
+// The card it happens on, and the new picture there.
+export struct CardAt { width: length, height: length, corner: length, x: length, y: length, wide: length, tall: length }
+
+// The live cards, in the window.
+export struct QuietAt { on: bool, left: length, top: length, right: length, bottom: length }
+
+// The bar, in the window.
+export struct BarAt { x: length, y: length, width: length, height: length, corner: length }
+
+export global Squares {
+    // No graphics card has drawn anything, so none of this is there.
+    in property <bool> plain: true;
+    in property <image> cloth;
+    in property <image> on-card;
+    in property <image> in-bar;
+    // Going to another page: the one before it, which a wave of squares takes away.
+    in property <image> wave;
+    in property <bool> waves;
+    // The ring has its first picture, so what's under it can be shown.
+    in property <bool> begun;
+    in property <GoesLive> goes: { code: "", stream: -1, on: false };
+
+    in-out property <bool> home;
+    in-out property <QuietAt> quiet;
+    in-out property <CardAt> card;
+    in-out property <BarAt> bar;
+    // How far down the window the red dot of the room that goes live is.
+    in-out property <length> dot;
+
+    // Starts the wave over `before`, from this place in the window, in these two colours.
+    callback start-wave(before: image, x: length, y: length, one: color, other: color);
+
+    // The logo in squares of this many of the screen's points, so many across, its corners this far open, and how much
+    // of it has come (`scene/logo.rs`).
+    pure callback logo(point: int, across: int, open: float, came: float) -> image;
+
+    // Its room is still on its way, with nothing new to see on it.
+    public pure function waits(code: string) -> bool { root.goes.code != "" && root.goes.code == code && !root.begun }
+    public pure function plays(code: string) -> bool { root.goes.code != "" && root.goes.code == code && root.begun }
+}
+
+// Behind everything while Home is what shows: folds of cloth in squares, slowly on their way.
+export component Cloth inherits Rectangle {
+    in property <bool> on;
+    changed on => { Squares.home = root.on; }
+    init => { Squares.home = root.on; }
+    if root.on: Image {
+        width: 100%;
+        height: 100%;
+        source: Squares.cloth;
+        image-fit: fill;
+        image-rendering: pixelated;
+        accessible-role: none;
+    }
+}
+
+// Over a page that has just changed: what's left of the one before it, and the wave. The mouse goes through it.
+export component PageWave inherits Rectangle {
+    if Squares.waves: Image {
+        width: 100%;
+        height: 100%;
+        source: Squares.wave;
+        image-fit: fill;
+        image-rendering: pixelated;
+        accessible-role: none;
+    }
+}

@@ -207,3 +207,18 @@ fn its_cog_opens_what_can_be_set_and_isnt_there_without_any() {
     open.key(Key::Escape);
     assert_eq!(cog.accessible_expanded(), Some(false));
 }
+
+#[test]
+fn its_arrows_are_at_the_left_and_only_answer_when_theres_somewhere_to_go() {
+    let open = Open::new();
+    assert!(open.all("Back").is_empty(), "the first screens have none");
+    open.window.set_arrows(true);
+    open.window.set_can_go_back(true);
+    open.send(WindowEvent::PointerExited);
+    let [back, forward] = ["Back", "Forward"].map(|name| open.piece(name).absolute_position().x);
+    assert_eq!([back, forward], [10.0, 38.0], "each half of the bar on the left");
+    open.click("Back");
+    open.click("Forward");
+    assert_eq!(open.did(), ["back"]);
+    assert_eq!(open.piece("Forward").accessible_enabled(), Some(false));
+}

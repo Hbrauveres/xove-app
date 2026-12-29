@@ -37,8 +37,10 @@ use windows_sys::Win32::{
             SWP_NOSIZE, SWP_NOZORDER, SendMessageW, SetForegroundWindow, SetWindowPlacement, SetWindowPos,
             ShowWindow, WINDOWPLACEMENT, WINDOWPOS, WM_DPICHANGED, WM_ENTERSIZEMOVE, WM_ERASEBKGND,
             WM_EXITSIZEMOVE, WM_GETMINMAXINFO, WM_NCCALCSIZE, WM_NCDESTROY, WM_NCHITTEST, WM_NCLBUTTONDBLCLK,
-            WM_NCLBUTTONDOWN, WM_NCLBUTTONUP, WM_NCMOUSELEAVE, WM_NCMOUSEMOVE, WM_SIZE, WM_SYSCOMMAND,
-            WM_WINDOWPOSCHANGED, WM_WINDOWPOSCHANGING, WS_CAPTION, WS_EX_TOPMOST,
+            WM_NCLBUTTONDOWN, WM_NCLBUTTONUP, WM_NCMOUSELEAVE, WM_NCMOUSEMOVE, WM_NCXBUTTONDBLCLK,
+            WM_NCXBUTTONDOWN, WM_NCXBUTTONUP, WM_SIZE, WM_SYSCOMMAND, WM_WINDOWPOSCHANGED,
+            WM_WINDOWPOSCHANGING, WM_XBUTTONDBLCLK, WM_XBUTTONDOWN, WM_XBUTTONUP, WS_CAPTION, WS_EX_TOPMOST,
+            XBUTTON1,
         },
     },
 };
@@ -58,17 +60,21 @@ pub enum News {
     Mouse(Option<Button>, bool),
     /// The bar was pressed, on a button or not.
     BarPressed,
+    /// The mouse's own button for going back, or forward.
+    Goes { forward: bool },
     /// It moved, changed size, or was maximized or restored.
     Moved,
 }
 
-/// The bar's height and each button's width, before the display's scale, and the colour behind everything.
+/// The bar's height, each button's width and how far its arrows go from the left, before the display's scale, and the colour behind everything.
 #[derive(Clone, Copy, Debug)]
 pub struct Bar {
     pub height: f32,
     pub button: f32,
+    pub arrows: f32,
     pub behind: [u8; 3],
-    /// It has one more button, before Windows' own: the window's, as anything under the bar is.
+    /// It has one more button, before Windows' own: the window's, as anything under the bar is. Without it, the
+    /// arrows are there, and are the window's too.
     pub has_cog: bool,
 }
 
@@ -424,6 +430,9 @@ fn part_of(at: POINT, inside: (i32, i32), edge: Option<(i32, i32)>, bar: Bar, sc
     if at.y >= (bar.height * scale).round() as i32 {
         return HTCLIENT;
     }
+    if !bar.has_cog && (at.x as f32) < bar.arrows * scale {
+        return HTCLIENT;
+    }
     match ((inside.0 - at.x) as f32 / (bar.button * scale)).ceil() as i32 {
         ..=1 => HTCLOSE,
         2 => HTMAXBUTTON,
@@ -630,6 +639,15 @@ unsafe extern "system" fn hear(
                 None => pass(),
             }
         }
+        // Windows would make a command of these, for whoever wants it.
+        WM_XBUTTONDOWN | WM_XBUTTONDBLCLK | WM_NCXBUTTONDOWN | WM_NCXBUTTONDBLCLK => 1,
+        WM_XBUTTONUP | WM_NCXBUTTONUP => {
+            let button = (wparam >> 16) as u16;
+            (state.news)(News::Goes {
+                forward: button != XBUTTON1,
+            });
+            1
+        }
         // Growing by its edge: drawn at the new size before it has it, so what appears is already there.
         WM_WINDOWPOSCHANGING if state.dragged.get() && framed(hwnd) => {
             let answer = pass();
@@ -713,6 +731,7 @@ mod tests {
         let bar = Bar {
             height: 36.0,
             button: 46.0,
+            arrows: 80.0,
             behind: [0; 3],
             has_cog: false,
         };
@@ -736,6 +755,11 @@ mod tests {
                 [115.0, 160.0, 190.0].map(with_cog),
                 [HTMINBUTTON, HTCLIENT, HTCAPTION]
             );
+            // The arrows, which are there when the cog isn't.
+            let whole = 2000.0 / scale;
+            let from_left = |x: f32| part(whole - x, 20.0, edges);
+            assert_eq!([2.0, 78.0, 100.0].map(from_left), [HTCLIENT, HTCLIENT, HTCAPTION]);
+            assert_eq!(with_cog(whole - 20.0), HTCAPTION);
             for (from_right, is) in [
                 (20.0, HTCLOSE),
                 (69.0, HTMAXBUTTON),

@@ -1,6 +1,6 @@
 //! Getting into a room with a code, and what the API says to me once: who asks to join, and what I was answered.
 use crate::{
-    AppWindow, Gate, GateStep, NewRoom, SettingsPage, join::words, person::decoded, pictures::ROOM, rooms,
+    AppWindow, Gate, GateStep, NewRoom, SettingsPage, join::words, person::decoded, photo::FACE, rooms,
 };
 use slint::{ComponentHandle, Global, Image, Weak};
 use std::{cell::Cell, rc::Rc};
@@ -130,7 +130,7 @@ impl Way {
                     Some(path) => api.picture(path).await.ok(),
                     None => None,
                 };
-                let made = tokio::task::spawn_blocking(move || decoded(&bytes?, Some(ROOM)));
+                let made = tokio::task::spawn_blocking(move || decoded(&bytes?, Some(FACE[0])));
                 Ok((opens, made.await.ok().flatten()))
             })
             .await;
@@ -379,7 +379,7 @@ pub mod tests {
         made_up::{self, Answer, Asked, until},
         pictures::Pictures,
         room_settings::tests::{press, there},
-        rooms::tests::room,
+        rooms::tests::{room, show},
         signing,
     };
     use i_slint_backend_testing::ElementHandle;
@@ -425,7 +425,10 @@ pub mod tests {
             window.on_choose_room(move |code| {
                 rooms::open(&opens.unwrap(), &code, &known.borrow().clone());
             });
+            let goes = window.as_weak();
+            window.on_go_home(move || goes.unwrap().set_open("".into()));
             let toasts = signing::toasts(&window);
+            crate::asks::listen(&window, work.handle(), &api, news.clone(), &toasts);
             crate::invites::tests::listen(&window, work.handle(), &api, news.clone(), &toasts);
             slint::spawn_local(way(&window, work.handle(), &api, &toasts).follow(news)).unwrap();
             let it = Self {
@@ -442,7 +445,7 @@ pub mod tests {
         fn now(&self, change: impl FnOnce(&mut Now)) {
             self.tell.send_modify(change);
             let now = self.tell.borrow().clone();
-            rooms::show(&self.window, &self.model, &now, &Pictures::default());
+            show(&self.window, &self.model, &now, &Pictures::default());
         }
 
         fn told(&self, what: Tell) {
@@ -461,14 +464,14 @@ pub mod tests {
         async fn enter(&self, code: &str) {
             let window = &self.window;
             window.invoke_ask_for_code();
-            until("the dialog", || there(window, "Invite code")).await;
-            let mut boxes = ElementHandle::find_by_accessible_label(window, "Invite code");
+            until("the dialog", || there(window, "Room code")).await;
+            let mut boxes = ElementHandle::find_by_accessible_label(window, "Room code");
             boxes.next().unwrap().set_accessible_value(code);
             press(window, "Continue").await;
             // A no stays in the dialog. With a yes it fades, and takes no more presses.
             until("an answer", || {
                 let gate = Gate::get(window);
-                !gate.get_looking() && (!gate.get_not_found().is_empty() || !there(window, "Invite code"))
+                !gate.get_looking() && (!gate.get_not_found().is_empty() || !there(window, "Room code"))
             })
             .await;
         }
@@ -634,7 +637,7 @@ pub mod tests {
             until("it's free", || !gate.get_looking()).await;
             assert_eq!(gate.get_step(), GateStep::None);
             press(window, "Cancel").await;
-            until("it closed", || !there(window, "Invite code")).await;
+            until("it closed", || !there(window, "Room code")).await;
 
             // I'm in another room by the time I'm let in: I stay there.
             xove.enter("1NV1TE00").await;
@@ -666,6 +669,68 @@ pub mod tests {
             xove.now(|now| *now = Now::default());
             until("it's empty", || gate.get_step() == GateStep::None).await;
             assert_eq!((gate.get_code(), gate.get_message()), ("".into(), "".into()));
+            let _ = slint::quit_event_loop();
+        };
+        made_up::run(test);
+    }
+
+    /// Run by `made_up`, with the window alive.
+    pub fn whoever_asks_is_answered_from_home() {
+        static ANSWERED: AtomicBool = AtomicBool::new(false);
+        const LEO: &str =
+            r#"{"code":"LEO","name":"Leo","picture":null,"message":null,"at":"2026-12-28T10:00:00Z"}"#;
+        const LIA: &str =
+            r#"{"code":"LIA","name":"Lia","picture":null,"message":null,"at":"2026-12-27T10:00:00Z"}"#;
+        let waited_at = |code: &str| MyRoom {
+            role: Role::Owner,
+            asks: 1,
+            ..room(code)
+        };
+        let xove = Xove::new(
+            vec![waited_at("SOFA0000"), waited_at("GAMES000")],
+            |what| match what {
+                "GET /api/rooms/SOFA0000/asks" if ANSWERED.load(SeqCst) => Answer::ok("[]"),
+                "GET /api/rooms/SOFA0000/asks" => Answer::ok(format!("[{LEO}]")),
+                "GET /api/rooms/GAMES000/asks" => Answer::ok(format!("[{LIA}]")),
+                "POST /api/rooms/SOFA0000/asks/LEO/let-in" => {
+                    ANSWERED.store(true, SeqCst);
+                    Answer::ok("[]")
+                }
+                "POST /api/rooms/GAMES000/asks/LIA/turn-away" => Answer {
+                    status: 409,
+                    body: r#"{"detail":"Someone already answered."}"#.into(),
+                },
+                _ => Answer::no(404),
+            },
+        );
+        let test = async move {
+            let window = &xove.window;
+            let names = || -> Vec<String> {
+                let asks = window.get_home_asks();
+                asks.iter().map(|ask| ask.name.into()).collect()
+            };
+            // Whoever waits for longer is first, whatever the room.
+            until("both", || names() == ["Lia", "Leo"]).await;
+            assert!(there(window, "Leo asks to join SOFA0000"));
+
+            // Two presses are one answer, and nobody else moves.
+            window.invoke_let_in("SOFA0000/LEO".into());
+            window.invoke_let_in("SOFA0000/LEO".into());
+            until("one is left", || names() == ["Lia"]).await;
+            let sent = xove.sent();
+            assert_eq!(sent.len(), 1, "{sent:?}");
+            assert_eq!(sent[0].0, "POST /api/rooms/SOFA0000/asks/LEO/let-in");
+
+            // One that fails is said, and whoever waits still does.
+            window.invoke_decline("GAMES000/LIA".into());
+            until("the no", || xove.toast() == "Someone already answered.").await;
+            assert_eq!(names(), ["Lia"]);
+
+            // A room that isn't mine any more has nobody for me to answer.
+            xove.now(|now| {
+                now.rooms.pop();
+            });
+            until("nobody", || names().is_empty()).await;
             let _ = slint::quit_event_loop();
         };
         made_up::run(test);
@@ -724,7 +789,7 @@ pub mod tests {
             );
             // It really is: pasted where a code goes, it's a whole code.
             window.invoke_ask_for_code();
-            until("the dialog", || there(window, "Invite code")).await;
+            until("the dialog", || there(window, "Room code")).await;
             let (key, v) = (slint::platform::Key::Control, "v");
             let text: slint::SharedString = key.into();
             for event in [
@@ -737,7 +802,7 @@ pub mod tests {
             }
             until("it's pasted", || Gate::get(window).get_written() == "K7Q2PX9M").await;
             press(window, "Cancel").await;
-            until("it closed", || !there(window, "Invite code")).await;
+            until("it closed", || !there(window, "Room code")).await;
             press(window, "SOFA0000, room menu").await;
             press(window, "Invite people").await;
             press(window, "Manage invites").await;

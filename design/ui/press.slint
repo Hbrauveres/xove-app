@@ -21,6 +21,12 @@ export global Keyboard {
     }
 }
 
+// Where the last press was, in the window: under the mouse, or in the middle of what the keyboard was on.
+export global Pressed {
+    in-out property <length> x;
+    in-out property <length> y;
+}
+
 // The outline around what the keyboard is on.
 export component Ring inherits Rectangle {
     in property <length> corner;
@@ -74,6 +80,8 @@ export component Press inherits Rectangle {
 
     public function act() {
         if !root.off {
+            Pressed.x = root.absolute-position.x + root.width / 2;
+            Pressed.y = root.absolute-position.y + root.height / 2;
             root.done();
         }
     }
@@ -92,7 +100,13 @@ export component Press inherits Rectangle {
         }
         changed mouse-x => { Keyboard.mouse-at(self.absolute-position.x + self.mouse-x, self.absolute-position.y + self.mouse-y); }
         changed mouse-y => { Keyboard.mouse-at(self.absolute-position.x + self.mouse-x, self.absolute-position.y + self.mouse-y); }
-        clicked => { root.act(); }
+        clicked => {
+            if !root.off {
+                Pressed.x = self.absolute-position.x + self.mouse-x;
+                Pressed.y = self.absolute-position.y + self.mouse-y;
+                root.done();
+            }
+        }
     }
 
     keys := FocusScope {

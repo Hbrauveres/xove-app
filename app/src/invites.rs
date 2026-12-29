@@ -3,7 +3,6 @@ use crate::{
     AppWindow, AskRow, InviteRow, Invites, RoomSettings, SettingsPage,
     join::words,
     person::{initials, tag},
-    photo::FACE,
     pictures::{Pictures, Read},
     rows::arrange,
 };
@@ -262,12 +261,7 @@ impl Ways {
             .flatten()
             .filter_map(|who| who.picture.as_ref());
         let shown = asks.iter().filter_map(|one| one.picture.as_ref()).chain(named);
-        faces.read(
-            shown.map(|path| (path, FACE[0])),
-            &self.work,
-            &self.api,
-            &self.lists.tell,
-        );
+        faces.read(shown, &self.work, &self.api, &self.lists.tell);
         let ask = |one: &Asker| AskRow {
             code: one.code.as_str().into(),
             name: one.name.as_str().into(),
