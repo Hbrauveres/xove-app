@@ -22,17 +22,29 @@ struct Page {
     corner: f32,
     // How far from what's quiet the cloth is whole again.
     fades: f32,
-    spare_1: f32,
-    spare_2: f32,
+    // How round the stage is, and how much of the cloth has made room for it.
+    stage_corner: f32,
+    open: f32,
     // The bar, which a wave between two pages leaves alone, as `quiet` is written, and the wave's two colours.
     bar: vec4f,
     one: vec4f,
     other: vec4f,
+    // The stage, the people beside it, as `quiet` is written, and its light: left, top, width and height.
+    stage: vec4f,
+    people: vec4f,
+    light: vec4f,
+    // How much of its light is there.
+    lit: f32,
+    spare_1: f32,
+    spare_2: f32,
+    spare_3: f32,
 }
 
 @group(0) @binding(0) var<uniform> page: Page;
 // The page before this one, for a wave. For the cloth, its folds.
 @group(0) @binding(1) var before: texture_2d<f32>;
+@group(0) @binding(2) var light: texture_2d<f32>;
+@group(0) @binding(3) var mixed: sampler;
 
 @vertex
 fn all(@builtin(vertex_index) corner: u32) -> @builtin(position) vec4f {
@@ -63,21 +75,44 @@ fn paint_folds(@builtin(position) cell: vec4f) -> @location(0) vec4f {
     return vec4f(floor(light) / 255.0, fract(light), cloth_grey_at(at, page.time), 1.0);
 }
 
+// How far outside this box a place is. Inside, it's less than nothing.
+fn beyond(at: vec2f, sides: vec4f, corner: f32) -> f32 {
+    let half_size = (sides.zw - sides.xy) * 0.5;
+    let past = abs(at - sides.xy - half_size) - half_size + corner;
+    return length(max(past, vec2f(0.0))) + min(max(past.x, past.y), 0.0) - corner;
+}
+
 @fragment
 fn paint_cloth(@builtin(position) place: vec4f) -> @location(0) vec4f {
     let side = side_of(8.0);
     let cell = floor(place.xy / side);
     let at = (cell + 0.5) * side / page.scale;
     let folds = textureLoad(before, vec2i(cell), 0);
-    let light = (folds.r * 255.0 + folds.g) / 255.0 * BRIGHTEST;
-    if light < 0.05 { return vec4f(GROUND, 1.0); }
-    let square = covered(place.xy, side, side * 0.5 * (0.14 + 0.66 * sqrt(min(light, 1.0))));
+    let from_stage = beyond(at, page.stage, page.stage_corner);
+    let near = page.lit * exp(-max(from_stage, 0.0) / 95.0);
+    var bright = max((folds.r * 255.0 + folds.g) / 255.0 * BRIGHTEST, 0.22 * near);
+    if from_stage < 0.0 { bright *= 1.0 - smoothstep(0.0, 1.0, page.open); }
+    if bright < 0.05 { return vec4f(GROUND, 1.0); }
+    let square = covered(place.xy, side, side * 0.5 * (0.14 + 0.66 * sqrt(min(bright, 1.0))));
     let top = smoothstep(0.0, 0.25, at.y * page.scale / page.size.y) * 0.55 + 0.45;
     let below = clear_of_title(at.y, page.bar.y);
     let past = length(max(max(page.quiet.xy - at, at - page.quiet.zw), vec2f(0.0)));
     let calm = mix(1.0, smoothstep(6.0, page.fades, past), page.calm);
-    let solid = clamp((0.1 + 0.9 * light) * square * top * below * calm * page.came * CLOTH, 0.0, 1.0);
-    return vec4f(mix(GROUND, cloth_grey(folds.b), solid), 1.0);
+    // The stream lights the room: the cloth goes quiet, most of all under it, and takes a little of its colours near it.
+    let quiet = max(page.lit, 0.5 * page.open);
+    let foot = smoothstep(page.size.y / page.scale - 150.0, page.size.y / page.scale - 10.0, at.y);
+    let dim = (1.0 - 0.66 * quiet) * (1.0 - 0.5 * quiet * foot);
+    var solid = (0.1 + 0.9 * bright) * square * top * below * calm * page.came * (CLOTH * dim + 0.17 * near);
+    // Behind the glass of the bar and of the people there's little of it.
+    let point = place.xy / page.scale;
+    let glass = min(beyond(point, page.bar, page.corner), beyond(point, page.people, page.corner));
+    solid = clamp(solid * mix(0.4, 1.0, clamp(glass, 0.0, 1.0)), 0.0, 1.0);
+    var colour = cloth_grey(folds.b);
+    if near > 0.0 {
+        let its = textureSampleLevel(light, mixed, (at - page.light.xy) / page.light.zw, 0.0).rgb;
+        colour = mix(colour, its, min(1.0, near * 1.5));
+    }
+    return vec4f(mix(GROUND, colour, solid), 1.0);
 }
 
 // As the squares of an LED screen: five reds, and no glow around them.

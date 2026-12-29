@@ -54,6 +54,13 @@ pub struct Lit {
     begun: bool,
 }
 
+impl Lit {
+    /// As the window has it.
+    pub fn picture(&self) -> Option<Image> {
+        Image::try_from(self.whole.clone()).ok()
+    }
+}
+
 impl Lights {
     pub fn new(device: &wgpu::Device, queue: &wgpu::Queue) -> Self {
         let shader = device.create_shader_module(program(include_str!("light.wgsl")));
@@ -161,7 +168,7 @@ impl Lights {
         let (edges, halfway) = (view(&texture(FINE)), view(&texture(FINE)));
         let about = self.device.create_buffer(&wgpu::BufferDescriptor {
             label: None,
-            size: 32,
+            size: 48,
             usage: wgpu::BufferUsages::UNIFORM | wgpu::BufferUsages::COPY_DST,
             mapped_at_creation: false,
         });
@@ -182,10 +189,12 @@ impl Lights {
     }
 
     /// The light around this picture, this long after the last one. `lit` is its place's own, made when it needs to be.
+    /// `above` is how far over the picture the window's own bar is, as a part of the picture's width.
     pub fn draw(
         &self,
         lit: &mut Option<Lit>,
         from: &wgpu::Texture,
+        above: f32,
         since: Duration,
         still: bool,
     ) -> Option<Image> {
@@ -207,6 +216,10 @@ impl Lights {
             reach,
             BLUR * reach,
             grid.corner * points,
+            (above * grid.columns as f32 * points).max(1.0),
+            0.0,
+            0.0,
+            0.0,
         ];
         let bytes: Vec<u8> = about.iter().flat_map(|value: &f32| value.to_le_bytes()).collect();
         self.queue.write_buffer(&lit.about, 0, &bytes);
@@ -254,7 +267,7 @@ impl Lights {
         self.queue.submit([work.finish()]);
         let new = !std::mem::replace(&mut lit.begun, true);
         // The window has it already, and it's drawn over in its place.
-        new.then(|| Image::try_from(lit.whole.clone()).ok()).flatten()
+        new.then(|| lit.picture()).flatten()
     }
 }
 
@@ -277,7 +290,7 @@ mod tests {
             let kind = &program.types[one.ty].inner;
             matches!(kind, wgpu::naga::TypeInner::Struct { .. }).then(|| kind.size(program.to_ctx()))
         });
-        assert_eq!(size, Some(32));
+        assert_eq!(size, Some(48));
     }
 
     #[test]

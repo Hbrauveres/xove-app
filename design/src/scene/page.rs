@@ -7,7 +7,7 @@ use std::time::Duration;
 
 /// Everything here is measured as in the drawing of Home, where a piece is this much bigger than its token.
 const DRAWN: f32 = 1.2;
-const VALUES: usize = 36;
+const VALUES: usize = 52;
 /// How long the ring takes on the card, and in the bar.
 const ON_CARD: f32 = 1.0;
 const IN_BAR: f32 = 1.0;
@@ -21,6 +21,9 @@ const STEP: f32 = 0.03;
 const FADES: f32 = 52.0;
 /// A wave from one page to the next.
 const WAVE: f32 = 1.05;
+/// How long the cloth takes to make room for a stage, and its light to come on it.
+const OPENS: f32 = 0.6;
+const LIGHTS: f32 = 0.8;
 /// The middle of LIVE on a card, where the ring always begins.
 const LIVE: [f32; 2] = [32.0, 19.0];
 
@@ -40,6 +43,21 @@ pub struct PageWanted {
     /// The bar: left, top, width and height, and how round it is.
     pub bar: [f32; 4],
     pub bar_corner: f32,
+    /// The column of people, as the bar.
+    pub people: [f32; 4],
+    /// The streams of a room.
+    pub stage: Option<StageAt>,
+}
+
+#[derive(Clone, Default)]
+pub struct StageAt {
+    /// Left, top, width and height, and how round it is.
+    pub place: [f32; 4],
+    pub corner: f32,
+    /// Its light shines, and where: the same four.
+    pub lit: bool,
+    pub light: Option<wgpu::Texture>,
+    pub light_place: [f32; 4],
 }
 
 #[derive(Clone, Default)]
@@ -99,6 +117,10 @@ pub(super) struct Page {
     quiet: Option<[f32; 4]>,
     fades: f32,
     since: Option<f32>,
+    /// The last stage there was, how much of the cloth has made room for it, and how much of its light is there.
+    stage: StageAt,
+    open: f32,
+    lit: f32,
 }
 
 impl Page {
@@ -137,6 +159,32 @@ impl Page {
                 from[side] + (to[side] - from[side]) * along
             }));
         }
+        let shown = wanted.stage.is_some();
+        // A page that has just come has its place already.
+        let first = still || self.came < 0.5;
+        if let Some(stage) = &wanted.stage {
+            // What it's lit by stays while it goes out.
+            let last = self.stage.light.take();
+            self.stage = stage.clone();
+            self.stage.light = self.stage.light.take().or(last);
+        }
+        let toward = |from: f32, on: bool, takes: f32| {
+            let to = f32::from(u8::from(on));
+            if first {
+                to
+            } else {
+                from + (to - from).clamp(-by / takes, by / takes)
+            }
+        };
+        self.open = toward(self.open, shown, OPENS);
+        self.lit = toward(
+            self.lit,
+            wanted.stage.as_ref().is_some_and(|stage| stage.lit),
+            LIGHTS,
+        );
+        if self.lit == 0.0 && !shown {
+            self.stage.light = None;
+        }
         self.since = match (&wanted.goes, self.since) {
             (None, _) => None,
             (Some(_), None) => Some(0.0),
@@ -153,7 +201,13 @@ impl Page {
     /// The cloth is still coming, or making room for the cards: that isn't left half way.
     pub fn settles(&self, wanted: &PageWanted) -> bool {
         let calm = f32::from(u8::from(wanted.quiet.is_some()));
-        wanted.home && (self.came < 1.0 || (self.calm - calm).abs() > 0.01)
+        let still_goes = |now: f32, on: bool| now != f32::from(u8::from(on));
+        let lit = wanted.stage.as_ref().is_some_and(|stage| stage.lit);
+        wanted.home
+            && (self.came < 1.0
+                || (self.calm - calm).abs() > 0.01
+                || still_goes(self.open, wanted.stage.is_some())
+                || still_goes(self.lit, lit))
     }
 
     /// Behind a wave Home is whole from the start.
@@ -167,8 +221,8 @@ struct Folded {
     size: [u32; 2],
     scale: f32,
     time: f32,
-    /// How much of it has come and how calm it is, and then places on the page.
-    page: [f32; 8],
+    /// How much of it has come, how calm it is, how far it's open and lit, and then places on the page.
+    page: Vec<f32>,
 }
 
 impl Folded {
@@ -178,8 +232,8 @@ impl Folded {
         self.size != last.size
             || self.scale != last.scale
             || (self.time - last.time).abs() >= STEP
-            || (0..2).any(|at| far(at) > 0.002)
-            || (2..8).any(|at| far(at) > 0.2)
+            || (0..4).any(|at| far(at) > 0.002)
+            || (4..self.page.len()).any(|at| far(at) > 0.2)
     }
 }
 
@@ -189,8 +243,11 @@ pub(super) struct PageCard {
     queue: wgpu::Queue,
     folds: (Part, wgpu::Buffer, Drawing),
     cloth: (wgpu::RenderPipeline, wgpu::Buffer, Drawing),
-    /// What the cloth reads, and how it was when it was last drawn.
-    folded: Option<(Part, Folded)>,
+    /// What the cloth reads, with whose light, and how it was when it was last drawn.
+    folded: Option<(Part, Option<wgpu::Texture>, Folded)>,
+    mixed: wgpu::Sampler,
+    /// For a room without light.
+    unlit: wgpu::TextureView,
     on_card: (Part, wgpu::Buffer, Drawing),
     in_bar: (Part, wgpu::Buffer, Drawing),
     wave: (wgpu::RenderPipeline, wgpu::Buffer, Drawing),
@@ -229,6 +286,14 @@ impl PageCard {
             folds: part("paint_folds"),
             cloth: made("paint_cloth"),
             folded: None,
+            mixed: device.create_sampler(&wgpu::SamplerDescriptor {
+                mag_filter: wgpu::FilterMode::Linear,
+                min_filter: wgpu::FilterMode::Linear,
+                ..Default::default()
+            }),
+            unlit: device
+                .create_texture(&described([1, 1], FORMAT, wgpu::TextureUsages::TEXTURE_BINDING))
+                .create_view(&wgpu::TextureViewDescriptor::default()),
             on_card: part("paint_ring"),
             in_bar: part("paint_ring"),
             wave: made("paint_wave"),
@@ -257,6 +322,7 @@ impl PageCard {
             .create_command_encoder(&wgpu::CommandEncoderDescriptor::default());
         // The window's pixels in the drawing's.
         let drawn = |along: f32| along * DRAWN / wanted.part;
+        let sides = |[left, top, wide, tall]: [f32; 4]| [left, top, left + wide, top + tall].map(drawn);
         let first = Values {
             scale: scale * wanted.part / DRAWN,
             time: page.time,
@@ -265,7 +331,14 @@ impl PageCard {
             came: page.came,
             fades: page.fades(wanted.part),
             // The cloth begins under the title bar, and so does the bar.
-            bar: [0.0, drawn(wanted.bar[1]), 0.0, 0.0],
+            bar: sides(wanted.bar),
+            corner: drawn(wanted.bar_corner),
+            people: sides(wanted.people),
+            stage: sides(page.stage.place),
+            stage_corner: drawn(page.stage.corner),
+            light: page.stage.light_place.map(drawn),
+            open: page.open,
+            lit: page.lit,
             ..Values::default()
         };
         let on = |orders: &mut wgpu::CommandEncoder,
@@ -284,26 +357,38 @@ impl PageCard {
             scale: first.scale,
             time: page.time,
             page: [
-                page.came,
-                page.calm,
-                first.bar[1],
-                first.quiet[0],
-                first.quiet[1],
-                first.quiet[2],
-                first.quiet[3],
-                first.fades,
-            ],
+                [page.came, page.calm, page.open, page.lit],
+                first.quiet,
+                first.stage,
+                first.people,
+            ]
+            .concat()
+            .into_iter()
+            .chain([first.bar[1], first.fades])
+            .collect(),
         };
-        let last = self.folded.as_ref().map(|(_, last)| last);
+        let last = self.folded.as_ref().map(|(_, _, last)| last);
         if wanted.home && last.is_none_or(|last| folded.differs(last)) {
             let side = (CELL * first.scale).round().max(2.0);
             let cells = size.map(|along| (along as f32 / side).ceil() as u32);
             let is_new = on(&mut orders, &mut self.folds, cells, first).is_some();
             let (pipeline, buffer, drawing) = &mut self.cloth;
-            let part = match self.folded.take().filter(|_| !is_new) {
-                Some((part, _)) => Some(part),
+            let light = page.stage.light.clone();
+            let same = |(_, its, _): &(_, Option<wgpu::Texture>, _)| !is_new && *its == light;
+            let part = match self.folded.take().filter(same) {
+                Some((part, ..)) => Some(part),
                 None => self.folds.2.view().map(|folds| Part {
-                    group: group_with(&self.device, pipeline, buffer, &folds),
+                    group: {
+                        let lit = light.as_ref().map(|light| light.create_view(&Default::default()));
+                        let more = [
+                            (
+                                2,
+                                wgpu::BindingResource::TextureView(lit.as_ref().unwrap_or(&self.unlit)),
+                            ),
+                            (3, wgpu::BindingResource::Sampler(&self.mixed)),
+                        ];
+                        group_with(&self.device, pipeline, buffer, &folds, &more)
+                    },
                     pipeline: pipeline.clone(),
                 }),
             };
@@ -314,7 +399,7 @@ impl PageCard {
                 };
                 self.queue.write_buffer(buffer, 0, &values.bytes());
                 new.cloth = drawing.draw(&self.device, &mut orders, size, &[(&part, 1)]);
-                self.folded = Some((part, folded));
+                self.folded = Some((part, light, folded));
             }
         }
         if let (Some(goes), Some(since)) = (&wanted.goes, page.since) {
@@ -407,7 +492,7 @@ fn group_of(
         texture.size(),
     );
     let view = texture.create_view(&wgpu::TextureViewDescriptor::default());
-    group_with(device, pipeline, values, &view)
+    group_with(device, pipeline, values, &view, &[])
 }
 
 fn group_with(
@@ -415,20 +500,26 @@ fn group_with(
     pipeline: &wgpu::RenderPipeline,
     values: &wgpu::Buffer,
     read: &wgpu::TextureView,
+    more: &[(u32, wgpu::BindingResource<'_>)],
 ) -> wgpu::BindGroup {
+    let mut entries = vec![
+        wgpu::BindGroupEntry {
+            binding: 0,
+            resource: values.as_entire_binding(),
+        },
+        wgpu::BindGroupEntry {
+            binding: 1,
+            resource: wgpu::BindingResource::TextureView(read),
+        },
+    ];
+    entries.extend(more.iter().map(|(binding, resource)| wgpu::BindGroupEntry {
+        binding: *binding,
+        resource: resource.clone(),
+    }));
     device.create_bind_group(&wgpu::BindGroupDescriptor {
         label: None,
         layout: &pipeline.get_bind_group_layout(0),
-        entries: &[
-            wgpu::BindGroupEntry {
-                binding: 0,
-                resource: values.as_entire_binding(),
-            },
-            wgpu::BindGroupEntry {
-                binding: 1,
-                resource: wgpu::BindingResource::TextureView(read),
-            },
-        ],
+        entries: &entries,
     })
 }
 
@@ -451,6 +542,12 @@ struct Values {
     fades: f32,
     bar: [f32; 4],
     tones: [[f32; 4]; 2],
+    stage_corner: f32,
+    open: f32,
+    stage: [f32; 4],
+    people: [f32; 4],
+    light: [f32; 4],
+    lit: f32,
 }
 
 impl Values {
@@ -469,12 +566,20 @@ impl Values {
             &[self.reach, self.cell],
             &self.grows,
             // The bar after it starts on a whole four.
-            &[self.corner, self.fades, 0.0, 0.0],
+            &[self.corner, self.fades, self.stage_corner, self.open],
             &self.bar,
         ];
         let first = parts.concat();
         all[..first.len()].copy_from_slice(&first);
-        all[first.len()..].copy_from_slice(self.tones.as_flattened());
+        let rest: [&[f32]; 5] = [
+            self.tones.as_flattened(),
+            &self.stage,
+            &self.people,
+            &self.light,
+            &[self.lit],
+        ];
+        let rest = rest.concat();
+        all[first.len()..first.len() + rest.len()].copy_from_slice(&rest);
         all
     }
 }

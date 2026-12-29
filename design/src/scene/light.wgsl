@@ -11,6 +11,11 @@ struct About {
     // The blur, and how round the picture's corners are.
     spread: f32,
     corner: f32,
+    // How many of the light's points there are over the picture before the window's own bar: it's gone by there.
+    above: f32,
+    spare_1: f32,
+    spare_2: f32,
+    spare_3: f32,
 };
 
 @group(0) @binding(0) var<uniform> about: About;
@@ -85,6 +90,7 @@ fn light(@builtin(position) at: vec4f) -> @location(0) vec4f {
         return vec4f(0.0);
     }
     let fade = exp(-FALLOFF * far) * (1.0 - far * far * far);
-    let left = clamp(fade + (grain(vec2u(at.xy)) - 0.5) * GRAIN / 255.0, 0.0, 1.0);
+    let up = smoothstep(0.35 * about.above, about.above, about.around - at.y);
+    let left = clamp(fade * (1.0 - up) + (grain(vec2u(at.xy)) - 0.5) * GRAIN / 255.0, 0.0, 1.0);
     return vec4f(blurred(at.xy, vec2i(0, 1)), left);
 }

@@ -28,7 +28,8 @@ export component Button inherits Rectangle {
         : root.kind == ButtonKind.clear ? Colours.clear-shades : Colours.raised-shades;
 
     height: root.big ? Sizes.button-big : Sizes.button;
-    private property <length> side: root.big ? Sizes.button-big-side : Sizes.button-side;
+    // The space beside its words.
+    in property <length> side: root.big ? Sizes.button-big-side : Sizes.button-side;
     min-width: root.cuts ? 0px : words.preferred-width + 2 * root.side;
     preferred-width: words.preferred-width + 2 * root.side;
     horizontal-stretch: 0;
