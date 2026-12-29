@@ -2,11 +2,11 @@
 import { InvitePanel } from "invites.slint";
 import { PeopleColumn } from "room/people.slint";
 import { Previews, ViewSwitch } from "room/previews.slint";
-import { Stage } from "room/stage.slint";
+import { Stage, Video } from "room/stage.slint";
 import { Quiet, RoomCard } from "room/waiting.slint";
 import { RoomSizes, RoomStand, Watching } from "room/watching.slint";
 import { Glass, RoundButton } from "room/controls.slint";
-import { App, Colours, Entry, FadesIn, Icons, Sizes, Space, TitleMenu, Type, Words } from "@design";
+import { App, Colours, Entry, FadesIn, Icons, Motion, Sizes, Space, TitleMenu, Type, Words } from "@design";
 
 export component RoomPage inherits Rectangle {
     in property <string> name;
@@ -141,6 +141,37 @@ export component RoomPage inherits Rectangle {
                 y: views.y - self.height - Space.snug * root.part;
                 width: self.height;
                 RoundButton { size: RoomSizes.pill-face; icon: Icons.fullscreen; name: @tr("Full screen"); clicked => { Watching.filled = true; } }
+            }
+        }
+        // A big one on its way back to the row, as small as it is there.
+        if stage.over-row: FadesIn {
+            x: stage.x;
+            y: previews.y;
+            z: 1;
+            width: stage.width;
+            height: previews.height;
+            accessible-role: text;
+            accessible-label: @tr("Take {} back to the row", stage.taken-name);
+            accessible-live-region: polite;
+            Rectangle { border-radius: Sizes.field-corner * root.part; border-width: Sizes.line; border-color: Colours.white; background: Colours.ground.with-alpha(0.55); }
+            // At the end where the picture under the mouse hides it the least.
+            Words {
+                x: stage.taken-x > stage.absolute-position.x + stage.width / 2 ? Space.page * root.part : parent.width - self.width - 2 * (RoomSizes.view-wide + Space.page) * root.part;
+                text: parent.accessible-label;
+                style: Type.sized(Type.button, root.part);
+                animate x { duration: Motion.flip; easing: ease-out-quart; }
+            }
+        }
+        if stage.taken >= 0: FadesIn {
+            x: stage.taken-x - root.absolute-position.x - self.width / 2;
+            y: stage.taken-y - root.absolute-position.y - self.height / 2;
+            z: 1;
+            width: RoomSizes.small-wide * root.part;
+            height: RoomSizes.small-tall * root.part;
+            Rectangle {
+                transform-rotation: -4deg;
+                Video { moving: Watching.big-moving[stage.taken]; corner: RoomSizes.tile-corner * root.part; }
+                Rectangle { border-radius: RoomSizes.tile-corner * root.part; border-width: Sizes.line; border-color: Colours.line-lit; }
             }
         }
         if Watching.problem != "": FadesIn {

@@ -84,6 +84,9 @@ export component Press inherits Rectangle {
     out property <length> moved-x;
     out property <length> moved-y;
     callback let-go(x: length, y: length);
+    // Where the mouse went down, in the window: the piece itself may move with it.
+    private property <length> from-x;
+    private property <length> from-y;
     // The keys a piece adds to Space and Enter.
     callback key(event: KeyEvent) -> EventResult;
     key(event) => { reject }
@@ -104,6 +107,8 @@ export component Press inherits Rectangle {
             if event.kind == PointerEventKind.down {
                 Keyboard.in-use = false;
                 root.moved = false;
+                root.from-x = self.absolute-position.x + self.mouse-x;
+                root.from-y = self.absolute-position.y + self.mouse-y;
                 if root.alone && !root.leaves-the-keyboard {
                     keys.focus();
                 }
@@ -111,16 +116,17 @@ export component Press inherits Rectangle {
                     root.right(self.mouse-x, self.mouse-y);
                 }
             } else if root.moving && (event.kind == PointerEventKind.up || event.kind == PointerEventKind.cancel) {
-                root.moving = false;
                 root.moved = true;
+                // Still where it was taken: whoever hears it can ask where that is.
                 if event.kind == PointerEventKind.up {
                     root.let-go(self.mouse-x, self.mouse-y);
                 }
+                root.moving = false;
             }
         }
         moved => {
-            root.moved-x = self.mouse-x - self.pressed-x;
-            root.moved-y = self.mouse-y - self.pressed-y;
+            root.moved-x = self.absolute-position.x + self.mouse-x - root.from-x;
+            root.moved-y = self.absolute-position.y + self.mouse-y - root.from-y;
             if root.moves && !root.moving && (abs(root.moved-x) > Sizes.drags || abs(root.moved-y) > Sizes.drags) {
                 root.moving = true;
             }
