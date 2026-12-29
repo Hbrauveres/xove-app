@@ -232,8 +232,10 @@ export component PeopleColumn inherits Rectangle {
     accessible-role: groupbox;
     accessible-label: @tr("People in {}", root.name);
 
-    // The room's own colour, from the top edge down.
+    // The room's own colour, from the top edge down. Folded, there's too little of it to say anything.
     Rectangle {
+        opacity: root.folded ? 0 : 1;
+        animate opacity { duration: Motion.arrive; easing: ease-out; }
         x: Sizes.line;
         y: Sizes.line;
         width: parent.width - 2 * self.x;
