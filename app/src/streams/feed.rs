@@ -10,6 +10,7 @@ use livekit::{
     webrtc::{
         video_frame::EncodedVideoCodec,
         video_stream::native::{NativeEncodedVideoStream, NativeEncodedVideoStreamOptions},
+        video_track::RtcVideoTrack,
     },
 };
 use std::{
@@ -241,6 +242,17 @@ impl Drop for Decoding {
 }
 
 pub fn decode(feeds: &Feeds, which: Which, track: RemoteVideoTrack, big: bool) -> std::io::Result<Decoding> {
+    decode_as(feeds, which, track.sid().to_string(), track.rtc_track(), big)
+}
+
+/// `sid` is what the video server calls it.
+pub(super) fn decode_as(
+    feeds: &Feeds,
+    which: Which,
+    sid: String,
+    track: RtcVideoTrack,
+    big: bool,
+) -> std::io::Result<Decoding> {
     let (stop, mut stopped) = watch::channel(());
     let quiet = Arc::new(AtomicBool::new(false));
     let (feeds, silent, work) = (feeds.clone(), quiet.clone(), Handle::current());
@@ -253,8 +265,7 @@ pub fn decode(feeds: &Feeds, which: Which, track: RemoteVideoTrack, big: bool) -
         let _ = unsafe { CoInitializeEx(None, COINIT_MULTITHREADED) };
         let mut options = NativeEncodedVideoStreamOptions::default();
         options.max_pending_frames = Some(MOST_WAITING);
-        let mut stream = NativeEncodedVideoStream::new(track.rtc_track(), options);
-        let sid = track.sid().to_string();
+        let mut stream = NativeEncodedVideoStream::new(track, options);
         let mut decoder: Option<(Codec, Decoder)> = None;
         let mut fails = 0;
         let mut waits: Option<Instant> = None;

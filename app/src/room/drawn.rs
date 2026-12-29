@@ -1,6 +1,9 @@
 //! The room as it's really drawn, with made-up people and videos from a folder. It needs a screen, so it only runs by
 //! hand. The window stays under every other one.
-use super::{tests::now, *};
+use super::{
+    tests::{now, place},
+    *,
+};
 use crate::{
     MarkMood, Place, Showing, Squares, made_up,
     rooms::tests::press,
@@ -109,6 +112,7 @@ fn pictures_of_the_room() {
                 "folded",
                 "many",
                 "two",
+                "back",
                 "empty",
                 "empty-folded",
                 "loading",
@@ -127,7 +131,7 @@ fn pictures_of_the_room() {
                 let streams = match name {
                     "one" => "BIA screen",
                     "corner" => "BIA screen,LEO camera,BIA camera",
-                    "many" => "BIA screen,LEO camera,RAFA screen,GIL screen,BIA camera,NINA screen",
+                    "many" | "back" => "BIA screen,LEO camera,RAFA screen,GIL screen,BIA camera,NINA screen",
                     "empty" | "empty-folded" | "out" | "waiting" | "offered" => "",
                     "loading" => "DAVI screen,LEO camera",
                     _ => "BIA screen,LEO camera,RAFA screen",
@@ -155,7 +159,7 @@ fn pictures_of_the_room() {
                 watching.invoke_pick("BIA screen".into());
                 inside.show(&window, &now, &Pictures::default());
                 match name {
-                    "many" => watching.invoke_show_all(true),
+                    "many" | "back" => watching.invoke_show_all(true),
                     "two" => watching.invoke_add("LEO camera".into()),
                     "filled" => watching.set_filled(true),
                     _ => {}
@@ -172,6 +176,19 @@ fn pictures_of_the_room() {
                 match name {
                     "settings" => press(&window, "Stream settings"),
                     "person" => press(&window, "Davi"),
+                    // On its way back to the row, not let go yet.
+                    "back" => {
+                        let [x, y, across, down] = place(&window, "Leo's camera");
+                        let mut position = slint::LogicalPosition::new(x + across / 2.0, y + down / 2.0);
+                        let button = slint::platform::PointerEventButton::Left;
+                        let window = window.window();
+                        window.dispatch_event(WindowEvent::PointerMoved { position });
+                        window.dispatch_event(WindowEvent::PointerPressed { position, button });
+                        for to in [tall * 0.6, tall - 90.0] {
+                            position.y = to;
+                            window.dispatch_event(WindowEvent::PointerMoved { position });
+                        }
+                    }
                     _ => {}
                 }
                 made.borrow_mut().clear();
@@ -191,6 +208,12 @@ fn pictures_of_the_room() {
                     .unwrap()
                     .save(folder.join(format!("room-{name}-{size}.png")))
                     .unwrap();
+                if name == "back" {
+                    window.window().dispatch_event(WindowEvent::PointerReleased {
+                        position: slint::LogicalPosition::new(0.0, 0.0),
+                        button: slint::platform::PointerEventButton::Left,
+                    });
+                }
                 crate::Floating::get(&window)
                     .set_close_menu(crate::Floating::get(&window).get_close_menu() + 1);
                 wait(300).await;

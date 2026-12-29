@@ -132,6 +132,12 @@ component Big inherits Placed {
     private property <bool> near: sound.near || (settings-pill.near && root.alone);
     changed near => { root.held(root.near); }
     callback held(on: bool);
+    // It's being taken back to the row: where the mouse is, in the window.
+    callback takes(x: length, y: length);
+    callback let-go(there: bool);
+    // How far down the window the stage goes.
+    in property <length> foot;
+    private property <bool> taken;
     private property <bool> alone: !Watching.many;
     // It comes from this PC: the video server sends nobody their own.
     private property <bool> mine: !root.stream.camera && root.stream.code != "" && root.stream.code == Watching.me.code;
@@ -144,6 +150,28 @@ component Big inherits Placed {
     accessible-label: root.their;
 
     Video { moving: root.mine && Sharing.covered ? { shape: 0 } : root.moving; corner: root.corner; loading: root.mine && Sharing.covered ? @tr("You are sharing the screen this window is on") : root.mine ? @tr("You are sharing your screen") : @tr("Loading {}", root.their); rests: root.mine; }
+
+    // Under the controls. What is left behind is dim.
+    Rectangle { border-radius: root.corner; background: Colours.ground.with-alpha(root.taken ? 0.7 : 0); animate background { duration: Motion.touch; } }
+    if !root.alone: TouchArea {
+        function at-x() -> length { self.absolute-position.x + self.mouse-x }
+        function at-y() -> length { self.absolute-position.y + self.mouse-y }
+        double-clicked => { Watching.filled = !Watching.filled; }
+        moved => {
+            if !root.taken && (abs(self.mouse-x - self.pressed-x) > Sizes.drags || abs(self.mouse-y - self.pressed-y) > Sizes.drags) {
+                root.taken = true;
+            }
+            if root.taken {
+                root.takes(self.at-x(), self.at-y());
+            }
+        }
+        pointer-event(event) => {
+            if root.taken && (event.kind == PointerEventKind.up || event.kind == PointerEventKind.cancel) {
+                root.taken = false;
+                root.let-go(event.kind == PointerEventKind.up && self.at-y() > root.foot);
+            }
+        }
+    }
 
     top := Glass {
         x: Space.wide * root.part;
@@ -284,6 +312,12 @@ export component Stage inherits Rectangle {
     // A small stream is over it, on its way in.
     in property <bool> waits;
     in property <string> waits-for;
+    // The one that's being taken back to the row: which of them, whose, where the mouse is, and whether it's there.
+    out property <int> taken: -1;
+    out property <string> taken-name;
+    out property <length> taken-x;
+    out property <length> taken-y;
+    out property <bool> over-row: root.taken >= 0 && root.taken-y > root.absolute-position.y + root.height;
     // The mouse moved a moment ago, or it's on a control, or the keyboard is in use.
     private property <bool> moved;
     private property <bool> held;
@@ -315,6 +349,19 @@ export component Stage inherits Rectangle {
         awake: root.awake;
         waits: root.waits;
         held(on) => { root.held = on; }
+        foot: root.absolute-position.y + root.height;
+        takes(x, y) => {
+            root.taken-x = x;
+            root.taken-y = y;
+            root.taken-name = stream.name;
+            root.taken = index;
+        }
+        let-go(there) => {
+            root.taken = -1;
+            if there {
+                Watching.take-out(stream.id);
+            }
+        }
     }
     if Watching.corner != "" && !Watching.many: Rectangle {
         x: root.one.x;

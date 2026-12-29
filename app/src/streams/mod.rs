@@ -4,6 +4,8 @@ pub mod card;
 pub mod decoder;
 pub mod feed;
 mod follow;
+#[cfg(test)]
+mod late;
 mod orders;
 mod screen;
 
