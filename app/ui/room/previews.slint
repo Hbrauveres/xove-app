@@ -1,7 +1,7 @@
 // Under the stage: a small picture of every stream, to put on the stage, or beside what's there.
 import { App, Colours, Dashes, FadesIn, Icon, Icons, Initials, Motion, Press, Sizes, Space, Type, Words } from "@design";
 import { Moving, RoomSizes, RowPlace, SmallStream, Watching } from "watching.slint";
-import { FullMark, Glass, RoundButton, Sound } from "controls.slint";
+import { FullMark, Glass, RoundButton, Sound, StreamSettings } from "controls.slint";
 import { PersonMenu } from "people.slint";
 import { Video } from "video.slint";
 import { Sharing } from "../sharing.slint";
@@ -260,6 +260,27 @@ component ViewButton inherits Rectangle {
     press := Press { corner: root.border-radius; done => { Watching.show-all(root.many); } }
 }
 
+// What isn't a view, beside them.
+component Beside inherits Rectangle {
+    in property <string> name;
+    // What it opens is open.
+    in property <bool> open;
+    out property <bool> near: press.pointed;
+    out property <float> scale: press.scale;
+    out property <color> ink: press.pointed || root.open ? Colours.text : Colours.text-muted;
+    callback clicked();
+    width: RoomSizes.view-wide * App.part;
+    height: RoomSizes.view-tall * App.part;
+    border-radius: self.height / 2;
+    accessible-role: button;
+    accessible-label: root.name;
+    accessible-action-default => { press.act(); }
+    background: Colours.shade(Colours.clear-shades, press.pointed || root.open, press.pressed);
+    animate background { duration: Motion.touch; }
+    press := Press { corner: root.border-radius; done => { root.clicked(); } }
+    @children
+}
+
 export component ViewSwitch inherits Rectangle {
     width: RoomSizes.views * App.part;
     height: (RoomSizes.view-tall + 2 * Space.tiny) * App.part;
@@ -273,17 +294,17 @@ export component ViewSwitch inherits Rectangle {
         ViewButton { }
         ViewButton { many: true; }
         VerticalLayout { alignment: center; Rectangle { width: Sizes.line; height: RoomSizes.view-line * App.part; background: Colours.line; } }
-        Rectangle {
-            width: RoomSizes.view-wide * App.part;
-            height: RoomSizes.view-tall * App.part;
-            border-radius: self.height / 2;
-            accessible-role: button;
-            accessible-label: @tr("Full screen");
-            accessible-action-default => { fill.act(); }
-            background: Colours.shade(Colours.clear-shades, fill.pointed, fill.pressed);
-            animate background { duration: Motion.touch; }
-            FullMark { near: fill.pointed; ink: fill.pointed ? Colours.text : Colours.text-muted; transform-scale: fill.scale; }
-            fill := Press { corner: parent.border-radius; done => { Watching.filled = true; } }
+        Beside {
+            name: @tr("Stream settings");
+            open: menu.is-open;
+            clicked => { menu.open(); }
+            Icon { shape: Icons.settings; size: Sizes.icon * App.part; color: parent.ink; transform-scale: parent.scale; }
+            menu := StreamSettings { }
+        }
+        Beside {
+            name: @tr("Full screen");
+            clicked => { Watching.filled = true; }
+            FullMark { near: parent.near; ink: parent.ink; transform-scale: parent.scale; }
         }
     }
 }

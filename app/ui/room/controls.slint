@@ -1,5 +1,5 @@
 // The small pieces over a stream: dark glass with an edge, and round buttons in it.
-import { App, Body, Colours, Drawing, Icon, Icons, Motion, Press, Shape, Sizes, Slider, Space, Type, Words } from "@design";
+import { App, Body, Colours, Drawing, EntryKind, Icon, Icons, Motion, PopMenu, Press, Shape, Sizes, Slider, Space, Type, Words } from "@design";
 import { RoomSizes, Watching } from "watching.slint";
 
 export component Glass inherits Rectangle {
@@ -162,4 +162,27 @@ export component ExitFull inherits RoundButton {
     size: RoomSizes.pill-face;
     name: @tr("Exit full screen");
     FullMark { leaves: true; near: root.near; }
+}
+
+// How the streams come to me, and the light around them: for all of them, so there's one of it in either view.
+export component StreamSettings inherits PopMenu {
+    name: @tr("Stream settings");
+    wide: RoomSizes.menu * App.part;
+    gap: Space.snug;
+    entries: [
+        { kind: EntryKind.option, id: "auto", text: @tr("Auto"), note: Watching.quality-now == "" ? "" : @tr("{} now", Watching.quality-now), on: Watching.quality == "auto", title: @tr("Quality, only for me") },
+        { kind: EntryKind.option, id: "1080", text: "1080p", on: Watching.quality == "1080" },
+        { kind: EntryKind.option, id: "720", text: "720p", on: Watching.quality == "720" },
+        { kind: EntryKind.toggle, id: "glow", text: @tr("Stage glow"), icon: Icons.glow, under: @tr("colours around the stream"), on: Watching.glow, line: true },
+        { kind: EntryKind.slider, id: "glow-level", text: @tr("Stage glow's strength"), off: !Watching.glow },
+    ];
+    level: Watching.glow-level;
+    asks-level(level) => { Watching.set-glow-level(level); }
+    chosen(id) => {
+        if id == "glow" {
+            Watching.set-glow(!Watching.glow);
+        } else {
+            Watching.set-quality(id);
+        }
+    }
 }

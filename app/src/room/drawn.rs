@@ -150,8 +150,15 @@ fn pictures_of_the_room() {
                 "filled-many",
                 "sound",
                 "me",
+                "tall",
+                "tall-150",
+                "tall-300",
+                "back-150",
                 "small",
                 "small-sound",
+                "settings-many",
+                "face-150",
+                "face-300",
                 "small-menu",
                 "out",
                 "out-one",
@@ -181,11 +188,11 @@ fn pictures_of_the_room() {
                 let watching = Watching::get(&window);
                 let streams = match name {
                     "one" => "BIA screen",
-                    "corner" | "corner-free" | "corner-away" | "small-sound" => {
+                    "face-150" | "face-300" | "corner" | "corner-free" | "corner-away" | "small-sound" => {
                         "BIA screen,LEO camera,BIA camera"
                     }
                     "many" | "back" => "BIA screen,LEO camera,RAFA screen,GIL screen,BIA camera,NINA screen",
-                    "mixed" => "BIA screen,NINA screen",
+                    "mixed" | "tall" | "tall-150" | "tall-300" => "BIA screen,NINA screen",
                     "empty" | "empty-folded" | "out-empty" => "",
                     "out-one" => "BIA screen",
                     "loading" => "DAVI screen,LEO camera",
@@ -240,9 +247,13 @@ fn pictures_of_the_room() {
                     | "end-300" => {
                         watching.invoke_show_all(true);
                     }
-                    "two" | "lift" | "alone-150" | "alone-300" => watching.invoke_add("LEO camera".into()),
+                    "two" | "lift" | "back-150" | "alone-150" | "alone-300" => {
+                        watching.invoke_add("LEO camera".into())
+                    }
+                    "tall" => watching.invoke_pick("NINA screen".into()),
                     "filled" => watching.set_filled(true),
                     "small-sound" => watching.invoke_set_sound("LEO camera".into(), false),
+                    "settings-many" => watching.invoke_show_all(true),
                     "filled-many" => {
                         watching.invoke_show_all(true);
                         watching.set_filled(true);
@@ -259,7 +270,7 @@ fn pictures_of_the_room() {
                 );
                 wait(900).await;
                 match name {
-                    "settings" => press(&window, "Stream settings"),
+                    "settings" | "settings-many" => press(&window, "Stream settings"),
                     "corner" => {
                         let [x, y, across, down] = place(&window, "Their camera, over the stage");
                         let position = slint::LogicalPosition::new(x + across / 2.0, y + down / 2.0);
@@ -329,6 +340,9 @@ fn pictures_of_the_room() {
                         "arrive" => inside.show(&window, &whole, &Pictures::default()),
                         "add" => watching.invoke_add("LEO camera".into()),
                         "alone" => press(&window, "Watch Rafa's screen"),
+                        "back" => watching.invoke_take_out("LEO camera".into()),
+                        "tall" => watching.invoke_pick("NINA screen".into()),
+                        "face" => watching.invoke_pick("BIA camera".into()),
                         "grow" => watching.invoke_show_all(true),
                         "start" => {
                             let more = self::now("BIA screen,LEO camera,RAFA screen,GIL screen", &people);

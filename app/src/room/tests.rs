@@ -831,6 +831,7 @@ fn full_screen_has_one_way_in_and_a_way_out_in_both_views() {
             (1, 0),
             "{view}"
         );
+        assert_eq!(how_many("Stream settings"), 1, "{view}: one for all the streams");
         press(&room.window, "Full screen");
         settle();
         assert!(room.window.get_filled(), "{view}");
@@ -839,6 +840,7 @@ fn full_screen_has_one_way_in_and_a_way_out_in_both_views() {
             (0, 1),
             "{view}"
         );
+        assert_eq!(how_many("Stream settings"), 1, "{view}, filled");
         press(&room.window, "Exit full screen");
         settle();
         assert!(!room.window.get_filled(), "{view}");
@@ -855,14 +857,21 @@ fn whats_over_the_stage_comes_with_the_mouse_and_leaves_when_it_rests() {
         piece.expect(what).computed_opacity() > 0.5
     };
     let rests = || (0..5).for_each(|_| settle());
-    let settings = "Stream settings";
-    assert!(!shows(settings));
+    assert!(!shows("Mute Bia"));
     point_at(&room.window, "Bia's screen");
-    assert!(shows(settings) && shows("Mute Bia"));
+    assert!(shows("Mute Bia"));
     rests();
-    assert!(!shows(settings));
-    // In full screen the way out does the same, with one and with all of them.
+    assert!(!shows("Mute Bia"));
     press(&room.window, "Multi-view: every stream");
+    settle();
+    rests();
+    let out = "Take Leo's camera out of multi-view";
+    assert!(!shows("Mute Bia") && !shows(out));
+    point_at(&room.window, "Bia's screen");
+    assert!(shows("Mute Bia") && shows(out), "side by side too");
+    rests();
+    assert!(!shows("Mute Bia") && !shows(out));
+    // In full screen the way out does the same.
     press(&room.window, "Full screen");
     settle();
     rests();
@@ -1006,6 +1015,68 @@ fn the_mouses_other_button_on_a_big_one_opens_its_persons_menu_in_both_views() {
     assert!(right("Bia's screen"), "side by side");
     assert!(!right("Your screen"), "mine has none");
     assert_eq!(room.inside.0.models.big.row_count(), 2, "and nothing was moved");
+}
+
+#[test]
+fn a_tall_one_alone_has_its_own_shape_and_takes_the_stage_in_squares() {
+    let room = Watched::new();
+    room.show(&now("BIA screen,LEO camera,RAFA screen", &["BIA", "LEO", "RAFA"]));
+    let shape = |what: &str| {
+        let [_, _, wide, tall] = place(&room.window, what);
+        wide / tall
+    };
+    let near = |one: f32, other: f32| (one / other - 1.0).abs() < 0.02;
+    let wide = place(&room.window, "Bia's screen");
+    assert!(near(shape("Bia's screen"), 16.0 / 9.0));
+    room.inside.saw(&Which::new("LEO", Kind::Camera), [720, 1280]);
+    settle();
+    let rows = &room.inside.0.models.big;
+    // As with a graphics card.
+    Squares::get(&room.window).set_plain(false);
+    press(&room.window, "Watch Leo's camera");
+    let states: Vec<_> = rows
+        .iter()
+        .map(|row| (row.id.to_string(), row.leaves, row.ends))
+        .collect();
+    assert_eq!(
+        states,
+        [
+            ("BIA screen".into(), true, true),
+            ("LEO camera".into(), false, false)
+        ]
+    );
+    settle();
+    let [x, y, across, down] = place(&room.window, "Leo's camera");
+    assert!(near(across / down, 9.0 / 16.0), "no bars");
+    assert!(near(x + across / 2.0, wide[0] + wide[2] / 2.0) && y + down <= wide[1] + wide[3] + 1.0);
+    assert_eq!(rows.row_count(), 1);
+    // To one of the same shape it's one ripple in the same place.
+    press(&room.window, "Watch Bia's screen");
+    settle();
+    press(&room.window, "Watch Rafa's screen");
+    assert_eq!(rows.row_count(), 1);
+}
+
+#[test]
+fn the_small_one_over_the_stage_ripples_with_it() {
+    let which = |code, kind| Which::new(code, kind);
+    let (screen, camera) = (which("BIA", Kind::Screen), which("BIA", Kind::Camera));
+    let both = swaps(screen.clone(), camera.clone(), [0.5, 0.5], Some(&screen));
+    let of = |one: &Swap| (one.before.clone(), one.now.clone());
+    let spot = |which: &Which, big| Spot {
+        which: which.clone(),
+        big,
+    };
+    assert_eq!(
+        both.iter().map(of).collect::<Vec<_>>(),
+        [
+            (spot(&screen, true), spot(&camera, true)),
+            (spot(&camera, false), spot(&screen, false))
+        ]
+    );
+    // From someone else's, what's small over it wasn't there before.
+    let leo = which("LEO", Kind::Screen);
+    assert_eq!(swaps(leo, camera, [0.5, 0.5], Some(&screen)).len(), 1);
 }
 
 #[test]

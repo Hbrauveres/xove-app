@@ -8,7 +8,7 @@ const HOLDS: f32 = 0.25;
 /// The squares become the picture, and the cloth makes room for one that comes where nothing was.
 const CLEARS: f32 = 0.9;
 const OPENS: f32 = 0.6;
-/// One that plays already comes to the stage: as quick as a swap, and it's there just after it grew to its place.
+/// One that plays already comes to another place, on the stage or in the row: as quick as a swap, and it's there just after it grew to its place.
 const QUICK: f32 = 0.45;
 /// From one stream to another.
 const SWAPS: f32 = 0.38;
@@ -69,7 +69,7 @@ impl Arrival {
         }
     }
 
-    /// It plays already, as a small one, and comes to the stage: its own squares, which turn at once.
+    /// It plays already, somewhere else, and comes here: its own squares, which turn at once.
     pub fn quick() -> Self {
         Self {
             far: 0.0,

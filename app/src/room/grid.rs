@@ -4,7 +4,7 @@ use xove_core::tiles::{SHAPE, Space, Tile, arrange, fit};
 
 #[derive(Default)]
 pub struct Grid {
-    /// Of those side by side. None: there's one, in the middle of the stage.
+    /// Of those on the stage. None: I only look at one, and nobody told me its shape.
     shapes: RefCell<Option<Vec<f32>>>,
     /// The last answer: everything on the stage asks the same.
     last: RefCell<Option<(Space, Vec<Tile>)>>,

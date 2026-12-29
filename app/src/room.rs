@@ -28,9 +28,9 @@ use xove_core::{
     people::{People, Row, live_until_now, watching},
     quality::Quality,
     room::{Code, Kind, Room, Stream},
-    shapes::Shapes,
+    shapes::{Shapes, are_near},
     status::{Video, video_line},
-    tiles::{Space, Tile},
+    tiles::{SHAPE, Space, Tile},
     view::{View, Which},
 };
 
@@ -566,7 +566,7 @@ impl Inside {
         watching.set_corner("".into());
         watching.set_corner_moving(Moving::default());
         watching.set_any(false);
-        self.0.screen.wants(&[], None, &[]);
+        self.0.screen.wants(&[], &[], &[]);
     }
 
     pub fn answers(&self) -> Option<mpsc::UnboundedReceiver<Answer>> {
@@ -698,7 +698,7 @@ impl Inside {
         let changes = watching.get_many() != view.is_many()
             || watching.get_count() != big.len() as i32
             || (small.is_empty() != (models.small.row_count() == 0));
-        self.arrange(window, state, view, &big);
+        self.arrange(window, state, view, &big, looks);
         // The first ones are there at once: nothing was there before to glide from.
         if changes && watching.get_any() {
             let ended = models.big.iter().filter(|row| !row.leaves).any(|row| {
@@ -781,7 +781,7 @@ impl Inside {
     }
 
     /// Those on the stage, with their shapes, get their places. Whoever leaves stays where it is.
-    fn arrange(&self, window: &AppWindow, state: &State, view: &View, big: &[&Stream]) {
+    fn arrange(&self, window: &AppWindow, state: &State, view: &View, big: &[&Stream], looks: bool) {
         let rows = &self.0.models.big;
         let scale = window.window().scale_factor();
         let gap = RoomSizes::get(window).get_tiles_gap() * App::get(window).get_part() * scale;
@@ -795,7 +795,7 @@ impl Inside {
                 rows.set_row_data(at, BigStream { stays, ..row });
             }
         }
-        let shapes = view.is_many().then(|| {
+        let shapes = (view.is_many() || (!looks && !big.is_empty())).then(|| {
             let shapes = self.0.shapes.borrow();
             big.iter().map(|stream| shapes.of(&which(stream))).collect()
         });
@@ -848,23 +848,32 @@ impl Inside {
             big_moving,
             ..
         } = &self.0.models;
-        // One takes another's place on the stage in one ripple of squares, so it's the same piece all along.
+        let plain = Squares::get(window).get_plain();
+        let mut changes_shape = false;
+        // One takes another's place on the stage in one ripple of squares, so it's the same piece all along. With
+        // another shape it has another place: that one goes in squares, and this one comes in its own.
         if let ([stream], Some(last)) = (big, rows.row_data(0))
             && rows.row_count() == 1
             && !view.is_many()
             && !last.leaves
             && last.id != id(&Which::from(*stream))
-            && !Squares::get(window).get_plain()
+            && !plain
         {
-            rows.set_row_data(0, self.big_row(state, stream, 0));
-            return;
+            let shapes = self.0.shapes.borrow();
+            let before = which(&last.id).map_or(SHAPE, |last| shapes.of(&last));
+            changes_shape = !are_near(before, shapes.of(&Which::from(*stream)));
+            if !changes_shape {
+                rows.set_row_data(0, self.big_row(state, stream, 0));
+                return;
+            }
         }
         let had = rows.row_count();
-        let goes_in_squares = had > 1 && !Squares::get(window).get_plain();
+        let goes_in_squares = had > 1 && !plain;
         let mut leaving = false;
         for (at, row) in rows.iter().enumerate() {
             if !row.leaves && big.iter().all(|stream| id(&Which::from(*stream)) != row.id) {
-                let ends = goes_in_squares && which(&row.id).is_some_and(|which| !which.is_live(streams));
+                let ends = changes_shape
+                    || (goes_in_squares && which(&row.id).is_some_and(|which| !which.is_live(streams)));
                 rows.set_row_data(
                     at,
                     BigStream {
@@ -1025,7 +1034,9 @@ impl Inside {
         }
         let place = |which: Which| Spot { which, big: true };
         let swap = state.showed.one.clone().zip(state.only_one(looks));
-        let swap = swap.filter(|(before, now)| before != now).map(|(before, now)| {
+        let leaves = |one: &Which| (self.0.models.big.iter()).any(|row| row.leaves && row.id == id(one));
+        let swap = swap.filter(|(before, now)| before != now && !leaves(before));
+        let swap = swap.map(|(before, now)| {
             let [left, top, wide, tall] = self.0.grid.lay(state.places.space(gap))[0];
             let [wide, tall] = [wide, tall].map(|side| side.max(1.0));
             // One that ended gives its place from the foot of the stage, where the small ones are.
@@ -1035,18 +1046,15 @@ impl Inside {
                     (y * scale - state.places.at[1] - top) / tall,
                 ]
             });
-            Swap {
-                before: place(before),
-                now: place(now),
-                from,
-            }
+            swaps(before, now, from, view.corner(streams).as_ref())
         });
+        let swaps = swap.unwrap_or_default();
         if !window.get_open().is_empty() {
             self.0.screen.covers(state.outside.covers());
         }
         let ended = self.0.models.big.iter().filter(|row| row.ends);
         let ended: Vec<_> = ended.filter_map(|row| Some(place(which(&row.id)?))).collect();
-        self.0.screen.wants(&spots, swap.as_ref(), &ended);
+        self.0.screen.wants(&spots, &swaps, &ended);
         self.0.wants.send_if_modified(|last| {
             let changed = last.seen != seen;
             if changed {
@@ -1272,3 +1280,23 @@ mod demo;
 mod drawn;
 #[cfg(test)]
 pub mod tests;
+
+/// One takes another's place on the stage. When the other is what's small over it now, that place changes hands too, from
+/// where its button is.
+fn swaps(before: Which, now: Which, from: [f32; 2], corner: Option<&Which>) -> Vec<Swap> {
+    let of = |which: &Which, big: bool| Spot {
+        which: which.clone(),
+        big,
+    };
+    let small = (corner == Some(&before)).then(|| Swap {
+        before: of(&now, false),
+        now: of(&before, false),
+        from: [1.0, 0.0],
+    });
+    let stage = Swap {
+        before: of(&before, true),
+        now: of(&now, true),
+        from,
+    };
+    std::iter::once(stage).chain(small).collect()
+}

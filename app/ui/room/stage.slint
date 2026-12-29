@@ -1,9 +1,9 @@
 // The streams that play big: one on the stage, or all of them side by side. It's the same picture in both: going from
 // one to the other it glides to its new place.
-import { App, Colours, EntryKind, FadesIn, Icons, Initials, Keyboard, Motion, PopMenu, Press, Sizes, Space, Squares, StreamAt, Type, Words } from "@design";
+import { App, Colours, FadesIn, Icons, Initials, Keyboard, Motion, Press, Sizes, Space, Squares, StreamAt, Type, Words } from "@design";
 import { ShareTools, Sharing } from "../sharing.slint";
 import { BigStream, Moving, RoomSizes, TileAt, Watching } from "watching.slint";
-import { ExitFull, Glass, RoundButton, Sound } from "controls.slint";
+import { ExitFull, Glass, RoundButton, Sound, StreamSettings } from "controls.slint";
 import { Corner, CornerButton } from "corner.slint";
 import { PersonMenu } from "people.slint";
 import { Video } from "video.slint";
@@ -105,7 +105,7 @@ component Big inherits Placed {
     // Something is being brought to it.
     in property <bool> waits;
     // The mouse is on one of its controls.
-    private property <bool> near: sound.near || menu-of.is-open || (settings-pill.near && root.alone);
+    private property <bool> near: sound.near || menu-of.is-open || out-of-it.near;
     changed near => { root.held(root.near); }
     callback held(on: bool);
     // The mouse moved on it.
@@ -119,7 +119,7 @@ component Big inherits Placed {
     private property <bool> mine: !root.stream.camera && root.stream.code != "" && root.stream.code == Watching.me.code;
     private property <string> their: root.mine ? @tr("Your screen") : root.stream.camera ? @tr("{}'s camera", root.stream.name) : @tr("{}'s screen", root.stream.name);
     private property <length> corner: (Watching.filled && root.alone ? 0px : root.alone ? RoomSizes.stage-corner : RoomSizes.tile-corner) * root.part;
-    private property <float> tools: !Watching.looks && !root.stream.leaves && (root.awake || !root.alone) ? 1 : 0;
+    private property <float> tools: !Watching.looks && !root.stream.leaves && (root.awake || root.taken) ? 1 : 0;
     animate tools { duration: Motion.touch; }
 
     accessible-role: groupbox;
@@ -178,7 +178,8 @@ component Big inherits Placed {
     }
     if root.mine && root.alone: ShareTools {
         x: parent.width - self.width - Space.wide * root.part;
-        y: Space.wide * root.part;
+        // Under the name where a narrow one has no room for both.
+        y: top.y + (top.width + self.width + 3 * Space.wide * root.part > parent.width ? top.height + Space.snug * root.part : 0px);
         width: self.preferred-width;
         height: self.preferred-height;
     }
@@ -194,59 +195,14 @@ component Big inherits Placed {
         on: root.stream.sound;
         volume: root.stream.volume;
     }
-    settings-pill := Glass {
-        visible: root.alone && !Watching.looks;
-        out property <bool> near: settings.near || leaves-full || menu.is-open;
-        private property <bool> leaves-full;
-        x: parent.width - self.width - Space.wide * root.part;
-        y: parent.height - self.height - Space.wide * root.part;
-        width: inside.preferred-width;
+    Glass {
+        visible: !root.alone && !Watching.looks;
         opacity: root.tools;
-        inside := HorizontalLayout {
-            padding: Space.tiny * root.part;
-            spacing: Space.tiny * root.part;
-            settings := RoundButton { size: RoomSizes.pill-face; icon: Icons.settings; name: @tr("Stream settings"); on: menu.is-open; clicked => { menu.open(); } }
-            // The way in is in the switch under the stage, which full screen doesn't have.
-            if Watching.filled: ExitFull {
-                changed near => { settings-pill.leaves-full = self.near; }
-                clicked => {
-                    settings-pill.leaves-full = false;
-                    Watching.filled = false;
-                }
-            }
-        }
-        menu := PopMenu {
-            x: 0;
-            y: 0;
-            width: 100%;
-            height: 100%;
-            name: @tr("Stream settings");
-            wide: RoomSizes.menu * root.part;
-            gap: Space.snug;
-            entries: [
-                { kind: EntryKind.option, id: "auto", text: @tr("Auto"), note: Watching.quality-now == "" ? "" : @tr("{} now", Watching.quality-now), on: Watching.quality == "auto", title: @tr("Quality, only for me") },
-                { kind: EntryKind.option, id: "1080", text: "1080p", on: Watching.quality == "1080" },
-                { kind: EntryKind.option, id: "720", text: "720p", on: Watching.quality == "720" },
-                { kind: EntryKind.toggle, id: "glow", text: @tr("Stage glow"), icon: Icons.glow, under: @tr("colours around the stream"), on: Watching.glow, line: true },
-                { kind: EntryKind.slider, id: "glow-level", text: @tr("Stage glow's strength"), off: !Watching.glow },
-            ];
-            level: Watching.glow-level;
-            asks-level(level) => { Watching.set-glow-level(level); }
-            chosen(id) => {
-                if id == "glow" {
-                    Watching.set-glow(!Watching.glow);
-                } else {
-                    Watching.set-quality(id);
-                }
-            }
-        }
-    }
-    if !root.alone && !root.stream.leaves: Glass {
         x: parent.width - self.width - Space.wide * root.part;
         y: Space.wide * root.part;
         tall: RoomSizes.pill-small;
         width: self.height;
-        RoundButton { size: RoomSizes.pill-small-face; icon-size: Sizes.icon-small; icon: Icons.close; name: @tr("Take {} out of multi-view", root.mine ? @tr("your screen") : root.their); clicked => { Watching.take-out(root.stream.id); } }
+        out-of-it := RoundButton { size: RoomSizes.pill-small-face; icon-size: Sizes.icon-small; icon: Icons.close; name: @tr("Take {} out of multi-view", root.mine ? @tr("your screen") : root.their); clicked => { Watching.take-out(root.stream.id); } }
     }
     // Something from the row is over it.
     if root.waits: FadesIn {
@@ -370,18 +326,32 @@ export component Stage inherits Rectangle {
             Watching.fold-corner(false);
         }
     }
-    // One stream has it beside its settings.
-    if Watching.filled && Watching.many: Glass {
+    // In full screen there's no switch: what it has beside the views is here.
+    if Watching.filled: Glass {
         x: parent.width - self.width - Space.wide * App.part;
         y: parent.height - self.height - Space.wide * App.part;
-        width: self.height;
+        width: tools.preferred-width;
         opacity: root.awake ? 1 : 0;
         animate opacity { duration: Motion.touch; }
-        ExitFull {
-            changed near => { root.on-exit = self.near; }
-            clicked => {
-                root.on-exit = false;
-                Watching.filled = false;
+        private property <bool> near: settings.near || settings.is-open || exit.near;
+        changed near => { root.on-exit = self.near; }
+        tools := HorizontalLayout {
+            padding: Space.tiny * App.part;
+            spacing: Space.tiny * App.part;
+            settings := RoundButton {
+                size: RoomSizes.pill-face;
+                icon: Icons.settings;
+                name: @tr("Stream settings");
+                on: self.is-open;
+                out property <bool> is-open: menu.is-open;
+                clicked => { menu.open(); }
+                menu := StreamSettings { }
+            }
+            exit := ExitFull {
+                clicked => {
+                    root.on-exit = false;
+                    Watching.filled = false;
+                }
             }
         }
     }

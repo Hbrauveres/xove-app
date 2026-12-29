@@ -59,8 +59,8 @@ export component Corner inherits Rectangle {
     // What it never goes past, so that there's room for it to rise.
     private property <length> away: Space.normal * root.part;
     private property <float> shape: Watching.corner-moving.shape > 0 ? Watching.corner-moving.shape : 16 / 9;
-    // A narrow one is as tall as a wide one would be.
-    private property <length> whole: root.stage-wide * min(1, root.shape * 9 / 16);
+    // On a tall stage it's as big as on a wide one of that height. A narrow one is as tall as a wide one would be.
+    private property <length> whole: max(root.stage-wide, root.stage-tall) * min(1, root.shape * 9 / 16);
     private property <length> most: min(root.stage-wide - 2 * root.away, (root.stage-tall - 2 * root.away) * root.shape);
     private property <length> least: min(root.whole * RoomSizes.corner-least, root.most);
 

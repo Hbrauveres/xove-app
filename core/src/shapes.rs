@@ -11,6 +11,11 @@ pub const STAYS: Duration = Duration::from_millis(500);
 /// Shapes this near are the same one: videos have even sides.
 const NEAR: f32 = 0.01;
 
+/// Whether they're the same one.
+pub fn are_near(one: f32, other: f32) -> bool {
+    (one / other - 1.0).abs() < NEAR
+}
+
 struct Shape {
     now: f32,
     next: Option<(f32, Instant)>,
@@ -26,7 +31,7 @@ impl Shapes {
 
     /// A picture of this shape came. The first one counts at the next `settle`.
     pub fn saw(&mut self, which: &Which, shape: f32, at: Instant) {
-        let near = |other: f32| (shape / other - 1.0).abs() < NEAR;
+        let near = |other: f32| are_near(shape, other);
         let is_new = !self.0.contains_key(which);
         let last = self.0.entry(which.clone()).or_insert(Shape {
             now: SHAPE,

@@ -1,5 +1,5 @@
 // The people of the room, on the left: who is live, everyone else, and me with my controls. Folded, only their faces.
-import { App, Body, Button, ButtonKind, Colours, Count, Entry, Icon, Icons, Initials, Keyboard, Label, LiveSign, LiveSignSmall, Motion, MyMenu, OpensAt, PopMenu, Popover, Press, Scrolls, Sizes, Slider, Space, Toggle, Type, UnderLight, Words } from "@design";
+import { App, Body, Button, ButtonKind, Colours, Count, Entry, Icon, Icons, Initials, Keyboard, Label, LiveSign, Motion, MyMenu, OpensAt, PopMenu, Popover, Press, Scrolls, Sizes, Slider, Space, Toggle, Type, UnderLight, Words } from "@design";
 import { InvitePanel } from "../invites.slint";
 import { ShareControl } from "../sharing.slint";
 import { RoomPerson, RoomSizes, RoomStand, Watching } from "watching.slint";
@@ -148,7 +148,12 @@ component PersonRow inherits Rectangle {
         initials: root.person.initials;
         picture: root.person.picture;
     }
-    if root.folded && root.live: LiveSignSmall { y: parent.height - self.height + (Sizes.live-sign-small-light - Space.hair) * root.part; }
+    if root.folded && root.live: LiveSign {
+        x: Math.round((parent.width - self.width) / 2phx) * 1phx;
+        y: Math.round((parent.height - self.height + (Sizes.live-sign-light - Space.hair) * root.part) / 1phx) * 1phx;
+        strikes: true;
+        takes: Motion.strikes-small;
+    }
     if !root.folded: VerticalLayout {
         x: (RoomSizes.face + Space.normal) * root.part;
         width: parent.width - self.x - (root.live ? Sizes.live-sign-width * root.part : 0px);

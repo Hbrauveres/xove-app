@@ -5,7 +5,7 @@ import { Previews, ViewSwitch } from "room/previews.slint";
 import { Stage } from "room/stage.slint";
 import { Video } from "room/video.slint";
 import { StageWords } from "room/waiting.slint";
-import { RoomSizes, Watching } from "room/watching.slint";
+import { RoomSizes, TileAt, Watching } from "room/watching.slint";
 import { Glass } from "room/controls.slint";
 import { App, Colours, Entry, FadesIn, Icons, Motion, OnStage, Sizes, Space, Squares, Type, Words } from "@design";
 
@@ -166,7 +166,7 @@ export component RoomPage inherits Rectangle {
         private property <length> tall: stage.height;
         function measure() {
             let one = Watching.tile(0, stage.width, stage.height, 0px, 0px, 0px, Watching.tile-turn);
-            Watching.sized(stage.width, stage.height, self.clear-wide, self.clear-tall, RoomSizes.small-wide * root.part, RoomSizes.small-tall * root.part, one.width * Watching.corner-size, one.height * Watching.corner-size);
+            Watching.sized(stage.width, stage.height, self.clear-wide, self.clear-tall, RoomSizes.small-wide * root.part, RoomSizes.small-tall * root.part, max(one.width, one.height) * Watching.corner-size, max(one.width, one.height) * 9 / 16 * Watching.corner-size);
         }
         private property <length> clear: self.clear-wide;
         private property <float> corner-size: Watching.corner-size;
@@ -182,9 +182,10 @@ export component RoomPage inherits Rectangle {
         changed left => { self.measure-place(); }
         changed high => { self.measure-place(); }
         changed under => { self.measure-place(); }
-        // The cloth makes room for what plays.
+        // The cloth makes room for what plays. Nothing of it shows around one that fills the screen.
+        private property <TileAt> alone: Watching.tile(0, stage.width, stage.height, 0px, 0px, 0px, Watching.tile-turn);
         private property <OnStage> on-stage: {
-            on: Watching.any && (Watching.many || !root.filled),
+            on: Watching.any && (Watching.many || !root.filled || self.alone.width < stage.width - 1px || self.alone.height < stage.height - 1px),
             people: { x: column.absolute-position.x, y: column.absolute-position.y, width: column.width, height: column.height, corner: Sizes.rail-corner * root.part },
         };
         changed on-stage => { Squares.stage = self.on-stage; }

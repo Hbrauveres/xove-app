@@ -235,12 +235,15 @@ impl Screen {
 
     /// Where streams are shown now, and how big. A place that isn't here any more lets go of what it had.
     /// Those that `ended` still go in squares, from their last picture.
-    pub fn wants(&self, wanted: &[(Spot, Shown)], swap: Option<&Swap>, ended: &[Spot]) {
+    pub fn wants(&self, wanted: &[(Spot, Shown)], swaps: &[Swap], ended: &[Spot]) {
         let on_card = self.0.drawing.borrow().is_some();
         let covers = self.0.covers.borrow();
         let changed: Vec<Spot> = {
             let mut places = self.0.places.borrow_mut();
-            let mut before = swap.and_then(|swap| places.remove(&swap.before).map(|place| (swap, place)));
+            let mut before: Vec<_> = swaps
+                .iter()
+                .filter_map(|swap| Some((swap, places.remove(&swap.before)?)))
+                .collect();
             places.retain(|spot, place| {
                 let leaves = |place: &Place| {
                     let arrives = place.arrives.as_ref();
@@ -265,7 +268,8 @@ impl Screen {
                     let mut arrives = Arrives::new(Arrival::waiting(has_cover, shown.opens));
                     // There's always a picture: the small one's, if it has one.
                     let has = self.0.now.borrow().contains_key(&spot.which) && !shown.covered;
-                    match before.take_if(|(swap, _)| swap.now == *spot && has) {
+                    let at = before.iter().position(|(swap, _)| swap.now == *spot && has);
+                    match at.map(|at| before.swap_remove(at)) {
                         Some((swap, last)) if last.came.is_some() => {
                             arrives.arrival = Arrival::swapping();
                             (arrives.before, arrives.from) = (last.came, swap.from);
@@ -273,7 +277,11 @@ impl Screen {
                             place.arrives = Some(arrives);
                         }
                         _ => {
-                            place.arrives = comes(spot, has, arrives.arrival).map(Arrives::new);
+                            // Whatever goes to another place, on the stage or in the row, comes there in squares.
+                            if has {
+                                arrives.arrival = Arrival::quick();
+                            }
+                            place.arrives = Some(arrives);
                         }
                     }
                 }
@@ -638,17 +646,6 @@ impl Screen {
     }
 }
 
-/// How one that wasn't there comes, when it takes nobody's place: whatever goes to the stage comes in squares. `waits`
-/// is for one with no picture yet.
-fn comes(spot: &Spot, has_picture: bool, waits: Arrival) -> Option<Arrival> {
-    match (has_picture, spot.big) {
-        (true, true) => Some(Arrival::quick()),
-        // Off the stage, it only gets another place.
-        (true, false) => None,
-        (false, _) => Some(waits),
-    }
-}
-
 enum Made {
     OnCard(wgpu::Texture),
     InMemory(Image),
@@ -671,23 +668,6 @@ fn inside(size: [u32; 2], room: [u32; 2]) -> [u32; 2] {
 #[cfg(test)]
 mod tests {
     use super::*;
-
-    #[test]
-    fn whatever_goes_to_the_stage_comes_in_squares() {
-        let spot = |big| Spot {
-            which: Which::new("BIA", xove_core::room::Kind::Screen),
-            big,
-        };
-        let waits = || Arrival::waiting(true, true);
-        assert_eq!(comes(&spot(true), true, waits()), Some(Arrival::quick()));
-        assert_eq!(comes(&spot(true), false, waits()), Some(waits()));
-        assert_eq!(
-            comes(&spot(false), true, waits()),
-            None,
-            "and back in the row it doesn't"
-        );
-        assert_eq!(comes(&spot(false), false, waits()), Some(waits()));
-    }
 
     #[test]
     fn a_picture_is_as_big_as_its_place_and_keeps_its_shape() {
