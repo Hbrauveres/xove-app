@@ -47,7 +47,7 @@ To use the API of another place, say where it is: `XOVE_API_URL=https://… ./ru
 
 Nothing opens at the end? The API has another link: check `XOVE_APP_LINK`. The app that opens is the last one you ran.
 
-The window then shows who you are and what is live. **Enter the room** takes a seat, joins the video room without sending or watching anything, and shows who is here. One account is in the video room once: entering here takes the place of your browser's tab, and the other way around. Whoever was pushed out can enter again. Use a second account to see someone else arrive.
+The window then shows your rooms. Choosing one takes a seat, joins its video without sending or watching anything, and shows who is here. These rooms are the app's: the web app doesn't show them. One account is in one room once, so another Xovê of yours that enters takes this one's place. Use a second account to see someone else arrive.
 
 ### A second account
 
@@ -120,3 +120,11 @@ To look at the sign-in screens without signing in, this saves a picture of each 
 export XOVE_PICTURES='C:\Users\you\Pictures\xove' WSLENV=XOVE_PICTURES
 ./run test -p xove pictures -- --ignored
 ```
+
+To measure how evenly Home and a room's page move, this does everything a person does there, for half a minute, and says how long it took between two frames. After a change to either, compare it with `main`:
+
+```bash
+XOVE_ONLY=full-hd WSLENV=XOVE_ONLY ./run test --profile look -p xove pace -- --ignored --nocapture
+```
+
+With `WGPU_ADAPTER_NAME="Microsoft Basic Render Driver"`, named in `WSLENV` too, it's as on a computer without a graphics card.

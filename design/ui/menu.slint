@@ -160,6 +160,7 @@ component Rows inherits VerticalLayout {
     in property <string> person;
     in property <string> person-initials;
     in property <string> person-code;
+    in property <image> person-picture;
     in property <int> at;
     callback measured(height: length);
     callback marked(y: length, height: length);
@@ -180,6 +181,7 @@ component Rows inherits VerticalLayout {
             x: Space.normal;
             y: Space.snug;
             initials: root.person-initials;
+            picture: root.person-picture;
         }
         VerticalLayout {
             x: 2 * Space.normal + Sizes.face;
@@ -228,6 +230,7 @@ export component PopMenu inherits Rectangle {
     in property <string> person;
     in property <string> person-initials;
     in property <string> person-code;
+    in property <image> person-picture;
     in property <OpensAt> opens-at;
     in property <length> gap: Space.tiny;
     in property <length> wide: Sizes.menu;
@@ -340,6 +343,7 @@ export component PopMenu inherits Rectangle {
             person: root.person;
             person-initials: root.person-initials;
             person-code: root.person-code;
+            person-picture: root.person-picture;
             at: root.at;
             measured(height) => { root.tall = height; }
             marked(y, height) => {

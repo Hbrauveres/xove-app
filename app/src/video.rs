@@ -5,6 +5,7 @@ use tokio::sync::mpsc::UnboundedReceiver;
 use xove_core::{
     api::{Api, Problem, VideoPass},
     live::Core,
+    room::Code,
     status::{Route, Video, without_token},
 };
 
@@ -15,8 +16,8 @@ const BETWEEN_LOOKS: Duration = Duration::from_secs(1);
 pub enum Pass {
     /// A test token, which only joins.
     Test { address: String, token: String },
-    /// The API, for someone with a seat: a new one each try, because they last an hour.
-    Seat(Api, Core),
+    /// The API, for someone with a seat in this room: a new one each try, because they last two minutes.
+    Seat(Api, Core, Code),
 }
 
 impl Pass {
@@ -26,7 +27,7 @@ impl Pass {
                 url: address.clone(),
                 token: token.clone(),
             }),
-            Self::Seat(api, _) => api.video_pass().await,
+            Self::Seat(api, _, room) => api.video_pass(room).await,
         }
     }
 }
@@ -63,8 +64,8 @@ pub async fn stay_connected(
                     ended = follow(&room, &mut events, &mut tell) => {
                         if ended == DisconnectReason::DuplicateIdentity {
                             // Joining again would push the other one out, and it would do the same.
-                            if let Pass::Seat(_, core) = &pass {
-                                core.taken_over();
+                            if let Pass::Seat(_, core, room) = &pass {
+                                core.taken_over(room.clone());
                             }
                             return tell(Video::TakenOver, None);
                         }
@@ -78,7 +79,7 @@ pub async fn stay_connected(
             }
             Err(Some(why)) => why,
             Err(None) => {
-                if let Pass::Seat(_, core) = &pass {
+                if let Pass::Seat(_, core, _) = &pass {
                     core.session_ended();
                 }
                 return tell(Video::NotInRoom, None);

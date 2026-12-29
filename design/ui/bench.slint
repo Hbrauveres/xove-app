@@ -3,6 +3,7 @@ import {
     ColourDot, ColourRow, Crop, Opens, Slider, Tabs, Above, Backdrop, Button, ButtonKind, Check, Choice, Column, ColumnButton, ColumnCode, ColumnFoot, ColumnPerson, ColumnWords, Dialog, Dismiss, Dropdown, EntryKind, Field, FillsScreen, IconButton, Icons, Logo, MarkMood, NumberField, Pick,
     Pill, Place, PopMenu, Scene, SceneBanner, SceneMark, Suggestion, Tag, TitleBar, Toggle, Typing, WindowButton
 } from "design.slint";
+import { Home, HomeAsk, HomeEvent, HomePlan, Rail, RailHint, RailRoom } from "design.slint";
 
 export component Bench inherits Window {
     // What was used, and with what result.
@@ -56,6 +57,8 @@ export component Sleeping inherits Window {
 export component Topped inherits Window {
     callback did(what: string);
     in-out property <bool> filled;
+    in property <bool> arrows;
+    in property <bool> can-go-back;
     in property <string> where;
     in property <string> tile;
     in property <bool> large;
@@ -85,6 +88,10 @@ export component Topped inherits Window {
             maximized: root.large;
             pointed: root.pointed;
             pressed: root.pressed;
+            arrows: root.arrows;
+            can-go-back: root.can-go-back;
+            back => { root.did("back"); }
+            forward => { root.did("forward"); }
             settings: root.has-settings ? [{ kind: EntryKind.toggle, id: "waves", text: "Waves", on: root.waves }] : [];
             set(id) => {
                 root.waves = !root.waves;
@@ -259,5 +266,55 @@ export component Colouring inherits Window {
             }
         }
     }
+    Above { }
+}
+
+// The bar on the left, with Home beside it.
+export component Roomed inherits Window {
+    callback did(what: string);
+    in property <[RailRoom]> rooms;
+    in property <string> open;
+    // The one I'm in.
+    in property <string> in-room: root.open;
+    in property <bool> admin: true;
+    in property <bool> can-create;
+    in property <HomePlan> plan;
+    in property <[HomeAsk]> asks;
+    in property <[HomeEvent]> earlier;
+    out property <string> hint: rail.says.on ? rail.says.name : "";
+    preferred-width: 1280px;
+    preferred-height: 720px;
+    rail := Rail {
+        x: 0;
+        rooms: root.rooms;
+        open: root.open;
+        in-room: root.in-room;
+        admin: root.admin;
+        can-create: root.can-create;
+        me: "Hugo";
+        my-initials: "HU";
+        my-code: "#CZ7ZYB3S";
+        home => { root.did("home"); }
+        chosen(code) => { root.did("open " + code); }
+        create => { root.did("create"); }
+        sign-out => { root.did("sign out"); }
+    }
+    Home {
+        x: rail.width;
+        width: parent.width - self.x;
+        rooms: root.rooms;
+        plan: root.plan;
+        asks: root.asks;
+        earlier: root.earlier;
+        in-room: root.in-room;
+        can-create: root.can-create;
+        can-enter-code: true;
+        enter(code) => { root.did("enter " + code); }
+        enter-code => { root.did("enter a code"); }
+        let-in(id) => { root.did("let in " + id); }
+        decline(id) => { root.did("decline " + id); }
+        create => { root.did("create"); }
+    }
+    RailHint { says: rail.says; bar: rail.width; }
     Above { }
 }

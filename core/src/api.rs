@@ -133,9 +133,9 @@ impl Api {
         Ok(whole.into())
     }
 
-    /// The way into the video room. Only for someone with a seat.
-    pub async fn video_pass(&self) -> Result<VideoPass, Problem> {
-        read(self.post("/api/livekit/token", None).await?).await
+    /// The way into a room's video, for the next two minutes. Only for someone with a seat in it.
+    pub async fn video_pass(&self, room: &str) -> Result<VideoPass, Problem> {
+        read(self.post(&format!("/api/rooms/{room}/video"), None).await?).await
     }
 
     pub(crate) fn request(&self, method: Method, path: &str) -> Result<RequestBuilder, Problem> {
@@ -236,7 +236,7 @@ impl Server for Api {
 
     async fn events(&self) -> Result<Incoming, Problem> {
         let call = self
-            .request(Method::GET, "/api/events")?
+            .request(Method::GET, "/api/events?for=app")?
             .header("Accept", "text/event-stream");
         // Only its start has a limit: the answer lasts as long as the app follows it.
         let answer = timeout(PATIENCE, call.send())
@@ -250,17 +250,19 @@ impl Server for Api {
         ))
     }
 
-    async fn enter(&self, video: Option<&str>) -> Result<Seat, Problem> {
+    async fn enter(&self, room: &str, video: Option<&str>) -> Result<Seat, Problem> {
         let body = video.map(|sid| json!({ "participantSid": sid }));
-        read(self.post("/api/room/enter", body).await?).await
+        read(self.post(&format!("/api/rooms/{room}/enter"), body).await?).await
     }
 
-    async fn accept(&self) -> Result<Seat, Problem> {
-        read(self.post("/api/room/accept", None).await?).await
+    async fn accept(&self, room: &str) -> Result<Seat, Problem> {
+        read(self.post(&format!("/api/rooms/{room}/accept"), None).await?).await
     }
 
-    async fn turn_down(&self) -> Result<(), Problem> {
-        self.post("/api/room/cancel", None).await.map(drop)
+    async fn exit(&self, room: &str) -> Result<(), Problem> {
+        self.post(&format!("/api/rooms/{room}/exit"), None)
+            .await
+            .map(drop)
     }
 }
 
@@ -341,18 +343,21 @@ pub(crate) mod tests {
         .await;
         api.use_test_session("copied").unwrap();
         assert_eq!(api.me().await.unwrap().name, "Ana");
-        assert_eq!(api.enter(Some("PA_1")).await, Ok(Seat::Waiting { place: 2 }));
-        assert_eq!(api.accept().await, Ok(Seat::In));
-        assert_eq!(api.turn_down().await, Ok(()));
-        assert_eq!(api.video_pass().await.ok().unwrap().url, "ws://localhost");
+        assert_eq!(
+            api.enter("SOFA", Some("PA_1")).await,
+            Ok(Seat::Waiting { place: 2 })
+        );
+        assert_eq!(api.accept("SOFA").await, Ok(Seat::In));
+        assert_eq!(api.exit("SOFA").await, Ok(()));
+        assert_eq!(api.video_pass("SOFA").await.ok().unwrap().url, "ws://localhost");
 
         let asked = asked.await.unwrap();
         let starts = [
             "get /api/me ",
-            "post /api/room/enter ",
-            "post /api/room/accept ",
-            "post /api/room/cancel ",
-            "post /api/livekit/token ",
+            "post /api/rooms/sofa/enter ",
+            "post /api/rooms/sofa/accept ",
+            "post /api/rooms/sofa/exit ",
+            "post /api/rooms/sofa/video ",
         ];
         for (asked, start) in asked.iter().zip(starts) {
             assert!(asked.starts_with(start), "{asked}");
@@ -457,7 +462,7 @@ pub(crate) mod tests {
             Problem::NotReached,
             Problem::NotReached,
         ] {
-            assert_eq!(api.accept().await, Err(expected));
+            assert_eq!(api.accept("SOFA").await, Err(expected));
         }
     }
 

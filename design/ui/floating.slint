@@ -1,4 +1,5 @@
 import { Colours, Sizes } from "tokens.slint";
+import { App } from "app.slint";
 import { Toasts, ToastView } from "toast.slint";
 
 // What the things that float over a window know about each other. There's one of these for each window.
@@ -36,6 +37,8 @@ export component Above inherits Rectangle {
     function measure() {
         Floating.width = root.width;
         Floating.height = root.height;
+        App.width = root.width;
+        App.height = root.height;
     }
     init => { self.measure(); }
     changed width => { self.measure(); }

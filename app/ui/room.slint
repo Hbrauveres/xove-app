@@ -1,0 +1,59 @@
+// The room that's open. For now what the app knows of it, in plain text: its real screen replaces this.
+import { App, Button, Colours, Scrolls, Sizes, Space, Type, Words } from "@design";
+
+component Part inherits VerticalLayout {
+    in property <string> name;
+    in property <string> says;
+    spacing: Space.hair;
+    Words { text: root.name; style: Type.subheading; horizontal-alignment: left; }
+    Text { text: root.says; font-family: Type.text.family; font-size: Type.text.size; color: Colours.text; wrap: word-wrap; }
+}
+
+export component RoomPage inherits Rectangle {
+    in property <string> name;
+    in property <string> api;
+    in property <string> video;
+    in property <string> seat;
+    in property <string> people;
+    in property <string> streams;
+    in property <bool> can-enter;
+    in property <bool> can-accept;
+    in property <bool> can-exit;
+    callback enter();
+    callback accept();
+    callback go-out();
+
+    title := Words {
+        x: 0;
+        y: 0;
+        width: 100%;
+        height: Sizes.page-head * App.part;
+        text: root.name;
+        style: Type.sized(Type.title, App.part);
+        horizontal-alignment: left;
+        overflow: elide;
+        accessible-role: text;
+        accessible-label: self.text;
+    }
+    Scrolls {
+        y: title.height + Sizes.page-side * App.part;
+        height: parent.height - self.y;
+        fades: Sizes.page-fades * App.part;
+        VerticalLayout {
+            spacing: Space.page;
+            padding-bottom: Space.page;
+            Part { name: @tr("Seat"); says: root.seat; }
+            HorizontalLayout {
+                spacing: Space.snug;
+                alignment: start;
+                if root.can-enter: Button { text: @tr("Enter room"); clicked => { root.enter(); } }
+                if root.can-accept: Button { text: @tr("Accept"); clicked => { root.accept(); } }
+                if root.can-exit: Button { text: @tr("Exit room"); clicked => { root.go-out(); } }
+            }
+            Part { name: @tr("Here"); says: root.people; }
+            Part { name: @tr("Live"); says: root.streams; }
+            Part { name: @tr("Video"); says: root.video; }
+            Part { name: @tr("Connection"); says: root.api; }
+        }
+    }
+}

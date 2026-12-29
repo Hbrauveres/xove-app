@@ -84,7 +84,7 @@ async fn pictures(api: &Api, me: &Me) -> (Option<Picture>, Option<Picture>) {
 }
 
 /// Smaller when it's more than `most` across, so it's as sharp as it can be when it's drawn small.
-fn decoded(bytes: &[u8], most: Option<u32>) -> Option<Picture> {
+pub fn decoded(bytes: &[u8], most: Option<u32>) -> Option<Picture> {
     let mut reader = image::ImageReader::new(Cursor::new(bytes))
         .with_guessed_format()
         .ok()?;
@@ -99,7 +99,7 @@ fn decoded(bytes: &[u8], most: Option<u32>) -> Option<Picture> {
 }
 
 /// The hyphen makes it easier to read out.
-fn tag(code: &str) -> String {
+pub fn tag(code: &str) -> String {
     match code.split_at_checked(4) {
         Some((first, last)) if last.len() == 4 => format!("{first}-{last}"),
         _ => code.to_owned(),
@@ -111,7 +111,7 @@ fn first_name(name: &str) -> &str {
 }
 
 /// The first letters of the first and the last name.
-fn initials(name: &str) -> String {
+pub fn initials(name: &str) -> String {
     let mut words = name.split_whitespace();
     let ends = [words.next(), words.next_back()];
     let letters = ends.into_iter().flatten().filter_map(|word| word.chars().next());

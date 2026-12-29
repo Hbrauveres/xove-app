@@ -16,9 +16,11 @@ mod photo;
 mod picture;
 mod place;
 mod profile;
+mod rooms;
 mod saved;
 mod settings;
 mod signing;
+mod trail;
 mod video;
 mod watch;
 mod window;
@@ -39,7 +41,7 @@ use xove_core::{
     addresses::{Addresses, link_of},
     api::Api,
     live::{self, Core},
-    now::{Link, Now, Seat},
+    now::Now,
     sign_in,
     status::{self, Video},
 };
@@ -154,7 +156,7 @@ fn main() -> Result<(), Box<dyn Error>> {
 
 /// After a second crash in a row: a window that says so and waits, and nothing else.
 fn crash_screen(only: Option<First>, place: Option<PathBuf>, how: Opens) -> Result<(), Box<dyn Error>> {
-    window::draw_with_direct3d(how)?;
+    window::pick_drawing(how)?;
     let window = AppWindow::new()?;
     window.set_showing(Showing::Crashed);
     let again = Rc::new(Cell::new(false));
@@ -198,17 +200,9 @@ fn app(
 ) -> Result<(), Box<dyn Error>> {
     let (core, following) = live::start(api.clone());
 
-    window::draw_with_direct3d(how)?;
+    window::pick_drawing(how)?;
     let window = AppWindow::new()?;
-    window.set_api_address(addresses.api.as_str().into());
     window.set_video_status(status::video_line(&Video::NotInRoom).into());
-    let asks = core.clone();
-    window.on_enter(move || asks.enter());
-    let asks = core.clone();
-    window.on_accept(move || asks.accept());
-    let asks = core.clone();
-    window.on_turn_down(move || asks.turn_down());
-
     let asks = core.clone();
     window.on_try_now(move || asks.try_now());
 
@@ -219,6 +213,7 @@ fn app(
     let (desk, to_do, signing) = sign_in::start(api.clone(), core.clone(), mine.scheme.into());
     work.spawn(signing);
     join::connect(&window, work.handle(), &api, &core);
+    rooms::connect(&window, work.handle(), &api, &core);
     let form = profile::Form::new(api.clone());
     profile::connect(&window, work.handle(), &form, &core);
     let desk_of_images = picture::connect(&window, work.handle(), &api, &core);
@@ -239,7 +234,6 @@ fn app(
     let leaving = core.clone();
     let video = match setting("XOVE_LIVEKIT_TOKEN") {
         Some(token) => {
-            window.set_video_address(addresses.livekit.as_str().into());
             let address = addresses.livekit.to_string();
             let mut show = show_video(window.as_weak());
             // Not mine as far as the API knows, so the core isn't told of it.
@@ -283,19 +277,9 @@ async fn show_now(mut news: tokio::sync::watch::Receiver<Now>, window: Weak<AppW
             log(name, line, last);
         }
         let _ = window.upgrade_in_event_loop(move |w| {
-            let [api, me, seat, people, streams] = lines.map(|(_, line)| line.into());
-            w.set_api_status(api);
-            w.set_me(me);
-            w.set_seat(seat);
-            w.set_people(people);
-            w.set_streams(streams);
             let email = now.me.as_ref().map_or("", |me| me.email.as_str());
             join::for_whom(&w, email);
             w.set_email(email.into());
-            let offered = matches!(now.seat, Seat::Offered { .. });
-            w.set_can_enter(now.link != Link::SignedOut && !now.entered);
-            w.set_can_accept(offered);
-            w.set_can_turn_down(offered || matches!(now.seat, Seat::Waiting { .. }));
         });
         if news.changed().await.is_err() {
             return;
@@ -303,42 +287,45 @@ async fn show_now(mut news: tokio::sync::watch::Receiver<Now>, window: Weak<AppW
     }
 }
 
-/// In the video room while I have a seat I asked for here; out of it otherwise.
+/// In the video of the room I chose here, while I have a seat in it; out of it otherwise.
 async fn video_with_seat(
     api: Api,
     core: Core,
     closing: tokio::sync::watch::Receiver<bool>,
     window: Weak<AppWindow>,
 ) {
-    let seated = |now: &Now| now.entered && now.seat == Seat::In;
     let mut news = core.now();
     let mut show = show_video(window);
     loop {
-        tokio::select! {
-            seat = news.wait_for(seated) => if seat.is_err() { return },
+        let room = tokio::select! {
+            seated = news.wait_for(|now| now.seated_in().is_some()) => match seated {
+                Ok(now) => now.seated_in().cloned().unwrap_or_default(),
+                Err(_) => return,
+            },
             () = closed(closing.clone()) => return,
-        }
+        };
+        let there = |now: &Now| now.seated_in() == Some(&room);
         let mut until = news.clone();
         let left = async {
             tokio::select! {
-                _ = until.wait_for(|now| !seated(now)) => {}
+                _ = until.wait_for(|now| !there(now)) => {}
                 () = closed(closing.clone()) => {}
             }
         };
         let mut last = Video::Connecting;
         let tell = |video: Video, connection| {
-            core.video(connection);
+            core.video(room.clone(), connection);
             last = video.clone();
             show(video);
         };
-        video::stay_connected(Pass::Seat(api.clone(), core.clone()), left, tell).await;
+        video::stay_connected(Pass::Seat(api.clone(), core.clone(), room.clone()), left, tell).await;
         if last != Video::TakenOver {
-            core.video(None);
+            core.video(room.clone(), None);
             show(Video::NotInRoom);
         }
         // It ended by itself: the core has been told why, and says when it's over.
         tokio::select! {
-            gone = news.wait_for(|now| !seated(now)) => if gone.is_err() { return },
+            gone = news.wait_for(|now| !there(now)) => if gone.is_err() { return },
             () = closed(closing.clone()) => return,
         }
     }
@@ -567,7 +554,7 @@ mod tests {
         }
         window.set_showing(Showing::App);
         settle();
-        assert!(!says(&window, "Is this you?") && says(&window, "Sign out"));
+        assert!(!says(&window, "Is this you?") && says(&window, "Home"));
         window.set_showing(Showing::NoConnection);
         settle();
         assert!(says(&window, "Connection lost") && !says(&window, "Is this you?"));
@@ -719,7 +706,14 @@ mod tests {
         assert_eq!(asked.borrow()[3..], ["another", "me"], "once");
         window.set_showing(Showing::App);
         settle();
+        window.set_me("Hugo".into());
+        press(&window, "Hugo");
+        settle();
+        press(&window, "Sign out…");
+        settle();
+        assert_eq!(asked.borrow().len(), 5, "it asks first");
         press(&window, "Sign out");
+        settle();
         assert_eq!(asked.borrow()[5..], ["out"]);
     }
 

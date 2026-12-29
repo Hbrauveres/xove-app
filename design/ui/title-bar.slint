@@ -1,8 +1,10 @@
 import { Colours, Motion, Shades, Sizes, Space, Type } from "tokens.slint";
+import { App } from "app.slint";
 import { FaceSize, RoomTile } from "faces.slint";
 import { Drawing } from "icon.slint";
 import { Icons } from "icons.slint";
 import { Entry, PopMenu } from "menu.slint";
+import { FadesIn } from "motion.slint";
 import { OpensAt } from "popover.slint";
 import { Press } from "press.slint";
 import { Words } from "words.slint";
@@ -134,11 +136,54 @@ component Cog inherits Rectangle {
     }
 }
 
+// Back to what showed before, or forward again. Windows leaves the mouse over it to the window, as over the cog.
+component Arrow inherits Rectangle {
+    in property <bool> forward;
+    in property <bool> off;
+    callback clicked();
+
+    background: Colours.shade(Colours.clear-shades, press.pointed, press.pressed);
+    animate background { duration: Motion.touch; }
+    forward-focus: press;
+
+    accessible-role: AccessibleRole.button;
+    accessible-label: root.forward ? @tr("Forward") : @tr("Back");
+    accessible-enabled: !root.off;
+    accessible-action-default => { press.act(); }
+
+    Drawing {
+        // It gives the way it points, and springs back.
+        private property <length> gone: press.pressed ? Sizes.arrow-gives : 0px;
+        animate gone { duration: press.pressed ? Motion.press : Motion.release; easing: ease-out-quart; }
+        x: (parent.width - self.width) / 2 + (root.forward ? self.gone : -self.gone);
+        y: (parent.height - self.height) / 2;
+        width: Sizes.window-cog;
+        height: self.width;
+        lines: root.forward ? Icons.chevron-right.lines : Icons.chevron-left.lines;
+        color: press.pointed ? Colours.text : Colours.text-mid;
+        opacity: root.off ? Sizes.arrow-off : 1;
+        animate opacity { duration: Motion.touch; }
+    }
+
+    press := Press {
+        off: root.off;
+        ring-gap: -2 * Sizes.ring;
+        done => { root.clicked(); }
+    }
+}
+
 // The top of the app's window. Dragging it is the window's work, not this one's.
 export component TitleBar inherits Rectangle {
     // Where the person is: a room, with its tile, or a page. Empty before they're anywhere.
     in property <string> where;
     in property <string> tile;
+    in property <image> tile-picture;
+    // The arrows at its left, and whether there's anywhere to go.
+    in property <bool> arrows;
+    in property <bool> can-go-back;
+    in property <bool> can-go-forward;
+    callback back();
+    callback forward();
     in property <bool> maximized;
     // The button that Windows says the mouse is on, and whether it's held.
     in property <WindowButton> pointed;
@@ -155,11 +200,21 @@ export component TitleBar inherits Rectangle {
         x: (parent.width - self.width) / 2;
         width: min(self.preferred-width, parent.width * Sizes.title-where);
         spacing: Space.snug;
-        if root.tile != "": VerticalLayout {
+        if root.tile != "" || root.tile-picture.width > 0: VerticalLayout {
             alignment: center;
-            RoomTile { name: root.where; initials: root.tile; size: FaceSize.tiny; }
+            RoomTile { name: root.where; initials: root.tile; picture: root.tile-picture; size: FaceSize.tiny; }
         }
         Words { text: root.where; style: Type.title-where; color: Colours.logo; overflow: elide; accessible-role: AccessibleRole.text; accessible-label: root.where; }
+    }
+
+    if root.arrows: FadesIn {
+        // Over the bar on the left, each half of it.
+        x: Sizes.rail-away * App.part;
+        width: Sizes.rail * App.part;
+        HorizontalLayout {
+            Arrow { off: !root.can-go-back; clicked => { root.back(); } }
+            Arrow { forward: true; off: !root.can-go-forward; clicked => { root.forward(); } }
+        }
     }
 
     HorizontalLayout {

@@ -5,10 +5,12 @@ import {
     Column, ColumnActions, ColumnButton, ColumnCode, ColumnFoot, ColumnPerson, ColumnSmallButton, ColumnWords, GoogleButton, IconButtonKind, Icons, Label, Logo, NumberField, OpensAt, Pick, Pill, Place, PopMenu, Pose, RoomTile, Sizes, Space, Suggestion, Tag, TextStyle, TitleBar, Wordmark,
     ToastKind, Toggle, Type, Typing, Words
 } from "design.slint";
-export { Behind, Bench, Coded, Colouring, Columned, Placing, Sleeping, Topped } from "bench.slint";
+export { Behind, Bench, Coded, Colouring, Columned, Placing, Roomed, Sleeping, Topped } from "bench.slint";
+export { HomeAsk, HomeEvent, HomePart, HomePlan, HomeSpot, RailRoom, RoomFace, RoomStream } from "design.slint";
 export { Floats } from "floats.slint";
 export { MarkMood, Place, Scene } from "scene.slint";
-export { CodeEdit, Codes, ToastCard, ToastKind, Toasts } from "design.slint";
+export { App, BarAt, CardAt, GoesLive, QuietAt, Squares } from "design.slint";
+export { CodeEdit, Codes, ToastCard, ToastKind, Toasts, UnderLight } from "design.slint";
 
 component Group inherits VerticalLayout {
     in property <string> name;
@@ -140,7 +142,7 @@ component Pieces inherits HorizontalLayout {
             VerticalLayout {
                 spacing: Space.snug;
                 TitleBar { width: 520px; where: "Sofá"; tile: "So"; }
-                TitleBar { width: 520px; where: "Settings"; }
+                TitleBar { width: 520px; where: "Settings"; arrows: true; can-go-back: true; }
                 TitleBar { width: 520px; where: "The room with a really long name"; tile: "Th"; maximized: true; }
             }
         }

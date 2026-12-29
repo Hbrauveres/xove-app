@@ -1,5 +1,5 @@
-// What's behind and around the words of the first screens. First the height lines: a square for each place of a grid, bigger and brighter the nearer it is to
-// a line. Everything is measured as on a screen 1920 wide, `scale` pixels to each.
+// What's behind and around the words of the first screens. First the cloth: a square for each place of a grid, bigger and brighter
+// where its folds are. Everything is measured as on a screen 1920 wide, `scale` pixels to each.
 
 struct Scene {
     size: vec2f,
@@ -7,14 +7,14 @@ struct Scene {
     time: f32,
     // Half the quiet area around the words, across and down.
     quiet: vec2f,
-    // How many lines there are, and how bright.
-    lines: f32,
+    // Which part of the cloth it is: another one each time Xovê opens.
+    part: vec2f,
+    // How bright it is.
     light: f32,
-    red: f32,
-    // The ground under the mouse: less than 0 when it sinks.
+    // The light under the mouse: less than 0 when it dims.
     under_mouse: f32,
     mouse: vec2f,
-    // How much of the lines' colour is the person's own, from their banner.
+    // How much of the cloth's colour is the person's own, from their banner.
     person: f32,
     // The banner: how many of its picture's points one of its own is, how much of it has come, how near the face it gets.
     banner_scale: f32,
@@ -31,7 +31,6 @@ struct Scene {
 }
 
 @group(0) @binding(0) var<uniform> scene: Scene;
-@group(0) @binding(1) var numbers: texture_2d<f32>;
 @group(0) @binding(2) var tones: texture_2d<f32>;
 @group(0) @binding(3) var mixed: sampler;
 @group(0) @binding(4) var colours: texture_2d<f32>;
@@ -43,28 +42,8 @@ struct Scene {
 @group(0) @binding(8) var whole_before: texture_2d<f32>;
 
 const CELL = 8.0;
-const GROUND = vec3f(11.0, 11.0, 13.0) / 255.0;
-const GREY = vec3f(153.0, 150.0, 161.0) / 255.0;
-const RED = vec3f(230.0, 79.0, 79.0) / 255.0;
-
-fn number(at: vec2i) -> f32 {
-    return textureLoad(numbers, at & vec2i(255), 0).r;
-}
-
-fn noise(at: vec2f) -> f32 {
-    let corner = vec2i(floor(at));
-    let part = fract(at);
-    let soft = part * part * (3.0 - 2.0 * part);
-    return mix(
-        mix(number(corner), number(corner + vec2i(1, 0)), soft.x),
-        mix(number(corner + vec2i(0, 1)), number(corner + vec2i(1, 1)), soft.x),
-        soft.y,
-    );
-}
-
-fn ground(at: vec2f) -> f32 {
-    return 0.6 * noise(at) + 0.28 * noise(at * 2.1 + 9.0) + 0.12 * noise(at * 4.2 + 5.0);
-}
+// The title bar's height, in the smallest window, where it's the most of it.
+const TITLE = 54.0;
 
 struct Square {
     @builtin(position) place: vec4f,
@@ -97,37 +76,31 @@ fn square(@builtin(vertex_index) corner: u32, @builtin(instance_index) index: u3
     // Quiet too under Xovê's name and under the window's buttons.
     let name = smoothstep(0.75, 1.35, length((at - vec2f(100.0, 81.0)) / vec2f(119.0, 81.0)));
     let buttons = smoothstep(0.75, 1.35, length((at - vec2f(window.x - 67.0, 16.0)) / vec2f(96.0, 54.0)));
-    let shown = (0.88 * smoothstep(0.75, 1.35, away) + 0.12 * smoothstep(0.55, 1.0, away)) * scene.light * name * buttons;
+    let shown = (0.88 * smoothstep(0.75, 1.35, away) + 0.12 * smoothstep(0.55, 1.0, away)) * scene.light * name * buttons
+        * clear_of_title(at.y, TITLE);
     if shown < 0.035 { return made; }
 
-    let drawn = from_middle + vec2f(960.0, 540.0);
-    let drift = vec2f(0.03, 0.02) / 6.0 * (scene.time - 8.0);
-    var height = ground(drawn / vec2f(540.0, 514.0) + 20.0 + drift) * scene.lines;
+    var light = cloth(at + scene.part, scene.time);
     let to_mouse = dot(at - scene.mouse, at - scene.mouse);
-    let hole = scene.under_mouse * exp(-to_mouse / 62000.0);
-    height += 1.35 * hole;
-    let deep = 1.0 + 0.5 * hole * exp(-to_mouse / 62000.0);
+    light *= 1.0 + 0.6 * scene.under_mouse * exp(-to_mouse / 62000.0);
     for (var one = 0; one < 4; one++) {
         let press = scene.presses[one];
         let far = distance(at, press.xy) - press.z;
-        height += press.w * exp(-far * far / 9000.0);
+        light += press.w * exp(-far * far / 9000.0);
     }
+    light = min(light, 1.0) * shown;
+    if light < 0.05 { return made; }
 
-    let line = round(height);
-    let near = max(0.0, 1.0 - abs(height - line) * 5.2);
-    let light = min(1.0, near * (near * 0.35 + 0.65) * shown * deep);
-    if light < 0.035 { return made; }
-
-    // One height in four is red.
-    let red = select(0.0, scene.red, (i32(line) + 2) % 4 == 0);
     let own = mix(
         textureSampleLevel(tones_before, mixed, at / window, 0.0).rgb,
         textureSampleLevel(tones, mixed, at / window, 0.0).rgb,
         scene.swapped,
     );
-    made.colour = vec4f(mix(mix(GREY, RED, red), own, scene.person), light * 0.68);
+    // A person's colours are darker than the grey, so there's more of them.
+    let solid = mix(CLOTH, 2.0 * CLOTH, scene.person);
+    made.colour = vec4f(mix(cloth_grey(cloth_grey_at(at, scene.time)), own, scene.person), (0.1 + 0.9 * light) * solid);
     made.middle = at * scene.scale;
-    made.reach = (0.3 + 0.7 * light) * 9.8 * CELL / 12.0 / 2.0 * scene.scale;
+    made.reach = CELL * 0.5 * (0.14 + 0.66 * sqrt(light)) * scene.scale;
     made.place = placed(made, corner, scene.size);
     return made;
 }
