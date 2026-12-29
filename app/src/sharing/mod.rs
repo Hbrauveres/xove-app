@@ -573,6 +573,82 @@ mod tests {
     }
 
     #[test]
+    fn many_windows_scroll_inside_the_picker_and_a_long_name_stays_in_its_card() {
+        let window = in_a_room();
+        let (desk, _asked) = desk(None);
+        desk.listen(&window);
+        let sharing = Sharing::get(&window);
+        sharing.on_opened(|| {});
+        press(&window, "Share my screen");
+        settle();
+        let size = |name: &str| there(&window, name).unwrap().size();
+        let share = || {
+            let button = there(&window, "Share").unwrap();
+            (button.absolute_position().y, button.size().height)
+        };
+        desk.saw(&window, Seen::List(windows(&[1]), vec![]));
+        settle();
+        let foot = share();
+        let mut all = windows(&(1..=60).collect::<Vec<_>>());
+        all[1].title = "A name that goes on and on ".repeat(20);
+        let long = all[1].title.clone();
+        desk.saw(&window, Seen::List(all, vec![]));
+        settle();
+        assert_eq!(share(), foot, "the dialog stays as it was");
+        assert_eq!(size(&long), size("Window 1"));
+        assert!(
+            there(&window, "Window 60").is_none(),
+            "it's further down in the list"
+        );
+        let first = there(&window, "Window 1").unwrap().absolute_position();
+        let position = slint::LogicalPosition::new(first.x + 20.0, first.y + 20.0);
+        window
+            .window()
+            .dispatch_event(slint::platform::WindowEvent::PointerScrolled {
+                position,
+                delta_x: 0.0,
+                delta_y: -10_000.0,
+            });
+        settle();
+        let far = there(&window, "Window 60").unwrap().absolute_position();
+        assert!(far.y > first.y && far.y < foot.0, "{far:?}");
+        press(&window, "Window 60");
+        assert_eq!(sharing.get_chosen(), "w60");
+        // It closes, or goes to the taskbar, while the picker is open: nothing else is chosen in its place.
+        desk.saw(&window, Seen::List(windows(&[1, 2]), vec![]));
+        settle();
+        assert_eq!(sharing.get_chosen(), "");
+        assert_eq!(there(&window, "Share").unwrap().accessible_enabled(), Some(false));
+        desk.saw(&window, Seen::List(vec![], vec![]));
+        settle();
+        assert!(there(&window, "Window 1").is_none());
+    }
+
+    #[test]
+    fn of_the_screen_this_window_is_on_it_only_says_so() {
+        let window = in_a_room();
+        let sharing = Sharing::get(&window);
+        let screen = Stand::Live(Source::Screen(ScreenId(3)), Choice::default());
+        show(&window, screen);
+        // A window whose place isn't known, as in this test, counts as being there.
+        cover(&window, &Feeds::default(), ScreenId(3));
+        stage(&window, "ME");
+        settle();
+        let covered = "You are sharing the screen this window is on";
+        assert!(there(&window, covered).is_some() && there(&window, "Stop sharing").is_some());
+        show(
+            &window,
+            Stand::Live(Source::Window(WindowId(5)), Choice::default()),
+        );
+        settle();
+        assert!(!sharing.get_covered() && there(&window, covered).is_none());
+        show(&window, screen);
+        cover(&window, &Feeds::default(), ScreenId(3));
+        show(&window, Stand::Not);
+        assert!(!sharing.get_covered());
+    }
+
+    #[test]
     fn every_source_comes_back_from_its_name() {
         for one in [Source::Window(WindowId(-3)), Source::Screen(ScreenId(65537))] {
             assert_eq!(source(&id(one)), Some(one));

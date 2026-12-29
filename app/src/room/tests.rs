@@ -239,6 +239,42 @@ fn every_stream_is_side_by_side_and_one_that_ends_leaves() {
 }
 
 #[test]
+fn i_am_live_as_anyone_else_and_my_screen_is_among_the_others() {
+    let room = Watched::new();
+    let mut now = now("BIA screen,HUGO screen", &["BIA", "LEO", "RAFA"]);
+    for code in ["LEO", "RAFA"] {
+        now.room.as_mut().unwrap().watching.push(xove_core::room::Watch {
+            code: code.into(),
+            sharer_code: "HUGO".into(),
+            kind: Kind::Screen,
+        });
+    }
+    room.show(&now);
+    assert!(room.says("Bia, live") && room.says("Hugo, live") && room.says("Watch your screen"));
+    let watching = Watching::get(&room.window);
+    let count = |rows: ModelRc<RoomPerson>| rows.row_count();
+    assert_eq!((count(watching.get_live()), count(watching.get_others())), (2, 2));
+    assert!(watching.get_me_live());
+    // My picture is one of what the window draws, and none of its sound is heard.
+    assert!(room.seen().contains(&("HUGO screen".to_owned(), false)));
+    press(&room.window, "Hugo, live");
+    settle();
+    assert!(room.says("Your screen") && room.says("Your screen, on the stage"));
+    assert!(room.says("Change window") && room.says("Stop sharing") && room.says("Watch Bia's screen"));
+    assert_eq!(watching.get_big().row_data(0).unwrap().watching, 2);
+    assert!(room.seen().contains(&("HUGO screen".to_owned(), true)) && room.heard().is_empty());
+    press(&room.window, "Multi-view: every stream");
+    settle();
+    assert!(room.says("Take your screen out of multi-view"));
+    // Folded I still have the mark, and it goes when I stop.
+    press(&room.window, "Hide the names");
+    settle();
+    assert!(room.says("Hugo, live"));
+    room.show(&self::now("BIA screen", &["BIA", "LEO", "RAFA"]));
+    assert!(!room.says("Hugo, live") && !watching.get_me_live());
+}
+
+#[test]
 fn the_other_thing_they_share_is_in_the_corner() {
     let room = Watched::new();
     room.show(&now("BIA screen,BIA camera", &["BIA"]));

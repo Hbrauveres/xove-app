@@ -86,8 +86,10 @@ Windows captures the picture (`share/src/capture.rs`), the graphics card makes i
 - **A still picture is sent again,** 8 times a second, so nobody's player takes it for a frozen one.
 - **The upload has a limit,** the site's own, whatever is shown. When a picture can't be made small enough, fewer of them go. With a poor connection, "Smooth" keeps all the pictures and each has less detail; "Sharp" sends fewer.
 - **The window, the quality, the frame rate and the mode change in the same tracks,** so nobody who watches sees a gap.
+- **My own picture never leaves the PC:** the video server sends nobody their own. `share/src/mirror.rs` draws what's captured small (1280 × 720 on the stage, 480 × 270 in the row) into textures that the window's side of the card opens, 30 a second, only where it's shown. The room then takes it as any other stream (`Feeds::mine_wanted`). When the window is drawn by another card, or by none, it only says that the screen is shared.
+- **A screen with this window on it isn't shown in it:** it would have itself inside, over and over. The window's place is looked at 5 times a second (`is_seen_on`).
 - **`app/src/sharing/sharer.rs` keeps it in the room:** it tells the API, sends it again after a cut, tells the API again if it forgot, and stops when the person leaves the room or the window closes.
-- **The picker** shows the open windows, never Xovê's own, and the screens. Their pictures are taken again every second and a half, only while it's open, and stay on this PC.
+- **The picker** shows the open windows, never Xovê's own, and the screens. Their pictures are taken again every second and a half, only while it's open, and stay on this PC. A window that is closed or minimised leaves the list, unless it's the one that's shared.
 - **What it did is in `sharing.txt`,** beside `crash.txt`: the card, which way it's encoded, the pictures and bits of a second now and then, and why something changed. It has no names, is never sent, and stays under 256 KB. How the person shared the last time is in `sharing.json`.
 
 The sound of what's shared isn't sent yet.

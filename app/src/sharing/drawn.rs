@@ -1,10 +1,20 @@
 //! The picker as it's really drawn, over made-up windows: nothing of this PC is ever in it. By hand, as it needs a screen.
 use super::*;
 use crate::{
-    BigStream, Moving, RailRoom, RoomPerson, RoomStand, Showing, TileAt, Watching, rooms::tests::press,
+    App, MarkMood, Place, RailRoom, Scene, Showing, Squares, Watching, made_up,
+    pictures::Pictures,
+    rooms::tests::press,
+    streams::{Screen, Wanted, feed::tests::play},
 };
 use slint::winit_030::winit::{event_loop::EventLoop, platform::windows::EventLoopBuilderExtWindows};
 use slint::{Rgba8Pixel, SharedPixelBuffer};
+use xove_core::{
+    now::Now,
+    room::{Kind, Watch},
+    sharing::Limits,
+    view::Which,
+};
+use xove_share::{Share, testing::window::TestWindow};
 
 async fn wait(millis: u64) {
     let (tell, told) = tokio::sync::oneshot::channel();
@@ -15,7 +25,7 @@ async fn wait(millis: u64) {
 }
 
 /// Some window: a bar at the top, and lines or shapes in one of a few colours.
-fn made_up(number: u32, width: u32, height: u32) -> Image {
+fn some_window(number: u32, width: u32, height: u32) -> Image {
     let mut picture = SharedPixelBuffer::<Rgba8Pixel>::new(width, height);
     let base = [
         [38, 52, 74],
@@ -63,38 +73,38 @@ fn icon(number: u32) -> Image {
     Image::from_rgba8_premultiplied(picture)
 }
 
-/// The room's page as someone in it has it. Mine is the only stream when `live`.
-fn in_the_room(window: &AppWindow) {
-    let watching = Watching::get(window);
-    watching.set_stand(RoomStand::Inside);
-    watching.set_me(RoomPerson {
-        code: "ME".into(),
-        name: "Hugo".into(),
-        initials: "HU".into(),
-        ..Default::default()
-    });
-    watching.on_tile(|_, _, width, height, _| TileAt {
-        x: 0.0,
-        y: 0.0,
-        width,
-        height,
-    });
+const HERE: [&str; 5] = ["BIA", "LEO", "RAFA", "DAVI", "GIL"];
+
+/// The room now, with some of them watching what I share.
+fn now(streams: &str) -> Now {
+    let mut now = crate::room::tests::now(streams, &HERE);
+    if let Some(room) = now.room.as_mut().filter(|room| !room.streams.is_empty()) {
+        for (code, whose) in [("LEO", "HUGO"), ("DAVI", "HUGO"), ("RAFA", "BIA")] {
+            room.watching.push(Watch {
+                code: code.into(),
+                sharer_code: whose.into(),
+                kind: Kind::Screen,
+            });
+        }
+    }
+    now
 }
 
-fn my_screen(window: &AppWindow, live: bool) {
-    let watching = Watching::get(window);
-    let mine = BigStream {
-        id: "ME screen".into(),
-        code: "ME".into(),
-        name: "Hugo".into(),
-        initials: "HU".into(),
-        live_for: "12:40".into(),
-        ..Default::default()
-    };
-    watching.set_any(live);
-    watching.set_count(i32::from(live));
-    watching.set_big(ModelRc::new(VecModel::from_iter(live.then_some(mine))));
-    watching.set_big_moving(ModelRc::new(VecModel::from_iter(live.then(Moving::default))));
+/// My screen on the stage is the test's own small window, really captured.
+async fn share_mine(window: &TestWindow, feeds: &Feeds) -> Share {
+    let share = Share::start(window.source(), Choice::default(), Limits::default())
+        .await
+        .unwrap();
+    feeds.mine_is(Some(Which::new("HUGO", Kind::Screen)));
+    feeds.mine_shows(Some(window.source()));
+    let (wants, takes) = (feeds.clone(), feeds.clone());
+    share
+        .mirror(
+            move || wants.mine_wanted(),
+            move |picture| takes.mine_came(picture.unwrap()),
+        )
+        .unwrap();
+    share
 }
 
 /// `XOVE_PICTURES` is a folder that exists.
@@ -117,7 +127,21 @@ fn pictures_of_the_picker() {
         ..Default::default()
     });
     window.set_open("SOFA".into());
-    in_the_room(&window);
+    window.set_me("Hugo".into());
+    window.set_my_initials("HU".into());
+    window.set_may_invite(true);
+    let work = tokio::runtime::Runtime::new().unwrap();
+    let _inside = work.enter();
+    let (api, _) = made_up::api(|_| made_up::Answer::no(404));
+    let (core, _following) = xove_core::live::start(api.clone());
+    let (wants, _wanted) = watch::channel(Wanted::default());
+    let feeds = Feeds::default();
+    let screen = Screen::new(&feeds);
+    let room = crate::room::connect(&window, work.handle(), &api, &core, &screen, wants);
+    let drawn = screen.clone();
+    xove_design::background_of!(&window).on_card(move |card| drawn.draw_on(card));
+    let mine = TestWindow::open(480, 270);
+    let share = work.block_on(share_mine(&mine, &feeds));
     let sharing = Sharing::get(&window);
     sharing.set_can(true);
     sharing.set_rate(1);
@@ -128,8 +152,8 @@ fn pictures_of_the_picker() {
             // One that gives no picture, and one of another shape.
             picture: match at {
                 4 => Image::default(),
-                2 => made_up(at as u32, 200, side.1),
-                _ => made_up(at as u32, side.0, side.1),
+                2 => some_window(at as u32, 200, side.1),
+                _ => some_window(at as u32, side.0, side.1),
             },
             icon: if letter == 'w' {
                 icon(at as u32)
@@ -141,34 +165,57 @@ fn pictures_of_the_picker() {
     };
     let names = [
         "Elden Ring",
-        "Discord",
+        "A window with a very long name that never fits in its card",
         "Firefox: patch notes",
         "Visual Studio Code",
         "Spotify",
         "File Explorer",
-        "A window with a very long name that never fits in its card",
+        "Discord",
     ];
     window.show().unwrap();
+    let sample = include_bytes!("../streams/samples/two-colours.h264").to_vec();
     slint::spawn_local(async move {
+        let _share = share;
+        wait(500).await;
+        play(&feeds, Which::new("BIA", Kind::Screen), true, [320, 180], sample);
         for (size, wide, tall) in [("full-hd", 1920.0, 1080.0), ("smallest", 1280.0, 720.0)] {
             let scale = window.window().scale_factor();
             let pixels = |side: f32| (side * scale) as u32;
             window
                 .window()
                 .set_size(slint::PhysicalSize::new(pixels(wide), pixels(tall)));
-            for name in ["button", "windows", "screens", "nothing", "live", "change"] {
+            for name in [
+                "button", "windows", "many", "screens", "nothing", "live", "beside", "folded", "covered",
+                "change",
+            ] {
                 let sharing = Sharing::get(&window);
-                let live = ["live", "change"].contains(&name);
+                let live = ["live", "beside", "folded", "covered", "change"].contains(&name);
                 sharing.set_stand(if live {
                     SharingStand::Live
                 } else {
                     SharingStand::None
                 });
-                my_screen(&window, live);
+                let watching = Watching::get(&window);
+                watching.invoke_set_folded(name == "folded");
+                room.show(
+                    &window,
+                    &now(if live { "BIA screen,HUGO screen" } else { "" }),
+                    &Pictures::default(),
+                );
+                if live {
+                    let whose = if name == "beside" { "BIA" } else { "HUGO" };
+                    watching.invoke_pick(format!("{whose} screen").into());
+                }
+                sharing.set_covered(name == "covered");
                 sharing.set_looked(true);
                 sharing.set_part(i32::from(name == "screens"));
                 sharing.set_chosen(if name == "screens" { "s0" } else { "w0" }.into());
-                let shown = if name == "nothing" { &[][..] } else { &names[..] };
+                let many: Vec<_> = names.iter().cycle().copied().take(40).collect();
+                let shown = match name {
+                    "nothing" => &[][..],
+                    "many" => &many[..],
+                    _ => &names[..],
+                };
                 if name == "nothing" {
                     sharing.set_chosen(Default::default());
                 }
@@ -179,7 +226,7 @@ fn pictures_of_the_picker() {
                     (768, 432),
                 ));
                 wait(500).await;
-                let open = !["button", "live"].contains(&name);
+                let open = ["windows", "many", "screens", "nothing", "change"].contains(&name);
                 if open {
                     press(&window, if live { "Change window" } else { "Share my screen" });
                 }

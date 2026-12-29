@@ -135,7 +135,7 @@ A window that uses any of these ends with `Above { }`, its last piece. It tells 
 
 Its pieces are the app's own, in `app/ui/room/`. Their sizes are in `RoomSizes`.
 
-- **The people column is beside the bar,** and fades in at its top as the bar does. Whoever shares comes first. It folds to faces, with LIVE under them.
+- **The people column is beside the bar,** and fades in at its top as the bar does. Whoever shares comes first, me too, with "you" beside my name. I'm always at its foot, with my controls. It folds to faces, with LIVE under them.
 - **The stage is always 16:9.** A stream of another shape is whole inside it.
 - **The stage's light is the stream's own** (`scene/light.rs`): its colours just inside each edge, moving a little after it. It stays under the window's bar and the column. A menu turns it off. Without a graphics card there is none.
 - **What's over a video sits on dark glass** (`Glass`), and leaves soon after the mouse rests. It stays while the keyboard is in use.
@@ -158,7 +158,7 @@ A wide dialog (`SharePicker` in `app/ui/sharing.slint`): windows, three in a row
 - **A card never moves** while the picker is open: a new window comes last, and one that closed goes.
 - **A picture keeps its shape** inside 16 by 9, and fades in when it comes. Before it, or without one, its program's icon is there.
 - **It's reached from three places:** the button of an empty stage, the one among my controls, lit while I share, and "Change window" over my own screen, beside "Stop sharing".
-- **My own screen on the stage has no picture of itself.** It says that I'm sharing.
+- **My own screen is on the stage and in the row like any other,** with no sound to change. When it's the screen this window is on, it says so instead of showing itself inside itself: "You are sharing the screen this window is on".
 - **It's as tall with one screen as with twenty windows:** only the cards scroll.
 
 ## The first screens
