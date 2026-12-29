@@ -1,0 +1,274 @@
+//! What can be shared: the open windows and the screens, with a small picture of each.
+use crate::{
+    capture::Capture,
+    card::{Card, For, Scaler},
+};
+use anyhow::{Context, Result, bail};
+use std::{
+    sync::Arc,
+    time::{Duration, Instant},
+};
+use windows::{
+    Win32::{
+        Foundation::{CloseHandle, HWND, LPARAM, RECT},
+        Graphics::{
+            Dwm::{DWMWA_CLOAKED, DwmGetWindowAttribute},
+            Dxgi::Common::DXGI_FORMAT_B8G8R8A8_UNORM,
+            Gdi::{EnumDisplayMonitors, GetMonitorInfoW, HDC, HMONITOR, MONITORINFO},
+        },
+        Storage::FileSystem::{GetFileVersionInfoSizeW, GetFileVersionInfoW, VerQueryValueW},
+        System::Threading::{
+            GetCurrentProcessId, OpenProcess, PROCESS_NAME_WIN32, PROCESS_QUERY_LIMITED_INFORMATION,
+            QueryFullProcessImageNameW,
+        },
+        UI::WindowsAndMessaging::*,
+    },
+    core::{BOOL, HSTRING, PWSTR, w},
+};
+
+/// A window, by the number Windows gives it. It may be gone by the time it's used.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+pub struct WindowId(pub isize);
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+pub struct ScreenId(pub isize);
+
+impl WindowId {
+    pub(crate) fn handle(self) -> HWND {
+        HWND(self.0 as *mut _)
+    }
+
+    /// The program it belongs to.
+    pub fn process(self) -> Option<u32> {
+        let mut process = 0;
+        // SAFETY: `process` is ours to fill; a window that's gone leaves 0.
+        unsafe { GetWindowThreadProcessId(self.handle(), Some(&mut process)) };
+        (process != 0).then_some(process)
+    }
+}
+
+impl ScreenId {
+    pub(crate) fn handle(self) -> HMONITOR {
+        HMONITOR(self.0 as *mut _)
+    }
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+pub enum Source {
+    Window(WindowId),
+    Screen(ScreenId),
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Window {
+    pub id: WindowId,
+    pub title: String,
+    /// The program's own name for itself, such as "Google Chrome".
+    pub program: String,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Screen {
+    pub id: ScreenId,
+    pub size: (u32, u32),
+}
+
+/// The windows a person would say are open, the one on top first. Never Xovê's own.
+pub fn windows() -> Vec<Window> {
+    // SAFETY: only our own number.
+    let own = unsafe { GetCurrentProcessId() };
+    all_windows()
+        .into_iter()
+        .filter(|id| offered(*id))
+        .filter_map(|id| {
+            let process = id.process().filter(|process| *process != own)?;
+            let title = title(id)?;
+            // Apps from Windows' shop are all inside the same program, so only the title says which one it is.
+            let program = program(process).filter(|name| name != "Application Frame Host");
+            Some(Window {
+                program: program.unwrap_or_else(|| title.clone()),
+                id,
+                title,
+            })
+        })
+        .collect()
+}
+
+/// In the order of the desk, from the left.
+pub fn screens() -> Vec<Screen> {
+    unsafe extern "system" fn each(screen: HMONITOR, _: HDC, _: *mut RECT, all: LPARAM) -> BOOL {
+        // SAFETY: it's the list below, which waits for this.
+        unsafe { &mut *(all.0 as *mut Vec<HMONITOR>) }.push(screen);
+        true.into()
+    }
+    let mut all: Vec<HMONITOR> = Vec::new();
+    // SAFETY: the list outlives the call, which is over when it returns.
+    let _ = unsafe { EnumDisplayMonitors(None, None, Some(each), LPARAM(&raw mut all as isize)) };
+    let mut screens: Vec<_> = all
+        .into_iter()
+        .filter_map(|screen| {
+            let mut about = MONITORINFO {
+                cbSize: size_of::<MONITORINFO>() as u32,
+                ..Default::default()
+            };
+            // SAFETY: `about` says its size, and is ours to fill.
+            unsafe { GetMonitorInfoW(screen, &mut about) }
+                .as_bool()
+                .then_some(())?;
+            let at = about.rcMonitor;
+            let size = ((at.right - at.left) as u32, (at.bottom - at.top) as u32);
+            let id = ScreenId(screen.0 as isize);
+            Some(((at.left, at.top), Screen { id, size }))
+        })
+        .collect();
+    screens.sort_by_key(|(at, _)| *at);
+    screens.into_iter().map(|(_, screen)| screen).collect()
+}
+
+fn all_windows() -> Vec<WindowId> {
+    unsafe extern "system" fn each(window: HWND, all: LPARAM) -> BOOL {
+        // SAFETY: it's the list below, which waits for this.
+        unsafe { &mut *(all.0 as *mut Vec<WindowId>) }.push(WindowId(window.0 as isize));
+        true.into()
+    }
+    let mut all = Vec::new();
+    // SAFETY: the list outlives the call, which is over when it returns.
+    let _ = unsafe { EnumWindows(Some(each), LPARAM(&raw mut all as isize)) };
+    all
+}
+
+/// Whether it's one that Alt+Tab shows, with something to capture.
+fn offered(id: WindowId) -> bool {
+    let window = id.handle();
+    let (mut cloaked, mut at) = (0u32, RECT::default());
+    // SAFETY: questions about a window that may be gone, answered in what's ours.
+    unsafe {
+        if !IsWindowVisible(window).as_bool() || IsIconic(window).as_bool() {
+            return false;
+        }
+        // On another desktop, or an app that Windows keeps asleep.
+        let _ = DwmGetWindowAttribute(window, DWMWA_CLOAKED, (&raw mut cloaked).cast(), 4);
+        let style = WINDOW_EX_STYLE(GetWindowLongPtrW(window, GWL_EXSTYLE) as u32);
+        let owned = GetWindow(window, GW_OWNER).is_ok_and(|owner| !owner.is_invalid());
+        let _ = GetWindowRect(window, &mut at);
+        cloaked == 0
+            && !style.contains(WS_EX_TOOLWINDOW)
+            && !style.contains(WS_EX_NOACTIVATE)
+            && (!owned || style.contains(WS_EX_APPWINDOW))
+            && at.right - at.left > 1
+            && at.bottom - at.top > 1
+            && GetShellWindow() != window
+    }
+}
+
+fn title(id: WindowId) -> Option<String> {
+    let mut words = [0; 512];
+    // SAFETY: Windows writes at most what fits.
+    let length = unsafe { GetWindowTextW(id.handle(), &mut words) } as usize;
+    let title = String::from_utf16_lossy(&words[..length]);
+    (!title.trim().is_empty()).then_some(title)
+}
+
+/// Where a program's file is.
+pub(crate) fn path(process: u32) -> Option<String> {
+    let mut path = [0; 1024];
+    let mut length = path.len() as u32;
+    // SAFETY: the handle is ours and closed once; `length` says what fits.
+    unsafe {
+        let process = OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, false, process).ok()?;
+        let asked =
+            QueryFullProcessImageNameW(process, PROCESS_NAME_WIN32, PWSTR(path.as_mut_ptr()), &mut length);
+        let _ = CloseHandle(process);
+        asked.ok()?;
+    }
+    Some(String::from_utf16_lossy(&path[..length as usize]))
+}
+
+/// What the program calls itself, or its file's name.
+fn program(process: u32) -> Option<String> {
+    let path = path(process)?;
+    let said = description(&path).filter(|name| !name.trim().is_empty());
+    said.or_else(|| {
+        let file = path.rsplit('\\').next()?;
+        Some(file.trim_end_matches(".exe").to_owned())
+    })
+}
+
+fn description(path: &str) -> Option<String> {
+    let path = HSTRING::from(path);
+    // SAFETY: Windows says how much it writes, and what it points at is inside `about`, with its length.
+    unsafe {
+        let size = GetFileVersionInfoSizeW(&path, None);
+        if size == 0 {
+            return None;
+        }
+        let mut about = vec![0u8; size as usize];
+        GetFileVersionInfoW(&path, None, size, about.as_mut_ptr().cast()).ok()?;
+        let (mut at, mut length) = (std::ptr::null_mut(), 0);
+        let languages = w!("\\VarFileInfo\\Translation");
+        VerQueryValueW(about.as_ptr().cast(), languages, &mut at, &mut length)
+            .as_bool()
+            .then_some(())?;
+        if at.is_null() || length < 4 {
+            return None;
+        }
+        let [language, page] = at.cast::<[u16; 2]>().read_unaligned();
+        let name = HSTRING::from(format!(
+            "\\StringFileInfo\\{language:04x}{page:04x}\\FileDescription"
+        ));
+        VerQueryValueW(about.as_ptr().cast(), &name, &mut at, &mut length)
+            .as_bool()
+            .then_some(())?;
+        if at.is_null() || length == 0 {
+            return None;
+        }
+        let words = std::slice::from_raw_parts(at.cast::<u16>(), length as usize);
+        Some(String::from_utf16_lossy(words).trim_end_matches('\0').to_owned())
+    }
+}
+
+/// A small picture, 4 bytes a point: red, green, blue and 255.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Small {
+    pub width: u32,
+    pub height: u32,
+    pub points: Vec<u8>,
+}
+
+/// Takes small pictures of windows and screens, on the card.
+pub struct Photographer(Arc<Card>);
+
+impl Photographer {
+    pub fn new() -> Result<Self> {
+        Ok(Self(Arc::new(Card::open()?)))
+    }
+
+    /// Looks at it for as long as one picture takes, and keeps its shape inside `most`. It waits: not for the window's thread.
+    pub fn picture(&self, source: Source, most: (u32, u32)) -> Result<Small> {
+        let capture = Capture::start(self.0.clone(), source)?;
+        let end = Instant::now() + Duration::from_millis(500);
+        while capture.count() == 0 {
+            if Instant::now() > end {
+                bail!("it gave no picture");
+            }
+            std::thread::sleep(Duration::from_millis(2));
+        }
+        let picture = capture.picture();
+        let picture = picture.as_ref().context("it gave no picture")?;
+        let (_, _, width, height) = xove_core::sharing::fit(picture.size, most);
+        let size = (width, height);
+        let small = self.0.texture(size, DXGI_FORMAT_B8G8R8A8_UNORM, For::Drawing)?;
+        Scaler::new(&self.0, picture.size, size, false)?.draw(&picture.texture, &small)?;
+        let through = self.0.texture(size, DXGI_FORMAT_B8G8R8A8_UNORM, For::Reading)?;
+        let points = self.0.read(&small, &through, height as usize, |bytes, pitch| {
+            let rows = bytes.chunks_exact(pitch).map(|row| &row[..width as usize * 4]);
+            rows.flat_map(|row| row.as_chunks().0)
+                .flat_map(|[blue, green, red, _]| [*red, *green, *blue, 255])
+                .collect()
+        })?;
+        Ok(Small {
+            width,
+            height,
+            points,
+        })
+    }
+}

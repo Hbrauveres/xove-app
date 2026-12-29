@@ -1,0 +1,181 @@
+//! Xovê's screen: capturing a window or a whole screen, encoding it and sending it to a room, as two tracks. The rules of
+//! how much and how often are in `core`, in `sharing`.
+mod capture;
+mod card;
+mod encode;
+mod send;
+mod sources;
+#[cfg(test)]
+mod tests;
+
+pub use sources::{Photographer, Screen, ScreenId, Small, Source, Window, WindowId, screens, windows};
+
+use anyhow::Result;
+use capture::Capture;
+use card::Card;
+use livekit::{Room, RoomEvent, track::LocalTrack};
+use send::{Asked, Common, Line, Which, lock};
+use std::{
+    sync::{
+        Arc, Mutex,
+        atomic::{AtomicBool, AtomicU64, Ordering},
+    },
+    time::Instant,
+};
+use xove_core::sharing::{Choice, Connection, Ended, Limits, Making, Report};
+
+/// My screen, while it's shared. Letting go of it stops everything.
+///
+/// It outlives a connection: after a new one, `publish` again. What's shared and how can change without the tracks changing,
+/// so nobody who watches sees it stop.
+pub struct Share {
+    common: Arc<Common>,
+    main: Arc<Line>,
+    low: Arc<Line>,
+    counted: AtomicU64,
+}
+
+impl Share {
+    /// Begins to capture. Nobody gets it before `publish`.
+    pub async fn start(source: Source, choice: Choice, limits: Limits) -> Result<Self> {
+        Self::start_as(source, choice, limits, Making::default()).await
+    }
+
+    /// The same, from a way of encoding on.
+    pub async fn start_as(source: Source, choice: Choice, limits: Limits, making: Making) -> Result<Self> {
+        let (main, low) = (Line::new(Which::Main, limits), Line::new(Which::Low, limits));
+        let (common, capture) = tokio::task::spawn_blocking(move || -> Result<_> {
+            let card = Arc::new(Card::open()?);
+            let capture = Arc::new(Capture::start(card.clone(), source)?);
+            Ok((card, capture))
+        })
+        .await??;
+        let common = Arc::new(Common {
+            card: common,
+            capture: Mutex::new(capture),
+            asked: Mutex::new(Asked {
+                choice,
+                limits,
+                making,
+            }),
+            ended: Mutex::new(None),
+            notes: Mutex::default(),
+            stop: AtomicBool::new(false),
+            began: Instant::now(),
+        });
+        for line in [&main, &low] {
+            let (common, line) = (common.clone(), line.clone());
+            std::thread::Builder::new()
+                .name("sharing".into())
+                .spawn(move || send::run(&common, &line))?;
+        }
+        Ok(Self {
+            common,
+            main,
+            low,
+            counted: AtomicU64::new(0),
+        })
+    }
+
+    /// Sends it to this room, and what the API has to know to show it there.
+    pub async fn publish(&self, room: &Room) -> Result<Connection> {
+        let me = room.local_participant();
+        let limits = lock(&self.common.asked).limits;
+        self.hear_who_takes_it(room);
+        let mut main = None;
+        for line in [&self.main, &self.low] {
+            let sent = me
+                .publish_track(LocalTrack::Video(line.track()), line.options(limits))
+                .await?;
+            main.get_or_insert(sent.sid().to_string());
+        }
+        Ok(Connection {
+            participant: me.sid().to_string(),
+            track: main.unwrap_or_default(),
+        })
+    }
+
+    /// Until both tracks were taken once, or the room is over.
+    fn hear_who_takes_it(&self, room: &Room) {
+        let mut events = room.subscribe();
+        let lines = [self.main.clone(), self.low.clone()];
+        tokio::spawn(async move {
+            let mut left = lines.len();
+            while left > 0 {
+                match events.recv().await {
+                    Some(RoomEvent::LocalTrackSubscribed { track }) => {
+                        if let Some(line) = lines.iter().find(|line| line.name() == track.name()) {
+                            line.taken();
+                            left -= 1;
+                        }
+                    }
+                    Some(_) => {}
+                    None => return,
+                }
+            }
+        });
+    }
+
+    /// Takes it out of this room. It can be sent again, there or to another.
+    pub async fn unpublish(&self, room: &Room) {
+        self.main.no_track();
+        self.low.no_track();
+        let me = room.local_participant();
+        for (sid, sent) in me.track_publications() {
+            if [Which::Main, Which::Low]
+                .iter()
+                .any(|which| sent.name() == which.name())
+            {
+                // It's gone already when the connection is.
+                let _ = me.unpublish_track(&sid).await;
+            }
+        }
+    }
+
+    /// From the next picture on.
+    pub fn change(&self, choice: Choice) {
+        let mut asked = lock(&self.common.asked);
+        // Someone who asks for 60 again has perhaps closed what was in the way.
+        asked.making.halved &= asked.choice.sixty == choice.sixty;
+        asked.choice = choice;
+    }
+
+    /// Another window or screen, in the same tracks. When it can't be captured, the one before stays.
+    pub async fn show(&self, source: Source) -> Result<()> {
+        let card = self.common.card.clone();
+        let capture = tokio::task::spawn_blocking(move || Capture::start(card, source)).await??;
+        *lock(&self.common.capture) = Arc::new(capture);
+        Ok(())
+    }
+
+    /// The name of the graphics card, for the log.
+    pub fn card(&self) -> &str {
+        &self.common.card.name
+    }
+
+    /// How it went since the last time. Asked once a second.
+    pub fn report(&self) -> Report {
+        let capture = lock(&self.common.capture).clone();
+        if capture.gone() {
+            lock(&self.common.ended).get_or_insert(Ended::Gone);
+        }
+        let count = capture.count();
+        let before = self.counted.swap(count, Ordering::Relaxed);
+        Report {
+            making: lock(&self.common.asked).making,
+            // Another window counts from the start.
+            captured: count.checked_sub(before).unwrap_or(count) as u32,
+            picture: capture.picture().as_ref().map_or((0, 0), |picture| picture.size),
+            main: self.main.report(),
+            low: self.low.report(),
+            notes: std::mem::take(&mut *lock(&self.common.notes)),
+            ended: lock(&self.common.ended).clone(),
+        }
+    }
+}
+
+impl Drop for Share {
+    fn drop(&mut self) {
+        self.common.stop.store(true, Ordering::Release);
+    }
+}

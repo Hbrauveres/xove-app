@@ -1,0 +1,229 @@
+//! What needs a real graphics card, a desk to put a window on, or a video server, isn't run by `./run test`:
+//! `./run test-share` does. Everything captured here is a window of the test's own.
+mod decode;
+mod room;
+mod seen;
+mod window;
+
+use crate::{
+    capture::Capture,
+    card::{Card, For, Scaler},
+    encode::{self, Frame},
+    sources::{Photographer, Source, screens, windows},
+};
+use decode::Decoder;
+use std::{
+    collections::BTreeSet,
+    sync::Arc,
+    time::{Duration, Instant},
+};
+use window::{CORNERS, TestWindow};
+use windows::Win32::Graphics::Dxgi::Common::DXGI_FORMAT_NV12;
+use xove_core::sharing::{Copy, Mode, Way};
+
+const WINDOW: (u32, u32) = (480, 270);
+
+fn wait(what: &str, mut until: impl FnMut() -> bool) {
+    let end = Instant::now() + Duration::from_secs(5);
+    while !until() {
+        assert!(Instant::now() < end, "never: {what}");
+        std::thread::sleep(Duration::from_millis(2));
+    }
+}
+
+fn copy(width: u32, height: u32, fps: u32, limit: u32) -> Copy {
+    Copy {
+        width,
+        height,
+        fps,
+        limit,
+        mode: Mode::Smooth,
+    }
+}
+
+/// Encodes a window for a while, and gives back every frame with how long it took.
+fn encoded(way: Way, copy: Copy, size: (u32, u32), pictures: u32) -> Vec<(Frame, Duration)> {
+    let window = TestWindow::open(size.0 as i32, size.1 as i32);
+    let card = Arc::new(Card::open().unwrap());
+    let capture = Capture::start(card.clone(), window.source()).unwrap();
+    wait("a picture", || capture.count() > 0);
+    let onto: Vec<_> = (0..8)
+        .map(|_| {
+            card.texture((copy.width, copy.height), DXGI_FORMAT_NV12, For::Encoding)
+                .unwrap()
+        })
+        .collect();
+    let scaler = Scaler::new(&card, size, (copy.width, copy.height), true).unwrap();
+    let mut encoder = encode::open(way, &card, copy).unwrap();
+    let (begin, mut frames, mut given) = (Instant::now(), Vec::new(), 0);
+    let end = begin + Duration::from_secs(15);
+    while frames.len() < pictures as usize {
+        assert!(
+            Instant::now() < end,
+            "only {} of {given} frames came",
+            frames.len()
+        );
+        while let Some(frame) = encoder.take().unwrap() {
+            let took = begin
+                .elapsed()
+                .saturating_sub(Duration::from_micros(frame.time_us as u64));
+            frames.push((frame, took));
+        }
+        let due = begin.elapsed() >= Duration::from_secs(1) / copy.fps * given;
+        if given < pictures + 4 && due && encoder.ready().unwrap() {
+            let to = &onto[given as usize % onto.len()];
+            scaler
+                .draw(&capture.picture().as_ref().unwrap().texture, to)
+                .unwrap();
+            // In the middle someone arrives, and asks for a whole one.
+            let whole = given == 0 || given == pictures / 2;
+            if encoder
+                .send(to, begin.elapsed().as_micros() as i64, whole)
+                .unwrap()
+            {
+                given += 1;
+            }
+        }
+        std::thread::sleep(Duration::from_micros(500));
+    }
+    frames
+}
+
+/// Encodes with one way and reads it back: the window's own pictures, in their colours, whole when asked for.
+fn plays_back(way: Way, copy: Copy, size: (u32, u32)) {
+    let pictures = 90;
+    let frames = encoded(way, copy, size, pictures);
+    assert!(frames[0].0.whole, "the first can't be seen alone");
+    let whole: Vec<_> = (0..frames.len()).filter(|i| frames[*i].0.whole).collect();
+    assert!(
+        whole.iter().any(|i| i.abs_diff(pictures as usize / 2) <= 1),
+        "none was whole when asked: {whole:?}"
+    );
+
+    // From the start, and again as someone who came in the middle.
+    let middle = *whole.last().unwrap();
+    for (from, least) in [(0, 60), (middle, 25)] {
+        let mut decoder = Decoder::open();
+        let seen: Vec<_> = frames[from..]
+            .iter()
+            .flat_map(|(frame, _)| decoder.decode(frame, copy.height as usize))
+            .collect();
+        assert!(
+            seen.len() + 4 >= frames.len() - from,
+            "{} of {}",
+            seen.len(),
+            frames.len() - from
+        );
+        for one in &seen {
+            one.shows(size);
+        }
+        let numbers: Vec<_> = seen.iter().map(|one| one.number(size)).collect();
+        assert!(numbers.is_sorted(), "out of order: {numbers:?}");
+        let different = numbers.iter().collect::<BTreeSet<_>>().len();
+        assert!(
+            different >= least * copy.fps as usize / 60,
+            "only {different} different ones"
+        );
+    }
+    let mut took: Vec<_> = frames.iter().map(|(_, took)| took.as_secs_f32() * 1e3).collect();
+    took.sort_by(f32::total_cmp);
+    println!(
+        "{} {}x{} at {}: half in {:.1} ms, all but 5% in {:.1} ms, {:.1} Mbit/s",
+        way.name(),
+        copy.width,
+        copy.height,
+        copy.fps,
+        took[took.len() / 2],
+        took[took.len() * 19 / 20],
+        frames.iter().map(|(frame, _)| frame.bytes.len()).sum::<usize>() as f64 * 8e-6 * f64::from(copy.fps)
+            / frames.len() as f64
+    );
+}
+
+#[test]
+#[ignore = "needs an AMD card"]
+fn amds_interface_plays_back() {
+    plays_back(Way::Amd, copy(1920, 1080, 60, 12_000_000), WINDOW);
+    plays_back(Way::Amd, copy(1280, 720, 30, 3_500_000), (300, 300));
+}
+
+#[test]
+#[ignore = "needs a graphics card"]
+fn windows_interface_plays_back() {
+    plays_back(Way::Windows, copy(1920, 1080, 60, 12_000_000), WINDOW);
+    plays_back(Way::Windows, copy(1280, 720, 30, 3_500_000), (300, 300));
+}
+
+#[test]
+#[ignore = "needs a graphics card"]
+fn the_processor_plays_back() {
+    plays_back(Way::Processor, copy(1280, 720, 30, 3_500_000), WINDOW);
+}
+
+#[test]
+#[ignore = "needs a graphics card and a desk"]
+fn a_window_is_followed_while_it_changes_size_and_until_it_closes() {
+    let mut window = TestWindow::open(WINDOW.0 as i32, WINDOW.1 as i32);
+    let card = Arc::new(Card::open().unwrap());
+    let capture = Capture::start(card, window.source()).unwrap();
+    let size = || capture.picture().as_ref().map(|picture| picture.size);
+    wait("the first picture", || size() == Some(WINDOW));
+    for (width, height) in [(300, 400), (640, 200), (480, 270)] {
+        window.resize(width, height);
+        wait("the new size", || size() == Some((width as u32, height as u32)));
+    }
+    // Still, it says nothing: what's sent again is up to the pace.
+    window.stay_still(true);
+    std::thread::sleep(Duration::from_millis(200));
+    let count = capture.count();
+    std::thread::sleep(Duration::from_millis(300));
+    assert!(capture.count() - count <= 1);
+    assert!(!capture.gone());
+    window.close();
+    wait("it's gone", || capture.gone());
+}
+
+#[test]
+#[ignore = "needs a graphics card and a desk"]
+fn a_small_picture_of_a_window_has_its_colours_and_shape() {
+    let window = TestWindow::open(WINDOW.0 as i32, WINDOW.1 as i32);
+    let small = Photographer::new()
+        .unwrap()
+        .picture(window.source(), (320, 180))
+        .unwrap();
+    assert_eq!((small.width, small.height), (320, 180));
+    assert_eq!(small.points.len(), 320 * 180 * 4);
+    for (i, colour) in CORNERS.into_iter().enumerate() {
+        let (x, y) = (80 + i % 2 * 160, 30 + i / 2 * 120);
+        let at = (y * 320 + x) * 4;
+        let seen = &small.points[at..at + 4];
+        let far = seen
+            .iter()
+            .zip(colour)
+            .map(|(one, other)| one.abs_diff(other))
+            .max();
+        assert!(far <= Some(6), "{seen:?} and not {colour:?}");
+        assert_eq!(seen[3], 255);
+    }
+}
+
+#[test]
+fn what_is_not_there_is_an_error() {
+    let gone = Source::Window(crate::sources::WindowId(0x7fff_fff0));
+    if let Ok(card) = Card::open() {
+        assert!(Capture::start(Arc::new(card), gone).is_err());
+    }
+}
+
+#[test]
+fn the_list_never_has_our_own_windows() {
+    let own = std::process::id();
+    let list = windows();
+    assert!(list.iter().all(|window| window.id.process() != Some(own)));
+    assert!(
+        list.iter()
+            .all(|window| !window.title.trim().is_empty() && !window.program.is_empty())
+    );
+    let sizes = screens().into_iter().map(|screen| screen.size);
+    assert!(sizes.into_iter().all(|(width, height)| width > 0 && height > 0));
+}

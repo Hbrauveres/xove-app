@@ -7490,6 +7490,19 @@ dependencies = [
 ]
 
 [[package]]
+name = "xove-share"
+version = "0.0.0"
+dependencies = [
+ "anyhow",
+ "cc",
+ "futures-util",
+ "livekit",
+ "tokio",
+ "windows",
+ "xove-core",
+]
+
+[[package]]
 name = "yazi"
 version = "0.2.2"
 source = "registry+https://github.com/rust-lang/crates.io-index"

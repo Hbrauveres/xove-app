@@ -1,5 +1,5 @@
 [workspace]
-members = ["core", "app", "design"]
+members = ["core", "app", "design", "share"]
 resolver = "3"
 
 [workspace.package]
