@@ -9,7 +9,6 @@ mod page;
 
 pub use banner::whole as whole_banner;
 pub use card::has_graphics_card;
-pub use logo::small_logo;
 pub use moves::{Look, Mood};
 pub use page::{Goes, PageDrawn, PageWanted};
 
@@ -359,10 +358,6 @@ impl Background {
 macro_rules! background_of {
     ($window:expr) => {{
         use slint::Global as _;
-        Squares::get($window).on_logo(|point, across, open, came| {
-            let sides = [point, across].map(|side| side.clamp(1, 64) as u32);
-            slint::Image::from_rgba8_premultiplied($crate::small_logo(sides[0], sides[1], open, came))
-        });
         let background = $crate::Background::behind(
             $window,
             |window| {
