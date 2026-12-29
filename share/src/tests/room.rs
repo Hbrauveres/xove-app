@@ -134,7 +134,8 @@ async fn everything_changes_without_the_track_changing() {
     let end = Instant::now() + Duration::from_secs(5);
     loop {
         let seen = next(&mut video).await;
-        if seen.at(300, 540)[1] < 20 {
+        // A corner of the first window, and beside this one. Lower down, the first one's number is black here and there.
+        if seen.at(100, 100).iter().all(|one| *one < 20) {
             break seen.shows((300, 300));
         }
         assert!(Instant::now() < end, "the other window never came");

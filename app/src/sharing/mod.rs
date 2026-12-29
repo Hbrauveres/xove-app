@@ -481,7 +481,7 @@ mod tests {
         show(&window, Stand::Live(Source::Window(WindowId(5)), choice));
         settle();
         assert_eq!((sharing.get_shared().as_str(), chosen(&window)), ("w5", choice));
-        assert!(there(&window, "Share my screen").is_none() && there(&window, "Change").is_some());
+        assert!(there(&window, "Share my screen").is_none() && there(&window, "Change window").is_some());
         press(&window, "Stop sharing");
         assert!(matches!(asked.try_recv(), Ok(Ask::Stop)));
         show(&window, Stand::Not);

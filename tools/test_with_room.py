@@ -5,13 +5,13 @@ The command gets XOVE_TEST_LIVEKIT_URL and, for each room and person the tests n
 import base64
 import hashlib
 import hmac
+import http.client
 import json
 import os
 import secrets
 import subprocess
 import sys
 import time
-import urllib.request
 
 IMAGE = os.environ.get("XOVE_TEST_LIVEKIT_IMAGE", "livekit/livekit-server:v1.13.7")
 PORT, TCP, UDP = 17890, 17891, 17892
@@ -47,9 +47,11 @@ def main() -> int:
     try:
         for _ in range(100):
             try:
-                urllib.request.urlopen(f"http://127.0.0.1:{PORT}", timeout=1).close()
+                door = http.client.HTTPConnection("127.0.0.1", PORT, timeout=1)
+                door.request("GET", "/")
+                door.getresponse()
                 break
-            except OSError:
+            except (OSError, http.client.HTTPException):
                 time.sleep(0.1)
         given = {f"XOVE_TEST_{room}_{who}": token(key, secret, who, room) for room in ROOMS for who in PEOPLE}
         given["XOVE_TEST_LIVEKIT_URL"] = f"ws://127.0.0.1:{PORT}"

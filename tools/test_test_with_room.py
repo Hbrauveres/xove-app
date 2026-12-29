@@ -26,7 +26,7 @@ class Token(unittest.TestCase):
 class Server(unittest.TestCase):
     def test_stops_its_own_server_even_when_the_command_breaks(self):
         with patch.object(test_with_room.subprocess, "run") as run, \
-                patch.object(test_with_room.urllib.request, "urlopen"), \
+                patch.object(test_with_room.http.client, "HTTPConnection"), \
                 patch.object(test_with_room.sys, "argv", ["it", "a-command"]):
             started = run.return_value
             started.stdout = "its-id\n"

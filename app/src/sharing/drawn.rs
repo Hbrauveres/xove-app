@@ -144,7 +144,7 @@ fn pictures_of_the_picker() {
                 wait(500).await;
                 let open = !["button", "live"].contains(&name);
                 if open {
-                    press(&window, if live { "Change" } else { "Share my screen" });
+                    press(&window, if live { "Change window" } else { "Share my screen" });
                 }
                 wait(700).await;
                 let picture = window.window().take_snapshot().unwrap();
