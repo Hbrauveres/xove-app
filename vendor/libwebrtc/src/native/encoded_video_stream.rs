@@ -1,3 +1,5 @@
+// Added for xove-app in December 2026: vendor/README.md says what.
+
 // Copyright 2026 LiveKit, Inc.
 //
 // Licensed under the Apache License, Version 2.0 (the "License");

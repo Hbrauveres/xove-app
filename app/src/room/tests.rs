@@ -5,6 +5,8 @@ use crate::{
     streams::Feeds,
 };
 use i_slint_backend_testing::{ElementHandle, mock_elapsed_time};
+use slint::platform::{PointerEventButton, WindowEvent};
+use std::sync::{Arc, Mutex};
 use xove_core::live;
 
 /// A room with these people and streams, such as "BIA screen,LEO camera". Hugo, me, is in it.
@@ -58,6 +60,8 @@ struct Watched {
     window: AppWindow,
     inside: Inside,
     wanted: watch::Receiver<Wanted>,
+    /// What the API was told.
+    told: Arc<Mutex<Vec<made_up::Asked>>>,
     _work: tokio::runtime::Runtime,
 }
 
@@ -74,7 +78,7 @@ impl Watched {
         window.set_open("SOFA".into());
         window.set_may_invite(true);
         let work = tokio::runtime::Runtime::new().unwrap();
-        let (api, _) = made_up::api(|_| made_up::Answer::no(404));
+        let (api, told) = made_up::api(|_| made_up::Answer::no(404));
         let (core, _following) = live::start(api.clone());
         let (wants, wanted) = watch::channel(Wanted::default());
         let screen = Screen::new(&Feeds::default());
@@ -83,6 +87,7 @@ impl Watched {
             window,
             inside,
             wanted,
+            told,
             _work: work,
         }
     }
@@ -117,6 +122,37 @@ impl Watched {
         all.sort_by(|one, other| one.0.cmp(&other.0));
         all
     }
+}
+
+/// The mouse goes from the middle of one thing to a place, with its button down.
+fn drag(window: &AppWindow, from: &str, to: [f32; 2]) {
+    let piece = ElementHandle::find_by_accessible_label(window, from)
+        .next()
+        .expect(from);
+    let (at, size) = (piece.absolute_position(), piece.size());
+    let start = [at.x + size.width / 2.0, at.y + size.height / 2.0];
+    let button = PointerEventButton::Left;
+    let place = |part: f32| {
+        let [x, y] = [0, 1].map(|side| start[side] + (to[side] - start[side]) * part);
+        slint::LogicalPosition::new(x, y)
+    };
+    let window = window.window();
+    window.dispatch_event(WindowEvent::PointerMoved { position: place(0.0) });
+    window.dispatch_event(WindowEvent::PointerPressed {
+        position: place(0.0),
+        button,
+    });
+    for step in 1..=5 {
+        window.dispatch_event(WindowEvent::PointerMoved {
+            position: place(step as f32 / 5.0),
+        });
+    }
+    settle();
+    window.dispatch_event(WindowEvent::PointerReleased {
+        position: place(1.0),
+        button,
+    });
+    settle();
 }
 
 fn settle() {
@@ -212,7 +248,7 @@ fn the_other_thing_they_share_is_in_the_corner() {
         let position = slint::LogicalPosition::new(x, 300.0);
         room.window
             .window()
-            .dispatch_event(slint::platform::WindowEvent::PointerMoved { position });
+            .dispatch_event(WindowEvent::PointerMoved { position });
         settle();
     };
     near(700.0);
@@ -284,4 +320,56 @@ fn how_loud_someone_is_and_the_quality_are_only_mine() {
     watching.invoke_set_quality("720".into());
     settle();
     assert_eq!(room.wanted.borrow().seen[0].quality, Quality::P720);
+}
+
+#[test]
+fn a_small_one_dragged_to_the_stage_is_beside_whats_there() {
+    let room = Watched::new();
+    let watching = Watching::get(&room.window);
+    room.show(&now("BIA screen,LEO camera", &["BIA", "LEO"]));
+    drag(&room.window, "Watch Leo's camera", [700.0, 640.0]);
+    assert!(!watching.get_many(), "let go outside, nothing happens");
+    drag(&room.window, "Watch Leo's camera", [700.0, 300.0]);
+    assert!(watching.get_many());
+    assert_eq!(watching.get_count(), 2);
+    watching.invoke_show_all(false);
+    settle();
+    let leo = ElementHandle::find_by_accessible_label(&room.window, "Watch Leo's camera")
+        .next()
+        .unwrap();
+    let at = leo.absolute_position();
+    drag(
+        &room.window,
+        "Watch Leo's camera",
+        [at.x + 30.0, at.y + 30.0].map(f32::round),
+    );
+    assert!(!watching.get_many());
+}
+
+#[test]
+fn the_api_hears_what_i_watch_and_again_after_a_cut() {
+    let room = Watched::new();
+    let mut now = now("BIA screen,LEO camera", &["BIA", "LEO"]);
+    let hears = |times: usize, last: &str| {
+        for _ in 0..200 {
+            let told = room.told.lock().unwrap();
+            if told.len() == times && told[times - 1].body.contains(last) {
+                return;
+            }
+            drop(told);
+            std::thread::sleep(Duration::from_millis(10));
+        }
+        panic!("never: {times}, {last}");
+    };
+    room.show(&now);
+    room.show(&now);
+    hears(1, "BIA");
+    press(&room.window, "Watch Leo's camera");
+    settle();
+    hears(2, "LEO");
+    now.link = Link::Cut;
+    room.show(&now);
+    now.link = Link::Live;
+    room.show(&now);
+    hears(3, "LEO");
 }

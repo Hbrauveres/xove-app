@@ -95,6 +95,9 @@ component Small inherits Rectangle {
     }
     // What can be done with it without putting it on the stage. It stays while the mouse is on its way there.
     private property <bool> near: (press.pointed || press.ringed || bridge.has-hover || sound.near || swap.near || many.near) && !press.moving;
+    // Hidden, they'd still answer the mouse on its way over the stage.
+    private property <bool> open;
+    changed near => { root.open = root.near; }
     bridge := TouchArea {
         enabled: press.pointed || root.near;
         x: 0;
@@ -103,7 +106,8 @@ component Small inherits Rectangle {
         height: RoomSizes.small-tools * root.part + root.behind;
     }
     tools := HorizontalLayout {
-        opacity: root.near ? 1 : 0;
+        visible: root.open || self.opacity > 0;
+        opacity: root.open ? 1 : 0;
         animate opacity { duration: Motion.touch; }
         x: (front.width - self.preferred-width) / 2;
         y: -RoomSizes.small-tools * root.part;
