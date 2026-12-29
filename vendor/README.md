@@ -12,4 +12,6 @@ Three of [LiveKit's Rust libraries](https://github.com/livekit/rust-sdks), as pu
 - **How loud each sound is played** (`libwebrtc`, `webrtc-sys`): `RtcAudioTrack::set_volume`. WebRTC has it, and the Rust side didn't show it.
 - **The first one is always on** (`livekit`): `src/rtc_engine/lk_runtime.rs`.
 
+Their `Cargo.toml` files also have `warnings = "allow"`: what the compiler thinks of them isn't ours to fix.
+
 `Cargo.toml` at the top uses these instead of the published ones. When LiveKit publishes the first change, this folder can go, once the volume has a way of its own.
