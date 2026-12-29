@@ -1,3 +1,5 @@
+// Changed for xove-app in December 2026: vendor/README.md says what.
+
 /*
  * Copyright 2025 LiveKit, Inc.
  *
