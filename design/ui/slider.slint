@@ -12,11 +12,17 @@ export component Slider inherits Rectangle {
     // How the value is said.
     in property <string> said: root.value;
     in property <bool> off;
+    // Off for a part of a bigger piece that has the keyboard itself.
+    in property <bool> alone: true;
+    out property <bool> pointed: touch.has-hover;
     // What it should become. Whoever owns the value changes it.
     callback asks(value: float);
     private property <float> part: Scene.part;
     private property <float> along: root.most > root.least ? clamp((root.value - root.least) / (root.most - root.least), 0, 1) : 0;
-    private property <length> way: root.width - knob.width;
+    // The biggest that the knob gets, for its middle to go the same way at any size.
+    private property <length> room: Sizes.slider-knob-pointed * root.part;
+    private property <length> way: root.width - root.room;
+    private property <length> middle: root.along * root.way + root.room / 2;
 
     height: Sizes.slider * root.part;
     horizontal-stretch: 1;
@@ -50,14 +56,16 @@ export component Slider inherits Rectangle {
         background: Colours.line;
         Rectangle {
             x: 0;
-            width: knob.x + knob.width / 2;
+            width: root.middle;
             border-radius: parent.border-radius;
             background: Colours.white;
         }
     }
     knob := Rectangle {
-        x: root.along * root.way;
-        width: Sizes.slider-knob * root.part;
+        private property <bool> big: !root.off && (touch.has-hover || touch.pressed || (keys.has-focus && Keyboard.in-use));
+        x: root.middle - self.width / 2;
+        width: (self.big ? Sizes.slider-knob-pointed : Sizes.slider-knob) * root.part;
+        animate width { duration: Motion.touch; easing: ease-out; }
         height: self.width;
         border-radius: self.width / 2;
         background: Colours.shade(Colours.white-shades, touch.has-hover, touch.pressed);
@@ -74,9 +82,11 @@ export component Slider inherits Rectangle {
         pointer-event(event) => {
             if event.kind == PointerEventKind.down {
                 Keyboard.in-use = false;
-                keys.focus();
-                let on = self.mouse-x >= knob.x && self.mouse-x <= knob.x + knob.width;
-                self.taken = on ? self.mouse-x - knob.x : knob.width / 2;
+                if root.alone {
+                    keys.focus();
+                }
+                let from = self.mouse-x - root.middle;
+                self.taken = root.room / 2 + (abs(from) <= root.room / 2 ? from : 0px);
                 self.drag();
             }
         }
@@ -84,7 +94,7 @@ export component Slider inherits Rectangle {
     }
     keys := FocusScope {
         focus-on-click: false;
-        enabled: !root.off;
+        enabled: !root.off && root.alone;
         focus-gained(reason) => {
             if reason == FocusReason.tab-navigation {
                 Keyboard.in-use = true;

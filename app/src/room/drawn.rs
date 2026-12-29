@@ -177,6 +177,13 @@ fn pictures_of_the_room() {
                 wait(900).await;
                 match name {
                     "settings" => press(&window, "Stream settings"),
+                    "corner" => {
+                        let [x, y, across, down] = place(&window, "Its size");
+                        let position = slint::LogicalPosition::new(x + across / 2.0, y + down / 2.0);
+                        window
+                            .window()
+                            .dispatch_event(WindowEvent::PointerMoved { position });
+                    }
                     "person" => press(&window, "Davi"),
                     // On its way back to the row, not let go yet.
                     "back" | "lift" => {

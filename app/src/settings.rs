@@ -1,5 +1,5 @@
 //! What a person chose about the window, on this PC, in a small file beside the one with its place.
-use crate::{AppWindow, Scene, Watching, place};
+use crate::{AppWindow, RoomSizes, Scene, Watching, place};
 use serde::{Deserialize, Serialize};
 use slint::{ComponentHandle, Global};
 use std::{
@@ -17,8 +17,12 @@ struct Settings {
     mouse_effect: bool,
     /// The light around the stage has the stream's colours.
     stage_glow: bool,
+    /// How strong that light is, in hundredths of the most.
+    glow_level: u8,
     /// The room's people are only their faces.
     people_folded: bool,
+    /// How much of the stage's width the small one in its corner takes, in hundredths.
+    corner_size: u8,
 }
 
 impl Default for Settings {
@@ -26,7 +30,9 @@ impl Default for Settings {
         Self {
             mouse_effect: false,
             stage_glow: true,
+            glow_level: 50,
             people_folded: false,
+            corner_size: 24,
         }
     }
 }
@@ -45,7 +51,11 @@ pub fn follow(window: &AppWindow, file: Option<PathBuf>) {
     let watching = Watching::get(window);
     Scene::get(window).set_follows_mouse(settings.get().mouse_effect);
     watching.set_glow(settings.get().stage_glow);
+    watching.set_glow_level(f32::from(settings.get().glow_level.min(100)) / 100.0);
     watching.set_folded(settings.get().people_folded);
+    let sizes = RoomSizes::get(window);
+    let size = f32::from(settings.get().corner_size) / 100.0;
+    watching.set_corner_size(size.clamp(sizes.get_corner_least(), sizes.get_corner_most()));
     let write = move |settings: Settings| {
         if let Err(error) = place::write(&file, &settings) {
             eprintln!("The settings weren't saved: {error}");
@@ -65,7 +75,9 @@ pub fn follow(window: &AppWindow, file: Option<PathBuf>) {
         let watching = Watching::get(&window);
         settings.set(Settings {
             stage_glow: watching.get_glow(),
+            glow_level: (watching.get_glow_level() * 100.0).round() as u8,
             people_folded: watching.get_folded(),
+            corner_size: (watching.get_corner_size() * 100.0).round() as u8,
             ..settings.get()
         });
         write(settings.get());
@@ -99,11 +111,28 @@ mod tests {
         assert!(watching.get_glow() && !watching.get_folded());
         watching.set_glow(false);
         watching.set_folded(true);
+        assert_eq!(
+            (watching.get_corner_size(), watching.get_glow_level()),
+            (0.24, 0.5)
+        );
+        watching.set_glow_level(0.8);
+        watching.set_corner_size(0.4);
         watching.invoke_kept();
         window.invoke_set_mouse_effect(true);
         let (window, on) = follows(&file);
         let watching = Watching::get(&window);
         assert!(on && !watching.get_glow() && watching.get_folded());
+        assert_eq!(
+            (watching.get_corner_size(), watching.get_glow_level()),
+            (0.4, 0.8)
+        );
+        fs::write(&file, r#"{"corner_size":200}"#).unwrap();
+        let (window, _) = follows(&file);
+        assert_eq!(
+            Watching::get(&window).get_corner_size(),
+            0.45,
+            "never past the most"
+        );
         fs::write(&file, "broken").unwrap();
         assert!(!follows(&file).1);
     }

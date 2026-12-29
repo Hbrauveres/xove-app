@@ -15,7 +15,7 @@ export component Light inherits Rectangle {
     // The light has as many parts as the picture's shape gives it, and it's stretched with it.
     private property <float> across: root.shape >= 16 / 9 ? RoomSizes.light-across : RoomSizes.light-down * root.shape;
     private property <float> down: root.shape >= 16 / 9 ? RoomSizes.light-across / root.shape : RoomSizes.light-down;
-    private property <float> shown: root.on && root.moving.light.width > 0 ? RoomSizes.light : 0;
+    private property <float> shown: root.on && root.moving.light.width > 0 ? RoomSizes.light * Watching.glow-level : 0;
     animate shown { duration: Motion.light; easing: ease-out; }
     if root.shown > 0: Image {
         width: root.wide * (1 + 2 * RoomSizes.light-around / root.across);
@@ -235,7 +235,10 @@ component Big inherits Placed {
                 { kind: EntryKind.option, id: "1080", text: "1080p", on: Watching.quality == "1080" },
                 { kind: EntryKind.option, id: "720", text: "720p", on: Watching.quality == "720" },
                 { kind: EntryKind.toggle, id: "glow", text: @tr("Stage glow"), icon: Icons.sliders, under: @tr("colours around the stream"), on: Watching.glow, line: true },
+                { kind: EntryKind.slider, id: "glow-level", text: @tr("Stage glow's strength"), off: !Watching.glow },
             ];
+            level: Watching.glow-level;
+            asks-level(level) => { Watching.set-glow-level(level); }
             chosen(id) => {
                 if id == "glow" {
                     Watching.set-glow(!Watching.glow);
@@ -270,13 +273,26 @@ component Corner inherits Rectangle {
     private property <length> low: root.parent-tall - self.height - root.away - (RoomSizes.pill + Space.small) * root.part;
     private property <length> high: root.away + (Watching.corner-right ? 0px : (RoomSizes.pill + Space.small) * root.part);
     private property <length> right: root.parent-wide - self.width - root.away;
-    // As big as it fits there, with nothing left around it.
-    private property <float> shape: Watching.corner-moving.shape > 0 ? Watching.corner-moving.shape : RoomSizes.corner-wide / RoomSizes.corner-tall;
-    width: min(RoomSizes.corner-wide, RoomSizes.corner-tall * root.shape) * root.part;
+    // A part of the stage, with nothing left around it. A narrow one is as tall as a wide one would be.
+    private property <float> shape: Watching.corner-moving.shape > 0 ? Watching.corner-moving.shape : 16 / 9;
+    private property <float> narrow: min(1, root.shape * 9 / 16);
+    // Its free corner stays under the mouse, as near as its shape lets it.
+    private property <length> pulled-x: Watching.corner-right ? -grip.moved-x : grip.moved-x;
+    private property <length> pulled-y: Watching.corner-low ? -grip.moved-y : grip.moved-y;
+    private property <float> asked: (root.pulled-x + root.pulled-y / root.shape) / (1 + 1 / (root.shape * root.shape)) / (root.parent-wide * root.narrow);
+    private property <float> size: grip.moving ? root.within(Watching.corner-size + root.asked) : Watching.corner-size;
+    pure function within(size: float) -> float { clamp(size, RoomSizes.corner-least, RoomSizes.corner-most) }
+    function step(by: float) { Watching.set-corner-size(root.within(Watching.corner-size + by)); }
+    width: root.parent-wide * root.size * root.narrow;
     height: self.width / root.shape;
-    x: root.held ? clamp((Watching.corner-right ? root.right : root.away) + press.moved-x, root.away, root.right) : Watching.corner-right ? root.right : root.away;
-    y: root.held ? clamp((Watching.corner-low ? root.low : root.high) + press.moved-y, root.away, root.parent-tall - self.height - root.away) : Watching.corner-low ? root.low : root.high;
-    animate x, y { duration: root.held || !Watching.glides ? 0ms : Motion.flip; easing: ease-out-quart; }
+    // How far along its ways it is: what glides, so that its fixed corner stays where it is while its size changes.
+    private property <length> way: max(1px, root.right - root.away);
+    private property <length> fall: max(1px, root.low - root.high);
+    private property <float> across: root.held ? clamp((Watching.corner-right ? root.right : root.away) + press.moved-x - root.away, 0px, root.way) / root.way : Watching.corner-right ? 1 : 0;
+    private property <float> down: root.held ? (clamp((Watching.corner-low ? root.low : root.high) + press.moved-y, root.away, root.parent-tall - self.height - root.away) - root.high) / root.fall : Watching.corner-low ? 1 : 0;
+    x: root.away + root.across * root.way;
+    y: root.high + root.down * root.fall;
+    animate across, down { duration: root.held || !Watching.glides ? 0ms : Motion.flip; easing: ease-out-quart; }
     border-radius: RoomSizes.corner-corner * root.part;
     background: Colours.panel;
     drop-shadow-color: Colours.shadow;
@@ -295,8 +311,61 @@ component Corner inherits Rectangle {
             Watching.set-corner(root.x + root.width / 2 > root.parent-wide / 2, root.y + root.height / 2 > root.parent-tall / 2);
         }
     }
-    if root.awake || press.pointed: FadesIn {
-        x: parent.width - self.width - Space.tiny * root.part;
+    // Pulled by the corner that points into the stage.
+    private property <bool> grip-right: !Watching.corner-right;
+    private property <bool> grip-low: !Watching.corner-low;
+    if root.awake || press.pointed || grip.pointed || grip.moving || grip.ringed: FadesIn {
+        x: root.grip-right ? parent.width - self.width : 0px;
+        y: root.grip-low ? parent.height - self.height : 0px;
+        width: RoomSizes.corner-grip * root.part;
+        height: self.width;
+        clip: true;
+        // The edge itself, thicker around that corner.
+        Rectangle {
+            x: root.grip-right ? parent.width - self.width : 0px;
+            y: root.grip-low ? parent.height - self.height : 0px;
+            width: 2 * parent.width;
+            height: self.width;
+            border-radius: root.border-radius;
+            border-width: RoomSizes.corner-grip-line * root.part;
+            border-color: grip.pointed || grip.moving ? Colours.white : Colours.white.with-alpha(0.6);
+            animate border-color { duration: Motion.touch; }
+        }
+    }
+    Rectangle {
+        x: root.grip-right ? parent.width - self.width : 0px;
+        y: root.grip-low ? parent.height - self.height : 0px;
+        width: RoomSizes.corner-grip * root.part;
+        height: self.width;
+        accessible-role: slider;
+        accessible-label: @tr("Its size");
+        accessible-value: Math.round(Watching.corner-size * 100);
+        accessible-value-minimum: RoomSizes.corner-least * 100;
+        accessible-value-maximum: RoomSizes.corner-most * 100;
+        accessible-value-step: RoomSizes.corner-step * 100;
+        accessible-action-increment => { root.step(RoomSizes.corner-step); }
+        accessible-action-decrement => { root.step(-RoomSizes.corner-step); }
+        grip := Press {
+            corner: RoomSizes.corner-corner * root.part;
+            moves: true;
+            cursor: Watching.corner-right != Watching.corner-low ? MouseCursor.nesw-resize : MouseCursor.nwse-resize;
+            let-go(x, y) => { Watching.set-corner-size(root.size); }
+            key(event) => {
+                if event.text == Key.UpArrow || event.text == Key.RightArrow {
+                    root.step(RoomSizes.corner-step);
+                    return accept;
+                }
+                if event.text == Key.DownArrow || event.text == Key.LeftArrow {
+                    root.step(-RoomSizes.corner-step);
+                    return accept;
+                }
+                reject
+            }
+        }
+    }
+    if root.awake || press.pointed || grip.pointed: FadesIn {
+        // Never on the corner that it's pulled by.
+        x: root.grip-right && !root.grip-low ? Space.tiny * root.part : parent.width - self.width - Space.tiny * root.part;
         y: Space.tiny * root.part;
         width: tools.preferred-width;
         height: tools.preferred-height;

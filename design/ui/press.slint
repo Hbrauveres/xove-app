@@ -58,6 +58,8 @@ export component Press inherits Rectangle {
     in property <Pose> pose;
     in property <length> corner;
     in property <length> ring-gap: Sizes.ring-gap;
+    // What the mouse looks like over it.
+    in property <MouseCursor> cursor;
     // Off for a part of a bigger piece that has the keyboard itself.
     in property <bool> alone: true;
     // A click on it leaves the keyboard where it is.
@@ -103,6 +105,7 @@ export component Press inherits Rectangle {
 
     touch := TouchArea {
         enabled: !root.off;
+        mouse-cursor: root.cursor;
         pointer-event(event) => {
             if event.kind == PointerEventKind.down {
                 Keyboard.in-use = false;
@@ -125,8 +128,11 @@ export component Press inherits Rectangle {
             }
         }
         moved => {
-            root.moved-x = self.absolute-position.x + self.mouse-x - root.from-x;
-            root.moved-y = self.absolute-position.y + self.mouse-y - root.from-y;
+            // Both before either is told: the piece may move or grow as soon as it knows one.
+            let x = self.absolute-position.x + self.mouse-x - root.from-x;
+            let y = self.absolute-position.y + self.mouse-y - root.from-y;
+            root.moved-x = x;
+            root.moved-y = y;
             if root.moves && !root.moving && (abs(root.moved-x) > Sizes.drags || abs(root.moved-y) > Sizes.drags) {
                 root.moving = true;
             }

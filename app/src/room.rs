@@ -38,6 +38,8 @@ const RESIZED: Duration = Duration::from_millis(150);
 /// A little longer than each takes.
 const GLIDES: Duration = Duration::from_millis(420);
 const LEAVES: Duration = Duration::from_millis(230);
+/// A slider that moved is written down once it rests this long.
+const RESTS: Duration = Duration::from_millis(400);
 const SECOND: Duration = Duration::from_secs(1);
 
 #[derive(Clone)]
@@ -287,6 +289,18 @@ impl Inside {
             watching.invoke_kept();
             this.follow();
         });
+        let (shown, writes) = (window.as_weak(), Timer::default());
+        watching.on_set_glow_level(move |level| {
+            let Some(window) = shown.upgrade() else { return };
+            Watching::get(&window).set_glow_level(level);
+            // Written once it rests, not at every step of the way.
+            let shown = window.as_weak();
+            writes.start(TimerMode::SingleShot, RESTS, move || {
+                if let Some(window) = shown.upgrade() {
+                    Watching::get(&window).invoke_kept();
+                }
+            });
+        });
         let (this, shown) = (self.clone(), window.as_weak());
         watching.on_set_folded(move |folded| {
             let Some(window) = shown.upgrade() else { return };
@@ -302,6 +316,13 @@ impl Inside {
             let watching = Watching::get(&window);
             watching.set_corner_right(right);
             watching.set_corner_low(low);
+        });
+        let shown = window.as_weak();
+        watching.on_set_corner_size(move |size| {
+            let Some(window) = shown.upgrade() else { return };
+            let watching = Watching::get(&window);
+            watching.set_corner_size(size);
+            watching.invoke_kept();
         });
         let (this, shown) = (self.clone(), window.as_weak());
         watching.on_sized(
