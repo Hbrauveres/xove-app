@@ -141,7 +141,7 @@ Its pieces are the app's own, in `app/ui/room/`. Their sizes are in `RoomSizes`.
 - **What's over a video sits on dark glass** (`Glass`), and leaves soon after the mouse rests. It stays while the keyboard is in use.
 - **White outlines the small one that's on the stage.**
 - **Side by side, each is as big as they all fit.** A tile glides to its new place when one comes or goes, and never because the window changes size.
-- **The small one in the stage's corner** takes a part of the stage's width, and grows with it. It's dragged to any of the four corners, and pulled by the one that points into the stage, where its edge is thicker, to be bigger or smaller. Its shape never changes, and its size is kept.
+- **The small one over the stage** (`room/corner.slint`) goes anywhere on it, at any size, and never past its edge. Any side or corner pulls it, the opposite one stays where it is, and its shape never changes. Under the mouse it rises a little, with a shadow, a thin line, its two buttons and a grip cut into its lower left; without it there's only the picture. Folded, it glides into a round button in the stage's corner, isn't downloaded, and opens again where it was. The arrows move it. Its place and size are kept, as parts of the stage.
 - **A small one can be dragged to the stage,** and a tile back to the row. What takes it says so before it's let go: in the row a place in dashes opens where it will be, the others move aside, and it lights up when the tile is over the row.
 - **With nobody sharing** there's the logo asleep, over the same cloth as Home's. The cloth is also behind the card that lets me in. It's calm around the words or the card (`CalmAround`), and fades when a stream takes the stage.
 

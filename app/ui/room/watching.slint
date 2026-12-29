@@ -80,9 +80,11 @@ export global Watching {
     in property <string> corner;
     in property <bool> corner-camera;
     in property <Moving> corner-moving;
-    // Where in the stage it is: the right, and the bottom.
-    in-out property <bool> corner-right: true;
-    in-out property <bool> corner-low;
+    // It's folded, with only its button on the stage.
+    in property <bool> corner-folded;
+    // Where on the stage it is, of the way there is to the right and down.
+    in-out property <float> corner-across: 1;
+    in-out property <float> corner-down;
     // How much of its width it takes. The person makes it bigger or smaller.
     in-out property <float> corner-size: 0.24;
     // Any stream at all.
@@ -105,7 +107,7 @@ export global Watching {
     callback take-out(id: string);
     pure callback row-place(id: string) -> RowPlace;
     callback show-all(many: bool);
-    callback hide-corner();
+    callback fold-corner(folded: bool);
     callback set-sound(id: string, on: bool);
     callback set-volume(id: string, volume: float);
     // Of a person: their screen's sound and their voice.
@@ -118,8 +120,7 @@ export global Watching {
     callback set-glow(on: bool);
     callback set-glow-level(level: float);
     callback set-folded(folded: bool);
-    callback set-corner(right: bool, low: bool);
-    callback set-corner-size(size: float);
+    callback set-corner(across: float, down: float, size: float);
     // How big the places of the streams are now.
     callback sized(big-wide: length, big-tall: length, small-wide: length, small-tall: length, corner-wide: length, corner-tall: length);
     pure callback tile(count: int, place: int, width: length, height: length, gap: length) -> TileAt;
@@ -170,13 +171,17 @@ export global RoomSizes {
     out property <length> small-behind: 5px;
     out property <length> small-ring: 2px;
     out property <length> small-tools: 40px;
-    // The small one in the stage's corner: how much of the stage's width it takes, at least and at most, and each step
-    // of the keyboard.
+    // The small one over the stage: how much of the stage's width it takes at least, and each step of the keyboard.
     out property <float> corner-least: 0.14;
-    out property <float> corner-most: 0.45;
-    out property <float> corner-step: 0.04;
-    out property <length> corner-grip: 24px;
-    out property <length> corner-grip-line: 3px;
+    out property <float> corner-step: 0.05;
+    // How far in from its edge it's pulled by, and its grip, with the light on the grip's lower edge.
+    out property <length> corner-edge: 10px;
+    out property <length> corner-grip: 11px;
+    out property <length> corner-grip-edge: 0.7px;
+    // Under the mouse: how much it grows on each side, and its shadow.
+    out property <length> corner-lift: 4px;
+    out property <length> corner-shadow: 30px;
+    out property <length> corner-shadow-down: 12px;
     out property <length> corner-corner: 12px;
     out property <length> view-wide: 34px;
     out property <length> view-tall: 30px;

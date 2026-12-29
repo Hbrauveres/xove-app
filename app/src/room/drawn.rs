@@ -109,6 +109,8 @@ fn pictures_of_the_room() {
                 "stage",
                 "awake",
                 "corner",
+                "corner-free",
+                "corner-away",
                 "folded",
                 "many",
                 "two",
@@ -131,7 +133,7 @@ fn pictures_of_the_room() {
                 let watching = Watching::get(&window);
                 let streams = match name {
                     "one" => "BIA screen",
-                    "corner" => "BIA screen,LEO camera,BIA camera",
+                    "corner" | "corner-free" | "corner-away" => "BIA screen,LEO camera,BIA camera",
                     "many" | "back" => "BIA screen,LEO camera,RAFA screen,GIL screen,BIA camera,NINA screen",
                     "empty" | "empty-folded" | "out" | "waiting" | "offered" => "",
                     "loading" => "DAVI screen,LEO camera",
@@ -159,6 +161,12 @@ fn pictures_of_the_room() {
                 watching.invoke_set_folded(name.ends_with("folded"));
                 watching.invoke_pick("BIA screen".into());
                 inside.show(&window, &now, &Pictures::default());
+                watching.invoke_fold_corner(name == "corner-away");
+                if name == "corner-free" {
+                    watching.invoke_set_corner(0.3, 0.7, 0.38);
+                } else {
+                    watching.invoke_set_corner(1.0, 0.0, 0.24);
+                }
                 match name {
                     "many" | "back" => watching.invoke_show_all(true),
                     "two" | "lift" => watching.invoke_add("LEO camera".into()),
@@ -166,18 +174,18 @@ fn pictures_of_the_room() {
                     _ => {}
                 }
                 let middle = slint::LogicalPosition::new(wide * 0.6, tall * 0.4);
-                window
-                    .window()
-                    .dispatch_event(if ["awake", "corner", "filled"].contains(&name) {
+                window.window().dispatch_event(
+                    if ["awake", "corner", "corner-away", "filled"].contains(&name) {
                         WindowEvent::PointerMoved { position: middle }
                     } else {
                         WindowEvent::PointerExited
-                    });
+                    },
+                );
                 wait(900).await;
                 match name {
                     "settings" => press(&window, "Stream settings"),
                     "corner" => {
-                        let [x, y, across, down] = place(&window, "Its size");
+                        let [x, y, across, down] = place(&window, "Their camera, over the stage");
                         let position = slint::LogicalPosition::new(x + across / 2.0, y + down / 2.0);
                         window
                             .window()

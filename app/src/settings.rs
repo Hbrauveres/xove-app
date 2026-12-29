@@ -21,8 +21,10 @@ struct Settings {
     glow_level: u8,
     /// The room's people are only their faces.
     people_folded: bool,
-    /// How much of the stage's width the small one in its corner takes, in hundredths.
+    /// How much of the stage's width the small one over it takes, in hundredths.
     corner_size: u8,
+    /// Where it is, in thousandths of the way there is to the right and down.
+    corner_at: [u16; 2],
 }
 
 impl Default for Settings {
@@ -33,6 +35,7 @@ impl Default for Settings {
             glow_level: 50,
             people_folded: false,
             corner_size: 24,
+            corner_at: [1000, 0],
         }
     }
 }
@@ -55,7 +58,13 @@ pub fn follow(window: &AppWindow, file: Option<PathBuf>) {
     watching.set_folded(settings.get().people_folded);
     let sizes = RoomSizes::get(window);
     let size = f32::from(settings.get().corner_size) / 100.0;
-    watching.set_corner_size(size.clamp(sizes.get_corner_least(), sizes.get_corner_most()));
+    watching.set_corner_size(size.clamp(sizes.get_corner_least(), 1.0));
+    let [across, down] = settings
+        .get()
+        .corner_at
+        .map(|part| f32::from(part.min(1000)) / 1000.0);
+    watching.set_corner_across(across);
+    watching.set_corner_down(down);
     let write = move |settings: Settings| {
         if let Err(error) = place::write(&file, &settings) {
             eprintln!("The settings weren't saved: {error}");
@@ -78,6 +87,8 @@ pub fn follow(window: &AppWindow, file: Option<PathBuf>) {
             glow_level: (watching.get_glow_level() * 100.0).round() as u8,
             people_folded: watching.get_folded(),
             corner_size: (watching.get_corner_size() * 100.0).round() as u8,
+            corner_at: [watching.get_corner_across(), watching.get_corner_down()]
+                .map(|part| (part * 1000.0).round() as u16),
             ..settings.get()
         });
         write(settings.get());
@@ -117,6 +128,8 @@ mod tests {
         );
         watching.set_glow_level(0.8);
         watching.set_corner_size(0.4);
+        watching.set_corner_across(0.25);
+        watching.set_corner_down(0.75);
         watching.invoke_kept();
         window.invoke_set_mouse_effect(true);
         let (window, on) = follows(&file);
@@ -126,12 +139,16 @@ mod tests {
             (watching.get_corner_size(), watching.get_glow_level()),
             (0.4, 0.8)
         );
+        assert_eq!(
+            (watching.get_corner_across(), watching.get_corner_down()),
+            (0.25, 0.75)
+        );
         fs::write(&file, r#"{"corner_size":200}"#).unwrap();
         let (window, _) = follows(&file);
         assert_eq!(
             Watching::get(&window).get_corner_size(),
-            0.45,
-            "never past the most"
+            1.0,
+            "never past the stage"
         );
         fs::write(&file, "broken").unwrap();
         assert!(!follows(&file).1);
