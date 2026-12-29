@@ -71,9 +71,8 @@ export global Colours {
     out property <color> neon-good: #1fe57a;
     out property <color> neon-warning: #ffb31f;
     out property <color> neon-bad: #ff2f3d;
-    // LIVE as a sign: its glass, and its words.
+    // The dark glass behind what is live.
     out property <color> live-sign: #1a0509e0;
-    out property <color> live-sign-words: #ffd9dc;
     // How much of its colour the tube keeps, the rest being white; its light, in and out; and how much
     // of it the ones waiting lose.
     out property <float> toast-tube: 0.74;
@@ -175,7 +174,6 @@ export global Type {
     out property <TextStyle> home-letters: { family: root.display, size: 12px, weight: 700 };
     out property <TextStyle> home-name: { family: root.display, size: 15px, weight: 700 };
     out property <TextStyle> home-part: { family: root.body, size: 12px, weight: 500 };
-    out property <TextStyle> live-sign: { family: root.mono, size: 10px, weight: 500, spacing: 0.4px };
     out property <TextStyle> face-tiny: { family: root.body, size: 8px, weight: 600 };
     out property <TextStyle> face-mark: { family: root.body, size: 10px, weight: 600 };
     out property <TextStyle> face-medium: { family: root.body, size: 13px, weight: 600 };
@@ -213,9 +211,20 @@ export global Motion {
     out property <duration> home-settles: 680ms;
     // A neon sign comes on, and a code's boxes fill, one each.
     out property <duration> strikes: 900ms;
+    // The same, for the frame around the room I'm in and the bar's edge.
+    out property <duration> strikes-here: 700ms;
+    // What strikes for the first time springs up from nothing too.
+    out property <duration> springs: 350ms;
+    out property <easing> springs-way: cubic-bezier(0.3, 1.7, 0.5, 1);
     // Its light this far on its way: it blinks before it stays.
     public pure function strike(way: float) -> float {
-        way >= 1 ? 1 : way < 0.08 ? 0.9 : way < 0.26 ? 0.12 : way < 0.38 ? 1 : way < 0.55 ? 0.4 : 1
+        way < 0.08 ? way / 0.08 * 0.9
+            : way < 0.14 ? 0.9 - (way - 0.08) / 0.06 * 0.8
+            : way < 0.26 ? 0.1 + (way - 0.14) / 0.12 * 0.05
+            : way < 0.32 ? 0.15 + (way - 0.26) / 0.06 * 0.85
+            : way < 0.4 ? 1 - (way - 0.32) / 0.08 * 0.65
+            : way < 0.5 ? 0.35 + (way - 0.4) / 0.1 * 0.05
+            : way < 0.58 ? 0.4 + (way - 0.5) / 0.08 * 0.6 : 1
     }
     // A light that blinks on and `fades` out. Both are always read: Slint only moves what something was reading before.
     public pure function neon(on: bool, way: float, fades: float) -> float {
@@ -390,11 +399,6 @@ export global Sizes {
     out property <length> code-caret: 2px;
     out property <length> code-caret-side: 5px;
     out property <length> code-caret-side-large: 7px;
-    // The bar of what scrolls, and how wide the part is that takes the mouse.
-    out property <length> scroll-bar-least: 24px;
-    out property <length> scroll-bar: 4px;
-    out property <length> scroll-bar-touch-thin: 8px;
-    out property <length> scroll-bar-touch: 14px;
     // Xovê's name: the size that keeps its thin lines clear, and the one for a window almost as big as full HD, from
     // this part of it on.
     out property <float> word-grows: 0.9;
@@ -592,10 +596,11 @@ export global Sizes {
     out property <length> home-who: 21px;
     out property <length> home-who-corner: 6px;
     // LIVE, as a neon sign.
-    out property <length> live-sign: 17px;
-    out property <length> live-sign-corner: 6px;
-    out property <length> live-sign-tube: 1.5px;
-    out property <length> live-sign-glow: 9px;
+    out property <length> live-sign-in: 7.5px;
+    // Its picture, with room for the light round it.
+    out property <length> live-sign-width: 51.67px;
+    out property <length> live-sign-height: 30.83px;
+    out property <length> live-sign-light: 7.5px;
     // Home's two buttons, and their marks.
     out property <length> home-button: 32px;
     out property <length> home-button-side: 10px;

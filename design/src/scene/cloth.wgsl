@@ -32,12 +32,12 @@ fn cloth(at: vec2f, t: f32) -> f32 {
 }
 
 // Its own colour: a grey, a little lighter here and there.
-fn cloth_grey(at: vec2f, t: f32) -> vec3f {
-    return mix(
-        vec3f(150.0, 150.0, 160.0),
-        vec3f(205.0, 204.0, 210.0),
-        smoothstep(0.2, 0.8, noise(at / 420.0 + t * 0.02)),
-    ) / 255.0;
+fn cloth_grey(lighter: f32) -> vec3f {
+    return mix(vec3f(150.0, 150.0, 160.0), vec3f(205.0, 204.0, 210.0), lighter) / 255.0;
+}
+
+fn cloth_grey_at(at: vec2f, t: f32) -> f32 {
+    return smoothstep(0.2, 0.8, noise(at / 420.0 + t * 0.02));
 }
 
 // None in the title bar, which ends at `title`, and little by little under it.

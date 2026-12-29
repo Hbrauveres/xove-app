@@ -13,7 +13,8 @@ pub use banner::{Hsv, Kept, MOST, Palette, Random, Spot, colour, drawn, from_cod
 pub use beside::{fitted, glow_around, tone_of, tones_of};
 pub use home::{MOVED, Part, Plan, Seen, Spot as RoomSpot, Taken, Turns, WENT_LIVE, plan, without_colour};
 pub use scene::{
-    Background, Drawn, Goes, Look, Mood, PageDrawn, PageWanted, Wanted, small_logo, whole_banner,
+    Background, Drawn, Goes, Look, Mood, PageDrawn, PageWanted, Wanted, has_graphics_card, small_logo,
+    whole_banner,
 };
 pub use toasts::{Card, ToastLine, follow};
 
@@ -98,10 +99,10 @@ pub fn lights_of_roomed(window: &Roomed) {
         let grey = picture.to_rgba8_premultiplied().as_ref().map(without_colour);
         grey.map(Image::from_rgba8_premultiplied).unwrap_or_default()
     });
-    lights.on_fitted(|picture, points| {
+    lights.on_fitted(|picture, points, corner| {
         let small = picture
             .to_rgba8_premultiplied()
-            .map(|picture| fitted(&picture, points as usize));
+            .map(|picture| fitted(&picture, points as usize, corner as usize));
         small.map(Image::from_rgba8_premultiplied).unwrap_or_default()
     });
     lights.on_around(|picture| {

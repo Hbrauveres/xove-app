@@ -41,6 +41,49 @@ pub(super) const CLOTH: &str = include_str!("cloth.wgsl");
 const NUMBERS_FIRST: usize = 20;
 const VALUES: usize = NUMBERS_FIRST + PRESSES * 4;
 
+/// This computer has a graphics card for Direct3D 12. Without one Windows draws as a card would, on the processor, and a
+/// single picture of the window takes a second. `WGPU_ADAPTER_NAME` picks one by its name, as it does for Slint.
+#[cfg(windows)]
+pub fn has_graphics_card() -> bool {
+    use windows::Win32::Graphics::{
+        Direct3D::D3D_FEATURE_LEVEL_11_0,
+        Direct3D12::{D3D12CreateDevice, ID3D12Device},
+        Dxgi::{CreateDXGIFactory1, DXGI_ADAPTER_FLAG_SOFTWARE, IDXGIFactory1},
+    };
+    let name = std::env::var("WGPU_ADAPTER_NAME")
+        .unwrap_or_default()
+        .to_lowercase();
+    // SAFETY: it only asks for a new object, which is let go of by itself.
+    let Ok(cards) = (unsafe { CreateDXGIFactory1::<IDXGIFactory1>() }) else {
+        return false;
+    };
+    // SAFETY: a number past the last card is an error, and that's where it ends.
+    let cards = (0..).map_while(|at| unsafe { cards.EnumAdapters1(at) }.ok());
+    cards.into_iter().any(|card| {
+        // SAFETY: the card was just given by Windows.
+        let Ok(about) = (unsafe { card.GetDesc1() }) else {
+            return false;
+        };
+        let called = String::from_utf16_lossy(&about.Description).to_lowercase();
+        let by_hand = about.Flags & DXGI_ADAPTER_FLAG_SOFTWARE.0 as u32 != 0;
+        // SAFETY: with nowhere to put it nothing is made: it only says whether it could be.
+        let draws = || unsafe {
+            D3D12CreateDevice(
+                &card,
+                D3D_FEATURE_LEVEL_11_0,
+                std::ptr::null_mut::<Option<ID3D12Device>>(),
+            )
+        };
+        !by_hand && called.contains(&name) && draws().is_ok()
+    })
+}
+
+/// Only Windows is asked: the app runs nowhere else.
+#[cfg(not(windows))]
+pub fn has_graphics_card() -> bool {
+    true
+}
+
 /// A part of the program, and what it reads.
 pub(super) struct Part {
     pub pipeline: wgpu::RenderPipeline,
@@ -305,6 +348,12 @@ impl Banner {
 impl Drawing {
     pub fn new(clear: wgpu::Color) -> Self {
         Self { clear, picture: None }
+    }
+
+    /// What's drawn, for another part to read.
+    pub fn view(&self) -> Option<wgpu::TextureView> {
+        let view = |picture: &wgpu::Texture| picture.create_view(&wgpu::TextureViewDescriptor::default());
+        self.picture.as_ref().map(view)
     }
 
     /// Its picture, when it had to be a new one: the first, or of another size.

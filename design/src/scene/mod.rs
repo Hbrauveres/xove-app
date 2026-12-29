@@ -8,6 +8,7 @@ mod moves;
 mod page;
 
 pub use banner::whole as whole_banner;
+pub use card::has_graphics_card;
 pub use logo::small_logo;
 pub use moves::{Look, Mood};
 pub use page::{Goes, PageDrawn, PageWanted};
@@ -58,6 +59,8 @@ pub struct Wanted {
 /// What it gives the window to show: only what's new.
 #[derive(Default)]
 pub struct Drawn {
+    /// There's no graphics card.
+    pub plain: bool,
     pub cloth: Option<Image>,
     pub banner: Option<Image>,
     pub mark: Option<Image>,
@@ -83,6 +86,8 @@ struct Inner {
     wave: RefCell<Option<Wave>>,
     /// There's a graphics card.
     draws: Cell<bool>,
+    /// What draws is the processor.
+    plain: Cell<bool>,
     /// The next picture of the cloth is on its way.
     waits: Cell<bool>,
     /// How many of Slint's pixels one of the drawing's is.
@@ -118,6 +123,7 @@ impl Background {
             page: RefCell::default(),
             wave: RefCell::default(),
             draws: Cell::default(),
+            plain: Cell::default(),
             waits: Cell::default(),
             part: Cell::new(1.0),
             last: Cell::default(),
@@ -137,6 +143,8 @@ impl Background {
                 (RenderingState::RenderingSetup, GraphicsAPI::WGPU30 { device, queue, .. }) => {
                     card = Some((Card::new(device, queue, ground), PageCard::new(device, queue)));
                     drawn.0.draws.set(true);
+                    let by = device.adapter_info().device_type;
+                    drawn.0.plain.set(by == slint::wgpu_30::wgpu::DeviceType::Cpu);
                     drawn.0.banner.take();
                 }
                 (RenderingState::RenderingTeardown, _) => card = None,
@@ -146,7 +154,8 @@ impl Background {
                         told(drawn.0.took.get());
                     }
                     if let (Some((card, page)), Some(window)) = (&mut card, weak.upgrade()) {
-                        let wanted = wanted(&window);
+                        let mut wanted = wanted(&window);
+                        wanted.still |= drawn.0.plain.get();
                         let new = if wanted.shown {
                             let left = drawn.0.wave.take().is_some();
                             if left {
@@ -160,7 +169,8 @@ impl Background {
                             drawn.0.moves.borrow_mut().leave();
                             drawn.draw_page(page, window.window(), &wanted)
                         };
-                        if let Some(new) = new {
+                        if let Some(mut new) = new {
+                            new.plain = drawn.0.plain.get();
                             show(&window, new);
                         }
                     }
@@ -211,7 +221,7 @@ impl Background {
             cloth: new.cloth,
             banner: new.banner.or(dropped.then(Image::default)),
             mark: self.mark(logo::point_for(MARK * room.scale), &moves),
-            page: PageDrawn::default(),
+            ..Drawn::default()
         })
     }
 
@@ -423,6 +433,7 @@ macro_rules! background_of {
                     scene.set_mark(mark);
                 }
                 let (squares, page) = (Squares::get(window), new.page);
+                squares.set_plain(new.plain);
                 if let Some(cloth) = page.cloth {
                     squares.set_cloth(cloth);
                 }
@@ -450,10 +461,8 @@ macro_rules! background_of {
             if waves.wave(picture, [x, y], [one, other])
                 && let Some(window) = window.upgrade()
             {
-                let squares = Squares::get(&window);
-                // The page before, until the wave's first picture takes its place in the same frame.
-                squares.set_wave(before);
-                squares.set_waves(true);
+                // Its first picture comes in the same frame, before anything is drawn.
+                Squares::get(&window).set_waves(true);
             }
         });
         let again = background.clone();

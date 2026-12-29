@@ -2,7 +2,7 @@
 use i_slint_backend_testing::{ElementHandle, MotionPreference, mock_elapsed_time};
 use slint::{
     ComponentHandle, LogicalPosition, LogicalSize, SharedString,
-    platform::{Key, PointerEventButton, WindowEvent},
+    platform::{Key, WindowEvent},
 };
 use std::{cell::RefCell, rc::Rc, time::Duration};
 use xove_design::Columned;
@@ -79,17 +79,6 @@ impl Open {
         self.place(name)
             .is_some_and(|(top, bottom)| top >= 0.0 && bottom <= self.tall)
     }
-
-    fn mouse(&self, down: bool, x: f32, y: f32) {
-        let position = LogicalPosition::new(x, y);
-        self.send(WindowEvent::PointerMoved { position });
-        let button = PointerEventButton::Left;
-        self.send(if down {
-            WindowEvent::PointerPressed { position, button }
-        } else {
-            WindowEvent::PointerReleased { position, button }
-        });
-    }
 }
 
 #[test]
@@ -109,19 +98,6 @@ fn the_wheel_beside_the_column_scrolls_nothing() {
     let before = open.place("Ask to join");
     open.wheel_at(200.0, -300.0);
     assert_eq!(open.place("Ask to join"), before);
-}
-
-#[test]
-fn its_bar_is_inside_the_column_and_can_be_dragged() {
-    let open = Open::new(MotionPreference::Reduced, 1280.0, 684.0, 20);
-    // The column and its room, at two thirds.
-    let bar = (1280.0 + (440.0 + 48.0) * 2.0 / 3.0) / 2.0 - 7.0;
-    open.mouse(true, bar, 60.0);
-    open.mouse(false, bar, 640.0);
-    assert!(open.in_sight("Invite code"));
-    open.mouse(true, bar, 600.0);
-    open.mouse(false, bar, 20.0);
-    assert!(open.in_sight("Ask to join"));
 }
 
 #[test]

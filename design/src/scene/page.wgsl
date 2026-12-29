@@ -30,6 +30,7 @@ struct Page {
 }
 
 @group(0) @binding(0) var<uniform> page: Page;
+// The page before this one, for a wave. For the cloth, its folds.
 @group(0) @binding(1) var before: texture_2d<f32>;
 
 @vertex
@@ -50,11 +51,24 @@ fn covered(pixel: vec2f, side: f32, reach: f32) -> f32 {
     return part.x * part.y;
 }
 
+// The cloth's light and its grey, one point for each square: they're the same all over it. The light takes two parts, or
+// it would change in steps.
+const BRIGHTEST = 1.25;
+
+@fragment
+fn paint_folds(@builtin(position) cell: vec4f) -> @location(0) vec4f {
+    let at = cell.xy * side_of(8.0) / page.scale;
+    let light = clamp(cloth(at, page.time) / BRIGHTEST, 0.0, 1.0) * 255.0;
+    return vec4f(floor(light) / 255.0, fract(light), cloth_grey_at(at, page.time), 1.0);
+}
+
 @fragment
 fn paint_cloth(@builtin(position) place: vec4f) -> @location(0) vec4f {
     let side = side_of(8.0);
-    let at = (floor(place.xy / side) + 0.5) * side / page.scale;
-    let light = cloth(at, page.time);
+    let cell = floor(place.xy / side);
+    let at = (cell + 0.5) * side / page.scale;
+    let folds = textureLoad(before, vec2i(cell), 0);
+    let light = (folds.r * 255.0 + folds.g) / 255.0 * BRIGHTEST;
     if light < 0.05 { return vec4f(GROUND, 1.0); }
     let square = covered(place.xy, side, side * 0.5 * (0.14 + 0.66 * sqrt(min(light, 1.0))));
     let top = smoothstep(0.0, 0.25, at.y * page.scale / page.size.y) * 0.55 + 0.45;
@@ -62,7 +76,7 @@ fn paint_cloth(@builtin(position) place: vec4f) -> @location(0) vec4f {
     let past = length(max(max(page.quiet.xy - at, at - page.quiet.zw), vec2f(0.0)));
     let calm = mix(1.0, smoothstep(6.0, 52.0, past), page.calm);
     let solid = clamp((0.1 + 0.9 * light) * square * top * below * calm * page.came * CLOTH, 0.0, 1.0);
-    return vec4f(mix(GROUND, cloth_grey(at, page.time), solid), 1.0);
+    return vec4f(mix(GROUND, cloth_grey(folds.b), solid), 1.0);
 }
 
 // As the squares of an LED screen: five reds, and no glow around them.

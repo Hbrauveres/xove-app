@@ -34,12 +34,11 @@ component RoomPicture inherits Rectangle {
     // Without its colours.
     in property <bool> colourless;
     private property <float> part: App.part;
-    private property <image> small: UnderLight.fitted(root.room.picture, Math.round(root.width / 1phx));
+    private property <image> small: UnderLight.fitted(root.room.picture, Math.round(root.width / 1phx), Math.round(root.border-radius / 1phx));
     width: Sizes.home-photo * root.part;
     height: self.width;
     border-radius: Sizes.rail-room-corner * root.part;
-    background: Colours.raised;
-    clip: true;
+    background: root.room.picture.width > 0 ? Colours.raised.with-alpha(0) : Colours.raised;
     if root.room.picture.width > 0: Rectangle {
         Image { width: 100%; height: 100%; source: UnderLight.without-colour(root.small); image-fit: cover; opacity: Sizes.home-offline; }
         Image {
@@ -252,8 +251,8 @@ component RoomCard inherits Rectangle {
         accessible-role: none;
     }
     // Over the ring, which starts from it.
-    if root.place == HomePart.live && !(root.waits && root.new-one < 0) && !root.plays: LiveSign { x: Sizes.home-inset * root.part; y: self.x; }
-    if root.place == HomePart.live && root.plays: LiveSign { x: Sizes.home-inset * root.part; y: self.x; strikes: true; }
+    if root.place == HomePart.live && !(root.waits && root.new-one < 0) && !root.plays: LiveSign { card: root.absolute-position; }
+    if root.place == HomePart.live && root.plays: LiveSign { card: root.absolute-position; strikes: true; springs: root.new-one < 0; }
 }
 
 // Gives the background where the live cards are.
@@ -527,10 +526,9 @@ export component Home inherits Rectangle {
         decline(id) => { root.decline(id); }
     }
     list := Scrolls {
-        // Its bar is in the gap beside the cards.
         x: 0;
         y: Sizes.home-top * root.part;
-        width: root.wide + Sizes.home-beside * root.part;
+        width: root.wide;
         height: parent.height - self.y;
         fades: Sizes.page-fades * root.part;
         Rectangle {

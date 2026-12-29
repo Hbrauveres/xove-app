@@ -158,6 +158,7 @@ export component AppWindow inherits Window {
                 x: Sizes.rail-away * App.part;
                 y: parent.top;
                 height: parent.height - self.y - Sizes.rail-away * App.part;
+                cache-rendering-hint: Squares.goes.code == "";
                 rooms: root.rooms;
                 open: root.open;
                 in-room: root.seated ? root.in-room : "";
@@ -177,7 +178,15 @@ export component AppWindow inherits Window {
                 y: parent.top + Sizes.rail-top * App.part;
                 width: parent.width - self.x - Sizes.page-right * App.part;
                 height: parent.height - self.y;
-                if root.open == "": FadesIn {
+                // Home stays while a room's page is open: making all its cards again would hold up the press.
+                Rectangle {
+                    private property <float> shown: root.open == "" ? 1 : 0;
+                    animate shown { duration: root.open == "" ? Motion.touch : 0ms; easing: ease-out; }
+                    visible: root.open == "";
+                    // Drawn again only when something in it changes, and not each time the cloth behind it moves. The
+                    // ring changes on the graphics card, where nobody notices, so it's always drawn during one.
+                    cache-rendering-hint: Squares.goes.code == "";
+                    opacity: self.shown;
                     Home {
                         rooms: root.rooms;
                         plan: root.home-plan;

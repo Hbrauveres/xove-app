@@ -112,18 +112,18 @@ component EdgeLight inherits Rectangle {
     width: self.tube + Sizes.rail-lit-reach * App.part;
     // It blinks on, as neon does, and goes out little by little.
     private property <float> way: root.open ? 1 : 0;
-    animate way { duration: Motion.strikes; }
+    animate way { duration: Motion.strikes-here; }
     private property <float> fades: root.open ? 1 : root.near ? 0.6 : 0;
     opacity: Motion.neon(root.open, root.way, root.fades);
     animate height, fades { duration: Motion.light; easing: ease-out-quart; }
     // One colour all along, soft only at its two ends: a brighter middle looks like a reflection.
-    Rectangle {
+    if root.seen: Rectangle {
         x: 0;
         width: root.tube;
         background: @linear-gradient(180deg, root.glass.with-alpha(0) 0%, root.glass 28%, root.glass 72%, root.glass.with-alpha(0) 100%);
     }
     // The light, in columns: each fades at its ends as the line does.
-    for strength[column] in [0.5, 0.39, 0.28, 0.17, 0.124, 0.102, 0.079, 0.057, 0.034, 0.011]: Rectangle {
+    for strength[column] in root.seen ? [0.5, 0.39, 0.28, 0.17, 0.124, 0.102, 0.079, 0.057, 0.034, 0.011] : []: Rectangle {
         private property <length> wide: (root.width - root.tube) / 10;
         x: root.tube + column * self.wide;
         width: self.wide;
@@ -170,32 +170,40 @@ component SquareSign {
 component LiveDot inherits Rectangle {
     // It has just come on.
     in property <bool> strikes;
+    // And it wasn't there before.
+    in property <bool> springs;
     private property <float> part: App.part;
     private property <length> ring: Sizes.live-dot-ring * root.part;
     private property <float> way: 0;
-    init => { root.way = 1; }
+    private property <float> sprung: 0;
+    init => { root.way = 1; root.sprung = 1; }
     animate way { duration: Motion.strikes; }
+    animate sprung { duration: Motion.springs; easing: Motion.springs-way; }
     width: Sizes.live-dot * root.part + 2 * self.ring;
     height: self.width;
-    border-radius: self.width / 2;
-    background: Colours.panel;
     private property <float> light: root.strikes ? Motion.strike(root.way) : 1;
-    // Its light on what's around it.
+    // Slint makes only a piece inside another larger or smaller.
     Rectangle {
-        width: (Sizes.live-dot + 2 * Sizes.live-dot-glow) * root.part;
-        height: self.width;
         border-radius: self.width / 2;
-        background: @radial-gradient(circle, Colours.neon-bad.with-alpha(0.4) 0%, Colours.neon-bad.with-alpha(0.36) 26%, Colours.neon-bad.with-alpha(0.12) 48%, Colours.neon-bad.with-alpha(0.03) 72%, Colours.neon-bad.with-alpha(0) 100%);
-        opacity: root.light;
-    }
-    Rectangle {
-        width: Sizes.live-dot * root.part;
-        height: self.width;
-        border-radius: self.width / 2;
-        border-width: Sizes.live-dot-tube * root.part;
-        border-color: Colours.neon-bad.mix(Colours.on-bad, Colours.toast-tube);
-        background: @radial-gradient(circle, Colours.live-sign.with-alpha(1) 0%, Colours.live-sign.with-alpha(1).mix(Colours.neon-bad, 0.55) 70%);
-        opacity: root.light;
+        background: Colours.panel;
+        transform-scale: root.springs ? root.sprung : 1;
+        // Its light on what's around it.
+        Rectangle {
+            width: (Sizes.live-dot + 2 * Sizes.live-dot-glow) * root.part;
+            height: self.width;
+            border-radius: self.width / 2;
+            background: @radial-gradient(circle, Colours.neon-bad.with-alpha(0.4) 0%, Colours.neon-bad.with-alpha(0.36) 26%, Colours.neon-bad.with-alpha(0.12) 48%, Colours.neon-bad.with-alpha(0.03) 72%, Colours.neon-bad.with-alpha(0) 100%);
+            opacity: root.light;
+        }
+        Rectangle {
+            width: Sizes.live-dot * root.part;
+            height: self.width;
+            border-radius: self.width / 2;
+            border-width: Sizes.live-dot-tube * root.part;
+            border-color: Colours.neon-bad.mix(Colours.on-bad, Colours.toast-tube);
+            background: @radial-gradient(circle, Colours.live-sign.with-alpha(1) 0%, Colours.live-sign.with-alpha(1).mix(Colours.neon-bad, 0.55) 70%);
+            opacity: root.light;
+        }
     }
 }
 
@@ -226,10 +234,11 @@ component RoomSpot inherits Spot {
     private property <length> gap: max(1, Math.round(Sizes.rail-here-gap * root.part / 1phx)) * 1phx;
     // It blinks on, as neon does, and goes out little by little.
     private property <float> way: root.in-it ? 1 : 0;
-    animate way { duration: Motion.strikes; }
+    animate way { duration: Motion.strikes-here; }
     private property <float> fades: root.in-it ? 1 : 0;
     animate fades { duration: Motion.light; easing: ease-out-quart; }
     private property <float> tube-light: Motion.neon(root.in-it, root.way, root.fades);
+    private property <bool> shines: root.in-it || root.tube-light > 0;
     // Someone goes live in it: the ring starts from its dot.
     private property <bool> goes: Squares.goes.on && Squares.goes.code == root.room.code;
     changed goes => {
@@ -249,7 +258,7 @@ component RoomSpot inherits Spot {
         animate opacity { duration: Motion.light; easing: ease-out-quart; }
     }
     // The room I'm in is in a neon frame of its picture's colour.
-    Rectangle {
+    if root.shines: Rectangle {
         x: root.to-x - root.tube - root.gap;
         y: root.to-y - root.tube - root.gap;
         width: parent.width + 2 * (root.tube + root.gap);
@@ -274,17 +283,17 @@ component RoomSpot inherits Spot {
         width: parent.width;
         height: parent.height;
         border-radius: root.corner;
-        clip: true;
         transform-scale: root.grown;
-        Image { width: 100%; height: 100%; source: UnderLight.fitted(root.room.picture, Math.round(root.width / 1phx)); image-fit: cover; }
+        Image { width: 100%; height: 100%; source: UnderLight.fitted(root.room.picture, Math.round(root.width / 1phx), Math.round(root.corner / 1phx)); image-fit: cover; }
         Rectangle {
+            border-radius: root.corner;
             background: Colours.veil-line;
             opacity: root.lit ? 1 : 0;
             animate opacity { duration: Motion.touch; }
         }
     }
     // The tube's light on the picture's own edges.
-    for strength[step] in [0.6, 0.38, 0.22, 0.1]: Rectangle {
+    for strength[step] in root.shines ? [0.6, 0.38, 0.22, 0.1] : []: Rectangle {
         x: root.to-x + step * Sizes.line;
         y: root.to-y + step * Sizes.line;
         width: parent.width - 2 * step * Sizes.line;
@@ -307,7 +316,7 @@ component RoomSpot inherits Spot {
     private property <bool> plays: Squares.plays(root.room.code);
     private property <length> dot-out: (Sizes.live-dot-out + Sizes.live-dot-ring) * root.part;
     if root.room.live && !root.plays && !(Squares.waits(root.room.code) && Squares.goes.stream < 0): LiveDot { x: parent.width - self.width + root.dot-out; y: -root.dot-out; }
-    if root.room.live && root.plays: LiveDot { x: parent.width - self.width + root.dot-out; y: -root.dot-out; strikes: true; }
+    if root.room.live && root.plays: LiveDot { x: parent.width - self.width + root.dot-out; y: -root.dot-out; strikes: true; springs: Squares.goes.stream < 0; }
 }
 
 // Gives what's drawn in squares the bar's place.
@@ -408,7 +417,6 @@ export component Rail inherits Rectangle {
     list := Scrolls {
         y: root.list-y;
         height: max(0px, min(self.whole, foot.y - root.gap - root.plus-room - self.y));
-        bar-touch: Sizes.scroll-bar-touch-thin;
         fades: Sizes.rail-list-fades * root.part;
         behind: Colours.panel;
         beside: Sizes.line;

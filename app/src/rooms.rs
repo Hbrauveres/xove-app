@@ -165,17 +165,25 @@ fn lights(window: &AppWindow) {
         Image::from_rgba8_premultiplied(xove_design::glow_around(picture))
     }));
     lights.on_tone(once_each(xove_design::tone_of));
-    // The bar and Home show it in two sizes, and a window can go from one screen to another.
-    let sizes: RefCell<HashMap<i32, Made>> = RefCell::default();
-    lights.on_fitted(move |picture, points| {
-        let mut sizes = sizes.borrow_mut();
-        let small = sizes.entry(points).or_insert_with(|| {
-            Box::new(once_each(move |picture| {
-                let small = picture.map(|picture| xove_design::fitted(picture, points as usize));
+    // The bar and Home show it in two sizes. A window that's being resized goes through many: only the last are kept.
+    const SIZES: usize = 4;
+    let sizes: RefCell<VecDeque<([i32; 2], Made)>> = RefCell::default();
+    lights.on_fitted(move |picture, points, corner| {
+        let (mut sizes, asked) = (sizes.borrow_mut(), [points, corner]);
+        let place = sizes.iter().position(|(size, _)| *size == asked);
+        let place = place.unwrap_or_else(|| {
+            if sizes.len() == SIZES {
+                sizes.pop_front();
+            }
+            let [points, corner] = asked.map(|side| side.max(0) as usize);
+            let make = once_each(move |picture| {
+                let small = picture.map(|picture| xove_design::fitted(picture, points, corner));
                 small.map(Image::from_rgba8_premultiplied).unwrap_or_default()
-            }))
+            });
+            sizes.push_back((asked, Box::new(make)));
+            sizes.len() - 1
         });
-        small(picture)
+        (sizes[place].1)(picture)
     });
 }
 
@@ -227,7 +235,7 @@ impl Stage {
             };
             (row.code.to_string(), seen)
         });
-        let still = Scene::get(window).get_still();
+        let still = is_plain(window);
         let taken = self.turns.borrow_mut().take(seen.collect(), at_once || still);
         for row in rows
             .iter_mut()
@@ -348,10 +356,15 @@ fn go_home(window: &AppWindow) {
     });
 }
 
+/// Nothing is drawn in squares over the page: Windows shows no animations, or there's no graphics card to draw them.
+fn is_plain(window: &AppWindow) -> bool {
+    Scene::get(window).get_still() || Squares::get(window).get_plain()
+}
+
 /// Changes the page to this room's, or to Home, with a wave of squares from where the press was. What it takes away is
 /// a copy of the page that was there, made at the press, before anything moves.
 fn with_a_wave(window: &AppWindow, to: &str, tones: [slint::Color; 2], change: impl FnOnce()) {
-    let plays = window.get_open() != to && !Scene::get(window).get_still();
+    let plays = window.get_open() != to && !is_plain(window);
     let before = plays.then(|| window.window().take_snapshot().ok()).flatten();
     change();
     if let Some(before) = before {
@@ -539,10 +552,14 @@ fn in_a_row(places: &[Option<usize>]) -> Vec<usize> {
 }
 
 #[cfg(test)]
+mod drawn;
+
+#[cfg(test)]
 mod tests {
     use super::*;
-    use crate::{App, HomeAsk, HomeEvent, MarkMood, Place, Showing};
+    use crate::Showing;
     use i_slint_backend_testing::{MotionPreference, mock_elapsed_time, set_motion_preference};
+    use std::cell::Cell;
 
     fn room(code: &str) -> MyRoom {
         MyRoom {
@@ -643,6 +660,7 @@ mod tests {
     fn a_room_goes_to_its_place_before_it_goes_live_and_the_next_one_waits() {
         let window = window();
         Scene::get(&window).set_still(false);
+        Squares::get(&window).set_plain(false);
         let model = Rc::new(VecModel::default());
         window.set_rooms(ModelRc::from(model.clone()));
         let (free, mut turns) = mpsc::unbounded_channel();
@@ -850,6 +868,50 @@ mod tests {
     }
 
     #[test]
+    fn home_stays_behind_a_rooms_page_and_nothing_on_it_can_be_pressed() {
+        use slint::platform::{PointerEventButton, WindowEvent};
+        let window = window();
+        window.window().set_size(slint::LogicalSize::new(1280.0, 720.0));
+        let model = Rc::new(VecModel::default());
+        window.set_rooms(ModelRc::from(model.clone()));
+        let now = Now {
+            rooms: vec![room("ONE")],
+            ..Now::default()
+        };
+        show(&window, &model, &now, &Pictures::default());
+        let chosen = Rc::new(Cell::new(0));
+        let count = chosen.clone();
+        window.on_choose_room(move |_| count.set(count.get() + 1));
+        let press = || {
+            let card = i_slint_backend_testing::ElementHandle::find_by_accessible_label(&window, "Enter ONE")
+                .find(|piece| piece.size().width > 100.0);
+            let position = slint::LogicalPosition::new(300.0, 160.0);
+            let button = PointerEventButton::Left;
+            for event in [
+                WindowEvent::PointerMoved { position },
+                WindowEvent::PointerPressed { position, button },
+                WindowEvent::PointerReleased { position, button },
+            ] {
+                window.window().dispatch_event(event);
+            }
+            mock_elapsed_time(Duration::from_millis(500));
+            card.is_some()
+        };
+        assert_eq!((press(), chosen.get()), (true, 1));
+        window.set_open("ONE".into());
+        mock_elapsed_time(Duration::from_millis(500));
+        press();
+        // The keyboard was on the card: it isn't any more.
+        let text = SharedString::from(slint::platform::Key::Return);
+        window.window().dispatch_event(WindowEvent::KeyPressed { text });
+        assert_eq!(chosen.get(), 1);
+        window.set_open("".into());
+        mock_elapsed_time(Duration::from_millis(500));
+        press();
+        assert_eq!(chosen.get(), 2, "it's back");
+    }
+
+    #[test]
     fn a_picture_is_asked_for_once_and_again_after_a_lost_connection() {
         let mut pictures = Pictures::default();
         let mut now = Now {
@@ -864,358 +926,5 @@ mod tests {
         now.rooms[0].picture = Some("/a?v=2".into());
         assert_eq!(pictures.missing(&now), ["/a?v=2"]);
         assert_eq!(pictures.0.len(), 1, "the old one isn't kept");
-    }
-
-    /// Home and a room's page, as they're really drawn. `XOVE_PICTURES` is a folder that exists.
-    #[test]
-    #[ignore = "needs a graphics card and a screen, and a folder for the pictures"]
-    fn pictures_of_rooms() {
-        use slint::{platform::WindowEvent, winit_030::winit::platform::windows::EventLoopBuilderExtWindows};
-        let folder = std::path::PathBuf::from(crate::setting("XOVE_PICTURES").expect("XOVE_PICTURES"));
-        let mut events = slint::winit_030::winit::event_loop::EventLoop::with_user_event();
-        events.with_any_thread(true);
-        slint::BackendSelector::new()
-            .require_d3d()
-            .with_winit_event_loop_builder(events)
-            .select()
-            .unwrap();
-        let window = AppWindow::new().unwrap();
-        window.set_showing(Showing::App);
-        window.set_me("Hugo".into());
-        window.set_my_initials("HU".into());
-        window.set_my_code("#CZ7ZYB3S".into());
-        window.set_admin(true);
-        window.set_seated(true);
-        lights(&window);
-        let painted = |code: &str| {
-            let picture = xove_design::drawn(&xove_design::from_code(code)).unwrap();
-            Image::from_rgba8_premultiplied(xove_design::whole_banner(&picture).unwrap())
-        };
-        let named = |name: &str, letters: &str, favorite, mine, live, people| RailRoom {
-            code: name.into(),
-            name: name.into(),
-            letters: letters.into(),
-            favorite,
-            mine,
-            live,
-            people,
-            ..Default::default()
-        };
-        let mut rooms = vec![
-            named("Sofá", "So", true, true, true, 6),
-            named("Friday games", "Fr", true, false, false, 2),
-            named("Movies", "Mo", false, true, false, 0),
-            named("Racing", "Ra", false, false, true, 3),
-            named("Design", "De", false, false, false, 1),
-        ];
-        rooms[0].picture = painted("CZ7ZYB3S");
-        rooms[3].picture = painted("RACING01");
-        let face = |name: &str, code: &str| RoomFace {
-            name: name.into(),
-            initials: initials(name).into(),
-            picture: if code.is_empty() {
-                Image::default()
-            } else {
-                painted(code)
-            },
-        };
-        let stream = |name: &str, camera, code: &str| RoomStream {
-            of: name.into(),
-            name: name.into(),
-            camera,
-            still: painted(code),
-            initials: initials(name).into(),
-            picture: Image::default(),
-        };
-        let faces = ["Hugo", "Bia", "Léo", "Davi", "Rafa", "Gil"]
-            .map(|name| face(name, if name == "Bia" { "BIA00001" } else { "" }));
-        for (at, about, people, live) in [
-            (
-                0,
-                "Anything, any night",
-                6,
-                vec![stream("Bia", false, "BIA00002"), stream("Léo", true, "LEO00003")],
-            ),
-            (1, "Whatever is new", 2, vec![]),
-            (2, "One film every Thursday", 0, vec![]),
-            (
-                3,
-                "Sim racing, league on Sundays",
-                3,
-                vec![stream("Caio", false, "CAIO0004")],
-            ),
-            (4, "", 1, vec![]),
-        ] {
-            rooms[at].about = about.into();
-            rooms[at].faces = ModelRc::new(VecModel::from(faces[..people].to_vec()));
-            rooms[at].streams = ModelRc::new(VecModel::from(live));
-        }
-        window.set_home_asks(ModelRc::new(VecModel::from(vec![HomeAsk {
-            id: "1".into(),
-            name: "Marina".into(),
-            initials: "MA".into(),
-            room: "Sofá".into(),
-            ..Default::default()
-        }])));
-        let happened = |name: &str, what: &str, when: &str| HomeEvent {
-            name: name.into(),
-            what: what.into(),
-            when: when.into(),
-            initials: initials(name).into(),
-            ..Default::default()
-        };
-        window.set_home_earlier(ModelRc::new(VecModel::from(vec![
-            happened("Nina", "was live in Racing", "2 hours ago"),
-            happened("Davi", "joined Friday games", "Yesterday"),
-        ])));
-        window.set_can_create(true);
-        window.set_in_use(true);
-        let background = xove_design::background_of!(&window);
-        // When each frame was made, and how long it took.
-        let frames = Rc::new(RefCell::new(Vec::new()));
-        let told = frames.clone();
-        background.on_frame(move |took| told.borrow_mut().push((std::time::Instant::now(), took)));
-        let only = crate::setting("XOVE_ONLY").unwrap_or_default();
-        window.show().unwrap();
-        let shown = window.as_weak();
-        slint::spawn_local(async move {
-            let window = shown.unwrap();
-            let wait = |millis| {
-                let (tell, told) = tokio::sync::oneshot::channel();
-                slint::Timer::single_shot(Duration::from_millis(millis), move || {
-                    let _ = tell.send(());
-                });
-                told
-            };
-            for (size, wide, tall) in [
-                ("smallest", 1280.0, 720.0),
-                ("full-hd", 1920.0, 1080.0),
-                ("large", 2560.0, 1360.0),
-            ] {
-                let scale = window.window().scale_factor();
-                let pixels = |side: f32| (side * scale) as u32;
-                window
-                    .window()
-                    .set_size(slint::PhysicalSize::new(pixels(wide), pixels(tall)));
-                for name in [
-                    "none", "home", "quiet", "one", "four", "room", "other", "many", "between", "end",
-                    "hint", "menu",
-                ] {
-                    let asked = |what: &str| {
-                        only.split(',')
-                            .any(|one| one == what || one == format!("{what}-{size}"))
-                    };
-                    if !only.is_empty() && !asked(name) {
-                        continue;
-                    }
-                    let mut shown = if name == "none" { vec![] } else { rooms.clone() };
-                    let live = match name {
-                        "quiet" => 0,
-                        "one" => 1,
-                        "four" => 4,
-                        _ => 2,
-                    };
-                    let some = if shown.is_empty() { &[][..] } else { &[0, 3, 1, 4] };
-                    for (number, at) in some.iter().copied().enumerate() {
-                        shown[at].live = number < live;
-                        if shown[at].streams.row_count() == 0 {
-                            shown[at].streams = shown[3].streams.clone();
-                        }
-                    }
-                    if ["many", "between", "end"].contains(&name) {
-                        shown
-                            .extend((1..20).map(|number| {
-                                named(&format!("Room {number}"), "Ro", false, false, false, 0)
-                            }));
-                    }
-                    window.set_home_plan(xove_design::home_plan!(shown, window.get_home_plan().turn + 1));
-                    window.set_rooms(ModelRc::new(VecModel::from(shown)));
-                    window.set_open_room(rooms[if name == "other" { 3 } else { 0 }].clone());
-                    window.set_open(match name {
-                        "room" => "Sofá".into(),
-                        "other" => "Racing".into(),
-                        _ => "".into(),
-                    });
-                    window.set_can_go_back(name == "room");
-                    window.set_in_room(match name {
-                        "none" => "".into(),
-                        _ => "Sofá".into(),
-                    });
-                    let _ = wait(300).await;
-                    // The bar's rooms and Home's, from the top.
-                    let down = match name {
-                        "between" => -160.0,
-                        "end" => -9000.0,
-                        _ => 0.0,
-                    };
-                    for x in [40.0, 600.0] {
-                        for delta_y in [9000.0, down] {
-                            window.window().dispatch_event(WindowEvent::PointerScrolled {
-                                position: slint::LogicalPosition::new(x, 330.0),
-                                delta_x: 0.0,
-                                delta_y,
-                            });
-                        }
-                    }
-                    let _ = wait(300).await;
-                    // The middle of Settings, and of my face under it.
-                    let part = if size == "smallest" { 1.0 } else { 1.2 };
-                    let up = if name == "hint" { 81.0 } else { 39.0 };
-                    let position = slint::LogicalPosition::new(38.0 * part, tall - up * part);
-                    let button = slint::platform::PointerEventButton::Left;
-                    let mouse = match name {
-                        "hint" => vec![WindowEvent::PointerMoved { position }],
-                        "menu" => vec![
-                            WindowEvent::PointerMoved { position },
-                            WindowEvent::PointerPressed { position, button },
-                            WindowEvent::PointerReleased { position, button },
-                        ],
-                        _ => vec![WindowEvent::PointerExited],
-                    };
-                    mouse
-                        .into_iter()
-                        .for_each(|event| window.window().dispatch_event(event));
-                    let _ = wait(900).await;
-                    let from = std::time::Instant::now();
-                    let picture = window.window().take_snapshot().unwrap();
-                    println!(
-                        "{name} {size}: frames, a copy of the page takes {:?}",
-                        from.elapsed()
-                    );
-                    image::RgbaImage::from_raw(
-                        picture.width(),
-                        picture.height(),
-                        picture.as_bytes().to_vec(),
-                    )
-                    .unwrap()
-                    .save(folder.join(format!("rooms-{name}-{size}.png")))
-                    .unwrap();
-                    // Into the first room from its place in the bar, and Home again.
-                    for (to, at) in [("in", [45.0, 152.0]), ("home", [45.0, 70.0])] {
-                        if name != "home" {
-                            continue;
-                        }
-                        let pressed = Pressed::get(&window);
-                        pressed.set_x(at[0]);
-                        pressed.set_y(at[1]);
-                        frames.borrow_mut().clear();
-                        let from = std::time::Instant::now();
-                        if to == "in" {
-                            let room = rooms[0].clone();
-                            let tones = xove_design::tones_of(room.picture.to_rgba8_premultiplied().as_ref());
-                            with_a_wave(&window, &room.code.clone(), tones, || {
-                                window.set_open(room.code.clone());
-                                window.set_open_room(room);
-                            });
-                        } else {
-                            go_home(&window);
-                        }
-                        println!("{to} {size}: frames, the press took {:?}", from.elapsed());
-                        for moment in [250, 200, 200, 1200] {
-                            let _ = wait(moment).await;
-                            let at = from.elapsed().as_millis();
-                            let picture = window.window().take_snapshot().unwrap();
-                            image::RgbaImage::from_raw(
-                                picture.width(),
-                                picture.height(),
-                                picture.as_bytes().to_vec(),
-                            )
-                            .unwrap()
-                            .save(folder.join(format!("wave-{to}-{size}-{at:04}.png")))
-                            .unwrap();
-                        }
-                        assert!(!Squares::get(&window).get_waves(), "it ends");
-                    }
-                    // Another press during a wave: the next one moves too.
-                    if name == "home" {
-                        for (to, after) in [("OTHER", 300), ("", 100)] {
-                            with_a_wave(&window, to, xove_design::tones_of(None), || {
-                                window.set_open(to.into());
-                            });
-                            let _ = wait(after).await;
-                            let wave = Squares::get(&window).get_wave();
-                            assert!(
-                                wave.to_rgba8().is_none(),
-                                "it's drawn on the graphics card, and no still copy"
-                            );
-                        }
-                        let _ = wait(1500).await;
-                        assert!(!Squares::get(&window).get_waves(), "it ends");
-                    }
-                    // Someone goes live in the second room, and then one more in the first.
-                    let steps = [("live", 1, None), ("more", 0, Some(2))];
-                    for (step, at, stream) in steps.into_iter().filter(|_| name == "one") {
-                        let before = window.get_rooms();
-                        let mut after: Vec<RailRoom> = before.iter().collect();
-                        after[at].live = true;
-                        let mut streams: Vec<_> = after[at].streams.iter().collect();
-                        if stream.is_some() {
-                            streams.push(after[3].streams.row_data(0).unwrap());
-                        }
-                        after[at].streams = ModelRc::new(VecModel::from(streams));
-                        let goes = GoesLive {
-                            code: after[at].code.clone(),
-                            stream: stream.unwrap_or(-1),
-                            on: false,
-                        };
-                        let squares = Squares::get(&window);
-                        squares.set_begun(false);
-                        squares.set_goes(goes.clone());
-                        window.set_home_plan(xove_design::home_plan!(after, window.get_home_plan().turn + 1));
-                        after
-                            .into_iter()
-                            .enumerate()
-                            .for_each(|(at, room)| before.set_row_data(at, room));
-                        frames.borrow_mut().clear();
-                        let from = std::time::Instant::now();
-                        for (moment, on) in [
-                            (300, false),
-                            (450, false),
-                            (250, true),
-                            (350, true),
-                            (400, true),
-                            (900, true),
-                            (900, true),
-                        ] {
-                            if on && !squares.get_goes().on {
-                                squares.set_goes(GoesLive {
-                                    on: true,
-                                    ..goes.clone()
-                                });
-                            }
-                            let _ = wait(moment).await;
-                            let at = from.elapsed().as_millis();
-                            let picture = window.window().take_snapshot().unwrap();
-                            image::RgbaImage::from_raw(
-                                picture.width(),
-                                picture.height(),
-                                picture.as_bytes().to_vec(),
-                            )
-                            .unwrap()
-                            .save(folder.join(format!("goes-{step}-{size}-{at:04}.png")))
-                            .unwrap();
-                        }
-                        squares.set_goes(GoesLive::default());
-                        squares.set_begun(false);
-                        let made = frames.borrow();
-                        let mut slow: Vec<_> = made.iter().filter(|(_, took)| took.as_millis() > 8).collect();
-                        slow.sort_by_key(|(_, took)| std::cmp::Reverse(*took));
-                        let slow: Vec<_> = slow
-                            .iter()
-                            .take(4)
-                            .map(|(at, took)| format!("{took:?} at {:?}", *at - from))
-                            .collect();
-                        println!("{step} {size}: {} frames, those over 8 ms: {slow:?}", made.len());
-                    }
-                    if name == "menu" {
-                        let text = slint::platform::Key::Escape.into();
-                        window.window().dispatch_event(WindowEvent::KeyPressed { text });
-                    }
-                }
-            }
-            slint::quit_event_loop().unwrap();
-        })
-        .unwrap();
-        slint::run_event_loop().unwrap();
     }
 }

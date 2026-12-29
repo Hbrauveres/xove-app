@@ -80,11 +80,13 @@ pub fn glow_around(picture: Option<&Picture>) -> Picture {
 }
 
 /// The square in the picture's middle in this many points on each side, each the average of what it covers: the graphics
-/// card only looks at a few of them, and a photo made that small comes out grainy. A smaller picture stays as it is.
-pub fn fitted(picture: &Picture, side: usize) -> Picture {
+/// card only looks at a few of them, and a photo made that small comes out grainy. Its corners are this round. A smaller
+/// picture keeps its size.
+pub fn fitted(picture: &Picture, side: usize, corner: usize) -> Picture {
     let (wide, tall) = (picture.width() as usize, picture.height() as usize);
     let whole = wide.min(tall);
-    if side == 0 || whole <= side {
+    let side = side.min(whole).max(1);
+    if whole == 0 {
         return picture.clone();
     }
     let part = |at: usize, from: usize| from + at * whole / side..from + (at + 1) * whole / side;
@@ -92,7 +94,19 @@ pub fn fitted(picture: &Picture, side: usize) -> Picture {
     for (index, to) in made.make_mut_slice().iter_mut().enumerate() {
         let columns = part(index % side, (wide - whole) / 2);
         let rows = part(index / side, (tall - whole) / 2);
-        let [r, g, b, a] = average(picture, &columns, &rows).map(|part| (part * 255.0).round() as u8);
+        let round = corner.min(side / 2) as f32;
+        let [x, y] = [index % side, index / side].map(|at| {
+            let from_middle = (at as f32 + 0.5 - side as f32 / 2.0).abs();
+            (from_middle - (side as f32 / 2.0 - round)).max(0.0)
+        });
+        let far = x.hypot(y);
+        let inside = if far > 0.0 {
+            (round + 0.5 - far).clamp(0.0, 1.0)
+        } else {
+            1.0
+        };
+        let [r, g, b, a] =
+            average(picture, &columns, &rows).map(|part| (part * inside * 255.0).round() as u8);
         *to = Rgba8Pixel { r, g, b, a };
     }
     made
@@ -207,7 +221,7 @@ mod tests {
     fn a_picture_is_made_small_from_all_of_it() {
         // Lines of one point, and no colour of them is lost.
         let lines = picture(|x, _| if x % 2 == 0 { [200, 0, 0] } else { [0, 0, 200] });
-        let small = fitted(&lines, 32);
+        let small = fitted(&lines, 32, 0);
         assert_eq!((small.width(), small.height()), (32, 32));
         assert!(
             small
@@ -215,7 +229,11 @@ mod tests {
                 .iter()
                 .all(|point| (point.r, point.b, point.a) == (100, 100, 255))
         );
-        assert_eq!(fitted(&lines, 200).width(), 96, "never bigger");
+        assert_eq!(fitted(&lines, 200, 0).width(), 64, "never bigger");
+        let round = fitted(&lines, 32, 8);
+        let solid = |x: usize, y: usize| round.as_slice()[y * 32 + x].a;
+        assert_eq!((solid(0, 0), solid(31, 31)), (0, 0), "its corners are cut");
+        assert_eq!((solid(16, 0), solid(0, 16), solid(4, 4)), (255, 255, 255));
     }
 
     #[test]

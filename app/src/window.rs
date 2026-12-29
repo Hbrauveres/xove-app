@@ -22,16 +22,24 @@ use xove_design::{Background, background_of};
 /// How long after it last moved its place is saved: a crash loses no more than that.
 const SETTLED: Duration = Duration::from_millis(500);
 
-/// With Direct3D, before the first window. Vulkan, which Slint picks first, stretches the last frame over the new size
-/// while the window is resized, and stops for up to 90 ms at a step.
-///
-/// One that opens behind doesn't take the keyboard from the program in use.
-pub fn draw_with_direct3d(how: Opens) -> Result<(), slint::PlatformError> {
+/// Picks what draws, before the first window. One that opens behind doesn't take the keyboard from the program in use.
+pub fn pick_drawing(how: Opens) -> Result<(), slint::PlatformError> {
     let active = matches!(how, Opens::AsUsual | Opens::InFront);
-    BackendSelector::new()
-        .require_d3d()
+    drawn_by(xove_design::has_graphics_card())
         .with_winit_window_attributes_hook(move |window| window.with_active(active))
         .select()
+}
+
+/// Direct3D with a graphics card. Vulkan, which Slint picks first, stretches the last frame over the new size while the
+/// window is resized, and stops for up to 90 ms at a step. Without a card, Slint's own drawing for processors: it only
+/// draws again what changed.
+pub fn drawn_by(card: bool) -> BackendSelector {
+    let selector = BackendSelector::new();
+    if card {
+        selector.require_d3d()
+    } else {
+        selector.renderer_name("software".into())
+    }
 }
 
 /// How the window comes to the screen.

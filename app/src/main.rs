@@ -156,7 +156,7 @@ fn main() -> Result<(), Box<dyn Error>> {
 
 /// After a second crash in a row: a window that says so and waits, and nothing else.
 fn crash_screen(only: Option<First>, place: Option<PathBuf>, how: Opens) -> Result<(), Box<dyn Error>> {
-    window::draw_with_direct3d(how)?;
+    window::pick_drawing(how)?;
     let window = AppWindow::new()?;
     window.set_showing(Showing::Crashed);
     let again = Rc::new(Cell::new(false));
@@ -200,7 +200,7 @@ fn app(
 ) -> Result<(), Box<dyn Error>> {
     let (core, following) = live::start(api.clone());
 
-    window::draw_with_direct3d(how)?;
+    window::pick_drawing(how)?;
     let window = AppWindow::new()?;
     window.set_video_status(status::video_line(&Video::NotInRoom).into());
     let asks = core.clone();

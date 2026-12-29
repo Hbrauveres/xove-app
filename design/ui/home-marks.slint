@@ -5,35 +5,29 @@ import { Scene } from "scene.slint";
 import { Colours, Motion, Sizes, Space, Type } from "tokens.slint";
 import { Words } from "words.slint";
 
-// LIVE, as a neon sign over a room's pictures.
-export component LiveSign inherits Rectangle {
+// LIVE, as a neon sign over a room's pictures: tubes on dark glass, as one picture, made for the size it's shown at.
+export component LiveSign inherits Image {
     // It has just come on: it flickers once.
     in property <bool> strikes;
+    // And it wasn't there before.
+    in property <bool> springs;
+    // Where its card is in the window.
+    in property <Point> card;
     private property <float> part: App.part;
     private property <float> way: 0;
-    private property <float> light: root.strikes ? Motion.strike(root.way) : 1;
-    init => { root.way = 1; }
+    private property <float> sprung: 0;
+    init => { root.way = 1; root.sprung = 1; }
     animate way { duration: Motion.strikes; }
+    animate sprung { duration: Motion.springs; easing: Motion.springs-way; }
+    transform-scale: root.springs ? root.sprung : 1;
+    opacity: root.strikes ? Motion.strike(root.way) : 1;
 
-    width: said.preferred-width + 2 * Space.snug * root.part;
-    height: Sizes.live-sign * root.part;
-    opacity: root.light;
-    border-radius: Sizes.live-sign-corner * root.part;
-    drop-shadow-blur: Sizes.live-sign-glow * root.part;
-    drop-shadow-color: Colours.neon-bad.with-alpha(Colours.toast-glow-out);
-    background: Colours.live-sign;
-    // Its light falls on the glass too, then the tube, almost white.
-    Rectangle {
-        border-radius: root.border-radius;
-        border-width: Sizes.live-sign-tube * 2 * root.part;
-        border-color: Colours.neon-bad.with-alpha(Colours.toast-glow-wide);
-    }
-    Rectangle {
-        border-radius: root.border-radius;
-        border-width: Sizes.live-sign-tube * root.part;
-        border-color: Colours.neon-bad.mix(Colours.on-bad, Colours.toast-tube);
-    }
-    said := Words { text: @tr("Live").to-uppercase(); style: Type.sized(Type.live-sign, root.part); color: Colours.live-sign-words; }
+    // All on whole points of the screen, or the tubes would be soft.
+    x: Math.round((root.card.x + (Sizes.live-sign-in - Sizes.live-sign-light) * root.part) / 1phx) * 1phx - root.card.x;
+    y: Math.round((root.card.y + (Sizes.live-sign-in - Sizes.live-sign-light) * root.part) / 1phx) * 1phx - root.card.y;
+    width: Math.round(Sizes.live-sign-width * root.part / 1phx) * 1phx;
+    height: Math.round(Sizes.live-sign-height * root.part / 1phx) * 1phx;
+    source: @image-url("live-sign.svg");
 }
 
 // A plus inside the logo's corners, which open.

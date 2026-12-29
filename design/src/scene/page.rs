@@ -14,6 +14,9 @@ const IN_BAR: f32 = 1.0;
 /// How far it goes in the bar, and its middle there, from the bar's left.
 const BAR_REACH: f32 = 230.0;
 const BAR_MIDDLE: f32 = 48.0;
+/// A square of the cloth, as in `page.wgsl`, and how often it moves on.
+const CELL: f32 = 8.0;
+const STEP: f32 = 0.03;
 /// A wave from one page to the next.
 const WAVE: f32 = 1.05;
 /// The middle of LIVE on a card, where the ring always begins.
@@ -146,11 +149,35 @@ impl Page {
     }
 }
 
+/// How the cloth was when it was last drawn.
+struct Folded {
+    size: [u32; 2],
+    scale: f32,
+    time: f32,
+    /// How much of it has come and how calm it is, and then places on the page.
+    page: [f32; 7],
+}
+
+impl Folded {
+    /// It can be seen that it isn't as it was. The window can be drawn many times for each step of the cloth.
+    fn differs(&self, last: &Self) -> bool {
+        let far = |at: usize| (self.page[at] - last.page[at]).abs();
+        self.size != last.size
+            || self.scale != last.scale
+            || (self.time - last.time).abs() >= STEP
+            || (0..2).any(|at| far(at) > 0.002)
+            || (2..7).any(|at| far(at) > 0.2)
+    }
+}
+
 /// The graphics card's side of it.
 pub(super) struct PageCard {
     device: wgpu::Device,
     queue: wgpu::Queue,
-    cloth: (Part, wgpu::Buffer, Drawing),
+    folds: (Part, wgpu::Buffer, Drawing),
+    cloth: (wgpu::RenderPipeline, wgpu::Buffer, Drawing),
+    /// What the cloth reads, and how it was when it was last drawn.
+    folded: Option<(Part, Folded)>,
     on_card: (Part, wgpu::Buffer, Drawing),
     in_bar: (Part, wgpu::Buffer, Drawing),
     wave: (wgpu::RenderPipeline, wgpu::Buffer, Drawing),
@@ -186,7 +213,9 @@ impl PageCard {
         Self {
             device: device.clone(),
             queue: queue.clone(),
-            cloth: part("paint_cloth"),
+            folds: part("paint_folds"),
+            cloth: made("paint_cloth"),
+            folded: None,
             on_card: part("paint_ring"),
             in_bar: part("paint_ring"),
             wave: made("paint_wave"),
@@ -225,17 +254,53 @@ impl PageCard {
             bar: [0.0, drawn(wanted.bar[1]), 0.0, 0.0],
             ..Values::default()
         };
-        let mut on =
-            |(part, buffer, drawing): &mut (Part, wgpu::Buffer, Drawing), size: [u32; 2], values: Values| {
+        let on = |orders: &mut wgpu::CommandEncoder,
+                  (part, buffer, drawing): &mut (Part, wgpu::Buffer, Drawing),
+                  size: [u32; 2],
+                  values: Values| {
+            let values = Values {
+                size: size.map(|side| side as f32),
+                ..values
+            };
+            self.queue.write_buffer(buffer, 0, &values.bytes());
+            drawing.draw(&self.device, orders, size, &[(part, 1)])
+        };
+        let folded = Folded {
+            size,
+            scale: first.scale,
+            time: page.time,
+            page: [
+                page.came,
+                page.calm,
+                first.bar[1],
+                first.quiet[0],
+                first.quiet[1],
+                first.quiet[2],
+                first.quiet[3],
+            ],
+        };
+        let last = self.folded.as_ref().map(|(_, last)| last);
+        if wanted.home && last.is_none_or(|last| folded.differs(last)) {
+            let side = (CELL * first.scale).round().max(2.0);
+            let cells = size.map(|along| (along as f32 / side).ceil() as u32);
+            let is_new = on(&mut orders, &mut self.folds, cells, first).is_some();
+            let (pipeline, buffer, drawing) = &mut self.cloth;
+            let part = match self.folded.take().filter(|_| !is_new) {
+                Some((part, _)) => Some(part),
+                None => self.folds.2.view().map(|folds| Part {
+                    group: group_with(&self.device, pipeline, buffer, &folds),
+                    pipeline: pipeline.clone(),
+                }),
+            };
+            if let Some(part) = part {
                 let values = Values {
                     size: size.map(|side| side as f32),
-                    ..values
+                    ..first
                 };
                 self.queue.write_buffer(buffer, 0, &values.bytes());
-                drawing.draw(&self.device, &mut orders, size, &[(part, 1)])
-            };
-        if wanted.home {
-            new.cloth = on(&mut self.cloth, size, first);
+                new.cloth = drawing.draw(&self.device, &mut orders, size, &[(&part, 1)]);
+                self.folded = Some((part, folded));
+            }
         }
         if let (Some(goes), Some(since)) = (&wanted.goes, page.since) {
             let points = |sides: [f32; 2]| sides.map(|side| (side * scale).round() as u32);
@@ -252,7 +317,7 @@ impl PageCard {
                     corner: drawn(goes.corner),
                     ..first
                 };
-                new.on_card = on(&mut self.on_card, points(goes.card), values);
+                new.on_card = on(&mut orders, &mut self.on_card, points(goes.card), values);
             }
             let [_, _, bar @ ..] = wanted.bar;
             let values = Values {
@@ -264,7 +329,7 @@ impl PageCard {
                 corner: drawn(wanted.bar_corner),
                 ..first
             };
-            new.in_bar = on(&mut self.in_bar, points(bar), values);
+            new.in_bar = on(&mut orders, &mut self.in_bar, points(bar), values);
         }
         if let Some(wave) = wave {
             let (pipeline, buffer, drawing) = &mut self.wave;
@@ -327,6 +392,15 @@ fn group_of(
         texture.size(),
     );
     let view = texture.create_view(&wgpu::TextureViewDescriptor::default());
+    group_with(device, pipeline, values, &view)
+}
+
+fn group_with(
+    device: &wgpu::Device,
+    pipeline: &wgpu::RenderPipeline,
+    values: &wgpu::Buffer,
+    read: &wgpu::TextureView,
+) -> wgpu::BindGroup {
     device.create_bind_group(&wgpu::BindGroupDescriptor {
         label: None,
         layout: &pipeline.get_bind_group_layout(0),
@@ -337,7 +411,7 @@ fn group_of(
             },
             wgpu::BindGroupEntry {
                 binding: 1,
-                resource: wgpu::BindingResource::TextureView(&view),
+                resource: wgpu::BindingResource::TextureView(read),
             },
         ],
     })

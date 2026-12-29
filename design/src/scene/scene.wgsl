@@ -98,7 +98,7 @@ fn square(@builtin(vertex_index) corner: u32, @builtin(instance_index) index: u3
     );
     // A person's colours are darker than the grey, so there's more of them.
     let solid = mix(CLOTH, 2.0 * CLOTH, scene.person);
-    made.colour = vec4f(mix(cloth_grey(at, scene.time), own, scene.person), (0.1 + 0.9 * light) * solid);
+    made.colour = vec4f(mix(cloth_grey(cloth_grey_at(at, scene.time)), own, scene.person), (0.1 + 0.9 * light) * solid);
     made.middle = at * scene.scale;
     made.reach = CELL * 0.5 * (0.14 + 0.66 * sqrt(light)) * scene.scale;
     made.place = placed(made, corner, scene.size);
