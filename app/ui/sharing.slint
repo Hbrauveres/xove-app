@@ -1,0 +1,219 @@
+// Sharing my screen: the buttons in the room, and choosing what is shared and how.
+import { Body, Button, ButtonKind, Choice, Colours, Dialog, FadesIn, Motion, Press, Scrolls, Sizes, Space, Type, Words } from "@design";
+
+// starting: until the others can see it.
+export enum SharingStand { none, starting, live }
+
+export struct Shareable {
+    id: string,
+    name: string,
+    // How it looks now, and its program's icon. Without size until there is one.
+    picture: image,
+    icon: image,
+}
+
+export global Sharing {
+    in property <SharingStand> stand;
+    // I'm in a room, and its video is there.
+    in property <bool> can;
+    // What's shared now, and what the picker has.
+    in property <string> shared;
+    in-out property <string> chosen;
+    in property <[Shareable]> windows;
+    in property <[Shareable]> screens;
+    // The lists have come.
+    in property <bool> looked;
+    // Of each choice, which one.
+    in-out property <int> part;
+    in-out property <int> quality;
+    in-out property <int> rate;
+    in-out property <int> mode;
+    // Of the picker. Its pictures are only taken between the two.
+    callback opened();
+    callback closed();
+    callback share();
+    callback stop();
+}
+
+component ShareCard inherits Rectangle {
+    in property <Shareable> what;
+    in property <bool> is-chosen;
+    callback clicked <=> press.done;
+    callback key <=> press.key;
+
+    accessible-role: tab;
+    accessible-label: root.what.name;
+    accessible-item-selectable: true;
+    accessible-item-selected: root.is-chosen;
+    accessible-action-default => { press.act(); }
+
+    press := Press { corner: Sizes.share-card-corner; ring-gap: Sizes.ring-gap; }
+    Body {
+        border-radius: Sizes.share-card-corner;
+        background: root.is-chosen ? Colours.high-shades.rest : Colours.shade(Colours.raised-shades, press.pointed, press.pressed);
+    }
+    // What's chosen is seen from afar, as in the drawing.
+    Rectangle {
+        x: -Sizes.ring;
+        y: -Sizes.ring;
+        width: parent.width + 2 * Sizes.ring;
+        height: parent.height + 2 * Sizes.ring;
+        border-radius: Sizes.share-card-corner + Sizes.ring;
+        border-width: Sizes.ring;
+        border-color: Colours.white;
+        opacity: root.is-chosen ? 1 : 0;
+        animate opacity { duration: Motion.touch; }
+    }
+    shown := Rectangle {
+        x: Sizes.share-card-in;
+        y: Sizes.share-card-in;
+        width: parent.width - 2 * self.x;
+        height: parent.height - self.y - Sizes.share-card-foot;
+        border-radius: Sizes.share-picture-corner;
+        background: Colours.ground;
+        clip: true;
+        // Until there's a picture, or for a window that gives none.
+        Image {
+            width: Sizes.share-icon-large;
+            height: self.width;
+            source: root.what.icon;
+            opacity: 1 - picture.opacity;
+        }
+        picture := Image {
+            width: 100%;
+            height: 100%;
+            source: root.what.picture;
+            image-fit: contain;
+            opacity: self.source.width > 0 ? 1 : 0;
+            animate opacity { duration: Motion.arrive; easing: ease-out-quad; }
+        }
+    }
+    HorizontalLayout {
+        x: Sizes.share-card-in + Space.tiny;
+        y: parent.height - self.height;
+        width: parent.width - 2 * self.x;
+        height: Sizes.share-card-foot;
+        spacing: Space.snug;
+        if root.what.icon.width > 0: VerticalLayout {
+            alignment: center;
+            Image { width: Sizes.share-icon; height: self.width; source: root.what.icon; }
+        }
+        Words { text: root.what.name; style: Type.field; overflow: elide; horizontal-alignment: left; horizontal-stretch: 1; }
+    }
+}
+
+component Cards inherits Rectangle {
+    in property <[Shareable]> list;
+    in property <int> across;
+    in property <string> nothing;
+    private property <length> card: (self.width - (root.across - 1) * Space.normal) / root.across;
+    private property <length> tall: (root.card - 2 * Sizes.share-card-in) * 9 / 16 + Sizes.share-card-in + Sizes.share-card-foot;
+    // The outline of what's chosen is outside its card.
+    private property <length> out: Sizes.ring + Sizes.ring-gap;
+
+    accessible-role: tab-list;
+    accessible-label: @tr("What to share");
+
+    Scrolls {
+        x: -root.out;
+        y: -root.out;
+        width: parent.width + 2 * root.out;
+        height: parent.height + 2 * root.out;
+        behind: Colours.panel;
+        Rectangle {
+            height: 2 * root.out + ceil(root.list.length / root.across) * (root.tall + Space.normal) - Space.normal;
+            for what[at] in root.list: ShareCard {
+                x: root.out + mod(at, root.across) * (root.card + Space.normal);
+                y: root.out + floor(at / root.across) * (root.tall + Space.normal);
+                width: root.card;
+                height: root.tall;
+                what: what;
+                is-chosen: Sharing.chosen == what.id;
+                clicked => { Sharing.chosen = what.id; }
+            }
+        }
+    }
+    if Sharing.looked && root.list.length == 0: FadesIn {
+        Words { text: root.nothing; style: Type.text; color: Colours.text-muted; }
+    }
+}
+
+component Setting inherits VerticalLayout {
+    in property <string> name;
+    in property <[string]> options;
+    in-out property <int> chosen <=> choice.chosen;
+    spacing: Space.small;
+    alignment: start;
+    Words { text: root.name; style: Type.field-strong; color: Colours.text-mid; horizontal-alignment: left; }
+    choice := Choice { name: root.name; options: [{ text: root.options[0] }, { text: root.options[1] }]; }
+}
+
+export component SharePicker inherits Rectangle {
+    private property <bool> live: Sharing.stand == SharingStand.live;
+    // The room or its video went away meanwhile.
+    private property <bool> cannot: !Sharing.can && !root.live;
+    changed cannot => { if root.cannot { picker.close(); } }
+
+    public function open() {
+        Sharing.opened();
+        picker.open();
+    }
+
+    picker := Dialog {
+        title: root.live ? @tr("Change what you share") : @tr("Share my screen");
+        action: root.live ? @tr("Change") : @tr("Share");
+        kind: ButtonKind.main;
+        wide: Sizes.share-dialog;
+        action-off: Sharing.chosen == "";
+        private property <bool> looks: self.is-open;
+        changed looks => { if !self.looks { Sharing.closed(); } }
+        confirmed => { Sharing.share(); }
+
+        HorizontalLayout {
+            alignment: start;
+            Choice {
+                name: @tr("What to share");
+                options: [{ text: @tr("Windows") }, { text: @tr("Screens") }];
+                chosen <=> Sharing.part;
+            }
+        }
+        Rectangle {
+            height: Sizes.share-cards;
+            if Sharing.part == 0: FadesIn {
+                Cards { width: 100%; height: 100%; list: Sharing.windows; across: 3; nothing: @tr("No open windows"); }
+            }
+            if Sharing.part == 1: FadesIn {
+                Cards { width: 100%; height: 100%; list: Sharing.screens; across: 2; nothing: @tr("No screens"); }
+            }
+        }
+        Rectangle { height: Sizes.line; background: Colours.line; }
+        HorizontalLayout {
+            alignment: start;
+            spacing: Space.page;
+            Setting { name: @tr("Quality"); options: ["1080p", "720p"]; chosen <=> Sharing.quality; }
+            Setting { name: @tr("Frame rate"); options: [@tr("30 fps"), @tr("60 fps")]; chosen <=> Sharing.rate; }
+            Setting { name: @tr("Mode"); options: [@tr("Smooth"), @tr("Sharp")]; chosen <=> Sharing.mode; }
+        }
+    }
+}
+
+// Where the room has them: to begin, or to change and stop.
+export component ShareButtons inherits HorizontalLayout {
+    callback choose();
+    alignment: start;
+    spacing: Space.snug;
+    if Sharing.stand != SharingStand.live: Button {
+        text: Sharing.stand == SharingStand.starting ? @tr("Starting") : @tr("Share my screen");
+        off: !Sharing.can || Sharing.stand == SharingStand.starting;
+        clicked => { root.choose(); }
+    }
+    if Sharing.stand == SharingStand.live: Button {
+        text: @tr("Change");
+        clicked => { root.choose(); }
+    }
+    if Sharing.stand == SharingStand.live: Button {
+        text: @tr("Stop sharing");
+        kind: ButtonKind.bad;
+        clicked => { Sharing.stop(); }
+    }
+}

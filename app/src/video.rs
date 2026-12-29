@@ -1,7 +1,8 @@
 //! The connection to the video server.
+use crate::sharing::Joined;
 use livekit::{ConnectionState, DisconnectReason, Room, RoomEvent, RoomOptions, webrtc::stats::RtcStats};
-use std::time::Duration;
-use tokio::sync::mpsc::UnboundedReceiver;
+use std::{sync::Arc, time::Duration};
+use tokio::sync::{mpsc::UnboundedReceiver, watch};
 use xove_core::{
     api::{Api, Problem, VideoPass},
     live::Core,
@@ -32,10 +33,31 @@ impl Pass {
     }
 }
 
+/// Says whose room it is while it's joined, to whoever sends something there. When this goes, so does the room.
+struct Lent<'a>(&'a watch::Sender<Option<Joined>>);
+
+impl<'a> Lent<'a> {
+    fn new(to: &'a watch::Sender<Option<Joined>>, room: Arc<Room>, pass: &Pass) -> Self {
+        let code = match pass {
+            Pass::Test { .. } => None,
+            Pass::Seat(_, _, code) => Some(code.clone()),
+        };
+        to.send_replace(Some(Joined { room, code }));
+        Self(to)
+    }
+}
+
+impl Drop for Lent<'_> {
+    fn drop(&mut self) {
+        self.0.send_replace(None);
+    }
+}
+
 /// Joins and stays joined, trying again until `closing`; then leaves, so the video server knows at once.
 /// `tell` hears every change, with this connection's id while there is one.
 pub async fn stay_connected(
     pass: Pass,
+    lend: &watch::Sender<Option<Joined>>,
     closing: impl Future<Output = ()>,
     mut tell: impl FnMut(Video, Option<String>),
 ) {
@@ -50,6 +72,8 @@ pub async fn stay_connected(
             })?;
             let mut options = RoomOptions::default();
             options.auto_subscribe = false;
+            // What nobody watches isn't sent.
+            options.dynacast = true;
             Room::connect(&url, &token, options)
                 .await
                 .map_err(|e| Some(without_token(&e.to_string(), &token)))
@@ -60,6 +84,8 @@ pub async fn stay_connected(
         };
         let why = match joined {
             Ok((room, mut events)) => {
+                let room = Arc::new(room);
+                let _lent = Lent::new(lend, room.clone(), &pass);
                 tokio::select! {
                     ended = follow(&room, &mut events, &mut tell) => {
                         if ended == DisconnectReason::DuplicateIdentity {

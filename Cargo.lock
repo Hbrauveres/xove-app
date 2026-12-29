@@ -7453,6 +7453,7 @@ dependencies = [
  "winresource",
  "xove-core",
  "xove-design",
+ "xove-share",
 ]
 
 [[package]]

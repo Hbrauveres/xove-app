@@ -1,5 +1,6 @@
 // The room that's open. For now what the app knows of it, in plain text: its real screen replaces this.
 import { InvitePanel } from "invites.slint";
+import { ShareButtons } from "sharing.slint";
 import { App, Entry, EntryKind, Icons, TitleMenu, Button, Colours, Scrolls, Sizes, Space, Type, Words } from "@design";
 
 component Part inherits VerticalLayout {
@@ -34,6 +35,7 @@ export component RoomPage inherits Rectangle {
     callback enter();
     callback accept();
     callback go-out();
+    callback choose-share();
 
     private property <Entry> invite: { id: "invite", text: @tr("Invite people"), icon: Icons.invite };
     private property <Entry> open-settings: { id: "settings", text: @tr("Room settings"), icon: Icons.settings, note: root.asks > 0 ? @tr("{} waiting", root.asks) : "" };
@@ -87,6 +89,7 @@ export component RoomPage inherits Rectangle {
                 if root.can-accept: Button { text: @tr("Accept"); clicked => { root.accept(); } }
                 if root.can-exit: Button { text: @tr("Exit room"); clicked => { root.go-out(); } }
             }
+            ShareButtons { choose => { root.choose-share(); } }
             Part { name: @tr("Here"); says: root.people; }
             Part { name: @tr("Live"); says: root.streams; }
             Part { name: @tr("Video"); says: root.video; }

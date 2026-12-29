@@ -10,8 +10,9 @@
 | --- | --- |
 | `core/` | What Xovê does, with no window and no Windows code: the calls to the API, the events it sends, my rooms, the one I'm in and my seat in it, and the connection that keeps all of it current |
 | `app/` | The program: its window ([Slint](https://slint.dev)) and the connection to the video server ([LiveKit](https://livekit.io)) |
+| `share/` | My screen: capturing a window or a screen, encoding it on the graphics card and sending it. AMD's own headers, under their licence, are in `share/amf/` |
 | `design/` | How it looks: the colours, text, icons and small pieces every window uses, and a page that shows them ([How it looks](docs/design.md)). |
-| `tools/` | A test token for a video server on your own PC |
+| `tools/` | A test token for a video server on your own PC, and the server that `./run test-share` starts |
 | `run` | Builds the app on Windows and opens it, from WSL |
 
 `core` never depends on `app`, so its rules are tested without a window, on Windows and on Linux.
@@ -65,6 +66,21 @@ Choosing a room shows its page and goes in. Home shows over the room I'm in, and
 
 An invite and a room have links on Xovê's site, `/i/<code>` and `/r/<code>`. Their page is the API's, and opens `xove://invite?code=…` or `xove://room?code=…`. Any site can open such a link, so the app takes only a code from it, shows the room on the same card, and waits for a press, also for a room the person is in. It's kept while they sign in, and used once. Someone who isn't a member yet finds an invite's code in their request for access. Any other link only brings the window forward.
 
+## Sharing my screen
+
+Windows captures the picture (`share/src/capture.rs`), the graphics card makes it the right size and encodes it as H.264 (`share/src/encode/`), and LiveKit's library sends it. It never goes through the processor's memory. The rules, with no Windows code, are in `core/src/sharing.rs`.
+
+- **It's two tracks,** `screen` and `screen-low` (720p at 30 pictures a second), for who watches it large and for previews. Each has a thread of its own (`share/src/send.rs`). One that nobody watches isn't encoded.
+- **The card is asked in its maker's own way first,** AMD's, then through Windows, which has one way for every card. When neither works, the processor does it, at 720p and 30. One that opens and is too slow for 5 seconds first goes down to 30 pictures a second, and only then is another way tried. It never goes back up within the same share.
+- **A still picture is sent again,** 8 times a second, so nobody's player takes it for a frozen one.
+- **The upload has a limit,** the site's own, whatever is shown. When a picture can't be made small enough, fewer of them go. With a poor connection, "Smooth" keeps all the pictures and each has less detail; "Sharp" sends fewer.
+- **The window, the quality, the frame rate and the mode change in the same tracks,** so nobody who watches sees a gap.
+- **`app/src/sharing/sharer.rs` keeps it in the room:** it tells the API, sends it again after a cut, tells the API again if it forgot, and stops when the person leaves the room or the window closes.
+- **The picker** shows the open windows, never Xovê's own, and the screens. Their pictures are taken again every second and a half, only while it's open, and stay on this PC.
+- **What it did is in `sharing.txt`,** beside `crash.txt`: the card, which way it's encoded, the pictures and bits of a second now and then, and why something changed. It has no names, is never sent, and stays under 256 KB. How the person shared the last time is in `sharing.json`.
+
+The sound of what's shared isn't sent yet.
+
 ## The window
 
 It's a normal Windows window whose title bar is drawn by Xovê, so moving, snapping and resizing are Windows' own work.
@@ -88,6 +104,7 @@ Each crash is written on the PC, in `crash.txt`, and sent to nobody (`app/src/cr
 ./run          # build it and open the window
 ./run pieces   # the page with every button, field, icon, menu, dialog and toast
 ./run test     # the tests
+./run test-share   # sharing, for real: a small window of its own, encoded, sent and watched
 ```
 
 What to install first, and how to run the API and the video server beside it: [Getting started](docs/getting-started.md). How changes are made: [Contributing](CONTRIBUTING.md).

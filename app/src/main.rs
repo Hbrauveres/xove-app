@@ -28,6 +28,7 @@ mod rooms;
 mod rows;
 mod saved;
 mod settings;
+mod sharing;
 mod signing;
 mod trail;
 mod video;
@@ -230,6 +231,9 @@ fn app(
     asks::connect(&window, work.handle(), &api, &core, &toasts);
     invites::connect(&window, work.handle(), &api, &core, &toasts);
     gate::connect(&window, work.handle(), &api, &core, &toasts);
+    let (lend, joined) = tokio::sync::watch::channel(None);
+    let folder = place.as_deref().and_then(Path::parent).map(Path::to_owned);
+    sharing::connect(&window, work.handle(), &api, &core, joined, &toasts, folder);
     let form = profile::Form::new(api.clone());
     profile::connect(&window, work.handle(), &form, &core);
     let desk_of_images = picture::connect(&window, work.handle(), &api, &core);
@@ -254,13 +258,11 @@ fn app(
             let mut show = show_video(window.as_weak());
             // Not mine as far as the API knows, so the core isn't told of it.
             let tell = move |video, _| show(video);
-            work.spawn(video::stay_connected(
-                Pass::Test { address, token },
-                closed(closing),
-                tell,
-            ))
+            work.spawn(async move {
+                video::stay_connected(Pass::Test { address, token }, &lend, closed(closing), tell).await;
+            })
         }
-        None => work.spawn(video_with_seat(api, core, closing, window.as_weak())),
+        None => work.spawn(video_with_seat(api, core, lend, closing, window.as_weak())),
     };
 
     show(&window, only, place, how)?;
@@ -307,6 +309,7 @@ async fn show_now(mut news: tokio::sync::watch::Receiver<Now>, window: Weak<AppW
 async fn video_with_seat(
     api: Api,
     core: Core,
+    lend: tokio::sync::watch::Sender<Option<sharing::Joined>>,
     closing: tokio::sync::watch::Receiver<bool>,
     window: Weak<AppWindow>,
 ) {
@@ -334,7 +337,13 @@ async fn video_with_seat(
             last = video.clone();
             show(video);
         };
-        video::stay_connected(Pass::Seat(api.clone(), core.clone(), room.clone()), left, tell).await;
+        video::stay_connected(
+            Pass::Seat(api.clone(), core.clone(), room.clone()),
+            &lend,
+            left,
+            tell,
+        )
+        .await;
         if last != Video::TakenOver {
             core.video(room.clone(), None);
             show(Video::NotInRoom);

@@ -66,7 +66,7 @@ pub fn short(path: &str) -> String {
 }
 
 /// By this PC's clock.
-fn now() -> String {
+pub fn now() -> String {
     // SAFETY: plain numbers, all of which can be 0, that Windows fills in.
     let t = unsafe {
         let mut time = std::mem::zeroed();
