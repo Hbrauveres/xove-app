@@ -1,6 +1,7 @@
 //! What a person does on the bar and on Home, from one end to the other. `design/tests/e2e.rs` has what the pieces do alone.
 use crate::{
-    AppWindow, Gate, GateStep, NewRoom, RailRoom, Showing, Squares, StageSays, Toasts, Watching,
+    AppWindow, Gate, GateStep, NewRoom, RailRoom, SettingsPage, Showing, Squares, StageSays, Toasts,
+    Watching,
     made_up::{self, Answer, until},
     pictures::Pictures,
     room::{self as inside, tests::now as in_a_room},
@@ -603,4 +604,24 @@ fn nothing_on_home_moves_or_waves_when_windows_shows_no_animations() {
     rooms::open(&open.window, "ROOM01", &news(many(3)));
     assert!(!squares.get_waves() && squares.get_goes().code.is_empty());
     assert_eq!(Toasts::get(&open.window).get_text(), "");
+}
+
+#[test]
+fn nothing_of_a_rooms_people_stays_behind_home() {
+    let open = Open::new(FULL_HD);
+    open.show(&news(many(2)));
+    let behind = || Squares::get(&open.window).get_people().width;
+    assert_eq!(behind(), 0.0);
+    for _ in 0..2 {
+        press(&open.window, "ROOM01");
+        settle();
+        assert!(behind() > 100.0, "the column has little of the cloth behind it");
+        open.window.invoke_go_home();
+        settle();
+        assert_eq!(behind(), 0.0);
+    }
+    // The room's settings have no such column either.
+    open.window.invoke_go("ROOM01".into(), SettingsPage::Invites);
+    settle();
+    assert_eq!(behind(), 0.0);
 }

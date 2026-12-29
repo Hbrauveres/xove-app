@@ -211,7 +211,9 @@ export component AppWindow inherits Window {
     }
     private property <bool> room-shows: root.open != "" && RoomSettings.page == SettingsPage.none;
     private property <string> room-page: root.room-shows ? root.open : "";
+    init => { Squares.in-room = root.room-page != ""; }
     changed room-page => {
+        Squares.in-room = root.room-page != "";
         // Full screen is one room's stage: with any other page, the bar and the rest are back.
         Watching.filled = false;
         // A menu of the page that left went with it, and can't say so.
