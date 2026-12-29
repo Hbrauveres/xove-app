@@ -5,7 +5,7 @@ use super::{
     *,
 };
 use crate::{
-    MarkMood, Place, Showing, Squares, made_up,
+    App, MarkMood, Place, Showing, Squares, made_up,
     rooms::tests::press,
     streams::{Feeds, feed::tests::play},
 };
@@ -113,6 +113,7 @@ fn pictures_of_the_room() {
                 "many",
                 "two",
                 "back",
+                "lift",
                 "empty",
                 "empty-folded",
                 "loading",
@@ -160,7 +161,7 @@ fn pictures_of_the_room() {
                 inside.show(&window, &now, &Pictures::default());
                 match name {
                     "many" | "back" => watching.invoke_show_all(true),
-                    "two" => watching.invoke_add("LEO camera".into()),
+                    "two" | "lift" => watching.invoke_add("LEO camera".into()),
                     "filled" => watching.set_filled(true),
                     _ => {}
                 }
@@ -177,14 +178,15 @@ fn pictures_of_the_room() {
                     "settings" => press(&window, "Stream settings"),
                     "person" => press(&window, "Davi"),
                     // On its way back to the row, not let go yet.
-                    "back" => {
+                    "back" | "lift" => {
                         let [x, y, across, down] = place(&window, "Leo's camera");
                         let mut position = slint::LogicalPosition::new(x + across / 2.0, y + down / 2.0);
                         let button = slint::platform::PointerEventButton::Left;
                         let window = window.window();
                         window.dispatch_event(WindowEvent::PointerMoved { position });
                         window.dispatch_event(WindowEvent::PointerPressed { position, button });
-                        for to in [tall * 0.6, tall - 90.0] {
+                        let way = [tall * 0.75, tall - 90.0];
+                        for to in way.into_iter().take(if name == "back" { 2 } else { 1 }) {
                             position.y = to;
                             window.dispatch_event(WindowEvent::PointerMoved { position });
                         }
@@ -208,7 +210,7 @@ fn pictures_of_the_room() {
                     .unwrap()
                     .save(folder.join(format!("room-{name}-{size}.png")))
                     .unwrap();
-                if name == "back" {
+                if ["back", "lift"].contains(&name) {
                     window.window().dispatch_event(WindowEvent::PointerReleased {
                         position: slint::LogicalPosition::new(0.0, 0.0),
                         button: slint::platform::PointerEventButton::Left,

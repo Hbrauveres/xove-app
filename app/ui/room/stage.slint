@@ -315,6 +315,9 @@ export component Stage inherits Rectangle {
     // The one that's being taken back to the row: which of them, whose, where the mouse is, and whether it's there.
     out property <int> taken: -1;
     out property <string> taken-name;
+    out property <string> taken-id;
+    // The last one was let go there.
+    out property <bool> landed;
     out property <length> taken-x;
     out property <length> taken-y;
     out property <bool> over-row: root.taken >= 0 && root.taken-y > root.absolute-position.y + root.height;
@@ -354,9 +357,11 @@ export component Stage inherits Rectangle {
             root.taken-x = x;
             root.taken-y = y;
             root.taken-name = stream.name;
+            root.taken-id = stream.id;
             root.taken = index;
         }
         let-go(there) => {
+            root.landed = there;
             root.taken = -1;
             if there {
                 Watching.take-out(stream.id);

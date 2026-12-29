@@ -1,6 +1,6 @@
 // Under the stage: a small picture of every stream, to put on the stage, or beside what's there.
-import { App, Colours, FadesIn, Icon, Icons, Initials, Motion, Press, Sizes, Space, Type, Words } from "@design";
-import { Moving, RoomSizes, SmallStream, Watching } from "watching.slint";
+import { App, Colours, Dashes, FadesIn, Icon, Icons, Initials, Motion, Press, Sizes, Space, Type, Words } from "@design";
+import { Moving, RoomSizes, RowPlace, SmallStream, Watching } from "watching.slint";
 import { Glass, RoundButton } from "controls.slint";
 import { Video } from "stage.slint";
 import { Sharing } from "../sharing.slint";
@@ -8,6 +8,9 @@ import { Sharing } from "../sharing.slint";
 component Small inherits Rectangle {
     in property <SmallStream> stream;
     in property <Moving> moving;
+    // The other thing they share is being taken here, and goes behind it.
+    in property <bool> joined;
+    in property <bool> joins-now;
     // It's being taken to the stage: how far down this place in the window is over it.
     in property <length> stage-foot;
     out property <bool> over-stage: press.moving && self.absolute-position.y + press.moved-y + self.height / 2 < root.stage-foot;
@@ -41,14 +44,12 @@ component Small inherits Rectangle {
         background: Colours.high;
     }
     // What stays while it's taken away.
-    if press.moving: Rectangle {
+    if press.moving: Dashes {
         x: 0;
         y: root.behind;
         width: front.width;
         height: front.height;
-        border-radius: RoomSizes.tile-corner * root.part;
-        border-width: Sizes.line;
-        border-color: Colours.line-lit;
+        corner: RoomSizes.tile-corner * root.part;
     }
     front := Rectangle {
         x: press.moving ? press.moved-x : 0px;
@@ -83,6 +84,15 @@ component Small inherits Rectangle {
                 Words { text: root.stream.camera ? @tr("camera") : @tr("screen"); style: Type.sized(Type.badge, root.part); color: Colours.text-mid; }
             }
         }
+    }
+    if root.joined: Dashes {
+        x: 0;
+        y: root.behind;
+        width: front.width;
+        height: front.height;
+        corner: RoomSizes.tile-corner * root.part;
+        ink: root.joins-now ? Colours.text : Colours.text-muted;
+        animate ink { duration: Motion.touch; }
     }
     press := Press {
         corner: RoomSizes.tile-corner * root.part;
@@ -130,8 +140,44 @@ component Small inherits Rectangle {
     }
 }
 
+// Where one taken off the stage goes.
+component Awaits inherits Rectangle {
+    // It's over the row.
+    in property <bool> over;
+    private property <length> corner: RoomSizes.tile-corner * App.part;
+    width: RoomSizes.small-wide * App.part;
+    height: RoomSizes.small-tall * App.part;
+    border-radius: root.corner;
+    background: Colours.panel.with-alpha(root.over ? 1 : 0.5);
+    accessible-role: text;
+    accessible-label: @tr("Drop here");
+    animate background { duration: Motion.touch; }
+    Words { text: @tr("Drop here"); style: Type.sized(Type.badge, App.part); color: root.over ? Colours.text : Colours.text-mid; }
+    Dashes { corner: root.corner; ink: root.over ? Colours.text : Colours.text-muted; animate ink { duration: Motion.touch; } }
+}
+
 export component Previews inherits Rectangle {
     in property <length> stage-foot;
+    // One is being taken off the stage: its place opens here, and the others move aside.
+    in property <bool> awaits;
+    in property <string> awaited;
+    in property <string> awaited-name;
+    in property <bool> over-place;
+    // It was let go here, so it's in its place already.
+    in property <bool> landed;
+    out property <bool> opens: root.awaits || root.open > 0;
+    private property <RowPlace> place;
+    private property <bool> wanted;
+    private property <float> open: root.wanted && !root.place.joins ? 1 : 0;
+    animate open { duration: !root.wanted && root.landed ? 0ms : Motion.flip; easing: ease-out-quart; }
+    changed awaits => {
+        if root.awaits {
+            root.place = Watching.row-place(root.awaited);
+        }
+        root.wanted = root.awaits;
+    }
+    private property <length> gap: RoomSizes.small-gap * root.part;
+    private property <length> one: RoomSizes.small-wide * root.part;
     out property <bool> over-stage;
     out property <string> over-name;
     private property <float> part: App.part;
@@ -142,16 +188,45 @@ export component Previews inherits Rectangle {
         width: self.preferred-width;
         y: parent.height - self.height;
         height: self.preferred-height;
-        spacing: RoomSizes.small-gap * root.part;
-        for stream[index] in Watching.small: VerticalLayout {
-            alignment: end;
-            Small {
+        for stream[index] in Watching.small: Rectangle {
+            private property <length> before: index > 0 ? root.gap : 0px;
+            private property <length> aside: index == root.place.at ? root.open * (root.one + root.gap) : 0px;
+            width: self.before + self.aside + small.width;
+            min-height: small.height;
+            if index == root.place.at && root.open > 0: Awaits {
+                x: parent.before;
+                y: parent.height - self.height;
+                opacity: root.open;
+                over: root.over-place;
+            }
+            small := Small {
+                x: parent.before + parent.aside;
+                y: parent.height - self.height;
+                joined: root.wanted && root.place.joins && index == root.place.at;
+                joins-now: root.over-place;
                 stream: stream;
                 moving: Watching.small-moving[index];
                 stage-foot: root.stage-foot;
                 over(on, name) => { root.over-stage = on; root.over-name = name; }
             }
         }
+        // After all of them.
+        if root.place.at >= Watching.small.length && root.open > 0: Rectangle {
+            private property <length> before: Watching.small.length > 0 ? root.gap : 0px;
+            width: root.open * (self.before + root.one);
+            min-height: RoomSizes.small-tall * root.part;
+            Awaits {
+                x: parent.before;
+                y: parent.height - self.height;
+                opacity: root.open;
+                over: root.over-place;
+            }
+        }
+    }
+    if root.awaits && root.over-place: Rectangle {
+        accessible-role: text;
+        accessible-label: @tr("Take {} back to the row", root.awaited-name);
+        accessible-live-region: polite;
     }
 }
 

@@ -136,12 +136,12 @@ A window that uses any of these ends with `Above { }`, its last piece. It tells 
 Its pieces are the app's own, in `app/ui/room/`. Their sizes are in `RoomSizes`.
 
 - **The people column is beside the bar,** and fades in at its top as the bar does. Whoever shares comes first, me too, with "you" beside my name. I'm always at its foot, with my controls. It folds to faces, with LIVE under them.
-- **The stage is always 16:9.** A stream of another shape is whole inside it.
-- **The stage's light is the stream's own** (`scene/light.rs`): its colours just inside each edge, moving a little after it. It stays under the window's bar and the column. A menu turns it off. Without a graphics card there is none.
+- **The stage is always 16:9.** A stream of another shape is whole inside it. Its foot is on the same line in every view, and what's under it (the small ones, the switch between one and many) shares one middle line and never moves.
+- **The stage's light is the stream's own** (`scene/light.rs`): its colours just inside each edge, moving a little after it. It falls on the people column's colour, under what's written there, and stays off the window's bar. A menu turns it off. Without a graphics card there is none.
 - **What's over a video sits on dark glass** (`Glass`), and leaves soon after the mouse rests. It stays while the keyboard is in use.
 - **White outlines the small one that's on the stage.**
 - **Side by side, each is as big as they all fit.** A tile glides to its new place when one comes or goes, and never because the window changes size.
-- **A small one can be dragged to the stage,** and a tile back to the row. What takes it says so before it's let go.
+- **A small one can be dragged to the stage,** and a tile back to the row. What takes it says so before it's let go: in the row a place in dashes opens where it will be, the others move aside, and it lights up when the tile is over the row.
 - **With nobody sharing** there's the logo asleep, over the same cloth as Home's. The cloth is also behind the card that lets me in. It's calm around the words or the card (`CalmAround`), and fades when a stream takes the stage.
 
 ## A room I'm not in yet

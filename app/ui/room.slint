@@ -1,6 +1,6 @@
 // The room that's open: who is there, and what they share. Each part of it is in `room/`.
 import { InvitePanel } from "invites.slint";
-import { PeopleColumn } from "room/people.slint";
+import { PeopleBack, PeopleColumn } from "room/people.slint";
 import { Previews, ViewSwitch } from "room/previews.slint";
 import { Stage, Video } from "room/stage.slint";
 import { Quiet, RoomCard } from "room/waiting.slint";
@@ -77,11 +77,22 @@ export component RoomPage inherits Rectangle {
         private property <bool> has-row: !root.filled && Watching.small.length > 0;
         private property <bool> switch: !root.filled && Watching.any;
         private property <length> foot: root.filled ? 0px : self.has-row || self.switch ? (RoomSizes.small-row + Space.snug) * root.part : Space.page * root.part;
+        PeopleBack {
+            x: column.x;
+            y: column.y;
+            width: column.width;
+            height: column.height;
+            visible: column.visible;
+        }
+        // A stage as wide as it can be has height to spare. It rests on its foot, at one distance from what's under it.
+        private property <length> top: root.filled ? 0px : Space.snug * root.part;
+        private property <length> spare: self.height - self.top - self.foot - (self.width - self.beside) * 9 / 16;
+        private property <length> lower: root.filled ? 0px : clamp(self.spare, 0px, 2 * RoomSizes.rests-lower * root.part);
         column := PeopleColumn {
             x: root.filled ? -self.width - Sizes.page-side * root.part : 0px;
             y: -Sizes.rail-top * root.part;
             height: parent.height + Sizes.rail-top * root.part - Sizes.rail-away * root.part;
-            // Over the stage's light, which shows a little through it.
+            // Over the stage's light, which falls on its colour.
             z: 1;
             visible: !root.filled;
             animate width { duration: Watching.glides ? RoomSizes.glides : 0ms; easing: ease-in-out-quad; }
@@ -115,7 +126,7 @@ export component RoomPage inherits Rectangle {
         }
         stage := Stage {
             x: parent.beside;
-            y: root.filled ? 0px : Space.snug * root.part;
+            y: parent.top + parent.lower;
             width: parent.width - self.x;
             height: parent.height - self.y - parent.foot;
             visible: Watching.any;
@@ -127,7 +138,12 @@ export component RoomPage inherits Rectangle {
             width: stage.width;
             y: parent.height - self.height - Sizes.rail-away * root.part;
             height: RoomSizes.small-row * root.part;
-            visible: parent.has-row;
+            visible: parent.has-row || self.opens;
+            awaits: stage.taken >= 0;
+            awaited: stage.taken-id;
+            awaited-name: stage.taken-name;
+            over-place: stage.over-row;
+            landed: stage.landed;
             stage-foot: stage.absolute-position.y + stage.height;
         }
         if self.switch: FadesIn {
@@ -135,7 +151,8 @@ export component RoomPage inherits Rectangle {
             y: parent.height - self.height - Sizes.rail-away * root.part;
             width: views.width;
             height: RoomSizes.small-row * root.part;
-            views := ViewSwitch { y: (parent.height - self.height) / 2; }
+            // On the middle line of the small pictures, which stand on the row's foot. Its place is the same without them.
+            views := ViewSwitch { y: parent.height - (RoomSizes.small-tall * root.part + self.height) / 2; }
             if Watching.many: Glass {
                 x: parent.width - self.width;
                 y: views.y - self.height - Space.snug * root.part;
@@ -143,25 +160,7 @@ export component RoomPage inherits Rectangle {
                 RoundButton { size: RoomSizes.pill-face; icon: Icons.fullscreen; name: @tr("Full screen"); clicked => { Watching.filled = true; } }
             }
         }
-        // A big one on its way back to the row, as small as it is there.
-        if stage.over-row: FadesIn {
-            x: stage.x;
-            y: previews.y;
-            z: 1;
-            width: stage.width;
-            height: previews.height;
-            accessible-role: text;
-            accessible-label: @tr("Take {} back to the row", stage.taken-name);
-            accessible-live-region: polite;
-            Rectangle { border-radius: Sizes.field-corner * root.part; border-width: Sizes.line; border-color: Colours.white; background: Colours.ground.with-alpha(0.55); }
-            // At the end where the picture under the mouse hides it the least.
-            Words {
-                x: stage.taken-x > stage.absolute-position.x + stage.width / 2 ? Space.page * root.part : parent.width - self.width - 2 * (RoomSizes.view-wide + Space.page) * root.part;
-                text: parent.accessible-label;
-                style: Type.sized(Type.button, root.part);
-                animate x { duration: Motion.flip; easing: ease-out-quart; }
-            }
-        }
+        // A big one on its way back to the row, as small as it is there. Over the row it's straight, as it will be.
         if stage.taken >= 0: FadesIn {
             x: stage.taken-x - root.absolute-position.x - self.width / 2;
             y: stage.taken-y - root.absolute-position.y - self.height / 2;
@@ -169,7 +168,8 @@ export component RoomPage inherits Rectangle {
             width: RoomSizes.small-wide * root.part;
             height: RoomSizes.small-tall * root.part;
             Rectangle {
-                transform-rotation: -4deg;
+                transform-rotation: stage.over-row ? 0deg : -4deg;
+                animate transform-rotation { duration: Motion.flip; easing: ease-out-quart; }
                 Video { moving: Watching.big-moving[stage.taken]; corner: RoomSizes.tile-corner * root.part; }
                 Rectangle { border-radius: RoomSizes.tile-corner * root.part; border-width: Sizes.line; border-color: Colours.line-lit; }
             }
