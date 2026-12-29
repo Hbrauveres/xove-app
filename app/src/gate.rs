@@ -423,6 +423,7 @@ pub mod tests {
             });
             let (opens, known) = (window.as_weak(), news.clone());
             window.on_choose_room(move |code| {
+                assert_ne!(code, "", "Home is no room");
                 rooms::open(&opens.unwrap(), &code, &known.borrow().clone());
             });
             let goes = window.as_weak();

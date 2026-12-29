@@ -160,7 +160,7 @@ export component AppWindow inherits Window {
             }
             // The page that was there is gone by now, with its settings.
             RoomSettings.page = SettingsPage.none;
-        } else if root.next-way == 0 && root.next-page == SettingsPage.none && !from-settings {
+        } else if root.next != "" && root.next-way == 0 && root.next-page == SettingsPage.none && !from-settings {
             // Its page shows already, and I may be in another one.
             root.choose-room(root.next);
         }
