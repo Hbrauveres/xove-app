@@ -90,6 +90,9 @@ pub struct MyRoom {
     pub people: u32,
     #[serde(default)]
     pub live: bool,
+    /// It grows with anything that's seen of it from outside. It starts again with the API.
+    #[serde(default)]
+    pub version: u64,
     /// How many wait to be let in. Only for whoever can answer them.
     #[serde(default)]
     pub asks: u32,

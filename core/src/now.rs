@@ -241,9 +241,14 @@ impl Now {
                 Some(mine) => *mine = room,
                 None => self.rooms.push(room),
             },
-            Event::RoomNow { code, people, live } => {
+            Event::RoomNow {
+                code,
+                people,
+                live,
+                version,
+            } => {
                 if let Some(mine) = self.rooms.iter_mut().find(|mine| mine.code == code) {
-                    (mine.people, mine.live) = (people, live);
+                    (mine.people, mine.live, mine.version) = (people, live, version);
                 }
             }
             Event::Members => self.members_news += 1,
