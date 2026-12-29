@@ -1,0 +1,975 @@
+use crate::{
+    AppWindow, AskRow, Gate, GateStep, InviteRow, Invites, Member, NewRoom, RailRoom, RoomPicture,
+    RoomSettings, SettingsPage, Sharing, Showing, Squares, Toasts, codes, gate, invites,
+    made_up::{self, Answer, pause, until},
+    pictures::Pictures,
+    room_settings,
+    rooms::{
+        self,
+        tests::{press, room, show, window},
+    },
+    signing,
+};
+use i_slint_backend_testing::{
+    ElementHandle, ElementQuery, MotionPreference, mock_elapsed_time, set_motion_preference,
+};
+use slint::{
+    ComponentHandle, Global, Image, LogicalPosition, LogicalSize, ModelRc, SharedString, VecModel,
+    platform::{Key, PointerEventButton, WindowEvent},
+};
+use std::{
+    cell::Cell,
+    process::Command,
+    rc::Rc,
+    sync::atomic::{AtomicBool, Ordering::SeqCst},
+    time::Duration,
+};
+use tokio::sync::watch;
+use xove_core::{
+    live,
+    now::{Link, Now},
+    rooms::{MyRoom, Role},
+};
+
+const LOST: &str = "Your changes are lost.";
+const OWNER_OF_IT: &str = "You are its owner. Only the people you invite can enter.";
+const NO_ROOM: &str = "This code doesn't open a room.";
+struct Xove {
+    window: AppWindow,
+    model: Rc<VecModel<RailRoom>>,
+    now: watch::Sender<Now>,
+}
+
+fn mine(code: &str, role: Role) -> MyRoom {
+    MyRoom { role, ..room(code) }
+}
+
+impl Xove {
+    fn of(window: AppWindow, rooms: Vec<MyRoom>, width: f32, height: f32) -> Self {
+        window.window().set_size(LogicalSize::new(width, height));
+        codes::connect(&window);
+        let model = Rc::new(VecModel::default());
+        window.set_rooms(ModelRc::from(model.clone()));
+        let (now, news) = watch::channel(Now {
+            link: Link::Live,
+            rooms,
+            ..Now::default()
+        });
+        let opens = window.as_weak();
+        window.on_choose_room(move |code| {
+            let known = news.borrow().clone();
+            rooms::open(&opens.unwrap(), &code, &known);
+        });
+        let goes = window.as_weak();
+        window.on_go_home(move || goes.unwrap().set_open("".into()));
+        let it = Self { window, model, now };
+        it.news(|_| {});
+        it
+    }
+
+    fn new(rooms: Vec<MyRoom>) -> Self {
+        Self::of(window(), rooms, 1920.0, 1080.0)
+    }
+
+    fn news(&self, change: impl FnOnce(&mut Now)) {
+        self.now.send_modify(change);
+        let now = self.now.borrow().clone();
+        show(&self.window, &self.model, &now, &Pictures::default());
+        settle();
+    }
+
+    fn goes(&self, room: &str, page: SettingsPage) {
+        self.window.invoke_go(room.into(), SettingsPage::None);
+        self.window.invoke_go(room.into(), page);
+        settle();
+    }
+    fn general(&self, room: &str) {
+        self.goes(room, SettingsPage::General);
+        let settings = RoomSettings::get(&self.window);
+        settings.set_saved_name(room.into());
+        settings.set_name(room.into());
+        settle();
+    }
+
+    fn page(&self) -> SettingsPage {
+        RoomSettings::get(&self.window).get_page()
+    }
+
+    fn there(&self, name: &str) -> bool {
+        all(&self.window, name).next().is_some()
+    }
+
+    fn press(&self, name: &str) {
+        press(&self.window, name);
+        settle();
+    }
+
+    fn off(&self, name: &str) -> bool {
+        all(&self.window, name).last().expect(name).accessible_enabled() == Some(false)
+    }
+
+    fn write(&self, name: &str, words: &str) {
+        all(&self.window, name)
+            .last()
+            .expect(name)
+            .set_accessible_value(words);
+        settle();
+    }
+
+    fn key(&self, key: impl Into<SharedString>) {
+        let text = key.into();
+        for event in [
+            WindowEvent::KeyPressed { text: text.clone() },
+            WindowEvent::KeyReleased { text },
+        ] {
+            self.window.window().dispatch_event(event);
+        }
+        settle();
+    }
+
+    fn click(&self, x: f32, y: f32) {
+        let (position, button) = (LogicalPosition::new(x, y), PointerEventButton::Left);
+        for event in [
+            WindowEvent::PointerMoved { position },
+            WindowEvent::PointerPressed { position, button },
+            WindowEvent::PointerReleased { position, button },
+        ] {
+            self.window.window().dispatch_event(event);
+        }
+        settle();
+    }
+
+    fn members(&self, people: &[(&str, Role)]) {
+        let row = |(name, role): &(&str, Role)| Member {
+            code: (*name).into(),
+            name: (*name).into(),
+            tag: "9XWT-H3NB".into(),
+            initials: "A".into(),
+            owner: *role == Role::Owner,
+            moderator: *role == Role::Moderator,
+            joined: "3 months ago".into(),
+            ..Default::default()
+        };
+        let rows: Vec<_> = people.iter().map(row).collect();
+        RoomSettings::get(&self.window).set_members(ModelRc::new(VecModel::from(rows)));
+        settle();
+    }
+
+    fn toast(&self) -> String {
+        Toasts::get(&self.window).get_text().into()
+    }
+}
+
+fn all(window: &AppWindow, name: &str) -> std::vec::IntoIter<ElementHandle> {
+    let found: Vec<_> = ElementHandle::find_by_accessible_label(window, name).collect();
+    found.into_iter()
+}
+
+fn settle() {
+    (0..10).for_each(|_| mock_elapsed_time(Duration::from_millis(50)));
+}
+
+fn counts() -> (Rc<Cell<u32>>, impl Fn() + 'static) {
+    let times = Rc::new(Cell::new(0));
+    let count = times.clone();
+    (times, move || count.set(count.get() + 1))
+}
+fn alone(name: &str, test: fn()) {
+    const HERE: &str = "XOVE_TEST_ALONE";
+    if std::env::var(HERE).is_ok() {
+        i_slint_backend_testing::init_integration_test_with_system_time();
+        return test();
+    }
+    let ended = Command::new(std::env::current_exe().unwrap())
+        .args([
+            &format!("e2e_rooms::{name}"),
+            "--exact",
+            "--include-ignored",
+            "--nocapture",
+        ])
+        .env(HERE, "1")
+        .output()
+        .unwrap();
+    let said = String::from_utf8_lossy(&ended.stderr);
+    assert!(ended.status.success(), "{said}");
+}
+
+fn alive(rooms: Vec<MyRoom>) -> Xove {
+    let window = AppWindow::new().unwrap();
+    window.set_showing(Showing::App);
+    window.show().unwrap();
+    Xove::of(window, rooms, 1920.0, 1080.0)
+}
+
+fn refuses(why: &str) -> Answer {
+    Answer {
+        status: 409,
+        body: format!(r#"{{"detail":"{why}"}}"#).into(),
+    }
+}
+
+#[test]
+fn enter_makes_a_room_once_however_often_its_pressed() {
+    let xove = Xove::new(vec![]);
+    let new = NewRoom::get(&xove.window);
+    let (times, count) = counts();
+    let shown = xove.window.as_weak();
+    new.on_create(move || {
+        NewRoom::get(&shown.unwrap()).set_busy(true);
+        count();
+    });
+    xove.window.invoke_ask_for_room();
+    settle();
+    xove.key(Key::Return);
+    assert_eq!(times.get(), 0, "it has no name");
+    for letter in ["S", "o", "f", "a"] {
+        xove.key(letter);
+    }
+    assert_eq!(new.get_name(), "Sofa", "the keyboard starts in the name");
+    xove.key(Key::Return);
+    xove.key(Key::Return);
+    assert_eq!(times.get(), 1);
+    assert!(xove.off("Create") && xove.off("Cancel") && xove.off("Close"));
+}
+
+#[test]
+fn a_new_rooms_dialog_is_whole_in_the_smallest_window() {
+    let xove = Xove::of(window(), vec![], 1280.0, 720.0);
+    let new = NewRoom::get(&xove.window);
+    xove.window.invoke_ask_for_room();
+    new.set_name("W".repeat(32).into());
+    new.set_failed("You own 10 rooms already.".into());
+    RoomPicture::get(&xove.window)
+        .set_failed("This picture could not be read. Choose a PNG or a JPEG of up to 5 MB.".into());
+    settle();
+    let close = all(&xove.window, "Close").last().unwrap();
+    let create = all(&xove.window, "Create").last().unwrap();
+    let foot = create.absolute_position().y + create.size().height;
+    assert!(close.absolute_position().y > 0.0 && foot < 720.0, "{foot}");
+}
+
+#[test]
+fn what_was_typed_is_kept_by_a_click_outside_and_let_go_by_escape() {
+    let xove = Xove::new(vec![]);
+    xove.window.invoke_ask_for_room();
+    settle();
+    xove.key("S");
+    xove.click(60.0, 1000.0);
+    assert!(xove.there(OWNER_OF_IT));
+    xove.key(Key::Escape);
+    assert!(!xove.there(OWNER_OF_IT));
+    xove.window.invoke_ask_for_room();
+    settle();
+    assert_eq!(NewRoom::get(&xove.window).get_name(), "");
+    xove.click(60.0, 1000.0);
+    assert!(!xove.there(OWNER_OF_IT), "nothing was typed");
+}
+
+#[test]
+#[ignore = "to fix: ROOMS-F5"]
+fn a_room_i_open_from_home_stays_when_the_one_i_made_comes() {
+    let xove = Xove::new(vec![room("ONE")]);
+    rooms::open_once_listed(&xove.window, "NEW");
+    let card = all(&xove.window, "Enter ONE").find(|piece| piece.size().width > 100.0);
+    card.unwrap().invoke_accessible_default_action();
+    settle();
+    assert_eq!(xove.window.get_open(), "ONE");
+    xove.news(|now| now.rooms.push(mine("NEW", Role::Owner)));
+    assert_eq!(xove.window.get_open(), "ONE");
+}
+
+#[test]
+fn a_room_i_open_from_the_bar_stays_when_the_one_i_made_comes() {
+    let xove = Xove::new(vec![room("ONE")]);
+    rooms::open_once_listed(&xove.window, "NEW");
+    xove.window.invoke_go("ONE".into(), SettingsPage::None);
+    xove.news(|now| now.rooms.push(mine("NEW", Role::Owner)));
+    assert_eq!(xove.window.get_open(), "ONE");
+}
+
+#[test]
+#[ignore = "to fix: ROOMS-F6"]
+fn no_dialog_about_rooms_stays_over_the_screen_to_sign_in() {
+    let xove = Xove::new(vec![]);
+    xove.window.invoke_ask_for_room();
+    settle();
+    xove.news(|now| *now = Now::signed_out(true));
+    xove.window.set_showing(Showing::SignIn);
+    settle();
+    assert!(!xove.there(OWNER_OF_IT));
+}
+
+#[test]
+fn a_code_is_looked_up_only_when_its_whole_and_once() {
+    let xove = Xove::new(vec![]);
+    let gate = Gate::get(&xove.window);
+    let (times, count) = counts();
+    let shown = xove.window.as_weak();
+    gate.on_look(move || {
+        Gate::get(&shown.unwrap()).set_looking(true);
+        count();
+    });
+    xove.window.invoke_ask_for_code();
+    settle();
+    for letter in ["k", "7", "q", "2", "p", "x", "9"] {
+        xove.key(letter);
+    }
+    xove.key(Key::Return);
+    assert!(times.get() == 0 && xove.off("Continue"));
+    xove.key("m");
+    assert_eq!(gate.get_written(), "K7Q2PX9M");
+    xove.key(Key::Return);
+    xove.key(Key::Return);
+    assert_eq!(times.get(), 1);
+}
+
+#[test]
+#[ignore = "to fix: ROOMS-F7"]
+fn what_was_wrong_with_a_code_goes_when_another_is_written() {
+    let xove = Xove::new(vec![]);
+    let gate = Gate::get(&xove.window);
+    xove.window.invoke_ask_for_code();
+    settle();
+    xove.write("Room code", "K7Q2PX9M");
+    gate.set_not_found(NO_ROOM.into());
+    settle();
+    assert!(xove.there(NO_ROOM));
+    xove.key(Key::Backspace);
+    assert_eq!(gate.get_written().len(), 7);
+    assert!(!xove.there(NO_ROOM));
+}
+
+#[test]
+fn the_card_says_where_i_stand_and_what_i_can_do() {
+    let xove = Xove::new(vec![]);
+    let gate = Gate::get(&xove.window);
+    gate.set_name("Sofa".into());
+    gate.set_by("Ana".into());
+    gate.set_again("3 hours".into());
+    gate.set_why("This invite has ended.".into());
+    for (step, title, line, button) in [
+        (
+            GateStep::Mine,
+            "Sofa",
+            "You are a member of this room.",
+            "Enter room",
+        ),
+        (
+            GateStep::Invite,
+            "Sofa",
+            "Ana invited you to this room.",
+            "Enter room",
+        ),
+        (
+            GateStep::Door,
+            "Sofa is private",
+            "Access requires approval from the room's moderators.",
+            "Request access",
+        ),
+        (
+            GateStep::Waiting,
+            "Request sent",
+            "Sofa's moderators will review your request. You will be notified.",
+            "",
+        ),
+        (
+            GateStep::Later,
+            "Sofa is private",
+            "Your request was declined. You can ask again in 3 hours.",
+            "",
+        ),
+        (
+            GateStep::Wrong,
+            "This code can't be used",
+            "This invite has ended.",
+            "",
+        ),
+    ] {
+        xove.window.invoke_go_to_gate(step);
+        settle();
+        assert!(
+            xove.there(title) && xove.there(line) && xove.there("Back to Home"),
+            "{title}"
+        );
+        for name in ["Enter room", "Request access"] {
+            assert_eq!(xove.there(name), name == button, "{title}: {name}");
+        }
+    }
+    xove.press("Back to Home");
+    assert_eq!(gate.get_step(), GateStep::None);
+}
+fn at_the_card_by_keyboard() -> Xove {
+    let xove = Xove::new((0..40).map(|number| room(&format!("ROOM {number}"))).collect());
+    let shown = xove.window.as_weak();
+    Gate::get(&xove.window).on_look(move || {
+        let window = shown.unwrap();
+        window.invoke_close_code();
+        window.invoke_go_to_gate(GateStep::Invite);
+    });
+    let button = all(&xove.window, "Enter a room code").last().unwrap();
+    let (at, size) = (button.absolute_position(), button.size());
+    xove.click(at.x + size.width / 2.0, at.y + size.height / 2.0);
+    xove.write("Room code", "K7Q2PX9M");
+    xove.key(Key::Return);
+    assert!(xove.there("You are invited to this room."));
+    xove
+}
+
+#[test]
+fn enter_over_the_card_doesnt_ask_for_the_code_again() {
+    let xove = at_the_card_by_keyboard();
+    xove.key(Key::Return);
+    assert!(!xove.there("Room code"));
+}
+
+#[test]
+fn the_card_has_the_keyboard_near() {
+    let xove = at_the_card_by_keyboard();
+    let enter = all(&xove.window, "Enter room")
+        .last()
+        .unwrap()
+        .absolute_position();
+    let on_it = || {
+        let rings = ElementQuery::from_root(&xove.window)
+            .match_inherits("Ring")
+            .find_all();
+        rings.iter().any(|ring| {
+            let at = ring.absolute_position();
+            (at.x - enter.x).abs() < 8.0 && (at.y - enter.y).abs() < 8.0
+        })
+    };
+    let mut tabs = 0;
+    while !on_it() && tabs < 120 {
+        xove.key(Key::Tab);
+        tabs += 1;
+    }
+    assert!(tabs <= 4, "{tabs} times Tab");
+}
+
+#[test]
+#[ignore = "to fix: ROOMS-F9"]
+fn the_card_grows_and_shrinks_little_by_little() {
+    let xove = Xove::new(vec![]);
+    Gate::get(&xove.window).set_name("Sofa".into());
+    xove.window.invoke_go_to_gate(GateStep::Door);
+    settle();
+    set_motion_preference(MotionPreference::NoPreference);
+    let foot = || {
+        all(&xove.window, "Back to Home")
+            .last()
+            .unwrap()
+            .absolute_position()
+            .y
+    };
+    let before = foot();
+    Gate::get(&xove.window).set_step(GateStep::Waiting);
+    mock_elapsed_time(Duration::from_millis(16));
+    let soon = foot();
+    settle();
+    let after = foot();
+    assert!(
+        before != after && (soon - after).abs() > 1.0,
+        "{before} {soon} {after}"
+    );
+}
+
+#[test]
+#[ignore = "to fix: ROOMS-F21"]
+fn nothing_of_the_rooms_panel_stays_on_the_cloth_after_it() {
+    let xove = Xove::new(vec![room("ONE")]);
+    xove.goes("ONE", SettingsPage::None);
+    let panel = || Squares::get(&xove.window).get_stage().people.width;
+    assert!(panel() > 0.0);
+    xove.window.invoke_go_to_gate(GateStep::Invite);
+    settle();
+    assert_eq!(panel(), 0.0);
+}
+
+#[test]
+#[ignore = "to fix: ROOMS-F10"]
+fn nothing_stays_over_the_card_a_link_brings() {
+    let xove = Xove::new(vec![room("ONE")]);
+    xove.goes("ONE", SettingsPage::None);
+    let sharing = Sharing::get(&xove.window);
+    sharing.set_can(true);
+    sharing.set_asked(1);
+    settle();
+    assert!(xove.there("What to share"));
+    xove.window.invoke_go_to_gate(GateStep::Invite);
+    settle();
+    assert!(!xove.there("What to share"));
+}
+
+#[test]
+#[ignore = "to fix: ROOMS-F11"]
+fn a_message_that_was_too_long_is_fine_once_its_shorter() {
+    alone("a_message_that_was_too_long_is_fine_once_its_shorter", || {
+        let work = tokio::runtime::Runtime::new().unwrap();
+        let (api, _) = made_up::api(|_| Answer::no(404));
+        let xove = alive(vec![]);
+        let (core, _still) = live::start(api.clone());
+        gate::connect(
+            &xove.window,
+            work.handle(),
+            &api,
+            &core,
+            &signing::toasts(&xove.window),
+        );
+        made_up::run(async move {
+            let gate = Gate::get(&xove.window);
+            xove.window.invoke_go_to_gate(GateStep::Door);
+            until("the field", || xove.there("Message (optional)")).await;
+            let message = |words: &str| {
+                let field = all(&xove.window, "Message (optional)").last().unwrap();
+                field.set_accessible_value(words);
+            };
+            message(&"a".repeat(501));
+            gate.invoke_ask();
+            assert_eq!(gate.get_failed(), xove_core::rules::MESSAGE_LONG);
+            message("Hi");
+            pause().await;
+            assert_eq!(gate.get_failed(), "");
+            let _ = slint::quit_event_loop();
+        });
+    });
+}
+
+#[test]
+fn save_and_cancel_are_there_only_with_something_to_save() {
+    let xove = Xove::new(vec![mine("ONE", Role::Owner)]);
+    let settings = RoomSettings::get(&xove.window);
+    let (times, count) = counts();
+    settings.on_save(count);
+    settings.on_name_wrong(|name| if name.len() < 2 { "Short".into() } else { "".into() });
+    xove.general("ONE");
+    assert!(!xove.there("Save") && !xove.there("Cancel"));
+    xove.write("The room's name", "F");
+    xove.key(Key::Return);
+    assert!(xove.off("Save") && xove.there("Short") && times.get() == 0);
+    xove.write("The room's name", "Films");
+    xove.press("Ask to join");
+    settings.set_failed("Not now.".into());
+    xove.press("Cancel");
+    assert_eq!(
+        (settings.get_name(), settings.get_asking()),
+        ("ONE".into(), false)
+    );
+    assert!(!xove.there("Save") && !xove.there("Not now."));
+    xove.write("The room's name", "Films");
+    xove.press("Save");
+    assert_eq!(times.get(), 1);
+    settings.set_saving(true);
+    settle();
+    assert!(xove.off("Save") && xove.off("The room's name") && xove.off("Ask to join"));
+}
+
+#[test]
+#[ignore = "to fix: ROOMS-F1"]
+fn what_is_being_saved_isnt_said_to_be_lost() {
+    let xove = Xove::new(vec![mine("ONE", Role::Owner), room("TWO")]);
+    let settings = RoomSettings::get(&xove.window);
+    xove.general("ONE");
+    settings.set_name("Films".into());
+    settings.set_saving(true);
+    settle();
+    xove.window.invoke_go("TWO".into(), SettingsPage::None);
+    settle();
+    assert!(!xove.there(LOST));
+}
+
+#[test]
+#[ignore = "to fix: ROOMS-F2"]
+fn signing_out_says_what_isnt_saved_too() {
+    let xove = Xove::new(vec![mine("ONE", Role::Owner)]);
+    xove.window.set_me("Hugo".into());
+    xove.general("ONE");
+    RoomSettings::get(&xove.window).set_name("Films".into());
+    xove.press("Hugo");
+    xove.press("Sign out…");
+    assert!(xove.there("Sign out?"));
+    assert!(xove.there(LOST));
+}
+
+#[test]
+fn every_way_out_of_general_asks_about_what_isnt_saved() {
+    let xove = Xove::new(vec![mine("ONE", Role::Owner), room("TWO")]);
+    let settings = RoomSettings::get(&xove.window);
+    xove.general("ONE");
+    settings.set_name("Films".into());
+    settle();
+    let ways: [(&str, &dyn Fn()); 6] = [
+        ("Members", &|| xove.press("Members")),
+        ("Invites", &|| xove.press("Invites")),
+        ("back to the room", &|| xove.press("Back to the room")),
+        ("Home", &|| xove.window.invoke_go("".into(), SettingsPage::None)),
+        ("another room", &|| {
+            xove.window.invoke_go("TWO".into(), SettingsPage::None)
+        }),
+        ("a link", &|| xove.window.invoke_go_to_gate(GateStep::Invite)),
+    ];
+    for (name, goes) in ways {
+        goes();
+        settle();
+        assert!(xove.there(LOST), "{name}");
+        xove.key(Key::Escape);
+        assert!(!xove.there(LOST));
+        assert_eq!(
+            (settings.get_name(), xove.page()),
+            ("Films".into(), SettingsPage::General),
+            "{name}"
+        );
+    }
+}
+
+#[test]
+#[ignore = "to fix: ROOMS-F12"]
+fn taking_a_rooms_picture_away_asks_first_as_my_own_does() {
+    let xove = Xove::new(vec![mine("ONE", Role::Owner)]);
+    let (times, count) = counts();
+    xove.window.on_remove_room_picture(count);
+    xove.general("ONE");
+    let picture = Image::from_rgba8_premultiplied(xove_design::Picture::new(4, 4));
+    xove.window.set_open_room(RailRoom {
+        picture,
+        ..xove.window.get_open_room()
+    });
+    settle();
+    xove.press("Change the room's picture");
+    xove.press("Remove the picture");
+    assert_eq!(times.get(), 0);
+}
+
+#[test]
+fn a_room_is_deleted_only_by_its_exact_name_and_once() {
+    let xove = Xove::new(vec![mine("Sofá", Role::Owner)]);
+    let (times, count) = counts();
+    xove.window.on_delete_room(count);
+    xove.general("Sofá");
+    xove.press("Delete the room…");
+    for wrong in ["", "Sofa", "sofá", "Sofá "] {
+        xove.write("Type Sofá to confirm", wrong);
+        xove.key(Key::Return);
+        assert!(xove.off("Delete room") && times.get() == 0, "{wrong:?}");
+    }
+    xove.write("Type Sofá to confirm", "Sofá");
+    let delete = all(&xove.window, "Delete room").last().unwrap();
+    delete.invoke_accessible_default_action();
+    delete.invoke_accessible_default_action();
+    settle();
+    assert_eq!(times.get(), 1);
+    xove.press("Delete the room…");
+    assert!(xove.off("Delete room"), "nothing is left written");
+}
+
+#[test]
+fn whoever_is_no_longer_the_owner_loses_the_page_and_its_question() {
+    let xove = Xove::new(vec![mine("ONE", Role::Owner)]);
+    xove.general("ONE");
+    xove.press("Delete the room…");
+    assert!(xove.there("Delete ONE?"));
+    xove.news(|now| now.rooms[0].role = Role::Member);
+    assert!(!xove.there("Delete ONE?"));
+    assert_eq!(
+        (xove.page(), xove.window.get_open()),
+        (SettingsPage::None, "ONE".into())
+    );
+}
+
+#[test]
+#[ignore = "to fix: ROOMS-F3"]
+fn whoever_may_no_longer_invite_loses_the_panel_and_the_page() {
+    let xove = Xove::new(vec![mine("ONE", Role::Moderator)]);
+    xove.goes("ONE", SettingsPage::None);
+    xove.press("Invite people");
+    assert!(xove.there("Create and copy a link"));
+    xove.news(|now| now.rooms[0].role = Role::Member);
+    let stayed = xove.there("Create and copy a link");
+    if xove.there("Manage invites") {
+        xove.press("Manage invites");
+    }
+    assert_eq!((stayed, xove.page()), (false, SettingsPage::None));
+}
+
+#[test]
+#[ignore = "to fix: ROOMS-F20"]
+fn a_moderator_who_becomes_the_owner_stays_on_the_invites() {
+    let xove = Xove::new(vec![mine("ONE", Role::Moderator)]);
+    xove.goes("ONE", SettingsPage::Invites);
+    xove.news(|now| now.rooms[0].role = Role::Owner);
+    assert_eq!(xove.page(), SettingsPage::Invites);
+}
+
+#[test]
+fn a_room_that_goes_away_with_its_menu_open_leaves_nothing_stuck() {
+    let xove = Xove::new(vec![mine("ONE", Role::Moderator), room("TWO")]);
+    for way in ["ONE, room menu", "Invite people"] {
+        xove.goes("ONE", SettingsPage::None);
+        xove.press(way);
+        xove.news(|now| now.rooms.retain(|room| room.code != "ONE"));
+        assert_eq!(xove.window.get_open(), "", "{way}");
+        assert!(
+            !xove.there("Leave room…") && !xove.there("Manage invites"),
+            "{way}"
+        );
+        xove.press("Add a room");
+        xove.press("Create a room…");
+        assert!(xove.there(OWNER_OF_IT), "{way}");
+        xove.key(Key::Escape);
+        assert!(!xove.there(OWNER_OF_IT), "{way}");
+        xove.news(|now| now.rooms.insert(0, mine("ONE", Role::Moderator)));
+    }
+}
+
+#[test]
+fn a_favorite_is_asked_for_from_the_menu_which_then_offers_the_way_back() {
+    let xove = Xove::new(vec![room("ONE")]);
+    let asked = Rc::new(Cell::new(None));
+    let into = asked.clone();
+    xove.window.on_mark_favorite(move |on| into.set(Some(on)));
+    xove.goes("ONE", SettingsPage::None);
+    xove.press("ONE, room menu");
+    xove.press("Add to favorites");
+    assert_eq!(asked.get(), Some(true));
+    xove.news(|now| now.rooms[0].favorite = true);
+    xove.press("ONE, room menu");
+    xove.press("Remove from favorites");
+    assert_eq!(asked.get(), Some(false));
+}
+
+#[test]
+fn the_owners_role_opens_nothing_and_they_cant_be_removed() {
+    let xove = Xove::new(vec![mine("ONE", Role::Owner)]);
+    xove.goes("ONE", SettingsPage::Members);
+    xove.members(&[("Ana", Role::Owner)]);
+    assert!(xove.off("Ana's role: Owner") && !xove.there("Remove"));
+}
+
+#[test]
+fn a_role_that_is_already_theirs_is_asked_for_by_nobody() {
+    let xove = Xove::new(vec![mine("ONE", Role::Owner)]);
+    let (times, count) = counts();
+    RoomSettings::get(&xove.window).on_give(move |_, _| count());
+    xove.goes("ONE", SettingsPage::Members);
+    xove.members(&[("Ana", Role::Owner), ("Leo", Role::Member)]);
+    xove.press("Leo's role: Member");
+    xove.press("Member");
+    assert_eq!(times.get(), 0);
+    xove.press("Leo's role: Member");
+    xove.press("Moderator");
+    assert_eq!(times.get(), 1);
+}
+
+#[test]
+fn long_names_and_many_members_keep_their_buttons_in_the_smallest_window() {
+    let xove = Xove::of(window(), vec![mine("ONE", Role::Owner)], 1280.0, 720.0);
+    xove.goes("ONE", SettingsPage::Members);
+    let names: Vec<_> = (0..20)
+        .map(|number| format!("{}{number:02}", "W".repeat(30)))
+        .collect();
+    let people: Vec<_> = names
+        .iter()
+        .map(|name| (name.as_str(), Role::Moderator))
+        .collect();
+    xove.members(&people);
+    let rows: Vec<_> = all(&xove.window, "Remove").collect();
+    assert!(rows.len() > 5, "those that fit");
+    for (name, remove) in names.iter().zip(rows) {
+        let role = all(&xove.window, &format!("{name}'s role: Moderator"))
+            .next()
+            .unwrap();
+        let ends = role.absolute_position().x + role.size().width;
+        assert!(ends < remove.absolute_position().x, "{name}");
+        assert!(
+            remove.absolute_position().x + remove.size().width <= 1280.0,
+            "{name}"
+        );
+    }
+}
+
+#[test]
+#[ignore = "to fix: ROOMS-F16"]
+fn a_screen_reader_hears_whom_each_button_of_a_list_is_about() {
+    let xove = Xove::new(vec![mine("ONE", Role::Owner)]);
+    xove.goes("ONE", SettingsPage::Members);
+    xove.members(&[("Ana", Role::Owner), ("Leo", Role::Member), ("Lia", Role::Member)]);
+    let says: Vec<_> = all(&xove.window, "Remove")
+        .map(|one| one.accessible_description())
+        .collect();
+    assert_eq!(says, [Some("Leo".into()), Some("Lia".into())]);
+}
+
+#[test]
+#[ignore = "to fix: ROOMS-F4"]
+fn a_message_with_many_lines_stays_in_its_row() {
+    let xove = Xove::new(vec![mine("ONE", Role::Owner)]);
+    xove.goes("ONE", SettingsPage::Invites);
+    let asks = Invites::get(&xove.window);
+    asks.set_known(true);
+    asks.set_asks(ModelRc::new(VecModel::from(vec![AskRow {
+        code: "CAIO".into(),
+        name: "Caio".into(),
+        initials: "C".into(),
+        message: "Hi!\nIt's Caio.\nFrom the Friday group.\nRafa told me.\nThanks!\nCaio".into(),
+        since: "Today".into(),
+        ..Default::default()
+    }])));
+    settle();
+    let row = all(&xove.window, "Caio").max_by(|one, other| one.size().width.total_cmp(&other.size().width));
+    let row = row.unwrap();
+    let words = row.query_descendants().match_inherits("Words").find_all();
+    let tallest = words.iter().map(|one| one.size().height).fold(0.0, f32::max);
+    assert!(tallest <= row.size().height, "{tallest} in {}", row.size().height);
+}
+#[test]
+#[ignore = "to fix: ROOMS-F17"]
+fn a_question_about_a_room_with_a_long_name_is_whole() {
+    let name = "Sexta-feira de filmes e jogos";
+    let xove = Xove::new(vec![mine(name, Role::Owner)]);
+    xove.general(name);
+    xove.press("Delete the room…");
+    let words = ElementQuery::from_root(&xove.window)
+        .match_inherits("Dialog")
+        .match_descendants()
+        .match_inherits("Words")
+        .find_all();
+    let title = words
+        .iter()
+        .map(|one| one.size())
+        .max_by(|one, other| one.height.total_cmp(&other.height));
+    let title = title.unwrap();
+    assert!(title.width >= 337.0 || title.height > 30.0, "{title:?}");
+}
+
+#[test]
+fn an_invite_by_someone_else_can_be_revoked_but_not_copied() {
+    let xove = Xove::new(vec![mine("ONE", Role::Moderator)]);
+    xove.goes("ONE", SettingsPage::Invites);
+    let screen = Invites::get(&xove.window);
+    screen.set_known(true);
+    let row = |id: &str, code: &str, link: &str| InviteRow {
+        id: id.into(),
+        code: code.into(),
+        link: link.into(),
+        by: "W".repeat(32).into(),
+        says: "Expires in 24 hours".into(),
+        ..Default::default()
+    };
+    let before = all(&xove.window, "Copy link").count();
+    screen.set_unused(ModelRc::new(VecModel::from(vec![
+        row("1", "K7Q2-PX9M", "https://xove.app/i/K7Q2-PX9M"),
+        row("2", "", ""),
+    ])));
+    settle();
+    assert_eq!(all(&xove.window, "Revoke").count(), 2);
+    assert_eq!(all(&xove.window, "Copy link").count(), before + 1);
+}
+
+const MINE: &str = r#"{"id":"1","code":"K7Q2PX9M","state":"OPEN","by":null,"madeAt":"2026-12-28T10:00:00Z",
+    "endsAt":"2099-01-01T00:00:00Z","usedBy":null,"usedAt":null}"#;
+
+#[test]
+#[ignore = "to fix: ROOMS-F13"]
+fn the_link_of_a_revoked_invite_isnt_offered_any_more() {
+    alone("the_link_of_a_revoked_invite_isnt_offered_any_more", || {
+        let work = tokio::runtime::Runtime::new().unwrap();
+        let (api, changes) = made_up::api(|what| match what {
+            "POST /api/rooms/ONE/invites" => Answer::ok(MINE),
+            "DELETE /api/rooms/ONE/invites/1" => Answer::no(204),
+            _ => Answer::ok("[]"),
+        });
+        let xove = alive(vec![mine("ONE", Role::Moderator)]);
+        let toasts = signing::toasts(&xove.window);
+        invites::tests::listen(&xove.window, work.handle(), &api, xove.now.subscribe(), &toasts);
+        made_up::run(async move {
+            let screen = Invites::get(&xove.window);
+            xove.window.invoke_go("ONE".into(), SettingsPage::None);
+            xove.window.invoke_go("ONE".into(), SettingsPage::Invites);
+            screen.invoke_make(1);
+            until("it's made", || !screen.get_link().is_empty()).await;
+            screen.invoke_revoke("1".into());
+            until("it's revoked", || screen.get_busy_with().is_empty()).await;
+            pause().await;
+            assert_eq!(
+                changes.lock().unwrap().last().unwrap().what,
+                "DELETE /api/rooms/ONE/invites/1"
+            );
+            assert_eq!(xove.toast(), "", "nothing went wrong");
+            assert_eq!(screen.get_link(), "");
+            let _ = slint::quit_event_loop();
+        });
+    });
+}
+
+#[test]
+#[ignore = "to fix: ROOMS-F14"]
+fn an_invite_that_fails_after_its_panel_closed_is_still_said() {
+    alone(
+        "an_invite_that_fails_after_its_panel_closed_is_still_said",
+        || {
+            static WAITS: AtomicBool = AtomicBool::new(true);
+            let work = tokio::runtime::Runtime::new().unwrap();
+            let (api, changes) = made_up::api(|_| {
+                while WAITS.load(SeqCst) {
+                    std::thread::sleep(Duration::from_millis(5));
+                }
+                refuses("Not now.")
+            });
+            let xove = alive(vec![mine("ONE", Role::Moderator)]);
+            let toasts = signing::toasts(&xove.window);
+            invites::tests::listen(&xove.window, work.handle(), &api, xove.now.subscribe(), &toasts);
+            made_up::run(async move {
+                let window = &xove.window;
+                window.invoke_go("ONE".into(), SettingsPage::None);
+                room_settings::tests::press(window, "Invite people").await;
+                room_settings::tests::press(window, "Create and copy a link").await;
+                let text: SharedString = Key::Escape.into();
+                window.window().dispatch_event(WindowEvent::KeyPressed { text });
+                until("the panel closed", || !xove.there("Create and copy a link")).await;
+                WAITS.store(false, SeqCst);
+                until("it's asked", || !changes.lock().unwrap().is_empty()).await;
+                pause().await;
+                assert_eq!(xove.toast(), "Not now.");
+                let _ = slint::quit_event_loop();
+            });
+        },
+    );
+}
+
+#[test]
+#[ignore = "to fix: ROOMS-F15"]
+fn a_picture_that_fails_after_a_link_closed_its_dialog_is_still_said() {
+    alone(
+        "a_picture_that_fails_after_a_link_closed_its_dialog_is_still_said",
+        || {
+            static WAITS: AtomicBool = AtomicBool::new(true);
+            let work = tokio::runtime::Runtime::new().unwrap();
+            let (api, changes) = made_up::api(|_| {
+                while WAITS.load(SeqCst) {
+                    std::thread::sleep(Duration::from_millis(5));
+                }
+                refuses("Not now.")
+            });
+            let xove = alive(vec![mine("ONE", Role::Owner)]);
+            let (core, _still) = live::start(api.clone());
+            let toasts = signing::toasts(&xove.window);
+            room_settings::connect(&xove.window, work.handle(), &api, &core, &toasts);
+            made_up::run(async move {
+                let window = &xove.window;
+                window.invoke_go("ONE".into(), SettingsPage::None);
+                window.invoke_go("ONE".into(), SettingsPage::General);
+                let settings = RoomSettings::get(window);
+                settings.set_name(settings.get_saved_name());
+                room_settings::tests::press(window, "Change the room's picture").await;
+                until("its dialog", || xove.there("Everyone in the room sees it.")).await;
+                window.invoke_remove_room_picture();
+                window.invoke_go_to_gate(GateStep::Invite);
+                until("it closed", || !xove.there("Everyone in the room sees it.")).await;
+                WAITS.store(false, SeqCst);
+                until("it's asked", || !changes.lock().unwrap().is_empty()).await;
+                pause().await;
+                assert_eq!(xove.toast(), "Not now.");
+                let _ = slint::quit_event_loop();
+            });
+        },
+    );
+}

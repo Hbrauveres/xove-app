@@ -56,9 +56,9 @@ fn name(code: &str) -> String {
 }
 
 /// A window on the page of the room, and what it asks for.
-struct Watched {
-    window: AppWindow,
-    inside: Inside,
+pub(crate) struct Watched {
+    pub(crate) window: AppWindow,
+    pub(crate) inside: Inside,
     wanted: watch::Receiver<Wanted>,
     /// What the API was told.
     told: Arc<Mutex<Vec<made_up::Asked>>>,
@@ -69,7 +69,7 @@ struct Watched {
 }
 
 impl Watched {
-    fn new() -> Self {
+    pub(crate) fn new() -> Self {
         let window = window();
         window.window().set_size(slint::LogicalSize::new(1280.0, 720.0));
         window.set_open_room(crate::RailRoom {
@@ -110,13 +110,13 @@ impl Watched {
         }
     }
 
-    fn show(&self, now: &Now) {
+    pub(crate) fn show(&self, now: &Now) {
         self.inside.show(&self.window, now, &Pictures::default());
         settle();
     }
 
     /// From outside: these share and those are there, of so many seats, with so many waiting. It's asked, and told.
-    fn look(&self, now: &mut Now, streams: &str, people: &[&str], seats: [usize; 2]) {
+    pub(crate) fn look(&self, now: &mut Now, streams: &str, people: &[&str], seats: [usize; 2]) {
         let there = self::now(streams, people).room.unwrap();
         let person = |code: &str, name: &str| serde_json::json!({ "code": code, "name": name, "picture": null, "since": "2026-12-29T01:00:00Z" });
         let people: Vec<_> = there
@@ -150,14 +150,14 @@ impl Watched {
         self.show(now);
     }
 
-    fn says(&self, words: &str) -> bool {
+    pub(crate) fn says(&self, words: &str) -> bool {
         ElementHandle::find_by_accessible_label(&self.window, words)
             .next()
             .is_some()
     }
 
     /// What's downloaded: whose, and whether it's big.
-    fn seen(&self) -> Vec<(String, bool)> {
+    pub(crate) fn seen(&self) -> Vec<(String, bool)> {
         let wanted = self.wanted.borrow();
         wanted
             .seen
@@ -166,7 +166,21 @@ impl Watched {
             .collect()
     }
 
-    fn heard(&self) -> Vec<(String, f32)> {
+    /// How big each one that shows is asked for.
+    pub(crate) fn sizes(&self) -> Vec<(String, bool, [u32; 2])> {
+        let wanted = self.wanted.borrow();
+        let all = wanted.seen.iter();
+        all.map(|seen| (id(&seen.which).into(), seen.big, seen.shown))
+            .collect()
+    }
+
+    /// Pictures of this size came of this stream.
+    pub(crate) fn has_shape(&self, stream: &str, size: [u32; 2]) {
+        self.inside.saw(&which(stream).unwrap(), size);
+        settle();
+    }
+
+    pub(crate) fn heard(&self) -> Vec<(String, f32)> {
         let wanted = self.wanted.borrow();
         let all = wanted.heard.iter();
         let mut all: Vec<_> = all
@@ -214,7 +228,7 @@ fn drag_and(window: &AppWindow, from: &str, to: [f32; 2], there: impl FnOnce()) 
     settle();
 }
 
-fn settle() {
+pub(crate) fn settle() {
     for _ in 0..15 {
         mock_elapsed_time(Duration::from_millis(50));
         slint::platform::update_timers_and_animations();
@@ -514,7 +528,7 @@ fn the_api_hears_what_i_watch_and_again_after_a_cut() {
 }
 
 /// Where something is, and how big.
-pub(super) fn place(window: &AppWindow, what: &str) -> [f32; 4] {
+pub(crate) fn place(window: &AppWindow, what: &str) -> [f32; 4] {
     let piece = ElementHandle::find_by_accessible_label(window, what)
         .next()
         .expect(what);
@@ -1341,3 +1355,5 @@ fn nobody_sharing_keeps_its_place_when_i_join() {
     assert!(room.says("Share a screen to start") && room.says("Share screen"));
     assert_eq!(place(&room.window, "No one is sharing"), title);
 }
+
+mod stress;

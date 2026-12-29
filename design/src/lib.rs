@@ -90,6 +90,7 @@ macro_rules! codes_of {
 
 codes_of!(codes_of_page, Page);
 codes_of!(codes_of_coded, Coded);
+codes_of!(codes_of_kit, Kit);
 
 /// The light under a picture of a window of this crate. The app does the same with its own.
 pub fn lights_of_roomed(window: &Roomed) {

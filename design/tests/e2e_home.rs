@@ -1,0 +1,447 @@
+//! What a person does on the bar and on Home, from one end to the other: many rooms, long names, only the keyboard.
+use i_slint_backend_testing::{ElementHandle, MotionPreference, mock_elapsed_time, set_motion_preference};
+use slint::{
+    ComponentHandle, LogicalPosition, LogicalSize, Model, ModelRc, SharedString, VecModel,
+    platform::{Key, PointerEventButton, WindowEvent},
+};
+use std::{cell::RefCell, rc::Rc, time::Duration};
+use xove_design::{
+    HomeAsk, HomePart, HomePlan, HomeSpot, RailRoom, RoomFace, Roomed, home_plan, lights_of_roomed,
+};
+
+/// As long as a name can be.
+const LONG: &str = "Família Gonçalves de Assunção 🎮";
+
+struct Open {
+    window: Roomed,
+    rooms: Rc<VecModel<RailRoom>>,
+    did: Rc<RefCell<Vec<String>>>,
+}
+
+fn room(name: &str, people: i32, live: bool) -> RailRoom {
+    RailRoom {
+        code: name.to_uppercase().into(),
+        name: name.into(),
+        letters: name.chars().take(2).collect::<String>().into(),
+        people,
+        live,
+        ..Default::default()
+    }
+}
+
+fn ask(id: &str, name: &str, room: &str) -> HomeAsk {
+    HomeAsk {
+        id: id.into(),
+        name: name.into(),
+        room: room.into(),
+        ..Default::default()
+    }
+}
+
+fn numbered(count: usize) -> Vec<RailRoom> {
+    (0..count)
+        .map(|at| room(&format!("{at:02} room"), 0, false))
+        .collect()
+}
+
+impl Open {
+    fn with(rooms: Vec<RailRoom>) -> Self {
+        i_slint_backend_testing::init_no_event_loop();
+        set_motion_preference(MotionPreference::Reduced);
+        let window = Roomed::new().unwrap();
+        lights_of_roomed(&window);
+        window.set_plan(home_plan!(rooms, 1));
+        let rooms = Rc::new(VecModel::from(rooms));
+        window.set_rooms(ModelRc::from(rooms.clone()));
+        let did: Rc<RefCell<Vec<String>>> = Rc::default();
+        let log = did.clone();
+        window.on_did(move |what| log.borrow_mut().push(what.into()));
+        window.show().unwrap();
+        let open = Self { window, rooms, did };
+        open.send(WindowEvent::WindowActiveChanged(true));
+        open.size(1280.0, 720.0);
+        open
+    }
+
+    fn send(&self, event: WindowEvent) {
+        self.window.window().dispatch_event(event);
+        self.settle();
+    }
+
+    fn settle(&self) {
+        (0..16).for_each(|_| mock_elapsed_time(Duration::from_millis(50)));
+    }
+
+    fn size(&self, width: f32, height: f32) {
+        let size = LogicalSize::new(width, height);
+        self.window.window().set_size(size);
+        self.send(WindowEvent::Resized { size });
+    }
+
+    fn plan(&self) {
+        let rooms: Vec<_> = self.rooms.iter().collect();
+        self.window
+            .set_plan(home_plan!(rooms, self.window.get_plan().turn + 1));
+    }
+
+    fn key(&self, key: impl Into<SharedString>) {
+        let text = key.into();
+        self.send(WindowEvent::KeyPressed { text: text.clone() });
+        self.send(WindowEvent::KeyReleased { text });
+    }
+
+    fn piece(&self, name: &str) -> ElementHandle {
+        let mut all: Vec<_> = ElementHandle::find_by_accessible_label(&self.window, name).collect();
+        all.sort_by(|a, b| a.absolute_position().x.total_cmp(&b.absolute_position().x));
+        assert!(!all.is_empty(), "nothing is named {name}");
+        all.remove(0)
+    }
+
+    fn kind(&self, kind: &str) -> Vec<ElementHandle> {
+        ElementHandle::find_by_element_type_name(&self.window, kind).collect()
+    }
+
+    fn point(&self, name: &str) -> LogicalPosition {
+        let [left, top, right, bottom] = sides(&self.piece(name));
+        let position = LogicalPosition::new((left + right) / 2.0, (top + bottom) / 2.0);
+        self.send(WindowEvent::PointerMoved { position });
+        position
+    }
+
+    fn click(&self, name: &str) {
+        let position = self.point(name);
+        let button = PointerEventButton::Left;
+        self.send(WindowEvent::PointerPressed { position, button });
+        self.send(WindowEvent::PointerReleased { position, button });
+    }
+
+    fn asks(&self, asks: Vec<HomeAsk>) -> Rc<VecModel<HomeAsk>> {
+        let asks = Rc::new(VecModel::from(asks));
+        self.window.set_asks(ModelRc::from(asks.clone()));
+        self.settle();
+        asks
+    }
+
+    fn hint_middle(&self) -> f32 {
+        let [_, top, _, bottom] = sides(&self.kind("RailHint")[0]);
+        (top + bottom) / 2.0
+    }
+}
+
+/// Left, top, right and bottom.
+fn sides(piece: &ElementHandle) -> [f32; 4] {
+    let (at, size) = (piece.absolute_position(), piece.size());
+    [at.x, at.y, at.x + size.width, at.y + size.height]
+}
+
+fn middle(piece: &ElementHandle) -> f32 {
+    let [_, top, _, bottom] = sides(piece);
+    (top + bottom) / 2.0
+}
+
+#[test]
+#[ignore = "to fix: HOME-F9"]
+fn the_keyboard_goes_through_homes_cards_from_the_top_to_the_bottom() {
+    let open = Open::with(vec![
+        room("Empty favorite", 0, false),
+        room("With people", 2, false),
+        room("With a stream", 1, true),
+    ]);
+    open.click("Enter a room code");
+    open.did.borrow_mut().clear();
+    for _ in 0..3 {
+        open.key(Key::Tab);
+        open.key(Key::Return);
+    }
+    assert_eq!(
+        *open.did.borrow(),
+        ["enter WITH A STREAM", "enter WITH PEOPLE", "enter EMPTY FAVORITE"]
+    );
+}
+
+#[test]
+fn the_keyboard_reaches_every_card_of_forty_and_each_comes_whole_into_sight() {
+    let open = Open::with(numbered(40));
+    open.click("Enter a room code");
+    for at in 0..40 {
+        open.key(Key::Tab);
+        open.key(Key::Return);
+        let name = format!("Enter {at:02} room");
+        let [_, top, _, bottom] = sides(&open.piece(&name));
+        assert!(top >= 55.0 && bottom <= 720.5, "{name}: {top} to {bottom}");
+        assert_eq!(*open.did.borrow().last().unwrap(), format!("enter {at:02} ROOM"));
+    }
+}
+
+#[test]
+fn the_name_beside_the_bar_is_level_with_the_room_the_keyboard_is_on() {
+    let open = Open::with(numbered(40));
+    open.click("Home");
+    for at in 0..40 {
+        open.key(Key::Tab);
+        let name = format!("{at:02} room");
+        assert_eq!(open.window.get_hint(), name);
+        let (hint, room) = (open.hint_middle(), middle(&open.piece(&name)));
+        assert!(
+            (hint - room).abs() < 2.0,
+            "{name}: the name at {hint}, the room at {room}"
+        );
+    }
+}
+
+#[test]
+fn the_name_beside_the_bar_is_of_the_room_under_the_mouse_after_the_wheel() {
+    let open = Open::with(numbered(40));
+    let position = open.point("03 room");
+    assert_eq!(open.window.get_hint(), "03 room");
+    open.send(WindowEvent::PointerScrolled {
+        position,
+        delta_x: 0.0,
+        delta_y: -90.0,
+    });
+    let hint = open.window.get_hint();
+    if !hint.is_empty() {
+        let [_, top, _, bottom] = sides(&open.piece(&hint));
+        assert!(
+            position.y >= top && position.y <= bottom,
+            "it says {hint}, which is at {top} to {bottom}, and the mouse at {}",
+            position.y
+        );
+        assert!(
+            (open.hint_middle() - middle(&open.piece(&hint))).abs() < 2.0,
+            "{hint}"
+        );
+    }
+}
+
+#[test]
+#[ignore = "to fix: HOME-F12"]
+fn the_name_beside_the_bar_goes_when_its_room_moves_away_from_the_mouse() {
+    let open = Open::with(numbered(5));
+    open.point("04 room");
+    assert_eq!(open.window.get_hint(), "04 room");
+    let moved = open.rooms.remove(4);
+    open.rooms.insert(0, moved);
+    open.settle();
+    let hint = open.window.get_hint();
+    assert_ne!(hint, "04 room", "the mouse is on another one");
+}
+
+#[test]
+#[ignore = "to fix: HOME-F12"]
+fn the_name_beside_the_bar_stays_when_another_room_comes() {
+    let open = Open::with(numbered(5));
+    open.point("01 room");
+    open.rooms.push(room("New", 0, false));
+    open.settle();
+    assert_eq!(open.window.get_hint(), "01 room", "the mouse never left it");
+}
+
+#[test]
+#[ignore = "to fix: HOME-F13"]
+fn a_long_name_stays_inside_the_activity_box() {
+    let open = Open::with(vec![room("Sofa", 0, false)]);
+    open.asks(vec![
+        ask("1", LONG, LONG),
+        ask("2", "Bia", LONG),
+        ask("3", LONG, "Sofa"),
+    ]);
+    for size in [[1280.0, 720.0], [1920.0, 1080.0]] {
+        open.size(size[0], size[1]);
+        let whole = sides(&open.piece("Activity"));
+        for words in open.kind("Words") {
+            let [left, _, right, _] = sides(&words);
+            if left >= whole[0] && left < whole[2] {
+                assert!(
+                    right <= whole[2] - 1.0,
+                    "{size:?}: to {right}, and the box to {}",
+                    whole[2]
+                );
+            }
+        }
+    }
+}
+
+#[test]
+#[ignore = "to fix: HOME-F14"]
+fn the_words_between_two_names_are_whole() {
+    let open = Open::with(vec![room("Sofa", 0, false)]);
+    open.asks(vec![ask("1", "Alexandre", "Sofa")]);
+    let short = said_wide(&open);
+    open.asks(vec![ask("1", "Alexandre Magalhães", "Friday games")]);
+    let long = said_wide(&open);
+    assert!(
+        (short - long).abs() < 1.0,
+        "asks to join: {short} wide, and {long}"
+    );
+}
+
+/// How wide "asks to join" is.
+fn said_wide(open: &Open) -> f32 {
+    let said = &open.kind("Said")[0];
+    let [left, _, right, _] = sides(said);
+    let row = middle(said);
+    let mut words: Vec<_> = open
+        .kind("Words")
+        .iter()
+        .map(sides)
+        .filter(|[x, top, _, bottom]| *x >= left && *x <= right && *top < row && *bottom > row)
+        .collect();
+    words.sort_by(|a, b| a[0].total_cmp(&b[0]));
+    words[1][2] - words[1][0]
+}
+
+#[test]
+fn many_faces_and_long_names_never_meet_on_a_card() {
+    let open = Open::with(vec![room("Sofa", 0, false)]);
+    for size in [[1280.0, 720.0], [1920.0, 1080.0]] {
+        open.size(size[0], size[1]);
+        for (people, live) in [
+            (1, true),
+            (5, true),
+            (6, true),
+            (20, true),
+            (1, false),
+            (6, false),
+            (20, false),
+        ] {
+            open.rooms.set_vec(vec![RailRoom {
+                faces: ModelRc::new(VecModel::from(vec![RoomFace::default(); people as usize])),
+                ..room(LONG, people, live)
+            }]);
+            open.plan();
+            open.settle();
+            let case = format!("{size:?}, {people} people, live: {live}");
+            let whole = sides(&open.piece(&format!("Enter {LONG}")));
+            let inside = |kind: &str| -> Vec<[f32; 4]> {
+                let within = |at: &[f32; 4]| {
+                    at[0] >= whole[0] && at[0] < whole[2] && at[1] >= whole[1] && at[3] <= whole[3]
+                };
+                open.kind(kind).iter().map(sides).filter(within).collect()
+            };
+            let faces = inside("Initials");
+            let first = faces.iter().map(|face| face[0]).fold(whole[2], f32::min);
+            assert!(
+                !faces.is_empty() && faces.iter().all(|face| face[2] <= whole[2]),
+                "{case}: {faces:?}"
+            );
+            let long: Vec<_> = inside("Words")
+                .into_iter()
+                .filter(|words| words[2] - words[0] > 40.0)
+                .collect();
+            assert!(!long.is_empty(), "{case}");
+            for words in long {
+                assert!(words[2] <= first + 0.5, "{case}: {words:?} and {first}");
+            }
+        }
+    }
+}
+
+#[test]
+#[ignore = "to fix: HOME-F10"]
+fn the_keyboard_goes_on_to_the_next_one_who_asks_after_an_answer() {
+    let open = Open::with(vec![room("Sofa", 0, false)]);
+    let asks = open.asks(vec![ask("1", "Ana", "Sofa"), ask("2", "Bia", "Sofa")]);
+    open.click("Enter a room code");
+    open.did.borrow_mut().clear();
+    open.key(Key::Tab);
+    open.key(Key::Return);
+    assert_eq!(*open.did.borrow(), ["let in 1"]);
+    asks.remove(0);
+    open.settle();
+    open.key(Key::Return);
+    open.key(Key::Tab);
+    open.key(Key::Return);
+    let did = open.did.borrow();
+    assert!(did.last().unwrap().ends_with(" 2"), "{did:?}");
+}
+
+#[test]
+#[ignore = "to fix: HOME-F11"]
+fn a_new_room_fades_in_on_the_bar_and_on_home() {
+    let open = Open::with(numbered(3));
+    set_motion_preference(MotionPreference::NoPreference);
+    open.rooms.push(room("New", 0, false));
+    open.plan();
+    mock_elapsed_time(Duration::from_millis(1));
+    for name in ["New", "Enter New"] {
+        let seen = open.piece(name).computed_opacity();
+        assert!(seen < 0.5, "{name}: {seen}");
+    }
+}
+
+#[test]
+#[ignore = "to fix: HOME-F11"]
+fn who_was_answered_leaves_little_by_little() {
+    let open = Open::with(vec![room("Sofa", 0, false)]);
+    let asks = open.asks(vec![ask("1", "Ana", "Sofa"), ask("2", "Bia", "Sofa")]);
+    set_motion_preference(MotionPreference::NoPreference);
+    let top = || open.piece("Bia asks to join Sofa").absolute_position().y;
+    let before = top();
+    asks.remove(0);
+    mock_elapsed_time(Duration::from_millis(1));
+    assert!((top() - before).abs() < 10.0, "{before} to {}", top());
+}
+
+#[test]
+fn a_held_enter_opens_a_room_once() {
+    let open = Open::with(numbered(2));
+    open.click("Home");
+    open.did.borrow_mut().clear();
+    open.key(Key::Tab);
+    let text: SharedString = Key::Return.into();
+    open.send(WindowEvent::KeyPressed { text: text.clone() });
+    for _ in 0..5 {
+        open.send(WindowEvent::KeyPressRepeated { text: text.clone() });
+    }
+    open.send(WindowEvent::KeyReleased { text });
+    assert_eq!(*open.did.borrow(), ["open 00 ROOM"]);
+}
+
+#[test]
+fn escape_closes_the_menu_of_the_plus_and_the_keyboard_is_back_on_it() {
+    let open = Open::with(vec![]);
+    open.click("Home");
+    open.did.borrow_mut().clear();
+    open.key(Key::Tab);
+    open.key(Key::Return);
+    let there = || {
+        ElementHandle::find_by_accessible_label(&open.window, "Create a room…")
+            .next()
+            .is_some()
+    };
+    assert!(there());
+    open.key(Key::Escape);
+    assert!(!there());
+    open.key(Key::Return);
+    assert!(there(), "Enter opens it again");
+    open.key(Key::DownArrow);
+    open.key(Key::Return);
+    assert_eq!(*open.did.borrow(), ["enter"]);
+}
+
+#[test]
+fn forty_rooms_leave_the_rest_of_the_bar_where_it_was() {
+    let names = [
+        "Home",
+        "Add a room",
+        "Notifications",
+        "Buy me a coffee",
+        "Admin",
+        "Settings",
+        "Hugo",
+    ];
+    let open = Open::with(numbered(40));
+    for size in [[1280.0, 720.0], [1920.0, 1080.0]] {
+        open.size(size[0], size[1]);
+        let mut last = 0.0;
+        for name in names {
+            let [_, top, _, bottom] = sides(&open.piece(name));
+            assert!(
+                top >= last && bottom <= size[1],
+                "{size:?} {name}: {top} to {bottom}, after {last}"
+            );
+            last = bottom;
+        }
+    }
+}

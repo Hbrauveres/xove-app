@@ -1,6 +1,8 @@
 //! Sharing my screen, from the window: choosing what, how, and changing it. The sharing itself is in `sharer.rs`.
 #[cfg(test)]
 mod drawn;
+#[cfg(test)]
+mod e2e_people;
 mod log;
 mod pictures;
 mod sharer;
