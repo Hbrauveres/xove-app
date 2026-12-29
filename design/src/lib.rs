@@ -14,7 +14,7 @@ pub use beside::{fitted, glow_around, tone_of, tones_of};
 pub use home::{MOVED, Part, Plan, Seen, Spot as RoomSpot, Taken, Turns, WENT_LIVE, plan, without_colour};
 pub use scene::{
     Background, Contours, Drawn, Goes, LIGHT_REACH, Lights, Lit, Look, Mood, PageDrawn, PageWanted, Wanted,
-    grid_around, has_graphics_card, small_logo, whole_banner,
+    grid_around, has_graphics_card, whole_banner,
 };
 pub use toasts::{Card, ToastLine, follow};
 
