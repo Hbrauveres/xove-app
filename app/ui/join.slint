@@ -37,6 +37,12 @@ export component AskToJoin inherits VerticalLayout {
     }
     // Half a code is a mistake; none is fine.
     private property <bool> half: Joining.invite != "" && Joining.invite.character-count < 8;
+    private property <bool> can-send: root.free && root.wrong == "" && !root.half;
+    function send() {
+        if root.can-send {
+            Joining.send(Joining.message, Joining.invite);
+        }
+    }
     alignment: start;
 
     ColumnWords {
@@ -59,13 +65,14 @@ export component AskToJoin inherits VerticalLayout {
             name: @tr("Invite code");
             note: @tr("Optional");
             code <=> Joining.invite;
+            accepted => { root.send(); }
             problem: root.half ? @tr("An invite code has 8 characters.") : Joining.invite-failed;
         }
         ColumnButton {
             text: @tr("Request access");
             kind: ButtonKind.main;
-            off: !root.free || root.wrong != "" || root.half;
-            clicked => { Joining.send(Joining.message, Joining.invite); }
+            off: !root.can-send;
+            clicked => { root.send(); }
         }
     }
     ColumnSignedIn {

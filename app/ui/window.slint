@@ -85,12 +85,16 @@ export component AppWindow inherits Window {
     public function close-create() { about-rooms.close-create(); }
     public function close-room-picture() { about-rooms.close-picture(); }
     out property <bool> room-picture-open: about-rooms.picture-open;
+    // My role changed, and what was asked was for the last one.
+    public function close-questions() {
+        about-rooms.close-all();
+        Floating.close-menu += 1;
+    }
     // It's gone, or it's no longer mine to look after.
     public function close-settings() {
         RoomSettings.page = SettingsPage.none;
-        about-rooms.close-all();
         // So is a menu, or the panel to invite.
-        Floating.close-menu += 1;
+        root.close-questions();
     }
 
     callback go-home();

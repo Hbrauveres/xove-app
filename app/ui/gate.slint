@@ -1,5 +1,5 @@
 // Getting into a room: entering a code, and the card that shows the room before going in.
-import { App, Button, ButtonKind, CodeBoxes, Colours, Dialog, FadesIn, Field, Problem, RoomTile, Sizes, Space, Type, Words } from "@design";
+import { App, Button, ButtonKind, CodeBoxes, Colours, Dialog, FadesIn, Field, Motion, Problem, RoomTile, Sizes, Space, Type, Words } from "@design";
 
 // mine: a link to a room I'm in. invite: go in. door: ask to. waiting: asked. later: declined, for a day. wrong: it can't be used.
 export enum GateStep { none, mine, invite, door, waiting, later, wrong }
@@ -25,6 +25,10 @@ export global Gate {
     in-out property <string> written;
     in-out property <bool> looking;
     in-out property <string> not-found;
+    // The code that was about.
+    in-out property <string> not-found-of;
+    // What's wrong with the message, or nothing.
+    pure callback message-wrong(message: string) -> string;
     callback look();
     // A link was followed, to an invite or a room.
     callback sent(code: string, invite: bool);
@@ -37,10 +41,17 @@ export component EnterCode inherits Rectangle {
     public function open() {
         Gate.written = "";
         Gate.not-found = "";
+        Gate.not-found-of = "";
         Gate.looking = false;
         dialog.open();
     }
     public function close() { dialog.close(); }
+    private property <string> written: Gate.written;
+    changed written => {
+        if Gate.written != Gate.not-found-of {
+            Gate.not-found = "";
+        }
+    }
     dialog := Dialog {
         title: @tr("Enter a room code");
         effect: @tr("Type it, or paste an invite's link or a room's link.");
@@ -65,9 +76,13 @@ export component GatePage inherits Rectangle {
     callback home();
     private property <bool> wrong: Gate.step == GateStep.wrong;
     card := Rectangle {
+        // It grows and shrinks to what it says, and follows the window at once.
+        private property <float> tall: inside.preferred-height / 1px / App.part;
+        animate tall { duration: Motion.arrive; easing: ease-out-quart; }
         y: (parent.height - self.height) / 2 - Sizes.page-head * App.part / 2;
         width: Sizes.gate * App.part;
-        height: inside.preferred-height;
+        height: self.tall * 1px * App.part;
+        clip: true;
         border-radius: Sizes.card-corner * App.part;
         border-width: Sizes.line;
         border-color: Colours.line;
@@ -109,6 +124,8 @@ export component GatePage inherits Rectangle {
                     : Gate.step == GateStep.waiting ? @tr("{}'s moderators will review your request. You will be notified.", Gate.name)
                     : Gate.again == "" ? @tr("Your request was declined.")
                     : @tr("Your request was declined. You can ask again in {}.", Gate.again);
+                // It takes what's left while the card grows or shrinks: the buttons stay at its foot.
+                vertical-stretch: 1;
                 wrap: word-wrap;
                 horizontal-alignment: center;
                 color: Colours.text-mid;
@@ -127,6 +144,7 @@ export component GatePage inherits Rectangle {
                 height: Sizes.gate-message * App.part;
                 text <=> Gate.message;
                 off: Gate.busy;
+                edited => { Gate.failed = Gate.message-wrong(Gate.message); }
             }
             if Gate.failed != "": Problem { text: Gate.failed; }
             HorizontalLayout {

@@ -104,7 +104,7 @@ A window that uses any of these ends with `Above { }`, its last piece. It tells 
 - **The light is the picture's:** its main colour on the edge, and each side's own around it (`beside.rs`). A pale one's is made clearer. A picture with no colour gives white, and a room with only its letters the logo's red.
 - **A room's photo is made as small as it's shown before it's drawn** (`fitted`): the graphics card would leave it grainy.
 - **Only the rooms scroll.** The rest of the bar stays where it is.
-- **`RailHint` shows the name of what's pointed at,** beside the bar, and glides from one to the next. It's a piece of its own, placed after the page: Tab goes through the bar first, and the name still shows over the page.
+- **`RailHint` shows the name of what's pointed at,** beside the bar, and glides from one to the next. When the rooms change, it's always the name of the one under the mouse. It's a piece of its own, placed after the page: Tab goes through the bar first, and the name still shows over the page.
 - **What doesn't exist yet looks like the rest** and says "Soon", in its hint and to a screen reader. Pressing it does nothing.
 - **`Home` has a card for each room, by what happens in it:** "Live now", "Hanging around" (people, nobody live) and "Offline" (empty), in the bar's order inside each part. A part with no rooms isn't there. `home.rs` says where each room goes (`home_plan!`), and the page only turns that into pixels.
 - **Live cards fill their rows:** three at most, and none alone under others (4 are 2 and 2, 5 are 3 and 2). A live card has its streams above its line: two side by side, three as one tall and two over each other, four as two by two. While there's no still of a stream, it shows who it is.
@@ -131,9 +131,10 @@ A window that uses any of these ends with `Above { }`, its last piece. It tells 
 - **A menu that stays, on the left of a page, is made of `quiet` pills:** their words start at the left, and only the one that's open has a body. "Cancel" and "Save" show at the top right only when there's something to save.
 - **A setting is a row:** its name on the left, what changes it on the right, and a line under it.
 - **`RoleChip` says a role with its colour.** The arrow is there only when it can be changed.
-- **A room's picture is square,** with round corners, and a person's is round. Without one there are the first two letters of its name.
+- **A room's picture is square,** with round corners, and a person's is round. Without one there are the first two letters of its name. A name with no letters has its first emoji.
 - **What can't be undone asks for the room's name,** written again.
 - **Going anywhere with something not saved asks first,** and signing out says that it's lost. What's already being saved isn't lost, so nothing asks: if it fails, a toast says so.
+- **The card of a room I'm not in grows and shrinks to what it says** (`GatePage`), with its buttons at its foot. What's wrong with a code or a message goes with the first change that isn't wrong.
 - **What's copied says so in its button,** for two seconds. There's no toast for it.
 - **A list that needs an answer has its buttons at the end of the row,** the white one last.
 
@@ -221,6 +222,7 @@ Before Xovê is open there's only a column in the middle of the window, with no 
 - **One column, many steps.** What's in it leaves before the next step comes (`leaving`), and the column grows or shrinks to it (`changing`). The logo stays, and goes to its new place, and so do a person's banner and face (`headed`). It never scrolls on the way.
 - **What's wrong is one short line under what caused it** (`ColumnProblem`), and what was written stays. Its place opens and closes, so what's below moves and never jumps. A button that saves says so while it does ("Saving"), and is off.
 - **A banner is changed on itself:** its colours are dots to drag on it, and its image is dragged under the mouse, so there's no second, smaller banner on the screen. The face over it gets small, out of the way. A tab's part opens as the other closes, with the banner still.
+- **Shift makes an arrow ten times as strong,** on a slider too.
 - **A lock keeps something from the dice.** It's white while it keeps, and what it keeps can't be changed. A dot's lock comes out of it when the mouse or the keyboard is there.
 - **What isn't chosen yet has its edge in dashes** (`ColumnTile`, the + of the pictures used before). Slint has no dashes, so they're drawn.
 - **A step aside of another one,** as placing a picture or adding an account, ends in Cancel and its main button, and Escape is Cancel. The keyboard goes back to what opened it.

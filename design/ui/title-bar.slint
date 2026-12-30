@@ -1,6 +1,6 @@
 import { Colours, Motion, Shades, Sizes, Space, Type } from "tokens.slint";
 import { App } from "app.slint";
-import { FaceSize, RoomTile } from "faces.slint";
+import { FaceSize, Initials } from "faces.slint";
 import { Drawing } from "icon.slint";
 import { Icons } from "icons.slint";
 import { Entry, PopMenu } from "menu.slint";
@@ -202,7 +202,7 @@ export component TitleBar inherits Rectangle {
         spacing: Space.snug;
         if root.tile != "" || root.tile-picture.width > 0: VerticalLayout {
             alignment: center;
-            RoomTile { name: root.where; initials: root.tile; picture: root.tile-picture; size: FaceSize.tiny; }
+            Initials { square: true; initials: root.tile; picture: root.tile-picture; size: FaceSize.tiny; }
         }
         Words { text: root.where; style: Type.title-where; color: Colours.logo; overflow: elide; accessible-role: AccessibleRole.text; accessible-label: root.where; }
     }

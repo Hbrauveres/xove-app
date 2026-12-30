@@ -22,6 +22,7 @@ use xove_core::{
 };
 use xove_design::Picture;
 
+const NOT_REMOVED: &str = "Couldn't remove the image. Try again.";
 const NOT_SAVED: &str = "Couldn't save the image. Try again.";
 const NOT_LOADED: &str = "Couldn't load the image. Try again.";
 /// Where the photo came from, so it's sent only once.
@@ -61,6 +62,8 @@ struct Editor {
     recent: Vec<(Recent, Picture)>,
     /// Counts what was opened and closed: an answer for something that's gone is dropped.
     turn: u32,
+    /// Counts only the times it was opened and closed. The ones used before are for all of one.
+    visit: u32,
     /// Counts the faces I've had here: one that's newer than an answer stays.
     faces: u32,
     /// Who opened it: another person may have signed in before an answer comes.
@@ -89,6 +92,7 @@ pub fn connect(window: &AppWindow, work: &Handle, api: &Api, core: &Core) -> Des
             open: None,
             recent: Vec::new(),
             turn: 0,
+            visit: 0,
             faces: 0,
             whose: None,
         })),
@@ -171,6 +175,7 @@ impl Desk {
         {
             let mut editor = self.editor.borrow_mut();
             editor.kind = kind;
+            editor.visit += 1;
             editor.recent.clear();
             editor.whose = self.me().map(|me| me.code);
         }
@@ -187,8 +192,12 @@ impl Desk {
 
     /// The ones used before, and the one in use.
     async fn load(self, open: bool) {
-        let turn = self.editor.borrow().turn;
-        let read = self.read_recent(turn).await;
+        let (turn, visit) = {
+            let editor = self.editor.borrow();
+            (editor.turn, editor.visit)
+        };
+        let read = self.read_recent(visit).await;
+        // Closed, or another photo is there by now.
         if !self.same(turn) {
             return;
         }
@@ -207,7 +216,7 @@ impl Desk {
     }
 
     /// Whether they could be read. Without them there's still a file to choose.
-    async fn read_recent(&self, turn: u32) -> bool {
+    async fn read_recent(&self, visit: u32) -> bool {
         let kind = self.editor.borrow().kind;
         let reading = self.ask(async move |api| {
             let mut all = Vec::new();
@@ -223,7 +232,11 @@ impl Desk {
             Ok(all)
         });
         let answer = reading.await;
-        if !self.same(turn) {
+        let still = {
+            let editor = self.editor.borrow();
+            editor.visit == visit && editor.whose == self.me().map(|me| me.code)
+        };
+        if !still {
             return true;
         }
         let read = answer.is_ok();
@@ -478,7 +491,7 @@ impl Desk {
             Ok(answer) => answer,
             Err(problem) => {
                 self.screen(|_, screen| screen.set_busy(false));
-                return self.failed(problem);
+                return self.says_why(problem, NOT_REMOVED);
             }
         };
         // The one that was in use is now there to choose again.
@@ -493,8 +506,11 @@ impl Desk {
             }
         }
         self.show(None);
-        let turn = self.editor.borrow().turn;
-        self.read_recent(turn).await;
+        let (turn, visit) = {
+            let editor = self.editor.borrow();
+            (editor.turn, editor.visit)
+        };
+        self.read_recent(visit).await;
         if self.same(turn) {
             self.screen(|_, screen| screen.set_busy(false));
         }
@@ -517,15 +533,23 @@ impl Desk {
     }
 
     pub fn failed(&self, problem: Problem) {
+        self.says_why(problem, NOT_SAVED);
+    }
+
+    fn says_why(&self, problem: Problem, not_reached: &str) {
         if problem == Problem::SignedOut {
             self.core.session_ended();
         }
-        self.say(words(problem, NOT_SAVED));
+        self.say(words(problem, not_reached));
     }
 
     /// Back to the profile. What was being placed is forgotten once it's out of sight.
     pub fn close(&self) {
-        self.editor.borrow_mut().turn += 1;
+        {
+            let mut editor = self.editor.borrow_mut();
+            editor.turn += 1;
+            editor.visit += 1;
+        }
         self.screen(|window, _| {
             Scene::get(window).set_by_hand(false);
             MyProfile::get(window).set_view(ProfileView::Form);

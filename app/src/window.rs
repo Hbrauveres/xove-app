@@ -1,6 +1,6 @@
 //! The window on the screen: Windows' frame with Xovê's bar, its place, full screen, and coming forward.
 use crate::{
-    App, AppWindow, MarkMood, Place, Scene, Showing, Squares, WindowButton,
+    App, AppWindow, MarkMood, Place, Pressed, Scene, Showing, Squares, WindowButton,
     frame::{Bar, Button, Frame, News, screens},
     place::{self, Rect, Saved},
     settings,
@@ -8,7 +8,7 @@ use crate::{
     watch,
 };
 use slint::{
-    BackendSelector, CloseRequestResponse, ComponentHandle, PhysicalSize, Timer, TimerMode,
+    BackendSelector, CloseRequestResponse, ComponentHandle, Global, PhysicalSize, Timer, TimerMode,
     winit_030::{
         EventResult, WinitWindowAccessor,
         winit::{
@@ -192,6 +192,8 @@ fn dress(
     let save = Rc::new(save);
     let settled = Rc::new(Timer::default());
 
+    let mouse = Rc::new(Cell::new([0.0; 2]));
+    let mouse_at = mouse.clone();
     let (weak, later) = (window.as_weak(), save.clone());
     let timer = settled.clone();
     let (this, minimized) = (Frame::of(under)?, Cell::new(false));
@@ -203,7 +205,13 @@ fn dress(
                 window.set_bar_pressed(held);
             }
             News::BarPressed => window.invoke_bar_was_pressed(),
-            News::Goes { forward } => window.invoke_mouse_goes(forward),
+            News::Goes { forward } => {
+                // The wave starts from the mouse, as with any press.
+                let (from, [x, y]) = (Pressed::get(&window), mouse.get());
+                from.set_x(x);
+                from.set_y(y);
+                window.invoke_mouse_goes(forward);
+            }
             News::Moved => {
                 let now = this.is_minimized();
                 if minimized.replace(now) != now {
@@ -229,6 +237,7 @@ fn dress(
         match event {
             WindowEvent::CursorMoved { position, .. } => {
                 let at = position.to_logical::<f32>(under.scale_factor().into());
+                mouse_at.set([at.x, at.y]);
                 background.point(Some([at.x, at.y]));
             }
             WindowEvent::CursorLeft { .. } => background.point(None),

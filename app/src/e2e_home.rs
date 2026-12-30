@@ -364,7 +364,6 @@ fn a_lost_connection_is_said_on_home_with_room_for_it_and_the_rooms_stay() {
 }
 
 #[test]
-#[ignore = "to fix: HOME-F4"]
 fn the_line_about_a_lost_connection_fades_in() {
     let open = Open::new(SMALLEST);
     let mut now = news(many(3));
@@ -479,7 +478,6 @@ fn with_no_rooms_there_is_the_plus_and_the_two_buttons() {
 }
 
 #[test]
-#[ignore = "to fix: HOME-F6"]
 fn the_name_of_the_open_room_is_heard_once_in_the_title_bar() {
     let open = Open::new(SMALLEST);
     open.show(&news(many(2)));

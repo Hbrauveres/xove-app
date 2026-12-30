@@ -214,7 +214,6 @@ fn the_name_beside_the_bar_is_of_the_room_under_the_mouse_after_the_wheel() {
 }
 
 #[test]
-#[ignore = "to fix: HOME-F12"]
 fn the_name_beside_the_bar_goes_when_its_room_moves_away_from_the_mouse() {
     let open = Open::with(numbered(5));
     open.point("04 room");
@@ -227,7 +226,6 @@ fn the_name_beside_the_bar_goes_when_its_room_moves_away_from_the_mouse() {
 }
 
 #[test]
-#[ignore = "to fix: HOME-F12"]
 fn the_name_beside_the_bar_stays_when_another_room_comes() {
     let open = Open::with(numbered(5));
     open.point("01 room");

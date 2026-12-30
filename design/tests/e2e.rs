@@ -119,6 +119,22 @@ fn a_slider_goes_where_it_is_pressed_and_follows_the_mouse_past_its_end() {
 }
 
 #[test]
+fn shift_moves_a_slider_ten_times_as_far() {
+    let open = Open::new();
+    open.click("Volume");
+    open.key(Key::Home);
+    open.key(Key::RightArrow);
+    let step = open.window.get_level();
+    assert!(step > 0.0);
+    open.key(Key::Home);
+    let shift = || Key::Shift.into();
+    open.send(WindowEvent::KeyPressed { text: shift() });
+    open.key(Key::RightArrow);
+    open.send(WindowEvent::KeyReleased { text: shift() });
+    assert!((open.window.get_level() - 10.0 * step).abs() < 0.001);
+}
+
+#[test]
 fn a_slider_that_is_off_keeps_its_value() {
     let open = Open::new();
     open.window.set_off(true);
