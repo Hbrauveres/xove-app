@@ -214,20 +214,27 @@ fn the_name_beside_the_bar_is_of_the_room_under_the_mouse_after_the_wheel() {
 }
 
 #[test]
-#[ignore = "to fix: HOME-F12"]
 fn the_name_beside_the_bar_goes_when_its_room_moves_away_from_the_mouse() {
     let open = Open::with(numbered(5));
-    open.point("04 room");
+    let position = open.point("04 room");
+    let mouse = position.y;
+    // As the app does.
+    let shown = open.window.as_weak();
+    open.window.on_bar_settled(move || {
+        let moved = WindowEvent::PointerMoved { position };
+        shown.unwrap().window().dispatch_event(moved);
+    });
     assert_eq!(open.window.get_hint(), "04 room");
     let moved = open.rooms.remove(4);
     open.rooms.insert(0, moved);
     open.settle();
-    let hint = open.window.get_hint();
-    assert_ne!(hint, "04 room", "the mouse is on another one");
+    let [_, top, _, bottom] = sides(&open.piece("03 room"));
+    assert!(top <= mouse && mouse <= bottom, "{mouse}: {top} to {bottom}");
+    assert_eq!(open.window.get_hint(), "03 room", "it's under the mouse now");
+    assert!((open.hint_middle() - middle(&open.piece("03 room"))).abs() < 2.0);
 }
 
 #[test]
-#[ignore = "to fix: HOME-F12"]
 fn the_name_beside_the_bar_stays_when_another_room_comes() {
     let open = Open::with(numbered(5));
     open.point("01 room");

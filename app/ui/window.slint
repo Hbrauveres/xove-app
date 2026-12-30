@@ -85,25 +85,32 @@ export component AppWindow inherits Window {
     public function close-create() { about-rooms.close-create(); }
     public function close-room-picture() { about-rooms.close-picture(); }
     out property <bool> room-picture-open: about-rooms.picture-open;
+    // My role changed, and what was asked was for the last one.
+    public function close-questions() {
+        about-rooms.close-all();
+        Floating.close-menu += 1;
+    }
     // It's gone, or it's no longer mine to look after.
     public function close-settings() {
         RoomSettings.page = SettingsPage.none;
-        about-rooms.close-all();
         // So is a menu, or the panel to invite.
-        Floating.close-menu += 1;
+        root.close-questions();
     }
 
     callback go-home();
+    // The bar's rooms are in their places, and another one may be under the mouse.
+    callback bar-settled();
     // Back to what showed before, and forward again. It changes only what shows, never the room I'm in.
     in property <bool> can-go-back;
     in property <bool> can-go-forward;
     callback back();
     callback forward();
     callback went();
-    // Until the second click of the two that opened this page would have come.
+    // Until the second click of the two that opened this page would have come. A step back or forward has none: the mouse
+    // is anywhere, and its next press is meant.
     private property <bool> just-came;
     changed open => {
-        root.just-came = true;
+        root.just-came = root.next-way == 0;
         coming.restart();
         root.went();
     }
@@ -343,6 +350,7 @@ export component AppWindow inherits Window {
             private property <length> top: root.full-screen ? 0px : bar.height;
             private property <length> beside: rail.x + rail.width + Sizes.page-side * App.part;
             rail := Rail {
+                settled => { root.bar-settled(); }
                 // Its glass is over the light of what plays.
                 z: 1;
                 visible: !Watching.filled;

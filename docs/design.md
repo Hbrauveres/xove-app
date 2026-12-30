@@ -55,7 +55,7 @@ The fonts are in `design/fonts/`, with their licences, and go inside the program
 - **Nothing is joined with "·".** Each value has its own place.
 - **Nothing appears, leaves or changes from one moment to the next.** What opens arrives from what opened it, and leaves the same way. A highlight glides to its next place. What's turned on grows in. The times are in `Motion`.
 - **Motion never makes anyone wait.** A choice acts at once, while its menu leaves.
-- **The second click of two is never for the page that just came.** For half a second a new page doesn't take one right where the first was; the rest of it can be used at once.
+- **The second click of two is never for the page that just came.** For half a second a new page doesn't take one right where the first was; the rest of it can be used at once. A step back or forward isn't a click, so the next press counts.
 - **What doesn't fit scrolls inside its own piece,** with no bar to see (`Scrolls`). The piece stays where it is, and the window never scrolls. A page and the bar's rooms aren't cut at an edge with more past it: they fade into what's behind them (`fades`), and are whole at their end. They don't fade while the keyboard is in use: what it's on is seen whole. What the keyboard reaches always comes into sight.
 - **Only "is typing", the sleeping logo and the cloth behind the first screens, Home and an empty room move by themselves.** The window is drawn again for as long as they do, so don't add another lightly. The cloth moves only while its window is the one in use, and otherwise costs nothing, once a screen that's coming has come.
 - **What drifts slowly is drawn as lines, or on the graphics card.** Slint moves a picture by whole pixels, and those two by parts of one.
@@ -104,7 +104,7 @@ A window that uses any of these ends with `Above { }`, its last piece. It tells 
 - **The light is the picture's:** its main colour on the edge, and each side's own around it (`beside.rs`). A pale one's is made clearer. A picture with no colour gives white, and a room with only its letters the logo's red.
 - **A room's photo is made as small as it's shown before it's drawn** (`fitted`): the graphics card would leave it grainy.
 - **Only the rooms scroll.** The rest of the bar stays where it is.
-- **`RailHint` shows the name of what's pointed at,** beside the bar, and glides from one to the next. It's a piece of its own, placed after the page: Tab goes through the bar first, and the name still shows over the page.
+- **`RailHint` shows the name of what's pointed at,** beside the bar, and glides from one to the next. When the rooms change, it's always the name of the one under the mouse. It's a piece of its own, placed after the page: Tab goes through the bar first, and the name still shows over the page.
 - **What doesn't exist yet looks like the rest** and says "Soon", in its hint and to a screen reader. Pressing it does nothing.
 - **`Home` has a card for each room, by what happens in it:** "Live now", "Hanging around" (people, nobody live) and "Offline" (empty), in the bar's order inside each part. A part with no rooms isn't there. `home.rs` says where each room goes (`home_plan!`), and the page only turns that into pixels.
 - **Live cards fill their rows:** three at most, and none alone under others (4 are 2 and 2, 5 are 3 and 2). A live card has its streams above its line: two side by side, three as one tall and two over each other, four as two by two. While there's no still of a stream, it shows who it is.
@@ -118,7 +118,7 @@ A window that uses any of these ends with `Above { }`, its last piece. It tells 
 - **Behind Home, and a room with nothing on its stage, there's cloth in squares,** grey and slow, also behind the bar. It fades out around the live cards, so nothing competes with them. It's drawn 30 times a second, only while it shows and the window is in use.
 - **Home and the bar are drawn once, and kept as a picture** until something in them changes (`cache-rendering-hint`; not during a ring, which only the graphics card knows moves), or the cloth would have it all drawn again each time it moves. Home also stays behind a room's page: making its cards again would hold up the way back.
 - **The ring and the cloth are drawn on the graphics card** (`Squares`, `scene/page.rs`, `page.wgsl`), as what's behind the first screens is. When Windows shows no animations, or without a graphics card, everything is just there. Without a card the processor draws the window (`drawn_by` in `app/src/window.rs`), only where something changed, and there's no cloth.
-- **`Activity` is beside the cards:** who asks to join a room of mine, with the answer right there, then what happened. It keeps its place when there's nothing in it. A long name ends in "…", and the words between two names are always whole. While an answer is on its way its buttons are off; then that person fades out, the ones below move up, and the keyboard goes on to the next one: to the same answer after mine, and to that person's words when someone else answered, where Enter does nothing. With nobody left it waits on the title.
+- **`Activity` is beside the cards:** who asks to join a room of mine, with the answer right there, then what happened. It keeps its place when there's nothing in it. A long name ends in "…", and the words between two names are always whole. While an answer is on its way its buttons are off; then that person fades out, the ones below move up, and the keyboard goes on to the next one: to the same answer after mine, and to that person's words when someone else answered, where Enter does nothing. With nobody left it waits on the title. A screen reader hears whose each answer is: "Let in Leo".
 - **The keyboard goes through the cards as they're seen,** from the top of the page (`HomeSpot.order`), and not in the bar's order.
 - **A room that moves in the bar glides to its new place,** slowly enough to be followed, while the others make room for it quickly. A new one fades in, on the bar and on Home. None moves because the window changes size.
 - **The room I'm in keeps its mark until another one lets me in.**
@@ -131,9 +131,10 @@ A window that uses any of these ends with `Above { }`, its last piece. It tells 
 - **A menu that stays, on the left of a page, is made of `quiet` pills:** their words start at the left, and only the one that's open has a body. "Cancel" and "Save" show at the top right only when there's something to save.
 - **A setting is a row:** its name on the left, what changes it on the right, and a line under it.
 - **`RoleChip` says a role with its colour.** The arrow is there only when it can be changed.
-- **A room's picture is square,** with round corners, and a person's is round. Without one there are the first two letters of its name.
+- **A room's picture is square,** with round corners, and a person's is round. Without one there are the first two letters of its name. A name with no letters has its first emoji.
 - **What can't be undone asks for the room's name,** written again.
 - **Going anywhere with something not saved asks first,** and signing out says that it's lost. What's already being saved isn't lost, so nothing asks: if it fails, a toast says so. Closing the window doesn't ask yet, and what isn't saved is lost.
+- **The card of a room I'm not in grows and shrinks to what it says** (`GatePage`), with its buttons at its foot. What's wrong with a code or a message goes with the first change that isn't wrong.
 - **What's copied says so in its button,** for two seconds. There's no toast for it.
 - **A list that needs an answer has its buttons at the end of the row,** the white one last.
 
@@ -229,6 +230,7 @@ Before Xovê is open there's only a column in the middle of the window, with no 
 - **One column, many steps.** What's in it leaves before the next step comes (`leaving`), and the column grows or shrinks to it (`changing`). The logo stays, and goes to its new place, and so do a person's banner and face (`headed`). It never scrolls on the way.
 - **What's wrong is one short line under what caused it** (`ColumnProblem`), and what was written stays. Its place opens and closes, so what's below moves and never jumps. A button that saves says so while it does ("Saving"), and is off.
 - **A banner is changed on itself:** its colours are dots to drag on it, and its image is dragged under the mouse, so there's no second, smaller banner on the screen. The face over it gets small, out of the way. A tab's part opens as the other closes, with the banner still.
+- **Shift makes an arrow ten times as strong,** on a slider too.
 - **A lock keeps something from the dice.** It's white while it keeps, and what it keeps can't be changed. A dot's lock comes out of it when the mouse or the keyboard is there.
 - **What isn't chosen yet has its edge in dashes** (`ColumnTile`, the + of the pictures used before). Slint has no dashes, so they're drawn.
 - **A step aside of another one,** as placing a picture or adding an account, ends in Cancel and its main button, and Escape is Cancel. The keyboard goes back to what opened it.

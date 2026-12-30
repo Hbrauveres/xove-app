@@ -38,6 +38,16 @@ pub fn seen(text: &str) -> usize {
     text.graphemes(true).count()
 }
 
+/// What's seen as the first letter of a word: an emoji of many parts is one.
+pub fn first_seen(word: &str) -> &str {
+    word.graphemes(true).next().unwrap_or_default()
+}
+
+/// How long a name is as it's kept.
+pub fn name_length(typed: &str) -> usize {
+    seen(&tidy_line(typed))
+}
+
 fn longer(text: &str, most: usize) -> bool {
     seen(text) > most || text.chars().count() > most * PARTS_OF_ONE
 }

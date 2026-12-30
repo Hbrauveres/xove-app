@@ -174,7 +174,6 @@ fn no_question_is_left_over_the_sign_in_screen() {
 }
 
 #[test]
-#[ignore = "to fix: FIRST-F18"]
 fn no_two_things_to_use_on_a_first_screen_have_one_name() {
     let mut twice = Vec::new();
     for (name, showing) in SCREENS.into_iter().chain([("image", Showing::Profile)]) {
@@ -367,7 +366,6 @@ fn placing_a_picture_gives_the_keyboard_back_to_what_opened_it() {
 }
 
 #[test]
-#[ignore = "to fix: FIRST-F10"]
 fn one_broken_setting_doesnt_forget_the_others() {
     i_slint_backend_testing::init_no_event_loop();
     let folder = tempfile::tempdir().unwrap();
@@ -379,7 +377,6 @@ fn one_broken_setting_doesnt_forget_the_others() {
 }
 
 #[test]
-#[ignore = "to fix: FIRST-F8"]
 fn a_name_that_is_taken_never_says_it_is_past_its_most() {
     let window = opened(Showing::Profile);
     let name = format!("{} ", "a".repeat(32));
@@ -405,7 +402,6 @@ fn a_name_counts_an_emoji_as_one() {
 }
 
 #[test]
-#[ignore = "to fix: FIRST-F9"]
 fn initials_keep_an_emoji_whole() {
     assert_eq!(person::initials("🇧🇷 Ana"), "🇧🇷A");
 }
@@ -661,7 +657,6 @@ fn a_banner_that_couldnt_be_removed_is_said_after_its_screen_was_left() {
 }
 
 #[test]
-#[ignore = "to fix: FIRST-F3"]
 fn a_picture_that_couldnt_be_removed_doesnt_speak_of_saving() {
     crate::e2e_rooms::alone_in(
         "e2e_first",
@@ -674,7 +669,6 @@ fn a_picture_that_couldnt_be_removed_doesnt_speak_of_saving() {
 }
 
 #[test]
-#[ignore = "to fix: FIRST-F26"]
 fn enter_after_a_whole_invite_sends_the_request() {
     let window = opened(Showing::Ask);
     let (sent, count) = counted();

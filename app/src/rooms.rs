@@ -472,10 +472,20 @@ fn show_with(
     arrange_by(model, moved(model, staged(rows)), |room| &room.code, same);
     place_on_home(window, model);
     let page = window.get_open();
+    let [invite, settings, leave] = allowed(&page, now);
     // On Home nothing is open about a room, and what's open there stays.
-    if !page.is_empty() && may(window) != allowed(&page, now) {
-        // What's open about it is for who I was there.
-        window.invoke_close_settings();
+    if !page.is_empty() && may(window) != [invite, settings, leave] {
+        // What's open about it is for who I was there. A page I may still use stays.
+        let stays = match RoomSettings::get(window).get_page() {
+            SettingsPage::None => true,
+            SettingsPage::Invites => invite,
+            SettingsPage::General | SettingsPage::Members => settings,
+        };
+        if stays {
+            window.invoke_close_questions();
+        } else {
+            window.invoke_close_settings();
+        }
     }
     match model.iter().find(|room| room.code == page) {
         Some(room) => window.set_open_room(room),
