@@ -670,6 +670,7 @@ impl Inside {
         // One that ended leaves in its own shape.
         self.0.shapes.borrow_mut().keep(|which| which.is_live(&mine));
         self.ask(state, &mine);
+        crate::awake::watching(self.watches_someone(state));
         let known = inside || state.outside.room.is_some();
         state.showed = Showed {
             code: page.into(),
@@ -1346,6 +1347,16 @@ impl Inside {
             }
             changed
         });
+    }
+
+    /// Whether someone's video plays on this page. Nothing is wanted on another one, or minimised.
+    fn watches_someone(&self, state: &State) -> bool {
+        let wants = self.0.wants.borrow();
+        let mut theirs = wants
+            .seen
+            .iter()
+            .filter(|seen| seen.which.code != state.my_code());
+        theirs.any(|seen| self.0.screen.size(&seen.which).is_some())
     }
 
     /// What I hear, and what the API is told.

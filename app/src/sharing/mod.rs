@@ -131,7 +131,9 @@ pub fn connect(
     follow(stands, move |stand| {
         let Some(window) = here.upgrade() else { return };
         show(&window, *stand);
-        crate::watch::sharing(matches!(stand, Stand::Live(..)));
+        let live = matches!(stand, Stand::Live(..));
+        crate::watch::sharing(live);
+        crate::awake::sharing(live);
         let Stand::Live(Source::Screen(screen), _) = *stand else {
             looks.stop();
             return;

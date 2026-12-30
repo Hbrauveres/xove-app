@@ -1,6 +1,7 @@
 //! Xovê for Windows. For now, its window says what the app knows, in plain text.
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 mod asks;
+mod awake;
 mod banner;
 mod browser;
 mod choose_file;
@@ -326,7 +327,10 @@ fn app(
         )),
     };
 
-    show(&window, only, place, how, Some(&screen))?;
+    awake::start();
+    let shown = show(&window, only, place, how, Some(&screen));
+    awake::ends();
+    shown?;
     watch::closed();
     // The video server is told we left, instead of finding out by itself.
     let _ = close.send(true);

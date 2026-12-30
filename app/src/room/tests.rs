@@ -683,6 +683,27 @@ fn what_stops_playing_is_told_only_when_nothing_takes_its_place() {
     );
 }
 
+#[test]
+fn the_display_is_kept_on_only_while_someones_video_plays_on_the_page() {
+    let room = Watched::new();
+    let watches = || room.inside.watches_someone(&room.inside.0.state.borrow());
+    room.show(&now("BIA screen", &["BIA"]));
+    settle();
+    assert!(!watches(), "nothing of it came");
+    grey(&room.feeds, &which("BIA screen").unwrap(), [16, 9]);
+    assert!(watches());
+    let settings = RoomSettings::get(&room.window);
+    settings.set_page(SettingsPage::General);
+    room.inside.follow();
+    assert!(!watches(), "the settings are over it");
+    settings.set_page(SettingsPage::None);
+    room.inside.follow();
+    assert!(watches());
+    room.window.set_open("".into());
+    room.inside.follow();
+    assert!(!watches(), "on Home it's only heard");
+}
+
 /// Where something is, and how big.
 pub(crate) fn place(window: &AppWindow, what: &str) -> [f32; 4] {
     let piece = ElementHandle::find_by_accessible_label(window, what)
