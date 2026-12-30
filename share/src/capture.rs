@@ -1,7 +1,8 @@
 //! The newest picture of a window or a screen, from Windows itself, kept on the card.
 use crate::{
     card::{Card, For},
-    sources::{Source, screens},
+    send::lock,
+    sources::{Chosen, Source},
 };
 use anyhow::{Result, ensure};
 use std::{
@@ -30,6 +31,7 @@ use windows::{
     },
     core::{IInspectable, Interface, factory},
 };
+use xove_core::sharing::{Listed, Unplugged};
 
 /// A window is hidden when its program closes it and stays by the clock. For a moment, it can also be on its way elsewhere.
 const HIDDEN: u32 = 3;
@@ -39,6 +41,12 @@ const ON_THE_WAY: i32 = 3;
 pub struct Picture {
     pub texture: ID3D11Texture2D,
     pub size: (u32, u32),
+}
+
+/// A picture out of the card, row after row.
+struct Points {
+    bytes: Vec<u8>,
+    size: (u32, u32),
 }
 
 /// What the capture leaves and the encoders take, each at its own pace.
@@ -62,6 +70,12 @@ pub struct Capture {
     session: GraphicsCaptureSession,
     pool: Direct3D11CaptureFramePool,
     source: Source,
+    /// The same, told from any other even when its number changes while the card is away.
+    chosen: Chosen,
+    unplugged: Mutex<Unplugged>,
+    /// The last picture of a window while it's minimised, in the computer's own memory: Windows gives no other until it's
+    /// open again, and the card may go meanwhile.
+    remembered: Mutex<Option<Points>>,
     /// How many times in a row it was hidden when asked.
     hidden: AtomicU32,
 }
@@ -75,6 +89,7 @@ impl Drop for Capture {
 
 impl Capture {
     pub fn start(card: Arc<Card>, source: Source) -> Result<Self> {
+        let chosen = Chosen::new(source);
         let make = factory::<GraphicsCaptureItem, IGraphicsCaptureItemInterop>()?;
         // SAFETY: a window or a screen that's no longer there is an error, and not a danger.
         let item: GraphicsCaptureItem = unsafe {
@@ -138,8 +153,20 @@ impl Capture {
             session,
             pool,
             source,
+            chosen,
+            unplugged: Mutex::default(),
+            remembered: Mutex::default(),
             hidden: AtomicU32::new(0),
         })
+    }
+
+    /// The card its pictures are on. Whatever takes them has to be of the same one.
+    pub fn card(&self) -> &Arc<Card> {
+        &self.newest.card
+    }
+
+    pub fn source(&self) -> Source {
+        self.source
     }
 
     /// The number of the newest picture; 0 before the first.
@@ -147,13 +174,73 @@ impl Capture {
         self.newest.count.load(Ordering::Acquire)
     }
 
-    /// Whether the window was closed, or the screen unplugged. Asked once a second.
-    pub fn gone(&self) -> bool {
+    /// What to capture to go on with the same: a screen may have another number now. None when it isn't there.
+    pub fn source_now(&self) -> Option<Source> {
+        self.chosen.now()
+    }
+
+    /// Whether the window was closed, or the screen unplugged; and whether it has to be captured again, as `source_now`.
+    /// Asked once a second, because Windows only says it to a thread that has windows of its own. `card_settles`: it's away,
+    /// or was a moment ago.
+    pub fn gone(&self, card_settles: bool) -> (bool, bool) {
         if self.source.hidden() {
-            return self.hidden.fetch_add(1, Ordering::Relaxed) + 1 >= HIDDEN;
+            return (self.hidden.fetch_add(1, Ordering::Relaxed) + 1 >= HIDDEN, false);
         }
         self.hidden.store(0, Ordering::Relaxed);
-        self.source.gone()
+        let listed = self.chosen.listed();
+        // No card takes a window with it.
+        let settles = card_settles && matches!(self.source, Source::Screen(_));
+        let gone = lock(&self.unplugged).is(listed, settles);
+        (gone, !gone && listed == Listed::Renumbered)
+    }
+
+    /// Asked often: takes the picture of a window that was just minimised out of the card, once.
+    pub fn remember(&self) -> Result<()> {
+        let mut remembered = lock(&self.remembered);
+        if !self.source.minimised() {
+            *remembered = None;
+            return Ok(());
+        }
+        if remembered.is_some() {
+            return Ok(());
+        }
+        let picture = self.picture();
+        let Some(Picture { texture, size }) = picture.as_ref() else {
+            return Ok(());
+        };
+        let card = self.card();
+        let through = card.texture(*size, DXGI_FORMAT_B8G8R8A8_UNORM, For::Reading)?;
+        let (row, rows) = (size.0 as usize * 4, size.1 as usize);
+        let bytes = card.read(texture, &through, rows, |all, pitch| {
+            let mut bytes = Vec::with_capacity(row * rows);
+            all.chunks(pitch)
+                .for_each(|line| bytes.extend_from_slice(&line[..row]));
+            bytes
+        })?;
+        *remembered = Some(Points { bytes, size: *size });
+        Ok(())
+    }
+
+    /// Goes on with what the one before remembers, until Windows gives a picture.
+    pub fn go_on_from(&self, before: &Self) -> Result<()> {
+        let remembered = lock(&before.remembered);
+        let Some(Points { bytes, size }) = remembered.as_ref() else {
+            return Ok(());
+        };
+        let texture = self
+            .card()
+            .texture(*size, DXGI_FORMAT_B8G8R8A8_UNORM, For::Drawing)?;
+        // SAFETY: `bytes` is every row of a picture of this size.
+        unsafe {
+            let context = &self.card().context;
+            context.UpdateSubresource(&texture, 0, None, bytes.as_ptr().cast(), size.0 * 4, 0);
+        }
+        let mut newest = self.picture();
+        if newest.is_none() {
+            *newest = Some(Picture { texture, size: *size });
+            self.newest.count.fetch_add(1, Ordering::Release);
+        }
+        Ok(())
     }
 
     /// The newest picture; no other comes while it's held.
@@ -192,15 +279,6 @@ impl Newest {
 }
 
 impl Source {
-    /// Asked, because Windows only says it to a thread that has windows of its own.
-    fn gone(self) -> bool {
-        match self {
-            // SAFETY: only a question.
-            Self::Window(window) => !unsafe { IsWindow(Some(window.handle())) }.as_bool(),
-            Self::Screen(screen) => !screens().iter().any(|one| one.id == screen),
-        }
-    }
-
     /// Not minimised, nor on another desktop: closed, to the eye.
     fn hidden(self) -> bool {
         match self {

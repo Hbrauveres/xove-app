@@ -117,6 +117,10 @@ fn ways(
     (ways, read)
 }
 
+fn one_line(text: &str) -> String {
+    text.split_whitespace().collect::<Vec<_>>().join(" ")
+}
+
 impl Ways {
     fn screen(&self, change: impl FnOnce(&Invites)) {
         if let Some(window) = self.window.upgrade() {
@@ -324,7 +328,8 @@ impl Ways {
             tag: tag(&one.code).into(),
             initials: initials(&one.name).into(),
             picture: faces.get(one.picture.as_ref()),
-            message: one.message.as_deref().unwrap_or_default().into(),
+            // On the one line it has here.
+            message: one_line(one.message.as_deref().unwrap_or_default()).into(),
             since: since::until_now(one.at).into(),
         };
         arrange(&self.lists.asks, asks.iter().map(ask).collect(), |row| &row.code);

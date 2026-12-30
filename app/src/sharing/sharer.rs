@@ -349,7 +349,11 @@ impl Sharer {
         let mut shown = before;
         if source != before {
             self.feeds.mine_shows(None);
-            match live.share.show(source).await {
+            // It can wait for the card. Stop doesn't: it's the next thing done, and takes all of it away.
+            let Some(done) = self.unless_stopped(live.share.show(source)).await else {
+                return live;
+            };
+            match done {
                 Ok(()) => {
                     shown = source;
                     live.covered = None;
@@ -407,6 +411,7 @@ impl Sharer {
                 let _ = self.say.send(Say::Note(say.into()));
             }
         }
+        self.follow_the_screen(&live.share);
         if let Some(ended) = &report.ended {
             let _ = self.say.send(match ended {
                 Ended::Gone => Say::Note(CLOSED.into()),
@@ -419,6 +424,18 @@ impl Sharer {
         }
         self.cover(&mut live).await;
         Some(live)
+    }
+
+    /// The same screen, under another number.
+    fn follow_the_screen(&self, share: &Share) {
+        let now = share.source();
+        let stand = *self.stand.borrow();
+        if let Stand::Live(before, choice) = stand
+            && before != now
+        {
+            self.feeds.mine_shows(Some(now));
+            self.stand.send_replace(Stand::Live(now, choice));
+        }
     }
 
     /// What's seen of it from outside: its colours, never the picture. Only when they changed.
@@ -475,6 +492,7 @@ impl Sharer {
             self.log.line(&match note {
                 Note::Halved => "it couldn't keep up at 60: 30 pictures a second".to_owned(),
                 Note::Moved { from, to, why } => format!("from {} to {}: {why}", from.name(), to.name()),
+                Note::Reset { why } => format!("Windows reset the graphics card ({why}): sent from it again"),
             });
         }
         let behind = [report.main, report.low]
@@ -516,7 +534,8 @@ fn said(note: &Note) -> Option<&'static str> {
         Note::Moved {
             to: Way::Processor, ..
         } => Some(ON_THE_PROCESSOR),
-        Note::Moved { .. } => None,
+        // Whoever watches saw it stand still for a moment, and that's over.
+        Note::Moved { .. } | Note::Reset { .. } => None,
     }
 }
 
@@ -858,5 +877,6 @@ mod tests {
         assert_eq!(said(&moved(Way::Windows)), None);
         assert_eq!(said(&moved(Way::Processor)), Some(ON_THE_PROCESSOR));
         assert_eq!(said(&Note::Halved), Some(HALVED));
+        assert_eq!(said(&Note::Reset { why: "why".into() }), None);
     }
 }
