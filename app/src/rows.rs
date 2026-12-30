@@ -42,15 +42,15 @@ pub fn arrange_by<T: Clone + 'static>(
 
 /// A row of a list that people leave little by little: the window fades it out, and nothing in it can be pressed.
 pub trait Row: Clone + 'static {
-    fn code(&self) -> &SharedString;
+    fn key(&self) -> &SharedString;
     fn leaves(&mut self) -> &mut bool;
 }
 
 macro_rules! rows_that_leave {
-    ($($row:ty: $code:ident),*) => {$(
+    ($($row:ty: $key:ident),*) => {$(
         impl Row for $row {
-            fn code(&self) -> &SharedString {
-                &self.$code
+            fn key(&self) -> &SharedString {
+                &self.$key
             }
             fn leaves(&mut self) -> &mut bool {
                 &mut self.leaves
@@ -68,9 +68,9 @@ pub fn and_who_leaves<T: Row>(list: &ModelRc<T>, mut rows: Vec<T>, still: bool) 
     }
     let mut begin = Vec::new();
     for (at, mut gone) in list.iter().enumerate() {
-        if rows.iter().all(|row| row.code() != gone.code()) {
+        if rows.iter().all(|row| row.key() != gone.key()) {
             if !std::mem::replace(gone.leaves(), true) {
-                begin.push(gone.code().clone());
+                begin.push(gone.key().clone());
             }
             rows.insert(at.min(rows.len()), gone);
         }
@@ -81,7 +81,7 @@ pub fn and_who_leaves<T: Row>(list: &ModelRc<T>, mut rows: Vec<T>, still: bool) 
             let list = made_here(&list);
             for at in (0..list.row_count()).rev() {
                 let row = list.row_data(at);
-                if row.is_some_and(|mut row| *row.leaves() && begin.contains(row.code())) {
+                if row.is_some_and(|mut row| *row.leaves() && begin.contains(row.key())) {
                     list.remove(at);
                 }
             }

@@ -119,7 +119,7 @@ fn ways(
 
 fn fill<T: Row + PartialEq>(list: &ModelRc<T>, rows: Vec<T>, still: bool) {
     let rows = and_who_leaves(list, rows, still);
-    arrange(made_here(list), rows, T::code);
+    arrange(made_here(list), rows, T::key);
 }
 
 fn one_line(text: &str) -> String {
