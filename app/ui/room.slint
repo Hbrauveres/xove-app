@@ -174,7 +174,7 @@ export component RoomPage inherits Rectangle {
             width: views.width;
             height: RoomSizes.small-row * root.part;
             // On the middle line of the small pictures, which stand on the row's foot. Its place is the same without them.
-            views := ViewSwitch { takes-the-keyboard: root.was-filled && Keyboard.in-use; came => { root.was-filled = false; } y: parent.height - (RoomSizes.small-tall * root.part + self.height) / 2; }
+            views := ViewSwitch { away: root.filled; takes-the-keyboard: root.was-filled && Keyboard.in-use; came => { root.was-filled = false; } y: parent.height - (RoomSizes.small-tall * root.part + self.height) / 2; }
         }
         // A big one on its way back to the row, as small as it is there. Over the row it's straight, as it will be.
         // Let go nowhere, it goes home.
