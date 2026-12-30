@@ -56,9 +56,9 @@ fn name(code: &str) -> String {
 }
 
 /// A window on the page of the room, and what it asks for.
-struct Watched {
-    window: AppWindow,
-    inside: Inside,
+pub(crate) struct Watched {
+    pub(crate) window: AppWindow,
+    pub(crate) inside: Inside,
     wanted: watch::Receiver<Wanted>,
     /// What the API was told.
     told: Arc<Mutex<Vec<made_up::Asked>>>,
@@ -69,7 +69,7 @@ struct Watched {
 }
 
 impl Watched {
-    fn new() -> Self {
+    pub(crate) fn new() -> Self {
         let window = window();
         window.window().set_size(slint::LogicalSize::new(1280.0, 720.0));
         window.set_open_room(crate::RailRoom {
@@ -110,13 +110,13 @@ impl Watched {
         }
     }
 
-    fn show(&self, now: &Now) {
+    pub(crate) fn show(&self, now: &Now) {
         self.inside.show(&self.window, now, &Pictures::default());
         settle();
     }
 
     /// From outside: these share and those are there, of so many seats, with so many waiting. It's asked, and told.
-    fn look(&self, now: &mut Now, streams: &str, people: &[&str], seats: [usize; 2]) {
+    pub(crate) fn look(&self, now: &mut Now, streams: &str, people: &[&str], seats: [usize; 2]) {
         let there = self::now(streams, people).room.unwrap();
         let person = |code: &str, name: &str| serde_json::json!({ "code": code, "name": name, "picture": null, "since": "2026-12-29T01:00:00Z" });
         let people: Vec<_> = there
@@ -150,14 +150,14 @@ impl Watched {
         self.show(now);
     }
 
-    fn says(&self, words: &str) -> bool {
+    pub(crate) fn says(&self, words: &str) -> bool {
         ElementHandle::find_by_accessible_label(&self.window, words)
             .next()
             .is_some()
     }
 
     /// What's downloaded: whose, and whether it's big.
-    fn seen(&self) -> Vec<(String, bool)> {
+    pub(crate) fn seen(&self) -> Vec<(String, bool)> {
         let wanted = self.wanted.borrow();
         wanted
             .seen
@@ -166,7 +166,21 @@ impl Watched {
             .collect()
     }
 
-    fn heard(&self) -> Vec<(String, f32)> {
+    /// How big each one that shows is asked for.
+    pub(crate) fn sizes(&self) -> Vec<(String, bool, [u32; 2])> {
+        let wanted = self.wanted.borrow();
+        let all = wanted.seen.iter();
+        all.map(|seen| (id(&seen.which).into(), seen.big, seen.shown))
+            .collect()
+    }
+
+    /// Pictures of this size came of this stream.
+    pub(crate) fn has_shape(&self, stream: &str, size: [u32; 2]) {
+        self.inside.saw(&which(stream).unwrap(), size);
+        settle();
+    }
+
+    pub(crate) fn heard(&self) -> Vec<(String, f32)> {
         let wanted = self.wanted.borrow();
         let all = wanted.heard.iter();
         let mut all: Vec<_> = all
@@ -214,7 +228,7 @@ fn drag_and(window: &AppWindow, from: &str, to: [f32; 2], there: impl FnOnce()) 
     settle();
 }
 
-fn settle() {
+pub(crate) fn settle() {
     for _ in 0..15 {
         mock_elapsed_time(Duration::from_millis(50));
         slint::platform::update_timers_and_animations();
@@ -225,16 +239,11 @@ fn settle() {
 fn the_first_to_share_is_on_the_stage_and_only_what_shows_is_downloaded() {
     let room = Watched::new();
     room.show(&now("BIA screen,LEO camera", &["BIA", "LEO", "RAFA"]));
-    for words in [
-        "Bia's screen",
-        "Bia's screen, on the stage",
-        "Watch Leo's camera",
-        "Bia, live",
-        "Rafa",
-    ] {
+    for words in ["Bia's screen", "Watch Leo's camera", "Bia, live", "Rafa"] {
         assert!(room.says(words), "{words}");
     }
-    let all = [("BIA screen", true), ("BIA screen", false), ("LEO camera", false)];
+    assert!(!room.says("Watch Bia's screen"), "she's on the stage already");
+    let all = [("BIA screen", true), ("LEO camera", false)];
     assert_eq!(room.seen(), all.map(|(which, big)| (which.to_owned(), big)));
     // Hers is heard, and his isn't even downloaded.
     assert_eq!(
@@ -289,7 +298,7 @@ fn every_stream_is_side_by_side_and_one_that_ends_leaves() {
     settle();
     assert_eq!(big(&room), ["BIA screen", "RAFA screen"]);
     assert_eq!(rows(&room), 2, "it's gone once it faded");
-    assert!(room.says("Add Leo's camera"), "and can come back");
+    assert!(room.says("Watch Leo's camera"), "and can come back");
     room.show(&now("RAFA screen", &["RAFA"]));
     assert_eq!(big(&room), ["RAFA screen"]);
     room.show(&now("", &["RAFA"]));
@@ -328,7 +337,7 @@ fn i_am_live_as_anyone_else_and_my_screen_is_among_the_others() {
     assert!(room.seen().contains(&("HUGO screen".to_owned(), false)));
     press(&room.window, "Hugo, live");
     settle();
-    assert!(room.says("Your screen") && room.says("Your screen, on the stage"));
+    assert!(room.says("Your screen") && !room.says("Watch your screen"));
     assert!(room.says("Change window") && room.says("Stop sharing") && room.says("Watch Bia's screen"));
     assert_eq!(watching.get_big().row_data(0).unwrap().watching, 2);
     assert!(room.seen().contains(&("HUGO screen".to_owned(), true)) && room.heard().is_empty());
@@ -541,7 +550,7 @@ fn the_api_hears_what_i_watch_and_again_after_a_cut() {
 }
 
 /// Where something is, and how big.
-pub(super) fn place(window: &AppWindow, what: &str) -> [f32; 4] {
+pub(crate) fn place(window: &AppWindow, what: &str) -> [f32; 4] {
     let piece = ElementHandle::find_by_accessible_label(window, what)
         .next()
         .expect(what);
@@ -555,10 +564,6 @@ fn a_big_one_dragged_to_the_row_leaves_the_others_and_anywhere_else_it_stays() {
     room.show(&now("BIA screen,LEO camera,RAFA screen", &["BIA", "LEO", "RAFA"]));
     press(&room.window, "Multi-view: every stream");
     settle();
-    let big = |room: &Watched| {
-        let seen = room.seen().into_iter().filter(|(_, big)| *big);
-        seen.map(|(which, _)| which).collect::<Vec<_>>()
-    };
     let [x, y, ..] = place(&room.window, "Leo's camera");
     drag(&room.window, "Leo's camera", [x + 20.0, y + 20.0]);
     assert_eq!(big(&room).len(), 3, "let go on the stage, it stays");
@@ -574,7 +579,7 @@ fn a_big_one_dragged_to_the_row_leaves_the_others_and_anywhere_else_it_stays() {
         opened = place(&room.window, "Drop here");
     });
     assert!(!room.says("Drop here"));
-    let landed = place(&room.window, "Add Leo's camera");
+    let landed = place(&room.window, "Watch Leo's camera");
     assert!(
         opened
             .iter()
@@ -583,8 +588,99 @@ fn a_big_one_dragged_to_the_row_leaves_the_others_and_anywhere_else_it_stays() {
         "{opened:?} opened, and it's at {landed:?}"
     );
     assert_eq!(big(&room), ["BIA screen", "RAFA screen"]);
-    assert!(room.says("Add Leo's camera"), "it's in the row again");
+    assert!(room.says("Watch Leo's camera"), "it's in the row again");
     assert!(!room.says("Take Leo back to the row"));
+}
+
+fn big(room: &Watched) -> Vec<String> {
+    let seen = room.seen().into_iter().filter(|(_, big)| *big);
+    seen.map(|(which, _)| which).collect()
+}
+
+#[test]
+fn a_click_on_a_small_one_watches_it_alone_and_its_button_adds_it() {
+    let room = Watched::new();
+    room.show(&now("BIA screen,LEO camera,RAFA screen", &["BIA", "LEO", "RAFA"]));
+    point_at(&room.window, "Watch Leo's camera");
+    settle();
+    press(&room.window, "Watch Leo's camera side by side with the stage");
+    settle();
+    assert_eq!(big(&room), ["BIA screen", "LEO camera"]);
+    press(&room.window, "Watch Rafa's screen");
+    settle();
+    assert_eq!(big(&room), ["RAFA screen"]);
+    assert!(!Watching::get(&room.window).get_many());
+    assert!(room.says("Watch Bia's screen") && room.says("Watch Leo's camera"));
+}
+
+#[test]
+fn one_dropped_on_another_changes_places_with_it_and_nothing_else_does() {
+    let room = Watched::new();
+    room.show(&now("BIA screen,LEO camera,RAFA screen", &["BIA", "LEO", "RAFA"]));
+    press(&room.window, "Multi-view: every stream");
+    settle();
+    let names = ["Bia's screen", "Leo's camera", "Rafa's screen"];
+    let places = || names.map(|name| place(&room.window, name));
+    let [bia, leo, rafa] = places();
+    let heard = room.heard();
+    drag(
+        &room.window,
+        names[1],
+        [bia[0] + bia[2] / 2.0, bia[1] + bia[3] / 2.0],
+    );
+    assert_eq!(places(), [leo, bia, rafa]);
+    assert_eq!(room.heard(), heard, "I still hear Bia");
+    drag(&room.window, names[1], [bia[0] + 20.0, bia[1] + 20.0]);
+    assert_eq!(places(), [leo, bia, rafa], "on itself, it stays");
+    let nowhere = [bia[0] - 4.0, rafa[1] + rafa[3] / 2.0];
+    drag(&room.window, names[1], nowhere);
+    assert_eq!(places(), [leo, bia, rafa], "and beside them all");
+}
+
+#[test]
+fn those_side_by_side_use_the_foot_and_leave_the_switch_clear() {
+    let room = Watched::new();
+    let watching = Watching::get(&room.window);
+    let all = [
+        "BIA screen",
+        "LEO camera",
+        "RAFA screen",
+        "GIL screen",
+        "ANA screen",
+    ];
+    for (wide, tall) in [(1280.0, 720.0), (960.0, 1080.0), (2000.0, 800.0)] {
+        room.window.window().set_size(slint::LogicalSize::new(wide, tall));
+        for count in 2..=all.len() {
+            room.show(&now(
+                &all[..count].join(","),
+                &["BIA", "LEO", "RAFA", "GIL", "ANA"],
+            ));
+            watching.invoke_show_all(true);
+            settle();
+            let switch = place(&room.window, "One stream");
+            for index in 0..count {
+                let row = watching.get_big().row_data(index).unwrap();
+                let what = if row.camera { "camera" } else { "screen" };
+                let [x, y, w, h] = place(&room.window, &format!("{}'s {what}", row.name));
+                assert!(w > 100.0 && x + w <= wide + 0.5 && y + h <= tall + 0.5);
+                assert!(
+                    x + w <= switch[0] || y + h <= switch[1],
+                    "{count} in {wide}: {:?} and {switch:?}",
+                    [x, y, w, h]
+                );
+            }
+        }
+    }
+    room.window
+        .window()
+        .set_size(slint::LogicalSize::new(960.0, 1080.0));
+    room.show(&now("BIA screen,LEO camera", &["BIA", "LEO"]));
+    settle();
+    let [bia, leo] = ["Bia's screen", "Leo's camera"].map(|name| place(&room.window, name));
+    assert!(
+        (bia[0] - leo[0]).abs() < 1.0 && leo[1] > bia[1] + bia[3],
+        "a pile"
+    );
 }
 
 #[test]
@@ -756,6 +852,292 @@ fn full_screen_is_the_stage_alone_and_escape_or_the_last_stream_ends_it() {
     fill(&room);
     room.show(&now("", &["BIA", "LEO"]));
     assert!(!room.window.get_filled() && room.says("No one is sharing"));
+}
+
+#[test]
+fn full_screen_has_one_way_in_and_a_way_out_in_both_views() {
+    let room = Watched::new();
+    room.show(&now("BIA screen,LEO camera", &["BIA", "LEO"]));
+    let how_many = |what: &str| ElementHandle::find_by_accessible_label(&room.window, what).count();
+    for view in ["One stream", "Multi-view: every stream"] {
+        press(&room.window, view);
+        settle();
+        assert_eq!(
+            (how_many("Full screen"), how_many("Exit full screen")),
+            (1, 0),
+            "{view}"
+        );
+        assert_eq!(how_many("Stream settings"), 1, "{view}: one for all the streams");
+        press(&room.window, "Full screen");
+        settle();
+        assert!(room.window.get_filled(), "{view}");
+        assert_eq!(
+            (how_many("Full screen"), how_many("Exit full screen")),
+            (0, 1),
+            "{view}"
+        );
+        assert_eq!(how_many("Stream settings"), 1, "{view}, filled");
+        press(&room.window, "Exit full screen");
+        settle();
+        assert!(!room.window.get_filled(), "{view}");
+    }
+}
+
+#[test]
+fn whats_over_the_stage_comes_with_the_mouse_and_leaves_when_it_rests() {
+    let room = Watched::new();
+    room.show(&now("BIA screen,LEO camera", &["BIA", "LEO"]));
+    settle();
+    let shows = |what: &str| {
+        let piece = ElementHandle::find_by_accessible_label(&room.window, what).next();
+        piece.expect(what).computed_opacity() > 0.5
+    };
+    let rests = || (0..5).for_each(|_| settle());
+    assert!(!shows("Mute Bia"));
+    point_at(&room.window, "Bia's screen");
+    assert!(shows("Mute Bia"));
+    rests();
+    assert!(!shows("Mute Bia"));
+    press(&room.window, "Multi-view: every stream");
+    settle();
+    rests();
+    let out = "Take Leo's camera out of multi-view";
+    assert!(!shows("Mute Bia") && !shows(out));
+    point_at(&room.window, "Bia's screen");
+    assert!(shows("Mute Bia") && shows(out), "side by side too");
+    rests();
+    assert!(!shows("Mute Bia") && !shows(out));
+    // In full screen the way out does the same.
+    press(&room.window, "Full screen");
+    settle();
+    rests();
+    assert!(!shows("Exit full screen"));
+    point_at(&room.window, "Leo's camera");
+    assert!(shows("Exit full screen"));
+    rests();
+    assert!(!shows("Exit full screen"));
+}
+
+#[test]
+fn the_volume_is_a_button_until_the_mouse_is_on_it() {
+    let room = Watched::new();
+    room.show(&now("BIA screen", &["BIA"]));
+    let mute = || {
+        let found = |what: &str| {
+            let first = ElementHandle::find_by_accessible_label(&room.window, what).next();
+            first.is_some().then(|| place(&room.window, what))
+        };
+        found("Mute Bia")
+            .or_else(|| found("Turn Bia's sound on"))
+            .unwrap()
+    };
+    let slider = || place(&room.window, "Bia's volume");
+    let hover = |[x, y, wide, tall]: [f32; 4]| {
+        let position = slint::LogicalPosition::new(x + wide / 2.0, y + tall / 2.0);
+        room.window
+            .window()
+            .dispatch_event(WindowEvent::PointerMoved { position });
+        settle();
+    };
+    let volume = || Watching::get(&room.window).get_big().row_data(0).unwrap().volume;
+    let (button, before) = (PointerEventButton::Left, volume());
+    let press_slider = || {
+        let [x, y, wide, tall] = slider();
+        let position = slint::LogicalPosition::new(x + wide * 0.25, y + tall / 2.0);
+        let window = room.window.window();
+        window.dispatch_event(WindowEvent::PointerMoved { position });
+        window.dispatch_event(WindowEvent::PointerPressed { position, button });
+        window.dispatch_event(WindowEvent::PointerReleased { position, button });
+    };
+    hover(place(&room.window, "Bia's screen"));
+    press_slider();
+    assert_eq!(volume(), before, "closed, there's only the picture there");
+    settle();
+    hover(place(&room.window, "Bia's screen"));
+    hover(mute());
+    press_slider();
+    settle();
+    assert_ne!(volume(), before, "open");
+    hover(slider());
+    press_slider();
+    settle();
+    let kept = volume();
+    hover(place(&room.window, "Bia's screen"));
+    press_slider();
+    assert_eq!(volume(), kept, "closed again");
+}
+
+#[test]
+fn a_small_one_has_its_buttons_inside_and_its_persons_menu() {
+    let room = Watched::new();
+    room.show(&now("BIA screen,LEO camera,LEO screen", &["BIA", "LEO"]));
+    let small = if room.says("Watch Leo's camera") {
+        "Watch Leo's camera"
+    } else {
+        "Watch Leo's screen"
+    };
+    point_at(&room.window, small);
+    settle();
+    let [x, y, wide, tall] = place(&room.window, small);
+    let inside = |what: &str| {
+        let [left, top, across, down] = place(&room.window, what);
+        assert!(
+            left >= x && top >= y && left + across <= x + wide && top + down <= y + tall,
+            "{what}"
+        );
+        [left, left + across]
+    };
+    let sound = if room.says("Mute Leo") {
+        "Mute Leo"
+    } else {
+        "Turn Leo's sound on"
+    };
+    let many = ElementHandle::find_by_accessible_label(
+        &room.window,
+        "Watch Leo's screen side by side with the stage",
+    );
+    let many = if many.count() > 0 {
+        "Watch Leo's screen"
+    } else {
+        "Watch Leo's camera"
+    }
+    .to_owned()
+        + " side by side with the stage";
+    inside(&many);
+    // Open, its line stops before the ones at the right, with two of them there.
+    point_at(&room.window, sound);
+    settle();
+    let line = inside("Leo's volume");
+    assert!(line[0] > inside(sound)[1] && line[1] < inside(&many)[0] - (inside(&many)[1] - inside(&many)[0]));
+    let position = slint::LogicalPosition::new(x + wide / 2.0, y + tall / 2.0);
+    let button = PointerEventButton::Right;
+    let window = room.window.window();
+    window.dispatch_event(WindowEvent::PointerMoved { position });
+    window.dispatch_event(WindowEvent::PointerPressed { position, button });
+    window.dispatch_event(WindowEvent::PointerReleased { position, button });
+    settle();
+    assert!(
+        room.says("Mute Leo for me") && room.says("Bia's screen"),
+        "and he isn't put on the stage"
+    );
+}
+
+#[test]
+fn the_mouses_other_button_on_a_big_one_opens_its_persons_menu_in_both_views() {
+    let room = Watched::new();
+    let mut now = now("BIA screen,HUGO screen", &["BIA", "LEO"]);
+    now.room.as_mut().unwrap().here.retain(|one| one.code != "LEO");
+    room.show(&now);
+    let right = |what: &str| {
+        let [x, y, wide, ..] = place(&room.window, what);
+        // On the name, at its upper left.
+        let position = slint::LogicalPosition::new(x + wide * 0.05, y + 30.0);
+        let button = PointerEventButton::Right;
+        let window = room.window.window();
+        window.dispatch_event(WindowEvent::PointerMoved { position });
+        window.dispatch_event(WindowEvent::PointerPressed { position, button });
+        window.dispatch_event(WindowEvent::PointerReleased { position, button });
+        settle();
+        let opened =
+            room.says("Mute for me") || room.says("Mute Bia for me") || room.says("Mute Hugo for me");
+        let floating = crate::Floating::get(&room.window);
+        floating.set_close_menu(floating.get_close_menu() + 1);
+        settle();
+        opened
+    };
+    assert!(right("Bia's screen"), "alone");
+    press(&room.window, "Multi-view: every stream");
+    settle();
+    assert!(right("Bia's screen"), "side by side");
+    assert!(!right("Your screen"), "mine has none");
+    assert_eq!(room.inside.0.models.big.row_count(), 2, "and nothing was moved");
+}
+
+#[test]
+fn a_tall_one_alone_has_its_own_shape_and_takes_the_stage_in_squares() {
+    let room = Watched::new();
+    room.show(&now("BIA screen,LEO camera,RAFA screen", &["BIA", "LEO", "RAFA"]));
+    let shape = |what: &str| {
+        let [_, _, wide, tall] = place(&room.window, what);
+        wide / tall
+    };
+    let near = |one: f32, other: f32| (one / other - 1.0).abs() < 0.02;
+    let wide = place(&room.window, "Bia's screen");
+    assert!(near(shape("Bia's screen"), 16.0 / 9.0));
+    room.inside.saw(&Which::new("LEO", Kind::Camera), [720, 1280]);
+    settle();
+    let rows = &room.inside.0.models.big;
+    // As with a graphics card.
+    Squares::get(&room.window).set_plain(false);
+    press(&room.window, "Watch Leo's camera");
+    let states: Vec<_> = rows
+        .iter()
+        .map(|row| (row.id.to_string(), row.leaves, row.ends))
+        .collect();
+    assert_eq!(
+        states,
+        [
+            ("BIA screen".into(), true, true),
+            ("LEO camera".into(), false, false)
+        ]
+    );
+    settle();
+    let [x, y, across, down] = place(&room.window, "Leo's camera");
+    assert!(near(across / down, 9.0 / 16.0), "no bars");
+    assert!(near(x + across / 2.0, wide[0] + wide[2] / 2.0) && y + down <= wide[1] + wide[3] + 1.0);
+    assert_eq!(rows.row_count(), 1);
+    // When it ends it leaves in its own shape, and the next one comes in another place.
+    room.inside.show(
+        &room.window,
+        &now("BIA screen,RAFA screen", &["BIA", "LEO", "RAFA"]),
+        &Pictures::default(),
+    );
+    let ends: Vec<_> = rows.iter().map(|row| (row.id.to_string(), row.ends)).collect();
+    assert_eq!(ends, [("LEO camera".into(), true), ("BIA screen".into(), false)]);
+    settle();
+    // To one of the same shape it's one ripple in the same place.
+    settle();
+    press(&room.window, "Watch Rafa's screen");
+    assert_eq!(rows.row_count(), 1);
+}
+
+#[test]
+fn the_small_one_over_the_stage_ripples_with_it() {
+    let which = |code, kind| Which::new(code, kind);
+    let (screen, camera) = (which("BIA", Kind::Screen), which("BIA", Kind::Camera));
+    let both = swaps(screen.clone(), camera.clone(), [0.5, 0.5], Some(&screen));
+    let of = |one: &Swap| (one.before.clone(), one.now.clone());
+    let spot = |which: &Which, big| Spot {
+        which: which.clone(),
+        big,
+    };
+    assert_eq!(
+        both.iter().map(of).collect::<Vec<_>>(),
+        [
+            (spot(&screen, true), spot(&camera, true)),
+            (spot(&camera, false), spot(&screen, false))
+        ]
+    );
+    // From someone else's, what's small over it wasn't there before.
+    let leo = which("LEO", Kind::Screen);
+    assert_eq!(swaps(leo, camera, [0.5, 0.5], Some(&screen)).len(), 1);
+}
+
+#[test]
+fn my_row_opens_my_menu_with_the_names_and_without() {
+    let room = Watched::new();
+    room.show(&now("", &["BIA"]));
+    for folded in [false, true] {
+        Watching::get(&room.window).invoke_set_folded(folded);
+        settle();
+        assert!(!room.says("Sign out…"));
+        press(&room.window, "Hugo, your menu");
+        settle();
+        assert!(room.says("Sign out…"), "folded: {folded}");
+        let floating = crate::Floating::get(&room.window);
+        floating.set_close_menu(floating.get_close_menu() + 1);
+        settle();
+    }
 }
 
 #[test]
@@ -960,7 +1342,7 @@ fn joining_shows_the_same_streams_and_leaving_covers_them_again() {
     room.show(&inside);
     assert!(room.says("Watch Leo's camera") && !room.says("Join room") && !room.says("Bia and Leo are live"));
     assert_eq!(place(&room.window, "Bia's screen"), covered, "nothing moves");
-    assert_eq!(room.seen().len(), 3);
+    assert_eq!(room.seen().len(), 2);
     // Out again, it's as it was, before the API says anything.
     (outside.rooms[0].version, outside.link) = (9, Link::Cut);
     room.show(&outside);
@@ -1003,3 +1385,5 @@ fn nobody_sharing_keeps_its_place_when_i_join() {
     assert!(room.says("Share a screen to start") && room.says("Share screen"));
     assert_eq!(place(&room.window, "No one is sharing"), title);
 }
+
+mod stress;

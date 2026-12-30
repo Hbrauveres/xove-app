@@ -1,4 +1,6 @@
 // What the room's screen shows, and what it asks for. The sizes are those of the drawings at 1280 by 720.
+import { Sizes, Space } from "@design";
+
 export struct RoomPerson {
     code: string,
     // As people read it.
@@ -10,11 +12,15 @@ export struct RoomPerson {
     lines: [string],
 }
 
+export struct TileAt { x: length, y: length, width: length, height: length }
+
 // A stream that plays big: on the stage, or beside the others.
 export struct BigStream {
     // Whose, and which of theirs.
     id: string,
     code: string,
+    // As people read it.
+    tag: string,
     name: string,
     initials: string,
     face: image,
@@ -22,6 +28,15 @@ export struct BigStream {
     // Its place among them. One that leaves keeps the last it had.
     place: int,
     leaves: bool,
+    // It ended, and goes in squares.
+    ends: bool,
+    // Where it stays while it leaves.
+    stays: TileAt,
+    // It grows from its small picture: which of the row's, and of how many. -1: it's just there.
+    from: int,
+    from-of: int,
+    // The others make room for it first.
+    waits: bool,
     sound: bool,
     volume: float,
     live-for: string,
@@ -47,8 +62,10 @@ export struct SmallStream {
     initials: string,
     face: image,
     camera: bool,
-    on-stage: bool,
     sound: bool,
+    volume: float,
+    // As people read it.
+    tag: string,
 }
 
 export enum RoomStand { out, waiting, offered, full, inside }
@@ -58,8 +75,6 @@ export enum StageSays { nothing, live, empty, full, waiting, offered, start, cou
 
 // Where one taken off the stage goes in the row: before this one, or, when it `joins`, together with it.
 export struct RowPlace { at: int, joins: bool }
-
-export struct TileAt { x: length, y: length, width: length, height: length }
 
 export global Watching {
     in property <RoomStand> stand;
@@ -114,11 +129,15 @@ export global Watching {
     // The layout is changing, and everything glides to its place. At any other time it's there at once: a window that's
     // being resized would lag behind its own edge.
     in-out property <bool> glides;
+    // They start this much later: one that ended goes first.
+    in property <duration> glides-after;
     in-out property <bool> filled;
 
     callback pick(id: string);
     callback add(id: string);
     callback take-out(id: string);
+    // One of those side by side was let go here on the stage: it changes places with the one that's there.
+    callback swap-at(id: string, x: length, y: length);
     pure callback row-place(id: string) -> RowPlace;
     callback show-all(many: bool);
     callback fold-corner(folded: bool);
@@ -136,12 +155,15 @@ export global Watching {
     callback set-folded(folded: bool);
     callback set-corner(across: float, down: float, size: float);
     // How big the places of the streams are now.
-    callback sized(big-wide: length, big-tall: length, small-wide: length, small-tall: length, corner-wide: length, corner-tall: length);
+    callback sized(stage-wide: length, stage-tall: length, clear-wide: length, clear-tall: length, small-wide: length, small-tall: length, corner-wide: length, corner-tall: length);
     // Where the stage is in the window, and how far under the window's own bar.
     callback placed(x: length, y: length, under: length);
     // How big what the stage says is, or nothing.
     callback said(wide: length, tall: length);
-    pure callback tile(count: int, place: int, width: length, height: length, gap: length) -> TileAt;
+    // Where one of them goes on the stage. The right foot of it can be taken: nothing goes over that. `turn` changes with
+    // their shapes and how many there are.
+    pure callback tile(place: int, width: length, height: length, gap: length, clear-wide: length, clear-tall: length, turn: int) -> TileAt;
+    in property <int> tile-turn;
     // Something about how it looks was chosen, and is kept.
     callback kept();
     // Another page is open, or this one is again.
@@ -168,14 +190,22 @@ export global RoomSizes {
     out property <length> room-folded-corner: 12px;
     out property <length> hide: 30px;
     out property <length> person: 46px;
+    // Folded, a face, and one with LIVE hanging from it.
+    out property <length> person-folded: 40px;
+    out property <length> live-folded: 52px;
     out property <length> person-line: 17px;
     out property <length> face: 32px;
     out property <length> control: 32px;
+    out property <length> full-steps: 1.5px;
     out property <length> pill: 34px;
     out property <length> pill-in: 12px;
     out property <length> pill-face: 26px;
     out property <length> pill-small: 26px;
+    out property <length> pill-small-face: 22px;
     out property <length> volume: 90px;
+    out property <length> volume-short: 54px;
+    // On a small picture, clear of the two at its right.
+    out property <length> volume-small: 38px;
     out property <length> stage-corner: 16px;
     out property <length> tile-corner: 12px;
     out property <length> tiles-gap: 8px;
@@ -184,11 +214,12 @@ export global RoomSizes {
     // The most that a stage with room to spare goes down, for its foot to be on the same line in every view.
     out property <length> rests-lower: 24px;
     out property <length> small-gap: 10px;
+    // This near its box, one that's taken out is over it.
+    out property <length> box-near: 20px;
     out property <length> small-row: 104px;
     out property <length> small-label: 22px;
     out property <length> small-behind: 5px;
     out property <length> small-ring: 2px;
-    out property <length> small-tools: 40px;
     // The small one over the stage: how much of the stage's width it takes at least, and each step of the keyboard.
     out property <float> corner-least: 0.14;
     out property <float> corner-step: 0.05;
@@ -204,6 +235,8 @@ export global RoomSizes {
     out property <length> view-wide: 34px;
     out property <length> view-tall: 30px;
     out property <length> view-side: 16px;
+    out property <length> view-line: 16px;
+    out property <length> views: 4 * self.view-wide + 6 * Space.tiny + Sizes.line;
     out property <length> menu: 260px;
     out property <length> person-menu: 260px;
     // What the stage says: the space around it, between its lines, over its buttons and under each mark.
@@ -272,6 +305,8 @@ export global RoomSizes {
     // At its strongest.
     out property <float> light: 0.42;
     out property <duration> glides: 350ms;
+    // A new one comes when the others are nearly in their places.
+    out property <duration> comes-after: 200ms;
     out property <duration> turns: 7s;
     // The controls over a stream go this long after the mouse was still.
     out property <duration> rests: 2.5s;

@@ -42,6 +42,8 @@ struct Many {
     on: Vec<Which>,
     /// Every stream there is, so one that starts comes in too.
     all: bool,
+    /// The one I hear, once they changed places. None: the first.
+    main: Option<Which>,
 }
 
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
@@ -58,6 +60,8 @@ impl View {
     pub fn after(mut self, streams: &[Stream]) -> Self {
         if let Some(many) = &mut self.many {
             many.on.retain(|which| which.is_live(streams));
+            // Back again, it's as anyone else.
+            many.main.take_if(|which| !which.is_live(streams));
             if many.all {
                 for which in streams.iter().map(Which::from) {
                     if !many.on.contains(&which) {
@@ -90,7 +94,14 @@ impl View {
         self.many.is_some()
     }
 
-    /// What plays big, in its order. The first is the one the others see me watch, and the one I hear.
+    /// The one the others see me watch, and the one I hear.
+    pub fn main(&self) -> Option<&Which> {
+        let main = self.many.as_ref().and_then(|many| many.main.as_ref());
+        main.filter(|which| self.big().contains(which))
+            .or_else(|| self.big().first())
+    }
+
+    /// What plays big, in its order.
     pub fn big(&self) -> &[Which] {
         match &self.many {
             Some(many) => &many.on,
@@ -110,11 +121,15 @@ impl View {
     }
 
     /// The previews, one for each person, with what they share: who came first comes first, so nothing moves under the
-    /// mouse when someone starts. What's side by side has none.
+    /// mouse when someone starts. What's big has none, nor has the other thing of the one on the stage, which is over it.
     pub fn previews(&self, streams: &[Stream]) -> Vec<Vec<Which>> {
         let mut people: Vec<Vec<Which>> = Vec::new();
         for which in streams.iter().map(Which::from) {
-            if self.is_many() && self.big().contains(&which) {
+            let is_big = match &self.many {
+                Some(many) => many.on.contains(&which),
+                None => self.stage.as_ref().is_some_and(|stage| stage.code == which.code),
+            };
+            if is_big {
                 continue;
             }
             match people.iter_mut().find(|theirs| theirs[0].code == which.code) {
@@ -122,9 +137,9 @@ impl View {
                 None => people.push(vec![which]),
             }
         }
-        // The one on the stage is in front, or the screen.
+        // The screen is in front.
         for theirs in &mut people {
-            theirs.sort_by_key(|which| (self.stage.as_ref() != Some(which) || self.is_many(), which.kind));
+            theirs.sort_by_key(|which| which.kind);
         }
         people
     }
@@ -147,15 +162,24 @@ impl View {
         (before, false)
     }
 
-    /// Puts it on the stage. Side by side, it comes in beside the others.
+    /// Puts it on the stage, alone.
     pub fn pick(&mut self, which: Which) {
-        if self.is_many() {
-            self.add(which);
-        } else {
-            if self.stage.as_ref().is_some_and(|stage| stage.code != which.code) {
-                self.corner_folded = false;
+        if self.main().is_some_and(|last| last.code != which.code) {
+            self.corner_folded = false;
+        }
+        self.many = None;
+        self.stage = Some(which);
+    }
+
+    /// Two of those side by side change places, and only that: I still hear the same one.
+    pub fn swap(&mut self, one: &Which, other: &Which) {
+        let main = self.main().cloned();
+        if let Some(many) = &mut self.many {
+            let at = |which| many.on.iter().position(|one| one == which);
+            if let (Some(one), Some(other)) = (at(one), at(other)) {
+                many.on.swap(one, other);
+                many.main = main;
             }
-            self.stage = Some(which);
         }
     }
 
@@ -165,6 +189,7 @@ impl View {
         let many = self.many.get_or_insert_with(|| Many {
             on: stage.collect(),
             all: false,
+            main: None,
         });
         if !many.on.contains(&which) {
             many.on.push(which);
@@ -189,15 +214,18 @@ impl View {
             seen.push(which.clone());
             new
         });
-        self.many = Some(Many { on, all: true });
+        self.many = Some(Many {
+            on,
+            all: true,
+            main: None,
+        });
     }
 
-    /// Back to one: the first of them.
+    /// Back to one: the one I hear.
     pub fn show_one(&mut self) {
-        if let Some(many) = self.many.take()
-            && let Some(first) = many.on.into_iter().next()
-        {
-            self.stage = Some(first);
+        let main = self.main().cloned();
+        if self.many.take().is_some() && main.is_some() {
+            self.stage = main;
         }
     }
 
@@ -303,20 +331,57 @@ pub mod tests {
     }
 
     #[test]
-    fn the_previews_keep_their_places_and_hold_both_of_one_person() {
-        let live = streams("BIA camera,LEO screen,BIA screen");
+    fn the_previews_keep_their_places_and_never_show_whoever_is_on_the_stage() {
+        let live = streams("BIA camera,LEO screen,BIA screen,ANA screen");
         let mut view = View::default().after(&live);
         let places =
             |view: &View| -> Vec<String> { view.previews(&live).iter().map(|one| all(one)).collect() };
         assert_eq!(
             places(&view),
-            ["BIA camera,BIA screen", "LEO screen"],
-            "the one on the stage in front"
+            ["LEO screen", "ANA screen"],
+            "her screen is over the stage"
         );
         view.pick(which("LEO screen"));
-        assert_eq!(places(&view), ["BIA screen,BIA camera", "LEO screen"]);
+        assert_eq!(places(&view), ["BIA screen,BIA camera", "ANA screen"]);
         view.add(which("BIA screen"));
-        assert_eq!(places(&view), ["BIA camera"], "what's side by side has none");
+        assert_eq!(
+            places(&view),
+            ["BIA camera", "ANA screen"],
+            "what's side by side has none"
+        );
+    }
+
+    #[test]
+    fn a_picked_one_is_alone_on_the_stage() {
+        let live = streams("BIA screen,LEO camera,ANA screen");
+        let mut view = View::default().after(&live);
+        view.add(which("LEO camera"));
+        view.pick(which("ANA screen"));
+        assert_eq!((view.is_many(), all(view.big())), (false, "ANA screen".into()));
+    }
+
+    #[test]
+    fn two_change_places_and_i_hear_the_same_one() {
+        let live = streams("BIA screen,LEO camera,ANA screen");
+        let mut view = View::default().after(&live);
+        view.show_all(&live);
+        view.swap(&which("BIA screen"), &which("ANA screen"));
+        assert_eq!(all(view.big()), "ANA screen,LEO camera,BIA screen");
+        assert_eq!(view.main(), Some(&which("BIA screen")));
+        view.swap(&which("LEO camera"), &which("ANA screen"));
+        assert_eq!(view.main(), Some(&which("BIA screen")));
+        let mut without = view.clone().after(&streams("LEO camera,ANA screen"));
+        assert_eq!(
+            without.main(),
+            Some(&which("LEO camera")),
+            "the first, once it ended"
+        );
+        let back = without.clone().after(&live);
+        assert_eq!(back.main(), Some(&which("LEO camera")), "also when it's back");
+        without.swap(&which("LEO camera"), &which("BIA screen"));
+        assert_eq!(all(without.big()), "LEO camera,ANA screen", "who isn't there");
+        view.show_one();
+        assert_eq!(all(view.big()), "BIA screen");
     }
 
     #[test]
@@ -346,7 +411,7 @@ pub mod tests {
         let live = streams("BIA screen,LEO camera,ANA screen");
         let mut view = View::default().after(&live);
         view.add(which("LEO camera"));
-        view.pick(which("ANA screen"));
+        view.add(which("ANA screen"));
         view.add(which("ANA screen"));
         assert_eq!(all(view.big()), "BIA screen,LEO camera,ANA screen");
         view.take_out(&which("BIA screen"));

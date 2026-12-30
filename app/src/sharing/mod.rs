@@ -1,6 +1,8 @@
 //! Sharing my screen, from the window: choosing what, how, and changing it. The sharing itself is in `sharer.rs`.
 #[cfg(test)]
 mod drawn;
+#[cfg(test)]
+mod e2e_people;
 mod log;
 mod pictures;
 mod sharer;
@@ -407,7 +409,7 @@ mod tests {
             code: "ME".into(),
             ..Default::default()
         });
-        watching.on_tile(|_, _, width, height, _| TileAt {
+        watching.on_tile(|_, width, height, _, _, _, _| TileAt {
             x: 0.0,
             y: 0.0,
             width,

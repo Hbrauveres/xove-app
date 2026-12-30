@@ -48,6 +48,10 @@ pub struct Along {
     pub from: [f32; 2],
     /// How round the place's corners are: what clips it in the window would keep an old picture of it.
     pub corner: f32,
+    /// How much of it has gone.
+    pub gone: f32,
+    /// It played already: with no cover either, its squares have its own colours from the start.
+    pub plays: bool,
 }
 
 impl Arrivals {
@@ -205,14 +209,14 @@ impl Along {
                 self.cell,
                 // Of nothing there are only the dark ones.
                 if now.is_none() { 1.0 } else { self.far },
-                f32::from(u8::from(!covered)),
+                f32::from(u8::from(!covered && !self.plays)),
                 self.live,
             ],
             &[self.open, self.hole, self.waits, self.swap.unwrap_or_default()],
             &[self.words, self.from].concat(),
             &where_in(self.size, now),
             &where_in(self.size, old),
-            &[self.corner],
+            &[self.corner, self.gone],
         ];
         let parts = parts.concat();
         all[..parts.len()].copy_from_slice(&parts);

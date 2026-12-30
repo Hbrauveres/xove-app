@@ -6,6 +6,18 @@ mod browser;
 mod choose_file;
 mod codes;
 mod crash;
+#[cfg(test)]
+mod e2e_design;
+#[cfg(test)]
+mod e2e_first;
+#[cfg(test)]
+mod e2e_home;
+#[cfg(test)]
+mod e2e_people;
+#[cfg(test)]
+mod e2e_rooms;
+#[cfg(test)]
+mod e2e_stage;
 mod frame;
 mod gate;
 mod invites;

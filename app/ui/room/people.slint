@@ -1,9 +1,9 @@
 // The people of the room, on the left: who is live, everyone else, and me with my controls. Folded, only their faces.
-import { App, Body, Button, ButtonKind, Colours, Count, Entry, Icon, Icons, Initials, Keyboard, Label, LiveSign, Motion, OpensAt, PopMenu, Popover, Press, Scrolls, Sizes, Slider, Space, Toggle, Type, UnderLight, Words } from "@design";
+import { App, Body, Button, ButtonKind, Colours, Count, Entry, Icon, Icons, Initials, Keyboard, Label, LiveSign, Motion, MyMenu, OpensAt, PopMenu, Popover, Press, Scrolls, Sizes, Slider, Space, Toggle, Type, UnderLight, Words } from "@design";
 import { InvitePanel } from "../invites.slint";
 import { ShareControl } from "../sharing.slint";
 import { RoomPerson, RoomSizes, RoomStand, Watching } from "watching.slint";
-import { FoldButton, LiveChip, RoundButton } from "controls.slint";
+import { FoldButton, RoundButton } from "controls.slint";
 
 // What someone does now. Two things take turns, each row from a moment of its own.
 component Lines inherits Rectangle {
@@ -86,8 +86,9 @@ component PersonInside inherits VerticalLayout {
 }
 
 // How loud someone is for me, and only for me.
-component PersonMenu inherits Rectangle {
+export component PersonMenu inherits Rectangle {
     in property <RoomPerson> person;
+    out property <bool> is-open: pop.is-open;
     private property <length> from-x;
     private property <length> from-y;
     private property <length> tall: 170px * App.part;
@@ -121,7 +122,7 @@ component PersonRow inherits Rectangle {
     in property <int> nth;
     private property <float> part: App.part;
     private property <bool> mine: root.person.code == Watching.me.code;
-    height: (root.folded ? RoomSizes.face + (root.live ? 12px : 8px) : RoomSizes.person) * root.part;
+    height: (root.folded ? (root.live ? RoomSizes.live-folded : RoomSizes.person-folded) : RoomSizes.person) * root.part;
     border-radius: Sizes.field-corner * root.part;
     forward-focus: press;
     // Arrives, instead of being there from one moment to the next.
@@ -147,7 +148,12 @@ component PersonRow inherits Rectangle {
         initials: root.person.initials;
         picture: root.person.picture;
     }
-    if root.folded && root.live: LiveChip { tiny: true; y: parent.height - self.height; }
+    if root.folded && root.live: LiveSign {
+        x: Math.round((parent.width - self.width) / 2phx) * 1phx;
+        y: Math.round((parent.height - self.height + (Sizes.live-sign-light - Space.hair) * root.part) / 1phx) * 1phx;
+        strikes: true;
+        takes: Motion.strikes-small;
+    }
     if !root.folded: VerticalLayout {
         x: (RoomSizes.face + Space.normal) * root.part;
         width: parent.width - self.x - (root.live ? Sizes.live-sign-width * root.part : 0px);
@@ -183,6 +189,58 @@ component PersonRow inherits Rectangle {
         }
     }
     menu := PersonMenu { person: root.person; }
+}
+
+// Me, at the foot. A press opens my menu, as my face in the bar does.
+component Me inherits Rectangle {
+    in property <bool> folded;
+    in property <bool> dim;
+    callback sign-out();
+    private property <float> part: App.part;
+    private property <length> out: root.folded ? 0px : Space.snug * root.part;
+    height: RoomSizes.face * root.part;
+    accessible-role: button;
+    accessible-label: @tr("{}, your menu", Watching.me.name);
+    accessible-expandable: true;
+    accessible-expanded: menu.is-open;
+    accessible-action-default => { press.act(); }
+    forward-focus: press;
+    around := Rectangle {
+        x: root.folded ? (parent.width - self.width) / 2 : -root.out;
+        width: root.folded ? RoomSizes.person-folded * root.part : parent.width + 2 * root.out;
+        height: (root.folded ? RoomSizes.person-folded : RoomSizes.person) * root.part;
+        Body {
+            border-radius: Sizes.field-corner * root.part;
+            background: Colours.shade(Colours.clear-shades, press.pointed || menu.is-open, press.pressed).with-alpha(press.pointed || menu.is-open ? 0.6 : 0);
+        }
+        press := Press { corner: Sizes.field-corner * root.part; done => { menu.open(); } }
+        menu := MyMenu {
+            name: Watching.me.name;
+            person: Watching.me.name;
+            person-initials: Watching.me.initials;
+            person-code: Watching.me.tag;
+            person-picture: Watching.me.picture;
+            sign-out => { root.sign-out(); }
+        }
+    }
+    HorizontalLayout {
+        alignment: root.folded ? center : stretch;
+        spacing: Space.normal * root.part;
+        opacity: root.dim ? RoomSizes.snoops : 1;
+        animate opacity { duration: Motion.arrive; }
+        VerticalLayout { alignment: center; Initials { part: root.part; initials: Watching.me.initials; picture: Watching.me.picture; } }
+        if !root.folded: VerticalLayout {
+            horizontal-stretch: 1;
+            alignment: center;
+            HorizontalLayout {
+                alignment: start;
+                spacing: Space.tiny * root.part;
+                Words { text: Watching.me.name; style: Type.sized(Type.subheading, root.part); overflow: elide; }
+                Words { text: @tr("you"); style: Type.sized(Type.small, root.part); color: Colours.text-muted; }
+            }
+            Lines { lines: Watching.me.lines; }
+        }
+    }
 }
 
 // The room's picture, or its letters.
@@ -252,6 +310,7 @@ export component PeopleColumn inherits Rectangle {
     in property <bool> may-invite;
     callback chosen(id: string);
     callback manage-invites();
+    callback sign-out();
     private property <float> part: App.part;
     private property <bool> folded: Watching.folded;
     private property <length> side: (root.folded ? Space.snug : RoomSizes.column-side) * root.part;
@@ -428,22 +487,7 @@ export component PeopleColumn inherits Rectangle {
             vertical-stretch: 0;
             padding-top: Space.normal * root.part;
             spacing: Space.normal * root.part;
-            HorizontalLayout {
-                spacing: Space.normal * root.part;
-                opacity: root.snoops ? RoomSizes.snoops : 1;
-                animate opacity { duration: Motion.arrive; }
-                VerticalLayout { alignment: center; Initials { part: root.part; initials: Watching.me.initials; picture: Watching.me.picture; } }
-                VerticalLayout {
-                    horizontal-stretch: 1;
-                    HorizontalLayout {
-                        alignment: start;
-                        spacing: Space.tiny * root.part;
-                        Words { text: Watching.me.name; style: Type.sized(Type.subheading, root.part); overflow: elide; }
-                        Words { text: @tr("you"); style: Type.sized(Type.small, root.part); color: Colours.text-muted; }
-                    }
-                    Lines { lines: Watching.me.lines; }
-                }
-            }
+            Me { dim: root.snoops; sign-out => { root.sign-out(); } }
             // My controls. The microphone, what I hear and my camera come here too, before the way out.
             if Watching.looks: WayIn { }
             if !Watching.looks: HorizontalLayout {
@@ -457,7 +501,7 @@ export component PeopleColumn inherits Rectangle {
             vertical-stretch: 0;
             padding-top: Space.normal * root.part;
             spacing: Space.normal * root.part;
-            HorizontalLayout { alignment: center; opacity: root.snoops ? RoomSizes.snoops : 1; Initials { part: root.part; initials: Watching.me.initials; picture: Watching.me.picture; } }
+            Me { folded: true; dim: root.snoops; sign-out => { root.sign-out(); } }
             if Watching.looks: HorizontalLayout {
                 alignment: center;
                 RoundButton { size: RoomSizes.control; edge: true; icon: root.snoops ? Icons.join : Watching.stand == RoomStand.offered ? Icons.check : Icons.close; name: root.way-in; off: Watching.trying; clicked => { root.go-in(); } }

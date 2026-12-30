@@ -3,6 +3,7 @@ import {
     ColourDot, ColourRow, Crop, Opens, Slider, Tabs, Above, Backdrop, Button, ButtonKind, Check, Choice, Column, ColumnButton, ColumnCode, ColumnFoot, ColumnPerson, ColumnWords, Dialog, Dismiss, Dropdown, EntryKind, Field, FillsScreen, IconButton, Icons, Logo, MarkMood, NumberField, Pick,
     Pill, Place, PopMenu, Scene, SceneBanner, SceneMark, Suggestion, Tag, TitleBar, Toggle, Typing, WindowButton
 } from "design.slint";
+import { App, CodeBoxes, CopyButton, Entry, Problem, RoleChip, TitleMenu } from "design.slint";
 import { Home, HomeAsk, HomeEvent, HomePlan, Rail, RailHint, RailRoom } from "design.slint";
 
 export component Bench inherits Window {
@@ -313,5 +314,67 @@ export component Roomed inherits Window {
         create => { root.did("create"); }
     }
     RailHint { says: rail.says; bar: rail.width; }
+    Above { }
+}
+
+// What the first windows here don't have: a copy button, tabs, a slider in the open app, what opens under a field, words that open a menu.
+export component Kit inherits Window {
+    callback did(what: string);
+    in property <string> why;
+    in property <[string]> parts: ["General", "Members", "Invites"];
+    in-out property <int> part;
+    in-out property <float> level: 0.5;
+    in property <bool> off;
+    in property <[Entry]> roles: [{ kind: EntryKind.option, id: "member", text: "Member", on: true }, { kind: EntryKind.option, id: "moderator", text: "Moderator" }];
+    in property <string> asks: "Delete Sofá?";
+    out property <length> one: App.part * 1px;
+    out property <length> slider-tall: line.height;
+    out property <length> under-kept: after-kept.y;
+    out property <length> under-ready: after-ready.y;
+    out property <length> under-made: after-made.y;
+    out property <float> toggle-seen: toggle.opacity;
+    out property <float> tag-seen: tag.opacity;
+    out property <float> button-seen: button.opacity;
+    in-out property <string> code <=> boxes.code;
+    preferred-width: 1280px;
+    preferred-height: 720px;
+    changed width => { App.width = self.width; }
+    changed height => { App.height = self.height; }
+    init => { App.width = 1280px; App.height = 720px; }
+    public function ask() { dialog.open(); }
+
+    HorizontalLayout {
+        x: 20px; y: 20px; width: 420px; height: 34px; spacing: 8px;
+        Field { name: "Link"; text: "https://xove.app/i/ABCD"; }
+        CopyButton { text: "Copy link"; copies: "https://xove.app/i/ABCD"; }
+    }
+    Tabs { x: 20px; y: 80px; name: "Settings"; options: root.parts; chosen: root.part; off: root.off; asks(index) => { root.part = index; root.did("part " + index); } }
+    line := Slider { x: 20px; y: 140px; width: 200px; name: "Volume"; value: root.level; step: 0.1; off: root.off; asks(value) => { root.level = value; root.did("level"); } }
+    button := Button { x: 20px; y: 180px; text: "Save"; off: root.off; clicked => { root.did("save"); } }
+    toggle := Toggle { x: 120px; y: 180px; name: "Tray"; off: root.off; }
+    tag := Tag { x: 220px; y: 180px; text: "party"; off: root.off; }
+    boxes := CodeBoxes { x: 20px; y: 240px; width: 420px; name: "Room code"; }
+    title := TitleMenu { x: 20px; y: 320px; width: 300px; text: "Sofá"; name: "Sofá, room menu"; entries: [{ kind: EntryKind.action, id: "leave", text: "Leave room…" }]; chosen(id) => { root.did(id); } }
+    role := RoleChip { x: 20px; y: 380px; role: "Member"; name: "Rafa's role: Member"; colour: white; off: root.off; entries: root.roles; chosen(id) => { root.did(id); } }
+    VerticalLayout {
+        x: 500px; y: 20px; width: 200px; alignment: start;
+        Rectangle { height: 20px; }
+        Problem { text: root.why; }
+        after-kept := Rectangle { height: 20px; }
+    }
+    VerticalLayout {
+        x: 720px; y: 20px; width: 200px; alignment: start;
+        Rectangle { height: 20px; }
+        if root.why != "": Problem { text: root.why; }
+        after-made := Rectangle { height: 20px; }
+    }
+    VerticalLayout {
+        x: 940px; y: 20px; width: 200px; alignment: start;
+        Rectangle { height: 20px; }
+        Opens { on: root.why != ""; Rectangle { height: 40px; } }
+        after-ready := Rectangle { height: 20px; }
+    }
+    dialog := Dialog { title: root.asks; action: "Delete room"; confirmed => { root.did("deleted"); } cancelled => { root.did("cancelled"); } }
+
     Above { }
 }

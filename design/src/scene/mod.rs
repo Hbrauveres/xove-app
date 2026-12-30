@@ -14,7 +14,7 @@ pub use banner::whole as whole_banner;
 pub use card::has_graphics_card;
 pub use light::{Lights, Lit, REACH as LIGHT_REACH, grid_around};
 pub use moves::{Look, Mood};
-pub use page::{Goes, PageDrawn, PageWanted, StageAt};
+pub use page::{Goes, PageDrawn, PageWanted, StreamPlace};
 
 use crate::ambilight::Picture;
 use card::{Card, Room};
@@ -437,18 +437,22 @@ macro_rules! background_of {
                         stage.people.width,
                         stage.people.height,
                     ],
-                    stage: (away && stage.on).then(|| $crate::StageAt {
-                        place: [stage.x, stage.y, stage.width, stage.height],
-                        corner: stage.corner,
-                        lit: stage.lit,
-                        light: stage.light.to_wgpu_30_texture(),
-                        light_place: [
-                            stage.light_x,
-                            stage.light_y,
-                            stage.light_width,
-                            stage.light_height,
-                        ],
-                    }),
+                    streams: if away && stage.on {
+                        let tiles = squares.get_streams();
+                        slint::Model::iter(&tiles)
+                            .filter(|one| one.on)
+                            .map(|one| $crate::StreamPlace {
+                                id: one.id.into(),
+                                place: [one.x, one.y, one.width, one.height],
+                                corner: one.corner,
+                                lit: one.lit,
+                                light: one.light.to_wgpu_30_texture(),
+                                light_place: [one.light_x, one.light_y, one.light_width, one.light_height],
+                            })
+                            .collect()
+                    } else {
+                        vec![]
+                    },
                 };
                 let theirs = matches!(scene.get_place(), Place::Person | Place::Profile);
                 $crate::Wanted {

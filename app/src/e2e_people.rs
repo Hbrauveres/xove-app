@@ -1,0 +1,650 @@
+//! The people of a room and my place in it, as each person would try them: from outside, joining, the queue, the column,
+//! what I hear, and what happens when something goes away midway.
+use crate::{
+    AppWindow, Floating, RailRoom, RoomPerson, Watching, made_up,
+    pictures::Pictures,
+    room::{self, Inside, tests::now},
+    rooms::tests::{press, window},
+    streams::{Feeds, Screen, Wanted},
+};
+use i_slint_backend_testing::{AccessibleRole, ElementHandle, mock_elapsed_time};
+use slint::{
+    ComponentHandle, Global, LogicalPosition, Model, SharedString,
+    platform::{Key, PointerEventButton, WindowEvent},
+};
+use std::{
+    cell::RefCell,
+    sync::{
+        Arc, Mutex,
+        atomic::{AtomicUsize, Ordering},
+    },
+    time::Duration,
+};
+use tokio::sync::watch;
+use xove_core::{
+    live,
+    now::{Link, Now, Seat},
+    status::Video,
+};
+
+struct There {
+    window: AppWindow,
+    inside: Inside,
+    wanted: watch::Receiver<Wanted>,
+    look: Arc<Mutex<Option<String>>>,
+    looks: Arc<AtomicUsize>,
+    /// Gives the window the next answer about a room from outside, if one came.
+    hear: RefCell<Box<dyn FnMut() -> bool>>,
+    _work: tokio::runtime::Runtime,
+}
+
+impl There {
+    fn new() -> Self {
+        let window = window();
+        window.window().set_size(slint::LogicalSize::new(1280.0, 720.0));
+        window.set_open_room(RailRoom {
+            code: "SOFA".into(),
+            name: "Sofá".into(),
+            letters: "So".into(),
+            people: 5,
+            ..Default::default()
+        });
+        window.set_open("SOFA".into());
+        window.set_may_invite(true);
+        let work = tokio::runtime::Runtime::new().unwrap();
+        let look = Arc::new(Mutex::new(None::<String>));
+        let looks = Arc::new(AtomicUsize::new(0));
+        let (theirs, count) = (look.clone(), looks.clone());
+        let (api, _) = made_up::api(move |what| {
+            if !what.ends_with("/outside") {
+                return made_up::Answer::no(404);
+            }
+            count.fetch_add(1, Ordering::SeqCst);
+            let look = theirs.lock().unwrap().clone();
+            look.map_or_else(|| made_up::Answer::no(500), made_up::Answer::ok)
+        });
+        let (core, _following) = live::start(api.clone());
+        let (wants, wanted) = watch::channel(Wanted::default());
+        let screen = Screen::new(&Feeds::default());
+        let inside = room::connect(&window, work.handle(), &api, &core, &screen, wants);
+        let (mut answers, tell) = (inside.answers().unwrap(), inside.clone());
+        let hear = move || {
+            let Ok(answer) = answers.try_recv() else {
+                return false;
+            };
+            tell.answered(answer);
+            true
+        };
+        Self {
+            window,
+            inside,
+            wanted,
+            look,
+            looks,
+            hear: RefCell::new(Box::new(hear)),
+            _work: work,
+        }
+    }
+
+    fn show(&self, now: &Now) {
+        self.inside.show(&self.window, now, &Pictures::default());
+        settle();
+    }
+
+    /// From outside, with this answer or none.
+    fn look(&self, now: &mut Now, streams: &str, people: &[&str], [total, waiting]: [usize; 2]) {
+        let there = room::tests::now(streams, people).room.unwrap();
+        let people: Vec<_> = there.here.iter().skip(1).map(|one| {
+            serde_json::json!({ "code": one.code, "name": one.name, "picture": null, "since": one.since.to_string() })
+        }).collect();
+        let streams: Vec<_> = there.streams.iter().map(|one| {
+            serde_json::json!({ "kind": one.kind.word(), "code": one.code, "name": one.name, "picture": null,
+                "since": one.since.to_string(), "cover": null })
+        }).collect();
+        let look = serde_json::json!({ "total": total, "taken": people.len(), "waiting": waiting, "people": people, "streams": streams });
+        *self.look.lock().unwrap() = Some(look.to_string());
+        self.asks(now);
+    }
+
+    fn asks(&self, now: &mut Now) {
+        now.rooms[0].version += 1;
+        self.show(now);
+        assert!(self.hears(), "the API was asked, and answered");
+        self.show(now);
+    }
+
+    fn hears(&self) -> bool {
+        (0..300).any(|_| {
+            let heard = (self.hear.borrow_mut())();
+            if !heard {
+                std::thread::sleep(Duration::from_millis(5));
+            }
+            heard
+        })
+    }
+
+    fn says(&self, words: &str) -> bool {
+        find(&self.window, words).is_some()
+    }
+
+    fn heard(&self) -> Vec<(String, f32)> {
+        let wanted = self.wanted.borrow();
+        let mut all: Vec<_> = wanted
+            .heard
+            .iter()
+            .map(|(sound, loud)| (format!("{} {:?}", sound.code, sound.part), *loud))
+            .collect();
+        all.sort_by(|one, other| one.0.cmp(&other.0));
+        all
+    }
+
+    fn watching(&self) -> Watching<'_> {
+        Watching::get(&self.window)
+    }
+}
+
+fn find(window: &AppWindow, name: &str) -> Option<ElementHandle> {
+    ElementHandle::find_by_accessible_label(window, name).next()
+}
+
+fn settle() {
+    for _ in 0..15 {
+        mock_elapsed_time(Duration::from_millis(50));
+        slint::platform::update_timers_and_animations();
+    }
+}
+
+fn place(window: &AppWindow, name: &str) -> [f32; 4] {
+    let piece = find(window, name).expect(name);
+    let (at, size) = (piece.absolute_position(), piece.size());
+    [at.x, at.y, size.width, size.height]
+}
+
+fn click(window: &AppWindow, name: &str, button: PointerEventButton) {
+    let [x, y, wide, tall] = place(window, name);
+    let position = LogicalPosition::new(x + wide / 2.0, y + tall / 2.0);
+    let window = window.window();
+    window.dispatch_event(WindowEvent::PointerMoved { position });
+    window.dispatch_event(WindowEvent::PointerPressed { position, button });
+    window.dispatch_event(WindowEvent::PointerReleased { position, button });
+    settle();
+}
+
+fn key(window: &AppWindow, key: Key) {
+    let text: SharedString = key.into();
+    window
+        .window()
+        .dispatch_event(WindowEvent::KeyPressed { text: text.clone() });
+    window.window().dispatch_event(WindowEvent::KeyReleased { text });
+    settle();
+}
+
+fn close_menus(window: &AppWindow) {
+    let floating = Floating::get(window);
+    floating.set_close_menu(floating.get_close_menu() + 1);
+    settle();
+}
+
+/// Out of every room.
+fn out() -> Now {
+    let mut now = now("", &[]);
+    (now.room, now.seat, now.wants, now.at) = (None, Seat::Out, None, None);
+    now
+}
+
+const TWENTY: [&str; 19] = [
+    "AAA", "BBB", "CCC", "DDD", "EEE", "FFF", "GGG", "HHH", "III", "JJJ", "KKK", "LLL", "MMM", "NNN", "OOO",
+    "PPP", "QQQ", "RRR", "SSS",
+];
+
+#[test]
+fn twenty_people_scroll_inside_the_column_and_im_always_at_its_foot() {
+    let room = There::new();
+    for folded in [false, true] {
+        room.show(&now("", &["AAA"]));
+        room.watching().invoke_set_folded(folded);
+        settle();
+        let [me, exit] = ["Hugo, your menu", "Exit room"].map(|name| place(&room.window, name));
+        room.show(&now("", &TWENTY));
+        assert_eq!(place(&room.window, "Hugo, your menu"), me, "folded: {folded}");
+        assert_eq!(place(&room.window, "Exit room"), exit);
+        assert!(exit[1] + exit[3] <= 720.0);
+        let first = place(&room.window, "Aaa");
+        let far = || {
+            find(&room.window, "Sss").is_some_and(|_| {
+                let last = place(&room.window, "Sss");
+                last[1] >= first[1] - 1.0 && last[1] + last[3] <= me[1]
+            })
+        };
+        assert!(!far(), "there are more than fit");
+        room.window.window().dispatch_event(WindowEvent::PointerScrolled {
+            position: LogicalPosition::new(first[0] + 10.0, first[1] + 10.0),
+            delta_x: 0.0,
+            delta_y: -10_000.0,
+        });
+        settle();
+        assert!(far(), "the wheel brings the last one, folded: {folded}");
+        assert_eq!(place(&room.window, "Hugo, your menu"), me);
+    }
+}
+
+#[test]
+fn the_oldest_stream_is_first_and_who_only_came_is_in_the_order_they_came() {
+    let room = There::new();
+    room.show(&now(
+        "LEO camera,BIA screen,LEO screen",
+        &["ANA", "BIA", "LEO", "GIL"],
+    ));
+    let names =
+        |rows: slint::ModelRc<RoomPerson>| rows.iter().map(|row| row.name.to_string()).collect::<Vec<_>>();
+    assert_eq!(names(room.watching().get_live()), ["Leo", "Bia"]);
+    assert_eq!(names(room.watching().get_others()), ["Ana", "Gil"]);
+    let lines: Vec<_> = room
+        .watching()
+        .get_live()
+        .row_data(0)
+        .unwrap()
+        .lines
+        .iter()
+        .collect();
+    assert_eq!(lines, ["Sharing a screen and a camera"]);
+}
+
+#[test]
+fn a_menu_stays_with_its_person_when_someone_above_them_leaves() {
+    let room = There::new();
+    room.show(&now("", &["BIA", "LEO", "RAFA"]));
+    click(&room.window, "Rafa", PointerEventButton::Right);
+    assert!(room.says("Mute Rafa for me"));
+    room.show(&now("", &["LEO", "RAFA"]));
+    assert!(room.says("Mute Rafa for me") && !room.says("Mute Leo for me"));
+    press(&room.window, "Mute Rafa for me");
+    settle();
+    assert!(!room.watching().invoke_person_sound("RAFA".into(), 0));
+    assert!(room.watching().invoke_person_sound("LEO".into(), 0));
+}
+
+#[test]
+fn someone_who_leaves_takes_their_menu_and_the_next_one_still_opens() {
+    let room = There::new();
+    room.show(&now("", &["BIA", "LEO"]));
+    click(&room.window, "Bia", PointerEventButton::Right);
+    assert!(room.says("Mute Bia for me"));
+    room.show(&now("", &["LEO"]));
+    assert!(!room.says("Mute Bia for me") && !room.says("Bia"));
+    click(&room.window, "Leo", PointerEventButton::Left);
+    settle();
+    assert!(room.says("Mute Leo for me"));
+    key(&room.window, Key::Escape);
+    assert!(!room.says("Mute Leo for me"));
+}
+
+#[test]
+fn a_press_on_who_only_is_there_opens_their_menu_and_on_who_is_live_shows_them() {
+    let room = There::new();
+    room.show(&now("BIA screen,LEO camera", &["BIA", "LEO", "RAFA"]));
+    click(&room.window, "Rafa", PointerEventButton::Left);
+    assert!(room.says("Mute Rafa for me"));
+    close_menus(&room.window);
+    click(&room.window, "Leo, live", PointerEventButton::Left);
+    assert!(room.says("Leo's camera") && !room.says("Mute Leo for me"));
+    click(&room.window, "Leo, live", PointerEventButton::Right);
+    assert!(room.says("Mute Leo for me"));
+}
+
+#[test]
+fn whoever_may_not_invite_has_no_button_for_it_open_or_folded() {
+    let room = There::new();
+    room.window.set_may_invite(false);
+    for streams in ["", "BIA screen"] {
+        room.show(&now(streams, &["BIA"]));
+        for folded in [false, true] {
+            room.watching().invoke_set_folded(folded);
+            settle();
+            assert!(!room.says("Invite people"));
+            room.window.set_may_invite(true);
+            settle();
+            assert!(room.says("Invite people"));
+            room.window.set_may_invite(false);
+            settle();
+        }
+    }
+}
+
+#[test]
+fn the_queue_is_said_for_nobody_one_and_many() {
+    let (room, mut now) = (There::new(), out());
+    for (waiting, words) in [
+        (0, "Every seat is taken"),
+        (1, "1 person is in the queue"),
+        (4, "4 people are in the queue"),
+    ] {
+        room.look(&mut now, "", &["BIA", "LEO"], [2, waiting]);
+        assert!(
+            room.says("Sofá is full") && room.says(words) && room.says("Join queue"),
+            "{words}"
+        );
+    }
+}
+
+#[test]
+fn who_is_there_is_named_up_to_three_and_the_rest_are_others() {
+    let (room, mut now) = (There::new(), out());
+    for (people, words) in [
+        (&["BIA"][..], "Bia is in the room"),
+        (&["BIA", "LEO", "RAFA"], "Bia, Leo and Rafa are in the room"),
+        (
+            &["BIA", "LEO", "RAFA", "GIL"],
+            "Bia, Leo and 2 others are in the room",
+        ),
+        (&[], "No one is in the room"),
+    ] {
+        room.look(&mut now, "", people, [20, 0]);
+        assert!(room.says("No one is sharing") && room.says(words), "{words}");
+    }
+}
+
+#[test]
+fn joining_says_so_everywhere_and_a_no_is_said_with_the_button_back() {
+    let (room, mut now) = (There::new(), out());
+    room.look(&mut now, "BIA screen", &["BIA"], [20, 0]);
+    now.wants = Some("SOFA".into());
+    room.show(&now);
+    let both = |name: &str| {
+        let all: Vec<_> = ElementHandle::find_by_accessible_label(&room.window, name).collect();
+        (
+            all.len(),
+            all.iter().all(|one| one.accessible_enabled() == Some(true)),
+        )
+    };
+    assert_eq!(both("Joining"), (2, false));
+    let mine: Vec<_> = room.watching().get_me().lines.iter().collect();
+    assert_eq!(mine, ["Joining"]);
+    (now.wants, now.seat_problem) = (None, Some("You were removed from this room.".into()));
+    room.show(&now);
+    assert_eq!(both("Join room"), (2, true));
+    assert!(room.says("You were removed from this room."));
+}
+
+#[test]
+fn trying_another_room_keeps_the_one_im_in_until_its_answered() {
+    let room = There::new();
+    let mut now = now("LEO screen", &["LEO"]);
+    now.rooms.push(crate::rooms::tests::room("OTHER"));
+    (now.at, now.wants) = (Some("OTHER".into()), Some("OTHER".into()));
+    room.look(&mut now, "BIA screen", &["BIA"], [20, 0]);
+    let heard = room.heard();
+    assert_eq!(heard.len(), 2);
+    // Refused, I'm still where I was.
+    now.seat_problem = Some("No.".into());
+    room.show(&now);
+    assert!(room.says("Join room") && room.says("No."));
+    assert_eq!(room.heard(), heard);
+}
+
+#[test]
+fn out_of_a_room_its_covered_at_once_before_the_api_answers() {
+    let room = There::new();
+    let mut now = now("BIA screen", &["BIA", "LEO"]);
+    room.show(&now);
+    assert!(room.says("Exit room") && !room.heard().is_empty());
+    // What the core says from the press on: the seat is still mine for the API.
+    now.wants = None;
+    room.show(&now);
+    assert!(room.says("Bia is live") && room.says("Join room") && !room.says("Exit room"));
+    assert!(room.heard().is_empty());
+}
+
+#[test]
+fn how_loud_someone_is_goes_with_them_to_another_room() {
+    let room = There::new();
+    room.show(&now("BIA screen", &["BIA"]));
+    room.watching().invoke_set_person_volume("BIA".into(), 0.25);
+    let mut other = now("BIA screen", &["BIA"]);
+    other.rooms = vec![crate::rooms::tests::room("OTHER")];
+    (other.at, other.wants) = (Some("OTHER".into()), Some("OTHER".into()));
+    room.window.set_open("OTHER".into());
+    room.show(&other);
+    assert_eq!(room.heard()[0], ("BIA Screen".to_owned(), 0.25));
+}
+
+#[test]
+fn someone_who_leaves_and_comes_back_is_as_loud_as_i_left_them() {
+    let room = There::new();
+    let watching = room.watching();
+    room.show(&now("BIA screen,LEO screen", &["BIA", "LEO"]));
+    watching.invoke_set_person_volume("LEO".into(), 0.5);
+    watching.invoke_set_person_sound("LEO".into(), false);
+    room.show(&now("BIA screen", &["BIA"]));
+    room.show(&now("BIA screen,LEO screen", &["BIA", "LEO"]));
+    assert_eq!(watching.invoke_person_volume("LEO".into(), 0), 0.5);
+    assert!(!watching.invoke_person_sound("LEO".into(), 0));
+}
+
+#[test]
+fn a_held_seat_that_runs_out_offers_the_queue_again() {
+    let (room, mut now) = (There::new(), out());
+    (now.at, now.wants) = (Some("SOFA".into()), Some("SOFA".into()));
+    now.seat = Seat::Offered { seconds: 30 };
+    room.look(&mut now, "", &["BIA", "LEO"], [2, 1]);
+    assert!(room.says("A seat is available") && room.says("Decline"));
+    assert_eq!(room.watching().get_held_of(), 60, "half of the ring is left");
+    (now.seat, now.at, now.wants) = (Seat::Out, None, None);
+    room.show(&now);
+    assert!(room.says("Sofá is full") && room.says("Join queue") && !room.says("Decline"));
+}
+
+#[test]
+fn a_menu_near_the_foot_of_the_smallest_window_stays_inside_it() {
+    let room = There::new();
+    room.show(&now("", &TWENTY));
+    let last = TWENTY
+        .iter()
+        .map(|code| code[..1].to_owned() + &code[1..].to_lowercase())
+        .rfind(|name| {
+            find(&room.window, name).is_some_and(|row| row.absolute_position().y + row.size().height < 600.0)
+        })
+        .unwrap();
+    click(&room.window, &last, PointerEventButton::Right);
+    let [x, y, wide, tall] = place(&room.window, &format!("Mute {last} for me"));
+    assert!(x >= 0.0 && y >= 0.0 && x + wide <= 1280.0 && y + tall <= 720.0);
+}
+
+#[test]
+#[ignore = "to fix: PEOPLE-F1"]
+fn a_lost_connection_is_said_in_the_room_too() {
+    let room = There::new();
+    let mut now = now("BIA screen", &["BIA"]);
+    now.link = Link::Cut;
+    room.window.set_offline("Not reached. Trying again".into());
+    room.show(&now);
+    let seen = ElementHandle::find_by_accessible_label(&room.window, "Not reached. Trying again")
+        .any(|one| one.size().width > 0.0 && one.absolute_position().x > 0.0);
+    assert!(seen && !room.window.get_open().is_empty());
+}
+
+#[test]
+#[ignore = "to fix: PEOPLE-F3"]
+fn why_one_room_said_no_isnt_said_in_another() {
+    let (room, mut now) = (There::new(), out());
+    now.rooms.push(crate::rooms::tests::room("OTHER"));
+    now.seat_problem = Some("You were removed from this room.".into());
+    room.look(&mut now, "", &["BIA"], [20, 0]);
+    assert!(room.says("You were removed from this room."));
+    room.window.set_open("OTHER".into());
+    room.asks(&mut now);
+    assert!(room.says("Bia is in the room") && !room.says("You were removed from this room."));
+}
+
+#[test]
+#[ignore = "to fix: PEOPLE-F4"]
+fn trouble_with_the_video_of_my_room_isnt_said_over_one_i_only_look_into() {
+    let (room, mut now) = (There::new(), out());
+    room.look(&mut now, "BIA screen", &["BIA"], [20, 0]);
+    room::say_video(&room.window, &Video::TakenOver);
+    settle();
+    assert!(!room.says("Joined from another Xovê"));
+}
+
+#[test]
+#[ignore = "to fix: PEOPLE-F5"]
+fn what_the_video_server_answers_is_never_shown_as_it_is() {
+    let room = There::new();
+    room.show(&now("BIA screen", &["BIA"]));
+    let why =
+        "engine: signal failure: ws failure: wss://rtc.example.test/rtc?access_token=[token] HTTP error: 503";
+    room::say_video(&room.window, &Video::NotReached(why.into()));
+    settle();
+    let shown = room.watching().get_problem();
+    assert!(
+        !shown.is_empty() && !shown.contains("wss://") && !shown.contains("503"),
+        "{shown}"
+    );
+}
+
+#[test]
+#[ignore = "to fix: PEOPLE-F6"]
+fn without_an_answer_the_column_doesnt_say_nobody_is_there() {
+    let (room, mut now) = (There::new(), out());
+    room.asks(&mut now);
+    assert!(room.says("5 people are in the room"));
+    assert!(!room.says("0 of 0 people"));
+}
+
+#[test]
+#[ignore = "to fix: PEOPLE-F7"]
+fn a_look_that_failed_is_asked_again() {
+    let (room, mut now) = (There::new(), out());
+    room.asks(&mut now);
+    let before = room.looks.load(Ordering::SeqCst);
+    for _ in 0..80 {
+        settle();
+    }
+    room.show(&now);
+    assert!(room.hears() && room.looks.load(Ordering::SeqCst) > before);
+}
+
+#[test]
+#[ignore = "to fix: PEOPLE-F8"]
+fn how_loud_i_made_someone_isnt_there_for_the_next_account() {
+    let room = There::new();
+    room.show(&now("BIA screen", &["BIA"]));
+    room.watching().invoke_set_person_volume("BIA".into(), 0.25);
+    room.show(&Now::signed_out(false));
+    let mut other = now("BIA screen", &["BIA"]);
+    let me = other.me.as_mut().unwrap();
+    (me.code, me.name) = ("ANA".into(), "Ana".into());
+    room.show(&other);
+    assert_eq!(room.heard()[0], ("BIA Screen".to_owned(), 1.0));
+}
+
+#[test]
+#[ignore = "to fix: PEOPLE-F9"]
+fn from_outside_the_people_dont_look_as_if_they_could_be_pressed() {
+    let (room, mut now) = (There::new(), out());
+    room.look(&mut now, "BIA screen", &["BIA", "RAFA"], [20, 0]);
+    for name in ["Bia, live", "Rafa"] {
+        let row = find(&room.window, name).unwrap();
+        let pressable = row.accessible_role() == Some(AccessibleRole::Button);
+        assert!(!pressable || row.accessible_enabled() == Some(false), "{name}");
+    }
+}
+
+#[test]
+#[ignore = "to fix: PEOPLE-F10"]
+fn the_keyboard_stays_on_what_folds_the_names() {
+    let room = There::new();
+    room.show(&now("", &["BIA"]));
+    click(&room.window, "Hide the names", PointerEventButton::Left);
+    assert!(room.watching().get_folded());
+    key(&room.window, Key::Return);
+    assert!(!room.watching().get_folded());
+}
+
+#[test]
+#[ignore = "to fix: PEOPLE-F11"]
+fn long_names_on_the_stage_stay_beside_the_people() {
+    let (room, mut now) = (There::new(), out());
+    let long = ["B", "L", "R"].map(|letter| format!("{letter}{}", "A".repeat(31)));
+    let codes: Vec<_> = long.iter().map(String::as_str).collect();
+    let streams = codes
+        .iter()
+        .map(|code| format!("{code} screen"))
+        .collect::<Vec<_>>()
+        .join(",");
+    room.look(&mut now, &streams, &codes, [20, 0]);
+    let title = room.watching().get_says_who() + " are live";
+    let [x, _, wide, _] = place(&room.window, &title);
+    let column = place(&room.window, "People in Sofá");
+    assert!(
+        x >= column[0] + column[2] && x + wide <= 1280.0,
+        "{x} {wide}, beside {column:?}"
+    );
+}
+
+#[test]
+#[ignore = "to fix: PEOPLE-F12"]
+fn everything_someone_does_is_said_and_not_only_the_first_of_it() {
+    let room = There::new();
+    let mut now = now("BIA screen,LEO screen", &["BIA", "LEO"]);
+    now.room.as_mut().unwrap().watching.push(xove_core::room::Watch {
+        code: "BIA".into(),
+        sharer_code: "LEO".into(),
+        kind: xove_core::room::Kind::Screen,
+    });
+    room.show(&now);
+    let said = find(&room.window, "Bia, live")
+        .unwrap()
+        .accessible_description()
+        .unwrap();
+    assert!(
+        said.contains("Sharing a screen") && said.contains("Watching Leo"),
+        "{said}"
+    );
+}
+
+#[test]
+#[ignore = "to fix: PEOPLE-F13"]
+fn a_menu_stays_open_when_its_person_starts_to_share() {
+    let room = There::new();
+    room.show(&now("BIA screen", &["BIA", "RAFA"]));
+    click(&room.window, "Rafa", PointerEventButton::Right);
+    assert!(room.says("Mute Rafa for me"));
+    room.show(&now("BIA screen,RAFA screen", &["BIA", "RAFA"]));
+    assert!(room.says("Mute Rafa for me"));
+}
+
+#[test]
+#[ignore = "to fix: PEOPLE-F16"]
+fn alone_and_sharing_the_room_doesnt_count_nobody() {
+    let room = There::new();
+    room.show(&now("HUGO screen", &[]));
+    assert!(room.says("Hugo, live") && room.says("1 of 20 people"));
+    assert!(!room.says("0"), "In this room, 0");
+}
+
+#[test]
+fn sharing_alone_shows_me_my_own_screen_in_silence() {
+    let room = There::new();
+    room.show(&now("HUGO screen", &[]));
+    assert!(room.says("Your screen") && room.says("Hugo, live") && room.says("Hugo, your menu"));
+    assert!(room.heard().is_empty());
+    room.show(&now("", &[]));
+    assert!(!room.says("Hugo, live") && room.says("No one is sharing"));
+}
+
+#[test]
+#[ignore = "to fix: PEOPLE-F17"]
+fn leaving_the_queue_is_said_before_the_api_answers() {
+    let (room, mut now) = (There::new(), out());
+    (now.at, now.wants) = (Some("SOFA".into()), Some("SOFA".into()));
+    now.seat = Seat::Waiting { place: 2 };
+    room.look(&mut now, "", &["BIA", "LEO"], [2, 2]);
+    assert!(room.says("Leave queue") && room.says("Position 2 in queue"));
+    // What the core says from the press on.
+    now.wants = None;
+    room.show(&now);
+    let still =
+        find(&room.window, "Leave queue").is_some_and(|button| button.accessible_enabled() == Some(true));
+    assert!(!still);
+}

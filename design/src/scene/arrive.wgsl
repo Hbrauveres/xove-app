@@ -26,6 +26,8 @@ struct Arrive {
     now_at: vec4f,
     old_at: vec4f,
     corner: f32,
+    // How much of it has gone: it ended.
+    gone: f32,
 }
 
 @group(0) @binding(0) var<uniform> about: Arrive;
@@ -116,7 +118,9 @@ fn paint_squares(@builtin(position) place: vec4f) -> @location(0) vec4f {
 
     let opened = clamp(about.open * 1.6 - waves(w * 0.09 + vec2f(4.0, 0.0)) * 0.6, 0.0, 1.0);
     let here = opened * opened * (3.0 - 2.0 * opened);
-    let grown = clamp(mix(about.waits, 1.02, turned), 0.0, 1.0) * clear * (0.12 + 0.88 * here);
+    let left = clamp(about.gone * 1.5 - map * 0.5, 0.0, 1.0);
+    let bye = left * left * (3.0 - 2.0 * left);
+    let grown = clamp(mix(about.waits, 1.02, turned), 0.0, 1.0) * clear * (0.12 + 0.88 * here) * (1.0 - bye);
 
     let own = mix(textureLoad(cells, vec2i(cell), 0).rgb, DARK, about.dark * (1.0 - smoothstep(0.0, 0.5, turned)));
     let whole = picture(now, about.now_at, place.xy);
@@ -126,7 +130,7 @@ fn paint_squares(@builtin(position) place: vec4f) -> @location(0) vec4f {
     let side = about.cell * (0.15 + 0.85 * grown);
     let near = clamp(side * 0.5 - abs(place.xy - middle) + 0.5, vec2f(0.0), vec2f(1.0));
     let square = select(near.x * near.y * min(1.0, grown * 1.6), 1.0, grown >= 1.0);
-    return vec4f(colour, square * smoothstep(0.0, 0.35, here) * within(place.xy));
+    return vec4f(colour, square * smoothstep(0.0, 0.35, here) * (1.0 - smoothstep(0.8, 1.0, bye)) * within(place.xy));
 }
 
 // From one stream to another: one quick ripple from the one that was pressed.

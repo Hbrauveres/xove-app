@@ -7,7 +7,9 @@ use std::time::Duration;
 
 /// Everything here is measured as in the drawing of Home, where a piece is this much bigger than its token.
 const DRAWN: f32 = 1.2;
-const VALUES: usize = 52;
+const VALUES: usize = 40 + 3 * 4 * STREAMS;
+/// The cloth knows of this many streams at most. A room has fewer.
+const STREAMS: usize = 8;
 /// How long the ring takes on the card, and in the bar.
 const ON_CARD: f32 = 1.0;
 const IN_BAR: f32 = 1.0;
@@ -45,12 +47,14 @@ pub struct PageWanted {
     pub bar_corner: f32,
     /// The column of people, as the bar.
     pub people: [f32; 4],
-    /// The streams of a room.
-    pub stage: Option<StageAt>,
+    /// The streams of a room, where each one is.
+    pub streams: Vec<StreamPlace>,
 }
 
 #[derive(Clone, Default)]
-pub struct StageAt {
+pub struct StreamPlace {
+    /// Which one it is.
+    pub id: String,
     /// Left, top, width and height, and how round it is.
     pub place: [f32; 4],
     pub corner: f32,
@@ -117,8 +121,13 @@ pub(super) struct Page {
     quiet: Option<[f32; 4]>,
     fades: f32,
     since: Option<f32>,
-    /// The last stage there was, how much of the cloth has made room for it, and how much of its light is there.
-    stage: StageAt,
+    /// The streams there are, and those that the cloth is still closing over.
+    streams: Vec<Stream>,
+}
+
+struct Stream {
+    at: StreamPlace,
+    /// How much of the cloth has made room for it, and how much of its light is there.
     open: f32,
     lit: f32,
 }
@@ -159,32 +168,9 @@ impl Page {
                 from[side] + (to[side] - from[side]) * along
             }));
         }
-        let shown = wanted.stage.is_some();
         // A page that has just come has its place already.
         let first = still || self.came < 0.5;
-        if let Some(stage) = &wanted.stage {
-            // What it's lit by stays while it goes out.
-            let last = self.stage.light.take();
-            self.stage = stage.clone();
-            self.stage.light = self.stage.light.take().or(last);
-        }
-        let toward = |from: f32, on: bool, takes: f32| {
-            let to = f32::from(u8::from(on));
-            if first {
-                to
-            } else {
-                from + (to - from).clamp(-by / takes, by / takes)
-            }
-        };
-        self.open = toward(self.open, shown, OPENS);
-        self.lit = toward(
-            self.lit,
-            wanted.stage.as_ref().is_some_and(|stage| stage.lit),
-            LIGHTS,
-        );
-        if self.lit == 0.0 && !shown {
-            self.stage.light = None;
-        }
+        self.follow(&wanted.streams, by, first);
         self.since = match (&wanted.goes, self.since) {
             (None, _) => None,
             (Some(_), None) => Some(0.0),
@@ -201,13 +187,13 @@ impl Page {
     /// The cloth is still coming, or making room for the cards: that isn't left half way.
     pub fn settles(&self, wanted: &PageWanted) -> bool {
         let calm = f32::from(u8::from(wanted.quiet.is_some()));
-        let still_goes = |now: f32, on: bool| now != f32::from(u8::from(on));
-        let lit = wanted.stage.as_ref().is_some_and(|stage| stage.lit);
+        let still_goes = |stream: &Stream| {
+            let one = wanted.streams.iter().find(|one| one.id == stream.at.id);
+            let to = |on: bool| f32::from(u8::from(on));
+            stream.open != to(one.is_some()) || stream.lit != to(one.is_some_and(|one| one.lit))
+        };
         wanted.home
-            && (self.came < 1.0
-                || (self.calm - calm).abs() > 0.01
-                || still_goes(self.open, wanted.stage.is_some())
-                || still_goes(self.lit, lit))
+            && (self.came < 1.0 || (self.calm - calm).abs() > 0.01 || self.streams.iter().any(still_goes))
     }
 
     /// Behind a wave Home is whole from the start.
@@ -216,24 +202,74 @@ impl Page {
     }
 }
 
+impl Page {
+    /// Each goes on from where it was. One that takes the place of another has its room already.
+    fn follow(&mut self, wanted: &[StreamPlace], by: f32, at_once: bool) {
+        let wanted = &wanted[..wanted.len().min(STREAMS)];
+        let is_wanted = |id: &str| wanted.iter().any(|one| one.id == id);
+        for one in wanted {
+            let same = self.streams.iter().position(|had| had.at.id == one.id);
+            let there = |had: &Stream| {
+                let near = |(a, b): (&f32, &f32)| (a - b).abs() < 1.0;
+                !is_wanted(&had.at.id) && had.at.place.iter().zip(&one.place).all(near)
+            };
+            match same.or_else(|| self.streams.iter().position(there)) {
+                Some(at) => {
+                    let had = &mut self.streams[at].at;
+                    // What it's lit by stays while it goes out.
+                    let last = had.light.take();
+                    *had = one.clone();
+                    had.light = had.light.take().or(last);
+                }
+                None => self.streams.push(Stream {
+                    at: one.clone(),
+                    open: 0.0,
+                    lit: 0.0,
+                }),
+            }
+        }
+        for stream in &mut self.streams {
+            let there = is_wanted(&stream.at.id);
+            let toward = |from: f32, on: bool, takes: f32| {
+                let to = f32::from(u8::from(on));
+                if at_once {
+                    to
+                } else {
+                    from + (to - from).clamp(-by / takes, by / takes)
+                }
+            };
+            stream.open = toward(stream.open, there, OPENS);
+            stream.lit = toward(stream.lit, there && stream.at.lit, LIGHTS);
+        }
+        self.streams
+            .retain(|stream| is_wanted(&stream.at.id) || stream.open > 0.0 || stream.lit > 0.0);
+        // The ones that go are the last to have a place.
+        self.streams.sort_by_key(|stream| !is_wanted(&stream.at.id));
+    }
+}
+
 /// How the cloth was when it was last drawn.
 struct Folded {
     size: [u32; 2],
     scale: f32,
     time: f32,
-    /// How much of it has come, how calm it is, how far it's open and lit, and then places on the page.
+    /// How much of it has come, how calm it is, and how far it's open and lit for each stream.
+    parts: Vec<f32>,
+    /// Places on the page.
     page: Vec<f32>,
 }
 
 impl Folded {
     /// It can be seen that it isn't as it was. The window can be drawn many times for each step of the cloth.
     fn differs(&self, last: &Self) -> bool {
-        let far = |at: usize| (self.page[at] - last.page[at]).abs();
+        let far = |one: &[f32], other: &[f32], most: f32| {
+            one.len() != other.len() || one.iter().zip(other).any(|(a, b)| (a - b).abs() > most)
+        };
         self.size != last.size
             || self.scale != last.scale
             || (self.time - last.time).abs() >= STEP
-            || (0..4).any(|at| far(at) > 0.002)
-            || (4..self.page.len()).any(|at| far(at) > 0.2)
+            || far(&self.parts, &last.parts, 0.002)
+            || far(&self.page, &last.page, 0.2)
     }
 }
 
@@ -244,7 +280,7 @@ pub(super) struct PageCard {
     folds: (Part, wgpu::Buffer, Drawing),
     cloth: (wgpu::RenderPipeline, wgpu::Buffer, Drawing),
     /// What the cloth reads, with whose light, and how it was when it was last drawn.
-    folded: Option<(Part, Option<wgpu::Texture>, Folded)>,
+    folded: Option<(Part, Vec<Option<wgpu::Texture>>, Folded)>,
     mixed: wgpu::Sampler,
     /// For a room without light.
     unlit: wgpu::TextureView,
@@ -323,6 +359,9 @@ impl PageCard {
         // The window's pixels in the drawing's.
         let drawn = |along: f32| along * DRAWN / wanted.part;
         let sides = |[left, top, wide, tall]: [f32; 4]| [left, top, left + wide, top + tall].map(drawn);
+        let of_each = |what: &dyn Fn(&Stream) -> [f32; 4]| -> [[f32; 4]; STREAMS] {
+            std::array::from_fn(|at| page.streams.get(at).map_or([0.0; 4], what))
+        };
         let first = Values {
             scale: scale * wanted.part / DRAWN,
             time: page.time,
@@ -334,11 +373,10 @@ impl PageCard {
             bar: sides(wanted.bar),
             corner: drawn(wanted.bar_corner),
             people: sides(wanted.people),
-            stage: sides(page.stage.place),
-            stage_corner: drawn(page.stage.corner),
-            light: page.stage.light_place.map(drawn),
-            open: page.open,
-            lit: page.lit,
+            many: page.streams.len().min(STREAMS) as f32,
+            streams: of_each(&|stream| sides(stream.at.place)),
+            lights: of_each(&|stream| stream.at.light_place.map(drawn)),
+            ways: of_each(&|stream| [drawn(stream.at.corner), stream.open, stream.lit, 0.0]),
             ..Values::default()
         };
         let on = |orders: &mut wgpu::CommandEncoder,
@@ -356,16 +394,16 @@ impl PageCard {
             size,
             scale: first.scale,
             time: page.time,
-            page: [
-                [page.came, page.calm, page.open, page.lit],
-                first.quiet,
-                first.stage,
-                first.people,
-            ]
-            .concat()
-            .into_iter()
-            .chain([first.bar[1], first.fades])
-            .collect(),
+            parts: [page.came, page.calm]
+                .into_iter()
+                .chain(page.streams.iter().flat_map(|stream| [stream.open, stream.lit]))
+                .collect(),
+            page: [first.quiet, first.people]
+                .into_iter()
+                .chain(first.streams)
+                .flatten()
+                .chain([first.bar[1], first.fades])
+                .collect(),
         };
         let last = self.folded.as_ref().map(|(_, _, last)| last);
         if wanted.home && last.is_none_or(|last| folded.differs(last)) {
@@ -373,20 +411,23 @@ impl PageCard {
             let cells = size.map(|along| (along as f32 / side).ceil() as u32);
             let is_new = on(&mut orders, &mut self.folds, cells, first).is_some();
             let (pipeline, buffer, drawing) = &mut self.cloth;
-            let light = page.stage.light.clone();
-            let same = |(_, its, _): &(_, Option<wgpu::Texture>, _)| !is_new && *its == light;
+            let of = |at: usize| page.streams.get(at).and_then(|stream| stream.at.light.clone());
+            let lights: Vec<_> = (0..STREAMS).map(of).collect();
+            let same = |(_, its, _): &(_, Vec<_>, _)| !is_new && *its == lights;
             let part = match self.folded.take().filter(same) {
                 Some((part, ..)) => Some(part),
                 None => self.folds.2.view().map(|folds| Part {
                     group: {
-                        let lit = light.as_ref().map(|light| light.create_view(&Default::default()));
-                        let more = [
-                            (
-                                2,
-                                wgpu::BindingResource::TextureView(lit.as_ref().unwrap_or(&self.unlit)),
-                            ),
-                            (3, wgpu::BindingResource::Sampler(&self.mixed)),
-                        ];
+                        let lit = |light: &Option<wgpu::Texture>| {
+                            let light = light.as_ref();
+                            light.map_or_else(
+                                || self.unlit.clone(),
+                                |one| one.create_view(&Default::default()),
+                            )
+                        };
+                        let lit: Vec<_> = lights.iter().map(lit).collect();
+                        let mut more = vec![(2, wgpu::BindingResource::Sampler(&self.mixed))];
+                        more.extend((3..).zip(lit.iter().map(wgpu::BindingResource::TextureView)));
                         group_with(&self.device, pipeline, buffer, &folds, &more)
                     },
                     pipeline: pipeline.clone(),
@@ -399,7 +440,7 @@ impl PageCard {
                 };
                 self.queue.write_buffer(buffer, 0, &values.bytes());
                 new.cloth = drawing.draw(&self.device, &mut orders, size, &[(&part, 1)]);
-                self.folded = Some((part, light, folded));
+                self.folded = Some((part, lights, folded));
             }
         }
         if let (Some(goes), Some(since)) = (&wanted.goes, page.since) {
@@ -542,12 +583,11 @@ struct Values {
     fades: f32,
     bar: [f32; 4],
     tones: [[f32; 4]; 2],
-    stage_corner: f32,
-    open: f32,
-    stage: [f32; 4],
+    many: f32,
     people: [f32; 4],
-    light: [f32; 4],
-    lit: f32,
+    streams: [[f32; 4]; STREAMS],
+    lights: [[f32; 4]; STREAMS],
+    ways: [[f32; 4]; STREAMS],
 }
 
 impl Values {
@@ -566,17 +606,17 @@ impl Values {
             &[self.reach, self.cell],
             &self.grows,
             // The bar after it starts on a whole four.
-            &[self.corner, self.fades, self.stage_corner, self.open],
+            &[self.corner, self.fades, self.many, 0.0],
             &self.bar,
         ];
         let first = parts.concat();
         all[..first.len()].copy_from_slice(&first);
         let rest: [&[f32]; 5] = [
             self.tones.as_flattened(),
-            &self.stage,
             &self.people,
-            &self.light,
-            &[self.lit],
+            self.streams.as_flattened(),
+            self.lights.as_flattened(),
+            self.ways.as_flattened(),
         ];
         let rest = rest.concat();
         all[first.len()..first.len() + rest.len()].copy_from_slice(&rest);
@@ -653,6 +693,38 @@ mod tests {
             assert!(page.fades(wanted.part) >= FADES);
         }
         assert_eq!(page.fades(wanted.part), FADES);
+    }
+
+    #[test]
+    fn each_stream_has_its_own_room_in_the_cloth_and_one_can_take_anothers() {
+        let one = |id: &str, left: f32| StreamPlace {
+            id: id.into(),
+            place: [left, 0.0, 100.0, 50.0],
+            lit: true,
+            ..StreamPlace::default()
+        };
+        let mut wanted = PageWanted {
+            home: true,
+            streams: vec![one("a", 0.0)],
+            ..PageWanted::default()
+        };
+        let mut page = Page::default();
+        page.advance(&wanted, Duration::from_secs(1), true);
+        let parts = |page: &Page| -> Vec<(String, f32)> {
+            let one = |stream: &Stream| (stream.at.id.clone(), stream.open);
+            page.streams.iter().map(one).collect()
+        };
+        assert_eq!(parts(&page), [("a".into(), 1.0)], "the first is there at once");
+        wanted.streams.push(one("b", 200.0));
+        page.advance(&wanted, Duration::from_millis(60), false);
+        assert_eq!(page.streams[0].open, 1.0);
+        assert!(page.streams[1].open < 0.2 && page.settles(&wanted));
+        wanted.streams = vec![one("c", 0.0)];
+        page.advance(&wanted, Duration::from_millis(16), false);
+        assert_eq!(parts(&page)[0], ("c".into(), 1.0), "in the place of the first");
+        page.advance(&wanted, Duration::from_secs(2), false);
+        assert_eq!(page.streams.len(), 1);
+        assert!(!page.settles(&wanted));
     }
 
     #[test]
