@@ -347,6 +347,8 @@ fn the_keyboard_goes_on_to_the_next_one_who_asks_after_an_answer() {
     let asks = open.asks(vec![ask("1", "Ana", "Sofa"), ask("2", "Bia", "Sofa")]);
     open.click("Enter a room code");
     open.did.borrow_mut().clear();
+    // "Decline" is the first of the two.
+    open.key(Key::Tab);
     open.key(Key::Tab);
     open.key(Key::Return);
     assert_eq!(*open.did.borrow(), ["let in 1"]);
@@ -374,7 +376,7 @@ fn an_enter_meant_for_who_someone_else_answered_answers_nobody() {
     // It waits right there: the answers are the next thing.
     open.key(Key::Tab);
     open.key(Key::Return);
-    assert_eq!(*open.did.borrow(), ["let in 2"]);
+    assert_eq!(*open.did.borrow(), ["decline 2"]);
 }
 
 #[test]

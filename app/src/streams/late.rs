@@ -140,11 +140,18 @@ async fn a_whole_picture_is_asked_for_again_when_the_first_time_is_lost() {
         sleep(BETWEEN).await;
     }
     // One of them may still be on its way, however busy the PC is.
-    let mut before = [0, 0];
-    while before != received().await || before[1] < before[0] {
+    // A picture that isn't whole yet isn't counted, so only a long silence says that the last one came.
+    let (mut before, mut silent) = ([0, 0], 0);
+    while silent < 6 {
         assert!(Instant::now() < end, "they never stop coming");
-        before = received().await;
-        sleep(Duration::from_millis(300)).await;
+        sleep(Duration::from_millis(250)).await;
+        let now = received().await;
+        silent = if now == before && now[1] == now[0] {
+            silent + 1
+        } else {
+            0
+        };
+        before = now;
     }
     while source.take_keyframe_request() {}
 
