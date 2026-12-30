@@ -40,7 +40,7 @@ The fonts are in `design/fonts/`, with their licences, and go inside the program
   - Nothing is lighter than medium (500). What's pressed and what names something, as a menu's rows, buttons, people, sections and titles, is semibold (600), and a page's or a dialog's title is bold (700).
   - No words are under 12 px, and they grow with the window. Only a number in a dot and the letters in a small face are smaller.
   - Quieter words are quieter by their colour, never by being faded or thin: `text`, then `text-mid`, then `text-muted`.
-  - The name of a page or of a section has capitals, "Rooms". Buttons, menus and dialogs are sentences, "Create a room".
+  - The name of a page or of a section has capitals, "Live Now". Buttons, menus and dialogs are sentences, "Create a room".
   - Somebody's letters are the same everywhere: the first of their first name and of their last. Someone with one name has one.
   - Where it's clear whose something is, no word says it: no "you" beside me at the foot of the people.
   - `design/tests/names.rs` checks the weights and sizes. How they look is checked at 1280 × 720, up close, before a change of words is shown to anyone.
