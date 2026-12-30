@@ -276,7 +276,6 @@ fn the_mouse_leaving_the_window_mid_drag_changes_nothing() {
 }
 
 #[test]
-#[ignore = "to fix: STAGE-F3"]
 fn the_controls_still_leave_after_one_was_taken_out_with_its_button() {
     let room = many(ALL, &PEOPLE);
     click(&room, of(&room, "Take Leo's camera out of multi-view"));
@@ -290,7 +289,6 @@ fn the_controls_still_leave_after_one_was_taken_out_with_its_button() {
 }
 
 #[test]
-#[ignore = "to fix: STAGE-F3"]
 fn the_controls_still_leave_after_the_stream_under_the_mouse_ended() {
     let room = many(ALL, &PEOPLE);
     goes(&room, of(&room, "Turn Leo's sound on"));
@@ -302,7 +300,6 @@ fn the_controls_still_leave_after_the_stream_under_the_mouse_ended() {
 }
 
 #[test]
-#[ignore = "to fix: STAGE-F3"]
 fn the_controls_still_leave_after_escape_with_the_mouse_on_the_way_out() {
     let room = room(ALL, &PEOPLE);
     press(&room.window, "Full screen");

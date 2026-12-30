@@ -112,9 +112,16 @@ component Big inherits Placed {
     // Something is being brought to it.
     in property <bool> waits;
     // The mouse is on one of its controls.
-    private property <bool> near: sound.near || (PersonAt.is-open && PersonAt.from == root.stream.id) || out-of-it.near;
-    changed near => { root.held(root.near); }
-    callback held(on: bool);
+    private property <string> holds: !root.stream.leaves && (sound.near || (PersonAt.is-open && PersonAt.from == root.stream.id) || out-of-it.near) ? root.stream.id : "";
+    private property <string> held;
+    changed holds => {
+        if root.holds != "" {
+            Watching.in-hand = root.holds;
+        } else if Watching.in-hand == root.held {
+            Watching.in-hand = "";
+        }
+        root.held = root.holds;
+    }
     // The mouse moved on it.
     callback stirs();
     // It's being taken back to the row: where the mouse is, in the window.
@@ -240,10 +247,14 @@ export component Stage inherits Rectangle {
     private property <length> row-from: root.absolute-position.y + min(root.height, root.row-y);
     // The mouse moved a moment ago, or it's on a control, or the keyboard is in use.
     private property <bool> moved;
-    private property <bool> held;
     private property <bool> on-corner;
     private property <bool> on-exit;
-    private property <bool> awake: root.moved || root.held || root.on-corner || root.on-exit || Keyboard.in-use;
+    // Whatever of these goes with the mouse on it can't say that it left.
+    private property <bool> has-corner: Watching.corner-folded && !Watching.many;
+    private property <bool> has-exit: Watching.filled;
+    changed has-corner => { root.on-corner = false; }
+    changed has-exit => { root.on-exit = false; }
+    private property <bool> awake: root.moved || Watching.in-hand != "" || root.on-corner || root.on-exit || Keyboard.in-use;
     // The small one was opened from its button, or folded, with the keyboard.
     private property <bool> unfolds;
     private property <bool> by-keys;
@@ -286,7 +297,6 @@ export component Stage inherits Rectangle {
         moved-to(nth) => { root.last-taken = nth; }
         awake: root.awake;
         waits: root.waits || (root.taken >= 0 && root.taken != index && !root.over-row && !stream.leaves && root.taken-x > self.absolute-position.x && root.taken-x < self.absolute-position.x + self.width && root.taken-y > self.absolute-position.y && root.taken-y < self.absolute-position.y + self.height);
-        held(on) => { root.held = on; }
         stirs => { root.wake(); }
         takes(x, y) => {
             root.taken-x = x;
@@ -320,20 +330,19 @@ export component Stage inherits Rectangle {
             }
         }
     }
-    if Watching.corner-folded && !Watching.many: CornerButton {
+    if root.has-corner: CornerButton {
         x: root.one.x + root.one.width - self.width - Space.wide * App.part;
         y: root.one.y + Space.wide * App.part;
         awake: root.awake;
         takes-the-keyboard: root.by-keys;
         changed near => { root.on-corner = self.near; }
         clicked => {
-            root.on-corner = false;
             root.unfolds = true;
             Watching.fold-corner(false);
         }
     }
     // In full screen there's no switch: what it has beside the views is here.
-    if Watching.filled: Glass {
+    if root.has-exit: Glass {
         x: parent.width - self.width - Space.wide * App.part;
         y: parent.height - self.height - Space.wide * App.part;
         width: tools.preferred-width;
@@ -354,10 +363,7 @@ export component Stage inherits Rectangle {
                 menu := StreamSettings { }
             }
             exit := ExitFull {
-                clicked => {
-                    root.on-exit = false;
-                    Watching.filled = false;
-                }
+                clicked => { Watching.filled = false; }
             }
         }
     }

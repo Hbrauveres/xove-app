@@ -732,6 +732,9 @@ impl Inside {
         if !view.big().iter().any(|which| id(which) == watching.get_taken()) {
             watching.set_taken("".into());
         }
+        if !view.big().iter().any(|which| id(which) == watching.get_in_hand()) {
+            watching.set_in_hand("".into());
+        }
         let brought = watching.get_brought();
         if !small.iter().any(|row| row.id == brought) {
             watching.set_brought("".into());
