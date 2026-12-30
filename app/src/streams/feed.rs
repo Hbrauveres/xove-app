@@ -28,17 +28,41 @@ use tokio::{
     time::Instant,
 };
 use windows::Win32::System::Com::{COINIT_MULTITHREADED, CoInitializeEx};
-use xove_core::{quality::Freezes, room::Code, view::Which};
+use xove_core::{quality::Freezes, view::Which};
 use xove_share::{Mirrored, Place, Source};
 
 /// After this many failures in a row it waits a little before each new try.
 const FAILS: u32 = 3;
 const RESTS: Duration = Duration::from_secs(1);
-/// The library asks for a whole picture once. The video server drops that when it has just passed one on, as when the
-/// first one came before anyone here listened: without asking again, nothing would ever show.
+/// The library asks for a whole picture once, and so does whoever fails to decode one. The video server drops that when
+/// it has just passed one on, as when the first one came before anyone here listened: without asking again, nothing
+/// would ever show.
 const ASKS_AGAIN: Duration = Duration::from_secs(1);
 /// Behind by this many, everything that waits is dropped, and the next whole picture is asked for.
 const MOST_WAITING: usize = 60;
+
+/// Since when data comes and no picture is made of it.
+#[derive(Default)]
+struct Nothing(Option<Instant>);
+
+impl Nothing {
+    /// Whether it's time to ask for a whole picture again.
+    fn is_long(&mut self, now: Instant) -> bool {
+        let long = now.saturating_duration_since(*self.0.get_or_insert(now)) >= ASKS_AGAIN;
+        if long {
+            self.0 = Some(now);
+        }
+        long
+    }
+
+    fn asked(&mut self, now: Instant) {
+        self.0 = Some(now);
+    }
+
+    fn is_over(&mut self) {
+        self.0 = None;
+    }
+}
 
 /// The newest picture of one stream. The window takes it when it draws, and some are never drawn.
 struct Newest {
@@ -68,7 +92,7 @@ const MINE_SMALL: (u32, u32) = (480, 270);
 #[derive(Default)]
 struct Inside {
     newest: Mutex<HashMap<Which, Newest>>,
-    freezes: Mutex<HashMap<Code, Freezes>>,
+    freezes: Mutex<HashMap<Which, Freezes>>,
     card: Mutex<Option<Card>>,
     tell: Mutex<Option<Tell>>,
     /// Where streams are shown now.
@@ -122,10 +146,10 @@ impl Feeds {
         self.0.plays.notified().await;
     }
 
-    pub fn is_behind(&self, code: &str, now: Instant) -> bool {
+    pub fn is_behind(&self, which: &Which, now: Instant) -> bool {
         let freezes = open(&self.0.freezes);
         freezes
-            .get(code)
+            .get(which)
             .is_some_and(|one| one.behind_until(now).is_some())
     }
 
@@ -133,9 +157,9 @@ impl Feeds {
     pub fn keep(&self, still: impl Fn(&Which) -> bool) {
         let mine = open(&self.0.mine).which.clone();
         open(&self.0.newest).retain(|which, _| still(which) || mine.as_ref() == Some(which));
-        // Someone's bad connection is remembered while they're there.
+        // A stream that didn't keep up is remembered while it's there.
         let there = open(&self.0.newest);
-        open(&self.0.freezes).retain(|code, _| there.keys().any(|which| which.code == *code));
+        open(&self.0.freezes).retain(|which, _| there.contains_key(which));
     }
 
     pub fn clear(&self) {
@@ -207,11 +231,15 @@ impl Feeds {
     }
 
     fn came(&self, which: &Which, track: &str, big: bool, picture: Picture) {
+        self.came_at(which, track, big, picture, Instant::now());
+    }
+
+    fn came_at(&self, which: &Which, track: &str, big: bool, picture: Picture, now: Instant) {
         if big {
             open(&self.0.freezes)
-                .entry(which.code.clone())
+                .entry(which.clone())
                 .or_default()
-                .picture(Instant::now());
+                .picture(now);
         }
         let new = Newest {
             track: track.into(),
@@ -256,7 +284,7 @@ pub(super) fn decode_as(
     let (stop, mut stopped) = watch::channel(());
     let quiet = Arc::new(AtomicBool::new(false));
     let (feeds, silent, work) = (feeds.clone(), quiet.clone(), Handle::current());
-    if big && let Some(freezes) = open(&feeds.0.freezes).get_mut(&which.code) {
+    if big && let Some(freezes) = open(&feeds.0.freezes).get_mut(&which) {
         freezes.start_over();
     }
     // Windows' decoders hold up whoever calls them while the card works.
@@ -268,7 +296,7 @@ pub(super) fn decode_as(
         let mut stream = NativeEncodedVideoStream::new(track, options);
         let mut decoder: Option<(Codec, Decoder)> = None;
         let mut fails = 0;
-        let mut waits: Option<Instant> = None;
+        let mut nothing = Nothing::default();
         loop {
             let next = work.block_on(async {
                 tokio::select! {
@@ -279,13 +307,11 @@ pub(super) fn decode_as(
             let Some(frame) = next else { return };
             // It needs one that never came: a whole one has been asked for.
             if frame.after_gap {
-                if waits.get_or_insert_with(Instant::now).elapsed() >= ASKS_AGAIN {
+                if nothing.is_long(Instant::now()) {
                     frame.request_keyframe();
-                    waits = None;
                 }
                 continue;
             }
-            waits = None;
             let codec = match frame.codec {
                 EncodedVideoCodec::H264 => Codec::H264,
                 EncodedVideoCodec::VP9 => Codec::Vp9,
@@ -293,15 +319,24 @@ pub(super) fn decode_as(
                 _ => continue,
             };
             let size = [frame.width, frame.height];
+            let mut made = false;
             let done = decoder_for(&feeds, &mut decoder, codec, size).and_then(|decoder| {
                 decoder.decode(frame.payload(), size, |picture| {
+                    made = true;
                     if !silent.load(Relaxed) {
                         feeds.came(&which, &sid, big, picture);
                     }
                 })
             });
             match done {
-                Ok(()) => fails = 0,
+                Ok(()) => {
+                    fails = 0;
+                    if made {
+                        nothing.is_over();
+                    } else if nothing.is_long(Instant::now()) {
+                        frame.request_keyframe();
+                    }
+                }
                 Err(error) => {
                     fails += 1;
                     if fails <= FAILS {
@@ -311,6 +346,7 @@ pub(super) fn decode_as(
                     }
                     decoder = None;
                     frame.request_keyframe();
+                    nothing.asked(Instant::now());
                 }
             }
         }
@@ -402,5 +438,42 @@ pub mod tests {
         assert_eq!(told.load(Relaxed), 2);
         feeds.keep(|which| *which != bia);
         assert!(feeds.size(&bia).is_none() && !feeds.plays("big"));
+    }
+
+    #[test]
+    fn a_screen_that_stops_is_behind_also_while_its_persons_camera_plays() {
+        let feeds = Feeds::default();
+        let (screen, camera) = (Which::new("BIA", Kind::Screen), Which::new("BIA", Kind::Camera));
+        let start = Instant::now();
+        let mut at = start;
+        let mut play = |screen_too: bool, times: u32| {
+            for _ in 0..times {
+                at += Duration::from_millis(33);
+                feeds.came_at(&camera, "camera", false, picture([1280, 720]), at);
+                if screen_too {
+                    feeds.came_at(&screen, "big", true, picture([1920, 1080]), at);
+                }
+            }
+            at
+        };
+        play(true, 60);
+        play(false, 90);
+        let now = play(true, 1);
+        assert!(feeds.is_behind(&screen, now), "three seconds with nothing");
+        assert!(!feeds.is_behind(&camera, now));
+    }
+
+    #[test]
+    fn a_whole_picture_is_asked_for_each_second_that_nothing_shows() {
+        let (mut nothing, start) = (Nothing::default(), Instant::now());
+        let after = |millis| start + Duration::from_millis(millis);
+        assert!(!nothing.is_long(start) && !nothing.is_long(after(900)));
+        assert!(nothing.is_long(after(1000)) && !nothing.is_long(after(1900)));
+        assert!(nothing.is_long(after(2000)));
+        nothing.is_over();
+        assert!(!nothing.is_long(after(9000)), "it showed meanwhile");
+        // One that couldn't be decoded has just been asked for.
+        nothing.asked(after(9500));
+        assert!(!nothing.is_long(after(10_400)) && nothing.is_long(after(10_500)));
     }
 }

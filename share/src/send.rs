@@ -16,7 +16,7 @@ use livekit::{
 use std::{
     sync::{
         Arc, Mutex, MutexGuard, PoisonError,
-        atomic::{AtomicBool, Ordering},
+        atomic::{AtomicBool, AtomicU32, Ordering},
     },
     time::{Duration, Instant},
 };
@@ -119,6 +119,8 @@ pub struct Line {
     track: Mutex<Option<LocalVideoTrack>>,
     /// Whether anyone has ever had the track. The video server only says that nobody watches after someone did.
     taken: AtomicBool,
+    /// What the connection takes, in bits a second; 0 until it's known. It's said once, and outlives an encoder.
+    target: AtomicU32,
     /// The second being counted.
     now: Mutex<Sent>,
 }
@@ -132,6 +134,7 @@ impl Line {
             source: NativeVideoSource::new_encoded(VideoResolution { width, height }),
             track: Mutex::new(None),
             taken: AtomicBool::new(false),
+            target: AtomicU32::new(0),
             now: Mutex::default(),
         })
     }
@@ -145,6 +148,7 @@ impl Line {
         let source = RtcVideoSource::Native(self.source.clone());
         let track = LocalVideoTrack::create_video_track(self.name(), source);
         self.taken.store(false, Ordering::Release);
+        self.target.store(0, Ordering::Release);
         *lock(&self.track) = Some(track.clone());
         track
     }
@@ -169,6 +173,10 @@ impl Line {
         self.taken.store(true, Ordering::Release);
     }
 
+    pub fn is_taken(&self) -> bool {
+        self.taken.load(Ordering::Acquire)
+    }
+
     pub fn no_track(&self) {
         *lock(&self.track) = None;
     }
@@ -189,7 +197,7 @@ impl Line {
 
     /// The video server says when nobody has it on their screen.
     fn watched(&self) -> bool {
-        if !self.taken.load(Ordering::Acquire) {
+        if !self.is_taken() {
             return false;
         }
         let track = lock(&self.track).clone();
@@ -287,14 +295,17 @@ pub fn run(common: &Common, line: &Line) {
     while !common.stop.load(Ordering::Acquire) && lock(&common.ended).is_none() {
         let asked = *lock(&common.asked);
         let most = line.which.copy(asked.choice, asked.limits);
-        let made = asked.making.of(most);
+        let made = asked.making.of(most, asked.limits);
         let done = Bench::open(&common.card, asked.making, made)
             .and_then(|mut bench| make(common, line, &mut bench, asked));
         match done {
             Ok(End::Changed) => {}
-            Ok(End::Slow) => common.give_way(asked.making, asked.making.slower(most), || {
-                "it couldn't keep up at 30 pictures a second".into()
-            }),
+            Ok(End::Slow) => {
+                let to = asked.making.slower(asked.choice, asked.limits);
+                common.give_way(asked.making, to, || {
+                    "it couldn't keep up at 30 pictures a second".into()
+                });
+            }
             Err(e) => common.give_way(asked.making, asked.making.another(), || format!("{e:#}")),
         }
     }
@@ -312,7 +323,11 @@ fn make(common: &Common, line: &Line, bench: &mut Bench, asked: Asked) -> Result
     let (mut pace, mut health, mut budget) = (Pace::default(), Health::default(), Budget::default());
     // The first one is always whole.
     let (mut watched, mut whole, mut waiting) = (false, true, false);
-    let (mut last_time, mut rhythm, mut target, mut used) = (-1, Rhythm { fps: copy.fps }, 0, 0);
+    let (mut last_time, mut rhythm, mut used) = (-1, Rhythm { fps: copy.fps }, 0);
+    let mut target = line.target.load(Ordering::Acquire);
+    if target > 0 {
+        bench.limit(target);
+    }
     let (mut asked_at, mut second, mut due, mut sent) = (None::<Instant>, Instant::now(), 0, 0);
     loop {
         if asked_at.is_none_or(|at| since(at) >= ASK) {
@@ -334,6 +349,7 @@ fn make(common: &Common, line: &Line, bench: &mut Bench, asked: Asked) -> Result
         }
         if let Some(rate) = line.source.take_rate_control_request() {
             target = u32::try_from(rate.target_bitrate_bps).unwrap_or(u32::MAX);
+            line.target.store(target, Ordering::Release);
             // Nothing for a moment is the server pausing it, which is heard above.
             if target > 0 {
                 bench.limit(target);
@@ -362,7 +378,8 @@ fn make(common: &Common, line: &Line, bench: &mut Bench, asked: Asked) -> Result
             due += 1;
             lock(&line.now).due += 1;
         }
-        if waiting && bench.encoder.ready()? {
+        // Another window may have taken its place just now, and has nothing yet.
+        if waiting && capture.count() > 0 && bench.encoder.ready()? {
             let time = (common.began.elapsed().as_micros() as i64).max(last_time + 1);
             if bench.send(&common.card, &capture, time, whole)? {
                 (waiting, whole, last_time) = (false, false, time);

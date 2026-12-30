@@ -90,6 +90,7 @@ pub fn connect(
             say,
             log: Log::new(folder.as_ref().map(|folder| folder.join("sharing.txt"))),
             feeds: feeds.clone(),
+            later: Default::default(),
         }
         .run(),
     );
@@ -329,8 +330,10 @@ impl Desk {
                 }
             }
             Seen::Picture(source, picture, icon) => {
-                let picture = Image::from_rgba8_premultiplied(picture);
-                let icon = icon.map(Image::from_rgba8_premultiplied).unwrap_or_default();
+                // What it doesn't give this time stays as it was.
+                let before = self.seen.borrow().get(&source).cloned().unwrap_or_default();
+                let picture = picture.map_or(before.0, Image::from_rgba8_premultiplied);
+                let icon = icon.map_or(before.1, Image::from_rgba8_premultiplied);
                 let list = if matches!(source, Source::Window(_)) {
                     &self.windows
                 } else {
@@ -516,10 +519,13 @@ mod tests {
         let picture = xove_design::Picture::new(8, 4);
         desk.saw(
             &window,
-            Seen::Picture(Source::Window(WindowId(3)), picture.clone(), None),
+            Seen::Picture(Source::Window(WindowId(3)), Some(picture.clone()), None),
         );
         // One that just closed is nowhere.
-        desk.saw(&window, Seen::Picture(Source::Window(WindowId(1)), picture, None));
+        desk.saw(
+            &window,
+            Seen::Picture(Source::Window(WindowId(1)), Some(picture.clone()), None),
+        );
         let wide = |desk: &Desk| {
             desk.windows
                 .iter()
@@ -527,6 +533,20 @@ mod tests {
                 .collect::<Vec<_>>()
         };
         assert_eq!(wide(&desk), [0, 8, 0]);
+        // A minimised one gives only its icon, and a busy one nothing for a moment: what was there stays.
+        let icon = xove_design::Picture::new(2, 2);
+        for number in [2, 3] {
+            desk.saw(
+                &window,
+                Seen::Picture(Source::Window(WindowId(number)), None, Some(icon.clone())),
+            );
+        }
+        desk.saw(
+            &window,
+            Seen::Picture(Source::Window(WindowId(3)), Some(picture), None),
+        );
+        let icons: Vec<_> = desk.windows.iter().map(|row| row.icon.size().width).collect();
+        assert_eq!((wide(&desk), icons), (vec![0, 8, 0], vec![2, 2, 0]));
         // Its picture is still there with the next list, and what was chosen isn't when it closes.
         desk.saw(&window, Seen::List(windows(&[3, 4]), vec![]));
         assert_eq!(wide(&desk), [8, 0]);

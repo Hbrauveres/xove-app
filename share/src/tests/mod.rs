@@ -180,6 +180,23 @@ fn a_window_is_followed_while_it_changes_size_and_until_it_closes() {
     std::thread::sleep(Duration::from_millis(300));
     assert!(capture.count() - count <= 1);
     assert!(!capture.gone());
+    // Hidden for a moment is nothing. For longer, it's closed as far as anyone can see.
+    let settle = || std::thread::sleep(Duration::from_millis(200));
+    window.hide(true);
+    settle();
+    assert!(!capture.gone() && !capture.gone());
+    window.hide(false);
+    settle();
+    assert!(!capture.gone());
+    window.hide(true);
+    settle();
+    assert_eq!(
+        [capture.gone(), capture.gone(), capture.gone()],
+        [false, false, true]
+    );
+    window.hide(false);
+    settle();
+    assert!(!capture.gone());
     window.close();
     wait("it's gone", || capture.gone());
 }

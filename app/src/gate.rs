@@ -709,7 +709,7 @@ pub mod tests {
             };
             xove.told(answered(false));
             until("the no", || gate.get_step() == GateStep::Later).await;
-            assert!(gate.get_again().contains("days"));
+            until("when I can ask again", || gate.get_again().contains("days")).await;
             gate.set_step(GateStep::Waiting);
             xove.told(answered(true));
             xove.now(|now| now.rooms.push(room("GAMES000")));
@@ -927,6 +927,8 @@ pub mod tests {
             })
             .await;
             window.invoke_close_code();
+            // While it fades it's still there, and takes no presses.
+            until("it closed", || !there(window, "Room code")).await;
 
             // From a room, one that can't be used says why. Without the API, it can be tried again.
             gate.invoke_sent("0LD00000".into(), true);

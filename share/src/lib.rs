@@ -100,13 +100,12 @@ impl Share {
         let mut events = room.subscribe();
         let lines = [self.main.clone(), self.low.clone()];
         tokio::spawn(async move {
-            let mut left = lines.len();
-            while left > 0 {
+            // After a cut the library sends both again, and the same one can be taken twice.
+            while !lines.iter().all(|line| line.is_taken()) {
                 match events.recv().await {
                     Some(RoomEvent::LocalTrackSubscribed { track }) => {
                         if let Some(line) = lines.iter().find(|line| line.name() == track.name()) {
                             line.taken();
-                            left -= 1;
                         }
                     }
                     Some(_) => {}
@@ -127,10 +126,15 @@ impl Share {
         })
     }
 
-    /// Takes it out of this room. It can be sent again, there or to another.
-    pub async fn unpublish(&self, room: &Room) {
+    /// Nothing more goes, at once. The tracks are still there, until `unpublish`.
+    pub fn hush(&self) {
         self.main.no_track();
         self.low.no_track();
+    }
+
+    /// Takes it out of this room. It can be sent again, there or to another.
+    pub async fn unpublish(&self, room: &Room) {
+        self.hush();
         let me = room.local_participant();
         for (sid, sent) in me.track_publications() {
             if [Which::Main, Which::Low]
@@ -146,8 +150,8 @@ impl Share {
     /// From the next picture on.
     pub fn change(&self, choice: Choice) {
         let mut asked = lock(&self.common.asked);
-        // Someone who asks for 60 again has perhaps closed what was in the way.
-        asked.making.halved &= asked.choice.sixty == choice.sixty;
+        // Whoever asks again has perhaps closed what was in the way, or asks for less.
+        asked.making.halved = false;
         asked.choice = choice;
     }
 

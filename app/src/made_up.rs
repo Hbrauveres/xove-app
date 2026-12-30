@@ -88,19 +88,23 @@ fn serve(mut caller: TcpStream, answer: &dyn Fn(&str) -> Answer, noted: &Mutex<V
     caller.write_all(&body).ok()
 }
 
-/// Waits, with the window alive.
-pub async fn until(what: &str, is_so: impl Fn() -> bool) {
-    for _ in 0..500 {
-        if is_so() {
-            return;
+/// Waits, with the window alive. When it never comes, it says who waited.
+#[track_caller]
+pub fn until(what: &str, is_so: impl Fn() -> bool) -> impl Future<Output = ()> {
+    let asked_by = std::panic::Location::caller();
+    async move {
+        for _ in 0..500 {
+            if is_so() {
+                return;
+            }
+            let (tell, told) = tokio::sync::oneshot::channel();
+            slint::Timer::single_shot(Duration::from_millis(10), move || {
+                let _ = tell.send(());
+            });
+            let _ = told.await;
         }
-        let (tell, told) = tokio::sync::oneshot::channel();
-        slint::Timer::single_shot(Duration::from_millis(10), move || {
-            let _ = tell.send(());
-        });
-        let _ = told.await;
+        panic!("never: {what}, at {asked_by}");
     }
-    panic!("never: {what}");
 }
 
 /// Long enough for what shouldn't happen to happen.

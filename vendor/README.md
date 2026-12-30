@@ -17,6 +17,6 @@ Their `Cargo.toml` files also have `warnings = "allow"`: what the compiler think
 **Licence:** Apache 2.0, LiveKit's. Each folder has its `LICENSE` and `NOTICE`, from LiveKit's repository at the commit these versions were published from ([`3e9c6ef`](https://github.com/livekit/rust-sdks/tree/3e9c6ef26537d11623a56729ffb56f42cccfe2a0)): the published packages come without them. What others wrote keeps its own notices, in `webrtc-sys/NOTICE.md` and in the files themselves. Every file we changed or added says so in its first line.
 
 - **WebRTC's own files** (`webrtc-sys/test/`) point to a `LICENSE` and a `PATENTS` that the published package leaves out. They're beside them, as `WEBRTC-…`, from the version it's built with (`m150_release`).
-- **Eight of NVIDIA's sample files** (in `webrtc-sys/src/nvidia/NvCodec`) have NVIDIA's own terms, and not Apache 2.0. They came in LiveKit's package, and only Linux builds use them: Xovê's doesn't.
+- **Eight of NVIDIA's sample files are left out** (of `webrtc-sys/src/nvidia/NvCodec`): they have NVIDIA's own terms, and not Apache 2.0. Only a Linux build with NVIDIA's CUDA uses them, and Xovê is built on Windows. The three headers that stay have an open licence, written in each.
 
 `Cargo.toml` at the top uses these instead of the published ones. When LiveKit publishes the first change, this folder can go, once the volume has a way of its own.
