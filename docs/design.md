@@ -145,7 +145,7 @@ Its pieces are the app's own, in `app/ui/room/`. Their sizes are in `RoomSizes`.
 - **A tile glides to its new place** when one comes or goes or another shape stays for half a second (`shapes.rs`), and never because the window changes size.
 - **One that starts comes in squares once the others made room, and one that ends goes in squares before they take its place.** From one to all, the small ones grow from the row to their places.
 - **One dropped on another changes places with it.** Only that: I still hear the same one, and the people stay in their order.
-- **Whoever is on the stage isn't in the row.** A click on a small one watches it alone. Dragging it to the stage, or its button, puts it beside what's there.
+- **Whoever is on the stage isn't in the row.** A click on a small one watches it alone, and two quick ones do the same as one. Dragging it to the stage, or its button, puts it beside what's there.
 - **A stream doesn't say it's LIVE:** it's on the stage, so it is. The neon sign is for the people and Home.
 - **Whatever goes to another place comes there in squares,** on the stage and in the row, however it got there: pressed, dragged, added, taken out, or from one to all. One that already played is quick (0.45 s, `Arrival::quick`), and one that takes another's place is a swap: when the stage and what's small over it change places, both ripple together.
 - **How loud a stream is, is a round button** (`Sound`). Under the mouse or the keyboard it opens into its line, and closes after.
@@ -154,7 +154,7 @@ Its pieces are the app's own, in `app/ui/room/`. Their sizes are in `RoomSizes`.
 - **The streams' settings are beside the views too,** as they're for all of them: the quality they come in, and the stage's glow. In full screen, where there's no switch, they're at the stage's lower right, by the way out.
 - **Full screen has one way in,** beside the switch, and one way out, at the stage's lower right, which leaves with the mouse at rest. Its four corners point out to go in, and turn to point in as it fills (`FullMark`); under the mouse they go a little that way.
 - **The small one over the stage** (`room/corner.slint`) goes anywhere on it, at any size, and never past its edge. Any side or corner pulls it, the opposite one stays where it is, and its shape never changes. Under the mouse it rises a little, with a shadow, a thin line, its two buttons and a grip cut into its lower left; without it there's only the picture. Folded, it glides into a round button in the stage's corner, isn't downloaded, and opens again where it was. The arrows move it. Its place and size are kept, as parts of the stage.
-- **A small one can be dragged to the stage,** and a tile back to the row. What takes it says so before it's let go: in the row a place in dashes opens where it will be, the others move aside, and it lights up when the tile is over the row. When the streams are there too, only the place itself takes it.
+- **A small one can be dragged to the stage,** and a tile back to the row. Only the stage takes it, wherever the mouse is on it, and Escape puts back what's being dragged. What takes it says so before it's let go: in the row a place in dashes opens where it will be, the others move aside, and it lights up when the tile is over the row. When the streams are there too, only the place itself takes it.
 - **With nobody sharing** there's the logo asleep, over the same cloth as Home's. It's calm around the words or the card (`CalmAround`), and fades when a stream takes the stage.
 
 ### A stream in squares

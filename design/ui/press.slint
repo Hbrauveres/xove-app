@@ -25,6 +25,24 @@ export global Keyboard {
 export global Pressed {
     in-out property <length> x;
     in-out property <length> y;
+    // It's the second of two quick clicks in one place. What the first one did may have put something else there.
+    out property <bool> again;
+    private property <duration> clicked-at: -Motion.second-click;
+
+    public function by-mouse(x: length, y: length) {
+        root.again = animation-tick() - root.clicked-at < Motion.second-click && abs(x - root.x) <= Sizes.drags && abs(y - root.y) <= Sizes.drags;
+        if !root.again {
+            root.clicked-at = animation-tick();
+        }
+        root.x = x;
+        root.y = y;
+    }
+    public function by-keys(x: length, y: length) {
+        root.again = false;
+        root.clicked-at = -Motion.second-click;
+        root.x = x;
+        root.y = y;
+    }
 }
 
 // The outline around what the keyboard is on.
@@ -69,7 +87,7 @@ export component Press inherits Rectangle {
     out property <bool> has-focus: keys.has-focus;
     out property <bool> ringed: root.pose == Pose.keyboard || (keys.has-focus && Keyboard.in-use);
     private property <bool> held;
-    // It was just let go: the click that comes with it isn't one.
+    // It was just let go, or put back: the click that comes with it isn't one.
     private property <bool> moved;
     // How small its shape gets under a press.
     in property <float> gives: Motion.gives;
@@ -81,10 +99,14 @@ export component Press inherits Rectangle {
     // The mouse's other button, here.
     callback right(x: length, y: length);
     // For one that can be taken to another place: how far it was moved, and where it was let go. That's not a press.
+    // Escape puts it back.
     in property <bool> moves;
     out property <bool> moving;
     out property <length> moved-x;
     out property <length> moved-y;
+    // Where the mouse has it, in the window.
+    out property <length> at-x: root.from-x + root.moved-x;
+    out property <length> at-y: root.from-y + root.moved-y;
     callback let-go(x: length, y: length);
     // Where the mouse went down, in the window: the piece itself may move with it.
     private property <length> from-x;
@@ -95,8 +117,7 @@ export component Press inherits Rectangle {
 
     public function act() {
         if !root.off {
-            Pressed.x = root.absolute-position.x + root.width / 2;
-            Pressed.y = root.absolute-position.y + root.height / 2;
+            Pressed.by-keys(root.absolute-position.x + root.width / 2, root.absolute-position.y + root.height / 2);
             root.done();
         }
     }
@@ -140,7 +161,7 @@ export component Press inherits Rectangle {
             let y = self.absolute-position.y + self.mouse-y - root.from-y;
             root.moved-x = x;
             root.moved-y = y;
-            if root.moves && !root.moving && (abs(root.moved-x) > Sizes.drags || abs(root.moved-y) > Sizes.drags) {
+            if root.moves && !root.moving && !root.moved && (abs(root.moved-x) > Sizes.drags || abs(root.moved-y) > Sizes.drags) {
                 root.moving = true;
             }
         }
@@ -150,8 +171,7 @@ export component Press inherits Rectangle {
             if root.moved {
                 root.moved = false;
             } else if !root.off && !root.moving {
-                Pressed.x = self.absolute-position.x + self.mouse-x;
-                Pressed.y = self.absolute-position.y + self.mouse-y;
+                Pressed.by-mouse(self.absolute-position.x + self.mouse-x, self.absolute-position.y + self.mouse-y);
                 root.done();
             }
         }
@@ -175,6 +195,11 @@ export component Press inherits Rectangle {
             // One that goes off while it has the keyboard keeps it, and would still hear the keys.
             if root.off {
                 return reject;
+            }
+            if event.text == Key.Escape && root.moving {
+                root.moved = true;
+                root.moving = false;
+                return accept;
             }
             if event.text == Key.Space || event.text == Key.Return {
                 Keyboard.in-use = true;

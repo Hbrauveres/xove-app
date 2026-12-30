@@ -240,7 +240,6 @@ fn everything_glides_when_one_ends_as_another_starts() {
 }
 
 #[test]
-#[ignore = "to fix: STAGE-F7"]
 fn escape_cancels_a_big_one_thats_being_dragged() {
     let room = many(ALL, &PEOPLE);
     let foot = [700.0, 660.0];
@@ -253,7 +252,6 @@ fn escape_cancels_a_big_one_thats_being_dragged() {
 }
 
 #[test]
-#[ignore = "to fix: STAGE-F7"]
 fn escape_cancels_a_small_one_thats_being_dragged() {
     let room = room(ALL, &PEOPLE);
     let to = of(&room, "Bia's screen");
@@ -262,6 +260,38 @@ fn escape_cancels_a_small_one_thats_being_dragged() {
     up(&room, to, LEFT);
     settle();
     assert!(!Watching::get(&room.window).get_many());
+}
+
+#[test]
+fn one_that_escape_put_back_isnt_taken_again_by_the_same_press() {
+    let room = many(ALL, &PEOPLE);
+    press(&room.window, "Full screen");
+    settle();
+    let (bia, leo) = (of(&room, "Bia's screen"), of(&room, "Leo's camera"));
+    takes(&room, leo, bia, LEFT);
+    key(&room, Key::Escape);
+    assert!(room.window.get_filled(), "only the drag");
+    goes(&room, [bia[0] + 40.0, bia[1]]);
+    settle();
+    assert_eq!(Watching::get(&room.window).get_taken(), "");
+    up(&room, bia, LEFT);
+    settle();
+    assert_eq!((of(&room, "Bia's screen"), of(&room, "Leo's camera")), (bia, leo));
+    takes(&room, leo, bia, LEFT);
+    up(&room, bia, LEFT);
+    settle();
+    assert_eq!(of(&room, "Leo's camera"), bia, "and the next press takes it");
+}
+
+#[test]
+fn a_click_after_two_quick_ones_counts_again() {
+    let room = room(ALL, &PEOPLE);
+    let there = of(&room, "Watch Leo's camera");
+    click(&room, there);
+    settle();
+    click(&room, there);
+    settle();
+    assert_ne!(big(&room), ["LEO camera"]);
 }
 
 #[test]
@@ -392,19 +422,16 @@ fn says_what_it_does(down_it: f32) {
 }
 
 #[test]
-#[ignore = "to fix: STAGE-F8"]
 fn a_small_one_taken_by_its_foot_does_what_the_stage_says() {
     says_what_it_does(0.95);
 }
 
 #[test]
-#[ignore = "to fix: STAGE-F8"]
 fn a_small_one_taken_by_its_top_does_what_the_stage_says() {
     says_what_it_does(0.3);
 }
 
 #[test]
-#[ignore = "to fix: STAGE-F10"]
 fn a_small_one_dropped_on_the_people_isnt_put_on_the_stage() {
     let room = room(ALL, &PEOPLE);
     let to = of(&room, "Rafa, live");
@@ -415,7 +442,6 @@ fn a_small_one_dropped_on_the_people_isnt_put_on_the_stage() {
 }
 
 #[test]
-#[ignore = "to fix: STAGE-F5"]
 fn two_quick_clicks_on_a_small_one_watch_it() {
     let room = room(ALL, &PEOPLE);
     let there = of(&room, "Watch Leo's camera");
@@ -432,7 +458,6 @@ fn two_quick_clicks_on_a_small_one_watch_it() {
 }
 
 #[test]
-#[ignore = "to fix: STAGE-F5"]
 fn two_quick_clicks_on_the_one_over_the_stage_swap_it_once() {
     let room = room("BIA screen,BIA camera", &["BIA"]);
     let there = of(&room, "Their camera, over the stage");

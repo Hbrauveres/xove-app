@@ -147,7 +147,7 @@ export component RoomPage inherits Rectangle {
             awaited-name: stage.taken-name;
             over-place: stage.over-row;
             landed: stage.landed;
-            stage-foot: stage.absolute-position.y + stage.height;
+            stage: { x: stage.absolute-position.x, y: stage.absolute-position.y, width: stage.width, height: stage.height };
         }
         if self.switch: FadesIn {
             x: parent.width - self.width;

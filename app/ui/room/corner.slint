@@ -1,6 +1,6 @@
 // The other thing that the one on the stage shares, small over it. It's anywhere on the stage, and as big as the person
 // wants. Folded, it's a button in the stage's corner that opens it again where it was.
-import { App, Colours, FadesIn, Icon, Icons, Keyboard, Motion, Press, Sizes, Space } from "@design";
+import { App, Colours, FadesIn, Icon, Icons, Keyboard, Motion, Press, Pressed, Sizes, Space } from "@design";
 import { RoomSizes, Watching } from "watching.slint";
 import { Glass, RoundButton } from "controls.slint";
 import { Video } from "video.slint";
@@ -103,6 +103,12 @@ export component Corner inherits Rectangle {
         root.steps = false;
         Watching.set-corner(across, down, root.wide / root.whole);
     }
+    function swaps() {
+        // The other one is in its place after the first of two quick clicks.
+        if !Pressed.again {
+            Watching.pick(Watching.corner);
+        }
+    }
     function step(across: float, down: float, size: float) {
         root.steps = true;
         Watching.set-corner(clamp(Watching.corner-across + across, 0, 1), clamp(Watching.corner-down + down, 0, 1), clamp(Watching.corner-size + size, root.least / root.whole, root.most / root.whole));
@@ -164,7 +170,7 @@ export component Corner inherits Rectangle {
             corner: root.border-radius;
             moves: true;
             cursor: self.moving ? MouseCursor.grabbing : MouseCursor.grab;
-            done => { Watching.pick(Watching.corner); }
+            done => { root.swaps(); }
             let-go(x, y) => { root.keep(); }
             key(event) => {
                 if event.text == Key.LeftArrow || event.text == Key.RightArrow {
@@ -244,7 +250,7 @@ export component Corner inherits Rectangle {
             spacing: Space.tiny * root.part;
             opacity: root.near && !root.folding ? 1 : 0;
             animate opacity { duration: Motion.touch; }
-            Glass { tall: 24px; width: self.height; swap := RoundButton { size: 22px; icon-size: Sizes.icon-small; icon: Icons.swap; name: @tr("Swap with the stage"); clicked => { Watching.pick(Watching.corner); } } }
+            Glass { tall: 24px; width: self.height; swap := RoundButton { size: 22px; icon-size: Sizes.icon-small; icon: Icons.swap; name: @tr("Swap with the stage"); clicked => { root.swaps(); } } }
             Glass { tall: 24px; width: self.height; fold := RoundButton { size: 22px; icon-size: Sizes.icon-small; icon: Icons.minus; name: @tr("Minimize"); clicked => { root.fold(); } } }
         }
     }

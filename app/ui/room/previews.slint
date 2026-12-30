@@ -1,6 +1,6 @@
 // Under the stage: a small picture of every stream, to put on the stage, or beside what's there.
-import { App, Colours, Dashes, FadesIn, Icon, Icons, Initials, Motion, Press, Sizes, Space, Type, Words } from "@design";
-import { Moving, PersonAt, RoomSizes, RowPlace, SmallStream, Watching } from "watching.slint";
+import { App, Colours, Dashes, FadesIn, Icon, Icons, Initials, Motion, Press, Pressed, Sizes, Space, Type, Words } from "@design";
+import { Moving, PersonAt, RoomSizes, RowPlace, SmallStream, TileAt, Watching } from "watching.slint";
 import { FullMark, Glass, RoundButton, Sound, StreamSettings } from "controls.slint";
 import { Video } from "video.slint";
 import { Sharing } from "../sharing.slint";
@@ -11,9 +11,10 @@ component Small inherits Rectangle {
     // The other thing they share is being taken here, and goes behind it.
     in property <bool> joined;
     in property <bool> joins-now;
-    // It's being taken to the stage: how far down this place in the window is over it.
-    in property <length> stage-foot;
-    private property <bool> over-stage: press.moving && self.absolute-position.y + press.moved-y + self.height / 2 < root.stage-foot;
+    // The stage, in the window. The mouse has to be on it for the stage to take this one.
+    in property <TileAt> stage;
+    private property <bool> over-stage: press.moving && press.at-x >= root.stage.x && press.at-x < root.stage.x + root.stage.width
+        && press.at-y >= root.stage.y && press.at-y < root.stage.y + root.stage.height;
     changed over-stage => { root.over(root.over-stage); }
     function over(on: bool) {
         if on {
@@ -106,7 +107,11 @@ component Small inherits Rectangle {
         off: Watching.looks;
         corner: RoomSizes.tile-corner * root.part;
         moves: true;
-        done => { Watching.pick(root.stream.id); }
+        done => {
+            if !Pressed.again {
+                Watching.pick(root.stream.id);
+            }
+        }
         // How loud they are for me, as in the list.
         right(x, y) => {
             if !root.mine && !Watching.looks {
@@ -114,7 +119,8 @@ component Small inherits Rectangle {
             }
         }
         let-go(x, y) => {
-            if self.absolute-position.y + y < root.stage-foot {
+            // What the stage said is what it does.
+            if root.over-stage {
                 Watching.add(root.stream.id);
             }
             root.over(false);
@@ -150,7 +156,11 @@ component Small inherits Rectangle {
             right := HorizontalLayout {
                 padding: Space.hair * root.part;
                 spacing: root.stream.behind != "" ? Space.hair * root.part : 0px;
-                swap := RoundButton { visible: root.stream.behind != ""; width: root.stream.behind != "" ? self.size * root.part : 0px; size: RoomSizes.pill-small-face; icon-size: Sizes.icon-small; icon: Icons.swap; name: root.stream.camera ? @tr("Watch {}'s screen", root.stream.name) : @tr("Watch {}'s camera", root.stream.name); clicked => { Watching.pick(root.stream.behind); } }
+                swap := RoundButton { visible: root.stream.behind != ""; width: root.stream.behind != "" ? self.size * root.part : 0px; size: RoomSizes.pill-small-face; icon-size: Sizes.icon-small; icon: Icons.swap; name: root.stream.camera ? @tr("Watch {}'s screen", root.stream.name) : @tr("Watch {}'s camera", root.stream.name); clicked => {
+                        if !Pressed.again {
+                            Watching.pick(root.stream.behind);
+                        }
+                    }  }
                 many := RoundButton { size: RoomSizes.pill-small-face; icon-size: Sizes.icon-small; icon: Icons.tiles; name: Watching.many ? @tr("Add {} to multi-view", root.inside) : @tr("Watch {} side by side with the stage", root.inside); clicked => { Watching.add(root.stream.id); } }
             }
         }
@@ -174,7 +184,8 @@ component Awaits inherits Rectangle {
 }
 
 export component Previews inherits Rectangle {
-    in property <length> stage-foot;
+    // Where it is, in the window.
+    in property <TileAt> stage;
     // One is being taken off the stage: its place opens here, and the others move aside.
     in property <bool> awaits;
     in property <string> awaited;
@@ -223,7 +234,7 @@ export component Previews inherits Rectangle {
                 joins-now: root.over-place;
                 stream: stream;
                 moving: Watching.small-moving[index];
-                stage-foot: root.stage-foot;
+                stage: root.stage;
                 is-over(name) => { root.over-name = name; }
             }
         }

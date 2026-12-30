@@ -127,6 +127,8 @@ component Big inherits Placed {
     // It's being taken back to the row: where the mouse is, in the window.
     callback takes(x: length, y: length);
     callback let-go(done: bool);
+    // Once for each press: one that Escape put back isn't taken again by the same one.
+    private property <bool> can-go;
     private property <bool> taken: Watching.taken == root.stream.id && !root.stream.leaves;
     private property <bool> alone: !Watching.many;
     // It comes from this PC: the video server sends nobody their own.
@@ -150,7 +152,8 @@ component Big inherits Placed {
         changed mouse-x => { root.stirs(); }
         changed mouse-y => { root.stirs(); }
         moved => {
-            if !root.alone && !root.taken && self.pressed && (abs(self.mouse-x - self.pressed-x) > Sizes.drags || abs(self.mouse-y - self.pressed-y) > Sizes.drags) {
+            if !root.alone && root.can-go && self.pressed && (abs(self.mouse-x - self.pressed-x) > Sizes.drags || abs(self.mouse-y - self.pressed-y) > Sizes.drags) {
+                root.can-go = false;
                 Watching.taken = root.stream.id;
             }
             if root.taken {
@@ -158,6 +161,9 @@ component Big inherits Placed {
             }
         }
         pointer-event(event) => {
+            if event.kind == PointerEventKind.down && event.button == PointerEventButton.left {
+                root.can-go = true;
+            }
             // How loud they are for me, as in the list.
             if event.kind == PointerEventKind.down && event.button == PointerEventButton.right && !root.mine {
                 PersonAt.open({ code: root.stream.code, tag: root.stream.tag, name: root.stream.name, initials: root.stream.initials, picture: root.stream.face }, root.stream.id, self.at-x(), self.at-y());
@@ -274,6 +280,27 @@ export component Stage inherits Rectangle {
         }
     }
     rests := Timer { running: root.moved; interval: RoomSizes.rests; triggered => { root.moved = false; } }
+    // While one is being taken the keyboard is here: Escape puts it back.
+    keys := FocusScope {
+        width: 0px;
+        height: 0px;
+        focus-on-click: false;
+        focus-on-tab-navigation: false;
+        key-pressed(event) => {
+            if event.text == Key.Escape && Watching.taken != "" {
+                root.landed = false;
+                Watching.taken = "";
+                return accept;
+            }
+            reject
+        }
+    }
+    private property <bool> takes: root.taken >= 0;
+    changed takes => {
+        if root.takes {
+            keys.focus();
+        }
+    }
     // Every light is behind every picture.
     for stream[index] in Watching.big: Glow {
         nth: index;
