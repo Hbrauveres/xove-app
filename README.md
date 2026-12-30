@@ -53,7 +53,7 @@ Someone new asks to join, with a message or none, and waits for an admin's answe
 
 ## My rooms
 
-`app/src/rooms.rs` keeps the bar on the left and Home as `Now` says: favorites first, then the rooms I own, then the rest. Only what changed is redrawn, so a room that stays keeps its place and the keyboard. A picture is read once, away from the window; one that couldn't be read is tried again when the connection comes back. `app/src/trail.rs` remembers what showed, for the arrows and the mouse's side buttons: going back never enters or leaves a room, and a room that's gone is skipped.
+`app/src/rooms.rs` keeps the bar on the left and Home as `Now` says: favorites first, then the rooms I own, then the rest. Only what changed is redrawn, so a room that stays keeps its place and the keyboard. A picture is read once, away from the window; one that couldn't be read is tried again after 5 seconds, then after longer and longer waits, five times at most, and when the connection comes back. The last 40 that don't show any more stay in memory, for when they show again. `app/src/trail.rs` remembers what showed, for the arrows and the mouse's side buttons: going back never enters or leaves a room, and a room that's gone is skipped.
 
 `app/src/room_settings.rs` makes a room, and has what its Owner changes: the picture and the name, who can ask to join, and its people. It asks the API away from the window and says a no where it was asked, or in a toast. What someone else changes meanwhile shows, except over what's being written. `room_picture.rs` is the square a room's picture is placed in; `placing.rs` is what it shares with my own picture and banner. `rows.rs` keeps a list on the screen as the news say, touching only what changed.
 
