@@ -66,6 +66,8 @@ component Row inherits Rectangle {
     changed at => { self.mark(); }
 
     private property <color> ink: root.entry.bad ? Colours.bad-words : Colours.text;
+    // Its quieter words light up with it: muted ones are too dim there.
+    private property <color> quiet: root.at ? Colours.text-mid : Colours.text-muted;
     private property <bool> has-mark: root.entry.kind == EntryKind.option || root.entry.icon.lines != "";
     private property <length> text-x: Space.normal + (root.has-mark ? Sizes.icon + Space.normal : 0px);
     private property <length> end-wide: root.entry.kind == EntryKind.toggle ? Sizes.toggle
@@ -108,7 +110,7 @@ component Row inherits Rectangle {
         if root.entry.under != "": Words {
             text: root.entry.under;
             style: Type.small;
-            color: Colours.text-muted;
+            color: root.quiet;
             overflow: elide;
         }
     }
@@ -118,7 +120,7 @@ component Row inherits Rectangle {
         visible: root.entry.value == "" && root.entry.kind != EntryKind.toggle;
         text: root.entry.note;
         style: Type.small;
-        color: Colours.text-muted;
+        color: root.quiet;
     }
 
     Rectangle {

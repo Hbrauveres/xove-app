@@ -240,7 +240,7 @@ fn next(dice: &mut Dice, room: &Watched, last: &mut Vec<String>) -> Op {
     match dice.up_to(20) {
         0..=6 => {
             let mut all = buttons(&room.window);
-            all.retain(|(name, _)| !["Close", "Minimize", "Maximize", "Restore"].contains(&name.as_str()));
+            all.retain(|(name, _)| !name.ends_with(" window"));
             let Some((name, [x, y, w, h])) = dice.one_of(&all) else {
                 return Op::Home;
             };

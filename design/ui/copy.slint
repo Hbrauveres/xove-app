@@ -4,6 +4,8 @@ import { Motion } from "tokens.slint";
 
 export component CopyButton inherits Rectangle {
     in property <string> text: @tr("Copy");
+    // As a button's.
+    in property <string> name: root.text;
     in property <string> copies;
     in property <ButtonKind> kind: ButtonKind.plain;
     private property <bool> did;
@@ -22,6 +24,7 @@ export component CopyButton inherits Rectangle {
     button := Button {
         width: 100%;
         text: root.did ? @tr("Copied") : root.text;
+        name: root.did ? self.text : root.name;
         kind: root.kind;
         clicked => { root.copy(); }
     }

@@ -118,6 +118,7 @@ export component ColourRow inherits Rectangle {
         VerticalLayout {
             alignment: center;
             Slider {
+                part: Scene.part;
                 name: @tr("Colour {}'s strength", root.number);
                 value: root.strength;
                 most: 100;

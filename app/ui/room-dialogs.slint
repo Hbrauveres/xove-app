@@ -1,5 +1,5 @@
 // Everything about a room that's asked in a dialog: making one, its picture, and what can't be undone.
-import { Button, ButtonKind, Colours, Dialog, Field, Pill, Problem, RailRoom, Space, Toggle, Type, Words } from "@design";
+import { Button, ButtonKind, Colours, Dialog, Field, Pill, Problem, RailRoom, Space, Toggle, Type, Words, WrappedWords } from "@design";
 import { PlaceRoomPicture, RoomPicture } from "room-picture.slint";
 import { Asks, Member, RoomSettings } from "room-settings.slint";
 
@@ -129,7 +129,7 @@ export component RoomDialogs inherits Rectangle {
         confirmed => { root.delete-room(); }
         VerticalLayout {
             spacing: Space.snug;
-            Words { text: @tr("Type {} to confirm", root.room.name); style: Type.field-strong; color: Colours.text-mid; horizontal-alignment: left; overflow: elide; }
+            WrappedWords { text: @tr("Type {} to confirm", root.room.name); style: Type.field-strong; color: Colours.text-mid; }
             Field { name: @tr("Type {} to confirm", root.room.name); text <=> root.typed; }
         }
     }
@@ -151,7 +151,7 @@ export component RoomDialogs inherits Rectangle {
         confirmed => { RoomSettings.hand-over(root.who.code); }
         VerticalLayout {
             spacing: Space.snug;
-            Words { text: @tr("Type {} to confirm", root.room.name); style: Type.field-strong; color: Colours.text-mid; horizontal-alignment: left; overflow: elide; }
+            WrappedWords { text: @tr("Type {} to confirm", root.room.name); style: Type.field-strong; color: Colours.text-mid; }
             Field { name: @tr("Type {} to confirm", root.room.name); text <=> root.typed; }
         }
     }

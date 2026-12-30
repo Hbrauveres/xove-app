@@ -1179,7 +1179,7 @@ pub mod tests {
             }])));
             settings.set_page(SettingsPage::Members);
             settle();
-            assert_eq!(shows_a_picture("", "Remove", "Remove Rafa from Sofá?"), with);
+            assert_eq!(shows_a_picture("", "Remove Rafa", "Remove Rafa from Sofá?"), with);
             assert_eq!(
                 shows_a_picture(
                     "Rafa's role: Member",

@@ -98,8 +98,10 @@ component PanelInside inherits VerticalLayout {
         LinkLine { horizontal-stretch: 1; text: Invites.link; }
         VerticalLayout { alignment: center; copies := CopyButton { copies: Invites.link; } }
     }
-    if Invites.failed != "": Problem { text: Invites.failed; }
-    Button { kind: ButtonKind.plain; text: @tr("Manage invites"); clicked => { root.manage(); } }
+    VerticalLayout {
+        Problem { text: Invites.failed; under: Space.snug; }
+        Button { kind: ButtonKind.plain; text: @tr("Manage invites"); clicked => { root.manage(); } }
+    }
 }
 
 // It hangs from the room's name.
@@ -131,6 +133,28 @@ export component InvitePanel inherits Rectangle {
                 root.manage();
             }
         }
+    }
+}
+
+// A list couldn't be read. Its place opens and closes, and it keeps its words until it's closed.
+export component NotRead inherits Opens {
+    in property <string> text;
+    in property <length> above;
+    callback again();
+    private property <string> last;
+    on: root.text != "";
+    init => { root.last = root.text; }
+    changed text => {
+        if root.text != "" {
+            root.last = root.text;
+        }
+    }
+    HorizontalLayout {
+        alignment: start;
+        spacing: Space.normal;
+        padding-top: root.above;
+        VerticalLayout { alignment: center; Words { text: root.last; style: Type.field; color: Colours.text-mid; accessible-role: AccessibleRole.text; accessible-label: self.text; } }
+        Button { text: @tr("Try again"); clicked => { root.again(); } }
     }
 }
 
@@ -261,13 +285,7 @@ export component InvitesPage inherits VerticalLayout {
         }
     }
 
-    if Invites.not-read != "": HorizontalLayout {
-        alignment: start;
-        spacing: Space.normal;
-        padding-top: Space.page;
-        VerticalLayout { alignment: center; Words { text: Invites.not-read; style: Type.field; color: Colours.text-mid; accessible-role: text; accessible-label: self.text; } }
-        Button { text: @tr("Try again"); kind: ButtonKind.plain; clicked => { Invites.read(); } }
-    }
+    NotRead { text: Invites.not-read; above: Space.page; again => { Invites.read(); } }
 
     Group {
         name: @tr("Asked to join");
@@ -277,8 +295,8 @@ export component InvitesPage inherits VerticalLayout {
             name: one.name;
             Who { horizontal-stretch: 1; name: one.name; under: one.message != "" ? one.message : one.tag; is-code: one.message == ""; initials: one.initials; picture: one.picture; }
             Words { text: one.since; style: Type.sized(Type.small, App.part); color: Colours.text-muted; }
-            VerticalLayout { alignment: center; Button { text: @tr("Decline"); off: Invites.busy-with != ""; clicked => { Invites.answer(one.code, false); } } }
-            VerticalLayout { alignment: center; Button { text: @tr("Let in"); kind: ButtonKind.main; off: Invites.busy-with != ""; clicked => { Invites.answer(one.code, true); } } }
+            VerticalLayout { alignment: center; Button { text: @tr("Decline"); name: @tr("Decline {}", one.name); off: Invites.busy-with != ""; clicked => { Invites.answer(one.code, false); } } }
+            VerticalLayout { alignment: center; Button { text: @tr("Let in"); name: @tr("Let in {}", one.name); kind: ButtonKind.main; off: Invites.busy-with != ""; clicked => { Invites.answer(one.code, true); } } }
         }
     }
     Group {
@@ -289,8 +307,8 @@ export component InvitesPage inherits VerticalLayout {
             name: one.code != "" ? one.code : @tr("An invite by {}", one.by);
             Who { horizontal-stretch: 1; name: one.by; under: one.code; is-code: true; initials: one.by-initials; picture: one.by-picture; }
             Words { text: one.says; style: Type.sized(Type.small, App.part); color: Colours.text-mid; accessible-role: text; accessible-label: self.text; }
-            if one.link != "": VerticalLayout { alignment: center; CopyButton { text: @tr("Copy link"); copies: one.link; } }
-            VerticalLayout { alignment: center; Button { text: @tr("Revoke"); off: Invites.busy-with != ""; clicked => { Invites.revoke(one.id); } } }
+            if one.link != "": VerticalLayout { alignment: center; CopyButton { text: @tr("Copy link"); name: @tr("Copy link of {}", one.code); copies: one.link; } }
+            VerticalLayout { alignment: center; Button { text: @tr("Revoke"); name: one.code != "" ? @tr("Revoke {}", one.code) : @tr("Revoke an invite by {}", one.by); off: Invites.busy-with != ""; clicked => { Invites.revoke(one.id); } } }
         }
     }
     Group {

@@ -113,12 +113,21 @@ export component RoleChip inherits Rectangle {
 export component Problem inherits Rectangle {
     in property <string> text;
     private property <string> last;
+    // How far what's under it is. It opens with its place.
+    in property <length> under;
+    // One that's made with its words opens too.
+    private property <float> made: 0;
     private property <bool> open: root.text != "";
-    height: root.open ? words.preferred-height + Space.small : 0px;
-    opacity: root.open ? 1 : 0;
+    private property <length> tall: root.open ? words.preferred-height + Space.small + root.under : 0px;
+    private property <float> seen: root.open ? 1 : 0;
+    height: root.tall * root.made;
+    opacity: root.seen * root.made;
     clip: true;
-    animate height, opacity { duration: Motion.arrive; easing: ease-out; }
-    init => { root.last = root.text; }
+    animate tall, seen, made { duration: Motion.arrive; easing: ease-out; }
+    init => {
+        root.last = root.text;
+        root.made = 1;
+    }
     // It keeps its words until it's closed.
     changed text => {
         if root.text != "" {

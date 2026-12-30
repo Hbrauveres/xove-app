@@ -125,3 +125,42 @@ fn every_icon_of_the_design_is_there() {
         );
     }
 }
+
+/// Of a colour's six digits, as WCAG has it.
+fn light(colour: &str) -> f64 {
+    let part = |at: usize| {
+        let part = f64::from(u8::from_str_radix(&colour[at..at + 2], 16).unwrap()) / 255.0;
+        if part <= 0.04045 {
+            part / 12.92
+        } else {
+            ((part + 0.055) / 1.055).powf(2.4)
+        }
+    };
+    0.2126 * part(0) + 0.7152 * part(2) + 0.0722 * part(4)
+}
+
+#[test]
+fn quieter_words_can_be_read_on_what_they_sit_on() {
+    let tokens = fs::read_to_string(ui().join("tokens.slint")).unwrap();
+    let value = |name: &str, which: &str| {
+        let line = tokens
+            .lines()
+            .find(|line| line.contains(&format!("> {name}: ")))
+            .unwrap();
+        let after = line.split(&format!("{which}: ")).nth(1).unwrap();
+        after.trim_start_matches('#')[..6].to_owned()
+    };
+    let contrast = |ink: &str, behind: &str| (light(ink) + 0.05) / (light(behind) + 0.05);
+    let (muted, mid) = (value("text-muted", "text-muted"), value("text-mid", "text-mid"));
+    // At rest they're muted, and on what's lit they light up too.
+    for (ink, name, which) in [
+        (&muted, "ground", "ground"),
+        (&muted, "panel", "panel"),
+        (&muted, "raised-shades", "rest"),
+        (&mid, "high-shades", "rest"),
+        (&mid, "raised-shades", "pointed"),
+    ] {
+        let seen = contrast(ink, &value(name, which));
+        assert!(seen >= 4.5, "{ink} on {name}, {which}: {seen:.1}");
+    }
+}

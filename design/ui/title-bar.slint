@@ -226,9 +226,9 @@ export component TitleBar inherits Rectangle {
         }
         for button in [WindowButton.minimize, WindowButton.maximize, WindowButton.close]: BarButton {
             button: button;
-            name: button == WindowButton.minimize ? @tr("Minimize")
-                : button == WindowButton.close ? @tr("Close")
-                : root.maximized ? @tr("Restore") : @tr("Maximize");
+            name: button == WindowButton.minimize ? @tr("Minimize window")
+                : button == WindowButton.close ? @tr("Close window")
+                : root.maximized ? @tr("Restore window") : @tr("Maximize window");
             maximized: root.maximized;
             pointed: root.pointed == button;
             pressed: root.pointed == button && root.pressed;

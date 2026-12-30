@@ -5,7 +5,7 @@ import { Floating, Panel } from "floating.slint";
 import { Icons } from "icons.slint";
 import { Keyboard } from "press.slint";
 import { Toasts, ToastView } from "toast.slint";
-import { Words } from "words.slint";
+import { WrappedWords } from "words.slint";
 
 // Asks before doing something. It goes straight inside the window, and covers it.
 // What's written inside it is its content. Its first field starts with the keyboard.
@@ -198,7 +198,8 @@ export component Dialog inherits Rectangle {
                                 alignment: center;
                                 spacing: Space.hair;
                                 horizontal-stretch: 1;
-                                Words { text: root.title; style: Type.dialog-title; overflow: elide; }
+                                // The whole question, on as many lines as it takes.
+                                WrappedWords { text: root.title; style: Type.dialog-title; }
                                 if root.effect != "": Text {
                                     text: root.effect;
                                     wrap: word-wrap;

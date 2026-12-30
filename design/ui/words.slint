@@ -30,6 +30,23 @@ export component Words {
     }
 }
 
+// The same, going on to another line instead of ending in "…".
+export component WrappedWords inherits VerticalLayout {
+    in property <string> text;
+    in property <TextStyle> style: Type.text;
+    in property <brush> color: Colours.text;
+    Text {
+        text: root.text;
+        wrap: word-wrap;
+        font-family: root.style.family;
+        font-size: root.style.size;
+        font-weight: root.style.weight;
+        letter-spacing: root.style.spacing;
+        color: root.color;
+        accessible-role: none;
+    }
+}
+
 // A section's name, in small capitals.
 export component Label inherits Words {
     in property <string> name;

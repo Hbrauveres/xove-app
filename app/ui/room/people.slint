@@ -9,6 +9,7 @@ import { FoldButton, RoundButton } from "controls.slint";
 component Lines inherits Rectangle {
     in property <[string]> lines;
     in property <int> nth;
+    in property <color> ink: Colours.text-muted;
     private property <int> at;
     private property <bool> begun;
     height: RoomSizes.person-line * App.part;
@@ -22,7 +23,7 @@ component Lines inherits Rectangle {
         animate y, opacity { duration: Motion.arrive; easing: ease-out; }
         text: line;
         style: Type.sized(Type.small, App.part);
-        color: Colours.text-muted;
+        color: root.ink;
         horizontal-alignment: left;
         overflow: elide;
     }
@@ -196,6 +197,8 @@ component Me inherits Rectangle {
     callback sign-out();
     private property <float> part: App.part;
     private property <length> out: root.folded ? 0px : Space.snug * root.part;
+    // Faded, muted words couldn't be read.
+    private property <color> ink: root.dim ? Colours.text : Colours.text-muted;
     height: RoomSizes.face * root.part;
     accessible-role: button;
     accessible-label: @tr("{}, your menu", Watching.me.name);
@@ -234,9 +237,9 @@ component Me inherits Rectangle {
                 alignment: start;
                 spacing: Space.tiny * root.part;
                 Words { text: Watching.me.name; style: Type.sized(Type.subheading, root.part); overflow: elide; }
-                Words { text: @tr("you"); style: Type.sized(Type.small, root.part); color: Colours.text-muted; }
+                Words { text: @tr("you"); style: Type.sized(Type.small, root.part); color: root.ink; }
             }
-            Lines { lines: Watching.me.lines; }
+            Lines { lines: Watching.me.lines; ink: root.ink; }
         }
     }
 }

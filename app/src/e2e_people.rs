@@ -271,6 +271,34 @@ fn a_menu_stays_with_its_person_when_someone_above_them_leaves() {
 }
 
 #[test]
+fn the_keyboard_opens_the_menu_of_whoever_it_is_on() {
+    let room = There::new();
+    room.show(&now("BIA screen,LEO camera", &["BIA", "LEO", "RAFA"]));
+    for (name, menu) in [("Leo, live", "Mute Leo for me"), ("Rafa", "Mute Rafa for me")] {
+        // Of someone live too, whose press shows their stream.
+        for shift in [false, true] {
+            click(&room.window, name, PointerEventButton::Left);
+            if room.says(menu) {
+                key(&room.window, Key::Escape);
+            }
+            let shifts: SharedString = Key::Shift.into();
+            if shift {
+                (room.window.window()).dispatch_event(WindowEvent::KeyPressed { text: shifts.clone() });
+            }
+            key(&room.window, if shift { Key::F10 } else { Key::Menu });
+            if shift {
+                room.window
+                    .window()
+                    .dispatch_event(WindowEvent::KeyReleased { text: shifts });
+            }
+            assert!(room.says(menu), "{menu}, shift: {shift}");
+            key(&room.window, Key::Escape);
+            assert!(!room.says(menu));
+        }
+    }
+}
+
+#[test]
 fn someone_who_leaves_takes_their_menu_and_the_next_one_still_opens() {
     let room = There::new();
     room.show(&now("", &["BIA", "LEO"]));

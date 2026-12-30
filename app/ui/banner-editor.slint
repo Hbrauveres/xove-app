@@ -212,6 +212,7 @@ export component PlaceBanner inherits VerticalLayout {
                 VerticalLayout {
                     alignment: center;
                     Slider {
+                        part: Scene.part;
                         name: @tr("Zoom");
                         value: PictureEditor.zoom;
                         least: 1;

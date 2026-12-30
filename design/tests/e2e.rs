@@ -168,7 +168,6 @@ fn a_problem_that_is_always_there_opens_its_place_little_by_little() {
 }
 
 #[test]
-#[ignore = "to fix: DESIGN-F3"]
 fn a_problem_made_only_when_there_is_one_also_opens_little_by_little() {
     let open = Open::moving(MotionPreference::NoPreference);
     let first = open.window.get_under_made();
@@ -290,6 +289,22 @@ fn a_dialog_asked_for_many_times_is_one_and_answers_once() {
         (open.did(), open.there("Delete room")),
         (vec!["deleted".to_owned()], false)
     );
+}
+
+#[test]
+fn a_question_too_long_for_one_line_goes_on_to_another() {
+    let open = Open::new();
+    let mut tall = |asks: &str| {
+        open.window.set_asks(asks.into());
+        open.window.invoke_ask();
+        open.settle();
+        let tall = open.piece(asks).size().height;
+        open.key(Key::Escape);
+        tall
+    };
+    let one = tall("Delete Sofá?");
+    let two = tall("Transfer Noite de Jogos to Mariana Albuquerque?");
+    assert!(two > one + 10.0, "{one} {two}");
 }
 
 #[test]
