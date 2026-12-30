@@ -263,7 +263,16 @@ component Named inherits HorizontalLayout {
     alignment: start;
     spacing: Space.snug * App.part;
     Label { name: root.text; style: Type.sized(Type.label, App.part); }
-    VerticalLayout { alignment: center; Count { number: root.number; } }
+    // Nobody in that part, or not known yet: it says no number.
+    VerticalLayout {
+        alignment: center;
+        Count {
+            number: max(1, root.number);
+            opacity: root.number > 0 ? 1 : 0;
+            animate opacity { duration: Motion.touch; }
+            visible: self.opacity > 0;
+        }
+    }
 }
 
 // The column's own colour. It's apart: the stage's light falls on it, and what's written is over the light.
@@ -316,6 +325,12 @@ export component PeopleColumn inherits Rectangle {
     // I only look, and wait for nothing.
     private property <bool> snoops: Watching.stand == RoomStand.out || Watching.stand == RoomStand.full;
     private property <string> way-in: Way.says;
+    // The button that was pressed goes with the names, or comes back with them: the other one takes the keyboard.
+    private property <bool> hands-over;
+    function fold(folded: bool) {
+        root.hands-over = true;
+        Watching.set-folded(folded);
+    }
     function go-in() {
         Way.go();
     }
@@ -348,9 +363,15 @@ export component PeopleColumn inherits Rectangle {
         if !root.folded: Rectangle {
             height: (RoomSizes.top - RoomSizes.column-side + Space.snug) * root.part;
             FoldButton {
+                init => {
+                    if root.hands-over {
+                        root.hands-over = false;
+                        self.focus();
+                    }
+                }
                 x: parent.width - self.width;
                 y: Space.small * root.part;
-                clicked => { Watching.set-folded(true); }
+                clicked => { root.fold(true); }
             }
             Tile {
                 letters: root.letters;
@@ -406,7 +427,7 @@ export component PeopleColumn inherits Rectangle {
                         border-color: Colours.line;
                         background: Colours.raised;
                         accessible-role: text;
-                        accessible-label: @tr("{} of {} people", Watching.here, Watching.seats);
+                        accessible-label: Watching.seats > 0 ? @tr("{} of {} people", Watching.here, Watching.seats) : Watching.here == 1 ? @tr("1 person") : @tr("{} people", Watching.here);
                         HorizontalLayout {
                             padding-left: Space.snug * root.part;
                             padding-right: Space.snug * root.part;
@@ -426,6 +447,12 @@ export component PeopleColumn inherits Rectangle {
             HorizontalLayout {
                 alignment: center;
                 open := Tile {
+                    init => {
+                        if root.hands-over {
+                            root.hands-over = false;
+                            open-press.focus();
+                        }
+                    }
                     letters: root.letters;
                     picture: root.picture;
                     size: RoomSizes.room-folded;
@@ -433,7 +460,7 @@ export component PeopleColumn inherits Rectangle {
                     accessible-role: button;
                     accessible-label: @tr("Show the names");
                     accessible-action-default => { open-press.act(); }
-                    open-press := Press { corner: parent.border-radius; done => { Watching.set-folded(false); } }
+                    open-press := Press { corner: parent.border-radius; done => { root.fold(false); } }
                 }
             }
             HorizontalLayout {

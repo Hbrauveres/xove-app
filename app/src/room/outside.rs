@@ -37,6 +37,8 @@ pub struct Outside {
     covers: HashMap<Which, Cover>,
     /// The API couldn't tell. All that's known is what it says to every member.
     pub untold: bool,
+    /// The last time it was asked there was no answer.
+    pub failed: bool,
     pub view: View,
 }
 
@@ -54,6 +56,7 @@ impl Outside {
             room: None,
             covers: HashMap::new(),
             untold: false,
+            failed: false,
             view: View::default(),
         };
         (this, told)
@@ -63,7 +66,7 @@ impl Outside {
     pub fn open(&mut self, code: &str) {
         if self.code != code {
             self.code = code.into();
-            (self.room, self.asked, self.untold) = (None, None, false);
+            (self.room, self.asked, self.untold, self.failed) = (None, None, false, false);
             self.covers.clear();
             self.view = View::default();
         }
@@ -94,7 +97,7 @@ impl Outside {
 
     /// I'm in it now, and hear everything.
     pub fn joined(&mut self) {
-        (self.room, self.asked) = (None, None);
+        (self.room, self.asked, self.failed) = (None, None, false);
     }
 
     /// Asks when there's something new to know.
@@ -110,7 +113,7 @@ impl Outside {
         if self.link != Link::Live || self.asked.as_ref() == Some(&asks) {
             return;
         }
-        self.asked = Some(asks.clone());
+        (self.asked, self.failed) = (Some(asks.clone()), false);
         let (api, tell) = (self.api.clone(), self.tell.clone());
         self.work.spawn(async move {
             let look = api.look(&asks.code).await.ok();
@@ -118,11 +121,19 @@ impl Outside {
         });
     }
 
+    /// What wasn't answered is something new to know, if nothing newer was asked meanwhile.
+    pub fn ask_again(&mut self) {
+        if std::mem::take(&mut self.failed) {
+            self.asked = None;
+        }
+    }
+
     /// Of several that were asked only the last one counts.
     pub fn answered(&mut self, (asked, look): Answer) {
         if self.asked.as_ref() != Some(&asked) {
             return;
         }
+        self.failed = look.is_none();
         self.untold = look.is_none() && self.room.is_none();
         if let Some(look) = look {
             let covers = look.streams.iter().filter_map(|stream| {
