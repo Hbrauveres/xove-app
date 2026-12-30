@@ -162,7 +162,7 @@ impl Server for Seats {
         Ok(())
     }
     fn sign_out(&self) -> impl Future<Output = ()> + Send + 'static {
-        async {}
+        std::future::ready(())
     }
     fn session(&self) -> Option<String> {
         Some("first".into())
