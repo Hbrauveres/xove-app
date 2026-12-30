@@ -80,10 +80,10 @@ impl Freezes {
         else {
             return;
         };
-        if let Some(usual) = self.usual() {
-            if is_late(gap, usual) {
-                self.still.push_back((at, gap));
-            }
+        if let Some(usual) = self.usual()
+            && is_late(gap, usual)
+        {
+            self.still.push_back((at, gap));
         }
         if self.between.len() == USUAL {
             self.between.pop_front();
