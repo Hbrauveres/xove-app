@@ -645,7 +645,8 @@ impl Inside {
         } else {
             People::of(now, state.main())
         };
-        self.say(&watching, state, &all, looks);
+        let goes = !looks && self.last_one_goes(window, state.streams());
+        self.say(&watching, state, &all, looks, goes);
         let People { live, others, me } = all;
         let fill = |model: &VecModel<RoomPerson>, rows: Vec<Row>| {
             let rows = rows.into_iter().map(row).collect();
@@ -671,14 +672,19 @@ impl Inside {
         watching.set_waiting(seats.map_or(0, |seats| seats.waiting) as i32);
     }
 
+    /// Nobody shares any more, and the last one is on its way out, in squares. The stage stays for it.
+    fn last_one_goes(&self, window: &AppWindow, streams: &[Stream]) -> bool {
+        streams.is_empty() && self.0.models.big.row_count() > 0 && !Squares::get(window).get_plain()
+    }
+
     /// What the stage says while nothing plays on it.
-    fn say(&self, watching: &Watching, state: &State, people: &People, looks: bool) {
+    fn say(&self, watching: &Watching, state: &State, people: &People, looks: bool, goes: bool) {
         let live = !people.live.is_empty();
         let says = match watching.get_stand() {
             RoomStand::Waiting => StageSays::Waiting,
             RoomStand::Offered => StageSays::Offered,
             RoomStand::Full => StageSays::Full,
-            RoomStand::Inside if live => StageSays::Nothing,
+            RoomStand::Inside if live || goes => StageSays::Nothing,
             RoomStand::Inside => StageSays::Start,
             RoomStand::Out if !looks => StageSays::Nothing,
             RoomStand::Out if state.outside.room.is_some() && live => StageSays::Live,
@@ -724,8 +730,9 @@ impl Inside {
         }
         watching.set_many(view.is_many());
         watching.set_count(big.len() as i32);
-        watching.set_any(!streams.is_empty());
-        if streams.is_empty() || looks {
+        let any = !streams.is_empty() || self.last_one_goes(window, streams);
+        watching.set_any(any);
+        if !any || looks {
             watching.set_filled(false);
         }
         self.big_rows(window, state, view, &big, streams);
@@ -899,12 +906,19 @@ impl Inside {
             let before = which(&last.id).map_or(SHAPE, |last| shapes.of(&last));
             changes_shape = !are_near(before, shapes.of(&Which::from(*stream)));
             if !changes_shape {
+                let which = Which::from(*stream);
+                if self.0.screen.size(&which).is_none()
+                    && let Some(last) = big_moving.row_data(0)
+                {
+                    // Nothing of it came yet: what's there is the last one's.
+                    big_moving.set_row_data(0, Moving { shape: 0.0, ..last });
+                }
                 rows.set_row_data(0, self.big_row(state, stream, 0));
                 return;
             }
         }
         let had = rows.row_count();
-        let goes_in_squares = had > 1 && !plain;
+        let goes_in_squares = (had > 1 || streams.is_empty()) && !plain;
         let mut leaving = false;
         for (at, row) in rows.iter().enumerate() {
             if !row.leaves && big.iter().all(|stream| id(&Which::from(*stream)) != row.id) {
@@ -969,6 +983,10 @@ impl Inside {
                         on_cloth.remove(at);
                     }
                 }
+                if this.0.models.big.row_count() == 0 {
+                    // It was the last one, and what the stage says comes now.
+                    this.follow();
+                }
                 let Some(window) = this.0.window.upgrade() else {
                     return;
                 };
@@ -1003,6 +1021,7 @@ impl Inside {
             place: place as i32,
             leaves: false,
             ends: false,
+            cant_show: self.0.screen.cant_show(&which),
             stays: TileAt::default(),
             from: -1,
             from_of: 0,

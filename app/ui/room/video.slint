@@ -1,7 +1,7 @@
 // A stream's picture, whole and in its own shape.
-import { App, Colours, FadesIn, Sizes, Space, Type, Words } from "@design";
-import { Moving } from "watching.slint";
-import { Spinner } from "controls.slint";
+import { App, Colours, FadesIn, Motion, Sizes, Space, Type, Words } from "@design";
+import { Moving, RoomSizes } from "watching.slint";
+import { Glass, Spinner } from "controls.slint";
 
 export component Video inherits Rectangle {
     in property <Moving> moving;
@@ -36,19 +36,43 @@ export component Video inherits Rectangle {
         source: root.moving.squares;
         image-fit: fill;
     }
-    if root.moving.shape == 0 && root.loading != "" && !root.squared: FadesIn {
-        VerticalLayout {
-            alignment: center;
-            spacing: Space.wide * App.part;
-            if !root.rests: HorizontalLayout { alignment: center; Spinner { } }
+    // Its squares are enough for a moment. After that, over them, it says what's on its way.
+    private property <bool> waits: root.moving.shape == 0 && root.loading != "";
+    private property <bool> is-long;
+    changed waits => { root.is-long = false; }
+    Timer { running: root.waits && root.squared && !root.is-long; interval: RoomSizes.loads; triggered => { root.is-long = true; } }
+    private property <float> says: root.waits && (!root.squared || root.is-long) ? 1 : 0;
+    animate says { duration: Motion.touch; easing: ease-out; }
+    if root.says > 0 && !root.squared: VerticalLayout {
+        opacity: root.says;
+        alignment: center;
+        spacing: Space.wide * App.part;
+        if !root.rests: HorizontalLayout { alignment: center; Spinner { } }
+        Words {
+            text: root.loading;
+            style: Type.sized(Type.text, App.part);
+            color: Colours.text-mid;
+            horizontal-alignment: center;
+            overflow: elide;
+            accessible-role: text;
+            accessible-label: self.text;
+        }
+    }
+    if root.says > 0 && root.squared: Glass {
+        opacity: root.says;
+        width: min(line.preferred-width, root.width - 2 * Space.wide * App.part);
+        line := HorizontalLayout {
+            padding-left: Space.wide * App.part;
+            padding-right: Space.wide * App.part;
+            spacing: Space.snug * App.part;
+            if !root.rests: VerticalLayout { alignment: center; Spinner { size: Sizes.icon; } }
             Words {
                 text: root.loading;
-                style: Type.sized(Type.text, App.part);
-                color: Colours.text-mid;
-                horizontal-alignment: center;
+                style: Type.sized(Type.control, App.part);
                 overflow: elide;
                 accessible-role: text;
                 accessible-label: self.text;
+                accessible-live-region: polite;
             }
         }
     }

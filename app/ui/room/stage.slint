@@ -168,7 +168,7 @@ component Big inherits Placed {
     accessible-role: groupbox;
     accessible-label: Watching.looks ? @tr("{}, covered", root.their) : root.their;
 
-    Video { moving: root.mine && Sharing.covered ? { shape: 0 } : root.moving; corner: root.corner; loading: Watching.looks ? "" : root.mine && Sharing.covered ? @tr("You are sharing the screen this window is on") : root.mine ? @tr("You are sharing your screen") : @tr("Loading {}", root.their); rests: root.mine; }
+    Video { moving: root.mine && Sharing.covered ? { shape: 0 } : root.moving; corner: root.corner; loading: Watching.looks ? "" : root.mine && Sharing.covered ? @tr("You are sharing the screen this window is on") : root.mine ? @tr("You are sharing your screen") : root.stream.cant-show ? @tr("{} can't be shown", root.their) : @tr("Loading {}", root.their); rests: root.mine || root.stream.cant-show; }
 
     // Under the controls. What is left behind is dim.
     Rectangle { border-radius: root.corner; background: Colours.ground.with-alpha(root.taken ? 0.7 : 0); animate background { duration: Motion.touch; } }

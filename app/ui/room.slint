@@ -85,7 +85,7 @@ export component RoomPage inherits Rectangle {
         clip: false;
         private property <length> beside: root.filled ? 0px : column.x + column.width + RoomSizes.gap * root.part;
         private property <bool> has-row: !root.filled && Watching.small.length > 0;
-        private property <bool> switch: !root.filled && Watching.any && !Watching.looks;
+        private property <bool> switch: !root.filled && Watching.count > 0 && !Watching.looks;
         // With no small ones, those side by side have their row's place too, but for the switch.
         private property <bool> to-the-foot: Watching.many && !self.has-row;
         private property <length> foot: root.filled ? 0px : self.to-the-foot ? Sizes.rail-away * root.part : (RoomSizes.small-row + Space.snug) * root.part;

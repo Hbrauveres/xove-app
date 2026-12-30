@@ -96,7 +96,9 @@ fn right(room: &Watched, now: &Now, inside: bool) {
     );
     assert_eq!(ids.len(), state.view.big().len(), "the stage shows what's chosen");
     assert_eq!(watching.get_many(), state.view.is_many());
-    if live.is_empty() {
+    // The last one goes in squares first, wherever it is.
+    let goes = room.inside.0.models.big.row_count() > 0;
+    if live.is_empty() && !goes {
         assert!(!watching.get_filled(), "nothing fills the screen");
     }
     let small: Vec<_> = room

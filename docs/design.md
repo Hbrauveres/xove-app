@@ -164,6 +164,8 @@ What's drawn on the graphics card is in `scene/arrive.rs` and `arrive.wgsl`; how
 - **While it waits, a stream is still, even squares,** on the same lines as the cloth's. They never move by themselves. Without any colours of it yet they're nearly as dark as the room, and never grey.
 - **Once it runs, the squares grow into the picture,** in 0.9 s. Hidden waves decide which ones go first: they're only a map, and never seen.
 - **From one stream to another there's one ripple,** 0.38 s, from the small one that was pressed. There's always a picture: the small one, bigger, if the sharp one is late. Nobody waits for a flourish.
+- **One that's slow to come says so after a second,** over its squares, on dark glass: "Loading Bia's screen". One in a kind of video that this PC can't show says that instead: "Bia's screen can't be shown".
+- **The last one goes in squares too,** and only then come the words of an empty stage. In full screen, that's when it ends.
 - **When someone starts with nobody sharing, the cloth opens** where the stream will be, in the same waves.
 - **Its corners are cut in its own drawing,** not by Slint's `clip`. Slint keeps what's inside a round clip as a picture, and doesn't see that this one was drawn over in its place.
 - When Windows shows no animations, or without a graphics card, the picture is just there.

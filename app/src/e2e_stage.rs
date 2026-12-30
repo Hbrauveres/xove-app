@@ -740,7 +740,6 @@ fn a_mouse_that_moved_in_the_moment_the_stream_came_brings_them_too() {
 }
 
 #[test]
-#[ignore = "to fix: STAGE-F11"]
 fn the_last_stream_goes_in_squares_too() {
     let room = room("BIA screen", &["BIA"]);
     Squares::get(&room.window).set_plain(false);
@@ -753,6 +752,43 @@ fn the_last_stream_goes_in_squares_too() {
         "ends: {}, the stage shows: {}",
         row.ends,
         watching.get_any()
+    );
+    let says = "No one is sharing";
+    assert!(!room.says(says), "the words wait for it");
+    settle();
+    assert!(room.says(says) && !watching.get_any() && watching.get_big().row_count() == 0);
+}
+
+#[test]
+fn the_last_stream_goes_in_full_screen_before_full_screen_does() {
+    let room = room("BIA screen", &["BIA"]);
+    Squares::get(&room.window).set_plain(false);
+    press(&room.window, "Full screen");
+    settle();
+    room.inside
+        .show(&room.window, &now("", &["BIA"]), &Default::default());
+    mock_elapsed_time(Duration::from_millis(100));
+    slint::platform::update_timers_and_animations();
+    assert!(Watching::get(&room.window).get_filled());
+    settle();
+    assert!(!room.window.get_filled() && room.says("No one is sharing"));
+}
+
+#[test]
+fn one_that_starts_as_the_last_one_goes_takes_the_stage() {
+    let room = room("BIA screen", &["BIA", "LEO"]);
+    Squares::get(&room.window).set_plain(false);
+    for streams in ["", "LEO screen"] {
+        room.inside
+            .show(&room.window, &now(streams, &["BIA", "LEO"]), &Default::default());
+        mock_elapsed_time(Duration::from_millis(60));
+    }
+    settle();
+    let watching = Watching::get(&room.window);
+    assert!(watching.get_any() && !room.says("No one is sharing"));
+    assert_eq!(
+        (big(&room), watching.get_big().row_count()),
+        (vec!["LEO screen".to_owned()], 1)
     );
 }
 

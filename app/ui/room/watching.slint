@@ -30,6 +30,8 @@ export struct BigStream {
     leaves: bool,
     // It ended, and goes in squares.
     ends: bool,
+    // It comes in a kind of video that this PC can't show.
+    cant-show: bool,
     // Where it stays while it leaves.
     stays: TileAt,
     // It grows from its small picture: which of the row's, and of how many. -1: it's just there.
@@ -347,6 +349,8 @@ export global RoomSizes {
     out property <duration> glides: 350ms;
     // A new one comes when the others are nearly in their places.
     out property <duration> comes-after: 200ms;
+    // One that's slow to come says so after this long.
+    out property <duration> loads: 1s;
     out property <duration> turns: 7s;
     // The controls over a stream go this long after the mouse was still.
     out property <duration> rests: 2.5s;

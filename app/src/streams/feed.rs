@@ -14,7 +14,7 @@ use livekit::{
     },
 };
 use std::{
-    collections::HashMap,
+    collections::{HashMap, HashSet},
     sync::{
         Arc, Mutex, MutexGuard, PoisonError,
         atomic::{AtomicBool, Ordering::Relaxed},
@@ -95,6 +95,8 @@ const MINE_SMALL: (u32, u32) = (480, 270);
 struct Inside {
     newest: Mutex<HashMap<Which, Newest>>,
     freezes: Mutex<HashMap<Which, Freezes>>,
+    /// Those with a track that can't be decoded here.
+    cant: Mutex<HashSet<Which>>,
     card: Mutex<Option<Card>>,
     tell: Mutex<Option<Tell>>,
     /// Where streams are shown now.
@@ -139,6 +141,15 @@ impl Feeds {
         open(&self.0.newest).get(which).map(|newest| newest.size)
     }
 
+    fn cant(&self, which: &Which) {
+        open(&self.0.cant).insert(which.clone());
+    }
+
+    /// Another track of the same one may do, so it counts only while nothing of it came.
+    pub fn cant_show(&self, which: &Which) -> bool {
+        open(&self.0.cant).contains(which) && self.size(which).is_none()
+    }
+
     /// The tracks that have a picture already.
     pub fn plays(&self, track: &str) -> bool {
         open(&self.0.newest).values().any(|newest| newest.track == track)
@@ -163,6 +174,7 @@ impl Feeds {
     /// Only these are still there.
     pub fn keep(&self, still: impl Fn(&Which) -> bool) {
         let mine = open(&self.0.mine).which.clone();
+        open(&self.0.cant).retain(&still);
         open(&self.0.newest).retain(|which, _| still(which) || mine.as_ref() == Some(which));
         // A stream that didn't keep up is remembered while it's there.
         let there = open(&self.0.newest);
@@ -324,7 +336,10 @@ pub(super) fn decode_as(
                 EncodedVideoCodec::H264 => Codec::H264,
                 EncodedVideoCodec::VP9 => Codec::Vp9,
                 EncodedVideoCodec::AV1 => Codec::Av1,
-                _ => continue,
+                _ => {
+                    feeds.cant(&which);
+                    continue;
+                }
             };
             let size = [frame.width, frame.height];
             let mut made = false;
@@ -350,6 +365,7 @@ pub(super) fn decode_as(
                     if fails <= FAILS {
                         eprintln!("A video can't be decoded ({codec:?}): {error}");
                     } else {
+                        feeds.cant(&which);
                         thread::sleep(RESTS);
                     }
                     decoder = None;
@@ -425,6 +441,23 @@ pub mod tests {
             rows,
         };
         feeds.came(which, "grey", true, Picture { size, what });
+    }
+
+    /// Nothing here opens what's sent as this one.
+    pub fn unknown(feeds: &Feeds, which: &Which) {
+        feeds.cant(which);
+    }
+
+    #[test]
+    fn one_that_cant_be_decoded_is_said_until_something_of_it_shows_or_it_ends() {
+        let (feeds, bia) = (Feeds::default(), Which::new("BIA", Kind::Screen));
+        assert!(!feeds.cant_show(&bia));
+        feeds.cant(&bia);
+        assert!(feeds.cant_show(&bia));
+        feeds.came(&bia, "small", false, picture([1280, 720]));
+        assert!(!feeds.cant_show(&bia), "its other track does");
+        feeds.clear();
+        assert!(!feeds.cant_show(&bia));
     }
 
     fn picture(size: [u32; 2]) -> Picture {
