@@ -73,7 +73,7 @@ pub struct Screen {
 }
 
 /// The windows a person would say are open, the one on top first. Never Xovê's own. `even` is there while it's minimised
-/// too, as one that's shared already.
+/// or on another desktop too, as one that's shared already.
 pub fn windows(even: Option<WindowId>) -> Vec<Window> {
     // SAFETY: only our own number.
     let own = unsafe { GetCurrentProcessId() };
@@ -165,12 +165,12 @@ fn all_windows() -> Vec<WindowId> {
 }
 
 /// Whether it's one that Alt+Tab shows, with something to capture.
-fn offered(id: WindowId, even_minimised: bool) -> bool {
+fn offered(id: WindowId, even_away: bool) -> bool {
     let window = id.handle();
     let (mut cloaked, mut at) = (0u32, RECT::default());
     // SAFETY: questions about a window that may be gone, answered in what's ours.
     unsafe {
-        if !IsWindowVisible(window).as_bool() || (IsIconic(window).as_bool() && !even_minimised) {
+        if !IsWindowVisible(window).as_bool() || (IsIconic(window).as_bool() && !even_away) {
             return false;
         }
         // On another desktop, or an app that Windows keeps asleep.
@@ -178,7 +178,7 @@ fn offered(id: WindowId, even_minimised: bool) -> bool {
         let style = WINDOW_EX_STYLE(GetWindowLongPtrW(window, GWL_EXSTYLE) as u32);
         let owned = GetWindow(window, GW_OWNER).is_ok_and(|owner| !owner.is_invalid());
         let _ = GetWindowRect(window, &mut at);
-        cloaked == 0
+        (cloaked == 0 || even_away)
             && !style.contains(WS_EX_TOOLWINDOW)
             && !style.contains(WS_EX_NOACTIVATE)
             && (!owned || style.contains(WS_EX_APPWINDOW))
