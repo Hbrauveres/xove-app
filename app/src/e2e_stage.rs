@@ -458,7 +458,7 @@ fn says_what_it_does(down_it: f32) {
             says, does,
             "taken at {down_it}, let go {past} from the stage's foot"
         );
-        watching.invoke_show_all(false);
+        watching.invoke_show_many(false);
         settle();
     }
 }
@@ -1034,7 +1034,7 @@ fn two_to_six_of_any_shape_fit_in_any_window_and_none_is_over_another() {
     ] {
         for count in 2..=all.len() {
             room.show(&now(&all[..count].join(","), &people));
-            Watching::get(&room.window).invoke_show_all(true);
+            Watching::get(&room.window).invoke_show_many(true);
             room.window.window().set_size(LogicalSize::new(wide, tall));
             for (stream, size) in all[..count].iter().zip(shapes) {
                 room.has_shape(stream, size);
@@ -1248,7 +1248,7 @@ fn a_long_name_stays_inside_its_picture() {
     let watching = Watching::get(&room.window);
     let small = watching.get_small().row_data(0).unwrap().name;
     for many in [false, true] {
-        watching.invoke_show_all(many);
+        watching.invoke_show_many(many);
         settle();
         let name = watching.get_big().row_data(0).unwrap().name;
         let what = format!("{name}'s screen");

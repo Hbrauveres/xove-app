@@ -72,7 +72,18 @@ export struct SmallStream {
     volume: float,
     // As people read it.
     tag: string,
+    // The one of theirs that's in my multi-view, when it isn't showing. Empty: none.
+    marked: string,
+    // Where the multi-view button would put it, and the one behind it, among those on the stage. -1: nowhere.
+    next: int,
+    next-behind: int,
 }
+
+// One that the multi-view button would show.
+export struct NextStream { id: string, name: string }
+
+// The room for the streams of a multi-view, and its right foot, which nothing covers.
+export struct StageSpace { width: length, height: length, clear-wide: length, clear-tall: length }
 
 // Whose menu is open, and what opened it. The room has one for everybody, outside its lists: one inside a row would go with
 // the row, while it gives the keyboard back.
@@ -132,6 +143,16 @@ export global Watching {
     in property <bool> many;
     in property <[SmallStream]> small;
     in property <[Moving]> small-moving;
+    // What the multi-view button would show, in its order. Nothing: a press changes nothing.
+    in property <[NextStream]> next;
+    // It's every stream, and nobody is left in the row.
+    in property <bool> next-is-all: true;
+    in property <int> next-turn;
+    // The person is about to press it, and sees who goes where. It's `cut` when it goes at once: it was pressed.
+    in-out property <bool> next-shows;
+    in-out property <bool> next-cut;
+    // A small one that's added goes with those I chose before, and not only beside the one on the stage.
+    in property <bool> adds-to-mine;
     // How many of them have another one behind.
     in property <int> behinds;
     // The one being taken off the stage, and the small one being brought over it. It may end meanwhile: then it's no
@@ -183,12 +204,29 @@ export global Watching {
 
     callback pick(id: string);
     callback add(id: string);
+    // Let go on the stage.
+    callback drop-on(id: string);
+    // Out of my multi-view, which isn't showing.
+    callback forget(id: string);
     callback take-out(id: string);
     // One of those side by side was let go here on the stage: it changes places with the one that's there,
     // if there's one.
     callback swap-at(id: string, x: length, y: length) -> bool;
     pure callback row-place(id: string) -> RowPlace;
-    callback show-all(many: bool);
+    callback show-many(many: bool);
+    // One step back, and forward again, of what's on the stage and in my multi-view. Then whatever had the keyboard may be
+    // gone, and the stage takes it.
+    callback undo();
+    callback redo();
+    in-out property <int> steps;
+    public function step(back: bool) {
+        if back {
+            self.undo();
+        } else {
+            self.redo();
+        }
+        self.steps += 1;
+    }
     callback fold-corner(folded: bool);
     callback set-sound(id: string, on: bool);
     callback set-volume(id: string, volume: float);
@@ -213,6 +251,8 @@ export global Watching {
     // their shapes and how many there are.
     pure callback tile(place: int, width: length, height: length, gap: length, clear-wide: length, clear-tall: length, turn: int) -> TileAt;
     in property <int> tile-turn;
+    // The same, of those the multi-view button would show.
+    pure callback next-tile(place: int, width: length, height: length, gap: length, clear-wide: length, clear-tall: length, turn: int) -> TileAt;
     // Something about how it looks was chosen, and is kept.
     callback kept();
     // Another page is open, or this one is again.
@@ -289,7 +329,20 @@ export global RoomSizes {
     out property <length> view-tall: 30px;
     out property <length> view-side: 16px;
     out property <length> view-line: 16px;
-    out property <length> views: 4 * self.view-wide + 6 * Space.tiny + Sizes.line;
+    out property <length> views-tall: self.view-tall + 2 * Space.tiny;
+    // The cog is on its own, beside them.
+    out property <length> views: self.views-tall + self.small-gap + 3 * self.view-wide + 5 * Space.tiny + Sizes.line;
+    // My multi-view drawn small, on a stream that's in it.
+    out property <length> mark: 30px;
+    out property <length> mark-least: 12px;
+    out property <length> mark-side: 5px;
+    out property <length> mark-corner: 8px;
+    out property <length> mark-box-corner: 1.2px;
+    out property <length> mark-box-gap: 1.4px;
+    out property <length> mark-box-least: 1px;
+    // The mouse rests this long on the multi-view button before the stage says what it does.
+    out property <duration> next-after: 150ms;
+    out property <duration> next-takes: 160ms;
     out property <length> menu: 260px;
     out property <length> person-menu: 260px;
     // What the stage says: the space around it, between its lines, over its buttons and under each mark.

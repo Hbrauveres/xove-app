@@ -1,18 +1,21 @@
 //! The room I'm in: who is there, what they share, and what of it I see and hear. What it decides is in the core's
 //! `view`, `hearing`, `quality` and `people`; here it goes to the window, to the video server and to the API.
 use crate::{
-    App, AppWindow, BigStream, Floating, Moving, PersonAt, Pressed, RoomPerson, RoomSettings, RoomSizes,
-    RoomStand, RowPlace, Scene, SettingsPage, SmallStream, Squares, StageSays, StreamAt, TileAt, Watching,
+    App, AppWindow, BigStream, Floating, Moving, NextStream, PersonAt, Pressed, RoomPerson, RoomSettings,
+    RoomSizes, RoomStand, RowPlace, Scene, SettingsPage, SmallStream, Squares, StageSays, StreamAt, TileAt,
+    Watching,
     person::{initials, tag},
     pictures::Pictures,
     rows::arrange_by,
     streams::{New, Screen, Seen, Shown, Spot, Swap, Wanted},
 };
+use chosen::Chosen;
 use grid::Grid;
 use outside::{Answer, Outside};
 use slint::{ComponentHandle, Global, Model, ModelRc, SharedString, Timer, TimerMode, VecModel, Weak};
 use std::{
     cell::RefCell,
+    path::PathBuf,
     rc::Rc,
     time::{Duration, Instant},
 };
@@ -31,7 +34,7 @@ use xove_core::{
     shapes::{Shapes, are_near},
     status::{Video, video_line},
     tiles::{SHAPE, Space, Tile},
-    view::{View, Which},
+    view::{Next, View, Which},
 };
 
 /// The seat is held this long, unless the API says it's longer.
@@ -74,7 +77,11 @@ struct Inner {
     leaves: Timer,
     ticks: Timer,
     grid: Rc<Grid>,
+    /// Of what the multi-view button would show.
+    next_grid: Rc<Grid>,
     shapes: RefCell<Shapes>,
+    /// The multi-view I chose in each room, on this PC.
+    chosen: RefCell<Chosen>,
     /// A shape that's new counts when this ends.
     settles: Timer,
     /// The room I look into is asked about again when this ends.
@@ -91,6 +98,7 @@ struct Models {
     on_cloth: Rc<VecModel<StreamAt>>,
     small: Rc<VecModel<SmallStream>>,
     small_moving: Rc<VecModel<Moving>>,
+    next: Rc<VecModel<NextStream>>,
 }
 
 /// What the API is told: the room I'm in, and what's on my stage there.
@@ -183,7 +191,9 @@ pub fn connect(
         leaves: Timer::default(),
         ticks: Timer::default(),
         grid: Rc::default(),
+        next_grid: Rc::default(),
         shapes: RefCell::default(),
+        chosen: RefCell::default(),
         settles: Timer::default(),
         again: Timer::default(),
     }));
@@ -236,6 +246,11 @@ pub fn say_video(window: &AppWindow, room: Option<&str>, video: &Video) {
 }
 
 impl Inside {
+    /// Where the multi-view of each room is kept, from now on.
+    pub fn keeps(&self, file: Option<PathBuf>) {
+        *self.0.chosen.borrow_mut() = file.map(Chosen::read).unwrap_or_default();
+    }
+
     fn fill(&self, window: &AppWindow) {
         let (watching, models) = (Watching::get(window), &self.0.models);
         watching.set_live(ModelRc::from(models.live.clone()));
@@ -245,15 +260,20 @@ impl Inside {
         watching.set_big_moving(ModelRc::from(models.big_moving.clone()));
         watching.set_small(ModelRc::from(models.small.clone()));
         watching.set_small_moving(ModelRc::from(models.small_moving.clone()));
-        let grid = self.0.grid.clone();
-        watching.on_tile(move |place, width, height, gap, clear_wide, clear_tall, _| {
-            let space = Space {
-                size: [width, height],
-                gap,
-                clear: [clear_wide, clear_tall],
-            };
-            tile_at(grid.tile(usize::try_from(place).unwrap_or(0), space))
-        });
+        watching.set_next(ModelRc::from(models.next.clone()));
+        let tile = |grid: &Rc<Grid>| {
+            let grid = grid.clone();
+            move |place, width, height, gap, clear_wide, clear_tall, _| {
+                let space = Space {
+                    size: [width, height],
+                    gap,
+                    clear: [clear_wide, clear_tall],
+                };
+                tile_at(grid.tile(usize::try_from(place).unwrap_or(0), space))
+            }
+        };
+        watching.on_tile(tile(&self.0.grid));
+        watching.on_next_tile(tile(&self.0.next_grid));
     }
 
     /// `then` changes what I see or hear, and the window follows.
@@ -292,6 +312,18 @@ impl Inside {
             }
         });
         watching.on_add(add);
+        let drop = self.when(|state, id: SharedString| {
+            if let Some(which) = which(&id) {
+                state.view.drop_on(which);
+            }
+        });
+        watching.on_drop_on(drop);
+        let forget = self.when(|state, id: SharedString| {
+            if let Some(which) = which(&id) {
+                state.view.forget(&which);
+            }
+        });
+        watching.on_forget(forget);
         let out = self.when(|state, id: SharedString| {
             if let Some(which) = which(&id) {
                 state.view.take_out(&which);
@@ -310,16 +342,28 @@ impl Inside {
             let (at, joins) = place.unwrap_or_default();
             RowPlace { at: at as i32, joins }
         });
-        let all = self.when(|state, many| {
-            let streams = state.now.room.as_ref().map(|room| room.streams.clone());
+        let many = self.when(|state, many| {
             if many {
-                state.view.show_all(&streams.unwrap_or_default());
+                state.view.show_many();
             } else {
                 let me = state.my_code().to_owned();
                 state.view.show_one(&me);
             }
         });
-        watching.on_show_all(all);
+        watching.on_show_many(many);
+        // It may only change places, and that glides too.
+        let glides = |then: fn(&mut View)| {
+            let (this, shown) = (self.clone(), window.as_weak());
+            move || {
+                then(&mut this.0.state.borrow_mut().view);
+                if let Some(window) = shown.upgrade() {
+                    this.glide(&window, Duration::ZERO);
+                }
+                this.follow();
+            }
+        };
+        watching.on_undo(glides(View::undo));
+        watching.on_redo(glides(View::redo));
         let fold = self.when(|state, folded| state.view.fold_corner(folded));
         watching.on_fold_corner(fold);
         let sound = self.when(|state, (id, on): (SharedString, bool)| {
@@ -519,7 +563,10 @@ impl Inside {
             }
             if state.room != room {
                 // Another room: nothing of the last one stays, but how loud each person is.
-                state.view = View::default();
+                let mine = room
+                    .as_ref()
+                    .map(|room| self.0.chosen.borrow().of(state.whose.as_deref(), room));
+                state.view = View::with_mine(mine.unwrap_or_default());
                 state.room = room;
                 state.told = None;
             }
@@ -561,6 +608,13 @@ impl Inside {
         // I can be in one room, and hear it, while I look into another.
         let mine = state.streams().to_vec();
         state.view = std::mem::take(&mut state.view).after(&mine);
+        if let Some(room) = &state.room {
+            let mine = state.view.mine();
+            self.0
+                .chosen
+                .borrow_mut()
+                .keep(state.whose.as_deref(), room, mine);
+        }
         let looks = !inside && !page.is_empty();
         let streams = if looks {
             let room = state.outside.room.as_ref();
@@ -760,12 +814,14 @@ impl Inside {
             .iter()
             .filter_map(|which| found(streams, which))
             .collect();
+        let next = view.next().filter(|_| !looks);
         let small = view.previews(streams);
         let small: Vec<_> = small
             .iter()
             .filter_map(|theirs| Some((theirs, found(streams, theirs.first()?)?)))
-            .map(|(theirs, stream)| self.small_row(state, theirs, stream))
+            .map(|(theirs, stream)| self.small_row(state, view, next.as_ref(), theirs, stream))
             .collect();
+        self.next(window, view, next.as_ref(), streams);
         let models = &self.0.models;
         let changes = watching.get_many() != view.is_many()
             || watching.get_count() != big.len() as i32
@@ -829,8 +885,46 @@ impl Inside {
         watching.set_sound_turn(watching.get_sound_turn().wrapping_add(1));
     }
 
-    fn small_row(&self, state: &State, theirs: &[Which], stream: &Stream) -> SmallStream {
+    /// What the multi-view button would show, and where.
+    fn next(&self, window: &AppWindow, view: &View, next: Option<&Next>, streams: &[Stream]) {
+        let watching = Watching::get(window);
+        let big = next.map(|next| next.big.as_slice()).unwrap_or_default();
+        let rows: Vec<_> = big
+            .iter()
+            .filter_map(|which| {
+                let name = found(streams, which)?.name.as_str().into();
+                Some(NextStream { id: id(which), name })
+            })
+            .collect();
+        let shown = &self.0.models.next;
+        if !shown.iter().eq(rows.iter().cloned()) {
+            shown.set_vec(rows);
+        }
+        watching.set_next_is_all(next.is_none_or(|next| next.is_all));
+        watching.set_adds_to_mine(view.adds_to_mine());
+        let shapes = self.0.shapes.borrow();
+        let shapes = big.iter().map(|which| shapes.of(which)).collect();
+        if let Some(turn) = self.0.next_grid.set(Some(shapes)) {
+            watching.set_next_turn(turn);
+        }
+    }
+
+    fn small_row(
+        &self,
+        state: &State,
+        view: &View,
+        next: Option<&Next>,
+        theirs: &[Which],
+        stream: &Stream,
+    ) -> SmallStream {
         let which = &theirs[0];
+        let place = |which: Option<&Which>| {
+            let at = next.and_then(|next| next.big.iter().position(|one| Some(one) == which));
+            at.map_or(-1, |at| at as i32)
+        };
+        let marked = theirs
+            .iter()
+            .find(|which| !view.is_many() && view.mine().contains(which));
         SmallStream {
             id: id(which),
             behind: theirs.get(1).map(id).unwrap_or_default(),
@@ -843,6 +937,9 @@ impl Inside {
             sound: state.hears(which),
             volume: state.hearing.of(&Sound::of(which), state.heard()).volume,
             tag: tag(&which.code).into(),
+            marked: marked.map(id).unwrap_or_default(),
+            next: place(Some(which)),
+            next_behind: place(theirs.get(1)),
         }
     }
 
@@ -1415,6 +1512,7 @@ impl State {
     }
 }
 
+mod chosen;
 mod grid;
 mod outside;
 

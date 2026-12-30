@@ -150,6 +150,8 @@ component Big inherits Placed {
         }
         root.took-the-keyboard();
     }
+    // It was taken since the mouse went down, so letting it go isn't a click.
+    private property <bool> went;
     // The mouse moved on it.
     callback stirs();
     // It's being taken back to the row: where the mouse is, in the window.
@@ -176,12 +178,20 @@ component Big inherits Placed {
     if !root.stream.leaves && !Watching.looks: TouchArea {
         function at-x() -> length { self.absolute-position.x + self.mouse-x }
         function at-y() -> length { self.absolute-position.y + self.mouse-y }
+        // Alone. With a second click, over the whole screen too.
+        clicked => {
+            if !root.alone && !root.went {
+                root.gives-the-keyboard();
+                Watching.pick(root.stream.id);
+            }
+        }
         double-clicked => { Watching.filled = !Watching.filled; }
         changed mouse-x => { root.stirs(); }
         changed mouse-y => { root.stirs(); }
         moved => {
             if !root.alone && root.can-go && self.pressed && (abs(self.mouse-x - self.pressed-x) > Sizes.drags || abs(self.mouse-y - self.pressed-y) > Sizes.drags) {
                 root.can-go = false;
+                root.went = true;
                 Watching.taken = root.stream.id;
             }
             if root.taken {
@@ -191,6 +201,7 @@ component Big inherits Placed {
         pointer-event(event) => {
             if event.kind == PointerEventKind.down && event.button == PointerEventButton.left {
                 root.can-go = true;
+                root.went = false;
             }
             // How loud they are for me, as in the list.
             if event.kind == PointerEventKind.down && event.button == PointerEventButton.right && !root.mine {
@@ -351,6 +362,8 @@ export component Stage inherits Rectangle {
     }
     // What had it isn't there any more, and what it went to is the last one here.
     public function takes-the-keyboard() { root.hand(Watching.count - 1); }
+    private property <int> steps: Watching.steps;
+    changed steps => { root.takes-the-keyboard(); }
     private property <bool> takes: root.taken >= 0;
     changed takes => {
         if root.takes {

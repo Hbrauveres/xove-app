@@ -61,6 +61,15 @@ export global Colours {
     ];
     // Under words over a picture.
     out property <color> over-picture: #0b0b0dcc;
+    // My multi-view drawn small on a stream: its glass, this one's place, and the others'.
+    out property <Shades> mark-shades: { rest: #0e0e11d9, pointed: #2c2c33, pressed: #17171a };
+    out property <color> mark-this: #ffffff;
+    out property <color> mark-others: #6d6d76;
+    // Before the multi-view button is pressed: a place on the stage and its line, and a stream that stays in the row.
+    out property <color> next-place: #0a0a0c8c;
+    out property <color> next-line: #ffffffd1;
+    out property <color> next-stays: #0a0a0c9e;
+    out property <color> next-shadow: #000000b3;
     // Over the window while a dialog is open, the shadow under what floats, and the strip of a dialog's buttons.
     out property <color> scrim: #06060899;
     out property <color> shadow: #00000080;
@@ -180,6 +189,7 @@ export global Type {
     // What the stage of a room says.
     out property <TextStyle> stage-title: { family: root.display, size: 28.33px, weight: 700 };
     out property <TextStyle> stage-line: { family: root.body, size: 15px, weight: 400 };
+    out property <TextStyle> next-name: { family: root.body, size: 17px, weight: 600 };
     out property <TextStyle> stage-face: { family: root.body, size: 17.5px, weight: 600 };
     out property <TextStyle> code: { family: root.mono, size: 11px, weight: 500 };
     out property <TextStyle> label: { family: root.mono, size: 11px, weight: 500, spacing: 0.88px };

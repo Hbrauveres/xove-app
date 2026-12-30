@@ -1,0 +1,309 @@
+//! The multi-view I chose: going back to it, changing it, and taking a change back.
+use super::*;
+
+const PEOPLE: [&str; 5] = ["BIA", "LEO", "RAFA", "GIL", "NINA"];
+const FIVE: &str = "BIA screen,LEO screen,RAFA screen,GIL screen,NINA camera";
+const MANY: &str = "Multi-view: every stream";
+const MINE: &str = "Multi-view: my streams";
+
+fn five() -> Watched {
+    let room = Watched::new();
+    room.show(&now(FIVE, &PEOPLE));
+    // Windows gives it to a window that's opened.
+    room.window.invoke_takes_the_keyboard();
+    room
+}
+
+/// Bia is alone on the stage, and she, Rafa and Nina are my multi-view.
+fn chosen() -> Watched {
+    let room = five();
+    for one in ["Watch Rafa's screen", "Watch Nina's camera"] {
+        drop_on_stage(&room, one);
+    }
+    press(&room.window, "One stream");
+    settle();
+    assert_eq!(big(&room), ["BIA screen"]);
+    room
+}
+
+fn drop_on_stage(room: &Watched, what: &str) {
+    drag(&room.window, what, [700.0, 300.0]);
+    settle();
+}
+
+fn presses(room: &Watched, what: &str) {
+    point_at(&room.window, what);
+    press(&room.window, what);
+    settle();
+}
+
+/// What plays big, in its order on the stage.
+fn stage(room: &Watched) -> Vec<String> {
+    let rows = Watching::get(&room.window).get_big();
+    let mut rows: Vec<_> = rows.iter().filter(|row| !row.leaves).collect();
+    rows.sort_by_key(|row| row.place);
+    rows.into_iter().map(|row| row.id.into()).collect()
+}
+
+fn keys(room: &Watched, with: &[slint::platform::Key], letter: &str) {
+    let window = room.window.window();
+    let with: Vec<SharedString> = with.iter().map(|key| (*key).into()).collect();
+    for text in with.iter().cloned() {
+        window.dispatch_event(WindowEvent::KeyPressed { text });
+    }
+    window.dispatch_event(WindowEvent::KeyPressed { text: letter.into() });
+    window.dispatch_event(WindowEvent::KeyReleased { text: letter.into() });
+    for text in with {
+        window.dispatch_event(WindowEvent::KeyReleased { text });
+    }
+    settle();
+}
+
+fn undo(room: &Watched) {
+    keys(room, &[slint::platform::Key::Control], "z");
+}
+
+fn redo(room: &Watched) {
+    keys(
+        room,
+        &[slint::platform::Key::Control, slint::platform::Key::Shift],
+        "Z",
+    );
+}
+
+fn click(room: &Watched, what: &str) {
+    let [x, y, wide, tall] = place(&room.window, what);
+    let position = slint::LogicalPosition::new(x + wide / 2.0, y + tall / 3.0);
+    let button = PointerEventButton::Left;
+    let window = room.window.window();
+    window.dispatch_event(WindowEvent::PointerMoved { position });
+    window.dispatch_event(WindowEvent::PointerPressed { position, button });
+    window.dispatch_event(WindowEvent::PointerReleased { position, button });
+    settle();
+}
+
+#[test]
+fn a_click_on_one_of_many_watches_it_alone_and_the_button_brings_mine_back() {
+    let room = chosen();
+    presses(&room, MINE);
+    assert_eq!(stage(&room), ["BIA screen", "RAFA screen", "NINA camera"]);
+    click(&room, "Rafa's screen");
+    assert_eq!(stage(&room), ["RAFA screen"]);
+    press(&room.window, "Watch Gil's screen");
+    settle();
+    presses(&room, MINE);
+    assert_eq!(stage(&room), ["BIA screen", "RAFA screen", "NINA camera"]);
+    presses(&room, MANY);
+    assert_eq!(stage(&room).len(), 5, "pressed again, everyone");
+}
+
+#[test]
+fn dropped_on_one_thats_alone_its_those_two_and_both_ways_of_undoing_work() {
+    let room = chosen();
+    drop_on_stage(&room, "Watch Nina's camera");
+    assert_eq!(stage(&room), ["BIA screen", "NINA camera"], "and not Rafa's too");
+    undo(&room);
+    assert_eq!(stage(&room), ["BIA screen"]);
+    redo(&room);
+    assert_eq!(stage(&room), ["BIA screen", "NINA camera"]);
+    undo(&room);
+    keys(&room, &[slint::platform::Key::Control], "y");
+    assert_eq!(stage(&room), ["BIA screen", "NINA camera"]);
+    undo(&room);
+    presses(&room, MINE);
+    assert_eq!(
+        stage(&room),
+        ["BIA screen", "RAFA screen", "NINA camera"],
+        "mine is as it was"
+    );
+}
+
+#[test]
+fn a_letter_alone_and_with_the_wrong_keys_is_no_undo() {
+    let room = chosen();
+    drop_on_stage(&room, "Watch Gil's screen");
+    for with in [
+        &[][..],
+        &[slint::platform::Key::Control, slint::platform::Key::Alt],
+    ] {
+        keys(&room, with, "z");
+        assert_eq!(stage(&room).len(), 2);
+    }
+    room.show(&now(FIVE, &PEOPLE));
+    undo(&room);
+    assert_eq!(stage(&room).len(), 1, "news change nothing about it");
+}
+
+#[test]
+fn undo_waits_for_a_menu_to_close() {
+    let room = chosen();
+    drop_on_stage(&room, "Watch Gil's screen");
+    press(&room.window, "Stream settings");
+    settle();
+    undo(&room);
+    assert_eq!(stage(&room).len(), 2);
+    keys(&room, &[], &SharedString::from(slint::platform::Key::Escape));
+    undo(&room);
+    assert_eq!(stage(&room).len(), 1);
+}
+
+#[test]
+fn the_mark_is_on_mine_and_takes_one_out() {
+    let room = chosen();
+    let marks = |room: &Watched| {
+        ["Rafa's screen", "Nina's camera", "Leo's screen", "Gil's screen"]
+            .map(|one| room.says(&format!("Take {one} out of multi-view")))
+    };
+    away(&room.window);
+    assert_eq!(marks(&room), [true, true, false, false]);
+    presses(&room, "Take Rafa's screen out of multi-view");
+    assert_eq!(
+        (stage(&room), marks(&room)),
+        (vec!["BIA screen".into()], [false, true, false, false])
+    );
+    presses(&room, "Take Nina's camera out of multi-view");
+    assert_eq!(marks(&room), [false; 4]);
+    assert!(room.says(MANY), "there's nothing of mine");
+    undo(&room);
+    assert_eq!(marks(&room), [false, true, false, false]);
+    // Side by side, what's in the row isn't in it.
+    presses(&room, MINE);
+    let small = Watching::get(&room.window).get_small();
+    assert!(small.iter().all(|row| row.marked.is_empty()));
+}
+
+#[test]
+fn the_button_of_a_small_one_begins_a_new_one_beside_a_stranger() {
+    let room = chosen();
+    presses(&room, "Watch Gil's screen");
+    point_at(&room.window, "Watch Leo's screen");
+    presses(&room, "Watch Leo's screen side by side with the stage");
+    assert_eq!(stage(&room), ["GIL screen", "LEO screen"]);
+}
+
+#[test]
+fn beside_one_of_mine_all_of_mine_shows_with_it() {
+    let room = chosen();
+    point_at(&room.window, "Watch Gil's screen");
+    presses(&room, "Add Gil's screen to multi-view");
+    assert_eq!(
+        stage(&room),
+        ["BIA screen", "RAFA screen", "NINA camera", "GIL screen"]
+    );
+}
+
+#[test]
+fn the_mouse_on_the_button_shows_who_goes_where_and_they_go_there() {
+    let room = chosen();
+    let shows = |what: &str| {
+        let piece = ElementHandle::find_by_accessible_label(&room.window, what).next();
+        piece.is_some_and(|piece| piece.computed_opacity() > 0.9)
+    };
+    let names = ["Bia", "Rafa", "Nina"].map(|name| format!("{name} goes here"));
+    for button in [MINE, MANY] {
+        assert!(!shows(&names[0]));
+        point_at(&room.window, button);
+        settle();
+        settle();
+        assert!(names.iter().all(|name| shows(name)), "{button}");
+        assert_eq!(shows("Gil goes here"), button == MANY);
+        let said = names.clone().map(|name| place(&room.window, &name));
+        press(&room.window, button);
+        settle();
+        away(&room.window);
+        settle();
+        let went = ["Bia's screen", "Rafa's screen", "Nina's camera"].map(|what| place(&room.window, what));
+        for (said, went) in said.iter().zip(went) {
+            let off = said.iter().zip(went).map(|(one, other)| (one - other).abs());
+            assert!(off.fold(0.0, f32::max) < 1.0, "{button}: {said:?} said, {went:?}");
+        }
+    }
+    point_at(&room.window, MANY);
+    settle();
+    settle();
+    assert!(!room.says("Bia goes here"), "a press would do nothing");
+}
+
+#[test]
+fn it_only_passes_over_the_button_and_nothing_shows() {
+    let room = chosen();
+    let [x, y, wide, tall] = place(&room.window, MINE);
+    let position = slint::LogicalPosition::new(x + wide / 2.0, y + tall / 2.0);
+    room.window
+        .window()
+        .dispatch_event(WindowEvent::PointerMoved { position });
+    i_slint_backend_testing::mock_elapsed_time(Duration::from_millis(100));
+    assert!(!Watching::get(&room.window).get_next_shows());
+    i_slint_backend_testing::mock_elapsed_time(Duration::from_millis(100));
+    assert!(Watching::get(&room.window).get_next_shows());
+    away(&room.window);
+    assert!(!Watching::get(&room.window).get_next_shows());
+}
+
+#[test]
+fn mine_is_there_when_xove_opens_again_and_only_in_that_room() {
+    let folder = tempfile::tempdir().unwrap();
+    let file = folder.path().join("multi-view.json");
+    // Each is another run of Xovê.
+    let opens = |then: fn(Watched)| {
+        let file = file.clone();
+        let run = std::thread::spawn(move || {
+            let room = Watched::new();
+            room.inside.keeps(Some(file));
+            room.show(&now(FIVE, &PEOPLE));
+            room.window.invoke_takes_the_keyboard();
+            then(room);
+        });
+        run.join().unwrap();
+    };
+    opens(|room| {
+        drop_on_stage(&room, "Watch Rafa's screen");
+        drop_on_stage(&room, "Watch Nina's camera");
+        let [x, y, wide, tall] = place(&room.window, "Bia's screen");
+        drag(&room.window, "Nina's camera", [x + wide / 2.0, y + tall / 2.0]);
+        assert_eq!(stage(&room), ["NINA camera", "RAFA screen", "BIA screen"]);
+    });
+    opens(|room| {
+        assert_eq!(stage(&room), ["BIA screen"], "it begins with one");
+        undo(&room);
+        assert_eq!(stage(&room), ["BIA screen"], "that was another time");
+        presses(&room, MINE);
+        assert_eq!(stage(&room), ["NINA camera", "RAFA screen", "BIA screen"]);
+        presses(&room, MANY);
+    });
+    opens(|room| assert!(room.says(MANY), "everyone from now on"));
+}
+
+#[test]
+fn mine_waits_while_im_out_of_the_room_and_what_i_did_there_cant_be_undone() {
+    let room = chosen();
+    let mut away = now(FIVE, &PEOPLE);
+    (away.room, away.at, away.wants, away.seat) = (None, None, None, Seat::Out);
+    room.show(&away);
+    room.show(&now(FIVE, &PEOPLE));
+    undo(&room);
+    assert_eq!(stage(&room), ["BIA screen"]);
+    presses(&room, MINE);
+    assert_eq!(stage(&room), ["BIA screen", "RAFA screen", "NINA camera"]);
+}
+
+#[test]
+fn undo_leaves_the_keyboard_on_the_stage() {
+    let room = chosen();
+    // The one that has the keyboard goes from the row.
+    for _ in 0..80 {
+        keys(&room, &[], &SharedString::from(slint::platform::Key::Tab));
+    }
+    drop_on_stage(&room, "Watch Gil's screen");
+    press(&room.window, "Take Gil's screen out of multi-view");
+    settle();
+    undo(&room);
+    undo(&room);
+    assert_eq!(stage(&room), ["BIA screen"]);
+    redo(&room);
+    assert_eq!(
+        stage(&room),
+        ["BIA screen", "GIL screen"],
+        "the keys still answer"
+    );
+}

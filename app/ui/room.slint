@@ -5,7 +5,8 @@ import { Previews, ViewSwitch } from "room/previews.slint";
 import { Stage } from "room/stage.slint";
 import { Video } from "room/video.slint";
 import { StageWords } from "room/waiting.slint";
-import { RoomSizes, TileAt, Watching } from "room/watching.slint";
+import { NextPlaces } from "room/next.slint";
+import { RoomSizes, StageSpace, TileAt, Watching } from "room/watching.slint";
 import { Glass } from "room/controls.slint";
 import { App, Colours, Entry, Fades, FadesIn, Icons, Keyboard, Motion, OnStage, Sizes, Space, Squares, Type, Words } from "@design";
 
@@ -89,10 +90,20 @@ export component RoomPage inherits Rectangle {
         private property <bool> switch: !root.filled && Watching.count > 0 && !Watching.looks;
         // With no small ones, those side by side have their row's place too, but for the switch.
         private property <bool> to-the-foot: Watching.many && !self.has-row;
-        private property <length> foot: root.filled ? 0px : self.to-the-foot ? Sizes.rail-away * root.part : (RoomSizes.small-row + Space.snug) * root.part;
+        pure function foot-of(all: bool) -> length { all ? Sizes.rail-away * root.part : (RoomSizes.small-row + Space.snug) * root.part }
+        private property <length> foot: root.filled ? 0px : self.foot-of(self.to-the-foot);
         private property <bool> clears: self.switch && self.to-the-foot;
-        private property <length> clear-wide: self.clears ? (RoomSizes.views + Space.snug) * root.part : 0px;
-        private property <length> clear-tall: self.clears ? ((RoomSizes.small-tall + RoomSizes.view-tall) / 2 + Space.tiny + Space.snug) * root.part : 0px;
+        private property <length> switch-wide: (RoomSizes.views + Space.snug) * root.part;
+        private property <length> switch-tall: ((RoomSizes.small-tall + RoomSizes.view-tall) / 2 + Space.tiny + Space.snug) * root.part;
+        private property <length> clear-wide: self.clears ? self.switch-wide : 0px;
+        private property <length> clear-tall: self.clears ? self.switch-tall : 0px;
+        // The same stage once the multi-view button is pressed.
+        private property <StageSpace> next-space: {
+            width: self.width - self.beside,
+            height: self.height - self.top - self.foot-of(Watching.next-is-all),
+            clear-wide: Watching.next-is-all ? self.switch-wide : 0px,
+            clear-tall: Watching.next-is-all ? self.switch-tall : 0px,
+        };
         // The row is never under the switch, also where there's none: joining the room moves nothing.
         private property <length> row-space: max(0px, self.width - self.beside - (RoomSizes.views + Space.snug) * root.part);
         private property <float> row-part: root.part * Watching.row-part(Watching.small.length, Watching.behinds, self.row-space);
@@ -141,6 +152,14 @@ export component RoomPage inherits Rectangle {
             waits: Watching.brought != "";
             waits-for: Watching.many ? @tr("Add {} to multi-view", previews.over-name) : @tr("Watch side by side with {}", previews.over-name);
         }
+        NextPlaces {
+            z: 1;
+            x: stage.x;
+            y: parent.top;
+            width: parent.next-space.width;
+            height: parent.next-space.height;
+            space: parent.next-space;
+        }
         StageWords {
             x: stage.x;
             y: stage.y;
@@ -156,6 +175,7 @@ export component RoomPage inherits Rectangle {
             y: parent.height - self.height - Sizes.rail-away * root.part;
             height: RoomSizes.small-row * root.part;
             space: parent.row-space;
+            next-space: parent.next-space;
             strays => { stage.takes-the-keyboard(); }
             visible: parent.has-row || self.opens;
             awaits: stage.taken >= 0 && !root.filled;
