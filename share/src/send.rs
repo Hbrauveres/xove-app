@@ -3,8 +3,9 @@ use crate::{
     capture::Capture,
     card::{Card, For, Scaler},
     encode::{self, Encoder, Frame},
+    sources::Source,
 };
-use anyhow::{Context, Result};
+use anyhow::{Context, Result, bail};
 use livekit::{
     options::{TrackPublishOptions, VideoCodec, VideoEncoderBackend, VideoEncoding},
     track::LocalVideoTrack,
@@ -25,7 +26,7 @@ use windows::Win32::{
     System::Threading::{GetCurrentThread, SetThreadPriority, THREAD_PRIORITY_ABOVE_NORMAL},
 };
 use xove_core::sharing::{
-    Budget, Choice, Copy, Ended, Health, LOW, Limits, MAIN, Making, Note, Pace, Rhythm, Sent,
+    Budget, Choice, Copy, Ended, Health, LOW, Limits, Losses, MAIN, Making, Note, Pace, Rhythm, Sent,
 };
 
 /// How often it looks for a new picture or a frame that's done. A picture waits at most this long.
@@ -39,8 +40,9 @@ const LEAST_BITS: u32 = 200_000;
 
 /// What both tracks share.
 pub struct Common {
-    pub card: Arc<Card>,
+    /// The card everything is on goes with it: when Windows takes that away, both are new.
     pub capture: Mutex<Arc<Capture>>,
+    pub losses: Mutex<Losses>,
     pub asked: Mutex<Asked>,
     pub ended: Mutex<Option<Ended>>,
     pub notes: Mutex<Vec<Note>>,
@@ -82,6 +84,63 @@ impl Common {
         };
         lock(&self.notes).push(note);
         asked.making = to;
+    }
+
+    /// Captures something else from now on.
+    pub fn show(&self, source: Source) -> Result<()> {
+        let mut card = lock(&self.capture).card().clone();
+        // It may be gone already, or go meanwhile.
+        for _ in 0..2 {
+            if card.lost().is_some() {
+                card = Arc::new(Card::open()?);
+            }
+            let capture = Capture::start(card.clone(), source);
+            if card.lost().is_none() {
+                *lock(&self.capture) = Arc::new(capture?);
+                return Ok(());
+            }
+        }
+        bail!("the graphics card is gone")
+    }
+
+    /// Windows took the card away. Opens it again, and what's captured with it: once, whoever asks first.
+    fn come_back(&self, gone: &Arc<Card>, why: String) {
+        let mut losses = lock(&self.losses);
+        let is_back = || !Arc::ptr_eq(lock(&self.capture).card(), gone);
+        if is_back() {
+            return;
+        }
+        let failed = |why: String| {
+            lock(&self.ended).get_or_insert(Ended::Failed(why));
+        };
+        if !losses.goes_on(self.began.elapsed()) {
+            return failed(format!("the graphics card was reset again and again ({why})"));
+        }
+        let mut last = String::new();
+        for wait in Losses::TRIES {
+            let until = Instant::now() + wait;
+            while Instant::now() < until {
+                if self.stop.load(Ordering::Acquire) || lock(&self.ended).is_some() || is_back() {
+                    return;
+                }
+                std::thread::sleep(ASK / 5);
+            }
+            let source = lock(&self.capture).source();
+            let opened = Card::open().and_then(|card| Capture::start(Arc::new(card), source));
+            match opened {
+                Ok(new) => {
+                    let mut capture = lock(&self.capture);
+                    // Something else was chosen meanwhile, and has a card of its own.
+                    if Arc::ptr_eq(capture.card(), gone) {
+                        *capture = Arc::new(new);
+                    }
+                    lock(&self.notes).push(Note::Reset { why });
+                    return;
+                }
+                Err(e) => last = format!("{e:#}"),
+            }
+        }
+        failed(format!("the graphics card didn't come back ({why}): {last}"));
     }
 }
 
@@ -229,6 +288,7 @@ impl Line {
 
 /// An encoder and what it needs.
 struct Bench {
+    card: Arc<Card>,
     copy: Copy,
     encoder: Box<dyn Encoder>,
     pictures: Vec<ID3D11Texture2D>,
@@ -248,6 +308,7 @@ impl Bench {
             next: 0,
             scaler: None,
             bits: copy.limit,
+            card: card.clone(),
             copy,
         })
     }
@@ -262,7 +323,7 @@ impl Bench {
         }
     }
 
-    fn send(&mut self, card: &Card, capture: &Capture, time_us: i64, whole: bool) -> Result<bool> {
+    fn send(&mut self, capture: &Capture, time_us: i64, whole: bool) -> Result<bool> {
         let onto = &self.pictures[self.next];
         {
             let picture = capture.picture();
@@ -273,7 +334,7 @@ impl Bench {
                 .is_none_or(|scaler| scaler.from != picture.size)
             {
                 let into = (self.copy.width, self.copy.height);
-                self.scaler = Some(Scaler::new(card, picture.size, into, true)?);
+                self.scaler = Some(Scaler::new(&self.card, picture.size, into, true)?);
             }
             if let Some(scaler) = &self.scaler {
                 scaler.draw(&picture.texture, onto)?;
@@ -293,11 +354,21 @@ pub fn run(common: &Common, line: &Line) {
     // SAFETY: this thread, which is ours.
     let _ = unsafe { SetThreadPriority(GetCurrentThread(), THREAD_PRIORITY_ABOVE_NORMAL) };
     while !common.stop.load(Ordering::Acquire) && lock(&common.ended).is_none() {
+        let card = lock(&common.capture).card().clone();
+        // Before anything is asked of it, too: what's made on a card that's gone may do worse than say no.
+        if let Some(why) = card.lost() {
+            common.come_back(&card, why);
+            continue;
+        }
         let asked = *lock(&common.asked);
         let most = line.which.copy(asked.choice, asked.limits);
         let made = asked.making.of(most, asked.limits);
-        let done = Bench::open(&common.card, asked.making, made)
+        let done = Bench::open(&card, asked.making, made)
             .and_then(|mut bench| make(common, line, &mut bench, asked));
+        // Whatever went wrong on it says nothing about the way it's encoded.
+        if card.lost().is_some() {
+            continue;
+        }
         match done {
             Ok(End::Changed) => {}
             Ok(End::Slow) => {
@@ -335,6 +406,9 @@ fn make(common: &Common, line: &Line, bench: &mut Bench, asked: Asked) -> Result
             if common.stop.load(Ordering::Acquire)
                 || lock(&common.ended).is_some()
                 || *lock(&common.asked) != asked
+                || !Arc::ptr_eq(lock(&common.capture).card(), &bench.card)
+                // Asked, because an encoder may only go quiet, and nobody may be watching.
+                || bench.card.lost().is_some()
             {
                 return Ok(End::Changed);
             }
@@ -372,6 +446,9 @@ fn make(common: &Common, line: &Line, bench: &mut Bench, asked: Asked) -> Result
         }
 
         let capture = lock(&common.capture).clone();
+        if !Arc::ptr_eq(capture.card(), &bench.card) {
+            return Ok(End::Changed);
+        }
         let now = common.began.elapsed();
         if budget.allows(now, bench.bits) && pace.sends(now, capture.count(), rhythm.fps) {
             waiting = true;
@@ -381,7 +458,7 @@ fn make(common: &Common, line: &Line, bench: &mut Bench, asked: Asked) -> Result
         // Another window may have taken its place just now, and has nothing yet.
         if waiting && capture.count() > 0 && bench.encoder.ready()? {
             let time = (common.began.elapsed().as_micros() as i64).max(last_time + 1);
-            if bench.send(&common.card, &capture, time, whole)? {
+            if bench.send(&capture, time, whole)? {
                 (waiting, whole, last_time) = (false, false, time);
                 continue;
             }

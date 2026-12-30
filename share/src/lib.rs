@@ -50,15 +50,11 @@ impl Share {
     /// The same, from a way of encoding on.
     pub async fn start_as(source: Source, choice: Choice, limits: Limits, making: Making) -> Result<Self> {
         let (main, low) = (Line::new(Which::Main, limits), Line::new(Which::Low, limits));
-        let (common, capture) = tokio::task::spawn_blocking(move || -> Result<_> {
-            let card = Arc::new(Card::open()?);
-            let capture = Arc::new(Capture::start(card.clone(), source)?);
-            Ok((card, capture))
-        })
-        .await??;
+        let capture =
+            tokio::task::spawn_blocking(move || Capture::start(Arc::new(Card::open()?), source)).await??;
         let common = Arc::new(Common {
-            card: common,
-            capture: Mutex::new(capture),
+            capture: Mutex::new(Arc::new(capture)),
+            losses: Mutex::default(),
             asked: Mutex::new(Asked {
                 choice,
                 limits,
@@ -157,10 +153,8 @@ impl Share {
 
     /// Another window or screen, in the same tracks. When it can't be captured, the one before stays.
     pub async fn show(&self, source: Source) -> Result<()> {
-        let card = self.common.card.clone();
-        let capture = tokio::task::spawn_blocking(move || Capture::start(card, source)).await??;
-        *lock(&self.common.capture) = Arc::new(capture);
-        Ok(())
+        let common = self.common.clone();
+        tokio::task::spawn_blocking(move || common.show(source)).await?
     }
 
     /// Gives my own window what's shared, small, where and while `wanted` asks for it. `show` hears each picture on a thread
@@ -182,14 +176,14 @@ impl Share {
         let common = self.common.clone();
         tokio::task::spawn_blocking(move || {
             let capture = lock(&common.capture).clone();
-            sources::small(&common.card, &capture, most)
+            sources::small(&capture, most)
         })
         .await?
     }
 
     /// The name of the graphics card, for the log.
-    pub fn card(&self) -> &str {
-        &self.common.card.name
+    pub fn card(&self) -> String {
+        lock(&self.common.capture).card().name.clone()
     }
 
     /// How it went since the last time. Asked once a second.

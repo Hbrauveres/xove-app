@@ -347,12 +347,13 @@ impl Photographer {
             }
             std::thread::sleep(Duration::from_millis(2));
         }
-        small(&self.0, &capture, most)
+        small(&capture, most)
     }
 }
 
 /// What's captured now, in its own shape inside `most`.
-pub(crate) fn small(card: &Card, capture: &Capture, most: (u32, u32)) -> Result<Small> {
+pub(crate) fn small(capture: &Capture, most: (u32, u32)) -> Result<Small> {
+    let card = capture.card();
     let picture = capture.picture();
     let picture = picture.as_ref().context("it gave no picture")?;
     let (_, _, width, height) = xove_core::sharing::fit(picture.size, most);

@@ -362,11 +362,45 @@ impl Making {
     }
 }
 
+/// How often Windows took the graphics card away. It gives it back at once, but a card that goes again and again may be
+/// going because of what it's asked to do here, and each time the person's whole screen blinks.
+#[derive(Debug, Default)]
+pub struct Losses(Vec<Duration>);
+
+impl Losses {
+    const MOST: usize = 3;
+    const WITHIN: Duration = Duration::from_secs(10 * 60);
+    /// How long to wait before each try to open it again: a new driver takes some seconds to be there.
+    pub const TRIES: [Duration; 6] = [
+        Duration::ZERO,
+        Duration::from_millis(250),
+        Duration::from_millis(500),
+        Duration::from_secs(1),
+        Duration::from_secs(2),
+        Duration::from_secs(4),
+    ];
+
+    /// It was lost now, since the share began. Whether to go on with it.
+    pub fn goes_on(&mut self, now: Duration) -> bool {
+        self.0.retain(|at| now.saturating_sub(*at) < Self::WITHIN);
+        self.0.push(now);
+        self.0.len() <= Self::MOST
+    }
+}
+
 /// Something that changed by itself while sharing. The person is told, in a line; the log has the reason.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum Note {
     Halved,
-    Moved { from: Way, to: Way, why: String },
+    Moved {
+        from: Way,
+        to: Way,
+        why: String,
+    },
+    /// Windows took the graphics card away, and it's sent from it again, in the same way.
+    Reset {
+        why: String,
+    },
 }
 
 /// Why a share ended by itself.
@@ -746,6 +780,20 @@ mod tests {
             ..choice
         };
         assert_eq!(start.slower(thirty, limits).unwrap().way, Way::Windows);
+    }
+
+    #[test]
+    fn a_card_that_goes_again_and_again_isnt_opened_for_ever() {
+        let at = |minutes: u64| Duration::from_secs(minutes * 60);
+        let mut losses = Losses::default();
+        assert_eq!(
+            [0, 1, 2, 3].map(|m| losses.goes_on(at(m))),
+            [true, true, true, false]
+        );
+        // Now and then, for as long as it's shared.
+        let mut rare = Losses::default();
+        assert!((0..50).all(|time| rare.goes_on(at(time * 5))));
+        assert!(Losses::TRIES.iter().sum::<Duration>() < Duration::from_secs(10));
     }
 
     #[test]

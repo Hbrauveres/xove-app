@@ -86,6 +86,7 @@ Windows captures the picture (`share/src/capture.rs`), the graphics card makes i
 
 - **It's two tracks,** `screen` and `screen-low` (720p at 30 pictures a second), for who watches it large and for previews. Each has a thread of its own (`share/src/send.rs`). One that nobody watches isn't encoded.
 - **The card is asked in its maker's own way first,** AMD's, then through Windows, which has one way for every card. When neither works, the processor does it, at 720p and 30. One that opens and is too slow for 5 seconds first goes down to 30 pictures a second, and only then is another way tried. It never goes back up by itself: "Change" tries 60 again, but not a way that failed.
+- **When Windows takes the card away,** it's opened again with what's captured, and the share goes on in the same tracks and in the same way (`come_back` in `share/src/send.rs`). It's tried for about 8 seconds, and a card that goes a fourth time within ten minutes ends the share. When that card draws the window too, the app itself ends and opens again, and the share isn't taken up again.
 - **A still picture is sent again,** 8 times a second, so nobody's player takes it for a frozen one.
 - **The upload has a limit,** the site's own, whatever is shown. When a picture can't be made small enough, fewer of them go. With a poor connection, "Smooth" keeps all the pictures and each has less detail; "Sharp" sends fewer.
 - **The window, the quality, the frame rate and the mode change in the same tracks,** so nobody who watches sees a gap.

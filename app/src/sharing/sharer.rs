@@ -475,6 +475,7 @@ impl Sharer {
             self.log.line(&match note {
                 Note::Halved => "it couldn't keep up at 60: 30 pictures a second".to_owned(),
                 Note::Moved { from, to, why } => format!("from {} to {}: {why}", from.name(), to.name()),
+                Note::Reset { why } => format!("Windows reset the graphics card ({why}): sent from it again"),
             });
         }
         let behind = [report.main, report.low]
@@ -516,7 +517,8 @@ fn said(note: &Note) -> Option<&'static str> {
         Note::Moved {
             to: Way::Processor, ..
         } => Some(ON_THE_PROCESSOR),
-        Note::Moved { .. } => None,
+        // Whoever watches saw it stand still for a moment, and that's over.
+        Note::Moved { .. } | Note::Reset { .. } => None,
     }
 }
 
@@ -858,5 +860,6 @@ mod tests {
         assert_eq!(said(&moved(Way::Windows)), None);
         assert_eq!(said(&moved(Way::Processor)), Some(ON_THE_PROCESSOR));
         assert_eq!(said(&Note::Halved), Some(HALVED));
+        assert_eq!(said(&Note::Reset { why: "why".into() }), None);
     }
 }

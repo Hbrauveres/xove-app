@@ -19,7 +19,16 @@ use std::{
     sync::Arc,
     time::{Duration, Instant},
 };
-use windows::Win32::Graphics::Dxgi::Common::DXGI_FORMAT_NV12;
+use windows::{
+    Win32::Graphics::{
+        Direct3D::D3D_FEATURE_LEVEL_11_0,
+        Direct3D11::D3D11_CREATE_DEVICE_BGRA_SUPPORT,
+        Direct3D11on12::D3D11On12CreateDevice,
+        Direct3D12::*,
+        Dxgi::{Common::DXGI_FORMAT_NV12, IDXGIDevice},
+    },
+    core::Interface,
+};
 use xove_core::sharing::{Copy, Mode, Way};
 
 const WINDOW: (u32, u32) = (480, 270);
@@ -223,6 +232,75 @@ fn a_small_picture_of_a_window_has_its_colours_and_shape() {
         assert!(far <= Some(6), "{seen:?} and not {colour:?}");
         assert_eq!(seen[3], 255);
     }
+}
+
+/// In a program of its own, by itself: all of a program's Direct3D 12 is one device, and these take it away.
+fn alone_in(name: &str, test: impl FnOnce()) {
+    const HERE: &str = "XOVE_TEST_ALONE";
+    if std::env::var(HERE).is_ok() {
+        return test();
+    }
+    // This very test, started again by itself: nothing is trusted because of its path.
+    // nosemgrep: rust.lang.security.current-exe.current-exe
+    let ended = Command::new(std::env::current_exe().unwrap())
+        .args([name, "--exact", "--include-ignored", "--nocapture"])
+        .env(HERE, "1")
+        .output()
+        .unwrap();
+    print!("{}", String::from_utf8_lossy(&ended.stdout));
+    let said = String::from_utf8_lossy(&ended.stderr);
+    assert!(ended.status.success(), "{}: {said}", ended.status);
+}
+
+/// A card of this program's own that can be taken from it, as Windows does when it resets one. The real one stays as it is.
+fn card_to_lose() -> (Card, ID3D12Device5) {
+    let real = Card::open().unwrap();
+    // SAFETY: plain calls, whose answers are checked, on what lives through each.
+    unsafe {
+        let adapter = real.device.cast::<IDXGIDevice>().unwrap().GetAdapter().unwrap();
+        let mut under = None::<ID3D12Device5>;
+        D3D12CreateDevice(&adapter, D3D_FEATURE_LEVEL_11_0, &mut under).unwrap();
+        let under = under.unwrap();
+        let queue: ID3D12CommandQueue = under
+            .CreateCommandQueue(&D3D12_COMMAND_QUEUE_DESC::default())
+            .unwrap();
+        let (mut device, mut context) = (None, None);
+        let bgra = D3D11_CREATE_DEVICE_BGRA_SUPPORT.0 as u32;
+        let queues = [Some(queue.cast().unwrap())];
+        D3D11On12CreateDevice(
+            &under,
+            bgra,
+            None,
+            Some(&queues),
+            0,
+            Some(&mut device),
+            Some(&mut context),
+            None,
+        )
+        .unwrap();
+        let card = Card {
+            device: device.unwrap(),
+            context: context.unwrap(),
+            ..real
+        };
+        (card, under)
+    }
+}
+
+#[test]
+fn a_card_that_windows_took_away_is_known() {
+    alone_in("tests::a_card_that_windows_took_away_is_known", || {
+        if Card::open().is_err() {
+            println!("no graphics card here");
+            return;
+        }
+        let (card, under) = card_to_lose();
+        assert_eq!(card.lost(), None);
+        // SAFETY: only this test's own device goes.
+        unsafe { under.RemoveDevice() };
+        assert!(card.lost().is_some());
+        assert_eq!(Card::open().unwrap().lost(), None, "another one is there at once");
+    });
 }
 
 #[test]

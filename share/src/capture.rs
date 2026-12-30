@@ -142,6 +142,15 @@ impl Capture {
         })
     }
 
+    /// The card its pictures are on. Whatever takes them has to be of the same one.
+    pub fn card(&self) -> &Arc<Card> {
+        &self.newest.card
+    }
+
+    pub fn source(&self) -> Source {
+        self.source
+    }
+
     /// The number of the newest picture; 0 before the first.
     pub fn count(&self) -> u64 {
         self.newest.count.load(Ordering::Acquire)
