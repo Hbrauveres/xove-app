@@ -346,8 +346,10 @@ impl Settings {
         });
         self.later(|here| async move {
             let answer = here.ask(|api| what(api, room)).await;
-            if here.frame.turn() != turn {
-                // Another dialog is open by now.
+            let window = here.window.upgrade();
+            let open = window.is_some_and(|window| window.get_room_picture_open());
+            if here.frame.turn() != turn || !open {
+                // Another dialog is open by now, or something closed this one.
                 if let Err(problem) = answer {
                     here.toasts.bad(words(problem, NOT_DONE));
                 }

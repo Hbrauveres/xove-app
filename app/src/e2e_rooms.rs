@@ -271,7 +271,6 @@ fn what_was_typed_is_kept_by_a_click_outside_and_let_go_by_escape() {
 }
 
 #[test]
-#[ignore = "to fix: ROOMS-F5"]
 fn a_room_i_open_from_home_stays_when_the_one_i_made_comes() {
     let xove = Xove::new(vec![room("ONE")]);
     rooms::open_once_listed(&xove.window, "NEW");
@@ -487,7 +486,6 @@ fn nothing_of_the_rooms_panel_stays_on_the_cloth_after_it() {
 }
 
 #[test]
-#[ignore = "to fix: ROOMS-F10"]
 fn nothing_stays_over_the_card_a_link_brings() {
     let xove = Xove::new(vec![room("ONE")]);
     xove.goes("ONE", SettingsPage::None);
@@ -565,7 +563,6 @@ fn save_and_cancel_are_there_only_with_something_to_save() {
 }
 
 #[test]
-#[ignore = "to fix: ROOMS-F1"]
 fn what_is_being_saved_isnt_said_to_be_lost() {
     let xove = Xove::new(vec![mine("ONE", Role::Owner), room("TWO")]);
     let settings = RoomSettings::get(&xove.window);
@@ -579,7 +576,6 @@ fn what_is_being_saved_isnt_said_to_be_lost() {
 }
 
 #[test]
-#[ignore = "to fix: ROOMS-F2"]
 fn signing_out_says_what_isnt_saved_too() {
     let xove = Xove::new(vec![mine("ONE", Role::Owner)]);
     xove.window.set_me("Hugo".into());
@@ -677,7 +673,6 @@ fn whoever_is_no_longer_the_owner_loses_the_page_and_its_question() {
 }
 
 #[test]
-#[ignore = "to fix: ROOMS-F3"]
 fn whoever_may_no_longer_invite_loses_the_panel_and_the_page() {
     let xove = Xove::new(vec![mine("ONE", Role::Moderator)]);
     xove.goes("ONE", SettingsPage::None);
@@ -842,7 +837,6 @@ fn a_screen_reader_hears_whom_each_button_of_a_list_is_about() {
 }
 
 #[test]
-#[ignore = "to fix: ROOMS-F4"]
 fn a_message_with_many_lines_stays_in_its_row() {
     let xove = Xove::new(vec![mine("ONE", Role::Owner)]);
     xove.goes("ONE", SettingsPage::Invites);
@@ -977,7 +971,6 @@ fn an_invite_that_fails_after_its_panel_closed_is_still_said() {
 }
 
 #[test]
-#[ignore = "to fix: ROOMS-F15"]
 fn a_picture_that_fails_after_a_link_closed_its_dialog_is_still_said() {
     alone(
         "a_picture_that_fails_after_a_link_closed_its_dialog_is_still_said",

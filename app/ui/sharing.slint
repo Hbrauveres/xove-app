@@ -165,6 +165,8 @@ export component SharePicker inherits Rectangle {
     private property <bool> cannot: !Sharing.can && !root.live;
     changed cannot => { if root.cannot { picker.close(); } }
 
+    public function close() { picker.close(); }
+
     private property <int> asked: Sharing.asked;
     changed asked => {
         // As it's shared now, and not as it was left the last time.

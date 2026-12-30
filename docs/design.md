@@ -132,6 +132,7 @@ A window that uses any of these ends with `Above { }`, its last piece. It tells 
 - **A list that needs an answer has its buttons at the end of the row,** the white one last.
 
 ## Inside a room
+- **Going anywhere with something not saved asks first,** and signing out says that it's lost. What's already being saved isn't lost, so nothing asks: if it fails, a toast says so.
 
 Its pieces are the app's own, in `app/ui/room/`. Their sizes are in `RoomSizes`.
 
