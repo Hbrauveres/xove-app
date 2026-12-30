@@ -1,6 +1,7 @@
 //! What a person does on the bar and on Home, from one end to the other. `design/tests/e2e.rs` has what the pieces do alone.
 use crate::{
-    AppWindow, Gate, GateStep, NewRoom, RailRoom, Showing, Squares, StageSays, Toasts, Watching,
+    AppWindow, Gate, GateStep, NewRoom, RailRoom, SettingsPage, Showing, Squares, StageSays, Toasts,
+    Watching,
     made_up::{self, Answer, until},
     pictures::Pictures,
     room::{self as inside, tests::now as in_a_room},
@@ -16,7 +17,15 @@ use slint::{
     ComponentHandle, Global, LogicalPosition, LogicalSize, Model, ModelRc, SharedString, VecModel,
     platform::{Key, PointerEventButton, WindowEvent},
 };
-use std::{cell::Cell, rc::Rc, sync::Arc, time::Duration};
+use std::{
+    cell::Cell,
+    rc::Rc,
+    sync::{
+        Arc,
+        atomic::{AtomicBool, Ordering::SeqCst},
+    },
+    time::Duration,
+};
 use tokio::sync::watch;
 use xove_core::{
     live,
@@ -191,7 +200,6 @@ fn the_room_i_am_changing_to_is_not_marked_as_mine_before_the_api_lets_me_in() {
 }
 
 #[test]
-#[ignore = "to fix: HOME-F3"]
 fn going_back_from_full_screen_with_the_mouse_brings_the_bar_back() {
     let open = Open::new(SMALLEST);
     let work = tokio::runtime::Runtime::new().unwrap();
@@ -335,7 +343,7 @@ fn a_lost_connection_is_said_on_home_with_room_for_it_and_the_rooms_stay() {
         let mut now = news(many(3));
         open.show(&now);
         for (link, line) in [
-            (Link::Cut, "Not reached. Trying again"),
+            (Link::Cut, "Connection lost. Trying again"),
             (Link::Connecting, "Connecting"),
             (
                 Link::TooMany,
@@ -353,7 +361,7 @@ fn a_lost_connection_is_said_on_home_with_room_for_it_and_the_rooms_stay() {
         }
         now.link = Link::Live;
         open.show(&now);
-        assert!(!open.says("Not reached. Trying again") && open.says("Open ROOM01"));
+        assert!(!open.says("Connection lost. Trying again") && open.says("Open ROOM01"));
     }
 }
 
@@ -367,7 +375,7 @@ fn the_line_about_a_lost_connection_fades_in() {
     now.link = Link::Cut;
     show(&open.window, &open.model, &now, &Pictures::default());
     mock_elapsed_time(Duration::from_millis(1));
-    let line = open.all("Not reached. Trying again").remove(0);
+    let line = open.all("Connection lost. Trying again").remove(0);
     assert!(line.computed_opacity() < 0.5, "{}", line.computed_opacity());
 }
 
@@ -484,12 +492,11 @@ fn the_name_of_the_open_room_is_heard_once_in_the_title_bar() {
     assert_eq!(open.all("ROOM01").iter().filter(in_the_bar).count(), 1);
 }
 
-/// Each of these three starts the only loop a program can have, so each runs alone.
+/// It starts the only loop a program can have, so whoever uses it runs alone.
 fn asked_at(
     answer: impl Fn(&str) -> Answer + Send + Sync + 'static,
     then: impl AsyncFnOnce(Asked) + 'static,
 ) {
-    i_slint_backend_testing::init_integration_test_with_system_time();
     let work = tokio::runtime::Runtime::new().unwrap();
     let (api, asked) = made_up::api(answer);
     let window = AppWindow::new().unwrap();
@@ -530,21 +537,59 @@ fn there(window: &AppWindow, name: &str) -> bool {
 }
 
 #[test]
-#[ignore = "to fix: HOME-F7"]
 fn who_asks_cannot_be_read_and_home_does_not_say_there_is_nothing() {
-    asked_at(
-        |_| Answer::no(500),
-        async |home| {
-            made_up::pause().await;
-            made_up::pause().await;
-            assert!(!there(&home.window, "Nothing new"), "someone waits at SOFA0000");
+    crate::e2e_rooms::alone_in(
+        "e2e_home",
+        "who_asks_cannot_be_read_and_home_does_not_say_there_is_nothing",
+        || {
+            static WORKS: AtomicBool = AtomicBool::new(false);
+            asked_at(
+                |_| {
+                    if WORKS.load(SeqCst) {
+                        Answer::ok(LEO)
+                    } else {
+                        Answer::no(500)
+                    }
+                },
+                async |home| {
+                    let says = "Couldn't load who is asking to join. Trying again";
+                    until("it's said", || there(&home.window, says)).await;
+                    assert!(!there(&home.window, "Nothing new"), "someone waits at SOFA0000");
+                    // It asks again by itself.
+                    WORKS.store(true, SeqCst);
+                    let again = std::time::Instant::now();
+                    while !there(&home.window, "Let in") {
+                        assert!(again.elapsed() < Duration::from_secs(9));
+                        made_up::pause().await;
+                    }
+                    assert!(!there(&home.window, says));
+                },
+            );
         },
     );
 }
 
 #[test]
+fn those_who_were_read_show_and_that_others_werent_is_said() {
+    let open = Open::new(FULL_HD);
+    open.show(&news(many(2)));
+    let ask = crate::HomeAsk {
+        name: "Leo".into(),
+        ..Default::default()
+    };
+    open.window.set_home_asks(ModelRc::new(VecModel::from(vec![ask])));
+    let says = "Couldn't load who is asking to join. Trying again";
+    settle();
+    assert!(open.says("Let in") && !open.says(says));
+    open.window.set_home_asks_failed(true);
+    settle();
+    assert!(open.says("Let in") && open.says(says));
+}
+
+#[test]
 #[ignore = "to fix: HOME-F8"]
 fn an_answer_on_its_way_is_seen_and_takes_no_second_one() {
+    i_slint_backend_testing::init_integration_test_with_system_time();
     asked_at(
         |what| {
             if what.starts_with("POST") {
@@ -576,4 +621,24 @@ fn nothing_on_home_moves_or_waves_when_windows_shows_no_animations() {
     rooms::open(&open.window, "ROOM01", &news(many(3)));
     assert!(!squares.get_waves() && squares.get_goes().code.is_empty());
     assert_eq!(Toasts::get(&open.window).get_text(), "");
+}
+
+#[test]
+fn nothing_of_a_rooms_people_stays_behind_home() {
+    let open = Open::new(FULL_HD);
+    open.show(&news(many(2)));
+    let behind = || Squares::get(&open.window).get_people().width;
+    assert_eq!(behind(), 0.0);
+    for _ in 0..2 {
+        press(&open.window, "ROOM01");
+        settle();
+        assert!(behind() > 100.0, "the column has little of the cloth behind it");
+        open.window.invoke_go_home();
+        settle();
+        assert_eq!(behind(), 0.0);
+    }
+    // The room's settings have no such column either.
+    open.window.invoke_go("ROOM01".into(), SettingsPage::Invites);
+    settle();
+    assert_eq!(behind(), 0.0);
 }

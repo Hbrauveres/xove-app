@@ -2,10 +2,9 @@
 // one to the other it glides to its new place.
 import { App, Colours, FadesIn, Icons, Initials, Keyboard, Motion, Press, Sizes, Space, Squares, StreamAt, Type, Words } from "@design";
 import { ShareTools, Sharing } from "../sharing.slint";
-import { BigStream, Moving, RoomSizes, TileAt, Watching } from "watching.slint";
+import { BigStream, Moving, PersonAt, RoomSizes, TileAt, Watching } from "watching.slint";
 import { ExitFull, Glass, RoundButton, Sound, StreamSettings } from "controls.slint";
 import { Corner, CornerButton } from "corner.slint";
-import { PersonMenu } from "people.slint";
 import { Video } from "video.slint";
 
 // The picture, whole, in its own shape, and the light around it.
@@ -113,7 +112,7 @@ component Big inherits Placed {
     // Something is being brought to it.
     in property <bool> waits;
     // The mouse is on one of its controls.
-    private property <bool> near: sound.near || menu-of.is-open || out-of-it.near;
+    private property <bool> near: sound.near || (PersonAt.is-open && PersonAt.from == root.stream.id) || out-of-it.near;
     changed near => { root.held(root.near); }
     callback held(on: bool);
     // The mouse moved on it.
@@ -121,7 +120,7 @@ component Big inherits Placed {
     // It's being taken back to the row: where the mouse is, in the window.
     callback takes(x: length, y: length);
     callback let-go(done: bool);
-    private property <bool> taken;
+    private property <bool> taken: Watching.taken == root.stream.id && !root.stream.leaves;
     private property <bool> alone: !Watching.many;
     // It comes from this PC: the video server sends nobody their own.
     private property <bool> mine: !root.stream.camera && root.stream.code != "" && root.stream.code == Watching.me.code;
@@ -145,7 +144,7 @@ component Big inherits Placed {
         changed mouse-y => { root.stirs(); }
         moved => {
             if !root.alone && !root.taken && self.pressed && (abs(self.mouse-x - self.pressed-x) > Sizes.drags || abs(self.mouse-y - self.pressed-y) > Sizes.drags) {
-                root.taken = true;
+                Watching.taken = root.stream.id;
             }
             if root.taken {
                 root.takes(self.at-x(), self.at-y());
@@ -154,18 +153,15 @@ component Big inherits Placed {
         pointer-event(event) => {
             // How loud they are for me, as in the list.
             if event.kind == PointerEventKind.down && event.button == PointerEventButton.right && !root.mine {
-                menu-of.open-at(self.mouse-x, self.mouse-y);
+                PersonAt.open({ code: root.stream.code, tag: root.stream.tag, name: root.stream.name, initials: root.stream.initials, picture: root.stream.face }, root.stream.id, self.at-x(), self.at-y());
             }
             if root.taken && (event.kind == PointerEventKind.up || event.kind == PointerEventKind.cancel) {
-                root.taken = false;
                 root.let-go(event.kind == PointerEventKind.up);
+                Watching.taken = "";
             }
         }
     }
 
-    menu-of := PersonMenu {
-        person: { code: root.stream.code, tag: root.stream.tag, name: root.stream.name, initials: root.stream.initials, picture: root.stream.face };
-    }
     top := Glass {
         visible: !Watching.looks;
         x: Space.wide * root.part;
@@ -230,7 +226,8 @@ export component Stage inherits Rectangle {
     in property <bool> waits;
     in property <string> waits-for;
     // The one that's being taken back to the row: which of them, whose, where the mouse is, and whether it's there.
-    out property <int> taken: -1;
+    out property <int> taken: Watching.taken == "" ? -1 : root.last-taken;
+    private property <int> last-taken: -1;
     out property <string> taken-name;
     out property <string> taken-id;
     // The last one was let go there.
@@ -286,7 +283,7 @@ export component Stage inherits Rectangle {
         clear-tall: root.clear-tall;
         row-y: root.row-y;
         nth: index;
-        moved-to(nth) => { root.taken = nth; }
+        moved-to(nth) => { root.last-taken = nth; }
         awake: root.awake;
         waits: root.waits || (root.taken >= 0 && root.taken != index && !root.over-row && !stream.leaves && root.taken-x > self.absolute-position.x && root.taken-x < self.absolute-position.x + self.width && root.taken-y > self.absolute-position.y && root.taken-y < self.absolute-position.y + self.height);
         held(on) => { root.held = on; }
@@ -296,11 +293,10 @@ export component Stage inherits Rectangle {
             root.taken-y = y;
             root.taken-name = stream.name;
             root.taken-id = stream.id;
-            root.taken = index;
+            root.last-taken = index;
         }
         let-go(done) => {
             root.landed = done && root.over-row;
-            root.taken = -1;
             if root.landed {
                 Watching.take-out(stream.id);
             } else if done {

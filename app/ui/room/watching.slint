@@ -68,6 +68,27 @@ export struct SmallStream {
     tag: string,
 }
 
+// Whose menu is open, and what opened it. The room has one for everybody, outside its lists: one inside a row would go with
+// the row, while it gives the keyboard back.
+export global PersonAt {
+    in-out property <RoomPerson> person;
+    // The row or the stream that opened it.
+    in-out property <string> from;
+    // Where, in the window.
+    in-out property <length> x;
+    in-out property <length> y;
+    in-out property <bool> is-open;
+    // Goes up each time it's asked for.
+    in-out property <int> asked;
+    public function open(person: RoomPerson, from: string, x: length, y: length) {
+        self.person = person;
+        self.from = from;
+        self.x = x;
+        self.y = y;
+        self.asked += 1;
+    }
+}
+
 export enum RoomStand { out, waiting, offered, full, inside }
 
 // What the stage says, with its mark. `start`: I'm in, and nobody shares. `count`: nobody told more than how many there are.
@@ -105,6 +126,10 @@ export global Watching {
     in property <bool> many;
     in property <[SmallStream]> small;
     in property <[Moving]> small-moving;
+    // The one being taken off the stage, and the small one being brought over it. It may end meanwhile: then it's no
+    // longer here.
+    in-out property <string> taken;
+    in-out property <string> brought;
     // The other thing that the one on the stage shares.
     in property <string> corner;
     in property <bool> corner-camera;

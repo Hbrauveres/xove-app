@@ -14,7 +14,7 @@ use i_slint_backend_testing::{
     ElementHandle, ElementQuery, MotionPreference, mock_elapsed_time, set_motion_preference,
 };
 use slint::{
-    ComponentHandle, Global, Image, LogicalPosition, LogicalSize, ModelRc, SharedString, VecModel,
+    ComponentHandle, Global, Image, LogicalPosition, LogicalSize, Model, ModelRc, SharedString, VecModel,
     platform::{Key, PointerEventButton, WindowEvent},
 };
 use std::{
@@ -175,6 +175,11 @@ fn counts() -> (Rc<Cell<u32>>, impl Fn() + 'static) {
     (times, move || count.set(count.get() + 1))
 }
 fn alone(name: &str, test: fn()) {
+    alone_in("e2e_rooms", name, test);
+}
+
+/// In a program of its own: it starts the only loop that one can have.
+pub fn alone_in(file: &str, name: &str, test: fn()) {
     const HERE: &str = "XOVE_TEST_ALONE";
     if std::env::var(HERE).is_ok() {
         i_slint_backend_testing::init_integration_test_with_system_time();
@@ -182,7 +187,7 @@ fn alone(name: &str, test: fn()) {
     }
     let ended = Command::new(crate::watch::this_program().unwrap())
         .args([
-            &format!("e2e_rooms::{name}"),
+            &format!("{file}::{name}"),
             "--exact",
             "--include-ignored",
             "--nocapture",
@@ -471,11 +476,10 @@ fn the_card_grows_and_shrinks_little_by_little() {
 }
 
 #[test]
-#[ignore = "to fix: ROOMS-F21"]
 fn nothing_of_the_rooms_panel_stays_on_the_cloth_after_it() {
     let xove = Xove::new(vec![room("ONE")]);
     xove.goes("ONE", SettingsPage::None);
-    let panel = || Squares::get(&xove.window).get_stage().people.width;
+    let panel = || Squares::get(&xove.window).get_people().width;
     assert!(panel() > 0.0);
     xove.window.invoke_go_to_gate(GateStep::Invite);
     settle();
@@ -757,6 +761,48 @@ fn a_role_that_is_already_theirs_is_asked_for_by_nobody() {
 }
 
 #[test]
+fn a_member_who_goes_while_their_role_is_being_chosen_takes_only_the_menu() {
+    let xove = Xove::new(vec![mine("ONE", Role::Owner)]);
+    xove.goes("ONE", SettingsPage::Members);
+    let all_of_them = [
+        ("Ana", Role::Owner),
+        ("Leo", Role::Member),
+        ("Rafa", Role::Member),
+    ];
+    for motion in [MotionPreference::Reduced, MotionPreference::NoPreference] {
+        for goes in ["Leo", "Rafa"] {
+            for closing in [false, true] {
+                xove.members(&all_of_them);
+                settle();
+                set_motion_preference(motion);
+                // By the mouse, so that the keyboard is on it too.
+                let role = all(&xove.window, &format!("{goes}'s role: Member"))
+                    .next()
+                    .unwrap();
+                let (at, size) = (role.absolute_position(), role.size());
+                xove.click(at.x + size.width / 2.0, at.y + size.height / 2.0);
+                assert!(xove.there("Moderator"));
+                if closing {
+                    let text: SharedString = Key::Escape.into();
+                    let window = xove.window.window();
+                    window.dispatch_event(WindowEvent::KeyPressed { text: text.clone() });
+                    window.dispatch_event(WindowEvent::KeyReleased { text });
+                    mock_elapsed_time(Duration::from_millis(30));
+                }
+                // Their row alone goes, as when the list is read again.
+                let rows = RoomSettings::get(&xove.window).get_members();
+                let rows = rows.as_any().downcast_ref::<VecModel<Member>>().unwrap();
+                rows.remove(all_of_them.iter().position(|(name, _)| *name == goes).unwrap());
+                settle();
+                assert!(!xove.there("Moderator") && !xove.there(&format!("{goes}'s role: Member")));
+                assert!(xove.there("Ana's role: Owner"));
+                set_motion_preference(MotionPreference::Reduced);
+            }
+        }
+    }
+}
+
+#[test]
 fn long_names_and_many_members_keep_their_buttons_in_the_smallest_window() {
     let xove = Xove::of(window(), vec![mine("ONE", Role::Owner)], 1280.0, 720.0);
     xove.goes("ONE", SettingsPage::Members);
@@ -865,7 +911,6 @@ const MINE: &str = r#"{"id":"1","code":"K7Q2PX9M","state":"OPEN","by":null,"made
     "endsAt":"2099-01-01T00:00:00Z","usedBy":null,"usedAt":null}"#;
 
 #[test]
-#[ignore = "to fix: ROOMS-F13"]
 fn the_link_of_a_revoked_invite_isnt_offered_any_more() {
     alone("the_link_of_a_revoked_invite_isnt_offered_any_more", || {
         let work = tokio::runtime::Runtime::new().unwrap();
@@ -898,7 +943,6 @@ fn the_link_of_a_revoked_invite_isnt_offered_any_more() {
 }
 
 #[test]
-#[ignore = "to fix: ROOMS-F14"]
 fn an_invite_that_fails_after_its_panel_closed_is_still_said() {
     alone(
         "an_invite_that_fails_after_its_panel_closed_is_still_said",

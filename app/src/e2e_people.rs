@@ -451,14 +451,13 @@ fn a_menu_near_the_foot_of_the_smallest_window_stays_inside_it() {
 }
 
 #[test]
-#[ignore = "to fix: PEOPLE-F1"]
 fn a_lost_connection_is_said_in_the_room_too() {
     let room = There::new();
     let mut now = now("BIA screen", &["BIA"]);
     now.link = Link::Cut;
-    room.window.set_offline("Not reached. Trying again".into());
+    room.window.set_offline("Connection lost. Trying again".into());
     room.show(&now);
-    let seen = ElementHandle::find_by_accessible_label(&room.window, "Not reached. Trying again")
+    let seen = ElementHandle::find_by_accessible_label(&room.window, "Connection lost. Trying again")
         .any(|one| one.size().width > 0.0 && one.absolute_position().x > 0.0);
     assert!(seen && !room.window.get_open().is_empty());
 }
@@ -487,7 +486,6 @@ fn trouble_with_the_video_of_my_room_isnt_said_over_one_i_only_look_into() {
 }
 
 #[test]
-#[ignore = "to fix: PEOPLE-F5"]
 fn what_the_video_server_answers_is_never_shown_as_it_is() {
     let room = There::new();
     room.show(&now("BIA screen", &["BIA"]));
@@ -604,7 +602,6 @@ fn everything_someone_does_is_said_and_not_only_the_first_of_it() {
 }
 
 #[test]
-#[ignore = "to fix: PEOPLE-F13"]
 fn a_menu_stays_open_when_its_person_starts_to_share() {
     let room = There::new();
     room.show(&now("BIA screen", &["BIA", "RAFA"]));

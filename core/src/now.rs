@@ -228,7 +228,18 @@ impl Now {
                     confirm: false,
                     ..whole.me
                 });
-                self.rooms = whole.rooms.unwrap_or_default();
+                // None: I'm not a member any more, and that's what is said.
+                let still = whole.rooms.is_some();
+                let before = std::mem::replace(&mut self.rooms, whole.rooms.unwrap_or_default());
+                // Gone while nothing was heard. Someone else's rooms were never here: a sign out forgets them.
+                for room in before.into_iter().filter(|_| still) {
+                    if self.rooms.iter().all(|mine| mine.code != room.code) {
+                        self.tell(Tell::Gone {
+                            room: room.code,
+                            name: room.name,
+                        });
+                    }
+                }
                 self.members_news += 1;
                 self.go_out();
                 if let Some(inside) = whole.inside {
@@ -252,15 +263,15 @@ impl Now {
                 }
             }
             Event::Members => self.members_news += 1,
-            Event::Tell(what) => {
-                let number = self.told.last().map_or(1, |(number, _)| number + 1);
-                self.told.push((number, what));
-                if self.told.len() > MOST_TOLD {
-                    self.told.remove(0);
-                }
-            }
+            Event::Tell(what) => self.tell(what),
             Event::RoomGone(code) => {
-                self.rooms.retain(|mine| mine.code != code);
+                if let Some(at) = self.rooms.iter().position(|mine| mine.code == code) {
+                    let name = self.rooms.remove(at).name;
+                    self.tell(Tell::Gone {
+                        room: code.clone(),
+                        name,
+                    });
+                }
                 self.stand(&code, Seat::Out);
                 self.wants = self.wants.filter(|wanted| *wanted != code);
             }
@@ -292,6 +303,15 @@ impl Now {
             }
         }
         self
+    }
+
+    /// Said once, by whoever reads it.
+    fn tell(&mut self, what: Tell) {
+        let number = self.told.last().map_or(1, |(number, _)| number + 1);
+        self.told.push((number, what));
+        if self.told.len() > MOST_TOLD {
+            self.told.remove(0);
+        }
     }
 
     /// Where I stand in this room, by the API. No news of a room I'm not in.

@@ -45,6 +45,8 @@ pub enum Tell {
     Asked { room: Code, name: String, who: String },
     /// What I asked was answered.
     Answered { room: Code, name: String, let_in: bool },
+    /// A room of mine isn't mine any more: it was deleted, or I was removed, or I left it.
+    Gone { room: Code, name: String },
 }
 
 #[derive(Clone, Debug, PartialEq, Deserialize)]
@@ -434,6 +436,8 @@ mod tests {
             // It only says when to read the members again.
             let told = |now: Now| Now {
                 members_news: picture(&before()).members_news,
+                // What's said once is no part of the picture.
+                told: Vec::new(),
                 ..told(now, name, &data)
             };
             let once = told(picture(&before()));

@@ -69,7 +69,7 @@ The fonts are in `design/fonts/`, with their licences, and go inside the program
 A window that uses any of these ends with `Above { }`, its last piece. It tells the others how big the window is, and shows the toasts.
 
 - **The window** needs room for the biggest of them: they don't scroll. The app's is never smaller than 1280 × 720, or than the screen's free space.
-- **A menu** (`PopMenu`) goes inside what opens it, and takes its rows as a list. `open()` opens it beside that, with an arrow to its middle, or under it, `open-at(x, y)` at the pointer. It flips to stay inside the window, and says what was chosen by its `id`. One is open at a time.
+- **A menu** (`PopMenu`) goes inside what opens it, and takes its rows as a list. `open()` opens it beside that, with an arrow to its middle, or under it, `open-at(x, y)` at the pointer. It flips to stay inside the window, and says what was chosen by its `id`. One is open at a time. Where rows come and go by themselves, as people do in a room, one menu outside the list serves them all (`PersonMenu`, asked for through `PersonAt`): one inside a row would go with the row while it gives the keyboard back, and Slint stops the program there.
 - **A dialog** (`Dialog`) goes straight inside the window, never in a row or behind an `if`. It says what will happen before it does. One about a room or a person shows their picture, or their letters when there is none. `confirmed` is the only way anything changes: Cancel, the × and Escape close it. So does a click outside, unless something was typed. When it can't be undone, the keyboard starts on Cancel. What's written inside it, such as a field, goes under its title. One that shows pictures can be `wide`. One that `waits` stays open after it's confirmed, `busy` until there's an answer: a no is said inside it, with what was written still there.
 - **A toast** says one line, without taking the keyboard. It comes from Rust, through the window's `ToastLine`:
 
@@ -91,7 +91,7 @@ A window that uses any of these ends with `Above { }`, its last piece. It tells 
 - **At the right, minimize, maximize and close,** each 46 px wide like Windows' own, with signs in lines of whole pixels at any display scale. × turns red when pointed at.
 - **Left of them, a cog when there's something to set** (`settings`): on the first screens, only the mouse's effect on the background. It opens a menu under it, which ends where the cog does. Without anything to set there's no cog.
 - **In the app, Windows has the mouse over the bar,** or it couldn't show its layouts over maximize. So the window says which button is pointed at and pressed (`pointed`, `pressed`), and a press on the bar closes an open menu.
-- **`FillsScreen` goes around everything in the window.** Escape leaves full screen, after closing whatever is open.
+- **`FillsScreen` goes around everything in the window.** Escape leaves full screen, after closing whatever is open. When the piece that had the keyboard goes, `takes-the-keyboard` gives it back here, or Escape would reach nobody. Going to any other page leaves full screen too.
 
 ## The bar on the left, and Home
 
@@ -168,6 +168,13 @@ What's drawn on the graphics card is in `scene/arrive.rs` and `arrive.wgsl`; how
 - **Its corners are cut in its own drawing,** not by Slint's `clip`. Slint keeps what's inside a round clip as a picture, and doesn't see that this one was drawn over in its place.
 - When Windows shows no animations, or without a graphics card, the picture is just there.
 
+### What went wrong is said
+
+- **A lost connection is one line at the top of what plays,** inside its picture and never across its edge, in full screen too: "Connection lost. Trying again". It fades in, keeps its words while it leaves, and covers no button. The room stays as it was. A server's own error is never shown.
+- **A room that's gone is said:** "You are no longer in Sofá.", as a toast, on the way to Home. Not when I left it or deleted it myself.
+- **What couldn't be read isn't "nothing":** Activity says that it couldn't load who is asking to join, and asks again by itself every 5 seconds.
+- **An answer finds whoever asked for it.** An invite that was made, or failed, after its panel closed is said as a toast. A link that no longer works isn't offered.
+
 ### A room from outside
 
 - **A click on a room opens it without joining.** Everything is where it is inside: who is there, who is live, the stage and the small ones. Only the squares and what the stage says are different, so joining moves nothing.
@@ -193,7 +200,9 @@ A wide dialog (`SharePicker` in `app/ui/sharing.slint`): windows, three in a row
 - **What's chosen has a white outline and a lighter card.** It's the one place where the outline isn't the keyboard's.
 - **A card never moves** while the picker is open: a new window comes last, and one that closed goes.
 - **A picture keeps its shape** inside 16 by 9, and fades in when it comes. Before it, or without one, its program's icon is there.
-- **It's reached from three places:** the button of an empty stage, the one among my controls, lit while I share, and "Change window" over my own screen, beside "Stop sharing".
+- **It's reached from three places:** the button of an empty stage, the one among my controls, and "Change window" over my own screen, beside "Stop sharing".
+- **While I share, the button among my controls is lit and opens a small menu:** "Change what you share", and "Stop sharing" in red. So it can be stopped whoever is on the stage.
+- **Opened to change something, it shows what's shared now.** What was chosen and cancelled is gone.
 - **My own screen is on the stage and in the row like any other,** with no sound to change. When it's the screen this window is on, it says so instead of showing itself inside itself: "You are sharing the screen this window is on".
 - **It's as tall with one screen as with twenty windows:** only the cards scroll.
 

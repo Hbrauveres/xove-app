@@ -122,9 +122,9 @@ fn settings(
     let here = settings.clone();
     window.on_mark_favorite(move |on| here.just(async move |api, room| api.favorite(&room, on).await));
     let here = settings.clone();
-    window.on_leave_room(move || here.just(async |api, room| api.leave_room(&room).await));
+    window.on_leave_room(move || here.goes(async |api, room| api.leave_room(&room).await));
     let here = settings.clone();
-    window.on_delete_room(move || here.just(async |api, room| api.delete_room(&room).await));
+    window.on_delete_room(move || here.goes(async |api, room| api.delete_room(&room).await));
     let here = settings.clone();
     window.on_save_room_picture(move || {
         let Some(picture) = here.frame.taken() else {
@@ -189,6 +189,21 @@ impl Settings {
         let room = self.room();
         self.later(|here| async move {
             if let Err(problem) = here.ask(|api| what(api, room)).await {
+                here.toasts.bad(words(problem, NOT_DONE));
+            }
+        });
+    }
+
+    /// The room goes by my own hand, so nothing has to say that it's gone.
+    fn goes<F>(&self, what: impl FnOnce(Api, Code) -> F + 'static)
+    where
+        F: Future<Output = Result<(), Problem>> + Send + 'static,
+    {
+        let room = self.room();
+        self.screen(|_, screen| screen.set_leaving(room.as_str().into()));
+        self.later(|here| async move {
+            if let Err(problem) = here.ask(|api| what(api, room)).await {
+                here.screen(|_, screen| screen.set_leaving("".into()));
                 here.toasts.bad(words(problem, NOT_DONE));
             }
         });

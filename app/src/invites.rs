@@ -26,6 +26,7 @@ use xove_core::{
 use xove_design::ToastLine;
 
 const NOT_DONE: &str = "Couldn't reach Xovê. Try again.";
+const MADE: &str = "Invite created. Its link is in the room's settings.";
 const NOT_READ: &str = "Couldn't load the invites.";
 const LASTS: [Lasts; 3] = [Lasts::Hour, Lasts::Day, Lasts::Week];
 
@@ -49,8 +50,12 @@ struct Lists {
     room: RefCell<Code>,
     faces: RefCell<Pictures>,
     tell: mpsc::UnboundedSender<Read>,
+    /// Goes up when someone else is signed in: what the last one asked for isn't theirs.
+    whose: Cell<u32>,
     /// Counts what was asked: an answer to an older question is dropped.
     turn: Cell<u32>,
+    /// The invite whose link is offered at the top, and whether the list had it already.
+    made: RefCell<Option<(String, bool)>>,
 }
 
 pub fn connect(window: &AppWindow, work: &Handle, api: &Api, core: &Core, toasts: &ToastLine) {
@@ -73,7 +78,9 @@ fn ways(
         room: RefCell::default(),
         faces: RefCell::default(),
         tell,
+        whose: Cell::default(),
         turn: Cell::default(),
+        made: RefCell::default(),
     };
     let ways = Ways {
         window: window.as_weak(),
@@ -140,25 +147,38 @@ impl Ways {
         window.is_some_and(|window| RoomSettings::get(&window).get_page() == SettingsPage::Invites)
     }
 
-    /// Someone else is signed in, or nobody: the codes were for whoever made them.
-    fn forget(&self) {
-        self.lists.turn.set(self.lists.turn.get() + 1);
-        self.lists.room.replace(Code::default());
-        self.has(Vec::new(), Vec::new());
+    /// The one just made isn't offered any more.
+    fn lets_go(&self) {
+        self.lists.made.replace(None);
         self.screen(|screen| {
-            screen.set_known(false);
             screen.set_link("".into());
             screen.set_code("".into());
         });
+    }
+
+    /// Someone still looks where it's made: in the panel, or on the page.
+    fn is_seen(&self) -> bool {
+        let window = self.window.upgrade();
+        window.is_some_and(|window| Invites::get(&window).get_panel_open()) || self.on_its_page()
+    }
+
+    /// Someone else is signed in, or nobody: the codes were for whoever made them.
+    fn forget(&self) {
+        self.lists.whose.set(self.lists.whose.get() + 1);
+        self.lists.turn.set(self.lists.turn.get() + 1);
+        self.lists.room.replace(Code::default());
+        self.has(Vec::new(), Vec::new());
+        self.lets_go();
+        self.screen(|screen| screen.set_known(false));
     }
 
     /// For the open room, with nothing left from another or from before.
     fn begin(&self) {
         let room = self.room();
         let link = self.api.link(true, &room);
+        self.lets_go();
         self.screen(|screen| {
             screen.set_room_link(link.into());
-            screen.set_link("".into());
             screen.set_making(false);
             screen.set_failed("".into());
             screen.set_not_read("".into());
@@ -175,14 +195,27 @@ impl Ways {
         let room = self.room();
         let asked = room.clone();
         self.screen(|screen| screen.set_failed("".into()));
+        let turned = self.lists.whose.get();
         let answer = self.ask(async move |api| api.invite(&asked, lasts).await).await;
-        if self.room() != room {
+        if self.lists.whose.get() != turned {
+            return;
+        }
+        if self.room() != room || !self.is_seen() {
+            // Whoever asked for it went on to something else, and may think that it's copied.
+            match answer {
+                Ok(_) => self.toasts.note(MADE),
+                Err(problem) => self.toasts.bad(words(problem, NOT_DONE)),
+            }
+            if self.room() == room {
+                self.screen(|screen| screen.set_making(false));
+            }
             return;
         }
         self.screen(|screen| {
             screen.set_making(false);
             match answer {
                 Ok(invite) => {
+                    self.lists.made.replace(Some((invite.id, false)));
                     let code = invite.code.unwrap_or_default();
                     screen.set_code(written(&code).into());
                     screen.set_lasts(since::left_from_now(invite.ends_at).into());
@@ -199,9 +232,20 @@ impl Ways {
     async fn revoke(self, id: String) {
         let room = self.room();
         let asked = room.clone();
-        let answer = self.ask(async move |api| api.revoke(&asked, &id).await).await;
+        let which = id.clone();
+        let answer = self.ask(async move |api| api.revoke(&asked, &which).await).await;
         if self.room() != room {
             return;
+        }
+        if answer.is_ok()
+            && self
+                .lists
+                .made
+                .borrow()
+                .as_ref()
+                .is_some_and(|(made, _)| *made == id)
+        {
+            self.lets_go();
         }
         self.screen(|screen| screen.set_busy_with("".into()));
         if let Err(problem) = answer {
@@ -239,6 +283,18 @@ impl Ways {
                     screen.set_not_read("".into());
                     screen.set_known(true);
                 });
+                let made = self.lists.made.borrow().clone();
+                if let Some((made, was_there)) = made {
+                    let is_there = invites
+                        .iter()
+                        .any(|one| one.id == made && matches!(one.state, State::Open | State::Waiting));
+                    if is_there {
+                        self.lists.made.replace(Some((made, true)));
+                    } else if was_there {
+                        // Someone used it, or took it back.
+                        self.lets_go();
+                    }
+                }
                 self.has(asks, invites);
             }
             // Those that were read before stay.

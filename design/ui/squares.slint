@@ -56,6 +56,9 @@ export global Squares {
     in-out property <QuietAt> quiet;
     in-out property <QuietAt> words;
     in-out property <OnStage> stage;
+    // A room's page shows. What `stage` says stays after it's gone, and by then it's about nothing.
+    in-out property <bool> in-room;
+    out property <BarAt> people: self.in-room ? self.stage.people : { };
     in-out property <[StreamAt]> streams;
     in-out property <CardAt> card;
     in-out property <BarAt> bar;

@@ -133,6 +133,11 @@ pub fn closed() {
     tell("closed", format_args!(""));
 }
 
+/// Tells the copy which room I'm in, or that I'm in none: after a crash Xovê goes back there.
+pub fn in_room(room: Option<&str>) {
+    tell("room", format_args!("{}", room.unwrap_or_default()));
+}
+
 /// Tells the copy whether this Xovê is only in the taskbar.
 pub fn minimized(yes: bool) {
     tell(if yes { "minimized" } else { "seen" }, format_args!(""));
@@ -254,6 +259,7 @@ pub struct Watched {
 /// What a watched Xovê said while it ran.
 #[derive(Debug, Default, PartialEq, Eq)]
 struct Heard {
+    room: Option<String>,
     in_front: bool,
     minimized: bool,
     closed: bool,
@@ -267,6 +273,8 @@ pub struct Ended {
     pub crash: Crash,
     pub was_in_front: bool,
     pub was_minimized: bool,
+    /// The room they were in.
+    pub room: Option<String>,
     /// The person had closed it already.
     pub was_closed: bool,
     /// It had just opened by itself after another crash.
@@ -302,6 +310,7 @@ fn hear(mut from: impl BufRead) -> Heard {
             "closed" => heard.closed = true,
             "minimized" => heard.minimized = true,
             "seen" => heard.minimized = false,
+            "room" => heard.room = Some(value.trim().to_owned()).filter(|room| !room.is_empty()),
             // The first one: what comes after it is only its consequence.
             "crash" if heard.error.is_none() => {
                 let (place, error) = value.split_once('\t').unwrap_or(("", value));
@@ -325,6 +334,7 @@ impl Heard {
             },
             was_in_front: self.in_front,
             was_minimized: self.minimized,
+            room: self.room,
             was_closed: self.closed,
             again,
         })
@@ -412,6 +422,10 @@ mod tests {
         assert_eq!(ended.crash.error.as_deref(), Some("it broke: badly"));
         assert_eq!(ended.crash.place.as_deref(), Some("app/src/a.rs:3"));
         assert!(!ended.was_closed && hear(&b"closed \n"[..]).ended(OURS, false).unwrap().was_closed);
+        assert_eq!(ended.room, None);
+        let heard = |said: &[u8]| hear(said).ended(OURS, false).unwrap().room;
+        assert_eq!(heard(b"room SOFA0000\n").as_deref(), Some("SOFA0000"));
+        assert_eq!(heard(b"room SOFA0000\nroom \n"), None);
         // An error with no place in the code.
         let ended = hear(&b"crash \tno screen\n"[..]).ended(OURS, false).unwrap();
         assert_eq!(ended.crash.error.as_deref(), Some("no screen"));

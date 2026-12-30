@@ -88,7 +88,7 @@ XOVE_CRASH=code ./run
 | `twice` | The app that opened by itself crashes too, so the screen for a crash comes |
 | `screen` | That screen crashes too: nothing stays open |
 
-What went wrong is in `%LOCALAPPDATA%\Xove\<the API's name>\crash.txt`, which holds the last 20 crashes. After one, the app is still signed in, but has no borrowed session and no test token: those are never handed on, so run it again from the terminal.
+What went wrong is in `%LOCALAPPDATA%\Xove\<the API's name>\crash.txt`, which holds the last 20 crashes. After one, the app is still signed in and back in the room it was in, but has no borrowed session and no test token: those are never handed on, so run it again from the terminal.
 
 ## The video server alone
 

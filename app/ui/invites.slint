@@ -1,5 +1,5 @@
 // Bringing people into a room: the panel under its name, and the Invites page of its settings.
-import { App, Button, ButtonKind, Colours, CopyButton, Count, Dropdown, Face, FadesIn, OpensAt, Popover, Problem, RailRoom, Sizes, Space, Type, Words } from "@design";
+import { App, Button, ButtonKind, Colours, CopyButton, Count, Dropdown, Face, FadesIn, Opens, OpensAt, Popover, Problem, RailRoom, Sizes, Space, Type, Words } from "@design";
 
 export struct InviteRow {
     id: string,
@@ -37,6 +37,8 @@ export global Invites {
     in-out property <string> code;
     in-out property <string> lasts;
     in-out property <bool> making;
+    // The panel under the room's name is open.
+    in-out property <bool> panel-open;
     // Why it wasn't made, and why the lists couldn't be read.
     in-out property <string> failed;
     in-out property <string> not-read;
@@ -111,6 +113,9 @@ export component InvitePanel inherits Rectangle {
         pop.open();
     }
 
+    private property <bool> is-open: pop.is-open;
+    changed is-open => { Invites.panel-open = root.is-open; }
+
     pop := Popover {
         name: @tr("Invite to {}", root.room);
         opens-at: OpensAt.below;
@@ -180,6 +185,18 @@ component Who inherits HorizontalLayout {
 export component InvitesPage inherits VerticalLayout {
     in property <RailRoom> room;
     alignment: start;
+    // The last one that was made. It stays while its place closes.
+    private property <string> link: Invites.link;
+    private property <string> last-link;
+    private property <string> last-about;
+    function keep() {
+        if Invites.link != "" {
+            root.last-link = Invites.link;
+            root.last-about = @tr("Code {}. Expires in {}.", Invites.code, Invites.lasts);
+        }
+    }
+    init => { root.keep(); }
+    changed link => { root.keep(); }
 
     // What's written and copied reads best in a column, as General. The lists take the whole page.
     HorizontalLayout {
@@ -209,16 +226,17 @@ export component InvitesPage inherits VerticalLayout {
                 VerticalLayout { alignment: center; Button { text: @tr("Create invite"); kind: ButtonKind.main; off: Invites.making; clicked => { Invites.make(lasts.chosen); } } }
             }
             Problem { text: Invites.failed; }
-            if Invites.link != "": FadesIn {
+            Opens {
+                on: Invites.link != "";
                 VerticalLayout {
                     padding-top: Space.normal;
                     spacing: Space.small;
                     HorizontalLayout {
                         spacing: Space.small;
-                        LinkLine { horizontal-stretch: 1; text: Invites.link; }
-                        VerticalLayout { alignment: center; CopyButton { copies: Invites.link; } }
+                        LinkLine { horizontal-stretch: 1; text: root.last-link; }
+                        VerticalLayout { alignment: center; CopyButton { copies: root.last-link; } }
                     }
-                    Words { text: @tr("Code {}. Expires in {}.", Invites.code, Invites.lasts); style: Type.sized(Type.small, App.part); color: Colours.text-muted; horizontal-alignment: left; accessible-role: text; accessible-label: self.text; }
+                    Words { text: root.last-about; style: Type.sized(Type.small, App.part); color: Colours.text-muted; horizontal-alignment: left; accessible-role: text; accessible-label: self.text; }
                 }
             }
 

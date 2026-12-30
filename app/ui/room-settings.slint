@@ -29,6 +29,8 @@ export global RoomSettings {
     pure callback name-wrong(name: string) -> string;
     callback save();
     in property <[Member]> members;
+    // The room I asked to leave, or to delete: its end is no surprise.
+    in-out property <string> leaving;
     // Why they couldn't be read.
     in-out property <string> members-failed;
     callback read-members();

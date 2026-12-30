@@ -412,6 +412,7 @@ macro_rules! background_of {
                     squares.get_quiet()
                 };
                 let (card, bar, stage) = (squares.get_card(), squares.get_bar(), squares.get_stage());
+                let people = squares.get_people();
                 let page = $crate::PageWanted {
                     home: squares.get_home(),
                     part: App::get(window).get_part(),
@@ -431,12 +432,7 @@ macro_rules! background_of {
                     }),
                     bar: [bar.x, bar.y, bar.width, bar.height],
                     bar_corner: bar.corner,
-                    people: [
-                        stage.people.x,
-                        stage.people.y,
-                        stage.people.width,
-                        stage.people.height,
-                    ],
+                    people: [people.x, people.y, people.width, people.height],
                     streams: if away && stage.on {
                         let tiles = squares.get_streams();
                         slint::Model::iter(&tiles)

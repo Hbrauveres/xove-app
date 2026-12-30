@@ -1,5 +1,5 @@
 // Sharing my screen: the buttons in the room, and choosing what is shared and how.
-import { Body, Button, ButtonKind, Choice, Colours, Dialog, FadesIn, Icons, Motion, Press, Scrolls, Sizes, Space, Type, Words } from "@design";
+import { Body, Button, ButtonKind, Choice, Colours, Dialog, Entry, FadesIn, Icons, Motion, PopMenu, Press, Scrolls, Sizes, Space, Type, Words } from "@design";
 import { RoundButton } from "room/controls.slint";
 import { RoomSizes } from "room/watching.slint";
 
@@ -14,6 +14,9 @@ export struct Shareable {
     icon: image,
 }
 
+// Which one, of each choice in the picker.
+export struct ShareHow { quality: int, rate: int, mode: int }
+
 export global Sharing {
     in property <SharingStand> stand;
     // I'm in a room, and its video is there.
@@ -22,6 +25,7 @@ export global Sharing {
     in property <bool> covered;
     // What's shared now, and what the picker has.
     in property <string> shared;
+    in property <ShareHow> shared-how;
     in-out property <string> chosen;
     in property <[Shareable]> windows;
     in property <[Shareable]> screens;
@@ -163,6 +167,12 @@ export component SharePicker inherits Rectangle {
 
     private property <int> asked: Sharing.asked;
     changed asked => {
+        // As it's shared now, and not as it was left the last time.
+        if root.live {
+            Sharing.quality = Sharing.shared-how.quality;
+            Sharing.rate = Sharing.shared-how.rate;
+            Sharing.mode = Sharing.shared-how.mode;
+        }
         Sharing.opened();
         picker.open();
     }
@@ -219,7 +229,7 @@ export component ShareTools inherits HorizontalLayout {
     Button { text: @tr("Stop sharing"); kind: ButtonKind.bad; clicked => { Sharing.stop(); } }
 }
 
-// Among my controls. While I share it's lit, and changes what I share.
+// Among my controls. While I share it's lit, and opens what can be done about it, whoever is on the stage.
 export component ShareControl inherits RoundButton {
     private property <bool> live: Sharing.stand == SharingStand.live;
     size: RoomSizes.control;
@@ -228,6 +238,30 @@ export component ShareControl inherits RoundButton {
     on: self.live;
     off: Sharing.stand == SharingStand.starting || (!Sharing.can && !self.live);
     icon: Icons.share-screen;
-    name: self.live ? @tr("Change what you share") : @tr("Share my screen");
-    clicked => { Sharing.choose(); }
+    name: self.live ? @tr("Your share, menu") : @tr("Share my screen");
+    accessible-expandable: self.live;
+    accessible-expanded: menu.is-open;
+    // It ended meanwhile, from wherever.
+    changed live => { if !self.live { menu.close(); } }
+    clicked => {
+        if self.live {
+            menu.open();
+        } else {
+            Sharing.choose();
+        }
+    }
+    menu := PopMenu {
+        name: @tr("Your share");
+        entries: [
+            { id: "change", text: @tr("Change what you share"), icon: Icons.share-screen },
+            { id: "stop", text: @tr("Stop sharing"), icon: Icons.stop, bad: true, line: true },
+        ];
+        chosen(id) => {
+            if id == "stop" {
+                Sharing.stop();
+            } else {
+                Sharing.choose();
+            }
+        }
+    }
 }

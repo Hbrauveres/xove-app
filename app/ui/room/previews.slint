@@ -1,8 +1,7 @@
 // Under the stage: a small picture of every stream, to put on the stage, or beside what's there.
 import { App, Colours, Dashes, FadesIn, Icon, Icons, Initials, Motion, Press, Sizes, Space, Type, Words } from "@design";
-import { Moving, RoomSizes, RowPlace, SmallStream, Watching } from "watching.slint";
+import { Moving, PersonAt, RoomSizes, RowPlace, SmallStream, Watching } from "watching.slint";
 import { FullMark, Glass, RoundButton, Sound, StreamSettings } from "controls.slint";
-import { PersonMenu } from "people.slint";
 import { Video } from "video.slint";
 import { Sharing } from "../sharing.slint";
 
@@ -14,10 +13,17 @@ component Small inherits Rectangle {
     in property <bool> joins-now;
     // It's being taken to the stage: how far down this place in the window is over it.
     in property <length> stage-foot;
-    out property <bool> over-stage: press.moving && self.absolute-position.y + press.moved-y + self.height / 2 < root.stage-foot;
-    out property <bool> moves: press.moving;
-    changed over-stage => { root.over(root.over-stage, root.stream.name); }
-    callback over(on: bool, name: string);
+    private property <bool> over-stage: press.moving && self.absolute-position.y + press.moved-y + self.height / 2 < root.stage-foot;
+    changed over-stage => { root.over(root.over-stage); }
+    function over(on: bool) {
+        if on {
+            Watching.brought = root.stream.id;
+            root.is-over(root.stream.name);
+        } else if Watching.brought == root.stream.id {
+            Watching.brought = "";
+        }
+    }
+    callback is-over(name: string);
     private property <float> part: App.part;
     private property <bool> mine: root.stream.code == Watching.me.code;
     private property <string> their: root.mine ? (root.stream.camera ? @tr("Your camera") : @tr("Your screen")) : root.stream.camera ? @tr("{}'s camera", root.stream.name) : @tr("{}'s screen", root.stream.name);
@@ -104,18 +110,18 @@ component Small inherits Rectangle {
         // How loud they are for me, as in the list.
         right(x, y) => {
             if !root.mine && !Watching.looks {
-                menu.open-at(x, y);
+                PersonAt.open({ code: root.stream.code, tag: root.stream.tag, name: root.stream.name, initials: root.stream.initials, picture: root.stream.face }, root.stream.id, press.absolute-position.x + x, press.absolute-position.y + y);
             }
         }
         let-go(x, y) => {
             if self.absolute-position.y + y < root.stage-foot {
                 Watching.add(root.stream.id);
             }
-            root.over(false, "");
+            root.over(false);
         }
     }
     // What can be done with it without putting it on the stage, in its upper corners.
-    private property <bool> near: !Watching.looks && (press.pointed || press.ringed || sound.near || swap.near || many.near || menu.is-open) && !press.moving;
+    private property <bool> near: !Watching.looks && (press.pointed || press.ringed || sound.near || swap.near || many.near || (PersonAt.is-open && PersonAt.from == root.stream.id)) && !press.moving;
     // Hidden, they'd still answer the mouse on its way over them.
     private property <bool> open;
     changed near => { root.open = root.near; }
@@ -148,9 +154,6 @@ component Small inherits Rectangle {
                 many := RoundButton { size: RoomSizes.pill-small-face; icon-size: Sizes.icon-small; icon: Icons.tiles; name: Watching.many ? @tr("Add {} to multi-view", root.inside) : @tr("Watch {} side by side with the stage", root.inside); clicked => { Watching.add(root.stream.id); } }
             }
         }
-    }
-    menu := PersonMenu {
-        person: { code: root.stream.code, tag: root.stream.tag, name: root.stream.name, initials: root.stream.initials, picture: root.stream.face };
     }
 }
 
@@ -192,7 +195,7 @@ export component Previews inherits Rectangle {
     }
     private property <length> gap: RoomSizes.small-gap * root.part;
     private property <length> one: RoomSizes.small-wide * root.part;
-    out property <bool> over-stage;
+    // Of the one that's over the stage.
     out property <string> over-name;
     private property <float> part: App.part;
     accessible-role: groupbox;
@@ -221,7 +224,7 @@ export component Previews inherits Rectangle {
                 stream: stream;
                 moving: Watching.small-moving[index];
                 stage-foot: root.stage-foot;
-                over(on, name) => { root.over-stage = on; root.over-name = name; }
+                is-over(name) => { root.over-name = name; }
             }
         }
         // After all of them.
