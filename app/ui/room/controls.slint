@@ -72,6 +72,8 @@ export component FoldButton inherits RoundButton {
 export component Sound inherits Glass {
     in property <string> id;
     in property <string> name;
+    // Which of the two they share, when it's both: "Bia's screen".
+    in property <string> which;
     in property <bool> on;
     in property <float> volume;
     // How long the line is.
@@ -90,7 +92,7 @@ export component Sound inherits Glass {
             size: root.tall < RoomSizes.pill ? RoomSizes.pill-small-face : RoomSizes.pill-face;
             can-be-on: true;
             icon: root.on ? Icons.sound : Icons.sound-muted;
-            name: root.on ? @tr("Mute {}", root.name) : @tr("Turn {}'s sound on", root.name);
+            name: root.which != "" ? (root.on ? @tr("Mute {}", root.which) : @tr("Turn on the sound of {}", root.which)) : root.on ? @tr("Mute {}", root.name) : @tr("Turn {}'s sound on", root.name);
             clicked => { Watching.set-sound(root.id, !root.on); }
         }
         Rectangle {
@@ -103,7 +105,7 @@ export component Sound inherits Glass {
             loud := Slider {
                 x: Space.tiny * root.part;
                 width: root.long * root.part;
-                name: @tr("{}'s volume", root.name);
+                name: root.which != "" ? @tr("Volume of {}", root.which) : @tr("{}'s volume", root.name);
                 value: root.on ? root.volume : 0;
                 said: Math.round(self.value * 100) + "%";
                 step: 0.05;

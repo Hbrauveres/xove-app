@@ -25,6 +25,8 @@ export struct BigStream {
     initials: string,
     face: image,
     camera: bool,
+    // They share the other of the two as well, so a name alone doesn't say which.
+    both: bool,
     // Its place among them. One that leaves keeps the last it had.
     place: int,
     leaves: bool,
@@ -64,6 +66,8 @@ export struct SmallStream {
     initials: string,
     face: image,
     camera: bool,
+    // They share the other of the two as well, so a name alone doesn't say which.
+    both: bool,
     sound: bool,
     volume: float,
     // As people read it.
@@ -141,6 +145,8 @@ export global Watching {
     // The other thing that the one on the stage shares.
     in property <string> corner;
     in property <bool> corner-camera;
+    // Whose it is. Nobody's name: mine.
+    in property <string> corner-name;
     in property <Moving> corner-moving;
     // It's folded, with only its button on the stage.
     in property <bool> corner-folded;
@@ -178,8 +184,9 @@ export global Watching {
     callback pick(id: string);
     callback add(id: string);
     callback take-out(id: string);
-    // One of those side by side was let go here on the stage: it changes places with the one that's there.
-    callback swap-at(id: string, x: length, y: length);
+    // One of those side by side was let go here on the stage: it changes places with the one that's there,
+    // if there's one.
+    callback swap-at(id: string, x: length, y: length) -> bool;
     pure callback row-place(id: string) -> RowPlace;
     callback show-all(many: bool);
     callback fold-corner(folded: bool);
