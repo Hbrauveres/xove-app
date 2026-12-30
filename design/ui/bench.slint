@@ -120,7 +120,7 @@ export component Columned inherits Window {
 
     column := Column {
         in-use: root.in-use;
-        face-initials: "HU";
+        face-initials: "H";
         ColumnWords { title: "Ask to join"; text: "An admin will review your request."; }
         for line in root.lines: ColumnButton { text: "Button " + (line + 1); clicked => { root.did(self.text); } }
         Field { name: "Note"; }
@@ -293,7 +293,7 @@ export component Roomed inherits Window {
         in-room: root.in-room;
         admin: root.admin;
         me: "Hugo";
-        my-initials: "HU";
+        my-initials: "H";
         my-code: "#CZ7ZYB3S";
         home => { root.did("home"); }
         chosen(code) => { root.did("open " + code); }

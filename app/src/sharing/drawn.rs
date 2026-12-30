@@ -128,7 +128,7 @@ fn pictures_of_the_picker() {
     });
     window.set_open("SOFA".into());
     window.set_me("Hugo".into());
-    window.set_my_initials("HU".into());
+    window.set_my_initials(crate::person::initials("Hugo").into());
     window.set_may_invite(true);
     let work = tokio::runtime::Runtime::new().unwrap();
     let _inside = work.enter();

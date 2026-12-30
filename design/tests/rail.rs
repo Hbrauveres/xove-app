@@ -230,9 +230,9 @@ fn home_puts_each_room_in_the_part_that_says_what_happens_in_it() {
         ..room("Games")
     };
     let open = Open::with(vec![room("Sofa"), games(3, true)]);
-    let parts = || ["Live now", "Hanging around", "Offline"].map(|part| open.there(part));
+    let parts = || ["Live Now", "Hanging Around", "Offline"].map(|part| open.there(part));
     assert_eq!(parts(), [true, false, true]);
-    assert!(open.top("Live now") < open.top("Open Games"));
+    assert!(open.top("Live Now") < open.top("Open Games"));
     assert!(open.top("Open Games") < open.top("Offline"));
     assert!(open.top("Offline") < open.top("Open Sofa"));
     let who = |name| open.piece(name).accessible_description().unwrap();
@@ -502,7 +502,7 @@ fn the_neon_blinks_on_and_goes_out_little_by_little() {
 #[test]
 fn whoever_asks_to_join_is_let_in_or_not_from_home() {
     let open = Open::with(vec![room("Sofa")]);
-    assert!(open.there("Nothing new") && !open.there("Waiting for you"));
+    assert!(open.there("Nothing new") && !open.there("Waiting for You"));
     let ask = HomeAsk {
         id: "7".into(),
         name: "Marina".into(),
@@ -521,7 +521,7 @@ fn whoever_asks_to_join_is_let_in_or_not_from_home() {
 #[test]
 fn with_no_rooms_home_says_so() {
     let open = Open::with(vec![]);
-    assert!(open.there("No rooms") && !open.there("Your rooms"));
+    assert!(open.there("No Rooms") && !open.there("Your Rooms"));
     assert!(!open.there("Activity") && !open.there("Offline"));
     assert!(open.there("Create a room") && open.there("Enter a room code"));
 }

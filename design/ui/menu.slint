@@ -66,7 +66,8 @@ component Row inherits Rectangle {
     init => { self.mark(); }
     changed at => { self.mark(); }
 
-    private property <color> ink: root.entry.bad ? Colours.bad-words : Colours.text;
+    // One that's off is quieter, and still read: "Soon" says why.
+    private property <color> ink: root.entry.off ? Colours.text-muted : root.entry.bad ? Colours.bad-words : Colours.text;
     // Its quieter words light up with it: muted ones are too dim there.
     private property <color> quiet: root.at ? Colours.text-mid : Colours.text-muted;
     private property <bool> has-mark: root.entry.kind == EntryKind.option || root.entry.icon.lines != "";
@@ -76,8 +77,6 @@ component Row inherits Rectangle {
         : root.entry.note != "" ? note.preferred-width : 0px;
 
     height: root.entry.under != "" ? Sizes.menu-two-lines * App.part : root.entry.kind == EntryKind.option ? Sizes.menu-option * App.part : root.entry.kind == EntryKind.slider ? Sizes.menu-slider * App.part : Sizes.menu-row * App.part;
-    opacity: root.entry.off ? Sizes.off : 1;
-    animate opacity { duration: Motion.touch; }
 
     accessible-role: list-item;
     accessible-label: root.entry.text;
@@ -106,7 +105,7 @@ component Row inherits Rectangle {
         height: self.preferred-height;
         Words {
             text: root.entry.text;
-            style: Type.sized(Type.field, App.part);
+            style: Type.sized(Type.menu, App.part);
             color: root.ink;
             overflow: elide;
         }
@@ -144,6 +143,7 @@ component Row inherits Rectangle {
     if root.entry.kind == EntryKind.toggle: ToggleShape {
         part: App.part;
         x: parent.width - self.width - Space.normal * App.part;
+        opacity: root.entry.off ? Sizes.off : 1;
         on: root.entry.on;
         pointed: touch.has-hover;
         pressed: touch.pressed;
@@ -222,7 +222,7 @@ component Rows inherits VerticalLayout {
             height: Sizes.face * App.part;
             alignment: center;
             Words { text: root.person; style: Type.sized(Type.field-strong, App.part); overflow: elide; }
-            Words { text: root.person-code; style: Type.sized(Type.code, App.part); color: Colours.text-muted; }
+            if root.person-code != "": Words { text: root.person-code; style: Type.sized(Type.code, App.part); color: Colours.text-muted; }
         }
     }
     if root.person != "": Line { }

@@ -32,10 +32,18 @@ Every colour, text style, icon and small piece of the app is made once, in `desi
 | `app.slint`, `rail.slint`, `home.slint`, `light.slint` | Xovê once it's open: how big everything is, the bar on the left with the names beside it, Home with a room's card, and the light a room's picture gives |
 | `page.slint`, `bench.slint`, `floats.slint` | The page above, and the windows the tests use. Not for the app |
 
-The fonts are in `design/fonts/`, with their licences, and go inside the program: IBM Plex Sans for text, IBM Plex Mono for labels and numbers, and Bricolage Grotesque for titles. The titles of the first screens are in IBM Plex Sans.
+The fonts are in `design/fonts/`, with their licences, and go inside the program: Wix Madefor Text for everything that is read, and IBM Plex Mono for numbers that change in place and for codes being typed, where every digit has the same width.
 
 ## The rules
 
+- **Words look solid.** On a dark background thin or tiny letters look jagged, most of all on a small screen.
+  - Nothing is lighter than medium (500). What's pressed and what names something, as a menu's rows, buttons, people, sections and titles, is semibold (600), and a page's or a dialog's title is bold (700).
+  - No words are under 12 px, and they grow with the window. Only a number in a dot and the letters in a small face are smaller.
+  - Quieter words are quieter by their colour, never by being faded or thin: `text`, then `text-mid`, then `text-muted`.
+  - The name of a page or of a section has capitals, "Your Rooms". Buttons, menus and dialogs are sentences, "Create a room".
+  - Somebody's letters are the same everywhere: the first of their first name and of their last. Someone with one name has one.
+  - Where it's clear whose something is, no word says it: no "you" beside me at the foot of the people.
+  - `design/tests/names.rs` checks the weights and sizes. How they look is checked at 1280 × 720, up close, before a change of words is shown to anyone.
 - **One state, one look, everywhere.**
 
   | State | Look |
@@ -44,7 +52,7 @@ The fonts are in `design/fonts/`, with their licences, and go inside the program
   | Pressed | Darker. A button, a check or a tag also dips and springs back, and a toggle's knob stretches. Words stay still: Slint cuts letters while they change size |
   | Reached with the keyboard | A 2 px white outline. **Only the keyboard brings it:** a click never does, not even in a field, and it goes when the mouse gets to a piece |
   | Being written in | A field stays lit |
-  | Off | Faded, and it doesn't react |
+  | Off | Faded, and it doesn't react. In a menu only its colour is quieter, so it and its "Soon" are still read |
 
 - **Red means live,** and only that. The keyboard's outline is never red. Errors, a button that takes something away or stops it, the badge that counts what's waiting, and the window's × when pointed at have their own red, `bad`: dark enough for white words on it. Words and thin lines in red are `bad-words`, lighter, because `bad` is too dim to read over the dark.
 - **Nothing lags or stretches.** What's on screen keeps its size and its place while the window is resized. A window that falls behind has something to fix, not to hide.
@@ -107,7 +115,7 @@ A window that uses any of these ends with `Above { }`, its last piece. It tells 
 - **Only the rooms scroll.** The rest of the bar stays where it is.
 - **`RailHint` shows the name of what's pointed at,** beside the bar, and glides from one to the next. When the rooms change, it's always the name of the one under the mouse. It's a piece of its own, placed after the page: Tab goes through the bar first, and the name still shows over the page.
 - **What doesn't exist yet looks like the rest** and says "Soon", in its hint and to a screen reader. Pressing it does nothing.
-- **`Home` has a card for each room, by what happens in it:** "Live now", "Hanging around" (people, nobody live) and "Offline" (empty), in the bar's order inside each part. A part with no rooms isn't there. `home.rs` says where each room goes (`home_plan!`), and the page only turns that into pixels.
+- **`Home` has a card for each room, by what happens in it:** "Live Now", "Hanging Around" (people, nobody live) and "Offline" (empty), in the bar's order inside each part. A part with no rooms isn't there. `home.rs` says where each room goes (`home_plan!`), and the page only turns that into pixels.
 - **Live cards fill their rows:** three at most, and none alone under others (4 are 2 and 2, 5 are 3 and 2). A live card has its streams above its line: two side by side, three as one tall and two over each other, four as two by two. While there's no still of a stream, it shows who it is.
 - **A card glides to its new place when its room changes part,** and never because the window changes size (`HomePlan.turn`).
 - **An empty room has no colours** until it's pointed at.

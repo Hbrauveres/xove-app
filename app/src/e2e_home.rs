@@ -277,7 +277,7 @@ fn a_room_opens_from_the_bar_and_from_home_and_the_logo_goes_back() {
         }
         settle();
         assert_eq!(open.window.get_open(), "", "{name}");
-        assert!(open.says("Your rooms"));
+        assert!(open.says("Your Rooms"));
     }
 }
 
@@ -390,7 +390,7 @@ fn a_lost_connection_is_said_on_home_with_room_for_it_and_the_rooms_stay() {
             open.show(&now);
             let said = open.all(line);
             let [left, _, right, _] = Open::sides(said.first().expect(line));
-            let title = Open::sides(&open.all("Your rooms")[0]);
+            let title = Open::sides(&open.all("Your Rooms")[0]);
             let button = Open::sides(&open.all("Create a room")[0]);
             assert!(title[2] <= left && right <= button[0], "{size:?} {line}");
             assert!(open.says("Open ROOM01"));
@@ -477,11 +477,11 @@ fn from_a_card_of_a_code_home_is_one_press_away() {
     open.window.invoke_go_to_gate(GateStep::Door);
     settle();
     assert_eq!(Gate::get(&open.window).get_step(), GateStep::Door);
-    assert!(!open.says("Your rooms"));
+    assert!(!open.says("Your Rooms"));
     press(&open.window, "Home");
     settle();
     assert_eq!(Gate::get(&open.window).get_step(), GateStep::None);
-    assert!(open.says("Your rooms"));
+    assert!(open.says("Your Rooms"));
 }
 
 #[test]
@@ -502,7 +502,7 @@ fn a_new_room_that_i_go_away_from_does_not_pull_me_back() {
 fn with_no_rooms_there_is_the_plus_and_the_two_buttons() {
     let open = Open::new(SMALLEST);
     open.show(&news(vec![]));
-    for name in ["No rooms", "Create a room", "Enter a room code", "Add a room"] {
+    for name in ["No Rooms", "Create a room", "Enter a room code", "Add a room"] {
         assert!(open.says(name), "{name}");
     }
     press(&open.window, "Enter a room code");

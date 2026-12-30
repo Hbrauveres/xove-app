@@ -49,7 +49,7 @@ fn pictures_of_the_room() {
     let window = AppWindow::new().unwrap();
     window.set_showing(Showing::App);
     window.set_me("Hugo".into());
-    window.set_my_initials("HU".into());
+    window.set_my_initials(crate::person::initials("Hugo").into());
     window.set_in_use(true);
     window.set_seated(true);
     window.set_may_invite(true);

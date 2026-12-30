@@ -226,3 +226,51 @@ fn quieter_words_can_be_read_on_what_they_sit_on() {
         assert!(seen >= 4.5, "{words} {ink}, faded: {seen:.1}");
     }
 }
+
+/// Thin or tiny letters look jagged on a dark background, most of all on a small screen. These are the few that are
+/// letters in a face, or a number in a dot, and never words.
+const NOT_WORDS: [&str; 5] = ["count", "face-tiny", "face-mark", "rail-room", "code-box"];
+
+/// What's pressed, and what names something, has this weight or more.
+const NAMES_AND_ACTIONS: [&str; 16] = [
+    "menu",
+    "control",
+    "button",
+    "button-big",
+    "field-strong",
+    "subheading",
+    "heading",
+    "dialog-title",
+    "title",
+    "column-title",
+    "column-button",
+    "column-name",
+    "stage-title",
+    "home-name",
+    "home-part",
+    "label",
+];
+
+#[test]
+fn no_words_are_thin_or_tiny() {
+    let tokens = fs::read_to_string(ui().join("tokens.slint")).unwrap();
+    let number = |line: &str, name: &str| -> f32 {
+        let from = line.split(name).nth(1).unwrap();
+        let end = from.find([',', ' ', 'p', '}']).unwrap();
+        from[..end].parse().unwrap()
+    };
+    let mut seen = Vec::new();
+    for line in tokens.lines().filter(|line| line.contains("<TextStyle>")) {
+        let Some((name, style)) = line.split("<TextStyle> ").nth(1).and_then(|all| all.split_once(": {")) else {
+            continue;
+        };
+        let (size, weight) = (number(style, "size: "), number(style, "weight: "));
+        assert!(weight >= 500.0, "{name} is thin: {weight}");
+        assert!(size >= 12.0 || NOT_WORDS.contains(&name), "{name} is tiny: {size}");
+        if NAMES_AND_ACTIONS.contains(&name) {
+            assert!(weight >= 600.0, "{name} is light for what it is: {weight}");
+            seen.push(name);
+        }
+    }
+    assert_eq!(seen.len(), NAMES_AND_ACTIONS.len(), "only {seen:?} are there");
+}
