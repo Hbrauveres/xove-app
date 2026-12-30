@@ -89,7 +89,8 @@ export component Sound inherits Glass {
         }
         Rectangle {
             x: root.aside + button.width;
-            width: parent.width - self.x;
+            // Closed, it reaches the line and no further: Tab only goes to what isn't all cut away, and it's opened by that.
+            width: max(parent.width - self.x, loud.x);
             // Open, the outline of the keyboard goes past it.
             clip: root.open < 1;
             opacity: root.open;

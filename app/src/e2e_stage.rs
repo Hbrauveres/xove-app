@@ -865,6 +865,27 @@ fn what_is_downloaded_is_as_big_as_it_shows_in_each_layout() {
 }
 
 #[test]
+fn on_a_screen_with_another_scale_a_video_is_asked_for_at_its_new_size() {
+    let room = room("BIA screen,LEO camera", &["BIA", "LEO"]);
+    let before = room.sizes();
+    let window = room.window.window();
+    let size = window.size().to_logical(window.scale_factor());
+    window.dispatch_event(WindowEvent::ScaleFactorChanged { scale_factor: 1.5 });
+    window.set_size(size);
+    window.dispatch_event(WindowEvent::Resized { size });
+    settle();
+    let after = room.sizes();
+    for ((_, _, before), (which, _, after)) in before.iter().zip(&after) {
+        for side in 0..2 {
+            assert!(
+                (before[side] as f32 * 1.5 - after[side] as f32).abs() < 2.0,
+                "{which}: {before:?} {after:?}"
+            );
+        }
+    }
+}
+
+#[test]
 fn in_full_screen_two_side_by_side_change_places_and_none_goes_to_a_row() {
     let room = many(ALL, &PEOPLE);
     press(&room.window, "Full screen");
@@ -1102,7 +1123,6 @@ fn escape_leaves_full_screen_after_a_click_on_a_small_one_and_two_on_the_stage()
 }
 
 #[test]
-#[ignore = "to fix: STAGE-F13"]
 fn side_by_side_with_my_own_first_someone_else_is_heard() {
     let room = many("HUGO screen,BIA screen", &["BIA"]);
     assert!(
@@ -1212,7 +1232,6 @@ fn the_next_after_the_sound_is_the_volume(motion: MotionPreference) -> bool {
 }
 
 #[test]
-#[ignore = "to fix: STAGE-F25"]
 fn the_keyboard_reaches_the_volume_of_a_small_one_with_animations_off() {
     assert!(the_next_after_the_sound_is_the_volume(MotionPreference::Reduced));
 }

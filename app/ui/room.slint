@@ -186,6 +186,8 @@ export component RoomPage inherits Rectangle {
         }
         private property <length> clear: self.clear-wide;
         private property <float> corner-size: Watching.corner-size;
+        // A window that goes to a screen with another scale is as big as before in this measure, and not in points.
+        private property <float> scale: 1px / 1phx;
         private property <length> left: stage.absolute-position.x;
         private property <length> high: stage.absolute-position.y;
         private property <length> under: root.filled ? 0px : stage.absolute-position.y - root.absolute-position.y + Sizes.rail-top * root.part;
@@ -209,6 +211,10 @@ export component RoomPage inherits Rectangle {
         changed tall => { self.measure(); }
         changed clear => { self.measure(); }
         changed corner-size => { self.measure(); }
+        changed scale => {
+            self.measure();
+            self.measure-place();
+        }
     }
     PersonMenu { x: 0; y: 0; width: 0px; height: 0px; }
     // Under the room's name, wherever that is.
