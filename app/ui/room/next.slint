@@ -1,6 +1,13 @@
 // What the multi-view button is about to do: who goes to the stage, and where.
-import { App, Colours, Motion, Press, Sizes, Type, Words } from "@design";
+import { App, Colours, Motion, Press, Space, Type, Words } from "@design";
 import { RoomSizes, StageSpace, TileAt, Watching } from "watching.slint";
+
+// As wide as its place, and no wider.
+component PlaceName inherits Words {
+    horizontal-alignment: center;
+    overflow: elide;
+    style: Type.sized(Type.next-name, App.part);
+}
 
 // Over the stage, the place of each one.
 export component NextPlaces inherits Rectangle {
@@ -21,9 +28,15 @@ export component NextPlaces inherits Rectangle {
         background: Colours.next-place;
         accessible-role: text;
         accessible-label: @tr("{} goes here", stream.name);
-        // Its shadow, for a bright picture under it.
-        Words { y: (parent.height - self.height) / 2 + Sizes.line; text: stream.name; style: Type.sized(Type.next-name, App.part); color: Colours.next-shadow; }
-        Words { text: stream.name; style: Type.sized(Type.next-name, App.part); }
+        // Its soft shadow, for a bright picture under it: Slint has none for words.
+        for by in [{ x: 0, y: -1 }, { x: 1, y: 0 }, { x: -1, y: 0 }, { x: 0, y: 1 }, { x: 1.4, y: 1.4 }, { x: -1.4, y: 1.4 }, { x: 0, y: 2.4 }]: PlaceName {
+            width: parent.width - 2 * Space.snug * App.part;
+            x: Space.snug * App.part + by.x * 1px * App.part;
+            y: (parent.height - self.height) / 2 + by.y * 1px * App.part;
+            text: stream.name;
+            color: Colours.next-shadow;
+        }
+        PlaceName { width: parent.width - 2 * Space.snug * App.part; text: stream.name; }
     }
 }
 

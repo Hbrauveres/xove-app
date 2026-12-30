@@ -155,11 +155,12 @@ Its pieces are the app's own, in `app/ui/room/`. Their sizes are in `RoomSizes`.
 - **One that starts comes in squares once the others made room, and one that ends goes in squares before they take its place.** From one to all, the small ones grow from the row to their places.
 - **One let go nowhere goes home** from under the mouse, big or small.
 - **Multi-view is the streams I chose, in their order** (`view.rs`), for each room, kept on this PC. Whoever stops keeps their place in it. Until I choose, it's every stream. A click on one of them watches it alone, and the button brings mine back; pressed again, it's everyone, and mine is forgotten.
+- **Two quick clicks on one of many fill the screen with it,** whatever comes under the mouse after the first.
 - **Before the multi-view button is pressed, the stage says what it does** (`room/next.slint`): the mouse or the keyboard on it for a moment shows each one's place with a white line, the ones in the row that go there with the same line, and the others dark. It goes at the press.
 - **A small one that's in my multi-view has it drawn in its corner** (`MineMark`), with its own place white. It's always there, and a press takes that one out.
 - **What I do on the stage can be taken back,** with Ctrl+Z, and done again with Ctrl+Shift+Z or Ctrl+Y: the last 20 steps in this room. Streams that start or end are no step.
 - **One dropped on another changes places with it.** Only that: I still hear the same one, and the people stay in their order.
-- **Whoever is on the stage isn't in the row.** A click on a small one watches it alone, and two quick ones do the same as one. Dropped on one that's alone, those two are my multi-view from then on; dropped on many, it's one more. Its button adds it to mine.
+- **Whoever is on the stage isn't in the row.** A click on a small one watches it alone, and two quick ones do the same as one. Dropped on one that's alone, those two are my multi-view from then on; dropped on many, it's one more. Its button adds it to mine, or begins a new one beside a stream that isn't in it.
 - **A stream doesn't say it's LIVE:** it's on the stage, so it is. The neon sign is for the people and Home.
 - **Whatever goes to another place comes there in squares,** on the stage and in the row, however it got there: pressed, dragged, added, taken out, or from one to all. One that already played is quick (0.45 s, `Arrival::quick`), and one that takes another's place is a swap: when the stage and what's small over it change places, both ripple together.
 - **How loud a stream is, is a round button** (`Sound`). Under the mouse or the keyboard it opens into its line, and closes after.

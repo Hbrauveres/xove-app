@@ -48,6 +48,8 @@ component Small inherits Rectangle {
     }
     private property <string> inside: root.inside-of(root.stream.camera);
     private property <bool> marked: root.stream.marked != "";
+    private property <bool> adds: root.stream.adds != "";
+    private property <string> added: root.inside-of(root.stream.adds == root.stream.behind ? !root.stream.camera : root.stream.camera);
     // Something here that had the keyboard is gone, and nobody in the row goes on with it.
     callback strays();
     private property <length> behind: root.stream.behind != "" ? RoomSizes.small-behind * root.part : 0px;
@@ -178,25 +180,25 @@ component Small inherits Rectangle {
         }
         Glass {
             // The mark has the corner.
-            visible: !root.marked || root.stream.behind != "";
+            visible: root.adds || root.stream.behind != "";
             x: parent.width - self.width - (root.marked ? mark.width + Space.tiny * root.part : 0px);
             part: root.part;
             tall: RoomSizes.pill-small;
             width: right.preferred-width;
             right := HorizontalLayout {
                 padding: Space.hair * root.part;
-                spacing: root.stream.behind != "" && !root.marked ? Space.hair * root.part : 0px;
+                spacing: root.stream.behind != "" && root.adds ? Space.hair * root.part : 0px;
                 swap := RoundButton { part: root.part; visible: root.stream.behind != ""; width: root.stream.behind != "" ? self.size * root.part : 0px; size: RoomSizes.pill-small-face; icon-size: Sizes.icon-small; icon: Icons.swap; name: root.stream.camera ? @tr("Watch {}'s screen", root.stream.name) : @tr("Watch {}'s camera", root.stream.name); clicked => {
                         root.goes();
                         if !Pressed.again {
                             Watching.pick(root.stream.behind);
                         }
                     }  }
-                many := RoundButton { part: root.part; visible: !root.marked; width: root.marked ? 0px : self.size * root.part; size: RoomSizes.pill-small-face; icon-size: Sizes.icon-small; icon: Icons.tiles; name: Watching.adds-to-mine ? @tr("Add {} to multi-view", root.inside) : @tr("Watch {} side by side with the stage", root.inside); clicked => {
+                many := RoundButton { part: root.part; visible: root.adds; width: root.adds ? self.size * root.part : 0px; size: RoomSizes.pill-small-face; icon-size: Sizes.icon-small; icon: Icons.tiles; name: Watching.adds-to-mine ? @tr("Add {} to multi-view", root.added) : @tr("Watch {} side by side with the stage", root.added); clicked => {
                         root.goes();
                         // The next one is under the mouse after the first of two quick clicks.
                         if !Pressed.again {
-                            Watching.add(root.stream.id);
+                            Watching.add(root.stream.adds);
                         }
                     }  }
             }
@@ -208,8 +210,9 @@ component Small inherits Rectangle {
         y: root.behind + Space.small * root.part;
         part: root.part;
         space: root.next-space;
-        place: root.stream.next;
-        behind: root.stream.next-behind;
+        // Only what's in it, of the two.
+        place: root.stream.marked == root.stream.id ? root.stream.next : root.stream.next-behind;
+        behind: root.adds ? -1 : root.stream.next-behind;
         name: @tr("Take {} out of multi-view", root.inside-of(root.stream.marked == root.stream.id ? root.stream.camera : !root.stream.camera));
         clicked => {
             if Pressed.again {
@@ -382,6 +385,10 @@ component ViewButton inherits Rectangle {
     Rectangle { border-radius: root.border-radius; background: Colours.shade(root.on ? Colours.veil-shades : Colours.clear-shades, press.pointed, press.pressed); animate background { duration: Motion.touch; } }
     Icon { shape: root.many ? Icons.tiles : Icons.theatre; size: Sizes.icon * App.part; color: root.on ? Colours.text : Colours.text-muted; transform-scale: press.scale; }
     press := Press { corner: root.border-radius; done => {
+            // Two quick clicks are one: the second would forget which ones are mine.
+            if Pressed.again {
+                return;
+            }
             if root.many {
                 root.pressed = true;
                 Watching.next-cut = true;

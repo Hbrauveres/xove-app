@@ -307,3 +307,118 @@ fn undo_leaves_the_keyboard_on_the_stage() {
         "the keys still answer"
     );
 }
+
+/// Both at once, in one place.
+fn twice(room: &Watched, [x, y]: [f32; 2]) {
+    let position = slint::LogicalPosition::new(x, y);
+    let button = PointerEventButton::Left;
+    let window = room.window.window();
+    window.dispatch_event(WindowEvent::PointerMoved { position });
+    settle();
+    for _ in 0..2 {
+        window.dispatch_event(WindowEvent::PointerPressed { position, button });
+        window.dispatch_event(WindowEvent::PointerReleased { position, button });
+        mock_elapsed_time(Duration::from_millis(120));
+    }
+    settle();
+}
+
+fn middle(room: &Watched, what: &str) -> [f32; 2] {
+    let [x, y, wide, tall] = place(&room.window, what);
+    [x + wide / 2.0, y + tall / 2.0]
+}
+
+#[test]
+fn two_quick_clicks_at_the_foot_of_one_fill_the_screen_with_it_and_not_with_a_small_one() {
+    let room = five();
+    presses(&room, MANY);
+    // Where a small one is once the row is there.
+    let mut found = 0;
+    for name in ["Leo's screen", "Gil's screen", "Nina's camera"] {
+        let [x, y, wide, tall] = place(&room.window, name);
+        if y + tall < 700.0 {
+            continue;
+        }
+        found += 1;
+        twice(&room, [x + wide / 2.0, y + tall - 20.0]);
+        assert!(room.window.get_filled(), "{name}");
+        assert_eq!(stage(&room).len(), 1);
+        assert!(room.says(name));
+        press(&room.window, "Exit full screen");
+        settle();
+        presses(&room, MANY);
+    }
+    assert!(found > 0, "none reaches the foot");
+}
+
+#[test]
+fn a_click_alone_leaves_nothing_over_the_page() {
+    let room = chosen();
+    presses(&room, MINE);
+    click(&room, "Rafa's screen");
+    settle();
+    assert!(!Watching::get(&room.window).get_clicked() && !room.window.get_filled());
+}
+
+#[test]
+fn two_quick_clicks_on_the_button_bring_mine_and_forget_nothing() {
+    let room = chosen();
+    twice(&room, middle(&room, MINE));
+    assert_eq!(stage(&room), ["BIA screen", "RAFA screen", "NINA camera"]);
+}
+
+#[test]
+fn undo_with_nothing_to_undo_leaves_the_keyboard_where_it_is() {
+    let room = five();
+    let tab = SharedString::from(slint::platform::Key::Tab);
+    let shows = |room: &Watched| {
+        ElementHandle::find_by_element_type_name(&room.window, "Ring")
+            .next()
+            .map(|ring| ring.absolute_position())
+    };
+    for _ in 0..4 {
+        keys(&room, &[], &tab);
+    }
+    let before = shows(&room).expect("the outline");
+    undo(&room);
+    assert_eq!(shows(&room), Some(before));
+}
+
+#[test]
+fn someone_with_one_of_two_in_mine_can_have_the_other_added() {
+    let room = Watched::new();
+    room.show(&now("BIA screen,LEO screen,LEO camera", &["BIA", "LEO"]));
+    let watching = Watching::get(&room.window);
+    watching.invoke_add("LEO screen".into());
+    press(&room.window, "One stream");
+    settle();
+    let row = watching.get_small().row_data(0).unwrap();
+    assert_eq!(
+        (row.marked.as_str(), row.adds.as_str()),
+        ("LEO screen", "LEO camera")
+    );
+    point_at(&room.window, "Watch Leo's screen");
+    assert!(room.says("Take Leo's screen out of multi-view"));
+    presses(&room, "Add Leo's camera to multi-view");
+    assert_eq!(stage(&room), ["BIA screen", "LEO screen", "LEO camera"]);
+}
+
+#[test]
+fn a_long_name_stays_in_its_place_before_the_button_is_pressed() {
+    let room = Watched::new();
+    let mut news = now("BIA screen,LEO camera", &["BIA", "LEO"]);
+    for stream in &mut news.room.as_mut().unwrap().streams {
+        stream.name =
+            "Maximiliana Wolfeschlegelsteinhausenbergerdorff de Souza e Albuquerque Conceição".into();
+    }
+    room.show(&news);
+    room.has_shape("LEO camera", [300, 1920]);
+    settle();
+    point_at(&room.window, MANY);
+    settle();
+    let places = ElementHandle::find_by_element_type_name(&room.window, "PlaceName");
+    let wide: Vec<f32> = places.map(|name| name.size().width).collect();
+    assert!(!wide.is_empty());
+    let least = wide.iter().copied().fold(f32::MAX, f32::min);
+    assert!(least < 300.0, "{wide:?}");
+}

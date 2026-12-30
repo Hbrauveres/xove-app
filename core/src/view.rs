@@ -74,6 +74,8 @@ pub struct View {
     corner_folded: bool,
     past: Vec<Choice>,
     undone: Vec<Choice>,
+    /// What the last step back or forward asked for, and what it could show.
+    restored: Option<(Choice, Choice)>,
 }
 
 /// What a press of the multi-view button would show.
@@ -157,6 +159,9 @@ impl View {
         change(&mut self.now, &self.big);
         self.settle();
         if self.now != before {
+            let after = std::mem::replace(&mut self.now, before);
+            let before = self.as_chosen();
+            self.now = after;
             self.past.push(before);
             if self.past.len() > STEPS {
                 self.past.remove(0);
@@ -165,20 +170,48 @@ impl View {
         }
     }
 
-    /// Back to before the last step.
-    pub fn undo(&mut self) {
-        if let Some(before) = self.past.pop() {
-            self.undone.push(std::mem::replace(&mut self.now, before));
-            self.settle();
-        }
+    /// Back to before the last step. False: there was nothing to go back to.
+    pub fn undo(&mut self) -> bool {
+        self.go(true)
     }
 
     /// The step that was undone, again.
-    pub fn redo(&mut self) {
-        if let Some(after) = self.undone.pop() {
-            self.past.push(std::mem::replace(&mut self.now, after));
+    pub fn redo(&mut self) -> bool {
+        self.go(false)
+    }
+
+    /// One step back or forward, past those that show nothing with who is live now.
+    fn go(&mut self, back: bool) -> bool {
+        let (before, whose) = (self.now.clone(), self.stage_of());
+        while let Some(chosen) = if back { self.past.pop() } else { self.undone.pop() } {
+            let left = self.as_chosen();
+            if back {
+                self.undone.push(left);
+            } else {
+                self.past.push(left);
+            }
+            self.now = chosen.clone();
             self.settle();
+            self.restored = Some((chosen, self.now.clone()));
+            if self.now != before {
+                if self.stage_of() != whose {
+                    self.corner_folded = false;
+                }
+                return true;
+            }
         }
+        false
+    }
+
+    /// What's kept of now. After a step back to someone who isn't live it's still them, for when they are.
+    fn as_chosen(&mut self) -> Choice {
+        let restored = self.restored.take().filter(|(_, settled)| *settled == self.now);
+        restored.map_or_else(|| self.now.clone(), |(chosen, _)| chosen)
+    }
+
+    /// Whose stream has the stage.
+    fn stage_of(&self) -> Option<Code> {
+        self.now.stage.as_ref().map(|which| which.code.clone())
     }
 
     pub fn is_many(&self) -> bool {
@@ -326,7 +359,7 @@ impl View {
         }
         self.step(|now, big| {
             if now.sees == Sees::Everyone {
-                now.mine = big.to_vec();
+                now.mine = with_those_away(big, &now.mine);
             }
             now.mine.retain(|one| one != which);
             now.mine = many_or_none(std::mem::take(&mut now.mine));
@@ -370,7 +403,7 @@ impl View {
             ..Self::default()
         };
         after.show_many();
-        (after.now != self.now).then(|| Next {
+        (after.now != self.now).then_some(Next {
             is_all: after.big.len() == after.live.len(),
             big: after.big,
         })
@@ -412,6 +445,20 @@ impl Choice {
             self.mine.push(which);
         }
     }
+}
+
+/// The streams of now, in their order, and those of mine who aren't live, each after the one it was after.
+fn with_those_away(live: &[Which], mine: &[Which]) -> Vec<Which> {
+    let mut all = live.to_vec();
+    for (at, which) in mine.iter().enumerate() {
+        if !all.contains(which) {
+            let after = mine[..at]
+                .last()
+                .and_then(|last| all.iter().position(|one| one == last));
+            all.insert(after.map_or(0, |last| last + 1), which.clone());
+        }
+    }
+    all
 }
 
 /// One alone isn't a multi-view.
@@ -722,6 +769,63 @@ pub mod tests {
     }
 
     #[test]
+    fn one_taken_out_of_everyone_takes_nobody_away_who_isnt_live() {
+        let view = mine("BIA screen,RAFA screen,NINA camera");
+        let mut view = view.after(&streams("BIA screen,LEO screen,GIL screen"));
+        view.show_many();
+        view.take_out(&which("LEO screen"));
+        assert_eq!(all(view.big()), "BIA screen,GIL screen");
+        assert_eq!(all(view.mine()), "BIA screen,RAFA screen,NINA camera,GIL screen");
+        let view = mine("RAFA screen,BIA screen");
+        let mut view = view.after(&streams("BIA screen,LEO screen"));
+        view.show_many();
+        view.take_out(&which("LEO screen"));
+        assert_eq!(all(view.big()), "BIA screen");
+        assert_eq!(all(view.mine()), "RAFA screen,BIA screen");
+    }
+
+    #[test]
+    fn a_step_to_someone_whos_away_isnt_lost_and_one_that_shows_nothing_is_passed() {
+        let mut view = mine("BIA screen,RAFA screen");
+        view.show_many();
+        view.pick(which("LEO screen"));
+        let mut view = view.after(&streams("BIA screen,LEO screen,GIL screen"));
+        assert!(view.undo());
+        assert_eq!(all(view.big()), "BIA screen", "Rafa is away");
+        assert!(view.redo());
+        let mut view = view.after(&streams(FIVE));
+        assert!(view.undo());
+        assert_eq!(all(view.big()), "BIA screen,RAFA screen");
+        // Leo is picked and stops: going back from him shows what's there already.
+        let mut view = View::default().after(&streams("BIA screen,GIL screen,LEO screen"));
+        view.pick(which("GIL screen"));
+        view.pick(which("BIA screen"));
+        view.pick(which("LEO screen"));
+        let mut view = view.after(&streams("BIA screen,GIL screen"));
+        assert_eq!(all(view.big()), "BIA screen");
+        assert!(view.undo());
+        assert_eq!(all(view.big()), "GIL screen");
+    }
+
+    #[test]
+    fn a_step_back_to_another_person_shows_both_of_theirs() {
+        let mut view = View::default().after(&streams("LEO screen,LEO camera,BIA screen,BIA camera"));
+        view.pick(which("BIA screen"));
+        view.fold_corner(true);
+        view.undo();
+        assert!(!view.is_corner_folded());
+    }
+
+    #[test]
+    fn it_goes_twenty_steps_back() {
+        let mut view = mine("");
+        for at in 0..30 {
+            view.pick(which(["LEO screen", "GIL screen"][at % 2]));
+        }
+        assert_eq!((0..30).filter(|_| view.undo()).count(), STEPS);
+    }
+
+    #[test]
     fn dropped_on_one_thats_alone_its_only_those_two() {
         for (dropped, now) in [
             ("RAFA screen", "BIA screen,RAFA screen"),
@@ -831,7 +935,7 @@ pub mod tests {
         assert_eq!(all(View::with_mine(twice).mine()), "BIA screen,LEO screen");
     }
 
-    /// Everything a person can press, in any order, with people who come and go, back to the start and forward again.
+    /// Everything a person can press, in any order, back to the start and forward again. Then with some of them gone.
     #[test]
     fn whatever_is_done_can_be_undone_and_done_again() {
         let five = streams(FIVE);
@@ -859,6 +963,8 @@ pub mod tests {
                     6 => view.show_one("ME"),
                     _ => {
                         view.show_many();
+                        let was = looks.last().unwrap();
+                        assert_eq!(is_said.is_some(), view.now != *was);
                         assert!(is_said.is_none_or(|next| next.big == view.big()));
                     }
                 }

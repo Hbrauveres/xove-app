@@ -352,14 +352,17 @@ impl Inside {
         });
         watching.on_show_many(many);
         // It may only change places, and that glides too.
-        let glides = |then: fn(&mut View)| {
+        let glides = |then: fn(&mut View) -> bool| {
             let (this, shown) = (self.clone(), window.as_weak());
             move || {
-                then(&mut this.0.state.borrow_mut().view);
+                if !then(&mut this.0.state.borrow_mut().view) {
+                    return false;
+                }
                 if let Some(window) = shown.upgrade() {
                     this.glide(&window, Duration::ZERO);
                 }
                 this.follow();
+                true
             }
         };
         watching.on_undo(glides(View::undo));
@@ -922,9 +925,9 @@ impl Inside {
             let at = next.and_then(|next| next.big.iter().position(|one| Some(one) == which));
             at.map_or(-1, |at| at as i32)
         };
-        let marked = theirs
-            .iter()
-            .find(|which| !view.is_many() && view.mine().contains(which));
+        let is_mine = |which: &&Which| !view.is_many() && view.mine().contains(which);
+        let adds = theirs.iter().find(|which| !is_mine(which));
+        let marked = theirs.iter().find(is_mine);
         SmallStream {
             id: id(which),
             behind: theirs.get(1).map(id).unwrap_or_default(),
@@ -938,6 +941,7 @@ impl Inside {
             volume: state.hearing.of(&Sound::of(which), state.heard()).volume,
             tag: tag(&which.code).into(),
             marked: marked.map(id).unwrap_or_default(),
+            adds: adds.map(id).unwrap_or_default(),
             next: place(Some(which)),
             next_behind: place(theirs.get(1)),
         }

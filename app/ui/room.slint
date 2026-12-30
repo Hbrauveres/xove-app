@@ -8,7 +8,7 @@ import { StageWords } from "room/waiting.slint";
 import { NextPlaces } from "room/next.slint";
 import { RoomSizes, StageSpace, TileAt, Watching } from "room/watching.slint";
 import { Glass } from "room/controls.slint";
-import { App, Colours, Entry, Fades, FadesIn, Icons, Keyboard, Motion, OnStage, Sizes, Space, Squares, Type, Words } from "@design";
+import { App, Colours, Entry, Fades, FadesIn, Icons, Keyboard, Motion, OnStage, Pressed, Sizes, Space, Squares, Type, Words } from "@design";
 
 // Why the room may not be as it shows. It keeps its words while it leaves.
 component Trouble inherits Glass {
@@ -195,6 +195,23 @@ export component RoomPage inherits Rectangle {
             height: RoomSizes.small-row * root.part;
             // On the middle line of the small pictures, which stand on the row's foot. Its place is the same without them.
             views := ViewSwitch { away: root.filled; takes-the-keyboard: root.was-filled && Keyboard.in-use; came => { root.was-filled = false; } y: parent.height - (RoomSizes.small-tall * root.part + self.height) / 2; }
+        }
+        // The second click of two on one of many fills the screen with it, whatever came under the mouse with the first.
+        Timer {
+            running: Watching.clicked;
+            interval: Motion.second-click;
+            triggered => { Watching.clicked = false; }
+        }
+        if Watching.clicked: TouchArea {
+            z: 3;
+            x: Pressed.x - root.absolute-position.x - self.width / 2;
+            y: Pressed.y - root.absolute-position.y - self.height / 2;
+            width: 2 * Sizes.drags;
+            height: self.width;
+            clicked => {
+                Watching.clicked = false;
+                Watching.filled = !Watching.filled;
+            }
         }
         // A big one on its way back to the row, as small as it is there. Over the row it's straight, as it will be.
         // Let go nowhere, it goes home.
