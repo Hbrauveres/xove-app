@@ -7,6 +7,7 @@ use crate::{
     room::Inside,
     rows::{and_who_leaves, arrange_by, made_here},
     trail::Trail,
+    watch::Back,
 };
 use slint::{ComponentHandle, Global, Image, Model, ModelRc, SharedString, Timer, VecModel, Weak};
 use std::{cell::RefCell, collections::VecDeque, rc::Rc, time::Duration};
@@ -399,9 +400,9 @@ fn goes_back(now: &Now, room: &str) -> Option<bool> {
 }
 
 /// Keeps whoever watches for a crash told of the room I'm in, and after one goes back into it.
-pub async fn stays_known(core: Core, window: Weak<AppWindow>, back_to: Option<Code>) {
+pub async fn stays_known(core: Core, window: Weak<AppWindow>, back_to: Option<Back>) {
     let mut news = core.now();
-    if let Some(room) = back_to {
+    if let Some(Back { room, shared }) = back_to {
         let listed = match news.wait_for(|now| goes_back(now, &room).is_some()).await {
             Ok(now) => goes_back(&now, &room) == Some(true),
             Err(_) => return,
@@ -412,7 +413,11 @@ pub async fn stays_known(core: Core, window: Weak<AppWindow>, back_to: Option<Co
         {
             // Opened by the news, which the window may not have yet.
             open_once_listed(&window, &room);
-            core.enter(room);
+            core.enter(room.clone());
+            if shared {
+                let says = crate::sharing::says_it_ended(core.now(), window.as_weak(), room);
+                slint::spawn_local(says).expect("the window's thread is this one");
+            }
         }
     }
     let mut last = None;

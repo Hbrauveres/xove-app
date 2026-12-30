@@ -4,7 +4,7 @@ use crate::{
     BigStream, Moving, RailRoom, RoomPerson, RoomStand, Showing, StageSays, TileAt, Watching,
     rooms::tests::press,
 };
-use i_slint_backend_testing::{ElementHandle, mock_elapsed_time};
+use i_slint_backend_testing::{ElementHandle, MotionPreference, mock_elapsed_time, set_motion_preference};
 use slint::{
     LogicalPosition, SharedString,
     platform::{Key, PointerEventButton, WindowEvent},
@@ -21,6 +21,16 @@ impl There {
     /// Alone in a room, with a list that's never this PC's.
     fn new() -> Self {
         i_slint_backend_testing::init_no_event_loop();
+        Self::opened()
+    }
+
+    fn moving(motion: MotionPreference) -> Self {
+        i_slint_backend_testing::init_no_event_loop();
+        set_motion_preference(motion);
+        Self::opened()
+    }
+
+    fn opened() -> Self {
         let window = AppWindow::new().unwrap();
         window.window().set_size(slint::LogicalSize::new(1280.0, 720.0));
         window.set_showing(Showing::App);
@@ -420,4 +430,262 @@ fn the_keyboard_reaches_the_first_window_when_none_is_chosen() {
     assert_eq!(there.chosen(), "w1");
     there.key(Key::DownArrow);
     assert_eq!(there.chosen(), "w4");
+}
+
+impl There {
+    fn size(&self, width: f32, height: f32) {
+        let size = slint::LogicalSize::new(width, height);
+        self.window.window().set_size(size);
+        self.window.window().dispatch_event(WindowEvent::Resized { size });
+    }
+
+    /// The picker's edges: left, top, right and bottom. The stage's button has the same name, and comes first.
+    fn picker(&self) -> [f32; 4] {
+        let all = ElementHandle::find_by_accessible_label(&self.window, "Share my screen");
+        edges(&all.last().unwrap())
+    }
+}
+
+fn edges(piece: &ElementHandle) -> [f32; 4] {
+    let (at, size) = (piece.absolute_position(), piece.size());
+    [at.x, at.y, at.x + size.width, at.y + size.height]
+}
+
+/// Everything in it that's always there, inside its edges and with the cards between the two choices.
+fn is_whole(there: &There, width: f32, height: f32) {
+    const AROUND: f32 = 24.0;
+    let size = format!("{width} x {height}");
+    let [left, top, right, foot] = there.picker();
+    assert!(
+        left >= AROUND && right <= width - AROUND,
+        "{size}: {left} {right}"
+    );
+    assert!(top >= AROUND && foot <= height - AROUND, "{size}: {top} {foot}");
+    let last = |name: &str| {
+        let all = ElementHandle::find_by_accessible_label(&there.window, name);
+        edges(&all.last().unwrap_or_else(|| panic!("{size}: no {name}")))
+    };
+    for name in [
+        "Close", "Windows", "Screens", "1080p", "720p", "60 fps", "Sharp", "Cancel", "Share",
+    ] {
+        let [x, y, x_end, y_end] = last(name);
+        assert!(
+            x > left && y > top && x_end < right && y_end < foot,
+            "{size}: {name}"
+        );
+    }
+    let chosen = there.chosen().replace('w', "Window ");
+    let [_, card, _, card_foot] = last(&chosen);
+    let (from, to) = (last("Windows")[3], last("1080p")[1]);
+    assert!(
+        card > from && card_foot < to,
+        "{size}: {chosen} at {card} {card_foot}, of {from} {to}"
+    );
+}
+
+#[test]
+fn the_picker_fits_a_small_window_and_only_its_cards_scroll() {
+    // Less than 720 for a taskbar; a full HD screen at 200%, less its own; and one on its side at 150%.
+    let there = There::new();
+    for (width, height) in [(1280.0, 720.0), (1280.0, 672.0), (960.0, 492.0), (720.0, 1232.0)] {
+        there.size(width, height);
+        settle();
+        press(&there.window, "Share my screen");
+        settle();
+        there.lists(20);
+        there.click("Window 1");
+        settle();
+        is_whole(&there, width, height);
+        let before = there.picker();
+        there.key(Key::End);
+        assert_eq!(there.chosen(), "w20");
+        is_whole(&there, width, height);
+        assert_eq!(there.picker(), before, "only the cards moved");
+        there.key(Key::Escape);
+    }
+}
+
+#[test]
+fn the_open_picker_follows_a_window_that_changes_size() {
+    let there = There::new();
+    press(&there.window, "Share my screen");
+    settle();
+    there.lists(20);
+    there.click("Window 1");
+    settle();
+    let tall = |[_, top, _, foot]: [f32; 4]| foot - top;
+    let whole = tall(there.picker());
+    there.size(960.0, 492.0);
+    // In the same moment, and not a picture later.
+    let [left, top, right, foot] = there.picker();
+    assert_eq!((left + right, top + foot), (960.0, 492.0));
+    settle();
+    is_whole(&there, 960.0, 492.0);
+    there.size(1920.0, 1080.0);
+    settle();
+    is_whole(&there, 1920.0, 1080.0);
+    assert!(tall(there.picker()) >= whole, "it has its height back");
+}
+
+const ENDED: &str = "Your share ended";
+
+/// The last of that name: the window behind has some of its own.
+fn press_last(there: &There, name: &str) {
+    let all = ElementHandle::find_by_accessible_label(&there.window, name);
+    all.last().expect(name).invoke_accessible_default_action();
+    settle();
+}
+
+#[test]
+fn a_share_that_a_crash_ended_is_said_once_i_can_share_and_only_i_start_it_again() {
+    shares_again(MotionPreference::NoPreference);
+}
+
+#[test]
+fn a_share_that_a_crash_ended_is_said_the_same_where_nothing_moves() {
+    shares_again(MotionPreference::Reduced);
+}
+
+fn shares_again(motion: MotionPreference) {
+    let mut there = There::moving(motion);
+    let sharing = Sharing::get(&there.window);
+    sharing.set_can(false);
+    sharing.set_ended(true);
+    settle();
+    assert!(!there.says(ENDED), "its button couldn't work yet");
+    sharing.set_can(true);
+    settle();
+    assert!(there.says(ENDED) && !there.says("What to share"));
+    press_last(&there, "Share my screen");
+    assert!(!there.says(ENDED) && there.says("What to share"));
+    assert!(there.asked.try_recv().is_err(), "nothing starts by itself");
+    there.key(Key::Escape);
+    sharing.set_can(false);
+    settle();
+    sharing.set_can(true);
+    settle();
+    assert!(!there.says(ENDED), "once");
+}
+
+#[test]
+fn that_my_share_ended_waits_out_a_cut_and_goes_with_an_answer() {
+    let there = There::new();
+    let sharing = Sharing::get(&there.window);
+    let cut = || {
+        sharing.set_can(false);
+        settle();
+        let said = there.says(ENDED);
+        sharing.set_can(true);
+        settle();
+        said
+    };
+    sharing.set_ended(true);
+    settle();
+    assert!(there.says(ENDED));
+    assert!(!cut(), "its button couldn't work");
+    assert!(there.says(ENDED));
+    press_last(&there, "Cancel");
+    assert!(!there.says(ENDED));
+    cut();
+    assert!(!there.says(ENDED));
+
+    // I was choosing already when it could be said.
+    sharing.set_can(false);
+    sharing.set_ended(true);
+    settle();
+    sharing.set_can(true);
+    sharing.invoke_choose();
+    settle();
+    assert!(there.says("What to share") && !there.says(ENDED));
+    there.key(Key::Escape);
+    assert!(!there.says("What to share") && !there.says(ENDED));
+
+    // Shared again already, from wherever.
+    sharing.set_can(false);
+    sharing.set_ended(true);
+    show(
+        &there.window,
+        Stand::Live(Source::Window(WindowId(1)), Choice::default()),
+    );
+    sharing.set_can(true);
+    show(&there.window, Stand::Not);
+    settle();
+    assert!(!there.says(ENDED));
+}
+
+#[tokio::test]
+async fn a_share_that_a_crash_ended_is_forgotten_outside_its_room() {
+    let there = There::new();
+    let is_known = || Sharing::get(&there.window).get_ended();
+    let a_moment = async || {
+        for _ in 0..5 {
+            tokio::task::yield_now().await;
+        }
+    };
+    let wants = |room: Option<&str>| Now {
+        link: Link::Live,
+        wants: room.map(Into::into),
+        ..Now::default()
+    };
+    // Another room, out of it, and signed out.
+    for away in [wants(Some("CAFE")), wants(None), Now::signed_out(false)] {
+        let (tell, news) = watch::channel(wants(None));
+        let says = says_it_ended(news, there.window.as_weak(), "SOFA".into());
+        let steps = async {
+            a_moment().await;
+            assert!(is_known(), "on the way back");
+            tell.send_replace(wants(Some("SOFA")));
+            a_moment().await;
+            assert!(is_known());
+            tell.send_replace(away);
+            a_moment().await;
+            assert!(!is_known());
+        };
+        tokio::join!(says, steps);
+    }
+}
+
+/// How much of it is seen each 20 ms, from now until it's gone.
+fn leaves(there: &There, name: &str) -> Vec<f32> {
+    let mut seen = vec![];
+    while let Some(piece) = there.find(name) {
+        seen.push(piece.computed_opacity());
+        assert!(seen.len() < 40, "{name} stays: {seen:?}");
+        mock_elapsed_time(Duration::from_millis(20));
+    }
+    seen
+}
+
+fn fades(seen: &[f32]) -> bool {
+    seen.iter().any(|part| (0.05..0.95).contains(part)) && seen.is_sorted_by(|one, next| one >= next)
+}
+
+#[test]
+fn that_there_are_no_windows_fades_out_when_one_opens() {
+    let there = There::moving(MotionPreference::NoPreference);
+    press(&there.window, "Share my screen");
+    settle();
+    there.lists(0);
+    let nothing = "No open windows";
+    assert_eq!(there.find(nothing).unwrap().computed_opacity(), 1.0);
+    let one = Window {
+        id: WindowId(1),
+        title: "Window 1".into(),
+        program: String::new(),
+    };
+    there.desk.saw(&there.window, Seen::List(vec![one], vec![]));
+    let seen = leaves(&there, nothing);
+    assert!(fades(&seen), "{seen:?}");
+}
+
+#[test]
+fn my_shares_buttons_fade_out_when_my_screen_is_one_of_many() {
+    let there = There::moving(MotionPreference::NoPreference);
+    let live = Stand::Live(Source::Window(WindowId(1)), Choice::default());
+    show(&there.window, live);
+    there.stage("ME");
+    assert_eq!(there.find("Stop sharing").unwrap().computed_opacity(), 1.0);
+    Watching::get(&there.window).set_many(true);
+    let seen = leaves(&there, "Stop sharing");
+    assert!(fades(&seen), "{seen:?}");
 }
