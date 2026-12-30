@@ -484,6 +484,26 @@ fn a_small_one_dropped_on_the_people_isnt_put_on_the_stage() {
 }
 
 #[test]
+fn a_big_one_dropped_low_on_the_people_isnt_taken_out() {
+    let room = room(ALL, &PEOPLE);
+    goes(&room, of(&room, "Watch Leo's camera"));
+    settle();
+    click(&room, of(&room, "Watch Leo's camera side by side with the stage"));
+    settle();
+    let row = of(&room, "Watch Rafa's screen");
+    let low = [of(&room, "Rafa, live")[0], row[1]];
+    takes(&room, of(&room, "Leo's camera"), low, LEFT);
+    assert!(!room.says("Take Leo back to the row"));
+    up(&room, low, LEFT);
+    settle();
+    assert_eq!(big(&room), ["BIA screen", "LEO camera"]);
+    takes(&room, of(&room, "Leo's camera"), row, LEFT);
+    up(&room, row, LEFT);
+    settle();
+    assert_eq!(big(&room), ["BIA screen"]);
+}
+
+#[test]
 fn two_quick_clicks_on_a_small_one_watch_it() {
     let room = room(ALL, &PEOPLE);
     let there = of(&room, "Watch Leo's camera");
@@ -665,6 +685,20 @@ fn the_keyboard_goes_on_from_the_stream_that_took_the_place() {
     // Also when it ends by itself.
     room.show(&now("LEO camera,BIA screen", &PEOPLE));
     assert!(is_on(&room, "Take Bia's screen out of multi-view"));
+}
+
+#[test]
+fn the_keyboard_goes_on_from_my_own_share_when_it_stops() {
+    let room = room("HUGO screen,BIA screen", &["BIA"]);
+    if big(&room) != ["HUGO screen"] {
+        press(&room.window, "Watch your screen");
+        settle();
+    }
+    assert_eq!(big(&room), ["HUGO screen"]);
+    assert!(tab_to(&room, "Stop sharing"));
+    room.show(&now("BIA screen", &["BIA"]));
+    settle();
+    assert!(is_on(&room, "Mute Bia"));
 }
 
 #[test]
@@ -1155,7 +1189,7 @@ fn escape_puts_back_the_size_of_the_one_over_the_stage_and_only_that() {
     let room = room("BIA screen,BIA camera", &["BIA"]);
     press(&room.window, "Full screen");
     settle();
-    let what = "Their camera, over the stage";
+    let what = "Bia's camera, over the stage";
     let [x, y, _, h] = place(&room.window, what);
     let from = [x + 2.0, y + h - 2.0];
     goes(&room, from);

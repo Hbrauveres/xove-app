@@ -132,8 +132,9 @@ component Big inherits Placed {
     callback gives-the-keyboard();
     callback took-the-keyboard();
     private property <bool> leaving: root.stream.leaves;
+    private property <bool> tools-focus;
     changed leaving => {
-        if root.leaving && (sound.has-focus || out-of-it.has-focus) {
+        if root.leaving && (sound.has-focus || out-of-it.has-focus || root.tools-focus) {
             root.gives-the-keyboard();
         }
     }
@@ -221,6 +222,7 @@ component Big inherits Placed {
         }
     }
     if root.mine && root.alone: ShareTools {
+        changed has-focus => { root.tools-focus = self.has-focus; }
         x: parent.width - self.width - Space.wide * root.part;
         // Under the name where a narrow one has no room for both.
         y: top.y + (top.width + self.width + 3 * Space.wide * root.part > parent.width ? top.height + Space.snug * root.part : 0px);
@@ -278,6 +280,7 @@ export component Stage inherits Rectangle {
     out property <length> taken-x;
     out property <length> taken-y;
     out property <bool> over-row: root.taken >= 0 && !Watching.filled && root.taken-y > root.row-from - (root.only-the-box ? RoomSizes.box-near * App.part : 0px)
+        && root.taken-x >= root.absolute-position.x && root.taken-x < root.absolute-position.x + root.width
         && (!root.only-the-box || abs(root.taken-x - root.absolute-position.x - root.width / 2) < (RoomSizes.small-wide / 2 + RoomSizes.box-near) * App.part);
     // How far down the window the row begins. Those side by side can be there too.
     private property <length> row-from: root.absolute-position.y + min(root.height, root.row-y);
