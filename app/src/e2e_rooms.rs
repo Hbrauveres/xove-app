@@ -180,7 +180,7 @@ fn alone(name: &str, test: fn()) {
         i_slint_backend_testing::init_integration_test_with_system_time();
         return test();
     }
-    let ended = Command::new(std::env::current_exe().unwrap())
+    let ended = Command::new(crate::watch::this_program().unwrap())
         .args([
             &format!("e2e_rooms::{name}"),
             "--exact",
@@ -270,7 +270,7 @@ fn what_was_typed_is_kept_by_a_click_outside_and_let_go_by_escape() {
 fn a_room_i_open_from_home_stays_when_the_one_i_made_comes() {
     let xove = Xove::new(vec![room("ONE")]);
     rooms::open_once_listed(&xove.window, "NEW");
-    let card = all(&xove.window, "Enter ONE").find(|piece| piece.size().width > 100.0);
+    let card = all(&xove.window, "Open ONE").find(|piece| piece.size().width > 100.0);
     card.unwrap().invoke_accessible_default_action();
     settle();
     assert_eq!(xove.window.get_open(), "ONE");
@@ -352,13 +352,13 @@ fn the_card_says_where_i_stand_and_what_i_can_do() {
             GateStep::Mine,
             "Sofa",
             "You are a member of this room.",
-            "Enter room",
+            "Open room",
         ),
         (
             GateStep::Invite,
             "Sofa",
             "Ana invited you to this room.",
-            "Enter room",
+            "Open room",
         ),
         (
             GateStep::Door,
@@ -391,7 +391,7 @@ fn the_card_says_where_i_stand_and_what_i_can_do() {
             xove.there(title) && xove.there(line) && xove.there("Back to Home"),
             "{title}"
         );
-        for name in ["Enter room", "Request access"] {
+        for name in ["Open room", "Request access"] {
             assert_eq!(xove.there(name), name == button, "{title}: {name}");
         }
     }
@@ -425,10 +425,7 @@ fn enter_over_the_card_doesnt_ask_for_the_code_again() {
 #[test]
 fn the_card_has_the_keyboard_near() {
     let xove = at_the_card_by_keyboard();
-    let enter = all(&xove.window, "Enter room")
-        .last()
-        .unwrap()
-        .absolute_position();
+    let enter = all(&xove.window, "Open room").last().unwrap().absolute_position();
     let on_it = || {
         let rings = ElementQuery::from_root(&xove.window)
             .match_inherits("Ring")

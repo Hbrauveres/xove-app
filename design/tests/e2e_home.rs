@@ -166,7 +166,7 @@ fn the_keyboard_reaches_every_card_of_forty_and_each_comes_whole_into_sight() {
     for at in 0..40 {
         open.key(Key::Tab);
         open.key(Key::Return);
-        let name = format!("Enter {at:02} room");
+        let name = format!("Open {at:02} room");
         let [_, top, _, bottom] = sides(&open.piece(&name));
         assert!(top >= 55.0 && bottom <= 720.5, "{name}: {top} to {bottom}");
         assert_eq!(*open.did.borrow().last().unwrap(), format!("enter {at:02} ROOM"));
@@ -312,7 +312,7 @@ fn many_faces_and_long_names_never_meet_on_a_card() {
             open.plan();
             open.settle();
             let case = format!("{size:?}, {people} people, live: {live}");
-            let whole = sides(&open.piece(&format!("Enter {LONG}")));
+            let whole = sides(&open.piece(&format!("Open {LONG}")));
             let inside = |kind: &str| -> Vec<[f32; 4]> {
                 let within = |at: &[f32; 4]| {
                     at[0] >= whole[0] && at[0] < whole[2] && at[1] >= whole[1] && at[3] <= whole[3]
@@ -364,7 +364,7 @@ fn a_new_room_fades_in_on_the_bar_and_on_home() {
     open.rooms.push(room("New", 0, false));
     open.plan();
     mock_elapsed_time(Duration::from_millis(1));
-    for name in ["New", "Enter New"] {
+    for name in ["New", "Open New"] {
         let seen = open.piece(name).computed_opacity();
         assert!(seen < 0.5, "{name}: {seen}");
     }

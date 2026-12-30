@@ -284,7 +284,7 @@ impl Way {
     }
 
     /// What this one can carry. The processor has the person's game to run too.
-    pub fn carries(self, copy: Copy) -> Copy {
+    pub fn carries(self, copy: Copy, limits: Limits) -> Copy {
         if self != Self::Processor {
             return copy;
         }
@@ -293,7 +293,7 @@ impl Way {
             width: copy.width.min(width),
             height: copy.height.min(height),
             fps: copy.fps.min(30),
-            limit: copy.limit.min(Limits::default().half),
+            limit: copy.limit.min(limits.half),
             ..copy
         }
     }
@@ -337,9 +337,10 @@ impl Default for Making {
 }
 
 impl Making {
-    /// It works, but too slowly. Fewer pictures come first: another way may be no faster.
-    pub fn slower(self, copy: Copy) -> Option<Self> {
-        if self.of(copy).fps > 30 {
+    /// It works, but too slowly, whichever of the two copies it was. Fewer pictures come first: another way may be no faster.
+    pub fn slower(self, choice: Choice, limits: Limits) -> Option<Self> {
+        // Both are made the same way, and only the large one has pictures to give up.
+        if self.of(choice.main(limits), limits).fps > 30 {
             Some(Self { halved: true, ..self })
         } else {
             self.another()
@@ -352,8 +353,8 @@ impl Making {
     }
 
     /// What's really made of a copy.
-    pub fn of(self, copy: Copy) -> Copy {
-        let copy = self.way.carries(copy);
+    pub fn of(self, copy: Copy, limits: Limits) -> Copy {
+        let copy = self.way.carries(copy, limits);
         Copy {
             fps: if self.halved { copy.fps.min(30) } else { copy.fps },
             ..copy
@@ -706,40 +707,45 @@ mod tests {
 
     #[test]
     fn each_way_has_one_after_it_and_the_processor_does_less() {
-        let main = Choice::default().main(Limits::default());
+        let limits = Limits::default();
+        let main = Choice::default().main(limits);
         assert_eq!(Way::Amd.next(), Some(Way::Windows));
         assert_eq!(Way::Windows.next(), Some(Way::Processor));
         assert_eq!(Way::Processor.next(), None);
-        assert_eq!(Way::Amd.carries(main), main);
-        let less = Way::Processor.carries(main);
+        assert_eq!(Way::Amd.carries(main, limits), main);
+        let less = Way::Processor.carries(main, limits);
         assert_eq!(
             (less.width, less.height, less.fps, less.limit),
             (1280, 720, 30, 3_500_000)
+        );
+        // The site may allow less.
+        let half = 2_000_000;
+        assert_eq!(
+            Way::Processor.carries(main, Limits { half, ..limits }).limit,
+            half
         );
     }
 
     #[test]
     fn a_slow_card_does_less_before_it_does_it_another_way() {
-        let main = Choice::default().main(Limits::default());
+        let (choice, limits) = (Choice::default(), Limits::default());
+        let main = choice.main(limits);
         let start = Making::default();
-        let half = start.slower(main).unwrap();
-        assert_eq!((half.way, half.of(main).fps), (Way::Amd, 30));
-        let other = half.slower(main).unwrap();
-        assert_eq!(
-            (other.way, other.of(main).fps, other.of(main).height),
-            (Way::Windows, 30, 1080)
-        );
-        let last = other.slower(main).unwrap();
-        assert_eq!((last.way, last.of(main).height), (Way::Processor, 720));
-        assert_eq!(last.slower(main), None);
+        let half = start.slower(choice, limits).unwrap();
+        assert_eq!((half.way, half.of(main, limits).fps), (Way::Amd, 30));
+        let other = half.slower(choice, limits).unwrap();
+        let made = other.of(main, limits);
+        assert_eq!((other.way, made.fps, made.height), (Way::Windows, 30, 1080));
+        let last = other.slower(choice, limits).unwrap();
+        assert_eq!((last.way, last.of(main, limits).height), (Way::Processor, 720));
+        assert_eq!(last.slower(choice, limits), None);
         // One that doesn't open says nothing about how fast the next one is.
-        assert_eq!(start.another().unwrap().of(main).fps, 60);
+        assert_eq!(start.another().unwrap().of(main, limits).fps, 60);
         let thirty = Choice {
             sixty: false,
-            ..Choice::default()
-        }
-        .main(Limits::default());
-        assert_eq!(start.slower(thirty).unwrap().way, Way::Windows);
+            ..choice
+        };
+        assert_eq!(start.slower(thirty, limits).unwrap().way, Way::Windows);
     }
 
     #[test]

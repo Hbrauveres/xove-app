@@ -442,6 +442,28 @@ fn a_full_room_shows_my_place_and_then_the_seat() {
     room.show(&now);
     assert!(room.says("Sofá is full") && room.says("2 people are in the queue"));
     assert!(room.says("Join queue") && !room.says("Decline"));
+    // A seat is free, and held for whoever waits first: I'd still go in the queue.
+    now.at = None;
+    room.look(&mut now, "BIA screen", &["BIA", "LEO"], [3, 1]);
+    assert!(room.says("Join queue") && !room.says("Join room"));
+    room.look(&mut now, "BIA screen", &["BIA", "LEO"], [3, 0]);
+    assert!(room.says("Join room"));
+    // Another Xovê of mine has a seat in it, and it's mine.
+    now.at = Some("SOFA".into());
+    room.look(&mut now, "BIA screen", &["BIA", "LEO"], [2, 0]);
+    assert!(room.says("Join room") && !room.says("Sofá is full"));
+}
+
+#[test]
+fn a_room_i_look_into_is_followed_each_second_while_someone_is_live() {
+    let (room, mut now) = (Watched::new(), out());
+    room.look(&mut now, "", &["BIA"], [20, 0]);
+    assert!(!room.inside.0.ticks.running());
+    // Xovê may be on the taskbar when she starts. Only the next second knows that it's back.
+    room.look(&mut now, "BIA screen", &["BIA"], [20, 0]);
+    assert!(room.inside.0.ticks.running());
+    room.look(&mut now, "", &["BIA"], [20, 0]);
+    assert!(!room.inside.0.ticks.running());
 }
 
 #[test]

@@ -595,6 +595,8 @@ impl Inside {
                 RoomStand::Waiting
             }
             Seat::Offered { .. } if about => RoomStand::Offered,
+            // My seat, held by another Xovê of mine: joining from here takes it over.
+            Seat::In if about => RoomStand::Out,
             _ if state.outside.room.as_ref().is_some_and(outside::is_full) => RoomStand::Full,
             _ => RoomStand::Out,
         };
@@ -1098,7 +1100,10 @@ impl Inside {
 
     /// The time it has been live, the seconds a seat is held, and a window that comes back from the taskbar.
     fn tick_while_needed(&self, state: &State) {
-        let needed = !state.streams().is_empty() || state.held.is_some();
+        let outside = state.outside.room.as_ref();
+        let needed = !state.streams().is_empty()
+            || state.held.is_some()
+            || outside.is_some_and(|room| !room.streams.is_empty());
         if !needed {
             self.0.ticks.stop();
         } else if !self.0.ticks.running() {

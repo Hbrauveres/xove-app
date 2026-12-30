@@ -33,7 +33,14 @@ unsafe extern "C" {
     fn xove_amf_close(encoder: *mut c_void);
 }
 
-pub struct Amd(*mut c_void);
+/// How many pictures it may have at once. It keeps each one's texture meanwhile, and there are `AT_ONCE` of them; with this
+/// many waiting it's late already.
+const HAS: u32 = 4;
+
+pub struct Amd {
+    encoder: *mut c_void,
+    has: u32,
+}
 
 impl Amd {
     pub fn open(card: &Card, copy: Copy) -> Result<Self> {
@@ -51,7 +58,7 @@ impl Amd {
             )
         };
         match answer {
-            0 => Ok(Self(encoder)),
+            0 => Ok(Self { encoder, has: 0 }),
             NO_AMD => bail!("there is no AMD card, or its driver is too old"),
             wrong => bail!("AMD's encoder didn't open ({wrong})"),
         }
@@ -59,15 +66,17 @@ impl Amd {
 }
 
 impl Encoder for Amd {
-    /// It says so when it's given a picture.
     fn ready(&mut self) -> Result<bool> {
-        Ok(true)
+        Ok(self.has < HAS)
     }
 
     fn send(&mut self, picture: &ID3D11Texture2D, time_us: i64, whole: bool) -> Result<bool> {
         // SAFETY: the encoder is open until it's dropped, and AMD's side holds the picture while it needs it.
-        match unsafe { xove_amf_send(self.0, picture.as_raw(), time_us, whole.into()) } {
-            0 => Ok(true),
+        match unsafe { xove_amf_send(self.encoder, picture.as_raw(), time_us, whole.into()) } {
+            0 => {
+                self.has += 1;
+                Ok(true)
+            }
             WAITS => Ok(false),
             wrong => bail!("AMD's encoder refused a picture ({wrong})"),
         }
@@ -76,14 +85,17 @@ impl Encoder for Amd {
     fn take(&mut self) -> Result<Option<Frame>> {
         let (mut data, mut size, mut time_us, mut whole) = (std::ptr::null(), 0, 0, 0);
         // SAFETY: the encoder is open until it's dropped; the rest is ours to fill.
-        match unsafe { xove_amf_take(self.0, &mut data, &mut size, &mut time_us, &mut whole) } {
+        match unsafe { xove_amf_take(self.encoder, &mut data, &mut size, &mut time_us, &mut whole) } {
             0 if data.is_null() => bail!("AMD's encoder gave an empty frame"),
-            0 => Ok(Some(Frame {
-                // SAFETY: AMD's side keeps it until the next call.
-                bytes: unsafe { std::slice::from_raw_parts(data, size) }.to_vec(),
-                time_us,
-                whole: whole != 0,
-            })),
+            0 => {
+                self.has = self.has.saturating_sub(1);
+                Ok(Some(Frame {
+                    // SAFETY: AMD's side keeps it until the next call.
+                    bytes: unsafe { std::slice::from_raw_parts(data, size) }.to_vec(),
+                    time_us,
+                    whole: whole != 0,
+                }))
+            }
             WAITS => Ok(None),
             wrong => bail!("AMD's encoder failed ({wrong})"),
         }
@@ -91,13 +103,13 @@ impl Encoder for Amd {
 
     fn limit(&mut self, bits: u32) {
         // SAFETY: the encoder is open until it's dropped.
-        unsafe { xove_amf_limit(self.0, bits.into()) };
+        unsafe { xove_amf_limit(self.encoder, bits.into()) };
     }
 }
 
 impl Drop for Amd {
     fn drop(&mut self) {
         // SAFETY: it was open, and nobody has it any more.
-        unsafe { xove_amf_close(self.0) };
+        unsafe { xove_amf_close(self.encoder) };
     }
 }

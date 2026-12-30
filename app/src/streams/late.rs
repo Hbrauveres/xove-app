@@ -2,7 +2,7 @@
 //! two friends are, and nothing leaves this PC. By hand, the same goes through a real video server.
 use super::{
     Feeds,
-    decoder::{Codec, tests::sample},
+    decoder::{Codec, Decoder, tests::sample},
     feed::{decode, decode_as},
 };
 use livekit::webrtc::{
@@ -80,6 +80,11 @@ fn send(source: &NativeVideoSource, pictures: &[Vec<u8>], at: usize) {
 
 #[tokio::test(flavor = "multi_thread")]
 async fn a_whole_picture_is_asked_for_again_when_the_first_time_is_lost() {
+    // It's the Store's, and not on every computer.
+    if let Err(error) = Decoder::new(None, Codec::Vp9, [SIZE.width, SIZE.height]) {
+        println!("no VP9 here: {error}");
+        return;
+    }
     let sending = PeerConnectionFactory::default();
     let watching = PeerConnectionFactory::with_video_decoder_backend(VideoDecoderBackend::PassThrough);
     let sends = sending
@@ -118,18 +123,25 @@ async fn a_whole_picture_is_asked_for_again_when_the_first_time_is_lost() {
     // Whole ones go by until the two are connected, with nobody here listening yet.
     let received = async || {
         let stats = watches.get_stats().await.unwrap();
-        stats.iter().any(|one| match one {
-            livekit::webrtc::stats::RtcStats::InboundRtp(video) => video.inbound.frames_decoded > 0,
-            _ => false,
-        })
+        let count = stats.iter().map(|one| match one {
+            livekit::webrtc::stats::RtcStats::InboundRtp(video) => video.inbound.frames_decoded,
+            _ => 0,
+        });
+        count.sum::<u32>()
     };
     let end = Instant::now() + LONG;
-    while !received().await {
+    while received().await == 0 {
         assert!(Instant::now() < end, "they never connected");
         send(0);
         sleep(BETWEEN).await;
     }
-    sleep(Duration::from_millis(300)).await;
+    // One of them may still be on its way, however busy the PC is.
+    let mut before = 0;
+    while before != received().await {
+        assert!(Instant::now() < end, "they never stop coming");
+        before = received().await;
+        sleep(Duration::from_millis(300)).await;
+    }
     while source.take_keyframe_request() {}
 
     let feeds = Feeds::default();

@@ -541,8 +541,13 @@ impl Screen {
             let Some(place) = places.get_mut(spot) else {
                 continue;
             };
+            let mut squares = None;
             let (picture, light) = match one {
-                Made::InMemory(picture) => (Ok(picture), None),
+                Made::InMemory(picture) => {
+                    // The card can't draw squares out of it: it's there at once.
+                    squares = place.arrives.take().map(|_| Image::default());
+                    (Ok(picture), None)
+                }
                 Made::OnCard(texture) => {
                     let seen = SeenStream {
                         picture: texture.clone(),
@@ -584,7 +589,7 @@ impl Screen {
                         picture,
                         size,
                         light,
-                        squares: None,
+                        squares,
                     },
                 ));
             }
@@ -667,7 +672,62 @@ fn inside(size: [u32; 2], room: [u32; 2]) -> [u32; 2] {
 
 #[cfg(test)]
 mod tests {
-    use super::*;
+    use super::{
+        super::{card::tests::drawing, feed::tests::grey},
+        *,
+    };
+
+    #[test]
+    fn a_picture_the_processor_made_is_never_under_squares() {
+        let Some((device, queue)) = drawing() else {
+            println!("no graphics card here");
+            return;
+        };
+        let feeds = Feeds::default();
+        let screen = Screen::new(&feeds);
+        // This thread ends, and nothing here waits to be told.
+        OPEN.set(None);
+        screen.draw_on(Some((&device, &queue)));
+        let covered: Rc<RefCell<HashMap<Spot, bool>>> = Rc::default();
+        let pictures = Rc::new(Cell::new(0));
+        let (told, count) = (covered.clone(), pictures.clone());
+        let show = move |spot: &Spot, new: New| {
+            if let Some(squares) = new.squares {
+                told.borrow_mut().insert(spot.clone(), squares.size().width > 0);
+            }
+            count.set(count.get() + u32::from(new.picture.is_some()));
+        };
+        screen.on_show(show, || {});
+        let spot = |code: &str, big| Spot {
+            which: Which::new(code, xove_core::room::Kind::Screen),
+            big,
+        };
+        let (bia, leo, leos_small) = (spot("BIA", true), spot("LEO", true), spot("LEO", false));
+        let shown = Shown {
+            room: [320, 180],
+            cell: 10.0,
+            ..Shown::default()
+        };
+        screen.wants(&[(bia.clone(), shown), (leos_small.clone(), shown)], &[], &[]);
+        screen.step();
+        assert!(covered.borrow()[&bia] && covered.borrow()[&leos_small]);
+
+        grey(&feeds, &leo.which, [32, 18]);
+        screen.look();
+        screen.step();
+        assert_eq!(pictures.get(), 1);
+        assert!(!covered.borrow()[&leos_small]);
+
+        // Leo's takes the place of Bia's, which never came: her squares were still there.
+        let swap = Swap {
+            before: bia,
+            now: leo.clone(),
+            from: [0.5; 2],
+        };
+        screen.wants(&[(leo.clone(), shown), (leos_small, shown)], &[swap], &[]);
+        screen.step();
+        assert_eq!(covered.borrow().get(&leo), Some(&false));
+    }
 
     #[test]
     fn a_picture_is_as_big_as_its_place_and_keeps_its_shape() {

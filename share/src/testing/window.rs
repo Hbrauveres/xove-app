@@ -151,6 +151,13 @@ impl TestWindow {
         let _ = unsafe { ShowWindowAsync(id.handle(), how) };
     }
 
+    /// As a program does that stays by the clock when its window is closed.
+    pub fn hide(&self, hidden: bool) {
+        let how = if hidden { SW_HIDE } else { SW_SHOWNOACTIVATE };
+        // SAFETY: as above.
+        let _ = unsafe { ShowWindowAsync(self.id.handle(), how) };
+    }
+
     pub fn close(&mut self) {
         self.over.store(true, Ordering::Relaxed);
         if let Some(thread) = self.thread.take() {
