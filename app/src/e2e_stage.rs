@@ -529,7 +529,6 @@ fn the_mouses_other_button_on_the_one_over_the_stage_opens_its_persons_menu() {
 }
 
 #[test]
-#[ignore = "to fix: STAGE-F6"]
 fn the_keyboard_isnt_lost_when_it_watches_a_small_one() {
     let room = room(ALL, &PEOPLE);
     assert!(tab_to(&room, "Watch Leo's camera"));
@@ -545,7 +544,6 @@ fn the_keyboard_isnt_lost_when_it_watches_a_small_one() {
 }
 
 #[test]
-#[ignore = "to fix: STAGE-F6"]
 fn the_keyboard_isnt_lost_when_it_opens_the_one_over_the_stage_again() {
     let room = room("BIA screen,BIA camera", &["BIA"]);
     assert!(tab_to(&room, "Minimize"));
@@ -558,7 +556,6 @@ fn the_keyboard_isnt_lost_when_it_opens_the_one_over_the_stage_again() {
 }
 
 #[test]
-#[ignore = "to fix: STAGE-F6"]
 fn the_keyboard_isnt_lost_when_it_fills_the_screen_and_comes_back() {
     let room = room(ALL, &PEOPLE);
     assert!(tab_to(&room, "Full screen"));
@@ -572,7 +569,6 @@ fn the_keyboard_isnt_lost_when_it_fills_the_screen_and_comes_back() {
 }
 
 #[test]
-#[ignore = "to fix: STAGE-F6"]
 fn the_keyboard_isnt_lost_when_it_takes_one_out() {
     let room = many(ALL, &PEOPLE);
     let out = "Take Leo's camera out of multi-view";
@@ -582,6 +578,43 @@ fn the_keyboard_isnt_lost_when_it_takes_one_out() {
     key(&room, Key::Tab);
     let [x, ..] = place(&room.window, "Bia's screen");
     assert!(ring(&room.window).is_some_and(|there| there[0] > x));
+}
+
+#[test]
+fn the_keyboard_goes_on_from_the_stream_that_took_the_place() {
+    let room = room(ALL, &PEOPLE);
+    assert!(tab_to(&room, "Watch Leo's camera"));
+    key(&room, Key::Return);
+    assert!(is_on(&room, "Watch Bia's screen"));
+    // The last of the row goes on where it went.
+    for left in ["Bia's screen", "Rafa's screen"] {
+        assert!(tab_to(&room, &format!("Watch {left}")));
+        let add = if big(&room).len() == 1 {
+            format!("Watch {left} side by side with the stage")
+        } else {
+            format!("Add {left} to multi-view")
+        };
+        assert!(tab_to(&room, &add));
+        key(&room, Key::Return);
+    }
+    assert_eq!(big(&room).len(), 3);
+    assert!(is_on(&room, "Take Rafa's screen out of multi-view"));
+    // Also when it ends by itself.
+    room.show(&now("LEO camera,BIA screen", &PEOPLE));
+    assert!(is_on(&room, "Take Bia's screen out of multi-view"));
+}
+
+#[test]
+fn escape_leaves_full_screen_after_the_keyboard_took_one_out_there() {
+    let room = many(ALL, &PEOPLE);
+    press(&room.window, "Full screen");
+    settle();
+    let out = "Take Leo's camera out of multi-view";
+    assert!(tab_to(&room, out));
+    key(&room, Key::Return);
+    assert!(is_on(&room, "Take Rafa's screen out of multi-view"));
+    key(&room, Key::Escape);
+    assert!(!room.window.get_filled());
 }
 
 #[test]

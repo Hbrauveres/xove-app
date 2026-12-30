@@ -969,8 +969,13 @@ impl Inside {
                         on_cloth.remove(at);
                     }
                 }
-                // The keyboard may have been on one of its buttons. Escape still leaves full screen.
-                if let Some(window) = this.0.window.upgrade().filter(AppWindow::get_filled) {
+                let Some(window) = this.0.window.upgrade() else {
+                    return;
+                };
+                // The keyboard may have been on something that went with it. Escape still leaves full screen.
+                let handed = Watching::get(&window).get_handed();
+                Watching::get(&window).set_handed(false);
+                if window.get_filled() && !handed {
                     window.invoke_takes_the_keyboard();
                 }
             });

@@ -134,6 +134,8 @@ export global Watching {
     in-out property <string> brought;
     // The big one whose controls have the mouse. It may end meanwhile too.
     in-out property <string> in-hand;
+    // One that left the stage had the keyboard, and gave it to what's there now.
+    in-out property <bool> handed;
     // The other thing that the one on the stage shares.
     in property <string> corner;
     in property <bool> corner-camera;

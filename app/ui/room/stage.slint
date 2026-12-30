@@ -104,6 +104,7 @@ component Glow inherits Placed {
 }
 
 component Big inherits Placed {
+    init => { root.take-it(); }
     // Which row it is. Another one may go while this one is being taken.
     in property <int> nth;
     callback moved-to(nth: int);
@@ -125,6 +126,28 @@ component Big inherits Placed {
             Watching.in-hand = "";
         }
         root.held = root.holds;
+    }
+    // It leaves with the keyboard on one of its controls. Another one goes on with it.
+    in property <bool> takes-the-keyboard;
+    callback gives-the-keyboard();
+    callback took-the-keyboard();
+    private property <bool> leaving: root.stream.leaves;
+    changed leaving => {
+        if root.leaving && (sound.has-focus || out-of-it.has-focus) {
+            root.gives-the-keyboard();
+        }
+    }
+    changed takes-the-keyboard => { root.take-it(); }
+    function take-it() {
+        if !root.takes-the-keyboard {
+            return;
+        }
+        if !root.alone {
+            out-of-it.focus();
+        } else if !root.mine {
+            sound.focus();
+        }
+        root.took-the-keyboard();
     }
     // The mouse moved on it.
     callback stirs();
@@ -301,6 +324,15 @@ export component Stage inherits Rectangle {
             reject
         }
     }
+    // Which place on the stage takes the keyboard. -1: none.
+    private property <int> hands-to: -1;
+    function hand(place: int) {
+        // Here at first: my own, alone, has no sound to go to.
+        keys.focus();
+        root.hands-to = min(place, Watching.count - 1);
+    }
+    // What had it isn't there any more, and what it went to is the last one here.
+    public function takes-the-keyboard() { root.hand(Watching.count - 1); }
     private property <bool> takes: root.taken >= 0;
     changed takes => {
         if root.takes {
@@ -332,6 +364,12 @@ export component Stage inherits Rectangle {
         moved-to(nth) => { root.last-taken = nth; }
         awake: root.awake;
         waits: root.waits || (root.taken >= 0 && root.taken != index && !root.over-row && !stream.leaves && root.taken-x > self.absolute-position.x && root.taken-x < self.absolute-position.x + self.width && root.taken-y > self.absolute-position.y && root.taken-y < self.absolute-position.y + self.height);
+        takes-the-keyboard: root.hands-to >= 0 && root.hands-to == stream.place && !stream.leaves;
+        gives-the-keyboard => {
+            Watching.handed = true;
+            root.hand(stream.place);
+        }
+        took-the-keyboard => { root.hands-to = -1; }
         stirs => { root.wake(); }
         takes(x, y) => {
             root.taken-x = x;
@@ -358,6 +396,7 @@ export component Stage inherits Rectangle {
             stage-wide: parent.width;
             stage-tall: parent.height;
             unfolds: root.unfolds;
+            takes-the-keyboard: root.unfolds && root.by-keys;
             came => { root.unfolds = false; }
             folded => {
                 root.by-keys = Keyboard.in-use;
@@ -370,8 +409,10 @@ export component Stage inherits Rectangle {
         y: root.one.y + Space.wide * App.part;
         awake: root.awake;
         takes-the-keyboard: root.by-keys;
+        came => { root.by-keys = false; }
         changed near => { root.on-corner = self.near; }
         clicked => {
+            root.by-keys = Keyboard.in-use;
             root.unfolds = true;
             Watching.fold-corner(false);
         }

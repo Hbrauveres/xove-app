@@ -53,6 +53,8 @@ export component Corner inherits Rectangle {
     in property <length> stage-tall;
     // It was opened from its button, and comes out of it.
     in property <bool> unfolds;
+    // The keyboard opened it, and goes on here.
+    in property <bool> takes-the-keyboard;
     callback came();
     callback folded();
 
@@ -127,6 +129,9 @@ export component Corner inherits Rectangle {
         }
         if root.arrived < 1 {
             root.arrived = 1;
+        }
+        if root.takes-the-keyboard {
+            press.focus();
         }
         root.came();
     }
@@ -262,6 +267,7 @@ export component CornerButton inherits Glass {
     in property <bool> takes-the-keyboard;
     in property <bool> awake;
     out property <bool> near: button.near;
+    callback came();
     callback clicked();
     width: self.height;
     opacity: root.awake ? 1 : 0;
@@ -270,6 +276,7 @@ export component CornerButton inherits Glass {
         if root.takes-the-keyboard {
             button.focus();
         }
+        root.came();
     }
     button := RoundButton {
         size: RoomSizes.pill-face;

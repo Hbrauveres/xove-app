@@ -25,6 +25,7 @@ export component RoundButton inherits Rectangle {
     in property <bool> off;
     // The mouse or the keyboard is on it.
     out property <bool> near: press.pointed || press.ringed;
+    out property <bool> has-focus: press.has-focus;
     in property <float> part: App.part;
     callback clicked();
     width: root.size * root.part;
@@ -76,6 +77,8 @@ export component Sound inherits Glass {
     // How long the line is.
     in property <length> long: RoomSizes.volume;
     out property <bool> near: over.has-hover || button.near || loud.busy;
+    out property <bool> has-focus: button.has-focus || loud.has-focus;
+    forward-focus: button;
     private property <length> aside: (root.height - button.width) / 2;
     private property <float> open: root.near ? 1 : 0;
     animate open { duration: Motion.flip; easing: ease-out-quart; }
