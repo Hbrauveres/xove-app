@@ -353,6 +353,71 @@ fn the_keyboard_goes_on_to_the_next_one_who_asks_after_an_answer() {
 }
 
 #[test]
+fn an_enter_meant_for_who_someone_else_answered_answers_nobody() {
+    let open = Open::with(vec![room("Sofa", 0, false)]);
+    let asks = open.asks(vec![ask("1", "Ana", "Sofa"), ask("2", "Bia", "Sofa")]);
+    open.click("Enter a room code");
+    open.did.borrow_mut().clear();
+    open.key(Key::Tab);
+    asks.remove(0);
+    open.settle();
+    open.key(Key::Return);
+    open.key(" ");
+    assert!(open.did.borrow().is_empty(), "{:?}", open.did.borrow());
+    // It waits right there: the answers are the next thing.
+    open.key(Key::Tab);
+    open.key(Key::Return);
+    assert_eq!(*open.did.borrow(), ["let in 2"]);
+}
+
+#[test]
+fn an_answer_that_wasnt_taken_is_no_longer_mine() {
+    let open = Open::with(vec![room("Sofa", 0, false)]);
+    let asks = open.asks(vec![ask("1", "Ana", "Sofa"), ask("2", "Bia", "Sofa")]);
+    open.click("Enter a room code");
+    open.key(Key::Tab);
+    open.key(Key::Return);
+    for answering in [true, false] {
+        let row = asks.row_data(0).unwrap();
+        asks.set_row_data(0, HomeAsk { answering, ..row });
+        open.settle();
+    }
+    open.did.borrow_mut().clear();
+    asks.remove(0);
+    open.settle();
+    open.key(Key::Return);
+    assert!(open.did.borrow().is_empty(), "{:?}", open.did.borrow());
+}
+
+fn nobody_is_left(mine: bool) {
+    let open = Open::with(vec![room("Sofa", 0, false)]);
+    let asks = open.asks(vec![ask("1", "Ana", "Sofa")]);
+    open.click("Enter a room code");
+    open.key(Key::Tab);
+    if mine {
+        open.key(Key::Return);
+    }
+    open.did.borrow_mut().clear();
+    asks.remove(0);
+    open.settle();
+    open.key(Key::Return);
+    assert!(open.did.borrow().is_empty(), "{:?}", open.did.borrow());
+    open.key(Key::Tab);
+    open.key(Key::Return);
+    assert_eq!(*open.did.borrow(), ["enter SOFA"], "the first card is next");
+}
+
+#[test]
+fn after_my_last_answer_the_keyboard_waits_beside_the_cards() {
+    nobody_is_left(true);
+}
+
+#[test]
+fn when_someone_else_gives_the_last_answer_the_keyboard_waits_beside_the_cards() {
+    nobody_is_left(false);
+}
+
+#[test]
 fn a_new_room_fades_in_on_the_bar_and_on_home() {
     let open = Open::with(numbered(3));
     set_motion_preference(MotionPreference::NoPreference);

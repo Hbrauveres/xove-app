@@ -344,7 +344,7 @@ async fn follow(
     }
 }
 
-fn go_home(window: &AppWindow) {
+pub fn go_home(window: &AppWindow) {
     with_a_wave(window, "", xove_design::tones_of(None), || {
         window.set_open("".into())
     });
@@ -472,7 +472,8 @@ fn show_with(
     arrange_by(model, moved(model, staged(rows)), |room| &room.code, same);
     place_on_home(window, model);
     let page = window.get_open();
-    if may(window) != allowed(&page, now) {
+    // On Home nothing is open about a room, and what's open there stays.
+    if !page.is_empty() && may(window) != allowed(&page, now) {
         // What's open about it is for who I was there.
         window.invoke_close_settings();
     }

@@ -7,7 +7,7 @@ import { Icon } from "icon.slint";
 import { Icons } from "icons.slint";
 import { UnderLight } from "light.slint";
 import { FadesIn } from "motion.slint";
-import { Body, Keyboard, Press } from "press.slint";
+import { Body, Keyboard, Press, Ring } from "press.slint";
 import { RailRoom, RoomFace, RoomStream } from "rail.slint";
 import { Scrolls } from "scroll.slint";
 import { QuietAt, Squares } from "squares.slint";
@@ -377,6 +377,13 @@ component NotRead inherits VerticalLayout {
     Words { text: @tr("Trying again"); style: Type.sized(Type.small, App.part); color: Colours.text-muted; horizontal-alignment: root.side; }
 }
 
+// Where the keyboard waits when what it was on is gone. Enter does nothing here, and Tab goes on.
+component Rest inherits FocusScope {
+    focus-on-click: false;
+    focus-on-tab-navigation: false;
+    if root.has-focus && Keyboard.in-use: Ring { corner: Sizes.ask-button-corner * App.part; }
+}
+
 // What waits for me, and what happened. It has its place even while there's nothing in it.
 export component Activity inherits Rectangle {
     in property <[HomeAsk]> asks;
@@ -394,12 +401,14 @@ export component Activity inherits Rectangle {
     private property <float> asked-for: root.asks.length;
     animate asked-for { duration: Motion.glide; easing: ease-out-quart; }
 
-    // The keyboard goes on to the next one when the one it was on is gone, to the same answer. Which one it was on, and
-    // where; a row that's gone can't say so, so each time their number changes, all that are there answer.
+    // The keyboard goes on to the next one when the one it was on is gone. To the same answer only if I gave it: when
+    // someone else did, an Enter on its way must not answer another person, so it waits on the next one's words. With
+    // nobody left, it waits on the title. Which one it was on, and where; a row that's gone can't say so, so each time their number changes, all that are there answer.
     private property <string> held;
     private property <int> held-at;
     private property <bool> held-main;
     private property <bool> held-there;
+    private property <bool> held-mine;
     private property <int> asked-who: 0;
     private property <int> all-said: 0;
     private property <int> called: -1;
@@ -413,7 +422,11 @@ export component Activity inherits Rectangle {
         if root.held != "" && !root.held-there {
             root.held = "";
             if Keyboard.in-use {
-                root.called = min(root.held-at, root.many - 1);
+                if root.many == 0 {
+                    title.focus();
+                } else {
+                    root.called = min(root.held-at, root.many - 1);
+                }
             }
         }
     }
@@ -437,7 +450,11 @@ export component Activity inherits Rectangle {
         padding: Sizes.activity-side * root.part;
         padding-bottom: 0px;
         spacing: Space.wide * root.part;
-        Words { text: @tr("Activity"); style: Type.sized(Type.home-name, root.part); horizontal-alignment: left; }
+        Rectangle {
+            height: named.preferred-height;
+            named := Words { width: 100%; text: @tr("Activity"); style: Type.sized(Type.home-name, root.part); horizontal-alignment: left; }
+            title := Rest { }
+        }
         list := Scrolls {
             vertical-stretch: 1;
             fades: Sizes.rail-list-fades * root.part;
@@ -455,7 +472,9 @@ export component Activity inherits Rectangle {
                         private property <bool> called: root.called == index;
                         changed called => {
                             if self.called {
-                                if root.held-main {
+                                if !root.held-mine {
+                                    words.focus();
+                                } else if root.held-main {
                                     lets-in.focus();
                                 } else {
                                     declines.focus();
@@ -470,14 +489,27 @@ export component Activity inherits Rectangle {
                                 root.held-at = index;
                             }
                         }
-                        private property <bool> on-it: lets-in.has-focus || declines.has-focus;
+                        private property <bool> on-it: lets-in.has-focus || declines.has-focus || words.has-focus;
                         changed on-it => {
                             if self.on-it {
                                 root.held = ask.id;
                                 root.held-at = index;
                                 root.held-main = lets-in.has-focus;
+                                root.held-mine = ask.answering;
                             } else if root.held == ask.id {
                                 root.held = "";
+                            }
+                        }
+                        // It wasn't taken: it's no longer mine.
+                        private property <bool> answering: ask.answering;
+                        changed answering => {
+                            if root.held == ask.id && !ask.leaves {
+                                root.held-mine = self.answering;
+                            }
+                        }
+                        function mine() {
+                            if root.held == ask.id {
+                                root.held-mine = true;
                             }
                         }
                         y: self.place * root.ask-step;
@@ -493,13 +525,14 @@ export component Activity inherits Rectangle {
                                     accessible-role: text;
                                     accessible-label: @tr("{} asks to join {}", ask.name, ask.room);
                                     Said { name: ask.name; what: @tr("asks to join"); where: ask.room; }
+                                    words := Rest { }
                                 }
                                 HorizontalLayout {
                                     alignment: start;
                                     padding-top: Space.small * root.part;
                                     spacing: Space.small * root.part;
-                                    lets-in := AskButton { text: @tr("Let in"); name: ask.name; main: true; off: ask.answering || ask.leaves; clicked => { root.let-in(ask.id); } }
-                                    declines := AskButton { text: @tr("Decline"); name: ask.name; off: ask.answering || ask.leaves; clicked => { root.decline(ask.id); } }
+                                    lets-in := AskButton { text: @tr("Let in"); name: ask.name; main: true; off: ask.answering || ask.leaves; clicked => { mine(); root.let-in(ask.id); } }
+                                    declines := AskButton { text: @tr("Decline"); name: ask.name; off: ask.answering || ask.leaves; clicked => { mine(); root.decline(ask.id); } }
                                 }
                             }
                         }

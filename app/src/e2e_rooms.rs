@@ -61,7 +61,7 @@ impl Xove {
             rooms::open(&opens.unwrap(), &code, &known);
         });
         let goes = window.as_weak();
-        window.on_go_home(move || goes.unwrap().set_open("".into()));
+        window.on_go_home(move || rooms::go_home(&goes.unwrap()));
         let it = Self { window, model, now };
         it.news(|_| {});
         it
@@ -968,6 +968,69 @@ fn an_invite_that_fails_after_its_panel_closed_is_still_said() {
             });
         },
     );
+}
+
+#[test]
+fn an_answer_to_an_earlier_save_changes_nothing_thats_typed_since() {
+    alone(
+        "an_answer_to_an_earlier_save_changes_nothing_thats_typed_since",
+        || {
+            static WAITS: AtomicBool = AtomicBool::new(true);
+            let work = tokio::runtime::Runtime::new().unwrap();
+            let (api, _changes) = made_up::api(|what| {
+                while what.starts_with("PUT") && WAITS.load(SeqCst) {
+                    std::thread::sleep(Duration::from_millis(5));
+                }
+                Answer::ok(if what.starts_with("PUT") {
+                    r#"{"code":"ONE","name":"Films","picture":null,"asking":false}"#
+                } else {
+                    "[]"
+                })
+            });
+            let xove = alive(vec![mine("ONE", Role::Owner)]);
+            let toasts = signing::toasts(&xove.window);
+            room_settings::tests::listen(&xove.window, work.handle(), &api, xove.now.subscribe(), &toasts);
+            made_up::run(async move {
+                let window = &xove.window;
+                let settings = RoomSettings::get(window);
+                for typed in ["Music", ""] {
+                    WAITS.store(true, SeqCst);
+                    window.invoke_go("ONE".into(), SettingsPage::None);
+                    window.invoke_go("ONE".into(), SettingsPage::General);
+                    let before = settings.get_saved_name();
+                    assert_ne!(before, "Films");
+                    settings.set_name("Films".into());
+                    settings.invoke_save();
+                    pause().await;
+                    window.invoke_go("ONE".into(), SettingsPage::None);
+                    window.invoke_go("ONE".into(), SettingsPage::General);
+                    assert_eq!(settings.get_name(), before, "opened again");
+                    if !typed.is_empty() {
+                        settings.set_name(typed.into());
+                    }
+                    WAITS.store(false, SeqCst);
+                    until("it's saved", || settings.get_saved_name() == "Films").await;
+                    let shows = if typed.is_empty() { "Films" } else { typed };
+                    assert_eq!(settings.get_name(), shows);
+                    settings.set_name("Films".into());
+                }
+                let _ = slint::quit_event_loop();
+            });
+        },
+    );
+}
+
+#[test]
+fn news_dont_close_what_is_open_on_home() {
+    let xove = Xove::new(vec![mine("ONE", Role::Owner)]);
+    xove.goes("ONE", SettingsPage::None);
+    xove.window.invoke_go("".into(), SettingsPage::None);
+    settle();
+    assert_eq!(xove.window.get_open(), "");
+    xove.press("Add a room");
+    assert!(xove.there("Create a room…"));
+    xove.news(|now| now.rooms[0].people += 1);
+    assert!(xove.there("Create a room…"));
 }
 
 #[test]
