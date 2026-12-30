@@ -15,7 +15,7 @@ Every colour, text style, icon and small piece of the app is made once, in `desi
 | `words.slint` | Text in one of those styles, and the small label above a group |
 | `icons.slint`, `icon.slint` | Every icon as lines on a 24 × 24 grid, and what draws them |
 | `press.slint` | What anything pressable does with the mouse and the keyboard, a right-click and a drag too, and the shape that dips under a press |
-| `motion.slint` | What fades in, and the highlight that glides |
+| `motion.slint` | What fades in and out, and the highlight that glides |
 | `button.slint`, `field.slint`, `code.slint`, `dropdown.slint`, `switches.slint`, `slider.slint` | The pieces to press, fill in, choose and drag |
 | `floating.slint`, `popover.slint` | What everything that floats shares: the panel, `Above`, and how a menu or a list opens, stays inside the window and leaves |
 | `menu.slint`, `dialog.slint`, `toast.slint` | The three pieces that float. The line of toasts, and how long each stays, is in `design/src/toasts.rs` |
@@ -53,13 +53,14 @@ The fonts are in `design/fonts/`, with their licences, and go inside the program
 - **Things that overlap don't cross.** What's behind stops before what's in front, as in the `people` icon.
 - **Something inside a round end is round too,** at the same distance all around, as the × in a tag.
 - **Nothing is joined with "·".** Each value has its own place.
-- **Nothing appears, leaves or changes from one moment to the next.** What opens arrives from what opened it, and leaves the same way. A highlight glides to its next place. What's turned on grows in. The times are in `Motion`.
+- **Nothing appears, leaves or changes from one moment to the next.** What opens arrives from what opened it, and leaves the same way: `Fades` keeps its place, `Opens` and `Problem` open and close theirs. A highlight glides to its next place. What's turned on grows in. The times are in `Motion`.
 - **Motion never makes anyone wait.** A choice acts at once, while its menu leaves.
 - **The second click of two is never for the page that just came.** For half a second a new page doesn't take one right where the first was; the rest of it can be used at once. A step back or forward isn't a click, so the next press counts.
 - **What doesn't fit scrolls inside its own piece,** with no bar to see (`Scrolls`). The piece stays where it is, and the window never scrolls. A page and the bar's rooms aren't cut at an edge with more past it: they fade into what's behind them (`fades`), and are whole at their end. They don't fade while the keyboard is in use: what it's on is seen whole. What the keyboard reaches always comes into sight.
 - **Only "is typing", the sleeping logo and the cloth behind the first screens, Home and an empty room move by themselves.** The window is drawn again for as long as they do, so don't add another lightly. The cloth moves only while its window is the one in use, and otherwise costs nothing, once a screen that's coming has come.
 - **What drifts slowly is drawn as lines, or on the graphics card.** Slint moves a picture by whole pixels, and those two by parts of one.
 - **Nothing moves when Windows shows no animations.** Slint skips `animate` by itself. What repeats for ever has to look right standing still.
+- **Quieter words can be read wherever they are:** at least 4.5 to 1. Muted ones (`text-muted`) are only for what's at rest; on a lit row or a lit field they become `text-mid`. A test counts it.
 - **Something slow fades in its colour, not with `opacity`.** Slint moves what's half see-through by whole pixels, and slowly that stutters.
 - **Flat.** What floats is one solid colour with a thin edge and a soft shadow, but a toast, which gives light and has none. Nothing is shaded to look raised. Only neon gives light of its own: a toast, LIVE, the red dot of a live room, and the light beside Home's logo.
 - **Any other light comes from a picture that's on the screen,** never from chosen colours: a stream's (`ambilight.rs`), or a person's banner, which colours the cloth behind the first screens.
@@ -71,7 +72,7 @@ A window that uses any of these ends with `Above { }`, its last piece. It tells 
 
 - **The window** needs room for the biggest of them: they don't scroll. The app's is never smaller than 1280 × 720, or than the screen's free space.
 - **A menu** (`PopMenu`) goes inside what opens it, and takes its rows as a list. `open()` opens it beside that, with an arrow to its middle, or under it, `open-at(x, y)` at the pointer. It flips to stay inside the window, and says what was chosen by its `id`. One is open at a time. Where rows come and go by themselves, as people do in a room, one menu outside the list serves them all (`PersonMenu`, asked for through `PersonAt`): one inside a row would go with the row while it gives the keyboard back, and Slint stops the program there.
-- **A dialog** (`Dialog`) goes straight inside the window, never in a row or behind an `if`. It says what will happen before it does. One about a room or a person shows their picture, or their letters when there is none. `confirmed` is the only way anything changes: Cancel, the × and Escape close it. So does a click outside, unless something was typed. When it can't be undone, the keyboard starts on Cancel. What's written inside it, such as a field, goes under its title. One that shows pictures can be `wide`. One that `waits` stays open after it's confirmed, `busy` until there's an answer: a no is said inside it, with what was written still there.
+- **A dialog** (`Dialog`) goes straight inside the window, never in a row or behind an `if`. It says what will happen before it does, and its question is always whole, on two lines when one is too short. One about a room or a person shows their picture, or their letters when there is none. `confirmed` is the only way anything changes: Cancel, the × and Escape close it. So does a click outside, unless something was typed. When it can't be undone, the keyboard starts on Cancel. What's written inside it, such as a field, goes under its title. One that shows pictures can be `wide`. One that `waits` stays open after it's confirmed, `busy` until there's an answer: a no is said inside it, with what was written still there.
 - **A toast** says one line, without taking the keyboard. It comes from Rust, through the window's `ToastLine`:
 
   | | Its colour and icon | It stays |
@@ -199,7 +200,7 @@ What's drawn on the graphics card is in `scene/arrive.rs` and `arrive.wgsl`; how
   - the queue: people as neon tubes, me in red, by a door that never moves, only its frame. It's red, and green while someone goes in; then everyone takes a step.
   - the seat that's held for me: a ring that empties with the seconds, from green to yellow to red, and beats in the last ten.
   - nobody sharing: the logo asleep.
-- **At the foot of the people I'm faded, with "Snooping",** and the same button as on the stage.
+- **At the foot of the people I'm faded, with "Snooping",** in words that can still be read, and the same button as on the stage.
 
 ## A room I'm not in yet
 
@@ -264,9 +265,9 @@ The same grey cloth as behind Home (`cloth.wgsl`), in squares of 8 px. It moves 
 
 ## The keyboard and screen readers
 
-Tab goes through the pieces in reading order. Space and Enter press; the arrows, Home and End move inside a choice or a list; Escape closes a list, a menu or a dialog, and the keyboard goes back to what opened it. Tab closes a menu, and stays inside a dialog. In what holds pieces of its own, as the colour picker, Tab goes through them (`free`), and only Escape or a click outside closes it.
+Tab goes through the pieces in reading order. Space and Enter press; the menu key and Shift + F10 do what the mouse's other button does; the arrows, Home and End move inside a choice or a list; Escape closes a list, a menu or a dialog, and the keyboard goes back to what opened it. Tab closes a menu, and stays inside a dialog. In what holds pieces of its own, as the colour picker, Tab goes through them (`free`), and only Escape or a click outside closes it.
 
-Every piece says what it is, its name and its state. The words and icons inside it are silent, so it's heard once. An icon button has no words, so it takes a `name`. A toggle tells Windows it's a button that's on or off, as Windows' own do: Slint's `switch` says the keyboard can't reach it. A dialog's explanation and each toast are said out loud when they appear.
+Every piece says what it is, its name and its state. The words and icons inside it are silent, so it's heard once. An icon button has no words, so it takes a `name`. One of a list says whose it is, starting with its own words: "Remove" is heard as "Remove Rafa". The window's own buttons say so too: "Close window". A toggle tells Windows it's a button that's on or off, as Windows' own do: Slint's `switch` says the keyboard can't reach it. A dialog's explanation and each toast are said out loud when they appear.
 
 ## Adding a piece
 

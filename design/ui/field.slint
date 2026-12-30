@@ -47,6 +47,8 @@ component Writing inherits Rectangle {
     opacity: root.off ? Sizes.off : 1;
     border-radius: Sizes.field-corner;
     border-width: Sizes.line;
+    // Its quieter words light up with it: muted ones are too dim there.
+    out property <color> quiet: root.lit ? Colours.text-mid : Colours.text-muted;
     private property <bool> lit: input.has-focus || (over.has-hover && !root.off) || root.pose == Pose.pointed;
     border-color: root.lit ? Colours.line-lit : Colours.line;
     background: Colours.shade(root.shades, root.lit, root.pose == Pose.pressed);
@@ -126,7 +128,7 @@ component Writing inherits Rectangle {
                 width: 100%;
                 text: root.empty-text;
                 style: root.style;
-                color: Colours.text-muted;
+                color: root.quiet;
                 overflow: elide;
                 horizontal-alignment: root.centred ? TextHorizontalAlignment.center : TextHorizontalAlignment.left;
             }
@@ -225,7 +227,7 @@ export component Field inherits Writing {
         x: parent.width - self.width - Sizes.field-side;
         text: root.hint;
         style: Type.small;
-        color: Colours.text-muted;
+        color: root.quiet;
     }
 }
 

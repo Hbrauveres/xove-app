@@ -223,35 +223,37 @@ export component StageWords inherits Rectangle {
                     : root.says == StageSays.offered ? @tr("If you don’t join in time, it goes to the next person") : root.how-many;
             }
         }
-        if Watching.refused != "": Problem { text: Watching.refused; }
-        HorizontalLayout {
-            alignment: center;
-            padding-top: RoomSizes.says-buttons * root.part;
-            spacing: RoomSizes.says-gap * root.part;
-            if root.says == StageSays.live || root.says == StageSays.empty || root.says == StageSays.count || root.says == StageSays.full: HorizontalLayout {
-                private property <bool> cancelled;
-                private property <bool> trying: root.trying;
-                // It goes with what it was for, and the keyboard goes to the button that begins it again.
-                changed trying => {
-                    if !self.trying && self.cancelled {
-                        join.focus();
+        VerticalLayout {
+            Problem { text: Watching.refused; under: RoomSizes.says-gap * root.part; }
+            HorizontalLayout {
+                alignment: center;
+                padding-top: RoomSizes.says-buttons * root.part;
+                spacing: RoomSizes.says-gap * root.part;
+                if root.says == StageSays.live || root.says == StageSays.empty || root.says == StageSays.count || root.says == StageSays.full: HorizontalLayout {
+                    private property <bool> cancelled;
+                    private property <bool> trying: root.trying;
+                    // It goes with what it was for, and the keyboard goes to the button that begins it again.
+                    changed trying => {
+                        if !self.trying && self.cancelled {
+                            join.focus();
+                        }
+                        self.cancelled = false;
                     }
-                    self.cancelled = false;
+                    Cancel { on: root.trying && root.on; cancelled => { parent.cancelled = true; } }
+                    join := StageButton { text: root.trying ? @tr("Joining") : root.says == StageSays.full ? @tr("Join queue") : @tr("Join room"); off: root.trying || !root.on; kind: ButtonKind.main; clicked => { Watching.enter(); } }
                 }
-                Cancel { on: root.trying && root.on; cancelled => { parent.cancelled = true; } }
-                join := StageButton { text: root.trying ? @tr("Joining") : root.says == StageSays.full ? @tr("Join queue") : @tr("Join room"); off: root.trying || !root.on; kind: ButtonKind.main; clicked => { Watching.enter(); } }
-            }
-            if root.says == StageSays.waiting: StageButton { text: @tr("Leave queue"); off: !root.on; clicked => { Watching.go-out(); } }
-            if root.says == StageSays.offered: StageButton { text: @tr("Decline"); off: !root.on; clicked => { Watching.go-out(); } }
-            if root.says == StageSays.offered: StageButton { text: root.trying ? @tr("Joining") : @tr("Join room"); off: root.trying || !root.on; kind: ButtonKind.main; clicked => { Watching.accept(); } }
-            if root.says == StageSays.start: ShareButton {
-                style: Type.sized(Type.button-big, App.part);
-                height: RoomSizes.says-button * App.part;
-                side: RoomSizes.says-button-side * App.part + self.mark-space / 2;
-                text: Sharing.stand == SharingStand.starting ? @tr("Starting") : @tr("Share screen");
-                kind: ButtonKind.main;
-                mark-space: (RoomSizes.says-icon + Space.small) * root.part;
-                Icon { x: parent.mark-x; shape: Icons.share-screen; size: RoomSizes.says-icon * root.part; color: Colours.ink; }
+                if root.says == StageSays.waiting: StageButton { text: @tr("Leave queue"); off: !root.on; clicked => { Watching.go-out(); } }
+                if root.says == StageSays.offered: StageButton { text: @tr("Decline"); off: !root.on; clicked => { Watching.go-out(); } }
+                if root.says == StageSays.offered: StageButton { text: root.trying ? @tr("Joining") : @tr("Join room"); off: root.trying || !root.on; kind: ButtonKind.main; clicked => { Watching.accept(); } }
+                if root.says == StageSays.start: ShareButton {
+                    style: Type.sized(Type.button-big, App.part);
+                    height: RoomSizes.says-button * App.part;
+                    side: RoomSizes.says-button-side * App.part + self.mark-space / 2;
+                    text: Sharing.stand == SharingStand.starting ? @tr("Starting") : @tr("Share screen");
+                    kind: ButtonKind.main;
+                    mark-space: (RoomSizes.says-icon + Space.small) * root.part;
+                    Icon { x: parent.mark-x; shape: Icons.share-screen; size: RoomSizes.says-icon * root.part; color: Colours.ink; }
+                }
             }
         }
     }

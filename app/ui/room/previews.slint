@@ -354,10 +354,14 @@ component Beside inherits Rectangle {
 }
 
 export component ViewSwitch inherits Rectangle {
-    // It's back from full screen, with the keyboard.
+    // Full screen has it gone. Back from there, it takes the keyboard when that's in use.
+    in property <bool> away;
     in property <bool> takes-the-keyboard;
     callback came();
-    init => {
+    changed away => {
+        if root.away {
+            return;
+        }
         if root.takes-the-keyboard {
             full.focus();
         }

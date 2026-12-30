@@ -96,7 +96,7 @@ export component Press inherits Rectangle {
     animate scale { duration: root.pressed ? Motion.press : Motion.release; easing: ease-out-quart; }
 
     callback done();
-    // The mouse's other button, here.
+    // The mouse's other button, here, or the keyboard's menu key.
     callback right(x: length, y: length);
     // For one that can be taken to another place: how far it was moved, and where it was let go. That's not a press.
     // Escape puts it back.
@@ -211,6 +211,12 @@ export component Press inherits Rectangle {
             }
             if event.text == Key.Tab || event.text == Key.Backtab {
                 Keyboard.in-use = true;
+            }
+            // What the mouse's other button does, for the keyboard: under the middle of it.
+            if event.text == Key.Menu || (event.text == Key.F10 && event.modifiers.shift) {
+                Keyboard.in-use = true;
+                root.right(root.width / 2, root.height);
+                return accept;
             }
             let answer = root.key(event);
             if answer == EventResult.accept {

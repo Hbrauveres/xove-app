@@ -125,3 +125,104 @@ fn every_icon_of_the_design_is_there() {
         );
     }
 }
+
+/// Of a colour's six digits, as WCAG has it.
+fn light(colour: &str) -> f64 {
+    let part = |at: usize| {
+        let part = f64::from(u8::from_str_radix(&colour[at..at + 2], 16).unwrap()) / 255.0;
+        if part <= 0.04045 {
+            part / 12.92
+        } else {
+            ((part + 0.055) / 1.055).powf(2.4)
+        }
+    };
+    0.2126 * part(0) + 0.7152 * part(2) + 0.0722 * part(4)
+}
+
+/// What `component` of this file sets `property` to.
+fn set(file: &str, component: &str, after: &str, property: &str) -> String {
+    let code = fs::read_to_string(ui().join(file)).unwrap();
+    let start = code.find(&format!("component {component} ")).expect(component);
+    let code = &code[start..];
+    let code = &code[..code.find("\n}").unwrap()];
+    let code = &code[code.find(after).expect(after)..];
+    let value = code.split(&format!("{property}: ")).nth(1).expect(property);
+    value.split(';').next().unwrap().to_owned()
+}
+
+/// The colour some words of a piece have, with what they light up with being so or not.
+fn ink(file: &str, component: &str, words: &str, lit: bool) -> String {
+    let mut said = set(file, component, words, "color");
+    if let Some(own) = said.strip_prefix("root.") {
+        said = set(file, component, &format!("<color> {own}"), own);
+    }
+    let colour = match said.split_once(" ? ") {
+        Some((_, both)) => both.split(" : ").nth(usize::from(!lit)).unwrap(),
+        None => &said,
+    };
+    colour.strip_prefix("Colours.").expect(colour).to_owned()
+}
+
+#[test]
+fn quieter_words_can_be_read_on_what_they_sit_on() {
+    let tokens = fs::read_to_string(ui().join("tokens.slint")).unwrap();
+    let value = |name: &str, which: &str| {
+        let line = tokens
+            .lines()
+            .find(|line| line.contains(&format!("> {name}: ")))
+            .unwrap();
+        let after = line.split(&format!("{which}: ")).nth(1).unwrap();
+        after.trim_start_matches('#')[..6].to_owned()
+    };
+    let contrast = |ink: &str, behind: &str| (light(ink) + 0.05) / (light(behind) + 0.05);
+    // A menu's rows are on what floats, and a field on a page or in a dialog. Lit, each lights up.
+    for (file, component, words) in [
+        ("menu.slint", "Row", "text: root.entry.under;"),
+        ("menu.slint", "Row", "text: root.entry.note;"),
+        ("field.slint", "Writing", "text: root.empty-text;"),
+        ("field.slint", "Field", "text: root.hint;"),
+    ] {
+        // A field's own words take their colour from what it's made of.
+        let of = |lit| match set(file, component, words, "color").as_str() {
+            "root.quiet" if component == "Field" => ink(file, "Writing", "text: root.empty-text;", lit),
+            _ => ink(file, component, words, lit),
+        };
+        for (lit, behind) in [
+            (false, value("raised-shades", "rest")),
+            (true, value("raised-shades", "pointed")),
+        ] {
+            let ink = of(lit);
+            let seen = contrast(&value(&ink, &ink), &behind);
+            assert!(seen >= 4.5, "{words} {ink} on #{behind}, lit {lit}: {seen:.1}");
+        }
+    }
+    // Snooping, what I am is faded with my picture.
+    let people = "../../app/ui/room/people.slint";
+    let sizes = fs::read_to_string(ui().join("../../app/ui/room/watching.slint")).unwrap();
+    let faded = sizes.split("<float> snoops: ").nth(1).unwrap();
+    let faded: f32 = faded.split(';').next().unwrap().parse().unwrap();
+    let ground = value("ground", "ground");
+    for words in ["text: @tr(\"you\")", "Lines {"] {
+        let said = match set(
+            people,
+            "Me",
+            words,
+            if words == "Lines {" { "ink" } else { "color" },
+        )
+        .as_str()
+        {
+            "root.ink" => set(people, "Me", "<color> ink", "ink"),
+            own => own.to_owned(),
+        };
+        let dim = said.split(" ? ").last().unwrap().split(" : ").next().unwrap();
+        let ink = dim.strip_prefix("Colours.").unwrap();
+        let part = |of: &str, at: usize| u8::from_str_radix(&of[at..at + 2], 16).unwrap();
+        let ink_value = value(ink, ink);
+        let mixed: String = [0, 2, 4]
+            .map(|at| f32::from(part(&ink_value, at)) * faded + f32::from(part(&ground, at)) * (1.0 - faded))
+            .map(|one| format!("{:02x}", one.round() as u8))
+            .concat();
+        let seen = contrast(&mixed, &ground);
+        assert!(seen >= 4.5, "{words} {ink}, faded: {seen:.1}");
+    }
+}

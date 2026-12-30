@@ -1,5 +1,4 @@
 import { Keyboard, Ring } from "press.slint";
-import { Scene } from "scene.slint";
 import { Colours, Motion, Sizes } from "tokens.slint";
 
 // A line to drag along. Arrows move it a step, and Home and End go to its ends.
@@ -20,7 +19,8 @@ export component Slider inherits Rectangle {
     out property <bool> busy: touch.pressed || (keys.has-focus && Keyboard.in-use);
     // What it should become. Whoever owns the value changes it.
     callback asks(value: float);
-    private property <float> part: Scene.part;
+    // For one in the first screens, which grow with the window: `Scene.part`.
+    in property <float> part: 1;
     private property <float> along: root.most > root.least ? clamp((root.value - root.least) / (root.most - root.least), 0, 1) : 0;
     // The biggest that the knob gets, for its middle to go the same way at any size.
     private property <length> room: Sizes.slider-knob-pointed * root.part;

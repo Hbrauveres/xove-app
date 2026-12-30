@@ -396,7 +396,7 @@ fn pictures_of_rooms() {
                         press(window, "Invite people");
                     }
                     "hand-over" => press(window, "Rafa's role: Moderator"),
-                    "remove" => press(window, "Remove"),
+                    "remove" => press(window, "Remove Rafa"),
                     "transfer" | "leave" => {
                         let (menu, row) = match name {
                             "leave" => ("Sofá, room menu", "Leave room…"),
