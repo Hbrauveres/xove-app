@@ -73,8 +73,8 @@ What is shown and heard is decided in `core/`, as plain functions: who is where 
 - **Two Direct3Ds share each picture** (`card.rs`): 11 writes it and 12 draws it. Before 11 writes over one, 12 has read it and given it back in the common state (`take_back`). When Windows takes the card away, the app ends at once and opens again in the same room.
 - **The graphics card decodes the video,** and it never passes through the processor's memory. LiveKit's library hands it over still encoded (`vendor/`), Windows' own decoder opens it on a thread of its own (`decoder.rs`), and `card.rs` brings each picture to the card's device that draws the window. Without a graphics card the processor does both.
 - **A broken video never closes the app:** its decoder starts again and asks for a whole picture. A size over 8192 isn't opened.
-- **Too much freezing** moves the big one to the small track for 30 seconds, when the quality is "Auto".
-- **Whoever is on the stage is heard.** A small one is silent, and its sound isn't downloaded, until it's turned on. These choices last until Xovê closes; the stage's light and the folded column are kept in `settings.json`.
+- **Too much freezing,** or no picture at all for four seconds, moves the big one to the small track for 30 seconds, when the quality is "Auto". A page where nothing moves isn't frozen: a browser sends it again each second, and Xovê 8 times. Nor is a lost connection.
+- **Whoever is on the stage is heard,** and side by side the first one that isn't me. A small one is silent, and its sound isn't downloaded, until it's turned on. These choices last until Xovê closes; the stage's light and the folded column are kept in `settings.json`.
 
 ### A link to a room
 
