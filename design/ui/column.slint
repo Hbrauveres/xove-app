@@ -372,6 +372,7 @@ export component ColumnCode inherits VerticalLayout {
     // What's wrong with it, or why it wasn't taken.
     in property <string> problem;
     in-out property <string> code <=> boxes.code;
+    in property <bool> off;
     out property <bool> caret-shown: boxes.caret-shown;
     callback accepted <=> boxes.accepted;
     alignment: start;
@@ -381,6 +382,7 @@ export component ColumnCode inherits VerticalLayout {
         name: root.name;
         hint-said: root.problem != "" ? root.problem : root.note;
         large: root.large;
+        off: root.off;
     }
     ColumnProblem { text: root.problem; }
 }

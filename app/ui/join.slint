@@ -46,7 +46,7 @@ export component AskToJoin inherits VerticalLayout {
     alignment: start;
 
     ColumnWords {
-        title: root.declined ? @tr("Your request was declined") : @tr("Ask to join");
+        title: root.declined ? @tr("Your request was declined") : @tr("Ask to join Xovê");
         text: root.declined ? @tr("You can ask again.") : @tr("An admin will review your request.");
         instead: root.offline;
     }
@@ -65,11 +65,14 @@ export component AskToJoin inherits VerticalLayout {
             name: @tr("Invite code");
             note: @tr("Optional");
             code <=> Joining.invite;
+            off: Joining.sending;
             accepted => { root.send(); }
             problem: root.half ? @tr("An invite code has 8 characters.") : Joining.invite-failed;
         }
         ColumnButton {
-            text: @tr("Request access");
+            text: @tr("Ask to join");
+            doing: @tr("Sending");
+            busy: Joining.sending;
             kind: ButtonKind.main;
             off: !root.can-send;
             clicked => { root.send(); }

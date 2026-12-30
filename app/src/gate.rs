@@ -29,7 +29,6 @@ use xove_core::{
 use xove_design::{Picture, ToastLine};
 
 const NOT_DONE: &str = "Couldn't reach Xovê. Try again.";
-const TOO_MANY: &str = "Too many tries. Wait a minute.";
 
 struct Kept {
     sent: Sent,
@@ -118,13 +117,6 @@ fn way(window: &AppWindow, work: &Handle, api: &Api, toasts: &ToastLine) -> Way 
     way
 }
 
-fn why(problem: Problem) -> String {
-    match problem {
-        Problem::TooMany => TOO_MANY.into(),
-        problem => words(problem, NOT_DONE),
-    }
-}
-
 impl Way {
     fn gate<T>(&self, change: impl FnOnce(&AppWindow, &Gate) -> T) -> Option<T> {
         let window = self.window.upgrade()?;
@@ -182,7 +174,7 @@ impl Way {
             match answer {
                 Err(problem) => {
                     gate.set_not_found_of(code);
-                    gate.set_not_found(why(problem).into());
+                    gate.set_not_found(words(problem, NOT_DONE).into());
                 }
                 Ok((opens, picture)) => {
                     window.invoke_close_code();
@@ -232,7 +224,7 @@ impl Way {
                 window.invoke_ask_for_code();
                 gate.set_not_found_of(sent.code.as_str().into());
                 gate.set_written(sent.code.into());
-                gate.set_not_found(why(problem).into());
+                gate.set_not_found(words(problem, NOT_DONE).into());
             }
         });
     }
@@ -290,7 +282,7 @@ impl Way {
             Ok((room, _)) if here => rooms::open_once_listed(window, &room),
             Ok((_, name)) => self.can_enter(&name),
             Err(problem) if here => refused(gate, problem),
-            Err(problem) => self.toasts.bad(why(problem)),
+            Err(problem) => self.toasts.bad(words(problem, NOT_DONE)),
         });
     }
 
@@ -319,7 +311,7 @@ impl Way {
             Ok(door) if here => at_the_door(window, &door),
             Ok(_) => {}
             Err(problem) if here => refused(gate, problem),
-            Err(problem) => self.toasts.bad(why(problem)),
+            Err(problem) => self.toasts.bad(words(problem, NOT_DONE)),
         });
     }
 
@@ -523,7 +515,7 @@ fn refused(gate: &Gate, problem: Problem) {
         gate.set_failed("".into());
         gate.set_step(GateStep::Wrong);
     } else {
-        gate.set_failed(why(problem).into());
+        gate.set_failed(words(problem, NOT_DONE).into());
     }
 }
 
@@ -710,7 +702,7 @@ pub mod tests {
             assert_eq!((window.get_open(), gate.get_step()), ("".into(), GateStep::Door));
             until("the card", || there(window, "Message (optional)")).await;
             gate.set_message(" Hi, it's Hugo ".into());
-            press(window, "Request access").await;
+            press(window, "Ask to join").await;
             until("it's asked", || gate.get_step() == GateStep::Waiting).await;
             assert_eq!(
                 xove.sent(),
@@ -811,14 +803,14 @@ pub mod tests {
             xove.enter("GAMES000").await;
             until("the card", || there(window, "Message (optional)")).await;
             gate.set_message("a".repeat(501).into());
-            press(window, "Request access").await;
+            press(window, "Ask to join").await;
             assert_eq!(gate.get_failed(), rules::MESSAGE_LONG);
             gate.set_message("Hi".into());
             OFFLINE.store(true, SeqCst);
-            press(window, "Request access").await;
+            press(window, "Ask to join").await;
             until("it failed", || !gate.get_busy() && gate.get_failed() == NOT_DONE).await;
             OFFLINE.store(false, SeqCst);
-            press(window, "Request access").await;
+            press(window, "Ask to join").await;
             until("it's asked", || gate.get_step() == GateStep::Waiting).await;
             assert_eq!(gate.get_failed(), "");
 
@@ -941,7 +933,7 @@ pub mod tests {
             press(window, "Open room").await;
             gate.invoke_sent("BUSY0000".into(), false);
             until("both were answered", || {
-                !gate.get_busy() && gate.get_not_found() == TOO_MANY
+                !gate.get_busy() && gate.get_not_found() == join::TOO_MANY
             })
             .await;
             window.invoke_close_code();

@@ -237,7 +237,13 @@ export component Entrance inherits Column {
         ready: root.ready;
         another => { root.another(); }
     }
-    if root.shown == Step.profile: ProfileForm { person: root.person; offline: root.offline; ready: root.ready; on: root.on; }
+    if root.shown == Step.profile: ProfileForm {
+        person: root.person;
+        offline: root.offline;
+        ready: root.ready;
+        on: root.on;
+        another => { root.another(); }
+    }
     if root.shown == Step.picture: Aside {
         ready: root.ready;
         on: root.on;

@@ -322,7 +322,8 @@ export component ShareButton inherits Button {
 export component ShareTools inherits HorizontalLayout {
     spacing: Space.snug;
     out property <bool> has-focus: change.has-focus || stop.has-focus;
-    change := Button { text: @tr("Change window"); clicked => { Sharing.choose(); } }
+    out property <bool> near: change.near || stop.near;
+    change := Button { text: @tr("Change what you share"); clicked => { Sharing.choose(); } }
     stop := Button { text: @tr("Stop sharing"); kind: ButtonKind.bad; clicked => { Sharing.stop(); } }
 }
 
@@ -350,7 +351,7 @@ export component ShareControl inherits RoundButton {
     menu := PopMenu {
         name: @tr("Your share");
         entries: [
-            { id: "change", text: @tr("Change what you share"), icon: Icons.share-screen },
+            { id: "change", text: @tr("Change what you share…"), icon: Icons.share-screen },
             { id: "stop", text: @tr("Stop sharing"), icon: Icons.stop, bad: true, line: true },
         ];
         chosen(id) => {

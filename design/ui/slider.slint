@@ -109,6 +109,10 @@ export component Slider inherits Rectangle {
             }
         }
         key-pressed(event) => {
+            // With Ctrl an arrow is for whatever the line belongs to.
+            if event.modifiers.control {
+                return reject;
+            }
             let by = root.step * (event.modifiers.shift ? 10 : 1);
             if event.text == Key.RightArrow || event.text == Key.UpArrow {
                 root.ask(root.value + by);

@@ -361,7 +361,7 @@ export component PlaceBanner inherits VerticalLayout {
             clicked => { PictureEditor.cancel(); }
         }
         ColumnTool {
-            text: PictureEditor.saving ? @tr("Saving") : @tr("Save");
+            text: @tr("Save"); doing: @tr("Saving"); busy: PictureEditor.saving;
             kind: ButtonKind.main;
             off: !root.image-free || !BannerEditor.can-save;
             clicked => { BannerEditor.save(); }

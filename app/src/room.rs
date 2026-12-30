@@ -12,7 +12,10 @@ use crate::{
 use chosen::Chosen;
 use grid::Grid;
 use outside::{Answer, Outside};
-use slint::{ComponentHandle, Global, Model, ModelRc, SharedString, Timer, TimerMode, VecModel, Weak};
+use slint::{
+    ComponentHandle, Global, Model, ModelRc, SharedString, Timer, TimerMode, VecModel, Weak,
+    winit_030::WinitWindowAccessor,
+};
 use std::{
     cell::RefCell,
     path::PathBuf,
@@ -413,6 +416,19 @@ impl Inside {
             };
         });
         watching.on_set_quality(quality);
+        let shown = window.as_weak();
+        watching.on_hide_pointer(move |hides| {
+            if let Some(window) = shown.upgrade() {
+                let window = window.window();
+                window.with_winit_window(|under| under.set_cursor_visible(!hides));
+            }
+        });
+        let (beside, shown) = (self.clone(), window.as_weak());
+        watching.on_swap_beside(move |id, way| {
+            if let Some(window) = shown.upgrade() {
+                beside.swap_beside(&window, &id, way);
+            }
+        });
 
         let (this, shown) = (self.clone(), window.as_weak());
         watching.on_set_glow(move |glow| {
@@ -948,6 +964,24 @@ impl Inside {
     }
 
     /// One was let go here on the stage, in the window's measure. Whether another one was there, to change places with.
+    /// The one that's before it on the stage, or after, takes its place. At the ends there's none.
+    fn swap_beside(&self, window: &AppWindow, id: &str, way: i32) {
+        {
+            let state = &mut *self.0.state.borrow_mut();
+            let Some(one) = which(id) else { return };
+            let big = state.view.big();
+            let at = big.iter().position(|there| *there == one);
+            let to = at.and_then(|at| at.checked_add_signed(way as isize));
+            let Some(other) = to.and_then(|to| big.get(to)).cloned() else {
+                return;
+            };
+            let me = state.my_code().to_owned();
+            state.view.swap(&one, &other, &me);
+        }
+        self.glide(window, Duration::ZERO);
+        self.follow();
+    }
+
     fn swap_at(&self, window: &AppWindow, one: &Which, at: [f32; 2]) -> bool {
         let scale = window.window().scale_factor();
         let gap = RoomSizes::get(window).get_tiles_gap() * App::get(window).get_part() * scale;

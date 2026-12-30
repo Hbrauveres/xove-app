@@ -599,7 +599,6 @@ fn the_mouses_other_button_never_changes_how_loud_someone_is() {
 }
 
 #[test]
-#[ignore = "to fix: STAGE-F16"]
 fn the_mouses_other_button_on_the_one_over_the_stage_opens_its_persons_menu() {
     let room = room("BIA screen,BIA camera", &["BIA"]);
     let there = of(&room, "Bia's camera, over the stage");
@@ -1508,4 +1507,116 @@ fn the_keyboard_reaches_the_volume_of_a_small_one_with_animations_on() {
     assert!(the_next_after_the_sound_is_the_volume(
         MotionPreference::NoPreference
     ));
+}
+
+/// With Ctrl held, as Windows sends it.
+fn with_ctrl(room: &Watched, key: Key) {
+    let window = room.window.window();
+    let ctrl: SharedString = Key::Control.into();
+    let text: SharedString = key.into();
+    window.dispatch_event(WindowEvent::KeyPressed { text: ctrl.clone() });
+    window.dispatch_event(WindowEvent::KeyPressed { text: text.clone() });
+    window.dispatch_event(WindowEvent::KeyReleased { text });
+    window.dispatch_event(WindowEvent::KeyReleased { text: ctrl });
+    settle();
+}
+
+#[test]
+fn ctrl_and_an_arrow_change_the_places_of_two_streams() {
+    let room = many(ALL, &PEOPLE);
+    let across = |who: &str| place(&room.window, who)[..2].to_vec();
+    let (bia, leo) = (across("Bia's screen"), across("Leo's camera"));
+    assert!(tab_to(&room, "Take Bia's screen out of multi-view"));
+    with_ctrl(&room, Key::LeftArrow);
+    assert_eq!(across("Bia's screen"), bia, "it's the first already");
+    with_ctrl(&room, Key::RightArrow);
+    assert_eq!((across("Leo's camera"), across("Bia's screen")), (bia, leo));
+    assert!(
+        is_on(&room, "Take Bia's screen out of multi-view"),
+        "it goes along"
+    );
+    with_ctrl(&room, Key::LeftArrow);
+    assert_eq!(across("Bia's screen"), place(&room.window, "Bia's screen")[..2]);
+}
+
+#[test]
+fn the_pointer_hides_only_in_full_screen_and_with_the_controls() {
+    let room = room(ALL, &PEOPLE);
+    let watching = Watching::get(&room.window);
+    let hides = std::rc::Rc::new(std::cell::RefCell::new(Vec::new()));
+    let said = hides.clone();
+    watching.on_hide_pointer(move |hides| said.borrow_mut().push(hides));
+    let there = of(&room, "Bia's screen");
+    goes(&room, there);
+    rests();
+    assert!(hides.borrow().is_empty(), "not in the window");
+    watching.set_filled(true);
+    settle();
+    goes(&room, [there[0] + 9.0, there[1]]);
+    rests();
+    assert_eq!(hides.take().last(), Some(&true));
+    goes(&room, [there[0] + 40.0, there[1]]);
+    settle();
+    assert_eq!(hides.take(), [false]);
+    rests();
+    assert_eq!(hides.take(), [true]);
+    watching.set_filled(false);
+    settle();
+    assert_eq!(hides.take(), [false], "it's back with the window");
+}
+
+#[test]
+fn the_one_over_the_stage_never_covers_its_controls() {
+    let room = room("BIA screen,BIA camera", &["BIA"]);
+    let watching = Watching::get(&room.window);
+    for (across, down) in [(0.0, 0.0), (0.0, 1.0), (0.0, 0.5), (1.0, 0.0), (0.03, 0.97)] {
+        watching.invoke_set_corner(across, down, 0.3);
+        goes(&room, of(&room, "Bia's screen"));
+        settle();
+        let over = place(&room.window, "Bia's camera, over the stage");
+        let sound = place(&room.window, "Mute Bia's screen");
+        let apart = sound[0] >= over[0] + over[2]
+            || sound[0] + sound[2] <= over[0]
+            || sound[1] >= over[1] + over[3]
+            || sound[1] + sound[3] <= over[1];
+        assert!(apart, "{across} {down}: {sound:?} under {over:?}");
+    }
+}
+
+#[test]
+fn the_pointer_is_there_while_its_on_the_small_one_and_moves() {
+    let room = room("BIA screen,BIA camera", &["BIA"]);
+    let watching = Watching::get(&room.window);
+    let hidden = std::rc::Rc::new(std::cell::Cell::new(false));
+    let said = hidden.clone();
+    watching.on_hide_pointer(move |hides| said.set(hides));
+    watching.set_filled(true);
+    settle();
+    let there = of(&room, "Bia's camera, over the stage");
+    goes(&room, there);
+    rests();
+    assert!(hidden.get());
+    goes(&room, [there[0] + 5.0, there[1]]);
+    settle();
+    assert!(!hidden.get(), "it moved");
+    goes(&room, of(&room, "Minimize"));
+    rests();
+    assert!(!hidden.get(), "it's on a button");
+    let there = of(&room, "Bia's camera, over the stage");
+    goes(&room, there);
+    down(&room, there, LEFT);
+    goes(&room, [there[0] - 60.0, there[1] + 30.0]);
+    rests();
+    assert!(!hidden.get(), "it's being taken somewhere");
+    up(&room, [there[0] - 60.0, there[1] + 30.0], LEFT);
+}
+
+#[test]
+fn ctrl_and_an_arrow_work_from_how_loud_it_is_too() {
+    let room = many(ALL, &PEOPLE);
+    let across = |who: &str| place(&room.window, who)[..2].to_vec();
+    let bia = across("Bia's screen");
+    assert!(tab_to(&room, "Bia's volume"));
+    with_ctrl(&room, Key::RightArrow);
+    assert_eq!(across("Leo's camera"), bia);
 }

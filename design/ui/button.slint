@@ -20,9 +20,14 @@ export component Button inherits Rectangle {
     in property <length> mark-space;
     out property <length> mark-x: words.x - root.mark-space;
     in property <TextStyle> style: root.big ? Type.button-big : Type.button;
+    // What it says instead while it waits for an answer, such as "Saving". It keeps the width of the longer one.
+    in property <string> doing;
+    in property <bool> busy;
+    private property <bool> does: root.busy && root.doing != "";
     in property <bool> off;
     in property <Pose> pose;
     out property <bool> has-focus: press.has-focus;
+    out property <bool> near: press.pointed || press.ringed;
     callback clicked();
 
     private property <Shades> shades: root.kind == ButtonKind.main ? Colours.white-shades
@@ -33,8 +38,9 @@ export component Button inherits Rectangle {
     height: root.big ? Sizes.button-big : Sizes.button;
     // The space beside its words.
     in property <length> side: root.big ? Sizes.button-big-side : Sizes.button-side;
-    min-width: root.cuts ? 0px : words.preferred-width + 2 * root.side;
-    preferred-width: words.preferred-width + 2 * root.side;
+    private property <length> widest: root.doing == "" ? words.preferred-width : max(before.preferred-width, during.preferred-width);
+    min-width: root.cuts ? 0px : root.widest + 2 * root.side;
+    preferred-width: root.widest + 2 * root.side;
     horizontal-stretch: 0;
     opacity: root.off ? Sizes.off : 1;
     border-radius: self.height / 2;
@@ -42,7 +48,7 @@ export component Button inherits Rectangle {
     forward-focus: press;
 
     accessible-role: button;
-    accessible-label: root.name;
+    accessible-label: root.does ? root.doing : root.name;
     accessible-enabled: !root.off;
     accessible-action-default => { press.act(); }
 
@@ -61,11 +67,13 @@ export component Button inherits Rectangle {
             : root.width - 2 * root.side;
         overflow: root.cuts ? TextOverflow.elide : TextOverflow.clip;
         horizontal-alignment: center;
-        text: root.text;
+        text: root.does ? root.doing : root.text;
         style: root.style;
         color: root.kind == ButtonKind.main ? Colours.ink : root.kind == ButtonKind.live ? Colours.on-live
             : root.kind == ButtonKind.bad ? Colours.on-bad : Colours.text;
     }
+    before := Words { visible: false; text: root.text; style: root.style; }
+    during := Words { visible: false; text: root.doing; style: root.style; }
 
     press := Press {
         off: root.off;

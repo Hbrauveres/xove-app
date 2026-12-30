@@ -180,7 +180,7 @@ export component PlacePicture inherits VerticalLayout {
                     clicked => { PictureEditor.cancel(); }
                 }
                 ColumnTool {
-                    text: PictureEditor.saving ? @tr("Saving") : @tr("Save");
+                    text: @tr("Save"); doing: @tr("Saving"); busy: PictureEditor.saving;
                     kind: ButtonKind.main;
                     off: !root.free || !PictureEditor.changed-it;
                     clicked => { PictureEditor.save(); }

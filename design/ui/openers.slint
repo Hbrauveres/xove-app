@@ -59,6 +59,8 @@ export component TitleMenu inherits Rectangle {
 export component RoleChip inherits Rectangle {
     in property <string> role;
     in property <color> colour;
+    // The owner has a crown: a dot there looks like someone's status.
+    in property <bool> crown;
     // Whose, for a screen reader: "Rafa's role: Member".
     in property <string> name;
     in property <[Entry]> entries;
@@ -97,7 +99,8 @@ export component RoleChip inherits Rectangle {
         spacing: Space.small;
         VerticalLayout {
             alignment: center;
-            Rectangle { width: Sizes.live-dot; height: self.width; border-radius: self.width / 2; background: root.colour; }
+            if !root.crown: Rectangle { width: Sizes.live-dot; height: self.width; border-radius: self.width / 2; background: root.colour; }
+            if root.crown: Icon { shape: Icons.crown-solid; size: Sizes.role-crown; color: root.colour; }
         }
         Words { text: root.role; style: Type.small; }
         if root.opens: VerticalLayout {

@@ -131,11 +131,14 @@ A window that uses any of these ends with `Above { }`, its last piece. It tells 
 - **What's asked goes with the screen it's about.** When the session ends, or another screen comes, every dialog and menu closes.
 - **A menu that stays, on the left of a page, is made of `quiet` pills:** their words start at the left, and only the one that's open has a body. "Cancel" and "Save" show at the top right only when there's something to save.
 - **A setting is a row:** its name on the left, what changes it on the right, and a line under it.
-- **`RoleChip` says a role with its colour.** The arrow is there only when it can be changed.
+- **`RoleChip` says a role with its colour.** The arrow is there only when it can be changed. The owner has a gold crown and not a dot: a dot looks like someone's status, and red is only for what is live.
 - **A room's picture is square,** with round corners, and a person's is round. Without one there are the first two letters of its name. A name with no letters has its first emoji.
 - **What can't be undone asks for the room's name,** written again.
 - **Going anywhere with something not saved asks first,** and signing out says that it's lost. What's already being saved isn't lost, so nothing asks: if it fails, a toast says so. Closing the window doesn't ask yet, and what isn't saved is lost.
 - **The card of a room I'm not in grows and shrinks to what it says** (`GatePage`), with its buttons at its foot. What's wrong with a code or a message goes with the first change that isn't wrong.
+- **A button that waits for an answer says so** (`doing`): "Saving", "Creating", "Sending". It keeps the width of the longer of its words.
+- **In a menu, what opens a dialog ends in "…".** A button never does.
+- **One word for one thing:** Share my screen, Change what you share, Try again, Ask to join, picture, Copy link, can't. A sentence ends with a full stop; what goes on, such as "Trying again", doesn't.
 - **What's copied says so in its button,** for two seconds, and the button keeps its width. There's no toast for it.
 - **A list that needs an answer has its buttons at the end of the row,** the white one last.
 
@@ -166,6 +169,10 @@ Its pieces are the app's own, in `app/ui/room/`. Their sizes are in `RoomSizes`.
 - **How loud a stream is, is a round button** (`Sound`). Under the mouse or the keyboard it opens into its line, and closes after.
 - **A small one's buttons are inside it,** in its upper corners: its sound at the left, and at the right the swap and multi-view. The mouse's other button opens its person's menu, as in the list, and on a big one too, wherever it is on it.
 - **What's over a stream leaves with the mouse at rest,** in both views.
+- **What's over the stage doesn't cover its controls,** unless it's so big that there's no room beside it: the name, the sound and my share's buttons go beside the small one, and glide back when it's gone.
+- **In full screen the mouse's pointer goes with the controls,** and comes back with them.
+- **Ctrl and an arrow change the places of two streams,** from the buttons of one of them, as a drag does.
+- **The lines under a name take turns only while the window is in use.**
 - **The streams' settings are beside the views, in a circle of their own:** the cog isn't a view, and is for all the streams: the quality they come in, and the stage's glow. In full screen, where there's no switch, they're at the stage's lower right, by the way out.
 - **Full screen has one way in,** beside the switch, and one way out, at the stage's lower right, which leaves with the mouse at rest. Its four corners point out to go in, and turn to point in as it fills (`FullMark`); under the mouse they go a little that way.
 - **The small one over the stage** (`room/corner.slint`) goes anywhere on it, at any size, and never past its edge. Any side or corner pulls it, the opposite one stays where it is, and its shape never changes. Under the mouse it rises a little, with a shadow, a thin line, its two buttons and a grip cut into its lower left; without it there's only the picture. Folded, it glides into a round button in the stage's corner, isn't downloaded, and opens again where it was. The arrows move it. Its place and size are kept, as parts of the stage.
@@ -222,7 +229,7 @@ A wide dialog (`SharePicker` in `app/ui/sharing.slint`): windows, three in a row
 - **Tab comes to the cards once,** at what's chosen, or at the first one. The arrows, Home and End choose another, and it comes into sight. When the card that has the keyboard closes, the one now at its place gets it and isn't chosen; with none left, "What to share" does.
 - **A card never moves** while the picker is open: a new window comes last, and one that closed goes.
 - **A picture keeps its shape** inside 16 by 9, and fades in when it comes. Before it, or without one, its program's icon is there.
-- **It's reached from three places:** the button of an empty stage, the one among my controls, and "Change window" over my own screen, beside "Stop sharing".
+- **It's reached from three places:** the button of an empty stage, the one among my controls, and "Change what you share" over my own screen, beside "Stop sharing".
 - **While I share, the button among my controls is lit and opens a small menu:** "Change what you share", and "Stop sharing" in red. So it can be stopped whoever is on the stage.
 - **Opened to change something, it shows what's shared now.** What was chosen and cancelled is gone.
 - **My own screen is on the stage and in the row like any other,** with no sound to change. When it's the screen this window is on, it says so instead of showing itself inside itself: "You are sharing the screen this window is on".

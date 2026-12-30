@@ -78,8 +78,12 @@ fn refused(joining: &Joining, problem: Problem, invited: bool) {
 }
 
 /// Why something wasn't done: the API's own words when it said no.
+/// The API was reached, and said to wait.
+pub const TOO_MANY: &str = "Too many tries. Try again in a minute.";
+
 pub fn words(problem: Problem, not_reached: &str) -> String {
     match problem {
+        Problem::TooMany => TOO_MANY.into(),
         Problem::Refused(why) if !why.is_empty() => why,
         _ => not_reached.into(),
     }

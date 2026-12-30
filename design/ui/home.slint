@@ -533,8 +533,8 @@ export component Activity inherits Rectangle {
                                     alignment: start;
                                     padding-top: Space.small * root.part;
                                     spacing: Space.small * root.part;
-                                    lets-in := AskButton { text: @tr("Let in"); name: @tr("Let in {}", ask.name); room: ask.room; main: true; off: ask.answering || ask.leaves; clicked => { mine(); root.let-in(ask.id); } }
                                     declines := AskButton { text: @tr("Decline"); name: @tr("Decline {}", ask.name); room: ask.room; off: ask.answering || ask.leaves; clicked => { mine(); root.decline(ask.id); } }
+                                    lets-in := AskButton { text: @tr("Let in"); name: @tr("Let in {}", ask.name); room: ask.room; main: true; off: ask.answering || ask.leaves; clicked => { mine(); root.let-in(ask.id); } }
                                 }
                             }
                         }

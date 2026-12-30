@@ -1,5 +1,5 @@
 // The people of the room, on the left: who is live, everyone else, and me with my controls. Folded, only their faces.
-import { App, Body, Button, ButtonKind, Colours, Count, Entry, Icon, Icons, Initials, Keyboard, Label, LiveSign, Motion, MyMenu, OpensAt, PopMenu, Popover, Press, Scrolls, Sizes, Slider, Space, Toggle, Type, UnderLight, Words } from "@design";
+import { App, Body, Button, ButtonKind, Colours, Count, Entry, Icon, Icons, Initials, Keyboard, Label, LiveSign, Motion, MyMenu, OpensAt, PopMenu, Popover, Press, Scene, Scrolls, Sizes, Slider, Space, Toggle, Type, UnderLight, Words } from "@design";
 import { InvitePanel } from "../invites.slint";
 import { ShareControl } from "../sharing.slint";
 import { PersonAt, RoomPerson, RoomSizes, RoomStand, Watching } from "watching.slint";
@@ -37,7 +37,8 @@ component Lines inherits Rectangle {
         overflow: elide;
     }
     Timer {
-        running: root.turns && root.lines.length > 1;
+        // Only while the window is in use: what nobody looks at rests.
+        running: root.turns && root.lines.length > 1 && Scene.in-use;
         interval: root.begun ? RoomSizes.turns : 1s + mod(root.nth * 1.7, 7) * 1s;
         triggered => {
             root.begun = true;

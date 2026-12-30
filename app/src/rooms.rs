@@ -1103,7 +1103,7 @@ pub mod tests {
         press(&window, "Create");
         new.set_busy(true);
         settle();
-        press(&window, "Create");
+        press(&window, "Creating");
         escape();
         assert!(there(), "it waits for the answer");
         assert_eq!(asked.get(), 1);
@@ -1198,7 +1198,7 @@ pub mod tests {
             window.set_may_settings(true);
             settings.set_page(SettingsPage::General);
             settle();
-            assert_eq!(shows_a_picture("", "Delete the room…", "Delete Sofá?"), with);
+            assert_eq!(shows_a_picture("", "Delete the room", "Delete Sofá?"), with);
             settings.set_members(ModelRc::new(VecModel::from(vec![crate::Member {
                 code: "RAFA".into(),
                 name: "Rafa".into(),

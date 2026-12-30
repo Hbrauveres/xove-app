@@ -1,7 +1,7 @@
 //! The people of a room and my place in it, as each person would try them: from outside, joining, the queue, the column,
 //! what I hear, and what happens when something goes away midway.
 use crate::{
-    AppWindow, Floating, RailRoom, RoomPerson, Watching, made_up,
+    AppWindow, Floating, RailRoom, RoomPerson, Scene, Watching, made_up,
     pictures::Pictures,
     room::{self, Inside, tests::now},
     rooms::tests::{press, window},
@@ -689,6 +689,13 @@ fn my_two_rows_say_the_same_at_any_moment() {
         let words = lines[0].query_descendants().match_inherits("Words").find_all();
         words.iter().map(|one| one.computed_opacity() > 0.5).collect()
     };
+    // Nobody is using the window: nothing turns.
+    let first = seen("Hugo, live");
+    for _ in 0..20 {
+        mock_elapsed_time(Duration::from_millis(1000));
+        assert_eq!(seen("Hugo, live"), first);
+    }
+    Scene::get(&room.window).set_in_use(true);
     let mut both = Vec::new();
     for _ in 0..20 {
         let mine = seen("Hugo, live");

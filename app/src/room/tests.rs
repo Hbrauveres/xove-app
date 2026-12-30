@@ -411,7 +411,9 @@ fn i_am_live_as_anyone_else_and_my_screen_is_among_the_others() {
     press(&room.window, "Hugo, live");
     settle();
     assert!(room.says("Your screen") && !room.says("Watch your screen"));
-    assert!(room.says("Change window") && room.says("Stop sharing") && room.says("Watch Bia's screen"));
+    assert!(
+        room.says("Change what you share") && room.says("Stop sharing") && room.says("Watch Bia's screen")
+    );
     assert_eq!(watching.get_big().row_data(0).unwrap().watching, 2);
     assert!(room.seen().contains(&("HUGO screen".to_owned(), true)) && room.heard().is_empty());
     press(&room.window, "Multi-view: every stream");
@@ -1470,7 +1472,7 @@ fn nobody_sharing_keeps_its_place_when_i_join() {
     room.look(&mut outside, "", &["LEO", "RAFA"], [20, 0]);
     let title = place(&room.window, "No one is sharing");
     room.show(&now("", &["LEO", "RAFA"]));
-    assert!(room.says("Share a screen to start") && room.says("Share screen"));
+    assert!(room.says("Share a screen to start") && room.says("Share my screen"));
     assert_eq!(place(&room.window, "No one is sharing"), title);
 }
 

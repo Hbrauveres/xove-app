@@ -605,7 +605,9 @@ mod tests {
         stage(&window, "ME");
         settle();
         assert_eq!((sharing.get_shared().as_str(), chosen(&window)), ("w5", choice));
-        assert!(there(&window, "Share my screen").is_none() && there(&window, "Change window").is_some());
+        assert!(
+            there(&window, "Your share, menu").is_some() && there(&window, "Change what you share").is_some()
+        );
         press(&window, "Stop sharing");
         assert!(matches!(asked.try_recv(), Ok(Ask::Stop)));
         show(&window, Stand::Not);

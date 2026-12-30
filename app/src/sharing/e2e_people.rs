@@ -222,7 +222,7 @@ fn while_it_starts_nothing_asks_for_it_again() {
 fn changes(there: &There) {
     press(&there.window, "Your share, menu");
     settle();
-    press(&there.window, "Change what you share");
+    press(&there.window, "Change what you share…");
     settle();
 }
 
@@ -277,10 +277,10 @@ fn my_shares_menu_goes_when_it_ends_by_itself() {
     settle();
     press(&there.window, "Your share, menu");
     settle();
-    assert!(there.says("Stop sharing") && there.says("Change what you share"));
+    assert!(there.says("Stop sharing") && there.says("Change what you share…"));
     show(&there.window, Stand::Not);
     settle();
-    assert!(!there.says("Change what you share") && there.says("Share my screen"));
+    assert!(!there.says("Change what you share…") && there.says("Share my screen"));
 }
 
 #[test]

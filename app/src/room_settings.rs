@@ -353,6 +353,7 @@ impl Settings {
         let (room, turn) = (self.room(), self.frame.turn());
         self.screen(|window, _| {
             RoomPicture::get(window).set_busy(true);
+            RoomPicture::get(window).set_saving(true);
             RoomPicture::get(window).set_failed("".into());
         });
         self.later(|here| async move {
@@ -368,6 +369,7 @@ impl Settings {
             }
             here.screen(|window, _| {
                 RoomPicture::get(window).set_busy(false);
+                RoomPicture::get(window).set_saving(false);
                 match answer {
                     Ok(()) => window.invoke_close_room_picture(),
                     Err(problem) => {
@@ -845,7 +847,7 @@ pub mod tests {
 
             // Deleting waits for the name, exactly.
             settings_of("MINE", SettingsPage::General);
-            press(&window, "Delete the room…").await;
+            press(&window, "Delete the room").await;
             until("the question", || there(&window, "Delete MINE?")).await;
             assert!(off("Delete room"));
             type_in("Type MINE to confirm", "mine");

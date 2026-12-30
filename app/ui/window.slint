@@ -234,6 +234,8 @@ export component AppWindow inherits Window {
         }
     }
     private property <bool> room-shows: root.open != "" && RoomSettings.page == SettingsPage.none;
+    private property <bool> pointer-hides: root.room-shows && Watching.filled && Watching.resting && !Floating.menu-open && !Floating.dialog-open;
+    changed pointer-hides => { Watching.hide-pointer(root.pointer-hides); }
     private property <string> room-page: root.room-shows ? root.open : "";
     init => { Squares.in-room = root.room-page != ""; }
     changed room-page => {
@@ -251,6 +253,7 @@ export component AppWindow inherits Window {
         // Nor which controls had the mouse or the keyboard.
         Watching.in-hand = "";
         Watching.handed = false;
+        Watching.on-keys = "";
         Watching.look();
     }
     changed filled => {
@@ -345,6 +348,11 @@ export component AppWindow inherits Window {
         on <=> root.filled;
         // What I changed on the stage, back and forward again.
         key(event) => {
+            // What a drag of a big one does, for the keyboard.
+            if (event.text == Key.LeftArrow || event.text == Key.RightArrow) && event.modifiers.control && root.room-shows && Watching.many && Watching.on-keys != "" {
+                Watching.swap-beside(Watching.on-keys, event.text == Key.LeftArrow ? -1 : 1);
+                return accept;
+            }
             let undoes = event.text == "z" || event.text == "Z";
             let does-again = event.text == "y" || event.text == "Y" || (undoes && event.modifiers.shift);
             if !event.modifiers.control || event.modifiers.alt || !(undoes || does-again) || !root.room-shows || Watching.looks || Watching.taken != "" || Floating.menu-open || Floating.dialog-open {
@@ -481,7 +489,7 @@ export component AppWindow inherits Window {
                 title: self.crashed ? @tr("Something went wrong") : root.reason == Showing.too-many ? @tr("Too many open") : @tr("Connection lost"),
                 line: self.crashed ? @tr("Xovê closed unexpectedly.")
                     : root.reason == Showing.too-many && root.seconds >= 0 ? @tr("Close Xovê on another device. {}", self.retrying) : self.retrying,
-                action: self.crashed ? @tr("Reopen Xovê") : @tr("Retry now"),
+                action: self.crashed ? @tr("Reopen Xovê") : @tr("Try again"),
                 kind: self.crashed ? ButtonKind.main : ButtonKind.plain,
                 mood: self.crashed ? MarkMood.out : root.seconds < 0 ? MarkMood.working : MarkMood.trying,
                 off: !self.crashed && root.seconds < 0,

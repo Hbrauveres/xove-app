@@ -495,7 +495,7 @@ fn a_screen_reader_is_told_what_a_dialog_asks() {
     let dialog = open.piece(DIALOG);
     assert_eq!(dialog.accessible_role(), Some(AccessibleRole::Groupbox));
     // On its own, so it's said when the dialog opens.
-    let effect = "Its chat, events, roles and invites are deleted for everyone. This cannot be undone.";
+    let effect = "Its chat, events, roles and invites are deleted for everyone. This can't be undone.";
     assert_eq!(open.piece(effect).accessible_role(), Some(AccessibleRole::Text));
     // The room's square is beside its name: it isn't one more thing to hear.
     let square = ElementQuery::from_root(&open.window)
