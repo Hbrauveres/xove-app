@@ -389,8 +389,11 @@ pub fn open(window: &AppWindow, code: &str, now: &Now) -> bool {
     mine
 }
 
-/// Whether this is still a room of mine. None: it isn't known yet.
+/// Whether this is still a room of mine. None: it isn't known yet. Whoever signs in later may be someone else.
 fn goes_back(now: &Now, room: &str) -> Option<bool> {
+    if now.link == Link::SignedOut {
+        return Some(false);
+    }
     let known = now.link == Link::Live && now.opening() == Opening::Done;
     known.then(|| now.rooms.iter().any(|mine| mine.code == room))
 }
@@ -652,6 +655,7 @@ pub mod tests {
         assert_eq!(goes_back(&at(false, Link::Connecting), "SOFA"), None);
         assert_eq!(goes_back(&at(false, Link::Live), "SOFA"), Some(true));
         assert_eq!(goes_back(&at(false, Link::Live), "GONE"), Some(false));
+        assert_eq!(goes_back(&at(false, Link::SignedOut), "SOFA"), Some(false));
         let opens = |steps: &[(bool, Link)]| {
             let mut setting_up = false;
             let mut opened = vec![];

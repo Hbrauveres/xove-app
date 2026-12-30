@@ -369,7 +369,6 @@ export component Activity inherits Rectangle {
                 padding-bottom: Sizes.activity-side * root.part;
                 spacing: Space.wide * root.part;
                 if root.asks.length > 0 || (root.asks-failed && root.earlier.length > 0): PartName { name: @tr("Waiting for you"); }
-                if root.asks-failed && root.asks.length == 0 && root.earlier.length > 0: NotRead { }
                 for ask in root.asks: FadesIn {
                     height: asked.preferred-height;
                     asked := ActivityRow {
@@ -390,6 +389,8 @@ export component Activity inherits Rectangle {
                         }
                     }
                 }
+                // Some of them may have been read.
+                if root.asks-failed && (root.asks.length > 0 || root.earlier.length > 0): NotRead { }
                 if root.earlier.length > 0: PartName { name: @tr("Earlier"); }
                 for one in root.earlier: ActivityRow {
                     initials: one.initials;

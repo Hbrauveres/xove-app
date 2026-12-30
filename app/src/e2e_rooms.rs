@@ -479,7 +479,7 @@ fn the_card_grows_and_shrinks_little_by_little() {
 fn nothing_of_the_rooms_panel_stays_on_the_cloth_after_it() {
     let xove = Xove::new(vec![room("ONE")]);
     xove.goes("ONE", SettingsPage::None);
-    let panel = || Squares::get(&xove.window).get_stage().people.width;
+    let panel = || Squares::get(&xove.window).get_people().width;
     assert!(panel() > 0.0);
     xove.window.invoke_go_to_gate(GateStep::Invite);
     settle();

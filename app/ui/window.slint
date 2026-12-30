@@ -218,6 +218,10 @@ export component AppWindow inherits Window {
         Watching.filled = false;
         // A menu of the page that left went with it, and can't say so.
         Floating.menu-open = false;
+        PersonAt.is-open = false;
+        // Nor can what was being dragged.
+        Watching.taken = "";
+        Watching.brought = "";
         Watching.look();
     }
     changed filled => {

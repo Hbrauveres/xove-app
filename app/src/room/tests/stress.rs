@@ -1,7 +1,7 @@
 //! Anything, in any order: thousands of presses, drags, keys, streams that start and end and connections that drop. After
 //! each, what's on the screen is still right.
 use super::*;
-use crate::Floating;
+use crate::{Floating, PersonAt, RoomPerson, Sharing};
 use i_slint_backend_testing::{MotionPreference, set_motion_preference};
 use std::collections::{HashMap, HashSet};
 use xove_core::tiles::Space;
@@ -997,6 +997,58 @@ fn someone_who_leaves_while_their_menu_closes_closes_only_their_menu() {
     ];
     let (broke, _) = breaks(0, Some(script), 0, true);
     assert_eq!(broke, None);
+}
+
+#[test]
+fn a_room_that_goes_leaves_no_menu_of_a_person_and_nothing_dragged() {
+    let room = Watched::new();
+    let now = now("BIA screen,LEO camera", &["BIA", "LEO", "RAFA"]);
+    room.show(&now);
+    pass(300);
+    PersonAt::get(&room.window).invoke_open(
+        RoomPerson {
+            code: "LEO".into(),
+            ..Default::default()
+        },
+        "LEO".into(),
+        100.0,
+        200.0,
+    );
+    pass(300);
+    assert!(PersonAt::get(&room.window).get_is_open());
+    let watching = Watching::get(&room.window);
+    watching.set_brought("LEO camera".into());
+    watching.set_taken("BIA screen".into());
+    room.window.set_open("".into());
+    pass(500);
+    assert!(!PersonAt::get(&room.window).get_is_open());
+    assert_eq!(
+        (watching.get_brought().as_str(), watching.get_taken().as_str()),
+        ("", "")
+    );
+}
+
+#[test]
+fn losing_my_seat_while_my_shares_menu_closes_is_only_that() {
+    let mut now = now("BIA screen", &["BIA"]);
+    let mut out = now.clone();
+    (out.room, out.seat, out.wants, out.at) = (None, Seat::Out, None, None);
+    let room = Watched::new();
+    Sharing::get(&room.window).set_stand(crate::SharingStand::Live);
+    set_motion_preference(MotionPreference::NoPreference);
+    for waits in (0..320).step_by(16) {
+        room.show(&now);
+        pass(300);
+        press(&room.window, "Your share, menu");
+        pass(300);
+        assert!(room.says("Stop sharing"));
+        does(&room, &mut now, &Op::Key(slint::platform::Key::Escape));
+        pass(waits);
+        room.inside.show(&room.window, &out, &Pictures::default());
+        pass(300);
+        assert!(!room.says("Stop sharing") && !room.says("Your share, menu"));
+    }
+    set_motion_preference(MotionPreference::Reduced);
 }
 
 #[test]

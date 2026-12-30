@@ -228,9 +228,11 @@ impl Now {
                     confirm: false,
                     ..whole.me
                 });
+                // None: I'm not a member any more, and that's what is said.
+                let still = whole.rooms.is_some();
                 let before = std::mem::replace(&mut self.rooms, whole.rooms.unwrap_or_default());
                 // Gone while nothing was heard. Someone else's rooms were never here: a sign out forgets them.
-                for room in before {
+                for room in before.into_iter().filter(|_| still) {
                     if self.rooms.iter().all(|mine| mine.code != room.code) {
                         self.tell(Tell::Gone {
                             room: room.code,

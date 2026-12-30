@@ -28,7 +28,7 @@ use xove_design::ToastLine;
 
 const NOT_DONE: &str = "Couldn't reach Xovê. Try again.";
 /// Until what couldn't be read is asked for again.
-const AGAIN: Duration = Duration::from_secs(5);
+const AGAIN: Duration = Duration::from_millis(if cfg!(test) { 300 } else { 5000 });
 
 /// Someone, and the room they ask to join: its code and its name.
 struct Ask {

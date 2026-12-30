@@ -1362,6 +1362,13 @@ pub(crate) mod tests {
             rooms: Some(vec![]),
             inside: None,
         };
+        let not_a_member = Snapshot {
+            me: whole.me.clone(),
+            rooms: None,
+            inside: None,
+        };
+        let out = now.clone().after(Event::Snapshot(Box::new(not_a_member)));
+        assert_eq!((out.told.len(), out.rooms.len()), (1, 0), "not room by room");
         let now = now.after(Event::Snapshot(Box::new(whole)));
         assert!(matches!(now.told.last(), Some((2, Tell::Gone { room, .. })) if room == GAMES));
     }

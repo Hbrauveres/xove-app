@@ -570,6 +570,23 @@ fn who_asks_cannot_be_read_and_home_does_not_say_there_is_nothing() {
 }
 
 #[test]
+fn those_who_were_read_show_and_that_others_werent_is_said() {
+    let open = Open::new(FULL_HD);
+    open.show(&news(many(2)));
+    let ask = crate::HomeAsk {
+        name: "Leo".into(),
+        ..Default::default()
+    };
+    open.window.set_home_asks(ModelRc::new(VecModel::from(vec![ask])));
+    let says = "Couldn't load who is asking to join. Trying again";
+    settle();
+    assert!(open.says("Let in") && !open.says(says));
+    open.window.set_home_asks_failed(true);
+    settle();
+    assert!(open.says("Let in") && open.says(says));
+}
+
+#[test]
 #[ignore = "to fix: HOME-F8"]
 fn an_answer_on_its_way_is_seen_and_takes_no_second_one() {
     i_slint_backend_testing::init_integration_test_with_system_time();
