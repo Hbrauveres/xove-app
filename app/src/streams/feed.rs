@@ -68,6 +68,8 @@ impl Nothing {
 struct Newest {
     /// The track it's from: one stream can come as two.
     track: String,
+    /// The big one of the two.
+    big: bool,
     picture: Option<Picture>,
     size: [u32; 2],
 }
@@ -147,10 +149,15 @@ impl Feeds {
     }
 
     pub fn is_behind(&self, which: &Which, now: Instant) -> bool {
-        let freezes = open(&self.0.freezes);
-        freezes
-            .get(which)
-            .is_some_and(|one| one.behind_until(now).is_some())
+        // Only the big one's own silence counts: with the small one playing, nothing more comes of it.
+        let plays_big = open(&self.0.newest).get(which).is_some_and(|newest| newest.big);
+        let mut freezes = open(&self.0.freezes);
+        freezes.get_mut(which).is_some_and(|one| {
+            if plays_big {
+                one.wait(now);
+            }
+            one.behind_until(now).is_some()
+        })
     }
 
     /// Only these are still there.
@@ -243,6 +250,7 @@ impl Feeds {
         }
         let new = Newest {
             track: track.into(),
+            big,
             size: picture.size,
             picture: Some(picture),
         };
@@ -472,6 +480,22 @@ pub mod tests {
         let now = play(true, 1);
         assert!(feeds.is_behind(&screen, now), "three seconds with nothing");
         assert!(!feeds.is_behind(&camera, now));
+    }
+
+    #[test]
+    fn a_screen_that_never_comes_again_is_behind_and_one_that_went_to_the_row_isnt() {
+        let (feeds, start) = (Feeds::default(), Instant::now());
+        let (bia, leo) = (Which::new("BIA", Kind::Screen), Which::new("LEO", Kind::Screen));
+        let mut at = start;
+        for _ in 0..60 {
+            at += Duration::from_millis(33);
+            feeds.came_at(&bia, "big", true, picture([1920, 1080]), at);
+            feeds.came_at(&leo, "big", true, picture([1920, 1080]), at);
+        }
+        feeds.came_at(&leo, "small", false, picture([1280, 720]), at);
+        assert!(!feeds.is_behind(&bia, at + Duration::from_millis(500)));
+        let later = at + Duration::from_secs(2);
+        assert!(feeds.is_behind(&bia, later) && !feeds.is_behind(&leo, later));
     }
 
     #[test]

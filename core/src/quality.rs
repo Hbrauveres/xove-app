@@ -66,6 +66,11 @@ pub struct Freezes {
     until: Option<Instant>,
 }
 
+/// As WebRTC counts it.
+fn is_late(gap: Duration, usual: Duration) -> bool {
+    gap > (usual * 3).max(usual + Duration::from_millis(150))
+}
+
 impl Freezes {
     pub fn picture(&mut self, at: Instant) {
         let Some(gap) = self
@@ -75,10 +80,8 @@ impl Freezes {
         else {
             return;
         };
-        if !self.between.is_empty() {
-            let usual = self.between.iter().sum::<Duration>() / self.between.len() as u32;
-            // As WebRTC counts it.
-            if gap > (usual * 3).max(usual + Duration::from_millis(150)) {
+        if let Some(usual) = self.usual() {
+            if is_late(gap, usual) {
                 self.still.push_back((at, gap));
             }
         }
@@ -86,10 +89,31 @@ impl Freezes {
             self.between.pop_front();
         }
         self.between.push_back(gap);
+        self.count(at, Duration::ZERO);
+    }
+
+    /// Between two pictures: one that never comes would never be counted.
+    pub fn wait(&mut self, now: Instant) {
+        let Some((last, usual)) = self.last.zip(self.usual()) else {
+            return;
+        };
+        let gap = now.saturating_duration_since(last);
+        if is_late(gap, usual) {
+            self.count(now, gap);
+        }
+    }
+
+    fn usual(&self) -> Option<Duration> {
+        let count = u32::try_from(self.between.len()).ok()?;
+        self.between.iter().sum::<Duration>().checked_div(count)
+    }
+
+    /// `more`: it stands still since then, and still does.
+    fn count(&mut self, at: Instant, more: Duration) {
         while self.still.front().is_some_and(|(when, _)| at - *when > WITHIN) {
             self.still.pop_front();
         }
-        if self.still.iter().map(|(_, gap)| *gap).sum::<Duration>() > MOST_STILL {
+        if self.still.iter().map(|(_, gap)| *gap).sum::<Duration>() + more > MOST_STILL {
             *self = Self {
                 until: Some(at + RESTS),
                 ..Self::default()
@@ -156,6 +180,25 @@ mod tests {
         let until = at + Duration::from_secs(30);
         assert_eq!(freezes.behind_until(at), Some(until));
         assert_eq!(freezes.behind_until(until), None);
+    }
+
+    #[test]
+    fn one_that_stops_for_good_is_counted_without_another_picture() {
+        let (mut freezes, start) = (Freezes::default(), Instant::now());
+        let at = play(&mut freezes, start, &[33; 60]);
+        let after = |millis| at + Duration::from_millis(millis);
+        freezes.wait(after(900));
+        assert_eq!(freezes.behind_until(after(900)), None);
+        freezes.wait(after(1100));
+        assert!(freezes.behind_until(after(1100)).is_some());
+        // Tried again, and nothing came of it yet: that isn't another stop.
+        freezes.wait(after(40_000));
+        assert_eq!(freezes.behind_until(after(40_000)), None);
+        // One that sends little is waited for longer.
+        let mut slow = Freezes::default();
+        let at = play(&mut slow, start, &[1000; 20]);
+        slow.wait(at + Duration::from_millis(2900));
+        assert_eq!(slow.behind_until(at + Duration::from_millis(2900)), None);
     }
 
     #[test]
