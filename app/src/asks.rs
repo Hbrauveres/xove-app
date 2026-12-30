@@ -6,7 +6,7 @@ use crate::{
     pictures::{Pictures, Read},
     rows::arrange,
 };
-use slint::{ComponentHandle, ModelRc, SharedString, Timer, TimerMode, VecModel, Weak};
+use slint::{ComponentHandle, Model, ModelRc, SharedString, Timer, TimerMode, VecModel, Weak};
 use std::{
     cell::{Cell, RefCell},
     collections::HashSet,
@@ -27,6 +27,8 @@ use xove_core::{
 use xove_design::ToastLine;
 
 const NOT_DONE: &str = "Couldn't reach Xovê. Try again.";
+/// A little more than `Motion.leave`.
+const LEAVES: Duration = Duration::from_millis(150);
 /// Until what couldn't be read is asked for again.
 const AGAIN: Duration = Duration::from_millis(if cfg!(test) { 300 } else { 5000 });
 
@@ -62,6 +64,8 @@ struct Lists {
     rooms: RefCell<Vec<(Code, String)>>,
     /// Those whose answer is on its way: a second press says nothing new.
     answering: RefCell<HashSet<String>>,
+    /// Takes away those who left the list, once they're out of sight.
+    leaves: Timer,
     /// Counts what was asked: an answer to an older question is dropped.
     turn: Cell<u32>,
     again: Timer,
@@ -85,6 +89,7 @@ pub fn listen(window: &AppWindow, work: &Handle, api: &Api, news: watch::Receive
             tell,
             rooms: RefCell::default(),
             answering: RefCell::default(),
+            leaves: Timer::default(),
             turn: Cell::default(),
             again: Timer::default(),
         }),
@@ -110,6 +115,8 @@ impl Ways {
         if self.lists.answering.borrow_mut().insert(ask.id()) {
             let (id, room, person) = (ask.id(), ask.room.clone(), ask.who.code.clone());
             self.later(move |here| here.answer(id, room, person, let_in));
+            drop(read);
+            self.show();
         }
     }
 
@@ -125,7 +132,10 @@ impl Ways {
                 self.lists.read.borrow_mut().retain(|ask| ask.id() != id);
                 self.show();
             }
-            Err(problem) => self.toasts.bad(words(problem, NOT_DONE)),
+            Err(problem) => {
+                self.toasts.bad(words(problem, NOT_DONE));
+                self.show();
+            }
         }
         self.read().await;
     }
@@ -187,14 +197,37 @@ impl Ways {
         let mut faces = self.lists.faces.borrow_mut();
         let shown = read.iter().filter_map(|ask| ask.who.picture.as_ref());
         faces.read(shown, &self.work, &self.api, &self.lists.tell);
+        let answering = self.lists.answering.borrow();
         let row = |ask: &Ask| HomeAsk {
+            answering: answering.contains(&ask.id()),
+            leaves: false,
             id: ask.id().into(),
             name: ask.who.name.as_str().into(),
             initials: initials(&ask.who.name).into(),
             picture: faces.get(ask.who.picture.as_ref()),
             room: ask.named.as_str().into(),
         };
-        arrange(&self.lists.shown, read.iter().map(row).collect(), |row| &row.id);
+        let mut rows: Vec<_> = read.iter().map(row).collect();
+        // Whoever is no longer there leaves little by little, from where they are.
+        let mut leave = false;
+        for (at, gone) in self.lists.shown.iter().enumerate() {
+            if !rows.iter().any(|row| row.id == gone.id) {
+                leave |= !gone.leaves;
+                let gone = HomeAsk { leaves: true, ..gone };
+                rows.insert(at.min(rows.len()), gone);
+            }
+        }
+        arrange(&self.lists.shown, rows, |row| &row.id);
+        if leave {
+            let shown = self.lists.shown.clone();
+            self.lists.leaves.start(TimerMode::SingleShot, LEAVES, move || {
+                for at in (0..shown.row_count()).rev() {
+                    if shown.row_data(at).is_some_and(|row| row.leaves) {
+                        shown.remove(at);
+                    }
+                }
+            });
+        }
     }
 
     async fn follow(self, mut news: watch::Receiver<Now>, mut read: mpsc::UnboundedReceiver<Read>) {
