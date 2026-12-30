@@ -32,6 +32,10 @@ export global Sharing {
     // Goes up each time the picker is asked for, from wherever.
     in-out property <int> asked;
     public function choose() { self.asked += 1; }
+    // The card that has the keyboard, and the one it goes to when that one closes. With none left, the count goes up.
+    in-out property <string> keyboard;
+    in-out property <string> given;
+    in-out property <int> none-left;
     // The lists have come.
     in property <bool> looked;
     // Of each choice, which one.
@@ -53,6 +57,7 @@ component ShareCard inherits Rectangle {
     in property <bool> reached;
     callback clicked <=> press.done;
     callback key <=> press.key;
+    out property <bool> has-focus: press.has-focus;
 
     accessible-role: tab;
     accessible-label: root.what.name;
@@ -124,9 +129,9 @@ component Cards inherits Rectangle {
     private property <length> tall: (root.card - 2 * Sizes.share-card-in) * 9 / 16 + Sizes.share-card-in + Sizes.share-card-foot;
     // The outline of what's chosen is outside its card.
     private property <length> out: Sizes.ring + Sizes.ring-gap;
-    // Where the chosen one is, once its card said so.
+    // Where the chosen one is, once its card said so; or the one that got the keyboard when another closed.
     private property <int> at;
-    private property <int> reached: root.at < root.list.length && root.list[root.at].id == Sharing.chosen ? root.at : 0;
+    private property <int> reached: root.at < root.list.length && (Sharing.chosen == "" || root.list[root.at].id == Sharing.chosen) ? root.at : 0;
     // The one an arrow goes to, until its card has the keyboard.
     private property <int> goes: -1;
 
@@ -192,9 +197,28 @@ component Cards inherits Rectangle {
                         }
                     }
                 }
-                init => { self.mark(); }
+                private property <bool> given: Sharing.given == what.id;
+                function take() {
+                    // The list changes a moment before the cards know their new places.
+                    if self.given && at < root.list.length && root.list[at].id == what.id {
+                        Sharing.given = "";
+                        root.goes = -1;
+                        // Only the one Tab comes to can have it.
+                        root.at = at;
+                        card.focus();
+                    }
+                }
+                changed given => { self.take(); }
+                changed has-focus => {
+                    if self.has-focus {
+                        Sharing.keyboard = what.id;
+                    } else if Sharing.keyboard == what.id {
+                        Sharing.keyboard = "";
+                    }
+                }
+                init => { self.mark(); self.take(); }
                 changed is-chosen => { self.mark(); }
-                changed place => { self.mark(); }
+                changed place => { self.mark(); self.take(); }
                 x: root.out + mod(at, root.across) * (root.card + Space.normal);
                 y: root.out + floor(at / root.across) * (root.tall + Space.normal);
                 width: root.card;
@@ -256,8 +280,10 @@ export component SharePicker inherits Rectangle {
         confirmed => { Sharing.share(); }
 
         HorizontalLayout {
+            private property <int> none-left: Sharing.none-left;
+            changed none-left => { which.focus(); }
             alignment: start;
-            Choice {
+            which := Choice {
                 name: @tr("What to share");
                 options: [{ text: @tr("Windows") }, { text: @tr("Screens") }];
                 chosen <=> Sharing.part;

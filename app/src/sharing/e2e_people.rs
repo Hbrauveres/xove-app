@@ -350,6 +350,52 @@ fn the_arrows_reach_every_window_and_tab_leaves_them() {
 }
 
 #[test]
+fn a_window_that_closes_gives_the_keyboard_to_the_one_now_at_its_place() {
+    let there = There::new();
+    let left = |numbers: &[isize]| {
+        let one = |number: &isize| Window {
+            id: WindowId(*number),
+            title: format!("Window {number}"),
+            program: String::new(),
+        };
+        let all = numbers.iter().map(one).collect();
+        there.desk.saw(&there.window, Seen::List(all, vec![]));
+        settle();
+    };
+    press(&there.window, "Share my screen");
+    settle();
+    there.lists(6);
+    there.click("Window 3");
+    settle();
+    // One before it, and it at once.
+    left(&[2, 4, 5, 6]);
+    assert_eq!(there.chosen(), "", "nothing is chosen for me");
+    there.key(Key::Space);
+    assert_eq!(there.chosen(), "w5", "the third one now");
+    // The last one goes, and another comes in the same moment.
+    there.key(Key::End);
+    left(&[2, 4, 5, 7]);
+    assert_eq!(there.chosen(), "");
+    there.key(Key::LeftArrow);
+    assert_eq!(there.chosen(), "w5");
+    // None is left: the keyboard is at Windows and Screens.
+    left(&[]);
+    there.key(Key::RightArrow);
+    assert_eq!(Sharing::get(&there.window).get_part(), 1);
+    there.key(Key::LeftArrow);
+    // One that closes without having the keyboard takes it from nobody.
+    left(&[2, 4]);
+    left(&[4]);
+    there.key(Key::RightArrow);
+    assert_eq!(Sharing::get(&there.window).get_part(), 1);
+    there.key(Key::LeftArrow);
+    there.click("Window 4");
+    left(&[2]);
+    there.key(Key::Escape);
+    assert!(!there.says("What to share"), "Escape still closes it");
+}
+
+#[test]
 fn the_keyboard_reaches_the_first_window_when_none_is_chosen() {
     let there = There::new();
     press(&there.window, "Share my screen");

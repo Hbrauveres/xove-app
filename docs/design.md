@@ -198,7 +198,7 @@ A wide dialog (`SharePicker` in `app/ui/sharing.slint`): windows, three in a row
 
 - **Nothing is chosen for the person,** so nobody shares the wrong window by pressing twice. While something is shared, the picker opens on it, and the same dialog changes any of it.
 - **What's chosen has a white outline and a lighter card.** It's the one place where the outline isn't the keyboard's.
-- **Tab comes to the cards once,** at what's chosen, or at the first one. The arrows, Home and End choose another, and it comes into sight.
+- **Tab comes to the cards once,** at what's chosen, or at the first one. The arrows, Home and End choose another, and it comes into sight. When the card that has the keyboard closes, the one now at its place gets it and isn't chosen; with none left, "What to share" does.
 - **A card never moves** while the picker is open: a new window comes last, and one that closed goes.
 - **A picture keeps its shape** inside 16 by 9, and fades in when it comes. Before it, or without one, its program's icon is there.
 - **It's reached from three places:** the button of an empty stage, the one among my controls, and "Change window" over my own screen, beside "Stop sharing".
