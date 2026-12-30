@@ -127,7 +127,7 @@ A window that uses any of these ends with `Above { }`, its last piece. It tells 
 
 ## A room's name, and its settings
 
-- **`TitleMenu` is the room's name at the top of its page.** Its menu has only what my role allows, and what leaves the room is red and last.
+- **`TitleMenu` is the room's name at the top of its page.** Pointed at, its arrow lights up, and turns while its menu is open. The menu has only what my role allows, and what leaves the room is red and last.
 - **What's asked goes with the screen it's about.** When the session ends, or another screen comes, every dialog and menu closes.
 - **A menu that stays, on the left of a page, is made of `quiet` pills:** their words start at the left, and only the one that's open has a body. "Cancel" and "Save" show at the top right only when there's something to save.
 - **A setting is a row:** its name on the left, what changes it on the right, and a line under it.

@@ -1,5 +1,5 @@
 // The people of the room, on the left: who is live, everyone else, and me with my controls. Folded, only their faces.
-import { App, Body, Button, ButtonKind, Colours, Count, Entry, Icon, Icons, Initials, Keyboard, Label, LiveSign, Motion, MyMenu, OpensAt, PopMenu, Popover, Press, Scene, Scrolls, Sizes, Slider, Space, Toggle, Type, UnderLight, Words } from "@design";
+import { App, Body, Button, ButtonKind, Colours, Count, Entry, Icon, Icons, Initials, Keyboard, Label, LiveSign, Motion, MyMenu, OpensAt, Popover, Press, Scene, Scrolls, Sizes, Slider, Space, TitleMenu, Toggle, Type, UnderLight, Words } from "@design";
 import { InvitePanel } from "../invites.slint";
 import { ShareControl } from "../sharing.slint";
 import { PersonAt, RoomPerson, RoomSizes, RoomStand, Watching } from "watching.slint";
@@ -411,35 +411,13 @@ export component PeopleColumn inherits Rectangle {
                 height: RoomSizes.room * root.part;
                 alignment: center;
                 spacing: Space.hair * root.part;
-                title := Rectangle {
-                    height: RoomSizes.title * root.part;
-                    words := Words {
-                        x: 0;
-                        width: min(self.preferred-width + Sizes.line, parent.width - (Sizes.icon + Space.small) * root.part);
-                        text: root.name;
-                        style: Type.sized(Type.subheading, 1.07 * root.part);
-                        horizontal-alignment: left;
-                        overflow: elide;
-                    }
-                    Icon {
-                        x: words.width + Space.small * root.part;
-                        shape: Icons.chevron-down;
-                        size: Sizes.icon-small * root.part;
-                        color: name-press.pointed ? Colours.text : Colours.text-mid;
-                        transform-rotation: room-menu.is-open ? 180deg : 0deg;
-                        animate transform-rotation { duration: Motion.flip; easing: ease-in-out-quad; }
-                    }
-                    accessible-role: button;
-                    accessible-label: @tr("{}, room menu", root.name);
-                    accessible-expandable: true;
-                    accessible-expanded: room-menu.is-open;
-                    accessible-action-default => { name-press.act(); }
-                    name-press := Press { corner: Space.small; done => { room-menu.open(); } }
-                    room-menu := PopMenu {
-                        name: @tr("{}, room menu", root.name);
-                        entries: root.entries;
-                        chosen(id) => { root.chosen(id); }
-                    }
+                TitleMenu {
+                    text: root.name;
+                    name: @tr("{}, room menu", root.name);
+                    style: Type.sized(Type.subheading, 1.07 * root.part);
+                    part: root.part;
+                    entries: root.entries;
+                    chosen(id) => { root.chosen(id); }
                 }
                 HorizontalLayout {
                     alignment: start;

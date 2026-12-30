@@ -6,17 +6,20 @@ import { Body, Press } from "press.slint";
 import { Colours, Motion, Sizes, Space, TextStyle, Type } from "tokens.slint";
 import { Words } from "words.slint";
 
-// The name at the top of a page. It ends in "…" when it doesn't fit.
+// The name at the top of a page. It ends in "…" when it doesn't fit. Pointed at, only its arrow lights up.
 export component TitleMenu inherits Rectangle {
     in property <string> text;
     // What a screen reader says: "Sofá, room menu".
     in property <string> name: root.text;
-    in property <TextStyle> style: Type.title;
+    in property <TextStyle> style: Type.subheading;
+    // For one that grows with the window. Its style is already as big as it has to be.
+    in property <float> part: 1;
     in property <[Entry]> entries;
     callback chosen(id: string);
+    private property <length> beside: Space.small * root.part;
 
-    height: root.style.size * 1.4;
-    preferred-width: words.preferred-width + Sizes.icon + Space.snug + 2 * Space.snug;
+    height: Sizes.title-menu * root.part;
+    preferred-width: words.preferred-width + Sizes.line + root.beside + Sizes.icon * root.part;
     min-width: 0;
     forward-focus: press;
     accessible-role: button;
@@ -25,29 +28,23 @@ export component TitleMenu inherits Rectangle {
     accessible-expanded: menu.is-open;
     accessible-action-default => { press.act(); }
 
-    // The words begin where the page does, so what's lit goes a little out of it.
-    Body {
-        x: -Space.snug;
-        width: parent.width + Space.snug;
-        border-radius: Sizes.field-corner;
-        background: Colours.shade(Colours.clear-shades, press.pointed || menu.is-open, press.pressed);
-    }
     words := Words {
         x: 0;
-        width: min(self.preferred-width, parent.width - Sizes.icon - 2 * Space.snug);
+        width: min(self.preferred-width + Sizes.line, parent.width - Sizes.icon * root.part - root.beside);
         text: root.text;
         style: root.style;
         horizontal-alignment: left;
         overflow: elide;
     }
     Icon {
-        x: words.width + Space.snug;
+        x: words.width + root.beside;
         shape: Icons.chevron-down;
-        color: Colours.text-mid;
+        size: Sizes.icon-small * root.part;
+        color: press.pointed ? Colours.text : Colours.text-mid;
         transform-rotation: menu.is-open ? 180deg : 0deg;
         animate transform-rotation { duration: Motion.flip; easing: ease-in-out-quad; }
     }
-    press := Press { corner: Sizes.field-corner; done => { menu.open(); } }
+    press := Press { corner: Space.small; done => { menu.open(); } }
     menu := PopMenu {
         name: root.name;
         entries: root.entries;
