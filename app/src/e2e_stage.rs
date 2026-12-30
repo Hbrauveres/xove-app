@@ -458,6 +458,27 @@ fn two_quick_clicks_on_a_small_one_watch_it() {
 }
 
 #[test]
+fn two_quick_clicks_on_the_button_of_a_small_one_add_only_that_one() {
+    let all = "BIA screen,LEO camera,RAFA screen,GIL screen,ANA screen,DAVI screen";
+    let room = room(all, &["BIA", "LEO", "RAFA", "GIL", "ANA", "DAVI"]);
+    room.window.window().set_size(LogicalSize::new(1280.0, 720.0));
+    settle();
+    goes(&room, of(&room, "Watch Davi's screen"));
+    settle();
+    let there = of(&room, "Watch Davi's screen side by side with the stage");
+    goes(&room, there);
+    settle();
+    for _ in 0..2 {
+        down(&room, there, LEFT);
+        up(&room, there, LEFT);
+        mock_elapsed_time(Duration::from_millis(100));
+        goes(&room, there);
+    }
+    settle();
+    assert_eq!(big(&room), ["BIA screen", "DAVI screen"]);
+}
+
+#[test]
 fn two_quick_clicks_on_the_one_over_the_stage_swap_it_once() {
     let room = room("BIA screen,BIA camera", &["BIA"]);
     let there = of(&room, "Their camera, over the stage");
@@ -602,6 +623,50 @@ fn the_keyboard_goes_on_from_the_stream_that_took_the_place() {
     // Also when it ends by itself.
     room.show(&now("LEO camera,BIA screen", &PEOPLE));
     assert!(is_on(&room, "Take Bia's screen out of multi-view"));
+}
+
+#[test]
+fn space_after_a_click_that_took_one_out_does_nothing_to_another() {
+    let room = many(ALL, &PEOPLE);
+    press(&room.window, "Full screen");
+    settle();
+    goes(&room, of(&room, "Leo's camera"));
+    settle();
+    click(&room, of(&room, "Take Leo's camera out of multi-view"));
+    settle();
+    assert_eq!(big(&room), ["BIA screen", "RAFA screen"]);
+    assert_eq!(ring(&room.window), None);
+    key(&room, Key::Space);
+    assert_eq!(big(&room), ["BIA screen", "RAFA screen"]);
+    key(&room, Key::Escape);
+    assert!(!room.window.get_filled());
+}
+
+#[test]
+fn space_after_a_click_on_a_small_one_opens_no_other() {
+    space_opens_no_other_after(1);
+}
+
+#[test]
+fn space_after_two_quick_clicks_on_a_small_one_opens_no_other() {
+    space_opens_no_other_after(2);
+}
+
+fn space_opens_no_other_after(clicks: usize) {
+    let room = room(ALL, &PEOPLE);
+    let there = of(&room, "Watch Leo's camera");
+    goes(&room, there);
+    settle();
+    for _ in 0..clicks {
+        down(&room, there, LEFT);
+        up(&room, there, LEFT);
+        mock_elapsed_time(Duration::from_millis(100));
+        goes(&room, there);
+    }
+    settle();
+    assert_eq!(big(&room), ["LEO camera"]);
+    key(&room, Key::Space);
+    assert_eq!(big(&room), ["LEO camera"], "{clicks} clicks");
 }
 
 #[test]
@@ -1032,6 +1097,38 @@ fn the_one_over_the_stage_is_inside_a_tall_stream_and_stays_in_when_the_window_s
             );
         }
     }
+}
+
+#[test]
+fn escape_puts_back_the_size_of_the_one_over_the_stage_and_only_that() {
+    let room = room("BIA screen,BIA camera", &["BIA"]);
+    press(&room.window, "Full screen");
+    settle();
+    let what = "Their camera, over the stage";
+    let [x, y, _, h] = place(&room.window, what);
+    let from = [x + 2.0, y + h - 2.0];
+    goes(&room, from);
+    settle();
+    let before = place(&room.window, what);
+    let watching = Watching::get(&room.window);
+    let kept = || {
+        let across = watching.get_corner_across();
+        (across, watching.get_corner_down(), watching.get_corner_size())
+    };
+    let was = kept();
+    takes(&room, from, [from[0] - 200.0, from[1] + 100.0], LEFT);
+    assert!(place(&room.window, what)[2] > before[2] + 50.0);
+    key(&room, Key::Escape);
+    assert!(room.window.get_filled());
+    // The same press doesn't pull it again.
+    goes(&room, [from[0] - 250.0, from[1] + 120.0]);
+    settle();
+    assert!((place(&room.window, what)[2] - before[2]).abs() < 30.0);
+    up(&room, [from[0] - 250.0, from[1] + 120.0], LEFT);
+    settle();
+    assert_eq!(kept(), was);
+    key(&room, Key::Escape);
+    assert!(!room.window.get_filled());
 }
 
 #[test]
