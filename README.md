@@ -112,9 +112,9 @@ It's a normal Windows window whose title bar is drawn by Xovê, so moving, snapp
 
 ## When it crashes
 
-It opens again by itself about a second later, where it was, and says nothing. When it was behind another program or in the taskbar, it comes back there. If it crashes again within a minute, opening it once more wouldn't help: then a screen says so, and waits for "Reopen Xovê".
+It opens again by itself about a second later, where it was, and says nothing, unless I was sharing my screen: then it says that my share ended, once it's back in the room, with a button to share again. When it was behind another program or in the taskbar, it comes back there. If it crashes again within a minute, opening it once more wouldn't help: then a screen says so, and waits for "Reopen Xovê".
 
-A program that crashed can't do any of that, so a second, hidden copy of Xovê waits for the first one to end (`app/src/watch.rs`). It takes about 4 MB and no processor. When Xovê ended by an error, that copy becomes the new Xovê. Closing Xovê, or ending it from the Task Manager, brings nothing back, not even when it crashes while it closes.
+A program that crashed can't do any of that, so a second, hidden copy of Xovê waits for the first one to end (`app/src/watch.rs`). It takes about 4 MB and no processor. When Xovê ended by an error, that copy becomes the new Xovê. It has heard which room I was in and whether I was sharing, and keeps that only in its memory. Closing Xovê, or ending it from the Task Manager, brings nothing back, not even when it crashes while it closes.
 
 Each crash is written on the PC, in `crash.txt`, and sent to nobody (`app/src/crash.rs`): the time, the error, and where in the code. The last 20 are kept. An error in any thread ends the program, so there's never a window that looks alive and isn't.
 
