@@ -1,6 +1,6 @@
 //! Which of a stream's tracks is asked for, and how big. A shared screen may come as two: `screen`, and `screen-low` for
 //! whatever is small and for a connection that can't keep up.
-use std::{collections::VecDeque, time::Duration};
+use std::{collections::VecDeque, ops::RangeInclusive, time::Duration};
 use tokio::time::Instant;
 
 /// The name a sharer gives the small one of a screen's two tracks.
@@ -53,6 +53,11 @@ const MOST_STILL: Duration = Duration::from_secs(1);
 const WITHIN: Duration = Duration::from_secs(6);
 /// How long the small track plays before the big one is tried again.
 const RESTS: Duration = Duration::from_secs(30);
+/// Where nothing moves, a browser sends the same picture again each second: Chrome's zero-hertz mode and its refresh of a
+/// screen, and Firefox's. One that comes about that long after the last is no stop.
+const RESENT: RangeInclusive<Duration> = Duration::from_millis(850)..=Duration::from_millis(1250);
+/// With no picture for this long, none is on its way. Well over what a browser leaves between two, even with one lost.
+const SILENT: Duration = Duration::from_secs(4);
 /// Pictures counted for how often they usually come.
 const USUAL: usize = 30;
 
@@ -64,6 +69,8 @@ pub struct Freezes {
     between: VecDeque<Duration>,
     still: VecDeque<(Instant, Duration)>,
     until: Option<Instant>,
+    /// It's behind because nothing came, not because it came late.
+    silent: bool,
 }
 
 /// As WebRTC counts it.
@@ -82,6 +89,7 @@ impl Freezes {
         };
         if let Some(usual) = self.usual()
             && is_late(gap, usual)
+            && !RESENT.contains(&gap)
         {
             self.still.push_back((at, gap));
         }
@@ -89,7 +97,9 @@ impl Freezes {
             self.between.pop_front();
         }
         self.between.push_back(gap);
-        self.count(at, Duration::ZERO);
+        if self.stood(at) > MOST_STILL {
+            self.is_behind(at, false);
+        }
     }
 
     /// Between two pictures: one that never comes would never be counted.
@@ -98,8 +108,8 @@ impl Freezes {
             return;
         };
         let gap = now.saturating_duration_since(last);
-        if is_late(gap, usual) {
-            self.count(now, gap);
+        if gap > SILENT && is_late(gap, usual) {
+            self.is_behind(now, true);
         }
     }
 
@@ -108,23 +118,35 @@ impl Freezes {
         self.between.iter().sum::<Duration>().checked_div(count)
     }
 
-    /// `more`: it stands still since then, and still does.
-    fn count(&mut self, at: Instant, more: Duration) {
+    /// For how long, of the last moments.
+    fn stood(&mut self, at: Instant) -> Duration {
         while self.still.front().is_some_and(|(when, _)| at - *when > WITHIN) {
             self.still.pop_front();
         }
-        if self.still.iter().map(|(_, gap)| *gap).sum::<Duration>() + more > MOST_STILL {
-            *self = Self {
-                until: Some(at + RESTS),
-                ..Self::default()
-            };
+        self.still.iter().map(|(_, gap)| *gap).sum()
+    }
+
+    fn is_behind(&mut self, at: Instant, silent: bool) {
+        *self = Self {
+            until: Some(at + RESTS),
+            silent,
+            ..Self::default()
+        };
+    }
+
+    /// The connection is lost: that's why nothing came, and says nothing about the track.
+    pub fn cut(&mut self) {
+        if self.silent {
+            *self = Self::default();
         }
+        self.start_over();
     }
 
     /// Another track, or a new connection: what came before says nothing about it.
     pub fn start_over(&mut self) {
         *self = Self {
             until: self.until,
+            silent: self.silent,
             ..Self::default()
         };
     }
@@ -187,18 +209,62 @@ mod tests {
         let (mut freezes, start) = (Freezes::default(), Instant::now());
         let at = play(&mut freezes, start, &[33; 60]);
         let after = |millis| at + Duration::from_millis(millis);
-        freezes.wait(after(900));
-        assert_eq!(freezes.behind_until(after(900)), None);
-        freezes.wait(after(1100));
-        assert!(freezes.behind_until(after(1100)).is_some());
+        freezes.wait(after(3900));
+        assert_eq!(freezes.behind_until(after(3900)), None);
+        freezes.wait(after(4100));
+        assert!(freezes.behind_until(after(4100)).is_some());
         // Tried again, and nothing came of it yet: that isn't another stop.
         freezes.wait(after(40_000));
         assert_eq!(freezes.behind_until(after(40_000)), None);
         // One that sends little is waited for longer.
         let mut slow = Freezes::default();
-        let at = play(&mut slow, start, &[1000; 20]);
-        slow.wait(at + Duration::from_millis(2900));
-        assert_eq!(slow.behind_until(at + Duration::from_millis(2900)), None);
+        let at = play(&mut slow, start, &[2000; 20]);
+        slow.wait(at + Duration::from_millis(5900));
+        assert_eq!(slow.behind_until(at + Duration::from_millis(5900)), None);
+    }
+
+    #[test]
+    fn a_page_from_a_browser_that_stops_moving_keeps_the_big_one() {
+        // As fast as it moves, then one picture a second, each a little early or late. It's looked at all the time.
+        for moving in [17, 33, 200] {
+            let (mut freezes, mut at) = (Freezes::default(), Instant::now());
+            let still = [1035, 1000, 960, 1080, 1010, 900, 1150, 1000].repeat(5);
+            for gap in vec![moving; 60].into_iter().chain(still) {
+                for look in (100..gap).step_by(100) {
+                    freezes.wait(at + Duration::from_millis(look));
+                }
+                at += Duration::from_millis(gap);
+                freezes.picture(at);
+                assert_eq!(freezes.behind_until(at), None, "{moving} ms, then {gap}");
+            }
+            // It moves again, and then freezes.
+            at = play(&mut freezes, at + Duration::from_millis(17), &[17; 60]);
+            at = play(&mut freezes, at + Duration::from_millis(17), &[17, 600, 17, 600]);
+            assert!(freezes.behind_until(at).is_some());
+        }
+    }
+
+    #[test]
+    fn a_lost_connection_is_no_stop() {
+        let (mut freezes, start) = (Freezes::default(), Instant::now());
+        let at = play(&mut freezes, start, &[33; 60]);
+        // It takes a while to be sure that it's lost.
+        let later = at + Duration::from_secs(5);
+        freezes.wait(later);
+        assert!(freezes.behind_until(later).is_some());
+        freezes.cut();
+        assert_eq!(freezes.behind_until(later), None);
+        let back = later + Duration::from_secs(10);
+        freezes.wait(back);
+        freezes.picture(back);
+        freezes.picture(back + Duration::from_millis(33));
+        assert_eq!(freezes.behind_until(back + Duration::from_millis(33)), None);
+        // Too much freezing before it was lost still counts.
+        let mut gaps = vec![17; 60];
+        gaps.extend([600, 17, 600]);
+        let at = play(&mut freezes, back + Duration::from_millis(50), &gaps);
+        freezes.cut();
+        assert!(freezes.behind_until(at).is_some());
     }
 
     #[test]

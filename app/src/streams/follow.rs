@@ -4,7 +4,7 @@ use super::{
     orders::{Order, Sent, Wanted, orders},
 };
 use livekit::{
-    PlatformAudio, Room, RoomEvent,
+    ConnectionState, PlatformAudio, Room, RoomEvent,
     publication::RemoteTrackPublication,
     track::{RemoteTrack, TrackDimension, TrackKind},
 };
@@ -90,6 +90,9 @@ impl Tracks {
         // In one order every time: they come from a map.
         all.sort_by(|(one, _), (other, _)| one.track.cmp(&other.track));
         let (sent, publications): (Vec<_>, Vec<_>) = all.into_iter().unzip();
+        if room.connection_state() != ConnectionState::Connected {
+            self.feeds.cut();
+        }
         let now = Instant::now();
         let orders = orders(&sent, wanted, |which| self.feeds.is_behind(which, now));
         for gone in self.decoding.keys().cloned().collect::<Vec<_>>() {

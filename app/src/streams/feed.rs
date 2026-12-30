@@ -171,6 +171,11 @@ impl Feeds {
         })
     }
 
+    /// The connection is lost, and no stream is to blame for its silence.
+    pub fn cut(&self) {
+        open(&self.0.freezes).values_mut().for_each(Freezes::cut);
+    }
+
     /// Only these are still there.
     pub fn keep(&self, still: impl Fn(&Which) -> bool) {
         let mine = open(&self.0.mine).which.clone();
@@ -527,8 +532,11 @@ pub mod tests {
         }
         feeds.came_at(&leo, "small", false, picture([1280, 720]), at);
         assert!(!feeds.is_behind(&bia, at + Duration::from_millis(500)));
-        let later = at + Duration::from_secs(2);
+        let later = at + Duration::from_secs(5);
         assert!(feeds.is_behind(&bia, later) && !feeds.is_behind(&leo, later));
+        // The connection was lost: that's why nothing came.
+        feeds.cut();
+        assert!(!feeds.is_behind(&bia, later + Duration::from_secs(5)));
     }
 
     #[test]
