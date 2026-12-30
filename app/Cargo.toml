@@ -9,7 +9,7 @@ publish.workspace = true
 workspace = true
 
 [dependencies]
-image = { version = "0.25", default-features = false, features = ["jpeg", "png"] }
+image = { version = "0.25", default-features = false, features = ["jpeg", "png", "webp"] }
 # Without `rustls`, only `ws://` is reached. The same certificates as the API's calls, in `core`.
 livekit = { version = "0.15.0", features = ["rustls-tls-webpki-roots"] }
 futures-util = { version = "0.3", default-features = false }

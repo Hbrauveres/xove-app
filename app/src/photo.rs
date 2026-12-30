@@ -1,6 +1,9 @@
 //! Reading a photo someone chose, away from the window: what it is, how big, upright as its camera says, and small enough
 //! to be shown.
-use image::{DynamicImage, ImageDecoder, ImageFormat, ImageReader, RgbaImage, metadata::Orientation};
+use image::{
+    DynamicImage, ImageDecoder, ImageFormat, ImageReader, RgbaImage, codecs::jpeg::JpegEncoder,
+    metadata::Orientation,
+};
 use slint::SharedPixelBuffer;
 use std::{fs::File, io::Cursor, io::Read, path::Path};
 use xove_core::{
@@ -10,7 +13,7 @@ use xove_core::{
 use xove_design::Picture;
 
 pub const TOO_BIG: &str = "An image can be up to 5 MB.";
-pub const NOT_A_PICTURE: &str = "That isn't a PNG or JPEG image.";
+pub const NOT_A_PICTURE: &str = "That isn't a PNG, JPEG or WebP image.";
 pub const TOO_LARGE: &str = "That image is too large.";
 pub const NOT_READ: &str = "That file can't be read.";
 /// A photo's short side, as it's shown: enough for the largest circle at the most zoom.
@@ -24,8 +27,14 @@ const MOST_BYTES: u64 = 512 * 1024 * 1024;
 pub const FACE: [u32; 2] = [256, 256];
 pub const BANNER: [u32; 2] = [880, 264];
 
+/// How good a photo is that's written again: the web app's.
+const GOOD: u8 = 92;
+
 pub struct Opened {
+    /// What it's sent as.
     pub kind: FileKind,
+    /// The whole photo written again, when the API doesn't take the file as it is.
+    pub redrawn: Option<Vec<u8>>,
     /// The photo's own size. What's shown is smaller.
     pub size: Photo,
     pub shown: Picture,
@@ -49,9 +58,8 @@ pub fn file(path: &Path) -> Result<Vec<u8>, &'static str> {
 
 /// Opens one by what's in it, whatever its name says.
 pub fn open(bytes: &[u8]) -> Result<Opened, &'static str> {
-    let kind = match image::guess_format(bytes) {
-        Ok(ImageFormat::Png) => FileKind::Png,
-        Ok(ImageFormat::Jpeg) => FileKind::Jpeg,
+    let format = match image::guess_format(bytes) {
+        Ok(format @ (ImageFormat::Png | ImageFormat::Jpeg | ImageFormat::WebP)) => format,
         _ => return Err(NOT_A_PICTURE),
     };
     let reader = ImageReader::new(Cursor::new(bytes)).with_guessed_format();
@@ -64,11 +72,22 @@ pub fn open(bytes: &[u8]) -> Result<Opened, &'static str> {
         return Err(TOO_LARGE);
     }
     // The API turns only a JPEG, and the square is measured on the photo as it has it.
-    let turned = match kind {
-        FileKind::Jpeg => decoder.orientation().unwrap_or(Orientation::NoTransforms),
-        FileKind::Png => Orientation::NoTransforms,
+    // A WebP is written again as it's seen.
+    let turned = match format {
+        ImageFormat::Png => Orientation::NoTransforms,
+        _ => decoder.orientation().unwrap_or(Orientation::NoTransforms),
     };
     let image = DynamicImage::from_decoder(decoder).map_err(|_| NOT_A_PICTURE)?;
+    let (kind, redrawn) = match format {
+        ImageFormat::Png => (FileKind::Png, None),
+        ImageFormat::Jpeg => (FileKind::Jpeg, None),
+        _ => {
+            let mut upright = image.clone();
+            upright.apply_orientation(turned);
+            let (kind, bytes) = written_again(upright)?;
+            (kind, Some(bytes))
+        }
+    };
     let (short, long) = (width.min(height), width.max(height));
     let part = (f64::from(SHOWN) / f64::from(short)).min(f64::from(LONGEST) / f64::from(long));
     // Smaller first: turning it is then quick.
@@ -89,9 +108,29 @@ pub fn open(bytes: &[u8]) -> Result<Opened, &'static str> {
     let (width, height) = if lying { (height, width) } else { (width, height) };
     Ok(Opened {
         kind,
+        redrawn,
         size: Photo { width, height },
         shown: points(shown),
     })
+}
+
+/// As the API takes one: a JPEG, or a PNG when something can be seen through it.
+fn written_again(image: DynamicImage) -> Result<(FileKind, Vec<u8>), &'static str> {
+    let mut bytes = Cursor::new(Vec::new());
+    let clear = image.color().has_alpha() && image.to_rgba8().pixels().any(|point| point.0[3] < u8::MAX);
+    let (kind, written) = if clear {
+        (FileKind::Png, image.write_to(&mut bytes, ImageFormat::Png))
+    } else {
+        let encoder = JpegEncoder::new_with_quality(&mut bytes, GOOD);
+        (FileKind::Jpeg, image.into_rgb8().write_with_encoder(encoder))
+    };
+    written.map_err(|_| NOT_READ)?;
+    let bytes = bytes.into_inner();
+    // The API would refuse it.
+    if bytes.len() as u64 > LARGEST_FILE {
+        return Err(TOO_LARGE);
+    }
+    Ok((kind, bytes))
 }
 
 /// The part of a photo that a frame holds, as large as it's drawn at most. Of a banner, only what's in sight: the web's
@@ -230,6 +269,92 @@ mod tests {
         let first = opened.shown.as_slice()[0];
         let last = *opened.shown.as_slice().last().unwrap();
         assert!(first.r > 200 && last.b > 200, "its left is at the top");
+    }
+
+    /// The same WebP, as from a camera that was held on its side. This app writes only the simple kind.
+    fn webp_on_its_side(image: &DynamicImage) -> Vec<u8> {
+        let simple = encoded(image, ImageFormat::WebP);
+        let exif = b"MM\0\x2a\0\0\0\x08\0\x01\x01\x12\0\x03\0\0\0\x01\0\x06\0\0\0\0\0\0";
+        let part = |name: &[u8], data: &[u8]| {
+            let mut part = name.to_vec();
+            part.extend((data.len() as u32).to_le_bytes());
+            part.extend(data);
+            part
+        };
+        let mut sides = vec![0x08, 0, 0, 0];
+        for side in [image.width(), image.height()] {
+            sides.extend(&(side - 1).to_le_bytes()[..3]);
+        }
+        let mut inside = b"WEBP".to_vec();
+        inside.extend(part(b"VP8X", &sides));
+        inside.extend(&simple[12..]);
+        inside.extend(part(b"EXIF", exif));
+        part(b"RIFF", &inside)
+    }
+
+    #[test]
+    fn a_webp_is_written_again_as_what_the_api_takes() {
+        let whole = open(&encoded(&halves(300, 150), ImageFormat::WebP)).unwrap();
+        assert_eq!(whole.kind, FileKind::Jpeg);
+        let sent = image::load_from_memory_with_format(&whole.redrawn.unwrap(), ImageFormat::Jpeg).unwrap();
+        assert_eq!((sent.width(), sent.height()), (300, 150));
+        assert_eq!((whole.size.width, whole.shown.width()), (300, 300));
+        assert!(sent.to_rgb8()[(10, 10)].0[0] > 200 && sent.to_rgb8()[(290, 10)].0[2] > 200);
+
+        // One that can be seen through stays so.
+        let mut clear = halves(20, 10).into_rgba8();
+        clear[(3, 3)].0[3] = 0;
+        let opened = open(&encoded(&clear.into(), ImageFormat::WebP)).unwrap();
+        assert_eq!(opened.kind, FileKind::Png);
+        let sent = image::load_from_memory_with_format(&opened.redrawn.unwrap(), ImageFormat::Png).unwrap();
+        assert_eq!(
+            (sent.to_rgba8()[(3, 3)].0[3], sent.to_rgba8()[(4, 3)].0[3]),
+            (0, 255)
+        );
+
+        // What the API takes is sent as it is.
+        for format in [ImageFormat::Png, ImageFormat::Jpeg] {
+            assert_eq!(open(&encoded(&halves(20, 10), format)).unwrap().redrawn, None);
+        }
+    }
+
+    #[test]
+    fn a_webp_taken_on_its_side_is_sent_upright() {
+        let opened = open(&webp_on_its_side(&halves(200, 100))).unwrap();
+        assert_eq!((opened.size.width, opened.size.height), (100, 200));
+        let sent = image::load_from_memory(&opened.redrawn.unwrap()).unwrap();
+        assert_eq!((sent.width(), sent.height()), (100, 200));
+        assert!(sent.to_rgb8()[(50, 5)].0[0] > 200, "its left is at the top");
+        assert!(opened.shown.as_slice()[0].r > 200);
+    }
+
+    /// A panic in any thread would end the program.
+    #[test]
+    fn a_broken_webp_is_only_refused() {
+        let whole = webp_on_its_side(&DynamicImage::from(RgbImage::from_fn(24, 16, |x, y| {
+            Rgb([(x * 37 % 256) as u8, (y * 91 % 256) as u8, (x * y % 256) as u8])
+        })));
+        assert!(open(&whole).is_ok());
+        for end in 0..whole.len() {
+            let _ = open(&whole[..end]);
+        }
+        for at in 0..whole.len() {
+            for other in [0x00, 0x7f, 0xff, whole[at] ^ 0x01, whole[at] ^ 0x80] {
+                let mut broken = whole.clone();
+                broken[at] = other;
+                let _ = open(&broken);
+            }
+        }
+        assert_eq!(open(&whole[..60]).err(), Some(NOT_A_PICTURE));
+        assert_eq!(open(b"RIFF\x04\0\0\0WEBP").err(), Some(NOT_A_PICTURE));
+        // It says it's 16 384 by 16 384, more than any photo may have.
+        let mut huge = whole;
+        huge[24..30].fill(0xff);
+        huge[26] = 0x00;
+        huge[29] = 0x00;
+        huge[25] = 0x3f;
+        huge[28] = 0x3f;
+        assert_eq!(open(&huge).err(), Some(TOO_LARGE));
     }
 
     #[test]

@@ -58,7 +58,7 @@ export component PlacePicture inherits VerticalLayout {
             wanted => { PictureEditor.choose(); }
         }
         hint := Words {
-            text: root.filled ? @tr("Click and drag to adjust") : @tr("PNG or JPEG, up to 5 MB");
+            text: root.filled ? @tr("Click and drag to adjust") : @tr("PNG, JPEG or WebP, up to 5 MB");
             style: Type.sized(Type.column-text, root.part);
             color: Colours.text-mid;
             accessible-role: AccessibleRole.text;
