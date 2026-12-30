@@ -2,6 +2,7 @@
 //! light around it, and gives it to the window. It all happens on the window's thread, and takes a fraction of a
 //! millisecond: the work itself is the graphics card's.
 use super::{
+    arrival::{Around, Arrival},
     card::{Bridge, Card, Round},
     decoder::{Picture, What, coloured},
     feed::Feeds,
@@ -17,8 +18,8 @@ use std::{
     },
     time::{Duration, Instant},
 };
-use xove_core::{tiles, view::Which};
-use xove_design::{Lights, Lit};
+use xove_core::{look::Cover, tiles, view::Which};
+use xove_design::{Along, Arrivals, Arriving, Lights, Lit, SeenStream};
 
 /// The small ones wait this long for each other: every one that comes alone would draw the window once more.
 const TOGETHER: Duration = Duration::from_millis(25);
@@ -44,14 +45,35 @@ pub struct Shown {
     /// The room it has, in the screen's points: the picture is the biggest one that fits.
     pub room: [u32; 2],
     pub lit: bool,
+    /// I only look into its room: never its picture.
+    pub covered: bool,
+    /// Where it is in the window, for its squares to be on the cloth's lines, and how big each is.
+    pub at: [f32; 2],
+    pub cell: f32,
+    pub corner: f32,
+    /// How far over it the window's own bar is.
+    pub above: f32,
+    /// It comes where nothing was.
+    pub opens: bool,
+}
+
+/// One takes another's place, from where it was pressed: a part of the place's width and height.
+#[derive(Clone, Debug, PartialEq)]
+pub struct Swap {
+    pub before: Spot,
+    pub now: Spot,
+    pub from: [f32; 2],
 }
 
 /// What's new for a place.
+#[derive(Default)]
 pub struct New {
-    pub picture: Image,
+    pub picture: Option<Image>,
     /// As it's sent, for its shape.
     pub size: [u32; 2],
     pub light: Option<Image>,
+    /// Its squares, over all of its place. An empty one: they're gone.
+    pub squares: Option<Image>,
 }
 
 #[derive(Default)]
@@ -63,11 +85,46 @@ struct Place {
     lit_at: Option<Instant>,
     /// What it shows, and since when: with no other picture, its light still goes the rest of the way.
     last: Option<(wgpu::Texture, Instant)>,
+    /// Its newest picture on the card.
+    came: Option<SeenStream>,
+    /// On its way from squares to its picture. None: it's all there.
+    arrives: Option<Arrives>,
 }
+
+struct Arrives {
+    arrival: Arrival,
+    made: Option<Arriving>,
+    /// The one before it, and where the press was.
+    before: Option<SeenStream>,
+    from: [f32; 2],
+    /// As it was drawn, and whether there's a new picture since.
+    drawn: Option<Along>,
+    fresh: bool,
+}
+
+impl Arrives {
+    fn new(arrival: Arrival) -> Self {
+        Self {
+            arrival,
+            made: None,
+            before: None,
+            from: [0.5; 2],
+            drawn: None,
+            fresh: true,
+        }
+    }
+}
+
+/// How big a waiting square is, of the most it can be: on the stage, and in the small ones.
+const WAITS: f32 = 0.8;
+const WAITS_SMALL: f32 = 0.608;
 
 struct Drawing {
     bridge: Bridge,
     lights: Lights,
+    arrivals: Arrivals,
+    /// The covers, as the card has them.
+    covers: HashMap<Which, wgpu::Texture>,
 }
 
 type Show = Box<dyn Fn(&Spot, New)>;
@@ -82,6 +139,10 @@ struct Inner {
     places: RefCell<HashMap<Spot, Place>>,
     /// The picture each stream shows now: a place that changes its size needs it again.
     now: RefCell<HashMap<Which, Picture>>,
+    covers: RefCell<HashMap<Which, Cover>>,
+    /// How big the words over the stage are, while there are any.
+    words: Cell<Option<[f32; 2]>>,
+    stepped: Cell<Option<Instant>>,
     show: RefCell<Option<Show>>,
     again: RefCell<Option<Again>>,
     settles: Timer,
@@ -104,6 +165,9 @@ impl Screen {
             drawing: RefCell::default(),
             places: RefCell::default(),
             now: RefCell::default(),
+            covers: RefCell::default(),
+            words: Cell::default(),
+            stepped: Cell::default(),
             show: RefCell::default(),
             again: RefCell::default(),
             settles: Timer::default(),
@@ -143,13 +207,18 @@ impl Screen {
             Some(Drawing {
                 bridge,
                 lights: Lights::new(device, queue),
+                arrivals: Arrivals::new(device, queue),
+                covers: HashMap::new(),
             })
         });
         self.0
             .feeds
             .draw_on(made.as_ref().map(|made| made.bridge.card().clone()));
         for place in self.0.places.borrow_mut().values_mut() {
-            (place.round, place.lit, place.last) = (None, None, None);
+            (place.round, place.lit, place.last, place.came) = (None, None, None, None);
+            place.arrives = made
+                .as_ref()
+                .map(|_| Arrives::new(Arrival::waiting(false, false)));
         }
         self.0.now.borrow_mut().clear();
         *self.0.drawing.borrow_mut() = made;
@@ -165,13 +234,45 @@ impl Screen {
     }
 
     /// Where streams are shown now, and how big. A place that isn't here any more lets go of what it had.
-    pub fn wants(&self, wanted: &[(Spot, Shown)]) {
+    pub fn wants(&self, wanted: &[(Spot, Shown)], swap: Option<&Swap>) {
+        let on_card = self.0.drawing.borrow().is_some();
+        let covers = self.0.covers.borrow();
+        let mut plain = Vec::new();
         let changed: Vec<Spot> = {
             let mut places = self.0.places.borrow_mut();
+            let mut before = swap.and_then(|swap| places.remove(&swap.before).map(|place| (swap, place)));
             places.retain(|spot, _| wanted.iter().any(|(one, _)| one == spot));
             let mut changed = Vec::new();
             for (spot, shown) in wanted {
+                let there = places.contains_key(spot);
                 let place = places.entry(spot.clone()).or_default();
+                if !there && on_card {
+                    let has_cover = covers.contains_key(&spot.which);
+                    let mut arrives = Arrives::new(Arrival::waiting(has_cover, shown.opens));
+                    // There's always a picture: the small one's, if it has one.
+                    let has = self.0.now.borrow().contains_key(&spot.which) && !shown.covered;
+                    match before.take_if(|(swap, _)| swap.now == *spot && has) {
+                        Some((swap, last)) if last.came.is_some() => {
+                            arrives.arrival = Arrival::swapping();
+                            (arrives.before, arrives.from) = (last.came, swap.from);
+                            (place.lit, place.lit_at) = (last.lit, last.lit_at);
+                            place.arrives = Some(arrives);
+                        }
+                        // One that plays already only gets another place, where another one's squares may still be.
+                        _ if has => plain.push(spot.clone()),
+                        _ => place.arrives = Some(arrives),
+                    }
+                }
+                // I'm out of its room: covered again.
+                if there && on_card && shown.covered && !place.shown.covered {
+                    *place = Place {
+                        arrives: Some(Arrives::new(Arrival::waiting(
+                            covers.contains_key(&spot.which),
+                            false,
+                        ))),
+                        ..Place::default()
+                    };
+                }
                 if place.shown != *shown {
                     place.shown = *shown;
                     changed.push(spot.clone());
@@ -183,7 +284,151 @@ impl Screen {
         self.0.feeds.are_shown(spots.collect());
         let mut now = self.0.now.borrow_mut();
         now.retain(|which, _| wanted.iter().any(|(spot, _)| spot.which == *which));
+        drop(covers);
+        if let Some(show) = &*self.0.show.borrow() {
+            for spot in &plain {
+                let squares = Some(Image::default());
+                show(
+                    spot,
+                    New {
+                        squares,
+                        ..New::default()
+                    },
+                );
+            }
+        }
         self.draw(&now, &changed);
+        drop(now);
+        self.draw_again();
+    }
+
+    /// What's known of streams I don't see: all of them.
+    pub fn covers(&self, covers: HashMap<Which, Cover>) {
+        if *self.0.covers.borrow() == covers {
+            return;
+        }
+        if let Some(drawing) = &mut *self.0.drawing.borrow_mut() {
+            drawing.covers.clear();
+        }
+        for (spot, place) in &mut *self.0.places.borrow_mut() {
+            if let Some(arrives) = &mut place.arrives {
+                arrives.arrival.has_cover(covers.contains_key(&spot.which));
+                arrives.fresh = true;
+            }
+        }
+        *self.0.covers.borrow_mut() = covers;
+        self.draw_again();
+    }
+
+    /// How big the words over the stage are, in the screen's points.
+    pub fn words(&self, words: Option<[f32; 2]>) {
+        if self.0.words.replace(words) != words {
+            self.draw_again();
+        }
+    }
+
+    fn draw_again(&self) {
+        let arrives = self
+            .0
+            .places
+            .borrow()
+            .values()
+            .any(|place| place.arrives.is_some());
+        if arrives && let Some(again) = &*self.0.again.borrow() {
+            again();
+        }
+    }
+
+    /// Before each frame: what's in squares goes on. Whether it wants another one.
+    pub fn step(&self) -> bool {
+        let this = &self.0;
+        let at = Instant::now();
+        let mut new = Vec::new();
+        let mut goes_on = false;
+        {
+            let mut drawing = this.drawing.borrow_mut();
+            let Some(Drawing { arrivals, covers, .. }) = &mut *drawing else {
+                return false;
+            };
+            let mut places = this.places.borrow_mut();
+            // After a while with nothing moving, it goes on from where it was.
+            let by = this.stepped.take().map_or(Duration::ZERO, |last| at - last);
+            for (spot, place) in &mut *places {
+                let Some(arrives) = &mut place.arrives else {
+                    continue;
+                };
+                let shown = place.shown;
+                if shown.room.contains(&0) {
+                    continue;
+                }
+                let around = Around {
+                    covered: shown.covered,
+                    words: this.words.get().filter(|_| spot.big),
+                    seen: place.came.is_some(),
+                    still: this.still.get(),
+                };
+                goes_on |= arrives
+                    .arrival
+                    .advance(by.min(Duration::from_millis(100)), around);
+                if arrives.arrival.is_whole() {
+                    place.arrives = None;
+                    new.push((spot.clone(), Image::default()));
+                    continue;
+                }
+                let arrival = &arrives.arrival;
+                let along = Along {
+                    size: shown.room,
+                    at: shown.at,
+                    cell: shown.cell.max(2.0),
+                    far: arrival.far,
+                    live: arrival.live,
+                    open: arrival.open,
+                    hole: arrival.hole,
+                    waits: if spot.big { WAITS } else { WAITS_SMALL },
+                    swap: arrival.swap,
+                    words: arrival.words,
+                    from: arrives.from,
+                    corner: shown.corner,
+                };
+                // Covered, or with no picture yet, it stands still, and isn't drawn again.
+                if arrives.drawn == Some(along) && !std::mem::take(&mut arrives.fresh) {
+                    continue;
+                }
+                arrives.drawn = Some(along);
+                arrives.fresh = false;
+                if let Some(cover) = this.covers.borrow().get(&spot.which) {
+                    let size = [Cover::WIDE as u32, Cover::TALL as u32];
+                    covers
+                        .entry(spot.which.clone())
+                        .or_insert_with(|| arrivals.cover(cover.colours(), size));
+                }
+                let seen = place.came.as_ref().filter(|_| !shown.covered);
+                let made = arrivals.draw(
+                    &mut arrives.made,
+                    &along,
+                    covers.get(&spot.which),
+                    seen,
+                    arrives.before.as_ref(),
+                );
+                if let Some(made) = made {
+                    new.push((spot.clone(), made));
+                }
+            }
+        }
+        this.stepped.set(goes_on.then_some(at));
+        if let Some(show) = &*this.show.borrow() {
+            for (spot, squares) in new {
+                let squares = Some(squares);
+                show(
+                    &spot,
+                    New {
+                        squares,
+                        ..New::default()
+                    },
+                );
+            }
+        }
+        goes_on
     }
 
     /// Takes what's new, once the small ones have waited for each other.
@@ -241,6 +486,9 @@ impl Screen {
             let (Some(place), Some(picture)) = (places.get_mut(spot), now.get(&spot.which)) else {
                 continue;
             };
+            if place.shown.covered {
+                continue;
+            }
             let to = inside(picture.size, place.shown.room);
             match (&picture.what, &mut *drawing) {
                 (what @ (What::OnCard(_) | What::Mine(_)), Some(drawing)) => {
@@ -269,21 +517,45 @@ impl Screen {
         }
         let at = Instant::now();
         let mut new = Vec::new();
+        let mut fresh = false;
         for (spot, size, one) in made {
             let Some(place) = places.get_mut(spot) else {
                 continue;
             };
+            let mut squares = None;
             let (picture, light) = match one {
-                Made::InMemory(picture) => (Ok(picture), None),
+                Made::InMemory(picture) => {
+                    // The card can't draw squares out of it: it's there at once.
+                    squares = place.arrives.take().map(|_| Image::default());
+                    (Ok(picture), None)
+                }
                 Made::OnCard(texture) => {
+                    let seen = SeenStream {
+                        picture: texture.clone(),
+                        size,
+                    };
+                    let is_first = place.came.replace(seen).is_none();
+                    if let Some(arrives) = &mut place.arrives {
+                        arrives.fresh = true;
+                        fresh = true;
+                        if is_first {
+                            this.stepped.set(None);
+                        }
+                    }
+                    let glows =
+                        place.shown.lit && place.arrives.as_ref().is_none_or(|one| one.arrival.is_lit());
+                    let above = place.shown.above / to_wide(size, place.shown.room);
                     let still = this.still.get();
                     let often = if still { STILL_LIGHTS } else { LIGHTS };
                     let since = place.lit_at.map_or(Duration::MAX, |last| at - last);
                     let light = match &*drawing {
-                        Some(drawing) if place.shown.lit && since >= often => {
+                        Some(drawing) if glows && since >= often => {
                             place.lit_at = Some(at);
                             place.last = Some((texture.clone(), at));
-                            drawing.lights.draw(&mut place.lit, &texture, since, still)
+                            let has = place.lit.is_some();
+                            let light = drawing.lights.draw(&mut place.lit, &texture, above, since, still);
+                            // One it took over from another stream is new here.
+                            light.or_else(|| place.lit.as_ref().filter(|_| has && is_first)?.picture())
                         }
                         _ => None,
                     };
@@ -291,7 +563,16 @@ impl Screen {
                 }
             };
             if let Ok(picture) = picture {
-                new.push((spot, New { picture, size, light }));
+                let picture = Some(picture);
+                new.push((
+                    spot,
+                    New {
+                        picture,
+                        size,
+                        light,
+                        squares,
+                    },
+                ));
             }
         }
         let lit = places
@@ -308,6 +589,9 @@ impl Screen {
             for (spot, new) in new {
                 show(spot, new);
             }
+        }
+        if fresh && let Some(again) = &*this.again.borrow() {
+            again();
         }
     }
 
@@ -331,7 +615,9 @@ impl Screen {
                 goes_on = true;
                 let since = place.lit_at.map_or(SETTLES, |last| at - last);
                 if since >= if still { STILL_LIGHTS } else { SETTLES } {
-                    drawing.lights.draw(&mut place.lit, texture, since, still);
+                    let size = place.came.as_ref().map_or([16, 9], |came| came.size);
+                    let above = place.shown.above / to_wide(size, place.shown.room);
+                    drawing.lights.draw(&mut place.lit, texture, above, since, still);
                     place.lit_at = Some(at);
                     drew = true;
                 }
@@ -351,6 +637,12 @@ enum Made {
     InMemory(Image),
 }
 
+/// How wide a picture is in its place.
+fn to_wide(size: [u32; 2], room: [u32; 2]) -> f32 {
+    let shape = size[0].max(1) as f32 / size[1].max(1) as f32;
+    tiles::fit(room.map(|side| side as f32), shape)[0].max(1.0)
+}
+
 /// The biggest picture of this shape inside that room. It's never bigger than it came: the window makes it bigger, and
 /// that costs nothing.
 fn inside(size: [u32; 2], room: [u32; 2]) -> [u32; 2] {
@@ -361,7 +653,62 @@ fn inside(size: [u32; 2], room: [u32; 2]) -> [u32; 2] {
 
 #[cfg(test)]
 mod tests {
-    use super::*;
+    use super::{
+        super::{card::tests::drawing, feed::tests::grey},
+        *,
+    };
+
+    #[test]
+    fn a_picture_the_processor_made_is_never_under_squares() {
+        let Some((device, queue)) = drawing() else {
+            println!("no graphics card here");
+            return;
+        };
+        let feeds = Feeds::default();
+        let screen = Screen::new(&feeds);
+        // This thread ends, and nothing here waits to be told.
+        OPEN.set(None);
+        screen.draw_on(Some((&device, &queue)));
+        let covered: Rc<RefCell<HashMap<Spot, bool>>> = Rc::default();
+        let pictures = Rc::new(Cell::new(0));
+        let (told, count) = (covered.clone(), pictures.clone());
+        let show = move |spot: &Spot, new: New| {
+            if let Some(squares) = new.squares {
+                told.borrow_mut().insert(spot.clone(), squares.size().width > 0);
+            }
+            count.set(count.get() + u32::from(new.picture.is_some()));
+        };
+        screen.on_show(show, || {});
+        let spot = |code: &str, big| Spot {
+            which: Which::new(code, xove_core::room::Kind::Screen),
+            big,
+        };
+        let (bia, leo, leos_small) = (spot("BIA", true), spot("LEO", true), spot("LEO", false));
+        let shown = Shown {
+            room: [320, 180],
+            cell: 10.0,
+            ..Shown::default()
+        };
+        screen.wants(&[(bia.clone(), shown), (leos_small.clone(), shown)], None);
+        screen.step();
+        assert!(covered.borrow()[&bia] && covered.borrow()[&leos_small]);
+
+        grey(&feeds, &leo.which, [32, 18]);
+        screen.look();
+        screen.step();
+        assert_eq!(pictures.get(), 1);
+        assert!(!covered.borrow()[&leos_small]);
+
+        // Leo's takes the place of Bia's, which never came: her squares were still there.
+        let swap = Swap {
+            before: bia,
+            now: leo.clone(),
+            from: [0.5; 2],
+        };
+        screen.wants(&[(leo.clone(), shown), (leos_small, shown)], Some(&swap));
+        screen.step();
+        assert_eq!(covered.borrow().get(&leo), Some(&false));
+    }
 
     #[test]
     fn a_picture_is_as_big_as_its_place_and_keeps_its_shape() {

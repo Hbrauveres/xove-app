@@ -1,0 +1,20 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="-28 -28 130 130">
+  <!-- Around a live face, at its brightest: its light, near and far, the tube, then what burns inside it. -->
+  <defs>
+    <filter id="near" filterUnits="userSpaceOnUse" x="-28" y="-28" width="130" height="130"><feGaussianBlur stdDeviation="2"/></filter>
+    <filter id="wide" filterUnits="userSpaceOnUse" x="-28" y="-28" width="130" height="130"><feGaussianBlur stdDeviation="6"/></filter>
+    <filter id="far" filterUnits="userSpaceOnUse" x="-28" y="-28" width="130" height="130"><feGaussianBlur stdDeviation="12"/></filter>
+    <mask id="out" maskUnits="userSpaceOnUse" x="-28" y="-28" width="130" height="130"><path d="M-28 -28H102V102H-28ZM0 37a37 37 0 1 0 74 0a37 37 0 1 0 -74 0Z" fill="#fff" fill-rule="evenodd"/></mask>
+    <mask id="in" maskUnits="userSpaceOnUse" x="-28" y="-28" width="130" height="130"><circle cx="37" cy="37" r="34.4" fill="#fff"/></mask>
+  </defs>
+  <g mask="url(#out)">
+    <circle cx="37" cy="37" r="37" fill="#ff1e33" opacity=".35" filter="url(#far)"/>
+    <circle cx="37" cy="37" r="37" fill="#ff1e33" opacity=".6" filter="url(#wide)"/>
+    <circle cx="37" cy="37" r="37" fill="#ff1e33" filter="url(#near)"/>
+  </g>
+  <g mask="url(#in)"><path d="M-28 -28H102V102H-28ZM2.6 37a34.4 34.4 0 1 0 68.8 0a34.4 34.4 0 1 0 -68.8 0Z" fill="#ff1e33" fill-rule="evenodd" filter="url(#near)"/></g>
+  <g fill="none">
+    <circle cx="37" cy="37" r="35.7" stroke="#ff2437" stroke-width="2.6"/>
+    <circle cx="37" cy="37" r="35.7" stroke="#ffb9bb"/>
+  </g>
+</svg>

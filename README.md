@@ -2,7 +2,7 @@
 
 [Xovê](https://xove.app) is a private place where invited friends share their screens and cameras and watch each other. This is its desktop app: a Windows program written in Rust, with no web page inside.
 
-**It's being built, screen by screen.** You sign in with your own browser, see your rooms, go into one and watch what is shared there. Sharing comes next.
+**It's being built, screen by screen.** You sign in with your own browser, see your rooms, look into one, join it, watch what is shared there and share your own screen.
 
 ## The parts
 
@@ -25,7 +25,7 @@ Nothing is asked on a timer. `core/src/live.rs` opens the API's event stream, wh
 - **A cut** (or a minute of silence) keeps the last picture, marked as out of date, and tries again after 1, 2, 4… seconds, at most 30. The next full picture replaces everything.
 - **An ended session** goes back to signing in and stops asking. A new one starts from nothing, in the same window.
 - **"Is this you?"** comes first when the API asks for it. The events aren't followed before the answer, because following them is being here.
-- **A seat** is asked for only when the person chooses a room, and again only if the API forgot it. A person is in one room at a time: choosing another leaves the first, and what the first still says is ignored. When another Xovê of theirs goes into another room, this one steps back.
+- **A seat** is asked for only when the person joins a room, and again only if the API forgot it. A person is in one room at a time: joining another leaves the first, and what the first still says is ignored. When another Xovê of theirs goes into another room, this one steps back.
 - **While it opens** (`Now::opening`), the window says that there's no connection, and when it tries again. Once it has loaded, a cut never brings that screen back.
 - **What this version doesn't know** in an event is ignored.
 
@@ -61,7 +61,9 @@ Someone new asks to join, with a message or none, and waits for an admin's answe
 
 Someone new can put an invite in their request for access. After their profile, the room it was for opens by itself.
 
-Choosing a room shows its page and goes in. Home shows over the room I'm in, and doesn't leave it.
+Choosing a room shows its page without going in; "Join room" there does. Home, or another room, shows over the room I'm in, and doesn't leave it.
+
+**A room from outside** is read from the API (`core/src/look.rs`) when it opens, and again when its `version` changes: who is there, who is live, how many wait, and each stream's cover. A cover is 32 × 18 colours, and the PC that shares makes it (`app/src/sharing/sharer.rs`), so nobody outside gets a stream. `app/src/room/outside.rs` turns that into the same room page.
 
 ## Inside a room
 

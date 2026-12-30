@@ -66,6 +66,8 @@ pub fn open(
 ) -> Result<(), slint::EventLoopError> {
     let background = background_of!(window);
     if let Some(videos) = videos.cloned() {
+        let steps = videos.clone();
+        background.before(move || steps.step());
         background.on_card(move |card| videos.draw_on(card));
     }
     settings::follow(

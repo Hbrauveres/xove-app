@@ -232,12 +232,12 @@ fn home_puts_each_room_in_the_part_that_says_what_happens_in_it() {
     let open = Open::with(vec![room("Sofa"), games(3, true)]);
     let parts = || ["Live now", "Hanging around", "Offline"].map(|part| open.there(part));
     assert_eq!(parts(), [true, false, true]);
-    assert!(open.top("Live now") < open.top("Enter Games"));
-    assert!(open.top("Enter Games") < open.top("Offline"));
-    assert!(open.top("Offline") < open.top("Enter Sofa"));
+    assert!(open.top("Live now") < open.top("Open Games"));
+    assert!(open.top("Open Games") < open.top("Offline"));
+    assert!(open.top("Offline") < open.top("Open Sofa"));
     let who = |name| open.piece(name).accessible_description().unwrap();
-    assert_eq!(who("Enter Games"), "Someone is live. 3 people are here");
-    assert_eq!(who("Enter Sofa"), "Nobody is here");
+    assert_eq!(who("Open Games"), "Someone is live. 3 people are here");
+    assert_eq!(who("Open Sofa"), "Nobody is here");
 
     // The stream ends, and then everyone leaves.
     open.window.get_rooms().set_row_data(1, games(3, false));
@@ -246,7 +246,7 @@ fn home_puts_each_room_in_the_part_that_says_what_happens_in_it() {
     open.window.get_rooms().set_row_data(1, games(0, false));
     open.plan();
     assert_eq!(parts(), [false, false, true]);
-    let [sofa, games] = ["Enter Sofa", "Enter Games"].map(|name| card(&open, name));
+    let [sofa, games] = ["Open Sofa", "Open Games"].map(|name| card(&open, name));
     assert!(sofa.0 == games.0 && sofa.1 < games.1, "side by side");
 }
 
@@ -264,7 +264,7 @@ fn live_cards_fill_their_row_and_a_row_is_never_past_the_box_beside_it() {
         open.plan();
         let ends: Vec<_> = (0..many)
             .map(|number| {
-                let card = open.piece(&format!("Enter Room {number}"));
+                let card = open.piece(&format!("Open Room {number}"));
                 card.absolute_position().x + card.size().width
             })
             .collect();
@@ -285,7 +285,7 @@ fn the_window_changing_size_never_makes_the_cards_glide() {
     let open = Open::with(vec![live, room("Sofa")]);
     set_motion_preference(MotionPreference::NoPreference);
     let place = || {
-        let card = open.piece("Enter Sofa");
+        let card = open.piece("Open Sofa");
         (card.absolute_position().y, card.size().width)
     };
     let before = place();
@@ -307,7 +307,7 @@ fn the_window_changing_size_never_makes_the_cards_glide() {
 fn a_card_takes_its_time_to_its_new_place() {
     let open = Open::with(vec![room("Sofa"), room("Games")]);
     set_motion_preference(MotionPreference::NoPreference);
-    let place = || open.piece("Enter Games").size().width;
+    let place = || open.piece("Open Games").size().width;
     let before = place();
     let games = RailRoom {
         people: 1,
@@ -335,7 +335,7 @@ fn the_whole_card_opens_its_room_also_by_the_keyboard() {
     open.window.set_open("SOFA".into());
     open.settle();
     // Its corner, and its far end.
-    let card = open.piece("Enter Games");
+    let card = open.piece("Open Games");
     let (at, size) = (card.absolute_position(), card.size());
     assert!(size.width > 800.0);
     for x in [at.x + 4.0, at.x + size.width - 4.0] {
@@ -390,7 +390,7 @@ fn a_room_is_live_only_once_its_ring_begins() {
     assert_eq!(signs(), [0, 0], "it's on its way");
     squares.set_goes(goes(-1, true));
     open.settle();
-    let card = open.piece("Enter Games").size();
+    let card = open.piece("Open Games").size();
     assert_eq!(
         (squares.get_card().width, squares.get_card().height),
         (card.width, card.height)
@@ -461,7 +461,7 @@ fn a_card_that_comes_during_the_ring_says_where_it_is() {
     open.window.set_plan(home_plan!(rooms, 2));
     open.window.set_rooms(ModelRc::new(VecModel::from(rooms)));
     open.settle();
-    assert_eq!(squares.get_card().width, open.piece("Enter Games").size().width);
+    assert_eq!(squares.get_card().width, open.piece("Open Games").size().width);
 }
 
 #[test]

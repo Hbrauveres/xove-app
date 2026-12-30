@@ -408,6 +408,17 @@ pub mod tests {
         });
     }
 
+    /// A grey picture the processor made.
+    pub fn grey(feeds: &Feeds, which: &Which, size: [u32; 2]) {
+        let [stride, rows] = size.map(|side| side as usize);
+        let what = What::InMemory {
+            bytes: vec![128; stride * rows * 3 / 2],
+            stride,
+            rows,
+        };
+        feeds.came(which, "grey", true, Picture { size, what });
+    }
+
     fn picture(size: [u32; 2]) -> Picture {
         Picture {
             size,

@@ -62,6 +62,9 @@ struct Watched {
     wanted: watch::Receiver<Wanted>,
     /// What the API was told.
     told: Arc<Mutex<Vec<made_up::Asked>>>,
+    /// What it tells of a room from outside.
+    look: Arc<Mutex<made_up::Answer>>,
+    answers: RefCell<mpsc::UnboundedReceiver<Answer>>,
     _work: tokio::runtime::Runtime,
 }
 
@@ -78,16 +81,31 @@ impl Watched {
         window.set_open("SOFA".into());
         window.set_may_invite(true);
         let work = tokio::runtime::Runtime::new().unwrap();
-        let (api, told) = made_up::api(|_| made_up::Answer::no(404));
+        let look = Arc::new(Mutex::new(made_up::Answer::no(404)));
+        let theirs = look.clone();
+        let (api, told) = made_up::api(move |what| {
+            let look = theirs.lock().unwrap();
+            if what.ends_with("/outside") {
+                made_up::Answer {
+                    status: look.status,
+                    body: look.body.clone(),
+                }
+            } else {
+                made_up::Answer::no(404)
+            }
+        });
         let (core, _following) = live::start(api.clone());
         let (wants, wanted) = watch::channel(Wanted::default());
         let screen = Screen::new(&Feeds::default());
         let inside = connect(&window, work.handle(), &api, &core, &screen, wants);
+        let answers = RefCell::new(inside.answers().unwrap());
         Self {
             window,
             inside,
             wanted,
             told,
+            look,
+            answers,
             _work: work,
         }
     }
@@ -95,6 +113,41 @@ impl Watched {
     fn show(&self, now: &Now) {
         self.inside.show(&self.window, now, &Pictures::default());
         settle();
+    }
+
+    /// From outside: these share and those are there, of so many seats, with so many waiting. It's asked, and told.
+    fn look(&self, now: &mut Now, streams: &str, people: &[&str], seats: [usize; 2]) {
+        let there = self::now(streams, people).room.unwrap();
+        let person = |code: &str, name: &str| serde_json::json!({ "code": code, "name": name, "picture": null, "since": "2026-12-29T01:00:00Z" });
+        let people: Vec<_> = there
+            .here
+            .iter()
+            .skip(1)
+            .map(|one| person(&one.code, &one.name))
+            .collect();
+        let streams: Vec<_> = there
+            .streams
+            .iter()
+            .map(|one| {
+                serde_json::json!({
+                    "kind": one.kind.word(), "code": one.code, "name": one.name, "picture": null,
+                    "since": one.since.to_string(), "cover": null,
+                })
+            })
+            .collect();
+        let look = serde_json::json!({
+            "total": seats[0], "taken": people.len(), "waiting": seats[1], "people": people, "streams": streams,
+        });
+        *self.look.lock().unwrap() = made_up::Answer::ok(look.to_string());
+        self.tells(now);
+    }
+
+    fn tells(&self, now: &mut Now) {
+        now.rooms[0].version += 1;
+        self.show(now);
+        let answer = self.answers.borrow_mut().blocking_recv().unwrap();
+        self.inside.answered(answer);
+        self.show(now);
     }
 
     fn says(&self, words: &str) -> bool {
@@ -369,16 +422,39 @@ fn a_full_room_shows_my_place_and_then_the_seat() {
     let room = Watched::new();
     let mut now = now("", &[]);
     (now.room, now.seat) = (None, Seat::Waiting { place: 2 });
-    room.show(&now);
-    assert!(room.says("Sofá is full") && room.says("Position 2 in queue") && room.says("Leave queue"));
+    room.look(&mut now, "BIA screen", &["BIA", "LEO"], [2, 2]);
+    assert!(room.says("Position 2 in queue") && room.says("Leave queue") && room.says("Bia, live"));
     now.seat = Seat::Offered { seconds: 60 };
     room.show(&now);
-    assert!(room.says("A seat is available") && room.says("Decline") && room.says("Enter room"));
+    assert!(room.says("A seat is available") && room.says("Decline") && room.says("Join room"));
     assert!((55..=60).contains(&Watching::get(&room.window).get_held()));
-    // In another room, this one's page only offers to go in.
+    // In another room, this one's page only offers to go in the queue.
     (now.seat, now.at, now.wants) = (Seat::In, Some("OTHER".into()), Some("OTHER".into()));
     room.show(&now);
-    assert!(room.says("Enter room") && !room.says("Decline"));
+    assert!(room.says("Sofá is full") && room.says("2 people are in the queue"));
+    assert!(room.says("Join queue") && !room.says("Decline"));
+    // A seat is free, and held for whoever waits first: I'd still go in the queue.
+    now.at = None;
+    room.look(&mut now, "BIA screen", &["BIA", "LEO"], [3, 1]);
+    assert!(room.says("Join queue") && !room.says("Join room"));
+    room.look(&mut now, "BIA screen", &["BIA", "LEO"], [3, 0]);
+    assert!(room.says("Join room"));
+    // Another Xovê of mine has a seat in it, and it's mine.
+    now.at = Some("SOFA".into());
+    room.look(&mut now, "BIA screen", &["BIA", "LEO"], [2, 0]);
+    assert!(room.says("Join room") && !room.says("Sofá is full"));
+}
+
+#[test]
+fn a_room_i_look_into_is_followed_each_second_while_someone_is_live() {
+    let (room, mut now) = (Watched::new(), out());
+    room.look(&mut now, "", &["BIA"], [20, 0]);
+    assert!(!room.inside.0.ticks.running());
+    // Xovê may be on the taskbar when she starts. Only the next second knows that it's back.
+    room.look(&mut now, "BIA screen", &["BIA"], [20, 0]);
+    assert!(room.inside.0.ticks.running());
+    room.look(&mut now, "", &["BIA"], [20, 0]);
+    assert!(!room.inside.0.ticks.running());
 }
 
 #[test]
@@ -823,4 +899,107 @@ fn the_glow_is_made_stronger_and_weaker_in_the_stages_settings() {
     watching.invoke_set_glow(false);
     settle();
     assert_eq!(of(&room.window).accessible_enabled(), Some(false));
+}
+
+/// Out of every room, on the page of this one.
+fn out() -> Now {
+    let mut now = now("", &[]);
+    (now.room, now.seat, now.wants, now.at) = (None, Seat::Out, None, None);
+    now
+}
+
+#[test]
+fn a_room_opens_without_going_in_and_says_who_is_there_and_never_what_they_share() {
+    let (room, mut now) = (Watched::new(), out());
+    room.look(
+        &mut now,
+        "BIA screen,LEO camera",
+        &["BIA", "LEO", "RAFA"],
+        [20, 0],
+    );
+    for words in [
+        "Bia and Leo are live",
+        "Join the room to watch",
+        "Join room",
+        "Bia, live",
+        "Rafa",
+        "Bia's screen, covered",
+        "Leo's camera, covered",
+    ] {
+        assert!(room.says(words), "{words}");
+    }
+    let watching = Watching::get(&room.window);
+    let mine: Vec<_> = watching.get_me().lines.iter().collect();
+    assert_eq!(mine, ["Snooping"]);
+    assert!(
+        room.seen().is_empty() && room.heard().is_empty(),
+        "nothing is downloaded"
+    );
+    assert!(room.told.lock().unwrap().is_empty(), "and nobody hears of it");
+    for words in ["Watch Leo's camera", "Stream settings", "Exit room", "One stream"] {
+        assert!(!room.says(words), "{words}");
+    }
+    press(&room.window, "Bia, live");
+    settle();
+    assert!(room.says("Bia and Leo are live"));
+    // One of them stops, and then the other.
+    room.look(&mut now, "LEO camera", &["LEO", "RAFA"], [20, 0]);
+    assert!(room.says("Leo is live") && !room.says("Bia, live"));
+    room.look(&mut now, "", &["LEO", "RAFA"], [20, 0]);
+    assert!(room.says("No one is sharing") && room.says("Leo and Rafa are in the room"));
+    room.look(&mut now, "", &["RAFA"], [1, 0]);
+    assert!(room.says("Sofá is full") && room.says("Join queue"));
+}
+
+#[test]
+fn joining_shows_the_same_streams_and_leaving_covers_them_again() {
+    let (room, mut outside) = (Watched::new(), out());
+    room.look(&mut outside, "BIA screen,LEO camera", &["BIA", "LEO"], [20, 0]);
+    let covered = place(&room.window, "Bia's screen, covered");
+    let inside = now("BIA screen,LEO camera", &["BIA", "LEO"]);
+    room.show(&inside);
+    assert!(room.says("Watch Leo's camera") && !room.says("Join room") && !room.says("Bia and Leo are live"));
+    assert_eq!(place(&room.window, "Bia's screen"), covered, "nothing moves");
+    assert_eq!(room.seen().len(), 3);
+    // Out again, it's as it was, before the API says anything.
+    (outside.rooms[0].version, outside.link) = (9, Link::Cut);
+    room.show(&outside);
+    assert!(room.says("Bia and Leo are live") && room.says("Join room") && !room.says("Hugo"));
+    assert!(room.seen().is_empty());
+}
+
+#[test]
+fn i_look_into_a_room_and_still_hear_the_one_im_in() {
+    let room = Watched::new();
+    let mut now = now("LEO screen", &["LEO"]);
+    now.rooms = vec![
+        crate::rooms::tests::room("SOFA"),
+        crate::rooms::tests::room("OTHER"),
+    ];
+    (now.wants, now.at) = (Some("OTHER".into()), Some("OTHER".into()));
+    room.look(&mut now, "BIA screen", &["BIA"], [20, 0]);
+    assert!(room.says("Bia is live") && room.says("Bia's screen, covered") && !room.says("Leo, live"));
+    assert!(room.seen().is_empty());
+    assert_eq!(room.heard().len(), 2, "Leo's, all along");
+    room.window.set_open("OTHER".into());
+    room.inside.follow();
+    settle();
+    assert!(room.says("Leo's screen") && !room.says("Bia, live"));
+}
+
+#[test]
+fn an_api_that_cant_tell_leaves_how_many_there_are() {
+    let (room, mut now) = (Watched::new(), out());
+    room.tells(&mut now);
+    assert!(room.says("Join room") && room.says("No one is in the room"));
+}
+
+#[test]
+fn nobody_sharing_keeps_its_place_when_i_join() {
+    let (room, mut outside) = (Watched::new(), out());
+    room.look(&mut outside, "", &["LEO", "RAFA"], [20, 0]);
+    let title = place(&room.window, "No one is sharing");
+    room.show(&now("", &["LEO", "RAFA"]));
+    assert!(room.says("Share a screen to start") && room.says("Share screen"));
+    assert_eq!(place(&room.window, "No one is sharing"), title);
 }

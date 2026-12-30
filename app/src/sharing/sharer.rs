@@ -5,12 +5,13 @@ use livekit::Room;
 use std::{
     collections::VecDeque,
     pin::pin,
-    sync::Arc,
+    sync::{Arc, Mutex},
     time::{Duration, Instant},
 };
 use tokio::sync::{mpsc, watch};
 use xove_core::{
     api::{Api, Problem},
+    look::Cover,
     now::{Link, Now},
     room::{Code, Kind},
     sharing::{Choice, Connection, Ended, Note, Report, Way},
@@ -36,6 +37,11 @@ const NOES: u32 = 3;
 const GOODBYE: Duration = Duration::from_secs(1);
 /// How often a share that goes well is written in the log.
 const WELL: u32 = 30;
+
+/// Whoever looks into the room from outside sees this much of it, so often.
+const COVERS: Duration = Duration::from_secs(15);
+/// Its cover is made of a picture this big.
+const COVERED: (u32, u32) = (320, 180);
 
 /// A room whose video I'm in. The code is the API's, and a test's token has none.
 #[derive(Clone)]
@@ -96,6 +102,9 @@ struct Live {
     noes: u32,
     again: Option<Instant>,
     seconds: u32,
+    /// When its cover was last made, and the one the API has.
+    covered: Option<Instant>,
+    cover: Arc<Mutex<Option<Cover>>>,
 }
 
 /// What the API knows, and since when.
@@ -235,6 +244,8 @@ impl Sharer {
             noes: 0,
             again: None,
             seconds: 0,
+            covered: None,
+            cover: Arc::default(),
         };
         match self.send(&mut live).await {
             Ok(()) => {
@@ -305,6 +316,9 @@ impl Sharer {
             at: Instant::now(),
         });
         (live.noes, live.again) = (0, None);
+        // A stream it didn't know has no cover.
+        live.covered = None;
+        *live.cover.lock().unwrap() = None;
         Ok(())
     }
 
@@ -336,7 +350,10 @@ impl Sharer {
         if source != before {
             self.feeds.mine_shows(None);
             match live.share.show(source).await {
-                Ok(()) => shown = source,
+                Ok(()) => {
+                    shown = source;
+                    live.covered = None;
+                }
                 Err(e) => {
                     self.log.line(&format!("not changed: {e:#}"));
                     let _ = self.say.send(Say::Bad(NOT_CHANGED.into()));
@@ -400,7 +417,38 @@ impl Sharer {
         if live.again.is_none_or(|at| at <= Instant::now()) && self.is_behind(&live) {
             return self.send_again(live).await;
         }
+        self.cover(&mut live).await;
         Some(live)
+    }
+
+    /// What's seen of it from outside: its colours, never the picture. Only when they changed.
+    async fn cover(&self, live: &mut Live) {
+        let Some(code) = live.code.clone() else { return };
+        if live.joined.is_none()
+            || live.told.is_none()
+            || live.covered.is_some_and(|at| at.elapsed() < COVERS)
+        {
+            return;
+        }
+        live.covered = Some(Instant::now());
+        // Without one, it's covered in dark squares. Something else that's shared may have no picture yet.
+        let Ok(small) = live.share.small(COVERED).await else {
+            live.covered = None;
+            return;
+        };
+        let Some(cover) = Cover::of(&small.points, small.width as usize, small.height as usize) else {
+            return;
+        };
+        if live.cover.lock().unwrap().as_ref() == Some(&cover) {
+            return;
+        }
+        let (api, has) = (self.api.clone(), live.cover.clone());
+        // The rest doesn't wait for it. One that didn't get there goes again the next time.
+        tokio::spawn(async move {
+            if api.cover(&code, Kind::Screen, &cover).await.is_ok() {
+                *has.lock().unwrap() = Some(cover);
+            }
+        });
     }
 
     /// It isn't in the room, or the API doesn't know it as it is: another track, other choices, or a share it forgot.
@@ -590,6 +638,16 @@ mod tests {
         asks.send(Ask::Share(window.source(), Choice::default())).unwrap();
         soon("it's live", is_live).await;
         assert_eq!(count("streams"), 1);
+        let covers = || {
+            let what = format!("PUT /api/rooms/{ROOM}/streams/screen/cover");
+            heard
+                .lock()
+                .unwrap()
+                .iter()
+                .filter(|asked| asked.what == what)
+                .count()
+        };
+        soon("its cover is there", || covers() == 1).await;
         let mut video = friend.watch(MAIN).await;
         next(&mut video).await.shows((480, 270));
         assert!(now.borrow().shares_screen());

@@ -17,6 +17,24 @@ export struct QuietAt { on: bool, left: length, top: length, right: length, bott
 // The bar, in the window.
 export struct BarAt { x: length, y: length, width: length, height: length, corner: length }
 
+// The stage with its streams, in the window: the cloth isn't behind it, and takes the light of what's on it. `people`: the
+// column beside it, which has little of the cloth behind it, as the bar.
+export struct OnStage {
+    on: bool,
+    x: length,
+    y: length,
+    width: length,
+    height: length,
+    corner: length,
+    lit: bool,
+    light: image,
+    light-x: length,
+    light-y: length,
+    light-width: length,
+    light-height: length,
+    people: BarAt,
+}
+
 export global Squares {
     // No graphics card has drawn anything, so none of this is there.
     in property <bool> plain: true;
@@ -35,6 +53,7 @@ export global Squares {
     in-out property <bool> away;
     in-out property <QuietAt> quiet;
     in-out property <QuietAt> words;
+    in-out property <OnStage> stage;
     in-out property <CardAt> card;
     in-out property <BarAt> bar;
     // How far down the window the red dot of the room that goes live is.

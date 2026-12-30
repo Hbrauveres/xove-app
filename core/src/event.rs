@@ -26,6 +26,8 @@ pub enum Event {
         code: Code,
         people: u32,
         live: bool,
+        /// It grows with anything that's seen from outside.
+        version: u64,
     },
     /// I'm no longer in this room, or there's no such room any more.
     RoomGone(Code),
@@ -92,6 +94,9 @@ pub fn read(name: &str, data: &str) -> Result<Option<Event>, Unreadable> {
         code: Code,
         people: u32,
         live: bool,
+        /// Missing from an older API.
+        #[serde(default)]
+        version: u64,
     }
     #[derive(Deserialize)]
     struct Status {
@@ -139,6 +144,7 @@ pub fn read(name: &str, data: &str) -> Result<Option<Event>, Unreadable> {
                 code: o.code,
                 people: o.people,
                 live: o.live,
+                version: o.version,
             }));
         }
         "room.asked" => {
@@ -385,6 +391,15 @@ mod tests {
                 "room.now",
                 json!({ "code": "GAMES", "people": 3, "live": true }),
                 with("/rooms/1", mine("GAMES", 3, true)),
+            ),
+            (
+                "room.now",
+                json!({ "code": "GAMES", "people": 3, "live": true, "version": 7 }),
+                {
+                    let mut room = mine("GAMES", 3, true);
+                    room["version"] = json!(7);
+                    with("/rooms/1", room)
+                },
             ),
             ("room.updated", json!({ "room": mine("GAMES", 1, false) }), {
                 with("/rooms/1", mine("GAMES", 1, false))

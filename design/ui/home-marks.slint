@@ -9,6 +9,7 @@ import { Words } from "words.slint";
 export component LiveSign inherits Image {
     // It has just come on: it flickers once.
     in property <bool> strikes;
+    in property <duration> takes: Motion.strikes;
     // And it wasn't there before.
     in property <bool> springs;
     // Where its card is in the window.
@@ -17,7 +18,7 @@ export component LiveSign inherits Image {
     private property <float> way: 0;
     private property <float> sprung: 0;
     init => { root.way = 1; root.sprung = 1; }
-    animate way { duration: Motion.strikes; }
+    animate way { duration: root.takes; }
     animate sprung { duration: Motion.springs; easing: Motion.springs-way; }
     transform-scale: root.springs ? root.sprung : 1;
     opacity: root.strikes ? Motion.strike(root.way) : 1;

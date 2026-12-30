@@ -1,9 +1,9 @@
 // The people of the room, on the left: who is live, everyone else, and me with my controls. Folded, only their faces.
-import { App, Body, Colours, Count, Entry, Icon, Icons, Initials, Keyboard, Label, Motion, OpensAt, PopMenu, Popover, Press, Scrolls, Sizes, Slider, Space, Toggle, Type, UnderLight, Words } from "@design";
+import { App, Body, Button, ButtonKind, Colours, Count, Entry, Icon, Icons, Initials, Keyboard, Label, LiveSign, Motion, OpensAt, PopMenu, Popover, Press, Scrolls, Sizes, Slider, Space, Toggle, Type, UnderLight, Words } from "@design";
 import { InvitePanel } from "../invites.slint";
 import { ShareControl } from "../sharing.slint";
-import { RoomPerson, RoomSizes, Watching } from "watching.slint";
-import { LiveChip, RoundButton } from "controls.slint";
+import { RoomPerson, RoomSizes, RoomStand, Watching } from "watching.slint";
+import { FoldButton, LiveChip, RoundButton } from "controls.slint";
 
 // What someone does now. Two things take turns, each row from a moment of its own.
 component Lines inherits Rectangle {
@@ -150,7 +150,7 @@ component PersonRow inherits Rectangle {
     if root.folded && root.live: LiveChip { tiny: true; y: parent.height - self.height; }
     if !root.folded: VerticalLayout {
         x: (RoomSizes.face + Space.normal) * root.part;
-        width: parent.width - self.x - (root.live ? chip.width + Space.snug * root.part : 0px);
+        width: parent.width - self.x - (root.live ? Sizes.live-sign-width * root.part : 0px);
         alignment: center;
         HorizontalLayout {
             alignment: start;
@@ -158,21 +158,26 @@ component PersonRow inherits Rectangle {
             Words { text: root.person.name; style: Type.sized(Type.subheading, root.part); horizontal-alignment: left; overflow: elide; }
             if root.mine: Words { text: @tr("you"); style: Type.sized(Type.small, root.part); color: Colours.text-muted; }
         }
-        Lines { lines: root.person.lines; nth: root.nth; }
+        if root.person.lines.length > 0: Lines { lines: root.person.lines; nth: root.nth; }
     }
-    chip := LiveChip { x: parent.width - self.width; visible: root.live && !root.folded; }
+    if root.live && !root.folded: LiveSign {
+        x: parent.width - self.width + (Sizes.live-sign-light - RoomSizes.live-sign-past) * root.part;
+        y: (parent.height - self.height) / 2;
+        strikes: true;
+        takes: Motion.strikes-small;
+    }
     press := Press {
         corner: root.border-radius;
         done => {
-            if root.live {
+            if root.live && !Watching.looks {
                 Watching.pick(root.person.code + " screen");
-            } else {
+            } else if !Watching.looks {
                 menu.open-at(root.width / 2, root.height);
             }
         }
         // How loud they are for me.
         right(x, y) => {
-            if !root.mine {
+            if !root.mine && !Watching.looks {
                 menu.open-at(x, y);
             }
         }
@@ -210,8 +215,33 @@ export component PeopleBack inherits Rectangle {
     border-radius: Sizes.rail-corner * App.part;
     border-width: Sizes.line;
     border-color: Colours.line;
-    // With some of the cloth through it, when that's what is behind.
-    background: Colours.panel.brighter(10%).with-alpha(0.82);
+    // Glass: the light of what plays comes through it.
+    background: Colours.bar-glass;
+}
+
+// What the way in is called now, and what it does.
+global Way {
+    out property <string> says: Watching.trying ? @tr("Joining")
+        : Watching.stand == RoomStand.waiting ? @tr("Leave queue")
+        : Watching.stand == RoomStand.full ? @tr("Join queue") : @tr("Join room");
+    public function go() {
+        if Watching.stand == RoomStand.waiting {
+            Watching.go-out();
+        } else if Watching.stand == RoomStand.offered {
+            Watching.accept();
+        } else {
+            Watching.enter();
+        }
+    }
+}
+
+component WayIn inherits Button {
+    text: Way.says;
+    kind: Watching.stand == RoomStand.waiting ? ButtonKind.plain : ButtonKind.main;
+    style: Type.sized(Type.field-strong, App.part);
+    height: RoomSizes.join * App.part;
+    off: Watching.trying;
+    clicked => { Way.go(); }
 }
 
 export component PeopleColumn inherits Rectangle {
@@ -226,6 +256,12 @@ export component PeopleColumn inherits Rectangle {
     private property <bool> folded: Watching.folded;
     private property <length> side: (root.folded ? Space.snug : RoomSizes.column-side) * root.part;
     private property <color> tone: UnderLight.tone(root.picture);
+    // I only look, and wait for nothing.
+    private property <bool> snoops: Watching.stand == RoomStand.out || Watching.stand == RoomStand.full;
+    private property <string> way-in: Way.says;
+    function go-in() {
+        Way.go();
+    }
 
     width: (root.folded ? RoomSizes.folded : RoomSizes.column) * root.part;
     clip: true;
@@ -239,10 +275,11 @@ export component PeopleColumn inherits Rectangle {
         x: Sizes.line;
         y: Sizes.line;
         width: parent.width - 2 * self.x;
-        height: RoomSizes.top * root.part;
+        height: (RoomSizes.top + Space.snug) * root.part;
         border-top-left-radius: Sizes.rail-corner * root.part - Sizes.line;
         border-top-right-radius: self.border-top-left-radius;
-        background: @linear-gradient(180deg, root.tone.with-alpha(0.22) 0%, root.tone.with-alpha(0) 100%);
+        // Solid, over the glass.
+        background: @linear-gradient(180deg, root.tone.mix(Colours.bar-glass.with-alpha(1), 0.22) 0%, Colours.bar-glass.with-alpha(1) 100%);
     }
 
     VerticalLayout {
@@ -253,12 +290,9 @@ export component PeopleColumn inherits Rectangle {
 
         if !root.folded: Rectangle {
             height: (RoomSizes.top - RoomSizes.column-side + Space.snug) * root.part;
-            RoundButton {
+            FoldButton {
                 x: parent.width - self.width;
                 y: Space.small * root.part;
-                edge: true;
-                icon: Icons.side-panel;
-                name: @tr("Hide the names");
                 clicked => { Watching.set-folded(true); }
             }
             Tile {
@@ -370,7 +404,7 @@ export component PeopleColumn inherits Rectangle {
                 }
                 if !root.folded: Rectangle {
                     height: 40px * root.part;
-                    Named { x: 0; y: Space.normal * root.part; text: @tr("In this room"); number: Watching.others.length + (Watching.me-live ? 0 : 1); }
+                    Named { x: 0; y: Space.normal * root.part; text: @tr("In this room"); number: Watching.others.length + (Watching.me-live || Watching.looks ? 0 : 1); }
                     if root.may-invite: RoundButton {
                         x: parent.width - self.width;
                         y: Space.small * root.part;
@@ -396,6 +430,8 @@ export component PeopleColumn inherits Rectangle {
             spacing: Space.normal * root.part;
             HorizontalLayout {
                 spacing: Space.normal * root.part;
+                opacity: root.snoops ? RoomSizes.snoops : 1;
+                animate opacity { duration: Motion.arrive; }
                 VerticalLayout { alignment: center; Initials { part: root.part; initials: Watching.me.initials; picture: Watching.me.picture; } }
                 VerticalLayout {
                     horizontal-stretch: 1;
@@ -409,7 +445,8 @@ export component PeopleColumn inherits Rectangle {
                 }
             }
             // My controls. The microphone, what I hear and my camera come here too, before the way out.
-            HorizontalLayout {
+            if Watching.looks: WayIn { }
+            if !Watching.looks: HorizontalLayout {
                 alignment: end;
                 spacing: Space.snug * root.part;
                 ShareControl { }
@@ -420,10 +457,14 @@ export component PeopleColumn inherits Rectangle {
             vertical-stretch: 0;
             padding-top: Space.normal * root.part;
             spacing: Space.normal * root.part;
-            HorizontalLayout { alignment: center; Initials { part: root.part; initials: Watching.me.initials; picture: Watching.me.picture; } }
+            HorizontalLayout { alignment: center; opacity: root.snoops ? RoomSizes.snoops : 1; Initials { part: root.part; initials: Watching.me.initials; picture: Watching.me.picture; } }
+            if Watching.looks: HorizontalLayout {
+                alignment: center;
+                RoundButton { size: RoomSizes.control; edge: true; icon: root.snoops ? Icons.join : Watching.stand == RoomStand.offered ? Icons.check : Icons.close; name: root.way-in; off: Watching.trying; clicked => { root.go-in(); } }
+            }
             // One over the other.
-            HorizontalLayout { alignment: center; ShareControl { } }
-            HorizontalLayout {
+            if !Watching.looks: HorizontalLayout { alignment: center; ShareControl { } }
+            if !Watching.looks: HorizontalLayout {
                 alignment: center;
                 RoundButton { size: RoomSizes.control; bad: true; icon: Icons.sign-out; name: @tr("Exit room"); clicked => { Watching.go-out(); } }
             }

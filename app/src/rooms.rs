@@ -29,15 +29,12 @@ pub fn connect(window: &AppWindow, work: &Handle, api: &Api, core: &Core, inside
     let model = Rc::new(VecModel::default());
     window.set_rooms(ModelRc::from(model.clone()));
     lights(window);
-    let (asks, news, shown) = (core.clone(), core.now(), window.as_weak());
+    let (news, shown) = (core.now(), window.as_weak());
+    // Opening a room only looks into it. Its page has the way in.
     window.on_choose_room(move |code| {
-        let Some(window) = shown.upgrade() else {
-            return;
-        };
-        let now = news.borrow().clone();
-        // Choosing the one I'm in only shows its page.
-        if open(&window, &code, &now) && now.wants.as_deref() != Some(code.as_str()) {
-            asks.enter(code.into());
+        if let Some(window) = shown.upgrade() {
+            let now = news.borrow().clone();
+            open(&window, &code, &now);
         }
     });
     let trail = arrows(window, core.now());
@@ -309,6 +306,9 @@ async fn follow(
     let mut link = Link::Connecting;
     let mut setting_up = false;
     let (free, mut turns) = mpsc::unbounded_channel();
+    let Some(mut answers) = inside.answers() else {
+        return;
+    };
     let stage = Stage {
         turns: Rc::default(),
         free,
@@ -321,7 +321,8 @@ async fn follow(
             pictures.try_again();
         }
         link = now.link;
-        pictures.read(shown(&now), &work, &api, &tell);
+        let outside = inside.faces_outside();
+        pictures.read(shown(&now).chain(outside.iter()), &work, &api, &tell);
         let Some(window) = window.upgrade() else {
             return;
         };
@@ -337,6 +338,7 @@ async fn follow(
         tokio::select! {
             changed = news.changed() => if changed.is_err() { return },
             Some(()) = turns.recv() => {}
+            Some(answer) = answers.recv() => inside.answered(answer),
             Some(one) = read.recv() => pictures.came(one),
         }
     }
@@ -579,6 +581,7 @@ pub mod tests {
             asking: false,
             people: 0,
             live: false,
+            version: 0,
             asks: 0,
         }
     }
@@ -1159,7 +1162,7 @@ pub mod tests {
         let count = chosen.clone();
         window.on_choose_room(move |_| count.set(count.get() + 1));
         let press = || {
-            let card = i_slint_backend_testing::ElementHandle::find_by_accessible_label(&window, "Enter ONE")
+            let card = i_slint_backend_testing::ElementHandle::find_by_accessible_label(&window, "Open ONE")
                 .find(|piece| piece.size().width > 100.0);
             let position = slint::LogicalPosition::new(300.0, 160.0);
             let button = PointerEventButton::Left;

@@ -1,6 +1,7 @@
 //! The background of the screens before Xovê is open: a slow cloth in small squares that answers the mouse, with
 //! Xovê's logo and a person's banner in squares too. What moves is in `moves.rs`; the logo in `logo.rs`; the rest is
 //! drawn on the graphics card, by `card.rs` and `scene.wgsl`, the cloth itself by `cloth.wgsl`.
+mod arrive;
 mod banner;
 mod card;
 mod light;
@@ -8,11 +9,12 @@ mod logo;
 mod moves;
 mod page;
 
+pub use arrive::{Along, Arrivals, Arriving, Seen as SeenStream};
 pub use banner::whole as whole_banner;
 pub use card::has_graphics_card;
 pub use light::{Lights, Lit, REACH as LIGHT_REACH, grid_around};
 pub use moves::{Look, Mood};
-pub use page::{Goes, PageDrawn, PageWanted};
+pub use page::{Goes, PageDrawn, PageWanted, StageAt};
 
 use crate::ambilight::Picture;
 use card::{Card, Room};
@@ -77,6 +79,8 @@ type WithWindow = Box<dyn Fn(&dyn Fn(&Window))>;
 type OnFrame = Box<dyn FnMut(Duration)>;
 /// Given the graphics card that draws the window, and nothing when it's gone.
 type OnCard = Box<dyn FnMut(Option<(&wgpu::Device, &wgpu::Queue)>)>;
+/// Draws its own before each frame, and says whether it wants another one after it.
+type Before = Box<dyn FnMut() -> bool>;
 
 #[derive(Clone)]
 pub struct Background(Rc<Inner>);
@@ -102,6 +106,9 @@ struct Inner {
     mark: Cell<Option<(u32, u8, u8, u8)>>,
     on_frame: RefCell<Option<OnFrame>>,
     on_card: RefCell<Option<OnCard>>,
+    before: RefCell<Option<Before>>,
+    /// `before` wants another frame.
+    more: Cell<bool>,
     /// When this frame began, and how long the last one took to make.
     began: Cell<Option<Instant>>,
     took: Cell<Duration>,
@@ -135,6 +142,8 @@ impl Background {
             mark: Cell::default(),
             on_frame: RefCell::default(),
             on_card: RefCell::default(),
+            before: RefCell::default(),
+            more: Cell::default(),
             began: Cell::default(),
             took: Cell::default(),
         }));
@@ -166,6 +175,13 @@ impl Background {
                     if let Some(told) = drawn.0.on_frame.borrow_mut().as_mut() {
                         told(drawn.0.took.get());
                     }
+                    let more = drawn
+                        .0
+                        .before
+                        .borrow_mut()
+                        .as_mut()
+                        .is_some_and(|before| before());
+                    drawn.0.more.set(more);
                     if let (Some((card, page)), Some(window)) = (&mut card, weak.upgrade()) {
                         let mut wanted = wanted(&window);
                         wanted.still |= drawn.0.plain.get();
@@ -191,7 +207,7 @@ impl Background {
                 (RenderingState::AfterRendering, _) => {
                     let took = drawn.0.began.take().map(|began| began.elapsed());
                     drawn.0.took.set(took.unwrap_or_default());
-                    if drawn.0.moving.get() {
+                    if drawn.0.moving.get() || drawn.0.more.get() {
                         drawn.again();
                     }
                 }
@@ -352,6 +368,11 @@ impl Background {
         *self.0.on_card.borrow_mut() = Some(Box::new(told));
     }
 
+    /// Draws with the window, before each of its frames.
+    pub fn before(&self, before: impl FnMut() -> bool + 'static) {
+        *self.0.before.borrow_mut() = Some(Box::new(before));
+    }
+
     /// Where the mouse is in the window, in Slint's pixels, or nothing when it left.
     pub fn point(&self, at: Option<[f32; 2]>) {
         let part = self.0.part.get();
@@ -390,7 +411,7 @@ macro_rules! background_of {
                 } else {
                     squares.get_quiet()
                 };
-                let (card, bar) = (squares.get_card(), squares.get_bar());
+                let (card, bar, stage) = (squares.get_card(), squares.get_bar(), squares.get_stage());
                 let page = $crate::PageWanted {
                     home: squares.get_home(),
                     part: App::get(window).get_part(),
@@ -410,6 +431,24 @@ macro_rules! background_of {
                     }),
                     bar: [bar.x, bar.y, bar.width, bar.height],
                     bar_corner: bar.corner,
+                    people: [
+                        stage.people.x,
+                        stage.people.y,
+                        stage.people.width,
+                        stage.people.height,
+                    ],
+                    stage: (away && stage.on).then(|| $crate::StageAt {
+                        place: [stage.x, stage.y, stage.width, stage.height],
+                        corner: stage.corner,
+                        lit: stage.lit,
+                        light: stage.light.to_wgpu_30_texture(),
+                        light_place: [
+                            stage.light_x,
+                            stage.light_y,
+                            stage.light_width,
+                            stage.light_height,
+                        ],
+                    }),
                 };
                 let theirs = matches!(scene.get_place(), Place::Person | Place::Profile);
                 $crate::Wanted {

@@ -1,13 +1,14 @@
 //! The room I'm in: who is there, what they share, and what of it I see and hear. What it decides is in the core's
 //! `view`, `hearing`, `quality` and `people`; here it goes to the window, to the video server and to the API.
 use crate::{
-    AppWindow, BigStream, Moving, RoomPerson, RoomSettings, RoomStand, RowPlace, Scene, SettingsPage,
-    SmallStream, TileAt, Watching,
+    App, AppWindow, BigStream, Moving, Pressed, RoomPerson, RoomSettings, RoomSizes, RoomStand, RowPlace,
+    Scene, SettingsPage, SmallStream, Squares, StageSays, TileAt, Watching,
     person::{initials, tag},
     pictures::Pictures,
     rows::arrange_by,
-    streams::{New, Screen, Seen, Shown, Spot, Wanted},
+    streams::{New, Screen, Seen, Shown, Spot, Swap, Wanted},
 };
+use outside::{Answer, Outside};
 use slint::{ComponentHandle, Global, Model, ModelRc, SharedString, Timer, TimerMode, VecModel, Weak};
 use std::{
     cell::RefCell,
@@ -40,6 +41,9 @@ const GLIDES: Duration = Duration::from_millis(420);
 const LEAVES: Duration = Duration::from_millis(230);
 /// A slider that moved is written down once it rests this long.
 const RESTS: Duration = Duration::from_millis(400);
+/// How big a square of the cloth and of a stream is, and how much smaller than the words the dark behind them is.
+const CELL: f32 = 8.0 / 1.2;
+const WORDS: [f32; 2] = [70.0 / 1.2, 50.0 / 1.2];
 const SECOND: Duration = Duration::from_secs(1);
 
 #[derive(Clone)]
@@ -52,6 +56,8 @@ struct Inner {
     tell: mpsc::UnboundedSender<(Code, Option<Which>)>,
     models: Models,
     state: RefCell<State>,
+    /// What the API tells of the room I look into. Whoever follows the news takes it.
+    answers: RefCell<Option<mpsc::UnboundedReceiver<Answer>>>,
     /// Faces and names, for what changes without news.
     pictures: RefCell<Pictures>,
     resized: Timer,
@@ -76,11 +82,28 @@ struct Places {
     big: [u32; 2],
     small: [u32; 2],
     corner: [u32; 2],
+    /// The stage's own, in the window, and how far under the window's bar.
+    at: [f32; 2],
+    under: f32,
 }
 
-#[derive(Default)]
+/// What the stage showed last: another room's, or one that I've left, has nothing in common with it.
+#[derive(Clone, Debug, Default, PartialEq)]
+struct Showed {
+    code: Code,
+    inside: bool,
+    /// It was known, and nobody shared.
+    empty: bool,
+    /// The only one on the stage.
+    one: Option<Which>,
+}
+
 struct State {
     now: Now,
+    outside: Outside,
+    showed: Showed,
+    /// Where a small one was pressed, until the stage shows it.
+    pressed: Option<[f32; 2]>,
     /// The room all of this is about.
     room: Option<Code>,
     view: View,
@@ -117,13 +140,15 @@ pub fn connect(
 ) -> Inside {
     let (tell, told) = mpsc::unbounded_channel();
     work.spawn(say_what_i_watch(api.clone(), told));
+    let (outside, answers) = Outside::new(work, api);
     let this = Inside(Rc::new(Inner {
         window: window.as_weak(),
         screen: screen.clone(),
         wants,
         tell,
         models: Models::default(),
-        state: RefCell::default(),
+        state: RefCell::new(State::new(outside)),
+        answers: RefCell::new(Some(answers)),
         pictures: RefCell::default(),
         resized: Timer::default(),
         glides: Timer::default(),
@@ -205,7 +230,14 @@ impl Inside {
                 state.view.pick(which);
             }
         });
-        watching.on_pick(pick);
+        let (this, shown) = (self.clone(), window.as_weak());
+        watching.on_pick(move |id| {
+            if let Some(window) = shown.upgrade() {
+                let from = Pressed::get(&window);
+                this.0.state.borrow_mut().pressed = Some([from.get_x(), from.get_y()]);
+            }
+            pick(id);
+        });
         let add = self.when(|state, id: SharedString| {
             if let Some(which) = which(&id) {
                 state.view.add(which);
@@ -329,20 +361,40 @@ impl Inside {
                 let scale = window.window().scale_factor();
                 let points =
                     |wide: f32, tall: f32| [wide, tall].map(|side| (side * scale).round().max(0.0) as u32);
+                let last = this.0.state.borrow().next_places;
                 this.resized(Places {
                     big: points(big_wide, big_tall),
                     small: points(small_wide, small_tall),
                     corner: points(corner_wide, corner_tall),
+                    ..last
                 });
             },
         );
+        let (this, shown) = (self.clone(), window.as_weak());
+        watching.on_placed(move |x, y, under| {
+            let Some(window) = shown.upgrade() else { return };
+            let scale = window.window().scale_factor();
+            let last = this.0.state.borrow().next_places;
+            this.resized(Places {
+                at: [x * scale, y * scale],
+                under: under * scale,
+                ..last
+            });
+        });
+        let (this, shown) = (self.clone(), window.as_weak());
+        watching.on_said(move |wide, tall| {
+            let Some(window) = shown.upgrade() else { return };
+            let (scale, part) = (window.window().scale_factor(), App::get(&window).get_part());
+            let half = [wide - WORDS[0] * part, tall - WORDS[1] * part].map(|side| side.max(1.0) * scale);
+            this.0.screen.words((wide > 0.0).then_some(half));
+        });
 
         let look = self.when(|_, ()| {});
         watching.on_look(move || look(()));
-        let shown = window.as_weak();
+        let (asks, shown) = (core.clone(), window.as_weak());
         watching.on_enter(move || {
             if let Some(window) = shown.upgrade() {
-                window.invoke_choose_room(window.get_open());
+                asks.enter(window.get_open().into());
             }
         });
         let asks = core.clone();
@@ -356,7 +408,7 @@ impl Inside {
         let first = {
             let mut state = self.0.state.borrow_mut();
             state.next_places = places;
-            state.places == Places::default()
+            state.places.big == [0; 2]
         };
         let this = self.clone();
         let take = move || {
@@ -389,6 +441,11 @@ impl Inside {
         {
             let mut state = self.0.state.borrow_mut();
             let room = now.seated_in().cloned();
+            if let Some(left) = state.room.clone().filter(|_| state.room != room) {
+                let me = state.my_code().to_owned();
+                let last = state.now.room.take();
+                state.outside.left(&left, last.as_ref(), &me);
+            }
             if state.room != room {
                 // Another room: nothing of the last one stays, but how loud each person is.
                 state.view = View::default();
@@ -407,6 +464,7 @@ impl Inside {
                 Seat::Offered { .. } => {}
                 _ => state.held = None,
             }
+            state.outside.follow_link(now.link);
             state.now = now.clone();
         }
         *self.0.pictures.borrow_mut() = pictures.clone();
@@ -421,13 +479,74 @@ impl Inside {
         self.0.screen.keep_still(Scene::get(&window).get_still());
         let mut state = self.0.state.borrow_mut();
         let state = &mut *state;
-        let streams = state.streams().to_vec();
-        state.view = std::mem::take(&mut state.view).after(&streams);
+        let page = window.get_open();
+        let inside = state.room.as_deref() == Some(page.as_str());
+        state.outside.open(&page);
+        if inside {
+            state.outside.joined();
+        } else if !page.is_empty() {
+            state.outside.ask(&state.now);
+        }
+        // I can be in one room, and hear it, while I look into another.
+        let mine = state.streams().to_vec();
+        state.view = std::mem::take(&mut state.view).after(&mine);
+        let looks = !inside && !page.is_empty();
+        let streams = if looks {
+            let room = state.outside.room.as_ref();
+            let streams = room.map_or_else(Vec::new, |room| room.streams.clone());
+            state.outside.view = std::mem::take(&mut state.outside.view).after(&streams);
+            streams
+        } else {
+            mine.clone()
+        };
+        self.start_again(&window, state, &page, inside);
+        Watching::get(&window).set_looks(looks);
         self.stand(&window, state);
-        self.people(&window, state);
-        self.streams(&window, state, &streams);
-        self.ask(&window, state, &streams);
+        self.people(&window, state, looks);
+        self.streams(&window, state, &streams, looks);
+        self.show_streams(&window, state, &streams, looks);
+        self.ask(state, &mine);
+        let known = inside || state.outside.room.is_some();
+        state.showed = Showed {
+            code: page.into(),
+            inside,
+            empty: known && streams.is_empty(),
+            one: state.only_one(looks),
+        };
+        state.pressed = None;
         self.tick_while_needed(state);
+    }
+
+    /// Nothing of one room's streams is left in another's, nor of what I saw inside once I'm out.
+    fn start_again(&self, window: &AppWindow, state: &State, page: &str, inside: bool) {
+        let last = &state.showed;
+        if page.is_empty() || (last.code == page && (inside || !last.inside)) {
+            return;
+        }
+        let models = &self.0.models;
+        models.big.set_vec(vec![]);
+        models.big_moving.set_vec(vec![]);
+        models.small.set_vec(vec![]);
+        models.small_moving.set_vec(vec![]);
+        let watching = Watching::get(window);
+        watching.set_corner("".into());
+        watching.set_corner_moving(Moving::default());
+        watching.set_any(false);
+        self.0.screen.wants(&[], None);
+    }
+
+    pub fn answers(&self) -> Option<mpsc::UnboundedReceiver<Answer>> {
+        self.0.answers.take()
+    }
+
+    /// What the API told of the room I look into. It shows with the news.
+    pub fn answered(&self, answer: Answer) {
+        self.0.state.borrow_mut().outside.answered(answer);
+    }
+
+    /// The pictures of who I see from outside.
+    pub fn faces_outside(&self) -> Vec<String> {
+        self.0.state.borrow().outside.faces().cloned().collect()
     }
 
     /// Where I stand with the room whose page is open.
@@ -442,11 +561,16 @@ impl Inside {
                 RoomStand::Waiting
             }
             Seat::Offered { .. } if about => RoomStand::Offered,
+            // My seat, held by another Xovê of mine: joining from here takes it over.
+            Seat::In if about => RoomStand::Out,
+            _ if state.outside.room.as_ref().is_some_and(outside::is_full) => RoomStand::Full,
             _ => RoomStand::Out,
         };
         watching.set_stand(stand);
         watching.set_refused(now.seat_problem.as_deref().unwrap_or_default().into());
-        watching.set_trying(stand == RoomStand::Out && now.wants.as_deref() == Some(page.as_str()));
+        watching.set_trying(
+            matches!(stand, RoomStand::Out | RoomStand::Full) && now.wants.as_deref() == Some(page.as_str()),
+        );
         if let Some(until) = state.held {
             let left = until
                 .saturating_duration_since(Instant::now())
@@ -456,7 +580,7 @@ impl Inside {
         }
     }
 
-    fn people(&self, window: &AppWindow, state: &State) {
+    fn people(&self, window: &AppWindow, state: &State, looks: bool) {
         let (watching, now) = (Watching::get(window), &state.now);
         let pictures = self.0.pictures.borrow();
         let row = |row: Row| RoomPerson {
@@ -467,7 +591,24 @@ impl Inside {
             name: row.name.into(),
             lines: lines(&row.lines),
         };
-        let People { live, others, me } = People::of(now, state.view.big().first());
+        let room = if looks {
+            state.outside.room.as_ref()
+        } else {
+            now.room.as_ref()
+        };
+        let all = if looks {
+            let line = match watching.get_stand() {
+                RoomStand::Waiting => format!("Position {} in queue", watching.get_queue()),
+                RoomStand::Offered => "A seat is available".into(),
+                _ if watching.get_trying() => "Joining".into(),
+                _ => "Snooping".into(),
+            };
+            outside::people(now, room, &line)
+        } else {
+            People::of(now, state.view.big().first())
+        };
+        self.say(&watching, state, &all, looks);
+        let People { live, others, me } = all;
         let fill = |model: &VecModel<RoomPerson>, rows: Vec<Row>| {
             let rows = rows.into_iter().map(row).collect();
             arrange_by(model, rows, |person| &person.code, same_person);
@@ -479,53 +620,76 @@ impl Inside {
         if !same_person(&watching.get_me(), &me) {
             watching.set_me(me);
         }
-        let room = now.room.as_ref();
         watching.set_here(room.map_or(0, |room| room.here.len()) as i32);
-        let seats = room.and_then(|room| room.seats).map_or(0, |seats| seats.total);
-        watching.set_seats(seats as i32);
+        let seats = room.and_then(|room| room.seats);
+        watching.set_seats(seats.map_or(0, |seats| seats.total) as i32);
+        watching.set_waiting(seats.map_or(0, |seats| seats.waiting) as i32);
     }
 
-    fn streams(&self, window: &AppWindow, state: &State, streams: &[Stream]) {
+    /// What the stage says while nothing plays on it.
+    fn say(&self, watching: &Watching, state: &State, people: &People, looks: bool) {
+        let live = !people.live.is_empty();
+        let says = match watching.get_stand() {
+            RoomStand::Waiting => StageSays::Waiting,
+            RoomStand::Offered => StageSays::Offered,
+            RoomStand::Full => StageSays::Full,
+            RoomStand::Inside if live => StageSays::Nothing,
+            RoomStand::Inside => StageSays::Start,
+            RoomStand::Out if !looks => StageSays::Nothing,
+            RoomStand::Out if state.outside.room.is_some() && live => StageSays::Live,
+            RoomStand::Out if state.outside.room.is_some() => StageSays::Empty,
+            RoomStand::Out if state.outside.untold => StageSays::Count,
+            // The API is about to tell.
+            RoomStand::Out => StageSays::Nothing,
+        };
+        let (who, many) = outside::who(people);
+        watching.set_says_many(many);
+        watching.set_says_who(who);
+        watching.set_says(says);
+    }
+
+    fn streams(&self, window: &AppWindow, state: &State, streams: &[Stream], looks: bool) {
         let watching = Watching::get(window);
-        let big: Vec<_> = state
-            .view
+        let view = state.seen(looks);
+        let big: Vec<_> = view
             .big()
             .iter()
             .filter_map(|which| found(streams, which))
             .collect();
         let small: Vec<_> = if streams.len() > 1 {
-            state.view.previews(streams)
+            view.previews(streams)
         } else {
             vec![]
         };
         let small: Vec<_> = small
             .iter()
             .filter_map(|theirs| Some((theirs, found(streams, theirs.first()?)?)))
-            .map(|(theirs, stream)| self.small_row(state, theirs, stream))
+            .map(|(theirs, stream)| self.small_row(state, view, theirs, stream))
             .collect();
         let models = &self.0.models;
-        let changes = watching.get_many() != state.view.is_many()
+        let changes = watching.get_many() != view.is_many()
             || watching.get_count() != big.len() as i32
             || (small.is_empty() != (models.small.row_count() == 0));
         // The first ones are there at once: nothing was there before to glide from.
         if changes && watching.get_any() {
             self.glide(window);
         }
-        watching.set_many(state.view.is_many());
+        watching.set_many(view.is_many());
         watching.set_count(big.len() as i32);
         watching.set_any(!streams.is_empty());
-        if streams.is_empty() {
+        if streams.is_empty() || looks {
             watching.set_filled(false);
         }
-        self.big_rows(state, &big);
+        self.big_rows(window, state, view, &big);
         side_by_side(&models.small, &models.small_moving, small);
 
-        let other = state.view.other(streams);
-        let folded = other.is_some() && state.view.is_corner_folded();
+        // From outside there's only what they say over the stage.
+        let other = view.other(streams).filter(|_| !looks);
+        let folded = other.is_some() && view.is_corner_folded();
         watching.set_corner_folded(folded);
         // Before it comes: the button says which one it is.
         watching.set_corner_camera(other.is_some_and(|which| which.kind == Kind::Camera));
-        let corner = state.view.corner(streams);
+        let corner = view.corner(streams).filter(|_| !looks);
         let name = corner.as_ref().map(id).unwrap_or_default();
         if watching.get_corner() != name {
             watching.set_corner_moving(Moving::default());
@@ -542,7 +706,7 @@ impl Inside {
         watching.set_sound_turn(watching.get_sound_turn().wrapping_add(1));
     }
 
-    fn small_row(&self, state: &State, theirs: &[Which], stream: &Stream) -> SmallStream {
+    fn small_row(&self, state: &State, view: &View, theirs: &[Which], stream: &Stream) -> SmallStream {
         let which = &theirs[0];
         SmallStream {
             id: id(which),
@@ -552,18 +716,29 @@ impl Inside {
             initials: initials(&stream.name).into(),
             face: self.0.pictures.borrow().get(stream.picture.as_ref()),
             camera: which.kind == Kind::Camera,
-            on_stage: !state.view.is_many() && state.view.big().first() == Some(which),
+            on_stage: !view.is_many() && view.big().first() == Some(which),
             sound: state.hears(which),
         }
     }
 
     /// One that isn't big any more fades where it is, and then goes. The others take their new places.
-    fn big_rows(&self, state: &State, big: &[&Stream]) {
+    fn big_rows(&self, window: &AppWindow, state: &State, view: &View, big: &[&Stream]) {
         let Models {
             big: rows,
             big_moving,
             ..
         } = &self.0.models;
+        // One takes another's place on the stage in one ripple of squares, so it's the same piece all along.
+        if let ([stream], Some(last)) = (big, rows.row_data(0))
+            && rows.row_count() == 1
+            && !view.is_many()
+            && !last.leaves
+            && last.id != id(&Which::from(*stream))
+            && !Squares::get(window).get_plain()
+        {
+            rows.set_row_data(0, self.big_row(state, stream, 0));
+            return;
+        }
         let mut leaving = false;
         for (at, row) in rows.iter().enumerate() {
             if !row.leaves && big.iter().all(|stream| id(&Which::from(*stream)) != row.id) {
@@ -625,15 +800,19 @@ impl Inside {
         }
     }
 
-    /// What's asked of the video server, of the screen, and said to the API.
-    fn ask(&self, window: &AppWindow, state: &mut State, streams: &[Stream]) {
-        let shown = state.shows(window);
+    /// Where each stream shows, and what's downloaded for it. Nothing is, from outside.
+    fn show_streams(&self, window: &AppWindow, state: &State, streams: &[Stream], looks: bool) {
         let lit = Watching::get(window).get_glow();
+        let (scale, part) = (window.window().scale_factor(), App::get(window).get_part());
+        let (sizes, watching) = (RoomSizes::get(window), Watching::get(window));
+        let (filled, many) = (watching.get_filled(), watching.get_many());
+        let view = state.seen(looks);
         let mut seen = Vec::new();
         let mut spots = Vec::new();
-        if shown {
+        if state.shows(window) {
             let places = state.places;
-            let mut add = |which: Which, big: bool, room: [u32; 2], lit: bool| {
+            let opens = state.showed.empty && state.showed.code == window.get_open().as_str();
+            let mut add = |which: Which, big: bool, room: [u32; 2], at: [f32; 2], lit: bool| {
                 let spot = Spot {
                     which: which.clone(),
                     big,
@@ -642,7 +821,30 @@ impl Inside {
                 if spots.iter().any(|(one, _)| *one == spot) {
                     return;
                 }
-                spots.push((spot, Shown { room, lit }));
+                let cell = if big {
+                    CELL * part * scale
+                } else {
+                    room[0] as f32 / 32.0
+                };
+                let corner = match (big, many) {
+                    (true, false) if filled => 0.0,
+                    (true, false) => sizes.get_stage_corner(),
+                    _ => sizes.get_tile_corner(),
+                };
+                let shown = Shown {
+                    room,
+                    lit: lit && !looks,
+                    covered: looks,
+                    at,
+                    cell,
+                    corner: corner * part * scale,
+                    above: places.under,
+                    opens: big && opens,
+                };
+                spots.push((spot, shown));
+                if looks {
+                    return;
+                }
                 seen.push(Seen {
                     which,
                     big,
@@ -650,19 +852,50 @@ impl Inside {
                     quality: state.quality,
                 });
             };
-            for which in state.view.big() {
-                add(which.clone(), true, places.big, lit);
+            for which in view.big() {
+                add(which.clone(), true, places.big, places.at, lit);
             }
-            if let Some(corner) = state.view.corner(streams) {
-                add(corner, false, places.corner, false);
+            if let Some(corner) = view.corner(streams).filter(|_| !looks) {
+                add(corner, false, places.corner, [0.0; 2], false);
             }
             if streams.len() > 1 {
-                for theirs in state.view.previews(streams) {
-                    add(theirs[0].clone(), false, places.small, false);
+                for theirs in view.previews(streams) {
+                    add(theirs[0].clone(), false, places.small, [0.0; 2], false);
                 }
             }
         }
-        self.0.screen.wants(&spots);
+        let place = |which: Which| Spot { which, big: true };
+        let swap = state.showed.one.clone().zip(state.only_one(looks));
+        let swap = swap.filter(|(before, now)| before != now).map(|(before, now)| {
+            let [wide, tall] = state.places.big.map(|side| side.max(1) as f32);
+            // One that ended gives its place from the foot of the stage, where the small ones are.
+            let from = state.pressed.map_or([0.5, 1.0], |[x, y]| {
+                [
+                    (x * scale - state.places.at[0]) / wide,
+                    (y * scale - state.places.at[1]) / tall,
+                ]
+            });
+            Swap {
+                before: place(before),
+                now: place(now),
+                from,
+            }
+        });
+        if !window.get_open().is_empty() {
+            self.0.screen.covers(state.outside.covers());
+        }
+        self.0.screen.wants(&spots, swap.as_ref());
+        self.0.wants.send_if_modified(|last| {
+            let changed = last.seen != seen;
+            if changed {
+                last.seen = seen;
+            }
+            changed
+        });
+    }
+
+    /// What I hear, and what the API is told.
+    fn ask(&self, state: &mut State, streams: &[Stream]) {
         let mut people: Vec<&str> = streams.iter().map(|stream| stream.code.as_str()).collect();
         people.sort_unstable();
         people.dedup();
@@ -677,11 +910,10 @@ impl Inside {
                 (sound, loud)
             })
             .collect();
-        let wanted = Wanted { seen, heard };
         self.0.wants.send_if_modified(|last| {
-            let changed = *last != wanted;
+            let changed = last.heard != heard;
             if changed {
-                *last = wanted;
+                last.heard = heard;
             }
             changed
         });
@@ -696,7 +928,10 @@ impl Inside {
 
     /// The time it has been live, the seconds a seat is held, and a window that comes back from the taskbar.
     fn tick_while_needed(&self, state: &State) {
-        let needed = !state.streams().is_empty() || state.held.is_some();
+        let outside = state.outside.room.as_ref();
+        let needed = !state.streams().is_empty()
+            || state.held.is_some()
+            || outside.is_some_and(|room| !room.streams.is_empty());
         if !needed {
             self.0.ticks.stop();
         } else if !self.0.ticks.running() {
@@ -727,9 +962,10 @@ impl Inside {
         let (name, models) = (id(&spot.which), &self.0.models);
         let shape = new.size[0] as f32 / new.size[1].max(1) as f32;
         let moved = |last: Moving| Moving {
-            picture: new.picture.clone(),
+            shape: if new.picture.is_some() { shape } else { last.shape },
+            picture: new.picture.clone().unwrap_or(last.picture),
             light: new.light.clone().unwrap_or(last.light),
-            shape,
+            squares: new.squares.clone().unwrap_or(last.squares),
         };
         if spot.big {
             if let Some(at) = models.big.iter().position(|row| row.id == name) {
@@ -739,11 +975,12 @@ impl Inside {
             return;
         }
         if let Some(at) = models.small.iter().position(|row| row.id == name) {
-            models.small_moving.set_row_data(at, moved(Moving::default()));
+            let last = models.small_moving.row_data(at).unwrap_or_default();
+            models.small_moving.set_row_data(at, moved(last));
         }
         let watching = Watching::get(&window);
         if watching.get_corner() == name {
-            watching.set_corner_moving(moved(Moving::default()));
+            watching.set_corner_moving(moved(watching.get_corner_moving()));
         }
     }
 }
@@ -783,9 +1020,36 @@ fn side_by_side(model: &VecModel<SmallStream>, moving: &VecModel<Moving>, rows: 
 }
 
 impl State {
-    /// The room's page is what's on the screen.
+    fn new(outside: Outside) -> Self {
+        Self {
+            now: Now::default(),
+            outside,
+            showed: Showed::default(),
+            pressed: None,
+            room: None,
+            view: View::default(),
+            hearing: Hearing::default(),
+            quality: Quality::default(),
+            places: Places::default(),
+            next_places: Places::default(),
+            told: None,
+            held: None,
+        }
+    }
+
+    /// What's on the page: of the room I'm in, or of the one I look into.
+    fn seen(&self, looks: bool) -> &View {
+        if looks { &self.outside.view } else { &self.view }
+    }
+
+    fn only_one(&self, looks: bool) -> Option<Which> {
+        let view = self.seen(looks);
+        view.big().first().filter(|_| !view.is_many()).cloned()
+    }
+
+    /// A room's page is what's on the screen.
     fn shows(&self, window: &AppWindow) -> bool {
-        self.room.as_deref() == Some(window.get_open().as_str())
+        !window.get_open().is_empty()
             && RoomSettings::get(window).get_page() == SettingsPage::None
             && !window.window().is_minimized()
     }
@@ -821,6 +1085,8 @@ impl State {
         sounds.iter().any(|sound| !self.hearing.of(sound, heard).muted)
     }
 }
+
+mod outside;
 
 #[cfg(test)]
 mod drawn;

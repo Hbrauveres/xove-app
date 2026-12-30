@@ -13,7 +13,10 @@ use slint::{
     platform::WindowEvent,
     winit_030::winit::{platform::windows::EventLoopBuilderExtWindows, window::WindowLevel},
 };
-use std::path::PathBuf;
+use std::{
+    path::PathBuf,
+    sync::{Arc, Mutex},
+};
 
 async fn wait(millis: u64) {
     let (tell, told) = tokio::sync::oneshot::channel();
@@ -68,7 +71,12 @@ fn pictures_of_the_room() {
     crate::Sharing::get(&window).set_can(true);
     crate::rooms::lights(&window);
     let work = tokio::runtime::Runtime::new().unwrap();
-    let (api, _) = made_up::api(|_| made_up::Answer::no(404));
+    let look = Arc::new(Mutex::new(String::new()));
+    let told = look.clone();
+    let (api, _) = made_up::api(move |what| match what.ends_with("/outside") {
+        true => made_up::Answer::ok(told.lock().unwrap().as_str()),
+        false => made_up::Answer::no(404),
+    });
     let (core, _following) = live(&api);
     let (wants, _wanted) = watch::channel(Wanted::default());
     let feeds = Feeds::default();
@@ -76,11 +84,14 @@ fn pictures_of_the_room() {
     let inside = connect(&window, work.handle(), &api, &core, &screen, wants);
     let background = xove_design::background_of!(&window);
     let drawn = screen.clone();
+    let steps = screen.clone();
+    background.before(move || steps.step());
     background.on_card(move |card| drawn.draw_on(card));
     let made: Rc<RefCell<Vec<(Instant, Duration)>>> = Rc::default();
     let told = made.clone();
     background.on_frame(move |took| told.borrow_mut().push((Instant::now(), took)));
     window.show().unwrap();
+    let mut answers = inside.answers().unwrap();
     slint::spawn_local(async move {
         wait(500).await;
         for (at, which) in [
@@ -99,6 +110,7 @@ fn pictures_of_the_room() {
             play(&feeds, super::which(which).unwrap(), true, size, whole);
         }
         let people = ["BIA", "LEO", "RAFA", "GIL", "NINA", "DAVI"];
+        let mut version = 0;
         for (size, wide, tall) in [("full-hd", 1920.0, 1080.0), ("smallest", 1280.0, 720.0)] {
             let scale = window.window().scale_factor();
             let pixels = |side: f32| (side * scale) as u32;
@@ -124,8 +136,18 @@ fn pictures_of_the_room() {
                 "person",
                 "filled",
                 "out",
+                "out-one",
+                "out-empty",
+                "full",
                 "waiting",
                 "offered",
+                "arrive-150",
+                "arrive-400",
+                "arrive-600",
+                "arrive-800",
+                "swap-120",
+                "swap-220",
+                "opens-250",
             ] {
                 // That one covers the whole screen, and shows only when it's asked for.
                 if !((only.is_empty() && name != "filled") || only.split(',').any(|one| one == name)) {
@@ -136,7 +158,8 @@ fn pictures_of_the_room() {
                     "one" => "BIA screen",
                     "corner" | "corner-free" | "corner-away" => "BIA screen,LEO camera,BIA camera",
                     "many" | "back" => "BIA screen,LEO camera,RAFA screen,GIL screen,BIA camera,NINA screen",
-                    "empty" | "empty-folded" | "out" | "waiting" | "offered" => "",
+                    "empty" | "empty-folded" | "out-empty" => "",
+                    "out-one" => "BIA screen",
                     "loading" => "DAVI screen,LEO camera",
                     _ => "BIA screen,LEO camera,RAFA screen",
                 };
@@ -151,17 +174,33 @@ fn pictures_of_the_room() {
                         });
                     }
                 }
-                match name {
-                    "out" => (now.room, now.seat, now.wants, now.at) = (None, Seat::Out, None, None),
-                    "waiting" => (now.room, now.seat) = (None, Seat::Waiting { place: 2 }),
-                    "offered" => (now.room, now.seat) = (None, Seat::Offered { seconds: 57 }),
-                    _ => {}
+                let whole = now.clone();
+                let from_outside = ["out", "full", "arrive"].iter().any(|one| name.starts_with(one))
+                    || ["waiting", "offered"].contains(&name);
+                if from_outside {
+                    *look.lock().unwrap() = from_there(now.room.as_ref().unwrap(), &videos, name);
+                    version += 1;
+                    now.rooms[0].version = version;
+                    now.room = None;
+                    now.at = Some("SOFA".into());
+                    now.seat = match name {
+                        "waiting" => Seat::Waiting { place: 3 },
+                        "offered" => Seat::Offered { seconds: 58 },
+                        _ => Seat::Out,
+                    };
+                    if now.seat == Seat::Out {
+                        (now.wants, now.at) = (None, None);
+                    }
                 }
                 watching.set_filled(false);
                 watching.invoke_show_all(false);
                 watching.invoke_set_folded(name.ends_with("folded"));
                 watching.invoke_pick("BIA screen".into());
                 inside.show(&window, &now, &Pictures::default());
+                if from_outside {
+                    inside.answered(answers.recv().await.unwrap());
+                    inside.show(&window, &now, &Pictures::default());
+                }
                 watching.invoke_fold_corner(name == "corner-away");
                 if name == "corner-free" {
                     watching.invoke_set_corner(0.3, 0.7, 0.38);
@@ -210,7 +249,24 @@ fn pictures_of_the_room() {
                     _ => {}
                 }
                 made.borrow_mut().clear();
-                wait(700).await;
+                // Partway: so long after I join, or one is pressed, or the first one starts.
+                if let Some((what, after)) = name.split_once('-')
+                    && let Ok(after) = after.parse()
+                {
+                    match what {
+                        "arrive" => inside.show(&window, &whole, &Pictures::default()),
+                        "swap" => press(&window, "Watch Rafa's screen"),
+                        _ => {
+                            let nobody = self::now("", &people);
+                            inside.show(&window, &nobody, &Pictures::default());
+                            wait(900).await;
+                            inside.show(&window, &whole, &Pictures::default());
+                        }
+                    }
+                    wait(after).await;
+                } else {
+                    wait(700).await;
+                }
                 {
                     let made = made.borrow();
                     let took: Vec<_> = made.iter().map(|one| one.1.as_secs_f64() * 1e3).collect();
@@ -245,4 +301,29 @@ fn pictures_of_the_room() {
 
 fn live(api: &Api) -> (Core, impl Future<Output = ()> + use<>) {
     xove_core::live::start(api.clone())
+}
+
+/// What the API would tell of this room from outside, with the covers in the folder of the videos.
+fn from_there(room: &Room, videos: &std::path::Path, name: &str) -> String {
+    let covers = room.streams.iter().enumerate().map(|(at, stream)| {
+        let cover = std::fs::read_to_string(videos.join(format!("{}.cover.txt", at + 1))).ok();
+        serde_json::json!({
+            "kind": stream.kind.word(), "code": stream.code, "name": stream.name, "picture": null,
+            "since": stream.since.to_string(), "cover": cover,
+        })
+    });
+    let people = room.here.iter().filter(|person| person.code != "HUGO");
+    let people: Vec<_> = people
+        .map(|person| {
+            serde_json::json!({
+                "code": person.code, "name": person.name, "picture": null, "since": person.since.to_string(),
+            })
+        })
+        .collect();
+    let full = ["full", "waiting"].contains(&name);
+    serde_json::json!({
+        "total": 20, "taken": if full { 20 } else { people.len() }, "waiting": if full { 2 } else { 0 },
+        "people": people, "streams": covers.collect::<Vec<_>>(),
+    })
+    .to_string()
 }

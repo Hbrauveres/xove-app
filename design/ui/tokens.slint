@@ -71,6 +71,14 @@ export global Colours {
     out property <color> neon-good: #1fe57a;
     out property <color> neon-warning: #ffb31f;
     out property <color> neon-bad: #ff2f3d;
+    // The glass of the bar and of a room's people, with what's behind it showing through, and what stands on it.
+    out property <color> bar-glass: #121214b8;
+    // A seat that's held for me: time enough, soon, and almost gone.
+    out property <color> held-long: #2fb36b;
+    out property <color> held-soon: #f5be32;
+    out property <color> held-last: #e5243b;
+    // A face over the stage.
+    out property <color> stage-face: #34343c;
     // The dark glass behind what is live.
     out property <color> live-sign: #1a0509e0;
     // How much of its colour the tube keeps, the rest being white; its light, in and out; and how much
@@ -167,6 +175,10 @@ export global Type {
     out property <TextStyle> toast: { family: root.body, size: 14px, weight: 500 };
     out property <TextStyle> button: { family: root.body, size: 14px, weight: 600 };
     out property <TextStyle> button-big: { family: root.body, size: 15px, weight: 600 };
+    // What the stage of a room says.
+    out property <TextStyle> stage-title: { family: root.display, size: 28.33px, weight: 700 };
+    out property <TextStyle> stage-line: { family: root.body, size: 15px, weight: 400 };
+    out property <TextStyle> stage-face: { family: root.body, size: 17.5px, weight: 600 };
     out property <TextStyle> code: { family: root.mono, size: 11px, weight: 500 };
     out property <TextStyle> label: { family: root.mono, size: 11px, weight: 500, spacing: 0.88px };
     out property <TextStyle> chip: { family: root.mono, size: 11px, weight: 500, spacing: 0.55px };
@@ -252,6 +264,27 @@ export global Motion {
     out property <duration> light: 260ms;
     // A person's banner turning from squares into the whole picture and back, and their face growing with it.
     out property <duration> melt: 700ms;
+    // What the stage of a room says comes in, and changes; a line that changes comes up this far.
+    out property <duration> says: 300ms;
+    out property <duration> says-else: 350ms;
+    // The live faces spring up, one after the other, and their light goes round among them.
+    out property <duration> pops: 450ms;
+    out property <duration> pops-next: 80ms;
+    out property <easing> pops-way: cubic-bezier(0.2, 1.3, 0.4, 1);
+    out property <duration> on-air: 2700ms;
+    out property <duration> on-air-next: 450ms;
+    // The queue: a step, a hop now and then, and the first one going in. The door is open a moment before, and shuts
+    // once they're through.
+    out property <duration> steps: 550ms;
+    out property <easing> steps-way: cubic-bezier(0.2, 0.8, 0.2, 1);
+    out property <duration> hops: 3600ms;
+    out property <duration> hops-next: 130ms;
+    out property <duration> walks: 620ms;
+    out property <easing> walks-way: cubic-bezier(0.5, 0, 0.7, 0.8);
+    out property <duration> door-waits: 330ms;
+    out property <duration> door-shuts: 920ms;
+    // LIVE coming on beside a name.
+    out property <duration> strikes-small: 500ms;
     // One calm breath, in and out.
     out property <duration> breath: 4500ms;
     out property <duration> pile: 280ms;

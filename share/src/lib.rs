@@ -177,6 +177,16 @@ impl Share {
         Ok(())
     }
 
+    /// What's shared now, small, in its own shape inside `most`.
+    pub async fn small(&self, most: (u32, u32)) -> Result<Small> {
+        let common = self.common.clone();
+        tokio::task::spawn_blocking(move || {
+            let capture = lock(&common.capture).clone();
+            sources::small(&common.card, &capture, most)
+        })
+        .await?
+    }
+
     /// The name of the graphics card, for the log.
     pub fn card(&self) -> &str {
         &self.common.card.name

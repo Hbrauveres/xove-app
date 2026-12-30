@@ -135,15 +135,39 @@ A window that uses any of these ends with `Above { }`, its last piece. It tells 
 
 Its pieces are the app's own, in `app/ui/room/`. Their sizes are in `RoomSizes`.
 
-- **The people column is beside the bar,** a closed box like it, with the room's own colour from its top edge down, but not when it's folded. Whoever shares comes first, me too, with "you" beside my name. I'm always at its foot, with my controls. It folds to faces, with LIVE under them.
+- **The people column is beside the bar,** a closed box like it, with the room's own colour from its top edge down, but not when it's folded. Whoever shares comes first, me too, with "you" beside my name. I'm always at its foot, with my controls. It folds to faces, with LIVE under them. Two arrows fold it, and go a little to the left under the mouse; folded, the room's picture opens it.
 - **The stage is always 16:9.** A stream of another shape is whole inside it. Its foot is on the same line in every view, and what's under it (the small ones, the switch between one and many) shares one middle line and never moves.
-- **The stage's light is the stream's own** (`scene/light.rs`): its colours just inside each edge, moving a little after it. It falls on the people column's colour, under what's written there, and stays off the window's bar. The stage's settings turn it off and set its strength. Without a graphics card there is none.
+- **The stage's light is the stream's own** (`scene/light.rs`): its colours just inside each edge, moving a little after it. It comes through the glass of the people column and of the bar on the left (`Colours.bar-glass`), under what's written there, and stays off the window's bar. The top of the people column, with the room's own colour, is solid.
+- **The stream lights the room, and the cloth goes quiet** (`Squares.stage`): a third of its light, half of that again at the foot, and the squares nearest the stream take a little of its colours. Its folds are only ever behind, never on a stream, and behind glass there's little of it. The stage's settings turn it off and set its strength. Without a graphics card there is none.
 - **What's over a video sits on dark glass** (`Glass`), and leaves soon after the mouse rests. It stays while the keyboard is in use.
 - **White outlines the small one that's on the stage.**
 - **Side by side, each is as big as they all fit.** A tile glides to its new place when one comes or goes, and never because the window changes size.
 - **The small one over the stage** (`room/corner.slint`) goes anywhere on it, at any size, and never past its edge. Any side or corner pulls it, the opposite one stays where it is, and its shape never changes. Under the mouse it rises a little, with a shadow, a thin line, its two buttons and a grip cut into its lower left; without it there's only the picture. Folded, it glides into a round button in the stage's corner, isn't downloaded, and opens again where it was. The arrows move it. Its place and size are kept, as parts of the stage.
 - **A small one can be dragged to the stage,** and a tile back to the row. What takes it says so before it's let go: in the row a place in dashes opens where it will be, the others move aside, and it lights up when the tile is over the row.
-- **With nobody sharing** there's the logo asleep, over the same cloth as Home's. The cloth is also behind the card that lets me in. It's calm around the words or the card (`CalmAround`), and fades when a stream takes the stage.
+- **With nobody sharing** there's the logo asleep, over the same cloth as Home's. It's calm around the words or the card (`CalmAround`), and fades when a stream takes the stage.
+
+### A stream in squares
+
+What's drawn on the graphics card is in `scene/arrive.rs` and `arrive.wgsl`; how far along it is, in `streams/arrival.rs`.
+
+- **While it waits, a stream is still, even squares,** on the same lines as the cloth's. They never move by themselves. Without any colours of it yet they're nearly as dark as the room, and never grey.
+- **Once it runs, the squares grow into the picture,** in 0.9 s. Hidden waves decide which ones go first: they're only a map, and never seen.
+- **From one stream to another there's one ripple,** 0.38 s, from the small one that was pressed. There's always a picture: the small one, bigger, if the sharp one is late. Nobody waits for a flourish.
+- **When someone starts with nobody sharing, the cloth opens** where the stream will be, in the same waves.
+- **Its corners are cut in its own drawing,** not by Slint's `clip`. Slint keeps what's inside a round clip as a picture, and doesn't see that this one was drawn over in its place.
+- When Windows shows no animations, or without a graphics card, the picture is just there.
+
+### A room from outside
+
+- **A click on a room opens it without joining.** Everything is where it is inside: who is there, who is live, the stage and the small ones. Only the squares and what the stage says are different, so joining moves nothing.
+- **A stream is only its cover:** 32 × 18 colours, going softly into each other, made on its sharer's PC every 15 seconds when they changed. Never its picture, and no sound. The small ones can't be pressed.
+- **What the stage says has no panel** (`room/waiting.slint`). The squares get smaller and darker towards the words until there are none, in the words' own shape; with nobody sharing, the cloth goes calm instead. Its two lines change in place: the new one rises a little as the last one goes.
+- **Over the words there's a mark** (`room/marks.slint`), and each one moves only for a reason, and rests while Xovê isn't the window in use:
+  - who is live: their faces, each in a neon ring apart from the picture, and a light that passes from one to the next.
+  - the queue: people as neon tubes, me in red, by a door that never moves, only its frame. It's red, and green while someone goes in; then everyone takes a step.
+  - the seat that's held for me: a ring that empties with the seconds, from green to yellow to red, and beats in the last ten.
+  - nobody sharing: the logo asleep.
+- **At the foot of the people I'm faded, with "Snooping",** and the same button as on the stage.
 
 ## A room I'm not in yet
 

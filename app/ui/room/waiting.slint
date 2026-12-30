@@ -1,153 +1,198 @@
-// The room before I'm in it: going in, waiting for a seat, and the seat that's held for me.
-import { App, Button, ButtonKind, CalmAround, Colours, FadesIn, Logo, Motion, Problem, Sizes, Space, Type, Words } from "@design";
-import { ShareButton } from "../sharing.slint";
-import { RoomSizes, RoomStand, Watching } from "watching.slint";
+// What the stage says while nothing plays on it: who is live before I go in, the queue, the seat that's held for me, and
+// that nobody shares. It has no panel: the squares of the stream, or the cloth, make room for it.
+import { App, Button, ButtonKind, CalmAround, Colours, FadesIn, Icon, Icons, Logo, Motion, Problem, Space, Type, Words } from "@design";
+import { ShareButton, Sharing, SharingStand } from "../sharing.slint";
+import { HeldRing, LiveFaces, QueueLine } from "marks.slint";
+import { RoomSizes, StageSays, Watching } from "watching.slint";
 
-component Said inherits Text {
-    wrap: word-wrap;
-    horizontal-alignment: center;
-    color: Colours.text-mid;
-    font-family: Type.text.family;
-    font-size: Type.text.size * App.part;
-    accessible-role: text;
-    accessible-label: self.text;
-    accessible-live-region: polite;
-}
-
-// The seat is held for this long: the ring empties with it.
-component Left inherits Rectangle {
+// A line that changes: the new one comes up a little as the last one goes. Both are always there, one of them unseen.
+component Changes inherits Rectangle {
+    in property <string> text;
+    in property <bool> title;
+    private property <string> one;
+    private property <string> other;
+    private property <bool> on-other;
     private property <float> part: App.part;
-    private property <float> left: clamp(Watching.held / max(1, Watching.held-of), 0, 1);
-    animate left { duration: 1s; }
-    private property <angle> turn: root.left * 359.9deg;
-    width: RoomSizes.ring * root.part;
-    height: self.width;
-    border-radius: self.width / 2;
-    border-width: RoomSizes.ring-line * root.part;
-    border-color: Colours.high;
-    Path {
-        width: 100%;
-        height: 100%;
-        viewbox-width: 72;
-        viewbox-height: 72;
-        stroke: Colours.ok;
-        stroke-width: RoomSizes.ring-line * root.part;
-        stroke-line-cap: round;
-        MoveTo { x: 36; y: 2; }
-        ArcTo {
-            radius-x: 34;
-            radius-y: 34;
-            x: 36 + 34 * sin(root.turn);
-            y: 36 - 34 * cos(root.turn);
-            sweep: true;
-            large-arc: root.turn > 180deg;
+    init => { root.one = root.text; }
+    changed text => {
+        if root.on-other {
+            root.one = root.text;
+        } else {
+            root.other = root.text;
         }
+        root.on-other = !root.on-other;
     }
-    Words { text: @tr("{} s", Watching.held); style: Type.sized(Type.number, 1.1 * root.part); }
+    // It has the size of what it says now.
+    preferred-width: root.on-other ? second.preferred-width : first.preferred-width;
+    height: (root.title ? RoomSizes.says-title : RoomSizes.says-line) * root.part;
+    accessible-role: AccessibleRole.text;
+    accessible-label: root.text;
+    accessible-live-region: polite;
+    first := Words {
+        width: self.preferred-width;
+        height: 100%;
+        y: root.on-other ? RoomSizes.says-rises * root.part : 0px;
+        opacity: root.on-other ? 0 : 1;
+        animate y, opacity { duration: Motion.says-else; easing: ease-out-quart; }
+        text: root.one;
+        style: Type.sized(root.title ? Type.stage-title : Type.stage-line, root.part);
+    }
+    second := Words {
+        width: self.preferred-width;
+        height: 100%;
+        y: root.on-other ? 0px : RoomSizes.says-rises * root.part;
+        opacity: root.on-other ? 1 : 0;
+        animate y, opacity { duration: Motion.says-else; easing: ease-out-quart; }
+        text: root.other;
+        style: Type.sized(root.title ? Type.stage-title : Type.stage-line, root.part);
+    }
 }
 
-export component RoomCard inherits Rectangle {
+component StageButton inherits Button {
+    style: Type.sized(Type.button-big, App.part);
+    height: RoomSizes.says-button * App.part;
+    side: RoomSizes.says-button-side * App.part;
+}
+
+component Mark inherits FadesIn {
+    in property <length> over;
+    in property <length> under;
+    preferred-height: inner.preferred-height + (root.over + root.under) * App.part;
+    vertical-stretch: 0;
+    inner := HorizontalLayout {
+        // Centred, even when it's wider than the words.
+        x: (root.width - self.width) / 2;
+        y: root.over * App.part;
+        width: self.preferred-width;
+        height: self.preferred-height;
+        @children
+    }
+}
+
+export component StageWords inherits Rectangle {
+    // The room's name.
     in property <string> name;
-    in property <string> letters;
-    in property <image> picture;
     in property <int> people;
     in property <bool> trying;
     private property <float> part: App.part;
-    private property <RoomStand> stand: Watching.stand;
-    CalmAround {
-        at: {
-            on: true,
-            left: card.absolute-position.x,
-            top: card.absolute-position.y,
-            right: card.absolute-position.x + card.width,
-            bottom: card.absolute-position.y + card.height,
-        };
-    }
-    card := Rectangle {
-        width: RoomSizes.card * root.part;
-        height: inside.preferred-height;
-        border-radius: Sizes.card-corner * root.part;
-        border-width: Sizes.line;
-        border-color: Colours.line;
-        background: Colours.panel;
-        inside := VerticalLayout {
-            padding: Sizes.gate-side * root.part;
-            spacing: Space.normal * root.part;
-            HorizontalLayout {
-                alignment: center;
-                if root.stand == RoomStand.offered: Left { }
-                if root.stand != RoomStand.offered: Rectangle {
-                    width: Sizes.gate-icon * root.part;
-                    height: self.width;
-                    border-radius: Sizes.room-picture-corner * root.part;
-                    background: Colours.face;
-                    clip: true;
-                    if root.picture.width > 0: Image { width: 100%; height: 100%; source: root.picture; image-fit: cover; }
-                    if root.picture.width == 0: Words { text: root.letters; style: Type.sized(Type.heading, root.part); }
-                }
-            }
-            Words {
-                text: root.stand == RoomStand.offered ? @tr("A seat is available") : root.stand == RoomStand.waiting ? @tr("{} is full", root.name) : root.name;
-                style: Type.sized(Type.heading, root.part);
-                horizontal-alignment: center;
-                overflow: elide;
-                accessible-role: text;
-                accessible-label: self.text;
-            }
-            Said {
-                text: root.stand == RoomStand.offered ? @tr("Enter {} within {} seconds. Otherwise the seat passes to the next person and you return to the end of the queue.", root.name, Watching.held-of)
-                    : root.stand == RoomStand.waiting ? @tr("A seat is offered when one becomes available.")
-                    : root.people == 0 ? @tr("No one is here.") : root.people == 1 ? @tr("1 person is here.") : @tr("{} people are here.", root.people);
-            }
-            if root.stand == RoomStand.waiting: HorizontalLayout {
-                alignment: center;
-                Rectangle {
-                    height: Sizes.role * root.part;
-                    width: place.preferred-width + 2 * Space.wide * root.part;
-                    border-radius: self.height / 2;
-                    background: Colours.high;
-                    accessible-role: text;
-                    accessible-label: place.text;
-                    accessible-live-region: polite;
-                    place := Words { text: @tr("Position {} in queue", Watching.queue); style: Type.sized(Type.field-strong, root.part); }
-                }
-            }
-            if Watching.refused != "": Problem { text: Watching.refused; }
-            HorizontalLayout {
-                spacing: Space.snug;
-                if root.stand == RoomStand.waiting: Button { horizontal-stretch: 1; text: @tr("Leave queue"); clicked => { Watching.go-out(); } }
-                if root.stand == RoomStand.offered: Button { horizontal-stretch: 1; text: @tr("Decline"); clicked => { Watching.go-out(); } }
-                if root.stand == RoomStand.offered: Button { horizontal-stretch: 1; text: @tr("Enter room"); kind: ButtonKind.main; clicked => { Watching.accept(); } }
-                if root.stand == RoomStand.out: Button { horizontal-stretch: 1; text: root.trying ? @tr("Entering") : @tr("Enter room"); off: root.trying; kind: ButtonKind.main; clicked => { Watching.enter(); } }
-            }
+    private property <bool> on: Watching.says != StageSays.nothing;
+    // It keeps what it says while it goes.
+    private property <StageSays> last: Watching.says;
+    private property <StageSays> now: Watching.says;
+    private property <StageSays> says: root.on ? Watching.says : root.last;
+    private property <string> who;
+    private property <bool> many;
+    private property <float> shown: root.on ? 1 : 0;
+    animate shown { duration: Motion.says; easing: ease-out; }
+    function follow() {
+        if root.on {
+            root.last = Watching.says;
+            root.who = Watching.says-who;
+            root.many = Watching.says-many;
         }
+        root.measure();
     }
-}
+    private property <string> who-now: Watching.says-who;
+    init => { root.follow(); }
+    changed now => { root.follow(); }
+    changed who-now => { root.follow(); }
+    private property <length> wide: inside.preferred-width;
+    private property <length> tall: inside.preferred-height;
+    changed wide => { root.measure(); }
+    changed tall => { root.measure(); }
+    function measure() {
+        Watching.said(root.on ? root.wide : 0px, root.on ? root.tall : 0px);
+    }
 
-// Nobody shares: the logo asleep, over the cloth.
-export component Quiet inherits Rectangle {
+    private property <bool> asleep: root.says == StageSays.empty || root.says == StageSays.start;
+    private property <string> queue: Watching.waiting == 1 ? @tr("1 person is in the queue") : Watching.waiting > 1 ? @tr("{} people are in the queue", Watching.waiting) : @tr("Every seat is taken");
+    private property <string> how-many: root.people == 0 ? @tr("No one is in the room") : root.people == 1 ? @tr("1 person is in the room") : @tr("{} people are in the room", root.people);
+
     CalmAround {
+        private property <length> across: root.absolute-position.x + root.width / 2;
+        private property <length> down: root.absolute-position.y + root.height / 2 + RoomSizes.says-calm-lower * root.part;
         at: {
-            on: true,
-            left: root.absolute-position.x + (root.width - inside.preferred-width) / 2,
-            // From their middle, and far: a soft round place, where a rectangle's edges would show.
-            top: root.absolute-position.y + root.height / 2,
-            right: root.absolute-position.x + (root.width + inside.preferred-width) / 2,
-            bottom: root.absolute-position.y + root.height / 2,
-            fades: inside.preferred-height * 2,
+            on: root.on,
+            left: self.across - RoomSizes.says-calm-wide * root.part,
+            top: self.down - RoomSizes.says-calm-tall * root.part,
+            right: self.across + RoomSizes.says-calm-wide * root.part,
+            bottom: self.down + RoomSizes.says-calm-tall * root.part,
+            fades: RoomSizes.says-calm-fades * root.part,
         };
     }
-    FadesIn {
-        height: inside.preferred-height;
-        inside := VerticalLayout {
-            spacing: Space.small * App.part;
-            HorizontalLayout { alignment: center; Logo { asleep: true; size: RoomSizes.asleep * App.part; } }
-            Rectangle { height: Space.small * App.part; }
-            Words { text: @tr("No one is sharing"); style: Type.sized(Type.heading, App.part); horizontal-alignment: center; accessible-role: text; accessible-label: self.text; }
-            // The camera comes here too.
-            Words { text: @tr("Share a screen to start."); style: Type.sized(Type.text, App.part); color: Colours.text-mid; horizontal-alignment: center; accessible-role: text; accessible-label: self.text; }
-            Rectangle { height: Space.small * App.part; }
-            HorizontalLayout { alignment: center; ShareButton { kind: ButtonKind.main; } }
+    inside := VerticalLayout {
+        visible: root.shown > 0;
+        opacity: root.shown;
+        x: (root.width - self.width) / 2;
+        y: (root.height - self.height) / 2;
+        width: self.preferred-width;
+        height: self.preferred-height;
+        padding-top: RoomSizes.says-top * root.part;
+        padding-bottom: RoomSizes.says-foot * root.part;
+        padding-left: RoomSizes.says-side * root.part;
+        padding-right: RoomSizes.says-side * root.part;
+        spacing: RoomSizes.says-gap * root.part;
+        if root.says == StageSays.live: Mark { over: RoomSizes.over-faces; under: RoomSizes.under-faces; LiveFaces { } }
+        if root.asleep: Mark { over: RoomSizes.over-logo; under: RoomSizes.under-logo; Logo { asleep: true; size: RoomSizes.asleep * root.part; } }
+        if root.says == StageSays.full || root.says == StageSays.waiting: Mark {
+            under: RoomSizes.under-queue;
+            Rectangle {
+                width: line.width;
+                height: line.height;
+                line := QueueLine {
+                    // The people and the door are centred as a whole, however many there are.
+                    x: -RoomSizes.queue-aside * root.part;
+                    place: root.says == StageSays.waiting ? Watching.queue : 0;
+                    waiting: Watching.waiting;
+                    said-place <=> root.said-place;
+                    said-waiting <=> root.said-waiting;
+                }
+            }
+        }
+        if root.says == StageSays.offered: Mark { HeldRing { } }
+        HorizontalLayout {
+            alignment: center;
+            Changes {
+                title: true;
+                text: root.says == StageSays.live ? (root.many ? @tr("{} are live", root.who) : @tr("{} is live", root.who))
+                    : root.asleep ? @tr("No one is sharing")
+                    : root.says == StageSays.full ? @tr("{} is full", root.name)
+                    : root.says == StageSays.waiting ? @tr("Position {} in queue", max(1, root.said-place))
+                    : root.says == StageSays.offered ? @tr("A seat is available") : root.name;
+            }
+        }
+        HorizontalLayout {
+            alignment: center;
+            Changes {
+                text: root.says == StageSays.live ? @tr("Join the room to watch")
+                    : root.says == StageSays.start ? @tr("Share a screen to start")
+                    : root.says == StageSays.empty ? (root.who == "" ? @tr("No one is in the room") : root.many ? @tr("{} are in the room", root.who) : @tr("{} is in the room", root.who))
+                    : root.says == StageSays.full ? root.queue
+                    : root.says == StageSays.waiting ? @tr("A seat is offered when one becomes available")
+                    : root.says == StageSays.offered ? @tr("If you don’t join in time, it goes to the next person") : root.how-many;
+            }
+        }
+        if Watching.refused != "": Problem { text: Watching.refused; }
+        HorizontalLayout {
+            alignment: center;
+            padding-top: RoomSizes.says-buttons * root.part;
+            spacing: RoomSizes.says-gap * root.part;
+            if root.says == StageSays.live || root.says == StageSays.empty || root.says == StageSays.count: StageButton { text: root.trying ? @tr("Joining") : @tr("Join room"); off: root.trying || !root.on; kind: ButtonKind.main; clicked => { Watching.enter(); } }
+            if root.says == StageSays.full: StageButton { text: root.trying ? @tr("Joining") : @tr("Join queue"); off: root.trying || !root.on; kind: ButtonKind.main; clicked => { Watching.enter(); } }
+            if root.says == StageSays.waiting: StageButton { text: @tr("Leave queue"); off: !root.on; clicked => { Watching.go-out(); } }
+            if root.says == StageSays.offered: StageButton { text: @tr("Decline"); off: !root.on; clicked => { Watching.go-out(); } }
+            if root.says == StageSays.offered: StageButton { text: @tr("Join room"); off: !root.on; kind: ButtonKind.main; clicked => { Watching.accept(); } }
+            if root.says == StageSays.start: ShareButton {
+                style: Type.sized(Type.button-big, App.part);
+                height: RoomSizes.says-button * App.part;
+                side: RoomSizes.says-button-side * App.part + self.mark-space / 2;
+                text: Sharing.stand == SharingStand.starting ? @tr("Starting") : @tr("Share screen");
+                kind: ButtonKind.main;
+                mark-space: (RoomSizes.says-icon + Space.small) * root.part;
+                Icon { x: parent.mark-x; shape: Icons.share-screen; size: RoomSizes.says-icon * root.part; color: Colours.ink; }
+            }
         }
     }
+    private property <int> said-place: 1;
+    private property <int> said-waiting;
 }

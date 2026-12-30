@@ -745,10 +745,10 @@ fn the_close_of_a_toast_leaves_with_it() {
     let mut sunk = 0.0;
     for _ in 0..20 {
         open.wait(0.01);
-        let (card_now, close_now) = (tops("Card"), tops("DismissShape"));
-        assert_eq!((card_now.len(), close_now.len()), (1, 1));
-        assert!((close_now[0] - card_now[0] - inside).abs() < 0.01);
-        sunk = card_now[0] - card[0];
+        let (panel_now, cross_now) = (tops("Card"), tops("DismissShape"));
+        assert_eq!((panel_now.len(), cross_now.len()), (1, 1));
+        assert!((cross_now[0] - panel_now[0] - inside).abs() < 0.01);
+        sunk = panel_now[0] - card[0];
     }
     assert!(sunk > 10.0, "{sunk}");
 }

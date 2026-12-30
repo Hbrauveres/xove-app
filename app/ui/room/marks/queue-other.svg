@@ -1,0 +1,8 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="-48 -44 130 152">
+  <!-- Someone else in the queue. -->
+  <defs><filter id="light" filterUnits="userSpaceOnUse" x="-48" y="-44" width="130" height="152" color-interpolation-filters="sRGB"><feGaussianBlur in="SourceGraphic" stdDeviation="2" result="b0"/><feMerge result="m0"><feMergeNode in="b0"/><feMergeNode in="SourceGraphic"/></feMerge><feGaussianBlur in="m0" stdDeviation="7" result="b1"/><feFlood flood-color="#9a9ab0"/><feComposite in2="b1" operator="in" result="b1"/><feMerge result="m1"><feMergeNode in="b1"/><feMergeNode in="m0"/></feMerge></filter></defs>
+  <g fill="none" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round">
+    <path d="M17 5A7 7 0 1 1 16.99 5ZM9 25H25Q29.4 25 27.9 29.2L18.7 55.2Q17 59.6 15.3 55.2L6.1 29.2Q4.6 25 9 25Z" stroke="#9a9ab0" filter="url(#light)" opacity="0.45"/>
+    <path d="M17 5A7 7 0 1 1 16.99 5ZM9 25H25Q29.4 25 27.9 29.2L18.7 55.2Q17 59.6 15.3 55.2L6.1 29.2Q4.6 25 9 25Z" stroke="#b9b9c8"/>
+  </g>
+</svg>
