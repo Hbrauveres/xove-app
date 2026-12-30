@@ -1,5 +1,8 @@
 //! The design's values come from one place, and none of its icons is missing. Nothing is drawn.
-use std::{fs, path::PathBuf};
+use std::{
+    fs,
+    path::{Path, PathBuf},
+};
 
 fn ui() -> PathBuf {
     PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("ui")
@@ -10,22 +13,24 @@ const COLOURS: [&str; 10] = [
     "white", "black", "red", "green", "blue", "yellow", "orange", "purple", "gray", "grey",
 ];
 
-/// The colours, sizes and fonts a line sets by itself instead of by name.
+/// The colours, sizes, times and fonts a line sets by itself instead of by name.
 fn own_values(line: &str) -> Vec<String> {
     let code = line.split("//").next().unwrap_or_default();
     // Text a person reads, and the lines of a drawing, aren't values of the design.
     let code: String = code.split('"').step_by(2).collect::<Vec<_>>().join("\"\"");
+    // One pixel here only makes a number of a length, or a length of a number, or keeps it from being divided by nothing.
+    let code = ["/ 1px", "/ 1phx", "* 1px", "* 1phx", "/ max(1px,"]
+        .iter()
+        .fold(code, |code, unit| code.replace(unit, ""));
     let words = code.split(|c: char| !(c.is_ascii_alphanumeric() || "#.-_".contains(c)));
     let mut found: Vec<String> = words
         .filter(|word| {
-            let length = word
-                .strip_suffix("px")
-                .or(word.strip_suffix("rem"))
-                .or(word.strip_suffix("pt"));
-            let is_length = length.is_some_and(|n| n.parse::<f32>().is_ok_and(|n| n != 0.0));
-            word.starts_with('#')
-                || COLOURS.contains(word)
-                || (is_length && !code.contains(&format!("/ {word}")))
+            // `ms` before `s`, which it ends in too.
+            let number = ["px", "phx", "rem", "pt", "ms", "s"]
+                .iter()
+                .find_map(|unit| word.strip_suffix(unit));
+            let is_value = number.is_some_and(|n| n.parse::<f32>().is_ok_and(|n| n != 0.0));
+            word.starts_with('#') || COLOURS.contains(word) || is_value
         })
         .map(str::to_owned)
         .collect();
@@ -61,15 +66,36 @@ fn a_value_of_its_own_is_noticed() {
         ("background: Colours.white;", false),
         ("width: Sizes.field; // 40px", false),
         ("x: 0px;", false),
+        ("animate x { duration: 900ms; }", true),
+        ("interval: 1s + self.nth * 1s;", true),
+        ("way: mod(animation-tick(), 2s) / 2s;", true),
+        ("x: self.width / 24px;", true),
+        ("x: max(1px, self.width);", true),
+        ("animate x { duration: Motion.touch; delay: 0ms; }", false),
         ("viewbox-width: self.width / 1px;", false),
+        ("height: self.tall * 1px * App.part;", false),
+        ("down: root.tall / max(1px, root.space.height);", false),
         ("text: \"12px\";", false),
     ] {
         assert_eq!(!own_values(line).is_empty(), own, "{line}");
     }
 }
 
+/// Every drawing of a folder, and of the folders in it.
+fn drawings(folder: &Path) -> Vec<PathBuf> {
+    let mut all = Vec::new();
+    for path in fs::read_dir(folder).unwrap().map(|file| file.unwrap().path()) {
+        if path.is_dir() {
+            all.extend(drawings(&path));
+        } else if path.extension().is_some_and(|kind| kind == "slint") {
+            all.push(path);
+        }
+    }
+    all
+}
+
 #[test]
-fn every_piece_uses_only_the_named_values() {
+fn every_piece_and_screen_uses_only_the_named_values() {
     // The names themselves, Google's mark in Google's colours, and the windows that show the pieces and aren't pieces.
     let not_pieces = [
         "google.slint",
@@ -78,29 +104,38 @@ fn every_piece_uses_only_the_named_values() {
         "bench.slint",
         "floats.slint",
     ];
-    let mut looked = 0;
-    for file in fs::read_dir(ui()).unwrap().map(|file| file.unwrap().path()) {
-        let name = file.file_name().unwrap().to_string_lossy().into_owned();
-        if not_pieces.contains(&name.as_str()) {
-            continue;
-        }
-        looked += 1;
-        for (number, line) in fs::read_to_string(&file).unwrap().lines().enumerate() {
-            // The one place where text gets its style, by name.
-            let gives_the_style = line.contains("style.") && line.trim_start().starts_with("font-");
-            // A reason is written beside each exception.
-            if gives_the_style || line.contains("// own value: ") {
+    let app = ui().join("../../app/ui");
+    let mut own = Vec::new();
+    for folder in [ui(), app] {
+        let files = drawings(&folder);
+        assert!(files.len() >= 10, "only {} files in {folder:?}", files.len());
+        for file in files {
+            let name = file.file_name().unwrap().to_string_lossy().into_owned();
+            if not_pieces.contains(&name.as_str()) {
                 continue;
             }
-            let own = own_values(line);
-            assert!(
-                own.is_empty(),
-                "{name}:{}: {own:?} belongs in tokens.slint",
-                number + 1
-            );
+            // The room's own names are there, beside what it shows.
+            let mut names = false;
+            for (number, line) in fs::read_to_string(&file).unwrap().lines().enumerate() {
+                names = line.starts_with("export global RoomSizes {") || (names && line != "}");
+                // The one place where text gets its style, by name.
+                let gives_the_style = line.contains("style.") && line.trim_start().starts_with("font-");
+                // A reason is written beside each exception.
+                if names || gives_the_style || line.contains("// own value: ") {
+                    continue;
+                }
+                let values = own_values(line);
+                if !values.is_empty() {
+                    own.push(format!("{name}:{}: {}", number + 1, values.join(", ")));
+                }
+            }
         }
     }
-    assert!(looked >= 10, "only {looked} files looked at");
+    let all = own.join("\n");
+    assert!(
+        own.is_empty(),
+        "these belong in tokens.slint, or in RoomSizes:\n{all}"
+    );
 }
 
 #[test]

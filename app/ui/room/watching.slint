@@ -288,9 +288,15 @@ export global RoomSizes {
     out property <length> top: 120px;
     out property <length> room: 48px;
     out property <length> room-corner: 14px;
+    // Its name, which opens its menu.
+    out property <length> title: 24px;
     out property <length> room-folded: 40px;
     out property <length> room-folded-corner: 12px;
     out property <length> hide: 30px;
+    // The name of a part of the list, and that name with a button beside it. How many are here, in its pill.
+    out property <length> part-name: 24px;
+    out property <length> part-head: 40px;
+    out property <length> here-tall: 21px;
     out property <length> person: 46px;
     // Folded, a face, and one with LIVE hanging from it.
     out property <length> person-folded: 40px;
@@ -334,6 +340,9 @@ export global RoomSizes {
     out property <length> corner-shadow: 30px;
     out property <length> corner-shadow-down: 12px;
     out property <length> corner-corner: 12px;
+    // Its two buttons, and the glass around each.
+    out property <length> corner-button: 22px;
+    out property <length> corner-button-glass: 24px;
     out property <length> view-wide: 34px;
     out property <length> view-tall: 30px;
     out property <length> view-side: 16px;
@@ -354,6 +363,8 @@ export global RoomSizes {
     out property <duration> next-takes: 160ms;
     out property <length> menu: 260px;
     out property <length> person-menu: 260px;
+    // As tall as it's taken to be until it has been measured.
+    out property <length> person-menu-tall: 170px;
     // What the stage says: the space around it, between its lines, over its buttons and under each mark.
     // How much of me shows while I only look.
     out property <float> snoops: 0.55;
@@ -412,6 +423,8 @@ export global RoomSizes {
     out property <length> held-line: 2.5px;
     out property <int> held-light: 16;
     out property <length> held-light-next: 4.17px;
+    // It empties by one second in this long, and beats as often.
+    out property <duration> held-second: 1s;
     // LIVE beside a name, with its light, which goes this far past the row's end.
     out property <length> live-sign-past: 1px;
     // The two arrows that fold the names, under the mouse.
@@ -429,6 +442,14 @@ export global RoomSizes {
     // One that's slow to come says so after this long.
     out property <duration> loads: 1s;
     out property <duration> turns: 7s;
+    // Each row's first turn is one to eight times this after it came, so they don't all turn together.
+    out property <duration> turns-apart: 1s;
+    // What turns while something is on its way: its size, its line, and one time around.
+    out property <length> spinner: 28px;
+    out property <length> spinner-line: 2px;
+    out property <duration> spins: 900ms;
+    // What a drop would do, said over the stage.
+    out property <length> waits-for: 40px;
     // The controls over a stream go this long after the mouse was still.
     out property <duration> rests: 2.5s;
 }

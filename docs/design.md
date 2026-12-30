@@ -11,7 +11,7 @@ Every colour, text style, icon and small piece of the app is made once, in `desi
 
 | In `design/ui/` | Holds |
 | --- | --- |
-| `tokens.slint` | The named values: `Colours`, `Type`, `Space`, `Sizes`, and `Motion`, how long everything that moves takes. The only file where a piece's colour, text style or size may be written |
+| `tokens.slint` | The named values: `Colours`, `Type`, `Space`, `Sizes`, and `Motion`, how long everything that moves takes. The only file where a piece's colour, text style, size or time may be written. The room's own sizes and times are in `RoomSizes`, in `app/ui/room/watching.slint` |
 | `words.slint` | Text in one of those styles, and the small label above a group |
 | `icons.slint`, `icon.slint` | Every icon as lines on a 24 × 24 grid, and what draws them |
 | `press.slint` | What anything pressable does with the mouse and the keyboard, a right-click and a drag too, and the shape that dips under a press |
@@ -284,7 +284,7 @@ Every piece says what it is, its name and its state. The words and icons inside 
 
 ## Adding a piece
 
-1. Its values go in `tokens.slint`, with a name. A test fails on a colour, text style or size written in a piece.
+1. Its values go in `tokens.slint`, with a name. A test fails on a colour, text style, size or time written in a piece or in a screen of the app; an exception has its reason beside it (`// own value: …`).
 2. If it can be pressed, it uses `Press`, which brings the states, the keys and the outline.
 3. It's exported from `design.slint` and shown on the page, in every state. The bar and Home need rooms around them: `design/tests/rail.rs` has them, and `pictures_of_rooms` in `app/src/rooms/drawn.rs` draws them.
 4. `design/tests/pieces.rs`, or `floats.rs` for what floats, `column.rs` for the first screens, `placing.rs` for placing a photo, `colours.rs` for a banner's colours and `code.rs` for a code, says what it does with the mouse and the keyboard, and what a screen reader hears. What only the real drawing can show is in `drawn.rs`: it needs a graphics card, so `./run test -- --ignored` runs it by hand.

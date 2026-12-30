@@ -291,8 +291,8 @@ export component Corner inherits Rectangle {
             spacing: Space.tiny * root.part;
             opacity: root.near && !root.folding ? 1 : 0;
             animate opacity { duration: Motion.touch; }
-            Glass { tall: 24px; width: self.height; swap := RoundButton { size: 22px; icon-size: Sizes.icon-small; icon: Icons.swap; name: @tr("Swap with the stage"); clicked => { root.swaps(); } } }
-            Glass { tall: 24px; width: self.height; fold := RoundButton { size: 22px; icon-size: Sizes.icon-small; icon: Icons.minus; name: @tr("Minimize"); clicked => { root.fold(); } } }
+            Glass { tall: RoomSizes.corner-button-glass; width: self.height; swap := RoundButton { size: RoomSizes.corner-button; icon-size: Sizes.icon-small; icon: Icons.swap; name: @tr("Swap with the stage"); clicked => { root.swaps(); } } }
+            Glass { tall: RoomSizes.corner-button-glass; width: self.height; fold := RoundButton { size: RoomSizes.corner-button; icon-size: Sizes.icon-small; icon: Icons.minus; name: @tr("Minimize"); clicked => { root.fold(); } } }
         }
     }
 }
