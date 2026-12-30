@@ -1,6 +1,7 @@
 use crate::{
-    Account, AppWindow, BannerColour, BannerEditor, BannerTab, Joining, MyProfile, Person, PictureEditor,
-    Place, ProfileView, Scene, Showing, codes, join, made_up, person, picture, profile, settings,
+    Account, AppWindow, BannerColour, BannerEditor, BannerKind, BannerTab, Joining, MyProfile, Person,
+    PictureEditor, Place, ProfileView, Scene, Showing, Toasts, banner, codes, join, made_up, person, picture,
+    profile, settings, signing,
 };
 use i_slint_backend_testing::{
     ElementHandle, ElementQuery, MotionPreference, mock_elapsed_time, set_motion_preference,
@@ -16,6 +17,7 @@ use std::{
     sync::atomic::{AtomicBool, Ordering::SeqCst},
     time::Duration,
 };
+use xove_core::profile::Kind;
 
 fn someone() -> Person {
     Person {
@@ -141,7 +143,6 @@ const SCREENS: [(&str, Showing); 13] = [
 ];
 
 #[test]
-#[ignore = "to fix: FIRST-F1"]
 fn no_question_is_left_over_the_sign_in_screen() {
     let mut left = Vec::new();
     for (opens, question) in [
@@ -336,7 +337,6 @@ fn the_mouses_back_and_forward_do_nothing_before_the_app_or_behind_a_question() 
 }
 
 #[test]
-#[ignore = "to fix: FIRST-F4"]
 fn placing_a_picture_gives_the_keyboard_back_to_what_opened_it() {
     let window = opened(Showing::Profile);
     let (opens, count) = counted();
@@ -425,7 +425,6 @@ fn nothing_of_a_request_can_change_while_its_sent() {
 }
 
 #[test]
-#[ignore = "to fix: FIRST-F6"]
 fn half_an_invite_says_why_it_cant_be_sent() {
     let window = opened(Showing::Ask);
     let words = || {
@@ -443,6 +442,61 @@ fn half_an_invite_says_why_it_cant_be_sent() {
         Some(false)
     );
     assert_ne!(words(), before, "nothing says why");
+}
+
+#[test]
+fn why_an_invite_wasnt_taken_goes_when_another_is_written() {
+    let window = opened(Showing::Ask);
+    let joining = Joining::get(&window);
+    joining.set_invite("K7Q2PX9M".into());
+    settle();
+    joining.set_invite_failed("This invite was used.".into());
+    settle();
+    let about = |name: &str| all(&window, name)[0].accessible_description().unwrap();
+    assert_eq!(
+        (about("Message"), about("Invite code")),
+        ("Optional".into(), "This invite was used.".into())
+    );
+    joining.set_invite("K7Q2PX9N".into());
+    settle();
+    assert_eq!(about("Invite code"), "Optional");
+}
+
+#[test]
+fn a_lost_connection_is_said_while_someone_new_waits() {
+    const LOST: &str = "Connection lost. Trying again";
+    for (showing, line) in [
+        (Showing::Ask, "An admin will review your request."),
+        (Showing::Pending, "Your request is awaiting admin approval."),
+        (Showing::Profile, "You can change it at any time."),
+    ] {
+        let window = opened(showing);
+        assert!(says(&window, line) && !says(&window, LOST), "{line}");
+        window.set_offline(LOST.into());
+        settle();
+        assert!(!says(&window, line) && says(&window, LOST), "{line}");
+        window.set_offline("".into());
+        settle();
+        assert!(says(&window, line) && !says(&window, LOST), "{line}");
+    }
+}
+
+#[test]
+fn an_answer_that_takes_long_after_the_browser_is_waited_for_in_words() {
+    let window = opened(Showing::Browser);
+    window.set_showing(Showing::Finishing);
+    mock_elapsed_time(Duration::from_millis(300));
+    assert!(says(&window, "Continue in your browser"), "most come sooner");
+    settle();
+    assert!(says(&window, "Signing in") && !says(&window, "Continue in your browser"));
+    // And the next one starts over.
+    window.set_showing(Showing::SignIn);
+    settle();
+    window.set_showing(Showing::Browser);
+    settle();
+    window.set_showing(Showing::Finishing);
+    mock_elapsed_time(Duration::from_millis(300));
+    assert!(says(&window, "Continue in your browser") && !says(&window, "Signing in"));
 }
 
 #[test]
@@ -478,11 +532,13 @@ fn a_whole_profile_is_set_up_without_the_mouse() {
         (ProfileView::Form, 1)
     );
     assert_eq!(mine.get_about(), "Racing");
+    // The keyboard is back on what opened it, right before the button that ends it.
+    strike(&window, Key::Tab);
     strike(&window, Key::Return);
     assert_eq!(went.get(), 1);
 }
 
-fn slow_removal(works: bool) -> Vec<String> {
+fn slow_removal(kind: Kind, works: bool, leaves: bool) -> Vec<String> {
     static WAITS: AtomicBool = AtomicBool::new(true);
     WAITS.store(true, SeqCst);
     let work = tokio::runtime::Runtime::new().unwrap();
@@ -491,8 +547,8 @@ fn slow_removal(works: bool) -> Vec<String> {
         "GET /api/me" => made_up::Answer::ok(
             r#"{"code":"CZ7ZYB3S","name":"Hugo","picture":"/api/p","status":"MEMBER","setUp":true}"#,
         ),
-        "GET /api/me/picture/recent" => made_up::Answer::ok("[]"),
-        "DELETE /api/me/picture" => {
+        "GET /api/me/picture/recent" | "GET /api/me/banner/recent" => made_up::Answer::ok("[]"),
+        "DELETE /api/me/picture" | "DELETE /api/me/banner" => {
             while WAITS.load(SeqCst) {
                 std::thread::sleep(Duration::from_millis(5));
             }
@@ -507,7 +563,9 @@ fn slow_removal(works: bool) -> Vec<String> {
     let (core, following) = xove_core::live::start(api.clone());
     work.spawn(following);
     let window = AppWindow::new().unwrap();
-    let _desk = picture::connect(&window, work.handle(), &api, &core);
+    let toasts = signing::toasts(&window);
+    let desk = picture::connect(&window, work.handle(), &api, &core, &toasts);
+    banner::connect(&window, &desk);
     let (now, wrong) = (core.now(), Rc::new(RefCell::new(Vec::new())));
     let (shown, found) = (window.as_weak(), wrong.clone());
     made_up::run(async move {
@@ -515,21 +573,35 @@ fn slow_removal(works: bool) -> Vec<String> {
         let (mine, images) = (MyProfile::get(&window), PictureEditor::get(&window));
         made_up::until("who I am", || now.borrow().me.is_some()).await;
         mine.set_has_photo(true);
-        mine.invoke_place_picture();
+        mine.set_banner_kind(BannerKind::Image);
+        match kind {
+            Kind::Picture => mine.invoke_place_picture(),
+            Kind::Banner => mine.invoke_change_banner(),
+        }
         made_up::until("the picture", || !images.get_busy()).await;
         images.invoke_remove();
         made_up::pause().await;
-        if works {
+        if leaves {
             images.invoke_cancel();
         }
         WAITS.store(false, SeqCst);
         made_up::until("it was asked", || !changes.lock().unwrap().is_empty()).await;
         made_up::pause().await;
         made_up::pause().await;
-        if works && mine.get_has_photo() {
+        let there = match kind {
+            Kind::Picture => mine.get_has_photo(),
+            Kind::Banner => mine.get_banner_kind() == BannerKind::Image,
+        };
+        if there == works {
             found
                 .borrow_mut()
-                .push("the profile still says there is a photo".into());
+                .push(format!("{kind:?}: the profile says it's there: {there}"));
+        }
+        let said = Toasts::get(&window).get_text();
+        if (said == "Couldn't remove the image. Try again.") != (leaves && !works) {
+            found
+                .borrow_mut()
+                .push(format!("{kind:?}: the toast says {said:?}"));
         }
         if !works && images.get_failed().contains("save") {
             found.borrow_mut().push(images.get_failed().into());
@@ -541,19 +613,64 @@ fn slow_removal(works: bool) -> Vec<String> {
 }
 
 #[test]
-#[ignore = "to fix: FIRST-F2"]
 fn a_picture_removed_and_a_screen_left_at_once_is_gone_from_the_profile() {
-    i_slint_backend_testing::init_integration_test_with_system_time();
-    let wrong = slow_removal(true);
-    assert!(wrong.is_empty(), "{wrong:?}");
+    crate::e2e_rooms::alone_in(
+        "e2e_first",
+        "a_picture_removed_and_a_screen_left_at_once_is_gone_from_the_profile",
+        || {
+            let wrong = slow_removal(Kind::Picture, true, true);
+            assert!(wrong.is_empty(), "{wrong:?}");
+        },
+    );
+}
+
+#[test]
+fn a_banner_removed_and_a_screen_left_at_once_is_gone_from_the_profile() {
+    crate::e2e_rooms::alone_in(
+        "e2e_first",
+        "a_banner_removed_and_a_screen_left_at_once_is_gone_from_the_profile",
+        || {
+            let wrong = slow_removal(Kind::Banner, true, true);
+            assert!(wrong.is_empty(), "{wrong:?}");
+        },
+    );
+}
+
+#[test]
+fn a_picture_that_couldnt_be_removed_is_said_after_its_screen_was_left() {
+    crate::e2e_rooms::alone_in(
+        "e2e_first",
+        "a_picture_that_couldnt_be_removed_is_said_after_its_screen_was_left",
+        || {
+            let wrong = slow_removal(Kind::Picture, false, true);
+            assert!(wrong.is_empty(), "{wrong:?}");
+        },
+    );
+}
+
+#[test]
+fn a_banner_that_couldnt_be_removed_is_said_after_its_screen_was_left() {
+    crate::e2e_rooms::alone_in(
+        "e2e_first",
+        "a_banner_that_couldnt_be_removed_is_said_after_its_screen_was_left",
+        || {
+            let wrong = slow_removal(Kind::Banner, false, true);
+            assert!(wrong.is_empty(), "{wrong:?}");
+        },
+    );
 }
 
 #[test]
 #[ignore = "to fix: FIRST-F3"]
 fn a_picture_that_couldnt_be_removed_doesnt_speak_of_saving() {
-    i_slint_backend_testing::init_integration_test_with_system_time();
-    let wrong = slow_removal(false);
-    assert!(wrong.is_empty(), "{wrong:?}");
+    crate::e2e_rooms::alone_in(
+        "e2e_first",
+        "a_picture_that_couldnt_be_removed_doesnt_speak_of_saving",
+        || {
+            let wrong = slow_removal(Kind::Picture, false, false);
+            assert!(wrong.is_empty(), "{wrong:?}");
+        },
+    );
 }
 
 #[test]

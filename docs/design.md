@@ -127,6 +127,7 @@ A window that uses any of these ends with `Above { }`, its last piece. It tells 
 ## A room's name, and its settings
 
 - **`TitleMenu` is the room's name at the top of its page.** Its menu has only what my role allows, and what leaves the room is red and last.
+- **What's asked goes with the screen it's about.** When the session ends, or another screen comes, every dialog and menu closes.
 - **A menu that stays, on the left of a page, is made of `quiet` pills:** their words start at the left, and only the one that's open has a body. "Cancel" and "Save" show at the top right only when there's something to save.
 - **A setting is a row:** its name on the left, what changes it on the right, and a line under it.
 - **`RoleChip` says a role with its colour.** The arrow is there only when it can be changed.
@@ -150,6 +151,7 @@ Its pieces are the app's own, in `app/ui/room/`. Their sizes are in `RoomSizes`.
 - **With no small ones, they have the foot of the page too,** and never cover the switch.
 - **A tile glides to its new place** when one comes or goes or another shape stays for half a second (`shapes.rs`), and never because the window changes size.
 - **One that starts comes in squares once the others made room, and one that ends goes in squares before they take its place.** From one to all, the small ones grow from the row to their places.
+- **One let go nowhere goes home** from under the mouse, big or small.
 - **One dropped on another changes places with it.** Only that: I still hear the same one, and the people stay in their order.
 - **Whoever is on the stage isn't in the row.** A click on a small one watches it alone, and two quick ones do the same as one. Dragging it to the stage, or its button, puts it beside what's there.
 - **A stream doesn't say it's LIVE:** it's on the stage, so it is. The neon sign is for the people and Home.
@@ -229,7 +231,9 @@ Before Xovê is open there's only a column in the middle of the window, with no 
 - **A banner is changed on itself:** its colours are dots to drag on it, and its image is dragged under the mouse, so there's no second, smaller banner on the screen. The face over it gets small, out of the way. A tab's part opens as the other closes, with the banner still.
 - **A lock keeps something from the dice.** It's white while it keeps, and what it keeps can't be changed. A dot's lock comes out of it when the mouse or the keyboard is there.
 - **What isn't chosen yet has its edge in dashes** (`ColumnTile`, the + of the pictures used before). Slint has no dashes, so they're drawn.
-- **A step aside of another one,** as placing a picture or adding an account, ends in Cancel and its main button, and Escape is Cancel.
+- **A step aside of another one,** as placing a picture or adding an account, ends in Cancel and its main button, and Escape is Cancel. The keyboard goes back to what opened it.
+- **A wait says what it's for.** Back from the browser, an answer that takes longer than half a second is "Signing in", with the logo working. While the connection is lost, asking, waiting and setting up say so in place of the line under their title.
+- **The number on a colour's dot** is white, or dark on a light colour.
 - **The keyboard starts on what the screen is for,** so Enter is enough. While Xovê tries to connect the button is off, and the keyboard comes back to it after.
 - **Xovê's name is at the top left,** and is never drawn again to fit a size. Made thicker, it isn't Xovê's logo; too small, its thin lines turn grey. `Wordmark` is 26 px high, 39 px in a window almost as big as full HD, and placed so its lines fall on whole pixels.
 - **When it doesn't fit,** it stays whole in the window and what's in it scrolls inside it.

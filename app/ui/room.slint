@@ -174,16 +174,20 @@ export component RoomPage inherits Rectangle {
             views := ViewSwitch { takes-the-keyboard: root.was-filled && Keyboard.in-use; came => { root.was-filled = false; } y: parent.height - (RoomSizes.small-tall * root.part + self.height) / 2; }
         }
         // A big one on its way back to the row, as small as it is there. Over the row it's straight, as it will be.
-        if stage.taken >= 0: FadesIn {
-            x: stage.taken-x - root.absolute-position.x - self.width / 2;
-            y: stage.taken-y - root.absolute-position.y - self.height / 2;
+        // Let go nowhere, it goes home.
+        if stage.flies >= 0: flying := FadesIn {
+            pure function between(here: length, home: length) -> length { here + (home - here) * stage.homeward }
+            private property <length> small-wide: RoomSizes.small-wide * previews.part;
+            private property <length> small-tall: RoomSizes.small-tall * previews.part;
+            x: self.between(stage.taken-x - self.small-wide / 2, stage.home.x) - root.absolute-position.x;
+            y: self.between(stage.taken-y - self.small-tall / 2, stage.home.y) - root.absolute-position.y;
             z: 1;
-            width: RoomSizes.small-wide * previews.part;
-            height: RoomSizes.small-tall * previews.part;
+            width: self.between(self.small-wide, stage.home.width);
+            height: self.between(self.small-tall, stage.home.height);
             Rectangle {
-                transform-rotation: stage.over-row ? 0deg : -4deg;
+                transform-rotation: stage.over-row || stage.taken < 0 ? 0deg : -4deg;
                 animate transform-rotation { duration: Motion.flip; easing: ease-out-quart; }
-                Video { moving: Watching.big-moving[stage.taken]; corner: RoomSizes.tile-corner * root.part; }
+                Video { moving: Watching.big-moving[stage.flies]; corner: RoomSizes.tile-corner * root.part; }
                 Rectangle { border-radius: RoomSizes.tile-corner * root.part; border-width: Sizes.line; border-color: Colours.line-lit; }
             }
         }

@@ -428,7 +428,7 @@ fn i_am_live_as_anyone_else_and_my_screen_is_among_the_others() {
 #[test]
 fn the_other_thing_they_share_is_over_the_stage_and_folds_into_a_button() {
     let room = Watched::new();
-    let (camera, screen) = ("Their camera, over the stage", "Their screen, over the stage");
+    let (camera, screen) = ("Bia's camera, over the stage", "Bia's screen, over the stage");
     room.show(&now("BIA screen,BIA camera", &["BIA"]));
     let at = place(&room.window, camera);
     press(&room.window, "Swap with the stage");
@@ -448,17 +448,17 @@ fn the_other_thing_they_share_is_over_the_stage_and_folds_into_a_button() {
             .count()
     };
     let folded = downloads(&room);
-    press(&room.window, "Show their screen");
+    press(&room.window, "Show Bia's screen");
     settle();
     assert_eq!(place(&room.window, screen), at, "it opens where it was");
     assert_eq!(downloads(&room), folded + 1, "folded, it isn't downloaded");
-    assert!(!room.says("Show their screen"));
+    assert!(!room.says("Show Bia's screen"));
 }
 
 #[test]
 fn the_small_one_rises_under_the_mouse_and_settles_when_it_leaves() {
     let room = Watched::new();
-    let camera = "Their camera, over the stage";
+    let camera = "Bia's camera, over the stage";
     room.show(&now("BIA screen,BIA camera", &["BIA"]));
     let rests = place(&room.window, camera);
     point_at(&room.window, camera);
@@ -759,7 +759,7 @@ fn those_side_by_side_use_the_foot_and_leave_the_switch_clear() {
 #[test]
 fn the_small_one_goes_anywhere_on_the_stage_and_never_past_its_edge() {
     let room = Watched::new();
-    let camera = "Their camera, over the stage";
+    let camera = "Bia's camera, over the stage";
     let streams = "BIA screen,BIA camera,LEO screen,LEO camera";
     room.show(&now(streams, &["BIA", "LEO"]));
     let stage = place(&room.window, "Bia's screen");
@@ -801,14 +801,18 @@ fn the_small_one_goes_anywhere_on_the_stage_and_never_past_its_edge() {
     let kept = place(&room.window, camera);
     press(&room.window, "Watch Leo's screen");
     settle();
-    assert_eq!(place(&room.window, camera), kept, "the same in another stream");
+    assert_eq!(
+        place(&room.window, "Leo's camera, over the stage"),
+        kept,
+        "the same in another stream"
+    );
     // It keeps its side when the window changes size.
     room.window
         .window()
         .set_size(slint::LogicalSize::new(1600.0, 900.0));
     settle();
     let stage = place(&room.window, "Leo's screen");
-    let [x, y, _, h] = place(&room.window, camera);
+    let [x, y, _, h] = place(&room.window, "Leo's camera, over the stage");
     assert!((x - stage[0]) < 20.0 && stage[1] + stage[3] - y - h < 20.0);
 }
 
@@ -1060,11 +1064,7 @@ fn a_small_one_has_its_buttons_inside_and_its_persons_menu() {
         );
         [left, left + across]
     };
-    let sound = if room.says("Mute Leo") {
-        "Mute Leo"
-    } else {
-        "Turn Leo's sound on"
-    };
+    let sound = "Turn on the sound of Leo's screen";
     let many = ElementHandle::find_by_accessible_label(
         &room.window,
         "Watch Leo's screen side by side with the stage",
@@ -1080,7 +1080,7 @@ fn a_small_one_has_its_buttons_inside_and_its_persons_menu() {
     // Open, its line stops before the ones at the right, with two of them there.
     point_at(&room.window, sound);
     settle();
-    let line = inside("Leo's volume");
+    let line = inside("Volume of Leo's screen");
     assert!(line[0] > inside(sound)[1] && line[1] < inside(&many)[0] - (inside(&many)[1] - inside(&many)[0]));
     let position = slint::LogicalPosition::new(x + wide / 2.0, y + tall / 2.0);
     let button = PointerEventButton::Right;
@@ -1260,7 +1260,7 @@ fn pull(window: &AppWindow, from: [f32; 2], to: [f32; 2]) {
 #[test]
 fn the_small_one_is_pulled_by_any_side_or_corner_and_keeps_its_shape() {
     let room = Watched::new();
-    let camera = "Their camera, over the stage";
+    let camera = "Bia's camera, over the stage";
     room.show(&now("BIA screen,BIA camera", &["BIA"]));
     let watching = Watching::get(&room.window);
     let stage = place(&room.window, "Bia's screen");
@@ -1308,7 +1308,7 @@ fn the_small_one_is_pulled_by_any_side_or_corner_and_keeps_its_shape() {
 #[test]
 fn the_keyboard_moves_the_small_one_and_changes_its_size() {
     let room = Watched::new();
-    let camera = "Their camera, over the stage";
+    let camera = "Bia's camera, over the stage";
     room.show(&now("BIA screen,BIA camera", &["BIA"]));
     let watching = Watching::get(&room.window);
     let size = ElementHandle::find_by_accessible_label(&room.window, "Its size")
