@@ -1,5 +1,10 @@
 //! Lists on the screen that follow the news without being made again.
-use slint::{Model, SharedString, VecModel};
+use crate::{AskRow, HomeAsk, InviteRow, Member};
+use slint::{Model, ModelRc, SharedString, Timer, VecModel};
+use std::time::Duration;
+
+/// A little more than `Motion.leave`.
+const LEAVES: Duration = Duration::from_millis(150);
 
 /// Makes the list these rows, touching only what's different: a row that stays keeps its place on the screen, and the
 /// keyboard.
@@ -33,6 +38,61 @@ pub fn arrange_by<T: Clone + 'static>(
             _ => model.insert(at, row),
         }
     }
+}
+
+/// A row of a list that people leave little by little: the window fades it out, and nothing in it can be pressed.
+pub trait Row: Clone + 'static {
+    fn code(&self) -> &SharedString;
+    fn leaves(&mut self) -> &mut bool;
+}
+
+macro_rules! rows_that_leave {
+    ($($row:ty: $code:ident),*) => {$(
+        impl Row for $row {
+            fn code(&self) -> &SharedString {
+                &self.$code
+            }
+            fn leaves(&mut self) -> &mut bool {
+                &mut self.leaves
+            }
+        }
+    )*};
+}
+rows_that_leave!(HomeAsk: id, Member: code, AskRow: code, InviteRow: id);
+
+/// These rows, with those that were in the list and aren't any more still where they were, on their way out. They're
+/// taken from it once they're out of sight, unless they're back by then. `still`: nothing moves, so they're gone at once.
+pub fn and_who_leaves<T: Row>(list: &ModelRc<T>, mut rows: Vec<T>, still: bool) -> Vec<T> {
+    if still {
+        return rows;
+    }
+    let mut begin = Vec::new();
+    for (at, mut gone) in list.iter().enumerate() {
+        if rows.iter().all(|row| row.code() != gone.code()) {
+            if !std::mem::replace(gone.leaves(), true) {
+                begin.push(gone.code().clone());
+            }
+            rows.insert(at.min(rows.len()), gone);
+        }
+    }
+    if !begin.is_empty() {
+        let list = list.clone();
+        Timer::single_shot(LEAVES, move || {
+            let list = made_here(&list);
+            for at in (0..list.row_count()).rev() {
+                let row = list.row_data(at);
+                if row.is_some_and(|mut row| *row.leaves() && begin.contains(row.code())) {
+                    list.remove(at);
+                }
+            }
+        });
+    }
+    rows
+}
+
+/// The list these are kept in.
+pub fn made_here<T: 'static>(list: &ModelRc<T>) -> &VecModel<T> {
+    list.as_any().downcast_ref().expect("every list of rows is one")
 }
 
 /// Which ones are already in order among themselves: as many as can be. None is one that goes.

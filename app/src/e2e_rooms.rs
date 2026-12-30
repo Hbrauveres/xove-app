@@ -1,6 +1,6 @@
 use crate::{
     AppWindow, AskRow, Gate, GateStep, InviteRow, Invites, Member, NewRoom, RailRoom, RoomPicture,
-    RoomSettings, SettingsPage, Sharing, Showing, Squares, Toasts, codes, gate, invites,
+    RoomSettings, Scene, SettingsPage, Sharing, Showing, Squares, Toasts, codes, gate, invites,
     made_up::{self, Answer, pause, until},
     pictures::Pictures,
     room_settings,
@@ -690,6 +690,139 @@ fn whoever_is_no_longer_the_owner_loses_the_page_and_its_question() {
         (xove.page(), xove.window.get_open()),
         (SettingsPage::None, "ONE".into())
     );
+}
+
+/// From here on things move, as for most people.
+fn with_motion(xove: &Xove) {
+    set_motion_preference(MotionPreference::NoPreference);
+    Scene::get(&xove.window).set_still(false);
+}
+
+/// As the window is drawn while it passes: only what was read before can move.
+fn pass(xove: &Xove, millis: u64) {
+    for _ in 0..millis / 10 {
+        let _ = xove.there("Home");
+        mock_elapsed_time(Duration::from_millis(10));
+    }
+}
+
+fn seen(xove: &Xove, name: &str) -> f32 {
+    let piece = all(&xove.window, name).next();
+    piece.map_or(0.0, |piece| piece.computed_opacity())
+}
+
+fn top(xove: &Xove, name: &str) -> f32 {
+    all(&xove.window, name).next().expect(name).absolute_position().y
+}
+
+#[test]
+fn a_member_and_an_invite_that_are_gone_fade_out_and_the_ones_under_them_close_the_gap() {
+    let xove = Xove::new(vec![mine("ONE", Role::Owner)]);
+    let screen = Invites::get(&xove.window);
+    let invite = |id: &str| InviteRow {
+        id: id.into(),
+        code: id.into(),
+        by: "Ana".into(),
+        ..Default::default()
+    };
+    let invites = Rc::new(VecModel::from(vec![invite("FIRST"), invite("LAST")]));
+    screen.set_known(true);
+    screen.set_unused(ModelRc::from(invites.clone()));
+    xove.members(&[("Leo", Role::Member), ("Rafa", Role::Member)]);
+    let members = RoomSettings::get(&xove.window).get_members();
+    let members = members.as_any().downcast_ref::<VecModel<Member>>().unwrap();
+    for (page, goes, stays) in [
+        (SettingsPage::Members, "Remove Leo", "Remove Rafa"),
+        (SettingsPage::Invites, "Revoke FIRST", "Revoke LAST"),
+    ] {
+        xove.goes("ONE", page);
+        with_motion(&xove);
+        let (first, last) = (top(&xove, goes), top(&xove, stays));
+        assert_eq!(seen(&xove, goes), 1.0);
+        // As the app does it: still there, on its way out, and then not.
+        if page == SettingsPage::Members {
+            let row = members.row_data(0).unwrap();
+            members.set_row_data(0, Member { leaves: true, ..row });
+        } else {
+            let row = invites.row_data(0).unwrap();
+            invites.set_row_data(0, InviteRow { leaves: true, ..row });
+        }
+        pass(&xove, 60);
+        let fades = seen(&xove, goes);
+        assert!(fades > 0.0 && fades < 1.0 && xove.off(goes), "{goes}: {fades}");
+        assert_eq!((top(&xove, goes), top(&xove, stays)), (first, last));
+        pass(&xove, 90);
+        assert_eq!(seen(&xove, goes), 0.0);
+        if page == SettingsPage::Members {
+            members.remove(0);
+        } else {
+            invites.remove(0);
+        }
+        pass(&xove, 40);
+        let glides = top(&xove, stays);
+        assert!(glides < last && glides > first, "{first} {glides} {last}");
+        settle();
+        assert_eq!(top(&xove, stays), first);
+        set_motion_preference(MotionPreference::Reduced);
+    }
+}
+
+#[test]
+fn a_page_of_the_settings_fades_out_in_its_place_while_the_next_one_comes() {
+    let xove = Xove::new(vec![mine("ONE", Role::Owner)]);
+    xove.members(&[("Ana", Role::Owner), ("Leo", Role::Member)]);
+    xove.general("ONE");
+    with_motion(&xove);
+    let place = || {
+        let button = all(&xove.window, "Delete the room").next().unwrap();
+        (button.absolute_position(), button.size())
+    };
+    let before = place();
+    let settings = RoomSettings::get(&xove.window);
+    xove.window.invoke_go("ONE".into(), SettingsPage::Members);
+    assert_eq!(
+        settings.get_page(),
+        SettingsPage::Members,
+        "the choice acts at once"
+    );
+    pass(&xove, 60);
+    let (goes, comes) = (seen(&xove, "Delete the room"), seen(&xove, "Leo"));
+    assert!(goes > 0.0 && goes < 1.0 && comes > 0.0, "{goes} {comes}");
+    assert!(place() == before, "it doesn't jump");
+    let position = LogicalPosition::new(before.0.x + 10.0, before.0.y + 10.0);
+    let button = PointerEventButton::Left;
+    for event in [
+        WindowEvent::PointerMoved { position },
+        WindowEvent::PointerPressed { position, button },
+        WindowEvent::PointerReleased { position, button },
+    ] {
+        xove.window.window().dispatch_event(event);
+    }
+    settle();
+    assert!(!xove.there("Delete ONE?"), "nothing in it can be pressed");
+    assert!(!xove.there("Delete the room"));
+    assert_eq!(seen(&xove, "Leo"), 1.0);
+}
+
+#[test]
+fn an_enter_meant_for_the_page_that_leaves_saves_nothing() {
+    let xove = Xove::new(vec![mine("ONE", Role::Owner)]);
+    xove.general("ONE");
+    let (saved, count) = counts();
+    let settings = RoomSettings::get(&xove.window);
+    settings.on_save(count);
+    let field = all(&xove.window, "The room's name").next().unwrap();
+    let at = field.absolute_position();
+    xove.click(at.x + 20.0, at.y + 15.0);
+    with_motion(&xove);
+    xove.window.invoke_go("ONE".into(), SettingsPage::Members);
+    for text in [SharedString::from("x"), Key::Return.into()] {
+        xove.window
+            .window()
+            .dispatch_event(WindowEvent::KeyPressed { text });
+    }
+    settle();
+    assert_eq!((saved.get(), settings.get_name().as_str()), (0, "ONE"));
 }
 
 #[test]

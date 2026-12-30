@@ -15,7 +15,7 @@ Every colour, text style, icon and small piece of the app is made once, in `desi
 | `words.slint` | Text in one of those styles, and the small label above a group |
 | `icons.slint`, `icon.slint` | Every icon as lines on a 24 × 24 grid, and what draws them |
 | `press.slint` | What anything pressable does with the mouse and the keyboard, a right-click and a drag too, and the shape that dips under a press |
-| `motion.slint` | What fades in and out, and the highlight that glides |
+| `motion.slint` | What fades in and out, the rows of a list that come and go, and the highlight that glides |
 | `button.slint`, `field.slint`, `code.slint`, `dropdown.slint`, `switches.slint`, `slider.slint` | The pieces to press, fill in, choose and drag |
 | `floating.slint`, `popover.slint` | What everything that floats shares: the panel, `Above`, and how a menu or a list opens, stays inside the window and leaves |
 | `menu.slint`, `dialog.slint`, `toast.slint` | The three pieces that float. The line of toasts, and how long each stays, is in `design/src/toasts.rs` |
@@ -53,7 +53,7 @@ The fonts are in `design/fonts/`, with their licences, and go inside the program
 - **Things that overlap don't cross.** What's behind stops before what's in front, as in the `people` icon.
 - **Something inside a round end is round too,** at the same distance all around, as the × in a tag.
 - **Nothing is joined with "·".** Each value has its own place.
-- **Nothing appears, leaves or changes from one moment to the next.** What opens arrives from what opened it, and leaves the same way: `Fades` keeps its place, `Stays` holds what is made only when it is needed until it has faded out, `Opens` and `Problem` open and close theirs. A highlight glides to its next place. What's turned on grows in. The times are in `Motion`.
+- **Nothing appears, leaves or changes from one moment to the next.** What opens arrives from what opened it, and leaves the same way: `Fades` keeps its place, `Stays` holds what is made only when it is needed until it has faded out, `Opens` and `Problem` open and close theirs. A row that's gone from a list fades out where it is, and then the ones under it take its place (`ListRow`, `and_who_leaves` in `app/src/rows.rs`): it can't be pressed meanwhile, and one that's back by then stays. What belongs to another room, or to whoever signed out, is gone at once. A highlight glides to its next place. What's turned on grows in. The times are in `Motion`.
 - **Motion never makes anyone wait.** A choice acts at once, while its menu leaves.
 - **The second click of two is never for the page that just came.** For half a second a new page doesn't take one right where the first was; the rest of it can be used at once. A step back or forward isn't a click, so the next press counts.
 - **What doesn't fit scrolls inside its own piece,** with no bar to see (`Scrolls`). The piece stays where it is, and the window never scrolls. A page and the bar's rooms aren't cut at an edge with more past it: they fade into what's behind them (`fades`), and are whole at their end. They don't fade while the keyboard is in use: what it's on is seen whole. What the keyboard reaches always comes into sight.
