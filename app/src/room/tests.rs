@@ -2,7 +2,7 @@ use super::*;
 use crate::{
     made_up,
     rooms::tests::{press, room, window},
-    streams::Feeds,
+    streams::{Feeds, feed::tests::unknown},
 };
 use i_slint_backend_testing::{AccessibleRole, ElementHandle, mock_elapsed_time};
 use slint::platform::{PointerEventButton, WindowEvent};
@@ -59,6 +59,7 @@ fn name(code: &str) -> String {
 pub(crate) struct Watched {
     pub(crate) window: AppWindow,
     pub(crate) inside: Inside,
+    pub(crate) feeds: Feeds,
     wanted: watch::Receiver<Wanted>,
     /// What the API was told.
     told: Arc<Mutex<Vec<made_up::Asked>>>,
@@ -96,12 +97,14 @@ impl Watched {
         });
         let (core, _following) = live::start(api.clone());
         let (wants, wanted) = watch::channel(Wanted::default());
-        let screen = Screen::new(&Feeds::default());
+        let feeds = Feeds::default();
+        let screen = Screen::new(&feeds);
         let inside = connect(&window, work.handle(), &api, &core, &screen, wants);
         let answers = RefCell::new(inside.answers().unwrap());
         Self {
             window,
             inside,
+            feeds,
             wanted,
             told,
             look,
@@ -258,6 +261,76 @@ fn the_first_to_share_is_on_the_stage_and_only_what_shows_is_downloaded() {
 }
 
 #[test]
+fn one_thats_slow_to_come_says_so_over_its_squares_after_a_moment() {
+    let room = Watched::new();
+    let bia = Spot {
+        which: Which::new("BIA", Kind::Screen),
+        big: true,
+    };
+    let image = || slint::Image::from_rgba8(slint::SharedPixelBuffer::new(16, 9));
+    let now = now("BIA screen,LEO camera", &["BIA", "LEO"]);
+    room.inside.show(&room.window, &now, &Pictures::default());
+    let squares = New {
+        squares: Some(image()),
+        ..New::default()
+    };
+    room.inside.picture(&bia, squares);
+    let pass = |millis| {
+        for _ in 0..millis / 50 {
+            mock_elapsed_time(Duration::from_millis(50));
+            slint::platform::update_timers_and_animations();
+        }
+    };
+    let says = "Loading Bia's screen";
+    pass(700);
+    assert!(!room.says(says), "the squares are enough");
+    pass(700);
+    assert!(room.says(says));
+    let picture = New {
+        picture: Some(image()),
+        size: [1920, 1080],
+        ..New::default()
+    };
+    room.inside.picture(&bia, picture);
+    pass(300);
+    assert!(!room.says(says));
+}
+
+#[test]
+fn one_that_was_pressed_before_any_of_it_came_is_loading_too() {
+    let room = Watched::new();
+    room.show(&now("BIA screen,LEO screen", &["BIA", "LEO"]));
+    Squares::get(&room.window).set_plain(false);
+    let bia = Spot {
+        which: Which::new("BIA", Kind::Screen),
+        big: true,
+    };
+    let picture = New {
+        picture: Some(slint::Image::from_rgba8(slint::SharedPixelBuffer::new(16, 9))),
+        size: [1920, 1080],
+        ..New::default()
+    };
+    room.inside.picture(&bia, picture);
+    settle();
+    press(&room.window, "Watch Leo's screen");
+    settle();
+    assert!(room.says("Loading Leo's screen"));
+}
+
+#[test]
+fn one_that_cant_be_shown_says_so() {
+    let room = Watched::new();
+    let now = now("BIA screen,LEO camera", &["BIA", "LEO"]);
+    room.show(&now);
+    assert!(room.says("Loading Bia's screen"));
+    unknown(&room.feeds, &Which::new("BIA", Kind::Screen));
+    // It's looked at each second.
+    settle();
+    settle();
+    assert!(room.says("Bia's screen can't be shown") && !room.says("Loading Bia's screen"));
+}
+
+#[test]
 fn a_small_one_goes_to_the_stage_with_one_press_and_its_sound_with_it() {
     let room = Watched::new();
     room.show(&now("BIA screen,LEO camera", &["BIA", "LEO"]));
@@ -355,7 +428,7 @@ fn i_am_live_as_anyone_else_and_my_screen_is_among_the_others() {
 #[test]
 fn the_other_thing_they_share_is_over_the_stage_and_folds_into_a_button() {
     let room = Watched::new();
-    let (camera, screen) = ("Their camera, over the stage", "Their screen, over the stage");
+    let (camera, screen) = ("Bia's camera, over the stage", "Bia's screen, over the stage");
     room.show(&now("BIA screen,BIA camera", &["BIA"]));
     let at = place(&room.window, camera);
     press(&room.window, "Swap with the stage");
@@ -375,17 +448,17 @@ fn the_other_thing_they_share_is_over_the_stage_and_folds_into_a_button() {
             .count()
     };
     let folded = downloads(&room);
-    press(&room.window, "Show their screen");
+    press(&room.window, "Show Bia's screen");
     settle();
     assert_eq!(place(&room.window, screen), at, "it opens where it was");
     assert_eq!(downloads(&room), folded + 1, "folded, it isn't downloaded");
-    assert!(!room.says("Show their screen"));
+    assert!(!room.says("Show Bia's screen"));
 }
 
 #[test]
 fn the_small_one_rises_under_the_mouse_and_settles_when_it_leaves() {
     let room = Watched::new();
-    let camera = "Their camera, over the stage";
+    let camera = "Bia's camera, over the stage";
     room.show(&now("BIA screen,BIA camera", &["BIA"]));
     let rests = place(&room.window, camera);
     point_at(&room.window, camera);
@@ -686,7 +759,7 @@ fn those_side_by_side_use_the_foot_and_leave_the_switch_clear() {
 #[test]
 fn the_small_one_goes_anywhere_on_the_stage_and_never_past_its_edge() {
     let room = Watched::new();
-    let camera = "Their camera, over the stage";
+    let camera = "Bia's camera, over the stage";
     let streams = "BIA screen,BIA camera,LEO screen,LEO camera";
     room.show(&now(streams, &["BIA", "LEO"]));
     let stage = place(&room.window, "Bia's screen");
@@ -728,14 +801,18 @@ fn the_small_one_goes_anywhere_on_the_stage_and_never_past_its_edge() {
     let kept = place(&room.window, camera);
     press(&room.window, "Watch Leo's screen");
     settle();
-    assert_eq!(place(&room.window, camera), kept, "the same in another stream");
+    assert_eq!(
+        place(&room.window, "Leo's camera, over the stage"),
+        kept,
+        "the same in another stream"
+    );
     // It keeps its side when the window changes size.
     room.window
         .window()
         .set_size(slint::LogicalSize::new(1600.0, 900.0));
     settle();
     let stage = place(&room.window, "Leo's screen");
-    let [x, y, _, h] = place(&room.window, camera);
+    let [x, y, _, h] = place(&room.window, "Leo's camera, over the stage");
     assert!((x - stage[0]) < 20.0 && stage[1] + stage[3] - y - h < 20.0);
 }
 
@@ -987,11 +1064,7 @@ fn a_small_one_has_its_buttons_inside_and_its_persons_menu() {
         );
         [left, left + across]
     };
-    let sound = if room.says("Mute Leo") {
-        "Mute Leo"
-    } else {
-        "Turn Leo's sound on"
-    };
+    let sound = "Turn on the sound of Leo's screen";
     let many = ElementHandle::find_by_accessible_label(
         &room.window,
         "Watch Leo's screen side by side with the stage",
@@ -1007,7 +1080,7 @@ fn a_small_one_has_its_buttons_inside_and_its_persons_menu() {
     // Open, its line stops before the ones at the right, with two of them there.
     point_at(&room.window, sound);
     settle();
-    let line = inside("Leo's volume");
+    let line = inside("Volume of Leo's screen");
     assert!(line[0] > inside(sound)[1] && line[1] < inside(&many)[0] - (inside(&many)[1] - inside(&many)[0]));
     let position = slint::LogicalPosition::new(x + wide / 2.0, y + tall / 2.0);
     let button = PointerEventButton::Right;
@@ -1187,7 +1260,7 @@ fn pull(window: &AppWindow, from: [f32; 2], to: [f32; 2]) {
 #[test]
 fn the_small_one_is_pulled_by_any_side_or_corner_and_keeps_its_shape() {
     let room = Watched::new();
-    let camera = "Their camera, over the stage";
+    let camera = "Bia's camera, over the stage";
     room.show(&now("BIA screen,BIA camera", &["BIA"]));
     let watching = Watching::get(&room.window);
     let stage = place(&room.window, "Bia's screen");
@@ -1235,7 +1308,7 @@ fn the_small_one_is_pulled_by_any_side_or_corner_and_keeps_its_shape() {
 #[test]
 fn the_keyboard_moves_the_small_one_and_changes_its_size() {
     let room = Watched::new();
-    let camera = "Their camera, over the stage";
+    let camera = "Bia's camera, over the stage";
     room.show(&now("BIA screen,BIA camera", &["BIA"]));
     let watching = Watching::get(&room.window);
     let size = ElementHandle::find_by_accessible_label(&room.window, "Its size")
@@ -1387,3 +1460,56 @@ fn nobody_sharing_keeps_its_place_when_i_join() {
 }
 
 mod stress;
+
+#[tokio::test(start_paused = true)]
+async fn what_i_watch_is_said_again_until_it_arrives() {
+    let said = Rc::new(RefCell::new(Vec::new()));
+    let (tell, told) = mpsc::unbounded_channel();
+    let (bia, leo) = (which("BIA screen"), which("LEO camera"));
+    let answers = RefCell::new(vec![
+        Ok(()),
+        Err(Problem::NotReached),
+        Ok(()),
+        Err(Problem::TooMany),
+        Err(Problem::NotReached),
+    ]);
+    let (began, heard) = (tokio::time::Instant::now(), said.clone());
+    let saying = say_what_i_watch(told, move |(_, what): Told| {
+        heard.borrow_mut().push((began.elapsed().as_secs(), what));
+        let answer = answers.borrow_mut().pop().unwrap();
+        async { answer }
+    });
+    let telling = async {
+        tell.send(("SOFA".into(), bia.clone())).unwrap();
+        // After two that failed it arrives, and nothing more is said.
+        tokio::time::sleep(Duration::from_secs(60)).await;
+        // What's newer doesn't wait, and what it takes the place of isn't said again.
+        tell.send(("SOFA".into(), bia.clone())).unwrap();
+        tokio::time::sleep(Duration::from_secs(2)).await;
+        tell.send(("SOFA".into(), leo.clone())).unwrap();
+        tokio::time::sleep(Duration::from_secs(60)).await;
+        drop(tell);
+    };
+    tokio::join!(saying, telling);
+    let expected = [(0, &bia), (5, &bia), (10, &bia), (60, &bia), (62, &leo)];
+    let expected = expected.map(|(at, what)| (at, what.clone()));
+    assert_eq!(*said.borrow(), expected);
+}
+
+#[test]
+fn what_i_watch_waits_for_a_seat_the_api_lost() {
+    let room = Watched::new();
+    let mut now = now("BIA screen", &["BIA"]);
+    let told = || room.inside.0.state.borrow().told.clone();
+    room.show(&now);
+    assert!(told().is_some());
+    // The API started again: my seat shows as mine until it's asked for.
+    now.link = Link::Cut;
+    room.show(&now);
+    (now.link, now.unconfirmed) = (Link::Live, true);
+    room.show(&now);
+    assert_eq!(told(), None, "a no would be the last word");
+    now.unconfirmed = false;
+    room.show(&now);
+    assert!(told().is_some());
+}

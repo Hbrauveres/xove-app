@@ -21,7 +21,7 @@ use tokio::{
     sync::{mpsc, watch},
 };
 use xove_core::{
-    api::Api,
+    api::{Api, Problem},
     hearing::{Hearing, Part, Sound},
     live::Core,
     now::{Link, Now, Seat},
@@ -52,6 +52,8 @@ const WORDS: [f32; 2] = [70.0 / 1.2, 50.0 / 1.2];
 /// A new shape is looked at this often until it counts.
 const SETTLES: Duration = Duration::from_millis(50);
 const SECOND: Duration = Duration::from_secs(1);
+/// Until what the API didn't answer is asked, or said, again.
+const AGAIN: Duration = Duration::from_secs(5);
 
 #[derive(Clone)]
 pub struct Inside(Rc<Inner>);
@@ -60,7 +62,7 @@ struct Inner {
     window: Weak<AppWindow>,
     screen: Screen,
     wants: watch::Sender<Wanted>,
-    tell: mpsc::UnboundedSender<(Code, Option<Which>)>,
+    tell: mpsc::UnboundedSender<Told>,
     models: Models,
     state: RefCell<State>,
     /// What the API tells of the room I look into. Whoever follows the news takes it.
@@ -75,6 +77,8 @@ struct Inner {
     shapes: RefCell<Shapes>,
     /// A shape that's new counts when this ends.
     settles: Timer,
+    /// The room I look into is asked about again when this ends.
+    again: Timer,
 }
 
 #[derive(Default)]
@@ -88,6 +92,9 @@ struct Models {
     small: Rc<VecModel<SmallStream>>,
     small_moving: Rc<VecModel<Moving>>,
 }
+
+/// What the API is told: the room I'm in, and what's on my stage there.
+type Told = (Code, Option<Which>);
 
 /// The places of the streams, in the screen's points.
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
@@ -115,6 +122,8 @@ struct Showed {
 
 struct State {
     now: Now,
+    /// Whose choices these are. It stays while nobody is signed in.
+    whose: Option<Code>,
     outside: Outside,
     showed: Showed,
     /// Where a small one was pressed, until the stage shows it.
@@ -127,7 +136,7 @@ struct State {
     places: Places,
     next_places: Places,
     /// What the API was told, and on which connection.
-    told: Option<(Code, Option<Which>)>,
+    told: Option<Told>,
     /// When the seat that's held for me is gone.
     held: Option<Instant>,
 }
@@ -154,7 +163,11 @@ pub fn connect(
     wants: watch::Sender<Wanted>,
 ) -> Inside {
     let (tell, told) = mpsc::unbounded_channel();
-    work.spawn(say_what_i_watch(api.clone(), told));
+    let to = api.clone();
+    work.spawn(say_what_i_watch(told, move |(room, what)| {
+        let api = to.clone();
+        async move { api.watching(&room, what.as_ref()).await }
+    }));
     let (outside, answers) = Outside::new(work, api);
     let this = Inside(Rc::new(Inner {
         window: window.as_weak(),
@@ -172,6 +185,7 @@ pub fn connect(
         grid: Rc::default(),
         shapes: RefCell::default(),
         settles: Timer::default(),
+        again: Timer::default(),
     }));
     this.fill(window);
     this.listen(window, core);
@@ -187,27 +201,38 @@ pub fn connect(
     this
 }
 
-/// One at a time, in their order: of several that wait, only the last one counts.
-async fn say_what_i_watch(api: Api, mut told: mpsc::UnboundedReceiver<(Code, Option<Which>)>) {
-    while let Some(mut now) = told.recv().await {
+/// One at a time, in their order: of several that wait, only the last one counts. One that didn't arrive is said again.
+async fn say_what_i_watch<Says: Future<Output = Result<(), Problem>>>(
+    mut told: mpsc::UnboundedReceiver<Told>,
+    say: impl Fn(Told) -> Says,
+) {
+    let mut next = told.recv().await;
+    while let Some(mut now) = next {
         while let Ok(newer) = told.try_recv() {
             now = newer;
         }
-        let (room, what) = now;
-        // Refused only when I'm not in it any more, and unreachable it's said again when the connection is back.
-        let _ = api.watching(&room, what.as_ref()).await;
+        next = match say(now.clone()).await {
+            Err(Problem::NotReached | Problem::TooMany) => tokio::select! {
+                newer = told.recv() => newer,
+                () = tokio::time::sleep(AGAIN) => Some(now),
+            },
+            // It's told only with a seat the API has confirmed, so a no is that I'm out by now. Back in, it's told again.
+            _ => told.recv().await,
+        };
     }
 }
 
-/// Why the video isn't there, over the stage. Nothing while it is.
-pub fn say_video(window: &AppWindow, video: &Video) {
+/// Why the video of this room isn't there, over its stage. Nothing while it is. Without a room, it's of any.
+pub fn say_video(window: &AppWindow, room: Option<&str>, video: &Video) {
     let says = match video {
         // Why is for whoever looks for the cause: it can have the server's address in it.
         Video::NotReached(_) => video_line(&Video::NotReached(String::new())),
         Video::TakenOver => video_line(video),
         _ => String::new(),
     };
-    Watching::get(window).set_problem(says.into());
+    let watching = Watching::get(window);
+    watching.set_problem_of(room.unwrap_or_default().into());
+    watching.set_problem(says.into());
 }
 
 impl Inside {
@@ -275,9 +300,8 @@ impl Inside {
         watching.on_take_out(out);
         let (this, shown) = (self.clone(), window.as_weak());
         watching.on_swap_at(move |id, x, y| {
-            if let (Some(window), Some(one)) = (shown.upgrade(), which(&id)) {
-                this.swap_at(&window, &one, [x, y]);
-            }
+            let there = shown.upgrade().zip(which(&id));
+            there.is_some_and(|(window, one)| this.swap_at(&window, &one, [x, y]))
         });
         let this = self.clone();
         watching.on_row_place(move |id| {
@@ -291,7 +315,8 @@ impl Inside {
             if many {
                 state.view.show_all(&streams.unwrap_or_default());
             } else {
-                state.view.show_one();
+                let me = state.my_code().to_owned();
+                state.view.show_one(&me);
             }
         });
         watching.on_show_all(all);
@@ -421,16 +446,19 @@ impl Inside {
 
         let look = self.when(|_, ()| {});
         watching.on_look(move || look(()));
-        let (asks, shown) = (core.clone(), window.as_weak());
-        watching.on_enter(move || {
-            if let Some(window) = shown.upgrade() {
-                asks.enter(window.get_open().into());
+        // Each is about the room whose page it's pressed on, wherever the API has me by then.
+        let of_this_page = |then: fn(&Core, String)| {
+            let (asks, shown) = (core.clone(), window.as_weak());
+            move || {
+                if let Some(window) = shown.upgrade() {
+                    then(&asks, window.get_open().into());
+                }
             }
-        });
-        let asks = core.clone();
-        watching.on_accept(move || asks.accept());
-        let asks = core.clone();
-        watching.on_go_out(move || asks.go_out());
+        };
+        watching.on_enter(of_this_page(Core::enter));
+        watching.on_accept(of_this_page(Core::accept));
+        watching.on_go_out(of_this_page(Core::go_out));
+        watching.on_take_back(of_this_page(Core::take_back));
     }
 
     /// The first size counts at once, and the others when the window stops changing.
@@ -474,6 +502,15 @@ impl Inside {
     pub fn show(&self, window: &AppWindow, now: &Now, pictures: &Pictures) {
         {
             let mut state = self.0.state.borrow_mut();
+            if let Some(me) = now
+                .me
+                .as_ref()
+                .filter(|me| state.whose.as_ref() != Some(&me.code))
+            {
+                // How loud each person is for me is mine, and not the next account's.
+                (state.whose, state.hearing) = (Some(me.code.clone()), Hearing::default());
+                Watching::get(window).set_problem("".into());
+            }
             let room = now.seated_in().cloned();
             if let Some(left) = state.room.clone().filter(|_| state.room != room) {
                 let me = state.my_code().to_owned();
@@ -578,7 +615,15 @@ impl Inside {
 
     /// What the API told of the room I look into. It shows with the news.
     pub fn answered(&self, answer: Answer) {
-        self.0.state.borrow_mut().outside.answered(answer);
+        let mut state = self.0.state.borrow_mut();
+        state.outside.answered(answer);
+        if state.outside.failed {
+            let this = self.clone();
+            self.0.again.start(TimerMode::SingleShot, AGAIN, move || {
+                this.0.state.borrow_mut().outside.ask_again();
+                this.follow();
+            });
+        }
     }
 
     /// The pictures of who I see from outside.
@@ -590,7 +635,9 @@ impl Inside {
     fn stand(&self, window: &AppWindow, state: &State) {
         let (watching, now) = (Watching::get(window), &state.now);
         let page = window.get_open();
-        let about = now.at.as_deref() == Some(page.as_str());
+        // Out of its queue at once, before the API answers.
+        let leaving = now.leaving.as_deref() == Some(page.as_str());
+        let about = now.at.as_deref() == Some(page.as_str()) && !leaving;
         let stand = match now.seat {
             Seat::In if state.room.as_deref() == Some(page.as_str()) => RoomStand::Inside,
             Seat::Waiting { place } if about => {
@@ -604,10 +651,16 @@ impl Inside {
             _ => RoomStand::Out,
         };
         watching.set_stand(stand);
-        watching.set_refused(now.seat_problem.as_deref().unwrap_or_default().into());
-        watching.set_trying(
-            matches!(stand, RoomStand::Out | RoomStand::Full) && now.wants.as_deref() == Some(page.as_str()),
-        );
+        let refused = now
+            .seat_problem
+            .as_ref()
+            .filter(|problem| problem.room == page.as_str());
+        watching.set_refused(refused.map_or("", |problem| &problem.why).into());
+        watching.set_trying(match stand {
+            RoomStand::Out | RoomStand::Full => now.wants.as_deref() == Some(page.as_str()) && !leaving,
+            RoomStand::Offered => now.accepting,
+            _ => false,
+        });
         if let Some(until) = state.held {
             let left = until
                 .saturating_duration_since(Instant::now())
@@ -636,15 +689,16 @@ impl Inside {
         let all = if looks {
             let line = match watching.get_stand() {
                 RoomStand::Waiting => format!("Position {} in queue", watching.get_queue()),
-                RoomStand::Offered => "A seat is available".into(),
                 _ if watching.get_trying() => "Joining".into(),
+                RoomStand::Offered => "A seat is available".into(),
                 _ => "Snooping".into(),
             };
             outside::people(now, room, &line)
         } else {
-            People::of(now, state.view.main())
+            People::of(now, state.main())
         };
-        self.say(&watching, state, &all, looks);
+        let goes = !looks && self.last_one_goes(window, state.streams());
+        self.say(&watching, state, &all, looks, goes);
         let People { live, others, me } = all;
         let fill = |model: &VecModel<RoomPerson>, rows: Vec<Row>| {
             let rows = rows.into_iter().map(row).collect();
@@ -664,20 +718,26 @@ impl Inside {
         if !same_person(&watching.get_me(), &me) {
             watching.set_me(me);
         }
-        watching.set_here(room.map_or(0, |room| room.here.len()) as i32);
+        // While who is there isn't known, how many is: every member hears that.
+        watching.set_here(room.map_or(window.get_open_room().people, |room| room.here.len() as i32));
         let seats = room.and_then(|room| room.seats);
         watching.set_seats(seats.map_or(0, |seats| seats.total) as i32);
         watching.set_waiting(seats.map_or(0, |seats| seats.waiting) as i32);
     }
 
+    /// Nobody shares any more, and the last one is on its way out, in squares. The stage stays for it.
+    fn last_one_goes(&self, window: &AppWindow, streams: &[Stream]) -> bool {
+        streams.is_empty() && self.0.models.big.row_count() > 0 && !Squares::get(window).get_plain()
+    }
+
     /// What the stage says while nothing plays on it.
-    fn say(&self, watching: &Watching, state: &State, people: &People, looks: bool) {
+    fn say(&self, watching: &Watching, state: &State, people: &People, looks: bool, goes: bool) {
         let live = !people.live.is_empty();
         let says = match watching.get_stand() {
             RoomStand::Waiting => StageSays::Waiting,
             RoomStand::Offered => StageSays::Offered,
             RoomStand::Full => StageSays::Full,
-            RoomStand::Inside if live => StageSays::Nothing,
+            RoomStand::Inside if live || goes => StageSays::Nothing,
             RoomStand::Inside => StageSays::Start,
             RoomStand::Out if !looks => StageSays::Nothing,
             RoomStand::Out if state.outside.room.is_some() && live => StageSays::Live,
@@ -723,8 +783,9 @@ impl Inside {
         }
         watching.set_many(view.is_many());
         watching.set_count(big.len() as i32);
-        watching.set_any(!streams.is_empty());
-        if streams.is_empty() || looks {
+        let any = !streams.is_empty() || self.last_one_goes(window, streams);
+        watching.set_any(any);
+        if !any || looks {
             watching.set_filled(false);
         }
         self.big_rows(window, state, view, &big, streams);
@@ -732,10 +793,14 @@ impl Inside {
         if !view.big().iter().any(|which| id(which) == watching.get_taken()) {
             watching.set_taken("".into());
         }
+        if !view.big().iter().any(|which| id(which) == watching.get_in_hand()) {
+            watching.set_in_hand("".into());
+        }
         let brought = watching.get_brought();
         if !small.iter().any(|row| row.id == brought) {
             watching.set_brought("".into());
         }
+        watching.set_behinds(small.iter().filter(|row| !row.behind.is_empty()).count() as i32);
         side_by_side(&models.small, &models.small_moving, small);
 
         // From outside there's only what they say over the stage.
@@ -743,6 +808,9 @@ impl Inside {
         let folded = other.is_some() && view.is_corner_folded();
         watching.set_corner_folded(folded);
         // Before it comes: the button says which one it is.
+        let theirs = other.as_ref().and_then(|which| found(streams, which));
+        let theirs = theirs.filter(|stream| stream.code != state.my_code());
+        watching.set_corner_name(theirs.map_or("", |stream| stream.name.as_str()).into());
         watching.set_corner_camera(other.is_some_and(|which| which.kind == Kind::Camera));
         let corner = view.corner(streams).filter(|_| !looks);
         let name = corner.as_ref().map(id).unwrap_or_default();
@@ -771,14 +839,15 @@ impl Inside {
             initials: initials(&stream.name).into(),
             face: self.0.pictures.borrow().get(stream.picture.as_ref()),
             camera: which.kind == Kind::Camera,
+            both: which.other().is_live(state.streams()),
             sound: state.hears(which),
             volume: state.hearing.of(&Sound::of(which), state.heard()).volume,
             tag: tag(&which.code).into(),
         }
     }
 
-    /// One was let go here on the stage, in the window's measure.
-    fn swap_at(&self, window: &AppWindow, one: &Which, at: [f32; 2]) {
+    /// One was let go here on the stage, in the window's measure. Whether another one was there, to change places with.
+    fn swap_at(&self, window: &AppWindow, one: &Which, at: [f32; 2]) -> bool {
         let scale = window.window().scale_factor();
         let gap = RoomSizes::get(window).get_tiles_gap() * App::get(window).get_part() * scale;
         {
@@ -790,15 +859,17 @@ impl Inside {
             let tiles = self.0.grid.lay(state.places.space(gap));
             let there = tiles.iter().position(is_there);
             let Some(other) = there.and_then(|there| state.view.big().get(there).cloned()) else {
-                return;
+                return false;
             };
             if other == *one {
-                return;
+                return false;
             }
-            state.view.swap(one, &other);
+            let me = state.my_code().to_owned();
+            state.view.swap(one, &other, &me);
         }
         self.glide(window, Duration::ZERO);
         self.follow();
+        true
     }
 
     /// Whether these are the ones on the stage already, in any order.
@@ -893,12 +964,19 @@ impl Inside {
             let before = which(&last.id).map_or(SHAPE, |last| shapes.of(&last));
             changes_shape = !are_near(before, shapes.of(&Which::from(*stream)));
             if !changes_shape {
+                let which = Which::from(*stream);
+                if self.0.screen.size(&which).is_none()
+                    && let Some(last) = big_moving.row_data(0)
+                {
+                    // Nothing of it came yet: what's there is the last one's.
+                    big_moving.set_row_data(0, Moving { shape: 0.0, ..last });
+                }
                 rows.set_row_data(0, self.big_row(state, stream, 0));
                 return;
             }
         }
         let had = rows.row_count();
-        let goes_in_squares = had > 1 && !plain;
+        let goes_in_squares = (had > 1 || streams.is_empty()) && !plain;
         let mut leaving = false;
         for (at, row) in rows.iter().enumerate() {
             if !row.leaves && big.iter().all(|stream| id(&Which::from(*stream)) != row.id) {
@@ -963,8 +1041,17 @@ impl Inside {
                         on_cloth.remove(at);
                     }
                 }
-                // The keyboard may have been on one of its buttons. Escape still leaves full screen.
-                if let Some(window) = this.0.window.upgrade().filter(AppWindow::get_filled) {
+                if this.0.models.big.row_count() == 0 {
+                    // It was the last one, and what the stage says comes now.
+                    this.follow();
+                }
+                let Some(window) = this.0.window.upgrade() else {
+                    return;
+                };
+                // The keyboard may have been on something that went with it. Escape still leaves full screen.
+                let handed = Watching::get(&window).get_handed();
+                Watching::get(&window).set_handed(false);
+                if window.get_filled() && !handed {
                     window.invoke_takes_the_keyboard();
                 }
             });
@@ -974,7 +1061,7 @@ impl Inside {
     fn big_row(&self, state: &State, stream: &Stream, place: usize) -> BigStream {
         let which = Which::from(stream);
         let sound = state.sounds_of(&id(&which)).remove(0);
-        let mine = state.view.main() == Some(&which);
+        let mine = state.main() == Some(&which);
         let my_code = state.my_code();
         let watching = state
             .now
@@ -989,9 +1076,11 @@ impl Inside {
             initials: initials(&stream.name).into(),
             face: self.0.pictures.borrow().get(stream.picture.as_ref()),
             camera: stream.kind == Kind::Camera,
+            both: which.other().is_live(state.streams()),
             place: place as i32,
             leaves: false,
             ends: false,
+            cant_show: self.0.screen.cant_show(&which),
             stays: TileAt::default(),
             from: -1,
             from_of: 0,
@@ -1129,8 +1218,12 @@ impl Inside {
             }
             changed
         });
-        if let Some(room) = state.room.clone().filter(|_| state.now.link == Link::Live) {
-            let watch = (room, state.view.main().cloned());
+        if let Some(room) = state
+            .room
+            .clone()
+            .filter(|_| state.now.link == Link::Live && !state.now.unconfirmed)
+        {
+            let watch = (room, state.main().cloned());
             if state.told.as_ref() != Some(&watch) {
                 state.told = Some(watch.clone());
                 let _ = self.0.tell.send(watch);
@@ -1160,7 +1253,7 @@ impl Inside {
             return;
         };
         let state = self.0.state.borrow();
-        let first = state.view.main();
+        let first = state.main();
         let size = first.and_then(|which| self.0.screen.size(which));
         let now = size.map_or(String::new(), |[wide, tall]| format!("{}p", wide.min(tall)));
         Watching::get(&window).set_quality_now(now.into());
@@ -1253,6 +1346,7 @@ impl State {
     fn new(outside: Outside) -> Self {
         Self {
             now: Now::default(),
+            whose: None,
             outside,
             showed: Showed::default(),
             pressed: None,
@@ -1294,9 +1388,14 @@ impl State {
         self.now.me.as_ref().map_or("", |me| me.code.as_str())
     }
 
-    /// Whose sound comes by itself: whoever is on the stage, or first of those side by side.
+    /// Whose sound comes by itself: whoever is on the stage, or first of those side by side, but me.
     fn heard(&self) -> Option<&str> {
-        self.view.main().map(|which| which.code.as_str())
+        self.main().map(|which| which.code.as_str())
+    }
+
+    /// The one the others see me watch.
+    fn main(&self) -> Option<&Which> {
+        self.view.main(self.my_code())
     }
 
     /// What a stream's sound button is about. Someone who shares one thing has their voice in it too.

@@ -25,7 +25,7 @@ Nothing is asked on a timer. `core/src/live.rs` opens the API's event stream, wh
 - **A cut** (or a minute of silence) keeps the last picture, marked as out of date, and tries again after 1, 2, 4… seconds, at most 30. The next full picture replaces everything.
 - **An ended session** goes back to signing in and stops asking. A new one starts from nothing, in the same window.
 - **"Is this you?"** comes first when the API asks for it. The events aren't followed before the answer, because following them is being here.
-- **A seat** is asked for only when the person joins a room, and again only if the API forgot it. A person is in one room at a time: joining another leaves the first, and what the first still says is ignored. When another Xovê of theirs goes into another room, this one steps back.
+- **A seat** is asked for only when the person joins a room, and again only if the API forgot it. A person is in one room at a time: joining another leaves the first, and what the first still says is ignored. When another Xovê of theirs goes into another room, this one steps back. Joining can be taken back at any moment (`Core::take_back`), and what failed about a seat is said only on that room's page.
 - **While it opens** (`Now::opening`), the window says that there's no connection, and when it tries again. Once it has loaded, a cut never brings that screen back.
 - **What this version doesn't know** in an event is ignored.
 
@@ -73,8 +73,8 @@ What is shown and heard is decided in `core/`, as plain functions: who is where 
 - **Two Direct3Ds share each picture** (`card.rs`): 11 writes it and 12 draws it. Before 11 writes over one, 12 has read it and given it back in the common state (`take_back`). When Windows takes the card away, the app ends at once and opens again in the same room.
 - **The graphics card decodes the video,** and it never passes through the processor's memory. LiveKit's library hands it over still encoded (`vendor/`), Windows' own decoder opens it on a thread of its own (`decoder.rs`), and `card.rs` brings each picture to the card's device that draws the window. Without a graphics card the processor does both.
 - **A broken video never closes the app:** its decoder starts again and asks for a whole picture. A size over 8192 isn't opened.
-- **Too much freezing** moves the big one to the small track for 30 seconds, when the quality is "Auto".
-- **Whoever is on the stage is heard.** A small one is silent, and its sound isn't downloaded, until it's turned on. These choices last until Xovê closes; the stage's light and the folded column are kept in `settings.json`.
+- **Too much freezing,** or no picture at all for four seconds, moves the big one to the small track for 30 seconds, when the quality is "Auto". A page where nothing moves isn't frozen: a browser sends it again each second, and Xovê 8 times. Nor is a lost connection.
+- **Whoever is on the stage is heard,** and side by side the first one that isn't me. A small one is silent, and its sound isn't downloaded, until it's turned on. These choices last until Xovê closes; the stage's light and the folded column are kept in `settings.json`.
 
 ### A link to a room
 
@@ -86,6 +86,10 @@ Windows captures the picture (`share/src/capture.rs`), the graphics card makes i
 
 - **It's two tracks,** `screen` and `screen-low` (720p at 30 pictures a second), for who watches it large and for previews. Each has a thread of its own (`share/src/send.rs`). One that nobody watches isn't encoded.
 - **The card is asked in its maker's own way first,** AMD's, then through Windows, which has one way for every card. When neither works, the processor does it, at 720p and 30. One that opens and is too slow for 5 seconds first goes down to 30 pictures a second, and only then is another way tried. It never goes back up by itself: "Change" tries 60 again, but not a way that failed.
+- **When Windows takes the card away,** it's opened again with what's captured, and the share goes on in the same tracks and in the same way (`come_back` in `share/src/send.rs`; the rules are `Comeback`, `Reopens` and `Unplugged` in `core/src/sharing.rs`). There are six tries, with waits of 8 seconds in all. A card that goes again within 3 seconds wasn't back, and that's one more try. The fourth loss within ten minutes ends the share. An encoder that fails in the seconds after a return is opened again in the same way, as often, before another way is tried.
+- **A screen that misses from Windows' list isn't unplugged** while the card is away, nor for 10 seconds after. It's found again as the same monitor on the same plug, because Windows may give its number and its `DISPLAY1` to another one. When it can't be told from another, the share ends: another screen is never shared in its place.
+- **A minimised window has no new picture,** so its last one is copied out of the card once, when it's minimised: 6 ms and 14 MB for 1440p, 10 ms and 33 MB for 4K. That one is sent if the card goes meanwhile. A card that goes in the same moment as the window leaves nothing to send until it's open again.
+- **When that card draws the window too,** the app itself ends and opens again, and the share isn't taken up again.
 - **A still picture is sent again,** 8 times a second, so nobody's player takes it for a frozen one.
 - **The upload has a limit,** the site's own, whatever is shown. When a picture can't be made small enough, fewer of them go. With a poor connection, "Smooth" keeps all the pictures and each has less detail; "Sharp" sends fewer.
 - **The window, the quality, the frame rate and the mode change in the same tracks,** so nobody who watches sees a gap.

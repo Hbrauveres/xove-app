@@ -142,8 +142,9 @@ A window that uses any of these ends with `Above { }`, its last piece. It tells 
 
 Its pieces are the app's own, in `app/ui/room/`. Their sizes are in `RoomSizes`.
 
-- **The people column is beside the bar,** a closed box like it, with the room's own colour from its top edge down, but not when it's folded. Whoever shares comes first, me too, with "you" beside my name. I'm always at its foot, with my controls, and a press on me opens my menu, the same as my face's in the bar (`MyMenu`). It folds to faces, with LIVE hanging from them: the same sign, as big. Two arrows fold it, and go a little to the left under the mouse; folded, the room's picture opens it.
-- **One stream has the stage in its own shape too,** as big as it fits, with the cloth and its light around it and no bars. Going to one of another shape, the first goes in squares while the other comes in squares in its place. From outside it's 16:9, as its cover is. What's under it (the small ones, and the switch between one and many with full screen beside it) shares one middle line and never moves.
+- **How loud each person is for me is mine alone.** It's forgotten when another account signs in, and isn't there when the first one comes back.
+- **The people column is beside the bar,** a closed box like it, with the room's own colour from its top edge down, but not when it's folded. Whoever shares comes first, me too, with "you" beside my name. I'm always at its foot, with my controls, and a press on me opens my menu, the same as my face's in the bar (`MyMenu`). It folds to faces, with LIVE hanging from them: the same sign, as big. Two arrows fold it, and go a little to the left under the mouse; folded, the room's picture opens it, and the keyboard goes from one to the other.
+- **One stream has the stage in its own shape too,** as big as it fits, with the cloth and its light around it and no bars. Going to one of another shape, the first goes in squares while the other comes in squares in its place. From outside it's 16:9, as its cover is. What's under it (the small ones, and the switch between one and many with full screen beside it) shares one middle line and never moves. The row never goes under the switch: with less room it's beside the middle, and with too many for that all of them are smaller, on the same line.
 - **The stage's light is the stream's own** (`scene/light.rs`): its colours just inside each edge, moving a little after it. It comes through the glass of the people column and of the bar on the left (`Colours.bar-glass`), under what's written there, and stays off the window's bar. The top of the people column, with the room's own colour, is solid.
 - **The streams light the room, and the cloth goes quiet** (`Squares.streams`): a third of its light, half of that again at the foot, and the squares nearest the stream take a little of its colours. Its folds are only ever behind, never on a stream, and behind glass there's little of it. The stage's settings turn it off and set its strength. Without a graphics card there is none. Side by side, the cloth makes room for each one, follows it while it glides, and takes the colours of the nearest.
 - **What's over a video sits on dark glass** (`Glass`), and leaves soon after the mouse rests. It stays while the keyboard is in use.
@@ -151,8 +152,9 @@ Its pieces are the app's own, in `app/ui/room/`. Their sizes are in `RoomSizes`.
 - **With no small ones, they have the foot of the page too,** and never cover the switch.
 - **A tile glides to its new place** when one comes or goes or another shape stays for half a second (`shapes.rs`), and never because the window changes size.
 - **One that starts comes in squares once the others made room, and one that ends goes in squares before they take its place.** From one to all, the small ones grow from the row to their places.
+- **One let go nowhere goes home** from under the mouse, big or small.
 - **One dropped on another changes places with it.** Only that: I still hear the same one, and the people stay in their order.
-- **Whoever is on the stage isn't in the row.** A click on a small one watches it alone. Dragging it to the stage, or its button, puts it beside what's there.
+- **Whoever is on the stage isn't in the row.** A click on a small one watches it alone, and two quick ones do the same as one. Dragging it to the stage, or its button, puts it beside what's there.
 - **A stream doesn't say it's LIVE:** it's on the stage, so it is. The neon sign is for the people and Home.
 - **Whatever goes to another place comes there in squares,** on the stage and in the row, however it got there: pressed, dragged, added, taken out, or from one to all. One that already played is quick (0.45 s, `Arrival::quick`), and one that takes another's place is a swap: when the stage and what's small over it change places, both ripple together.
 - **How loud a stream is, is a round button** (`Sound`). Under the mouse or the keyboard it opens into its line, and closes after.
@@ -161,7 +163,7 @@ Its pieces are the app's own, in `app/ui/room/`. Their sizes are in `RoomSizes`.
 - **The streams' settings are beside the views too,** as they're for all of them: the quality they come in, and the stage's glow. In full screen, where there's no switch, they're at the stage's lower right, by the way out.
 - **Full screen has one way in,** beside the switch, and one way out, at the stage's lower right, which leaves with the mouse at rest. Its four corners point out to go in, and turn to point in as it fills (`FullMark`); under the mouse they go a little that way.
 - **The small one over the stage** (`room/corner.slint`) goes anywhere on it, at any size, and never past its edge. Any side or corner pulls it, the opposite one stays where it is, and its shape never changes. Under the mouse it rises a little, with a shadow, a thin line, its two buttons and a grip cut into its lower left; without it there's only the picture. Folded, it glides into a round button in the stage's corner, isn't downloaded, and opens again where it was. The arrows move it. Its place and size are kept, as parts of the stage.
-- **A small one can be dragged to the stage,** and a tile back to the row. What takes it says so before it's let go: in the row a place in dashes opens where it will be, the others move aside, and it lights up when the tile is over the row. When the streams are there too, only the place itself takes it.
+- **A small one can be dragged to the stage,** and a tile back to the row. Only the stage takes it, wherever the mouse is on it, and Escape puts back what's being dragged. So it does with the size of the one over the stage. What takes it says so before it's let go: in the row a place in dashes opens where it will be, the others move aside, and it lights up when the tile is over the row. When the streams are there too, only the place itself takes it.
 - **With nobody sharing** there's the logo asleep, over the same cloth as Home's. It's calm around the words or the card (`CalmAround`), and fades when a stream takes the stage.
 
 ### A stream in squares
@@ -171,6 +173,8 @@ What's drawn on the graphics card is in `scene/arrive.rs` and `arrive.wgsl`; how
 - **While it waits, a stream is still, even squares,** on the same lines as the cloth's. They never move by themselves. Without any colours of it yet they're nearly as dark as the room, and never grey.
 - **Once it runs, the squares grow into the picture,** in 0.9 s. Hidden waves decide which ones go first: they're only a map, and never seen.
 - **From one stream to another there's one ripple,** 0.38 s, from the small one that was pressed. There's always a picture: the small one, bigger, if the sharp one is late. Nobody waits for a flourish.
+- **One that's slow to come says so after a second,** over its squares, on dark glass: "Loading Bia's screen". One in a kind of video that this PC can't show says that instead: "Bia's screen can't be shown".
+- **The last one goes in squares too,** and only then come the words of an empty stage. In full screen, that's when it ends.
 - **When someone starts with nobody sharing, the cloth opens** where the stream will be, in the same waves.
 - **Its corners are cut in its own drawing,** not by Slint's `clip`. Slint keeps what's inside a round clip as a picture, and doesn't see that this one was drawn over in its place.
 - When Windows shows no animations, or without a graphics card, the picture is just there.
@@ -180,6 +184,7 @@ What's drawn on the graphics card is in `scene/arrive.rs` and `arrive.wgsl`; how
 - **A lost connection is one line at the top of what plays,** inside its picture and never across its edge, in full screen too: "Connection lost. Trying again". It fades in, keeps its words while it leaves, and covers no button. The room stays as it was. A server's own error is never shown.
 - **A room that's gone is said:** "You are no longer in Sofá.", as a toast, on the way to Home. Not when I left it or deleted it myself.
 - **What couldn't be read isn't "nothing":** Activity says that it couldn't load who is asking to join, and asks again by itself every 5 seconds.
+- **What's about one room is said only on its page:** why it didn't let me in, and trouble with its video. A room from outside that couldn't be loaded is asked for again every 5 seconds, and until then says how many are there.
 - **An answer finds whoever asked for it.** An invite that was made, or failed, after its panel closed is said as a toast. A link that no longer works isn't offered.
 
 ### A room from outside
@@ -187,6 +192,8 @@ What's drawn on the graphics card is in `scene/arrive.rs` and `arrive.wgsl`; how
 - **A click on a room opens it without joining.** Everything is where it is inside: who is there, who is live, the stage and the small ones. Only the squares and what the stage says are different, so joining moves nothing.
 - **A stream is only its cover:** 32 × 18 colours, going softly into each other, made on its sharer's PC every 15 seconds when they changed. Never its picture, and no sound. The small ones can't be pressed.
 - **What the stage says has no panel** (`room/waiting.slint`). The squares get smaller and darker towards the words until there are none, in the words' own shape; with nobody sharing, the cloth goes calm instead. Its two lines change in place: the new one rises a little as the last one goes.
+- **A press is answered at once.** "Joining" comes on the press, leaving the queue shows the room without me before the API answers, and so does every other press, also while the API still answers the last one. Joining that takes over a second can be cancelled: "Cancel" opens its place beside the button, and does nothing for its first half second, as it opens where the mouse just was. A held seat can be declined while it's being taken.
+- **Long names end in "…"** where the stage does. A screen reader says all of them.
 - **Over the words there's a mark** (`room/marks.slint`), and each one moves only for a reason, and rests while Xovê isn't the window in use:
   - who is live: their faces, each in a neon ring apart from the picture, and a light that passes from one to the next.
   - the queue: people as neon tubes, me in red, by a door that never moves, only its frame. It's red, and green while someone goes in; then everyone takes a step.
@@ -205,6 +212,7 @@ A wide dialog (`SharePicker` in `app/ui/sharing.slint`): windows, three in a row
 
 - **Nothing is chosen for the person,** so nobody shares the wrong window by pressing twice. While something is shared, the picker opens on it, and the same dialog changes any of it.
 - **What's chosen has a white outline and a lighter card.** It's the one place where the outline isn't the keyboard's.
+- **Tab comes to the cards once,** at what's chosen, or at the first one. The arrows, Home and End choose another, and it comes into sight. When the card that has the keyboard closes, the one now at its place gets it and isn't chosen; with none left, "What to share" does.
 - **A card never moves** while the picker is open: a new window comes last, and one that closed goes.
 - **A picture keeps its shape** inside 16 by 9, and fades in when it comes. Before it, or without one, its program's icon is there.
 - **It's reached from three places:** the button of an empty stage, the one among my controls, and "Change window" over my own screen, beside "Stop sharing".

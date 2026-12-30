@@ -246,6 +246,9 @@ export component AppWindow inherits Window {
         // Nor can what was being dragged.
         Watching.taken = "";
         Watching.brought = "";
+        // Nor which controls had the mouse or the keyboard.
+        Watching.in-hand = "";
+        Watching.handed = false;
         Watching.look();
     }
     changed filled => {
@@ -413,6 +416,7 @@ export component AppWindow inherits Window {
                 }
                 if root.open != "" && RoomSettings.page == SettingsPage.none: FadesIn {
                     RoomPage {
+                        code: root.open;
                         name: root.open-room.name;
                         letters: root.open-room.letters;
                         picture: root.open-room.picture;
