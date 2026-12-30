@@ -401,6 +401,10 @@ pub enum Note {
     Reset {
         why: String,
     },
+    /// Its sound can't be recorded, or only a part of it. The picture goes on.
+    NoSound {
+        why: String,
+    },
 }
 
 /// Why a share ended by itself.
@@ -436,6 +440,8 @@ pub struct Report {
     pub picture: (u32, u32),
     pub main: Sent,
     pub low: Sent,
+    /// How many programs' sound is recorded, when it's shared.
+    pub sound: Option<usize>,
     pub notes: Vec<Note>,
     pub ended: Option<Ended>,
 }
@@ -459,8 +465,14 @@ impl Report {
             )
         };
         let (width, height) = self.picture;
+        let sound = self.sound.map_or("no sound".into(), |programs| {
+            format!(
+                "sound of {programs} program{}",
+                if programs == 1 { "" } else { "s" }
+            )
+        });
         format!(
-            "{}{}: {} captured at {width}x{height}; {}; {}",
+            "{}{}: {} captured at {width}x{height}; {}; {}; {sound}",
             self.making.way.name(),
             if self.making.halved { ", halved" } else { "" },
             self.captured,
@@ -478,25 +490,28 @@ pub struct Process {
     pub parent: u32,
 }
 
+/// Who opened this one, and who opened that, as far up as is known.
+pub(crate) fn above(id: u32, all: &[Process]) -> Vec<u32> {
+    let mut chain = Vec::new();
+    let mut at = id;
+    while let Some(parent) = all.iter().find(|one| one.id == at).map(|one| one.parent) {
+        // A number that was used again can close a circle.
+        if parent == 0 || parent == id || chain.contains(&parent) {
+            break;
+        }
+        chain.push(parent);
+        at = parent;
+    }
+    chain
+}
+
 /// Whose sound to record for a whole screen: every program's that plays, but the ones left out. Windows records a program
 /// with all the ones it opened, or everything but one, and there's more than one to leave out.
 ///
 /// `playing` are the ones with sound; `all` is every program that runs, to know who opened whom. One that opened a program
 /// left out can't be recorded without it, so it's left out too; one opened by another that's recorded is already heard.
 pub fn heard(playing: &[u32], left_out: &[u32], all: &[Process]) -> Vec<u32> {
-    let above = |id: u32| {
-        let mut chain = Vec::new();
-        let mut at = id;
-        while let Some(parent) = all.iter().find(|one| one.id == at).map(|one| one.parent) {
-            // A number that was used again can close a circle.
-            if parent == 0 || parent == id || chain.contains(&parent) {
-                break;
-            }
-            chain.push(parent);
-            at = parent;
-        }
-        chain
-    };
+    let above = |id| above(id, all);
     let out_and_above: Vec<u32> = left_out
         .iter()
         .flat_map(|out| std::iter::once(*out).chain(above(*out)))
@@ -814,13 +829,14 @@ mod tests {
             picture: (2560, 1440),
             main,
             low: Sent::default(),
+            sound: Some(3),
             notes: Vec::new(),
             ended: None,
         };
         assert_eq!(
             report.line(),
             "AMD's interface: 144 captured at 2560x1440; screen 1920x1080 59/60 fps, 11.8 of 12.0 Mbit/s, 6 ms; \
-             screen-low not watched"
+             screen-low not watched; sound of 3 programs"
         );
     }
 

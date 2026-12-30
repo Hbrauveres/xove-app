@@ -194,7 +194,7 @@ What's drawn on the graphics card is in `scene/arrive.rs` and `arrive.wgsl`; how
 
 ## Choosing what to share
 
-A wide dialog (`SharePicker` in `app/ui/sharing.slint`): windows, three in a row, or screens, two in a row; under them the quality, the frame rate and the mode.
+A wide dialog (`SharePicker` in `app/ui/sharing.slint`): windows, three in a row, or screens, two in a row; under them the quality, the frame rate and the mode, and at the end of the row the sound, once that's offered.
 
 - **Nothing is chosen for the person,** so nobody shares the wrong window by pressing twice. While something is shared, the picker opens on it, and the same dialog changes any of it.
 - **What's chosen has a white outline and a lighter card.** It's the one place where the outline isn't the keyboard's.
@@ -205,7 +205,8 @@ A wide dialog (`SharePicker` in `app/ui/sharing.slint`): windows, three in a row
 - **While I share, the button among my controls is lit and opens a small menu:** "Change what you share", and "Stop sharing" in red. So it can be stopped whoever is on the stage.
 - **Opened to change something, it shows what's shared now.** What was chosen and cancelled is gone.
 - **My own screen is on the stage and in the row like any other,** with no sound to change. When it's the screen this window is on, it says so instead of showing itself inside itself: "You are sharing the screen this window is on".
-- **It's as tall with one screen as with twenty windows:** only the cards scroll.
+- **Its sound goes with it, unless it's off:** "This app" for a window, "Computer" for a screen. A screen has one choice more under the row, "Leave Discord out", which starts on, and is off while there's no sound to leave it out of.
+- **It's as tall with one screen as with twenty windows:** only the cards scroll. What a screen has more takes its room from the cards.
 
 ## The first screens
 

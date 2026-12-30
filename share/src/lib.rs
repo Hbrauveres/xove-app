@@ -5,6 +5,7 @@ mod card;
 mod encode;
 mod mirror;
 mod send;
+mod sound;
 mod sources;
 #[cfg(any(test, feature = "testing"))]
 pub mod testing;
@@ -21,6 +22,7 @@ use capture::Capture;
 use card::Card;
 use livekit::{Room, RoomEvent, track::LocalTrack};
 use send::{Asked, Common, Line, Which, lock};
+use sound::{Hearing, SOUND};
 use std::{
     sync::{
         Arc, Mutex,
@@ -28,7 +30,10 @@ use std::{
     },
     time::Instant,
 };
-use xove_core::sharing::{Choice, Connection, Ended, Limits, Making, Report};
+use xove_core::{
+    sharing::{Choice, Connection, Ended, Limits, Making, Note, Report},
+    sound::Sound,
+};
 
 /// My screen, while it's shared. Letting go of it stops everything.
 ///
@@ -38,6 +43,8 @@ pub struct Share {
     common: Arc<Common>,
     main: Arc<Line>,
     low: Arc<Line>,
+    /// While its sound is shared too.
+    hearing: Mutex<Option<Hearing>>,
     counted: AtomicU64,
 }
 
@@ -75,6 +82,7 @@ impl Share {
             common,
             main,
             low,
+            hearing: Mutex::default(),
             counted: AtomicU64::new(0),
         })
     }
@@ -88,7 +96,52 @@ impl Share {
             me.publish_track(LocalTrack::Video(line.track()), line.options(limits))
                 .await?;
         }
+        // Without it the picture goes all the same.
+        if let Err(e) = self.publish_sound(room).await {
+            self.no_sound(format!("not sent: {e:#}"));
+        }
         self.connection(room).context("it isn't in the room")
+    }
+
+    /// Whether its sound is shared, and how, from now on. After `publish`, `publish_sound` puts it in the room or takes it
+    /// out.
+    pub fn hear(&self, sound: Sound) {
+        let mut hearing = lock(&self.hearing);
+        if !sound.on {
+            *hearing = None;
+        } else if let Some(hearing) = hearing.as_ref() {
+            hearing.is(sound);
+        } else {
+            match Hearing::start(&self.common, sound) {
+                Ok(started) => *hearing = Some(started),
+                Err(e) => self.no_sound(format!("{e:#}")),
+            }
+        }
+    }
+
+    pub async fn publish_sound(&self, room: &Room) -> Result<()> {
+        let me = room.local_participant();
+        let sent = me.track_publications().into_values();
+        let sent = sent.into_iter().find(|sent| sent.name() == SOUND);
+        let track = lock(&self.hearing).as_ref().map(Hearing::track);
+        match (track, sent) {
+            (Some(track), None) => {
+                me.publish_track(LocalTrack::Audio(track), sound::options())
+                    .await?;
+            }
+            (None, Some(sent)) => {
+                me.unpublish_track(&sent.sid()).await?;
+            }
+            _ => {}
+        }
+        if let Some(hearing) = lock(&self.hearing).as_ref() {
+            hearing.let_go(true);
+        }
+        Ok(())
+    }
+
+    fn no_sound(&self, why: String) {
+        lock(&self.common.notes).push(Note::NoSound { why });
     }
 
     /// Until both tracks were taken once, or the room is over.
@@ -126,6 +179,9 @@ impl Share {
     pub fn hush(&self) {
         self.main.no_track();
         self.low.no_track();
+        if let Some(hearing) = lock(&self.hearing).as_ref() {
+            hearing.let_go(false);
+        }
     }
 
     /// Takes it out of this room. It can be sent again, there or to another.
@@ -133,10 +189,7 @@ impl Share {
         self.hush();
         let me = room.local_participant();
         for (sid, sent) in me.track_publications() {
-            if [Which::Main, Which::Low]
-                .iter()
-                .any(|which| sent.name() == which.name())
-            {
+            if [Which::Main.name(), Which::Low.name(), SOUND].contains(&sent.name().as_str()) {
                 // It's gone already when the connection is.
                 let _ = me.unpublish_track(&sid).await;
             }
@@ -154,7 +207,11 @@ impl Share {
     /// Another window or screen, in the same tracks. When it can't be captured, the one before stays.
     pub async fn show(&self, source: Source) -> Result<()> {
         let common = self.common.clone();
-        tokio::task::spawn_blocking(move || common.show(source)).await?
+        tokio::task::spawn_blocking(move || common.show(source)).await??;
+        if let Some(hearing) = lock(&self.hearing).as_ref() {
+            hearing.look_again();
+        }
+        Ok(())
     }
 
     /// Gives my own window what's shared, small, where and while `wanted` asks for it. `show` hears each picture on a thread
@@ -201,6 +258,7 @@ impl Share {
             picture: capture.picture().as_ref().map_or((0, 0), |picture| picture.size),
             main: self.main.report(),
             low: self.low.report(),
+            sound: lock(&self.hearing).as_ref().map(Hearing::programs),
             notes: std::mem::take(&mut *lock(&self.common.notes)),
             ended: lock(&self.common.ended).clone(),
         }

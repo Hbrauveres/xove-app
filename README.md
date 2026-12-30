@@ -96,7 +96,17 @@ Windows captures the picture (`share/src/capture.rs`), the graphics card makes i
 - **The picker** shows the open windows, never Xovê's own, and the screens. Their pictures are taken again every second and a half, only while it's open, and stay on this PC. Before a window's picture, or without one, its program's icon is there. A window that is closed, minimised or on another desktop leaves the list, unless it's the one that's shared.
 - **What it did is in `sharing.txt`,** beside `crash.txt`: the card, which way it's encoded, the pictures and bits of a second now and then, and why something changed. It has no names, is never sent, and stays under 256 KB. How the person shared the last time is in `sharing.json`.
 
-The sound of what's shared isn't sent yet.
+### Its sound
+
+**It's built and not offered yet** (`OFFERED` in `core/src/sound.rs`): when it was tried, Windows stopped answering, and for some minutes no program could open a sound. The two tests that record are only run by hand, and may do the same.
+
+Windows records one program at a time (`share/src/sound/listen.rs`), each with the ones it opened. They're added up a hundred times a second and sent in stereo as a third track, `screen-sound`, which goes and ends with the picture. The rules, and the adding up, are in `core/src/sound.rs`.
+
+- **A window sends its own program's sound.** A screen sends every program's, but never Xovê's own, and by default not Discord's: whoever talks there would hear themselves. Which programs that is, is one function, `recorded`.
+- **Programs that start and stop are followed,** 3 times a second. The first moment of one that just started may be missed.
+- **A program that opened Xovê or Discord isn't recorded,** because Windows would record those with it. Discord in a browser can't be told from the browser.
+- **Without it the picture goes on:** on a Windows older than build 20348, or when a program can't be recorded, the person is told once and `sharing.txt` says why.
+- **Its tests never play anything but silence,** and record only themselves.
 
 ## The window
 

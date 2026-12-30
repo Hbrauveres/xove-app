@@ -1,6 +1,7 @@
 //! What needs a real graphics card, a desk to put a window on, or a video server, isn't run by `./run test`:
 //! `./run test-share` does. Everything captured here is a window of the test's own.
 mod room;
+mod sound;
 
 use crate::{
     capture::Capture,
@@ -9,6 +10,7 @@ use crate::{
     sources::{Photographer, Source, WindowId, icon, screens, windows},
     testing::{
         decode::Decoder,
+        quiet::Quiet,
         window::{CORNERS, TestWindow},
     },
 };
@@ -342,6 +344,8 @@ fn a_window_has_an_icon_or_none() {
 
 /// What the other program is told to open, and what it opened.
 const OTHERS: &str = "XOVE_TEST_OTHERS";
+/// Said when it plays too: silence, and nothing else.
+const PLAYS: &str = "XOVE_TEST_PLAYS";
 
 /// Not a test: it's the other program of the one below, with windows of its own until its input ends. Each line closes
 /// one of them.
@@ -349,6 +353,9 @@ const OTHERS: &str = "XOVE_TEST_OTHERS";
 #[ignore = "it's the other program of the next one"]
 fn other_program() {
     let Ok(titles) = std::env::var(OTHERS) else { return };
+    let _quiet = std::env::var(PLAYS)
+        .is_ok()
+        .then(|| Quiet::play().expect("a digital output"));
     let mut windows: Vec<_> = titles
         .split('|')
         .map(|title| {

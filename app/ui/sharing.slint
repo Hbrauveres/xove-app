@@ -1,5 +1,5 @@
 // Sharing my screen: the buttons in the room, and choosing what is shared and how.
-import { Body, Button, ButtonKind, Choice, Colours, Dialog, Entry, FadesIn, Icons, Motion, PopMenu, Press, Scrolls, Sizes, Space, Type, Words } from "@design";
+import { Body, Button, ButtonKind, Choice, Colours, Dialog, Entry, FadesIn, Icon, Icons, Motion, PopMenu, Press, Scrolls, Sizes, Space, Toggle, Type, Words } from "@design";
 import { RoundButton } from "room/controls.slint";
 import { RoomSizes } from "room/watching.slint";
 
@@ -15,7 +15,7 @@ export struct Shareable {
 }
 
 // Which one, of each choice in the picker.
-export struct ShareHow { quality: int, rate: int, mode: int }
+export struct ShareHow { quality: int, rate: int, mode: int, sound: int, without-discord: bool }
 
 export global Sharing {
     in property <SharingStand> stand;
@@ -39,6 +39,10 @@ export global Sharing {
     in-out property <int> quality;
     in-out property <int> rate;
     in-out property <int> mode;
+    // Whether there's a choice of its sound at all. 0 is with it.
+    in property <bool> has-sound;
+    in-out property <int> sound;
+    in-out property <bool> without-discord: true;
     // Of the picker. Its pictures are only taken between the two.
     callback opened();
     callback closed();
@@ -218,6 +222,7 @@ component Cards inherits Rectangle {
 }
 
 component Setting inherits VerticalLayout {
+    horizontal-stretch: 0;
     in property <string> name;
     in property <[string]> options;
     in-out property <int> chosen <=> choice.chosen;
@@ -225,6 +230,37 @@ component Setting inherits VerticalLayout {
     alignment: start;
     Words { text: root.name; style: Type.field-strong; color: Colours.text-mid; horizontal-alignment: left; }
     choice := Choice { name: root.name; options: [{ text: root.options[0] }, { text: root.options[1] }]; }
+}
+
+// At the end of the row, whichever it is.
+component SoundSetting inherits FadesIn {
+    in property <string> of;
+    horizontal-stretch: 0;
+    HorizontalLayout {
+        Setting { name: @tr("Sound"); options: [root.of, @tr("Off")]; chosen <=> Sharing.sound; }
+    }
+}
+
+// Of a whole screen's sound: who talks there would hear themselves.
+component LeavesOut inherits FadesIn {
+    private property <bool> off: Sharing.sound != 0;
+    height: Sizes.share-leaves;
+    border-radius: Sizes.share-card-corner;
+    background: Colours.raised;
+    HorizontalLayout {
+        padding-left: Space.wide;
+        padding-right: Space.wide;
+        spacing: Space.wide;
+        VerticalLayout { alignment: center; Icon { shape: Icons.headphones; } }
+        VerticalLayout {
+            alignment: center;
+            spacing: Space.hair;
+            horizontal-stretch: 1;
+            Words { text: @tr("Leave Discord out"); style: Type.field-strong; horizontal-alignment: left; }
+            Words { text: @tr("Friends do not hear themselves back."); style: Type.small; color: Colours.text-muted; horizontal-alignment: left; }
+        }
+        VerticalLayout { alignment: center; Toggle { name: @tr("Leave Discord out"); on <=> Sharing.without-discord; off: root.off; } }
+    }
 }
 
 export component SharePicker inherits Rectangle {
@@ -240,6 +276,8 @@ export component SharePicker inherits Rectangle {
             Sharing.quality = Sharing.shared-how.quality;
             Sharing.rate = Sharing.shared-how.rate;
             Sharing.mode = Sharing.shared-how.mode;
+            Sharing.sound = Sharing.shared-how.sound;
+            Sharing.without-discord = Sharing.shared-how.without-discord;
         }
         Sharing.opened();
         picker.open();
@@ -254,6 +292,9 @@ export component SharePicker inherits Rectangle {
         private property <bool> looks: self.is-open;
         changed looks => { if !self.looks { Sharing.closed(); } }
         confirmed => { Sharing.share(); }
+        // A screen has one choice more. It takes its room from the cards, so the dialog stays as tall.
+        private property <length> more: Sharing.has-sound && Sharing.part == 1 ? Sizes.share-leaves + Sizes.dialog-gap : 0px;
+        animate more { duration: Motion.glide; easing: ease-out-quart; }
 
         HorizontalLayout {
             alignment: start;
@@ -264,7 +305,7 @@ export component SharePicker inherits Rectangle {
             }
         }
         Rectangle {
-            height: Sizes.share-cards;
+            height: Sizes.share-cards - picker.more;
             if Sharing.part == 0: FadesIn {
                 Cards { width: 100%; height: 100%; list: Sharing.windows; across: 3; nothing: @tr("No open windows"); }
             }
@@ -273,12 +314,21 @@ export component SharePicker inherits Rectangle {
             }
         }
         Rectangle { height: Sizes.line; background: Colours.line; }
-        HorizontalLayout {
-            alignment: start;
-            spacing: Space.page;
-            Setting { name: @tr("Quality"); options: ["1080p", "720p"]; chosen <=> Sharing.quality; }
-            Setting { name: @tr("Frame rate"); options: [@tr("30 fps"), @tr("60 fps")]; chosen <=> Sharing.rate; }
-            Setting { name: @tr("Mode"); options: [@tr("Smooth"), @tr("Sharp")]; chosen <=> Sharing.mode; }
+        VerticalLayout {
+            HorizontalLayout {
+                spacing: Space.page;
+                Setting { name: @tr("Quality"); options: ["1080p", "720p"]; chosen <=> Sharing.quality; }
+                Setting { name: @tr("Frame rate"); options: [@tr("30 fps"), @tr("60 fps")]; chosen <=> Sharing.rate; }
+                Setting { name: @tr("Mode"); options: [@tr("Smooth"), @tr("Sharp")]; chosen <=> Sharing.mode; }
+                Rectangle { horizontal-stretch: 1; }
+                if Sharing.has-sound && Sharing.part == 0: SoundSetting { of: @tr("This app"); }
+                if Sharing.has-sound && Sharing.part == 1: SoundSetting { of: @tr("Computer"); }
+            }
+            Rectangle {
+                height: picker.more;
+                clip: true;
+                if Sharing.has-sound && Sharing.part == 1: LeavesOut { y: Sizes.dialog-gap; width: 100%; }
+            }
         }
     }
 }

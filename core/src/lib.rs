@@ -24,6 +24,7 @@ pub mod shapes;
 pub mod sharing;
 pub mod sign_in;
 pub mod since;
+pub mod sound;
 pub mod status;
 pub mod tiles;
 pub mod view;

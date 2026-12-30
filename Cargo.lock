@@ -7496,6 +7496,7 @@ dependencies = [
  "livekit",
  "tokio",
  "windows",
+ "windows-core",
  "xove-core",
 ]
 
