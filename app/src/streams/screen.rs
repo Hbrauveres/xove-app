@@ -253,8 +253,12 @@ impl Screen {
                     // It's back before it was gone.
                     return !leaves(place);
                 }
-                if ended.contains(spot) && place.came.is_some() && !leaves(place) {
-                    place.arrives = Some(Arrives::new(Arrival::leaving()));
+                if ended.contains(spot) && !leaves(place) {
+                    if place.came.is_some() {
+                        place.arrives = Some(Arrives::new(Arrival::leaving()));
+                    } else if let Some(arrives) = &mut place.arrives {
+                        arrives.arrival.leave();
+                    }
                     place.shown.lit = false;
                 }
                 leaves(place)
@@ -727,6 +731,35 @@ mod tests {
         screen.wants(&[(leo.clone(), shown), (leos_small, shown)], &[swap], &[]);
         screen.step();
         assert_eq!(covered.borrow().get(&leo), Some(&false));
+    }
+
+    #[test]
+    fn one_that_ends_before_its_first_picture_goes_in_its_squares() {
+        let Some((device, queue)) = drawing() else {
+            println!("no graphics card here");
+            return;
+        };
+        let screen = Screen::new(&Feeds::default());
+        OPEN.set(None);
+        screen.draw_on(Some((&device, &queue)));
+        let bia = Spot {
+            which: Which::new("BIA", xove_core::room::Kind::Screen),
+            big: true,
+        };
+        let shown = Shown {
+            room: [320, 180],
+            cell: 10.0,
+            ..Shown::default()
+        };
+        screen.wants(&[(bia.clone(), shown)], &[], &[]);
+        assert!(!screen.step(), "it stands still while it waits");
+        screen.wants(&[], &[], std::slice::from_ref(&bia));
+        assert!(screen.step(), "it's going");
+        // It's back before it was gone, and waits again.
+        screen.wants(&[(bia.clone(), shown)], &[], &[]);
+        assert!(!screen.step());
+        screen.wants(&[], &[], &[]);
+        assert!(screen.0.places.borrow().is_empty());
     }
 
     #[test]

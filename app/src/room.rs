@@ -522,7 +522,6 @@ impl Inside {
         // I can be in one room, and hear it, while I look into another.
         let mine = state.streams().to_vec();
         state.view = std::mem::take(&mut state.view).after(&mine);
-        self.0.shapes.borrow_mut().keep(|which| which.is_live(&mine));
         let looks = !inside && !page.is_empty();
         let streams = if looks {
             let room = state.outside.room.as_ref();
@@ -538,6 +537,8 @@ impl Inside {
         self.people(&window, state, looks);
         self.streams(&window, state, &streams, looks);
         self.show_streams(&window, state, &streams, looks);
+        // One that ended leaves in its own shape.
+        self.0.shapes.borrow_mut().keep(|which| which.is_live(&mine));
         self.ask(state, &mine);
         let known = inside || state.outside.room.is_some();
         state.showed = Showed {
@@ -699,6 +700,7 @@ impl Inside {
         let models = &self.0.models;
         let changes = watching.get_many() != view.is_many()
             || watching.get_count() != big.len() as i32
+            || (view.is_many() && !self.are_there(&big))
             || (small.is_empty() != (models.small.row_count() == 0));
         self.arrange(window, state, view, &big, looks);
         // The first ones are there at once: nothing was there before to glide from.
@@ -780,6 +782,15 @@ impl Inside {
         }
         self.glide(window, Duration::ZERO);
         self.follow();
+    }
+
+    /// Whether these are the ones on the stage already, in any order.
+    fn are_there(&self, big: &[&Stream]) -> bool {
+        let rows = &self.0.models.big;
+        big.iter().all(|stream| {
+            let id = id(&Which::from(*stream));
+            rows.iter().any(|row| !row.leaves && row.id == id)
+        })
     }
 
     /// Those on the stage, with their shapes, get their places. Whoever leaves stays where it is.
@@ -891,7 +902,15 @@ impl Inside {
             let row = self.big_row(state, stream, place);
             match rows.iter().position(|one| one.id == row.id) {
                 Some(at) => {
-                    if rows.row_data(at).as_ref() != Some(&row) {
+                    let Some(last) = rows.row_data(at) else { continue };
+                    // It may still be on its way from where it was.
+                    let row = BigStream {
+                        from: last.from,
+                        from_of: last.from_of,
+                        waits: last.waits,
+                        ..row
+                    };
+                    if last != row {
                         rows.set_row_data(at, row);
                     }
                 }

@@ -239,6 +239,33 @@ mod tests {
     }
 
     #[test]
+    fn no_even_grid_would_make_them_much_bigger() {
+        let mut worst = 1.0_f32;
+        let sizes = (3..=25)
+            .step_by(2)
+            .flat_map(|wide| (3..=14).step_by(2).map(move |tall| [wide, tall]));
+        for size in sizes.map(|size| size.map(|side| side as f32 * 100.0)) {
+            for count in 1..=12_usize {
+                let wide = |across: usize| {
+                    let down = count.div_ceil(across) as f32;
+                    let across = across as f32;
+                    let here = [
+                        (size[0] - 8.0 * (across - 1.0)) / across,
+                        (size[1] - 8.0 * (down - 1.0)) / down,
+                    ];
+                    fit(here, SHAPE)[0]
+                };
+                let best = (1..=count).map(wide).fold(0.0, f32::max);
+                let ours = arrange(&vec![SHAPE; count], space(size));
+                for [_, _, wide, _] in ours {
+                    worst = worst.min(wide / best);
+                }
+            }
+        }
+        assert!(worst > 0.97, "{worst}");
+    }
+
+    #[test]
     fn narrow_ones_are_a_pile_and_wide_ones_a_row() {
         let all = |count, size| rows(&arrange(&vec![SHAPE; count], space(size)));
         assert_eq!(all(3, [570.0, 1000.0]), [1, 1, 1]);
@@ -303,7 +330,7 @@ mod tests {
             clear: [128.0, 46.0],
             ..space([1246.0, 860.0])
         };
-        for count in 1..=12 {
+        for count in 1..=12_usize {
             for [left, top, wide, tall] in arrange(&vec![SHAPE; count], place) {
                 assert!(
                     left + wide <= 1246.0 - 128.0 || top + tall <= 860.0 - 46.0,

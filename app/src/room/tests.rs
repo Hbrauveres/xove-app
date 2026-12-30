@@ -1086,8 +1086,16 @@ fn a_tall_one_alone_has_its_own_shape_and_takes_the_stage_in_squares() {
     assert!(near(across / down, 9.0 / 16.0), "no bars");
     assert!(near(x + across / 2.0, wide[0] + wide[2] / 2.0) && y + down <= wide[1] + wide[3] + 1.0);
     assert_eq!(rows.row_count(), 1);
+    // When it ends it leaves in its own shape, and the next one comes in another place.
+    room.inside.show(
+        &room.window,
+        &now("BIA screen,RAFA screen", &["BIA", "LEO", "RAFA"]),
+        &Pictures::default(),
+    );
+    let ends: Vec<_> = rows.iter().map(|row| (row.id.to_string(), row.ends)).collect();
+    assert_eq!(ends, [("LEO camera".into(), true), ("BIA screen".into(), false)]);
+    settle();
     // To one of the same shape it's one ripple in the same place.
-    press(&room.window, "Watch Bia's screen");
     settle();
     press(&room.window, "Watch Rafa's screen");
     assert_eq!(rows.row_count(), 1);

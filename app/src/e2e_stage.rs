@@ -231,6 +231,19 @@ fn another_one_that_ends_during_a_drag_doesnt_change_what_is_dragged() {
 }
 
 #[test]
+fn everything_glides_when_one_ends_as_another_starts() {
+    let room = many("BIA screen,LEO camera", &PEOPLE);
+    set_motion_preference(MotionPreference::NoPreference);
+    room.inside.show(
+        &room.window,
+        &now("LEO camera,RAFA screen", &PEOPLE),
+        &Default::default(),
+    );
+    assert!(Watching::get(&room.window).get_glides());
+    set_motion_preference(MotionPreference::Reduced);
+}
+
+#[test]
 #[ignore = "to fix: STAGE-F7"]
 fn escape_cancels_a_big_one_thats_being_dragged() {
     let room = many(ALL, &PEOPLE);
@@ -1020,6 +1033,14 @@ fn with_animations_on_the_controls_and_the_places_end_right() {
     }
     assert!(watching.get_glides());
     let half = place(&room.window, "Leo's camera");
+    // News that comes meanwhile moves nothing.
+    room.inside.follow();
+    slint::platform::update_timers_and_animations();
+    let same = place(&room.window, "Leo's camera");
+    assert!(
+        (same[0] - half[0]).abs() < 1.0 && (same[1] - half[1]).abs() < 1.0,
+        "{half:?} {same:?}"
+    );
     settle();
     let whole = place(&room.window, "Leo's camera");
     assert!(

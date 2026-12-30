@@ -100,6 +100,11 @@ impl Arrival {
         }
     }
 
+    /// It ended before its first picture: the squares it waits in go.
+    pub fn leave(&mut self) {
+        self.gone = Some(0.0);
+    }
+
     pub fn has_cover(&mut self, has: bool) {
         self.has_cover = has;
     }
