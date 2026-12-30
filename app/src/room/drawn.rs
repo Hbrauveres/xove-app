@@ -7,7 +7,10 @@ use super::{
 use crate::{
     App, MarkMood, Place, Showing, Squares, made_up,
     rooms::tests::press,
-    streams::{Feeds, feed::tests::play},
+    streams::{
+        Feeds,
+        feed::tests::{play, unknown},
+    },
 };
 use slint::{
     platform::WindowEvent,
@@ -101,11 +104,14 @@ fn pictures_of_the_room() {
             "GIL screen",
             "BIA camera",
             "NINA screen",
+            "DAVI camera",
         ]
         .iter()
         .enumerate()
         {
-            let whole = std::fs::read(videos.join(format!("{}.h264", at + 1))).unwrap();
+            // There are six videos: the last one plays Bia's camera too.
+            let video = if at == 6 { 5 } else { at + 1 };
+            let whole = std::fs::read(videos.join(format!("{video}.h264"))).unwrap();
             let size = if at == 5 { [720, 1280] } else { [1920, 1080] };
             play(&feeds, super::which(which).unwrap(), true, size, whole);
         }
@@ -144,6 +150,8 @@ fn pictures_of_the_room() {
                 "empty",
                 "empty-folded",
                 "loading",
+                "row",
+                "cant-show",
                 "settings",
                 "person",
                 "filled",
@@ -202,6 +210,8 @@ fn pictures_of_the_room() {
                     "empty" | "empty-folded" | "out-empty" => "",
                     "out-one" => "BIA screen",
                     "loading" => "DAVI screen,LEO camera",
+                    "row" => "BIA screen,LEO camera,RAFA screen,GIL screen,NINA screen,DAVI camera",
+                    "cant-show" => "GIL camera,LEO camera",
                     _ => "BIA screen,LEO camera,RAFA screen",
                 };
                 let mut now = now(streams, &people);
@@ -246,6 +256,9 @@ fn pictures_of_the_room() {
                 } else {
                     crate::SharingStand::None
                 });
+                if name == "cant-show" {
+                    unknown(&feeds, &Which::new("GIL", Kind::Camera));
+                }
                 watching.set_filled(false);
                 watching.invoke_show_all(false);
                 watching.invoke_set_folded(name.ends_with("folded"));
@@ -282,7 +295,17 @@ fn pictures_of_the_room() {
                 }
                 let middle = slint::LogicalPosition::new(wide * 0.6, tall * 0.4);
                 window.window().dispatch_event(
-                    if ["awake", "corner", "corner-away", "filled", "filled-many", "sound"].contains(&name) {
+                    if [
+                        "awake",
+                        "corner",
+                        "corner-away",
+                        "filled",
+                        "filled-many",
+                        "row",
+                        "sound",
+                    ]
+                    .contains(&name)
+                    {
                         WindowEvent::PointerMoved { position: middle }
                     } else {
                         WindowEvent::PointerExited
@@ -292,7 +315,7 @@ fn pictures_of_the_room() {
                 match name {
                     "settings" | "settings-many" => press(&window, "Stream settings"),
                     "corner" => {
-                        let [x, y, across, down] = place(&window, "Their camera, over the stage");
+                        let [x, y, across, down] = place(&window, "Bia's camera, over the stage");
                         let position = slint::LogicalPosition::new(x + across / 2.0, y + down / 2.0);
                         window
                             .window()

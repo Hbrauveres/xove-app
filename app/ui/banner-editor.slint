@@ -91,7 +91,7 @@ export component PlaceBanner inherits VerticalLayout {
                 opacity: self.seen;
                 visible: self.seen > 0;
                 placer := Placer {
-                    name: root.filled ? @tr("Your banner") : @tr("Choose a banner");
+                    name: root.filled ? @tr("Place the banner") : @tr("Choose a banner");
                     filled: root.filled;
                     border-radius: Sizes.column-corner * root.part;
                     off: !root.image-free || !root.on-image;
@@ -128,7 +128,7 @@ export component PlaceBanner inherits VerticalLayout {
     }
     Rectangle { height: Sizes.column-banner-gap * root.part; }
     Tabs {
-        name: @tr("Your banner");
+        name: @tr("What the banner shows");
         options: [@tr("Colours"), @tr("Image")];
         chosen: root.on-image ? 1 : 0;
         off: !root.free;
@@ -234,6 +234,9 @@ export component PlaceBanner inherits VerticalLayout {
                 Words {
                     width: Sizes.column-percent * root.part;
                     text: round(PictureEditor.zoom * 100) + "%";
+                    // With the slider it's of.
+                    opacity: !root.image-free || !root.filled || PictureEditor.most <= 1 ? Sizes.off : 1;
+                    animate opacity { duration: Motion.touch; }
                     style: Type.sized(Type.column-percent, root.part);
                     horizontal-alignment: right;
                 }

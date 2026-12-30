@@ -38,6 +38,8 @@ export struct RailRoom {
     streams: [RoomStream],
     // What its owner says it's for.
     about: string,
+    // How many places up it just moved in the list. Down, less than 0.
+    moved: int,
 }
 
 // The name beside the bar: whether it shows, and the middle of what it's about, in the window.
@@ -51,6 +53,9 @@ component Spot inherits Rectangle {
     in property <bool> current;
     // It has a place, and nothing behind it yet.
     in property <bool> soon;
+    // Goes up when whoever is pointed at has to say so again.
+    in property <int> asked;
+    changed asked => { self.says-again(); }
     in property <length> corner: self.width / 2;
     out property <bool> lit: press.pointed || press.ringed;
     out property <bool> pointed: press.pointed;
@@ -61,7 +66,8 @@ component Spot inherits Rectangle {
 
     function say() { root.shows(root.lit, root.of, root.name, root.soon, root.absolute-position.y + root.height / 2); }
     changed lit => { self.say(); }
-    changed name => {
+    changed name => { self.says-again(); }
+    public function says-again() {
         if root.lit {
             root.say();
         }
@@ -329,11 +335,41 @@ export component Rail inherits Rectangle {
     // What's under the list, down to the foot: create a room, and the icons with my face.
     private property <length> plus-room: root.rooms.length > 0 ? Sizes.rail-room * root.part + root.gap : 0px;
 
+    // The list has room for all of them at once, and what's under it glides.
+    private property <float> places: root.rooms.length;
+    animate places { duration: Motion.glide; easing: ease-out-quart; }
+    pure function rooms-tall(many: float) -> length {
+        many <= 0 ? 0px : (Sizes.rail-list-top + many * (Sizes.rail-room + Sizes.rail-room-gap) - Sizes.rail-room-gap) * root.part
+    }
+
     // What `RailHint` shows.
     out property <RailSays> says;
-    // A room that goes away can't say that it isn't pointed at any more.
+    // A room that goes away, or is made again in another place, can't say that it isn't pointed at any more: when the list
+    // changes, whichever is says it again.
+    private property <bool> says-room;
+    private property <int> asked;
     private property <int> many: root.rooms.length;
-    changed many => { root.says.on = false; }
+    changed many => { root.ask-again(); }
+    // And once they're all in their places: one that came under a mouse that's still isn't told so by Slint. Whoever
+    // knows where the mouse is says it again.
+    callback settled();
+    private property <bool> settles;
+    moves := Timer {
+        interval: Motion.home-moves;
+        running: root.settles;
+        triggered => {
+            root.settles = false;
+            root.settled();
+        }
+    }
+    function ask-again() {
+        if root.says-room {
+            root.says.on = false;
+            root.asked += 1;
+            root.settles = true;
+            moves.restart();
+        }
+    }
     function show(on: bool, of: string, name: string, soon: bool, middle: length) {
         if on {
             root.says = { on: true, of: of, name: name, soon: soon, middle: middle };
@@ -388,23 +424,44 @@ export component Rail inherits Rectangle {
 
     list := Scrolls {
         y: root.list-y;
-        height: max(0px, min(self.whole, foot.y - root.gap - root.plus-room - self.y));
+        private property <length> most: foot.y - root.gap - root.plus-room - self.y;
+        height: max(0px, min(self.whole, self.most));
         fades: Sizes.rail-list-fades * root.part;
         behind: Colours.panel;
         beside: Sizes.line;
-        VerticalLayout {
-            padding-top: root.rooms.length > 0 ? Sizes.rail-list-top * root.part : 0px;
-            padding-bottom: Space.tiny * root.part;
-            spacing: Sizes.rail-room-gap * root.part;
-            for room in root.rooms: HorizontalLayout {
-                alignment: center;
-                RoomSpot {
-                    room: room;
-                    current: room.code == root.open;
-                    in-it: room.code == root.in-room;
-                    shows(on, of, name, soon, middle) => { root.show(on, of, name, soon, middle); }
-                    clicked => { root.chosen(room.code); }
+        Rectangle {
+            private property <length> step: (Sizes.rail-room + Sizes.rail-room-gap) * root.part;
+            private property <length> top: Sizes.rail-list-top * root.part;
+            height: Space.tiny * root.part + root.rooms-tall(max(root.rooms.length, root.places));
+            for room[index] in root.rooms: RoomSpot {
+                // Rooms glide to their new places, and never because the window changes size. One that moved past others
+                // is made again there: it starts from where it was, and can be followed. A new one fades in.
+                private property <float> place: index;
+                animate place { duration: Motion.glide; easing: ease-out-quart; }
+                private property <float> from: room.moved;
+                animate from { duration: Motion.home-moves; easing: Motion.home-way; }
+                private property <float> seen: room.moved == 0 ? 0 : 1;
+                animate seen { duration: Motion.touch; easing: ease-out; }
+                init => {
+                    self.from = 0;
+                    self.seen = 1;
+                    root.ask-again();
                 }
+                asked: root.asked;
+                // Its name goes along.
+                private property <length> now-at: self.y;
+                changed now-at => { self.says-again(); }
+                opacity: self.seen;
+                x: (parent.width - self.width) / 2;
+                y: parent.top + (self.place + self.from) * parent.step;
+                room: room;
+                current: room.code == root.open;
+                in-it: room.code == root.in-room;
+                shows(on, of, name, soon, middle) => {
+                    root.show(on, of, name, soon, middle);
+                    root.says-room = root.says.on && root.says.of == of;
+                }
+                clicked => { root.chosen(room.code); }
             }
         }
     }
@@ -413,7 +470,7 @@ export component Rail inherits Rectangle {
         name: @tr("Add a room");
         accessible-expandable: true;
         accessible-expanded: adds.is-open;
-        y: list.y + list.height + root.gap;
+        y: list.y + max(0px, min(Space.tiny * root.part + root.rooms-tall(root.places), list.most)) + root.gap;
         width: Sizes.rail-room * root.part;
         corner: Sizes.rail-room-corner * root.part;
         shows(on, of, name, soon, middle) => { root.show(on && !adds.is-open, of, name, soon, middle); }

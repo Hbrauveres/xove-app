@@ -94,7 +94,6 @@ impl Open {
 }
 
 #[test]
-#[ignore = "to fix: DESIGN-F2"]
 fn only_the_mouses_main_button_moves_a_slider() {
     let open = Open::new();
     open.click_with(PointerEventButton::Right, open.at("Volume", 0.1, 0.5));
@@ -116,6 +115,22 @@ fn a_slider_goes_where_it_is_pressed_and_follows_the_mouse_past_its_end() {
     let position = open.at("Volume", 0.5, 0.5);
     open.send(WindowEvent::PointerMoved { position });
     assert_eq!(open.window.get_level(), 1.0, "let go, it stays");
+}
+
+#[test]
+fn shift_moves_a_slider_ten_times_as_far() {
+    let open = Open::new();
+    open.click("Volume");
+    open.key(Key::Home);
+    open.key(Key::RightArrow);
+    let step = open.window.get_level();
+    assert!(step > 0.0);
+    open.key(Key::Home);
+    let shift = || Key::Shift.into();
+    open.send(WindowEvent::KeyPressed { text: shift() });
+    open.key(Key::RightArrow);
+    open.send(WindowEvent::KeyReleased { text: shift() });
+    assert!((open.window.get_level() - 10.0 * step).abs() < 0.001);
 }
 
 #[test]

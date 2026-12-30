@@ -129,8 +129,10 @@ fn where_the_person_is_stays_in_the_middle_however_long() {
     open.window.set_tile("So".into());
     for name in ["Sofá", &"A very long name ".repeat(20)] {
         open.window.set_where(name.into());
-        // The tile has the room's name too.
-        let pieces = open.all(name);
+        // The name is heard once: the tile beside it is only seen.
+        let mut pieces = open.all(name);
+        assert_eq!(pieces.len(), 1);
+        pieces.extend(ElementHandle::find_by_element_type_name(&open.window, "Initials"));
         assert_eq!(pieces.len(), 2);
         let left = pieces
             .iter()

@@ -1,6 +1,7 @@
 //! What a person chose about the window, on this PC, in a small file beside the one with its place.
 use crate::{AppWindow, RoomSizes, Scene, Watching, place};
 use serde::{Deserialize, Serialize};
+use serde_json::{Map, Value};
 use slint::{ComponentHandle, Global};
 use std::{
     cell::Cell,
@@ -40,11 +41,18 @@ impl Default for Settings {
     }
 }
 
+/// A choice that can't be read is as if it was never made, and the others stay.
 fn read(file: &Path) -> Settings {
-    fs::read(file)
-        .ok()
-        .and_then(|bytes| serde_json::from_slice(&bytes).ok())
-        .unwrap_or_default()
+    let written = fs::read(file).ok();
+    let written = written.and_then(|bytes| serde_json::from_slice::<Map<String, Value>>(&bytes).ok());
+    let mut good = Map::new();
+    for (name, value) in written.unwrap_or_default() {
+        let one = Map::from_iter([(name.clone(), value.clone())]);
+        if serde_json::from_value::<Settings>(one.into()).is_ok() {
+            good.insert(name, value);
+        }
+    }
+    serde_json::from_value(good.into()).unwrap_or_default()
 }
 
 /// The window as the file says, and the file as the person changes it.

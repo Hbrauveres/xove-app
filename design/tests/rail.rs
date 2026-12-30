@@ -512,8 +512,8 @@ fn whoever_asks_to_join_is_let_in_or_not_from_home() {
     open.window.set_asks(ModelRc::new(VecModel::from(vec![ask])));
     open.settle();
     assert!(open.there("Marina asks to join Sofa") && !open.there("Nothing new"));
-    open.click(&open.piece("Let in"));
-    open.click(&open.piece("Decline"));
+    open.click(&open.piece("Let in Marina"));
+    open.click(&open.piece("Decline Marina"));
     open.click(&open.piece("Enter a room code"));
     assert_eq!(*open.did.borrow(), ["let in 7", "decline 7", "enter a code"]);
 }

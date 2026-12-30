@@ -1,6 +1,6 @@
 //! What a person does on the bar and on Home, from one end to the other. `design/tests/e2e.rs` has what the pieces do alone.
 use crate::{
-    AppWindow, Gate, GateStep, NewRoom, RailRoom, SettingsPage, Showing, Squares, StageSays, Toasts,
+    AppWindow, Gate, GateStep, NewRoom, Pressed, RailRoom, SettingsPage, Showing, Squares, StageSays, Toasts,
     Watching,
     made_up::{self, Answer, until},
     pictures::Pictures,
@@ -132,7 +132,6 @@ impl Open {
 }
 
 #[test]
-#[ignore = "to fix: HOME-F1"]
 fn two_quick_clicks_on_a_card_open_its_room_and_never_join_it() {
     let open = Open::new(SMALLEST);
     for size in [SMALLEST, FULL_HD] {
@@ -180,7 +179,6 @@ fn two_quick_clicks_on_a_card_open_its_room_and_never_join_it() {
 }
 
 #[test]
-#[ignore = "to fix: HOME-F2"]
 fn the_room_i_am_changing_to_is_not_marked_as_mine_before_the_api_lets_me_in() {
     let open = Open::new(SMALLEST);
     let now = Now {
@@ -336,6 +334,44 @@ fn the_mouses_side_buttons_close_a_menu_and_go_but_never_behind_a_dialog() {
 }
 
 #[test]
+fn a_press_right_after_a_step_back_counts() {
+    let open = Open::new(SMALLEST);
+    let now = news(many(2));
+    open.show(&now);
+    let shown = open.window.as_weak();
+    open.window.on_show_room(move |code| {
+        rooms::open(&shown.unwrap(), &code, &now);
+    });
+    let back = open.window.as_weak();
+    open.window.on_back(move || {
+        back.unwrap()
+            .invoke_go_along("ROOM00".into(), SettingsPage::None, -1);
+    });
+    let watching = Watching::get(&open.window);
+    let joined = Rc::new(Cell::new(0));
+    let count = joined.clone();
+    watching.on_enter(move || count.set(count.get() + 1));
+    watching.set_looks(true);
+    watching.set_says(StageSays::Empty);
+    open.window.invoke_go("ROOM00".into(), SettingsPage::None);
+    settle();
+    let at = open.middle("Join room");
+    open.window.invoke_go("".into(), SettingsPage::None);
+    settle();
+    open.window.set_can_go_back(true);
+    // The mouse is right where it'll be, and its side button is no first click of two.
+    let from = Pressed::get(&open.window);
+    from.set_x(at[0]);
+    from.set_y(at[1]);
+    open.window.invoke_mouse_goes(false);
+    (0..3).for_each(|_| mock_elapsed_time(Duration::from_millis(50)));
+    assert_eq!(open.window.get_open(), "ROOM00");
+    open.click(at, PointerEventButton::Left);
+    settle();
+    assert_eq!(joined.get(), 1);
+}
+
+#[test]
 fn a_lost_connection_is_said_on_home_with_room_for_it_and_the_rooms_stay() {
     let open = Open::new(SMALLEST);
     for size in [SMALLEST, FULL_HD] {
@@ -366,7 +402,6 @@ fn a_lost_connection_is_said_on_home_with_room_for_it_and_the_rooms_stay() {
 }
 
 #[test]
-#[ignore = "to fix: HOME-F4"]
 fn the_line_about_a_lost_connection_fades_in() {
     let open = Open::new(SMALLEST);
     let mut now = news(many(3));
@@ -419,7 +454,6 @@ fn a_favorite_goes_up_and_the_open_page_stays() {
 }
 
 #[test]
-#[ignore = "to fix: HOME-F5"]
 fn a_room_that_moves_up_glides_there() {
     let open = Open::new(SMALLEST);
     let mut now = news(many(5));
@@ -482,7 +516,6 @@ fn with_no_rooms_there_is_the_plus_and_the_two_buttons() {
 }
 
 #[test]
-#[ignore = "to fix: HOME-F6"]
 fn the_name_of_the_open_room_is_heard_once_in_the_title_bar() {
     let open = Open::new(SMALLEST);
     open.show(&news(many(2)));
@@ -516,7 +549,8 @@ fn asked_at(
     let toasts = signing::toasts(&window);
     crate::asks::listen(&window, work.handle(), &api, news, &toasts);
     made_up::run(async move {
-        then(Asked { window, asked }).await;
+        let news = tell.clone();
+        then(Asked { window, asked, news }).await;
         drop((tell, model, work));
         let _ = slint::quit_event_loop();
     });
@@ -525,6 +559,7 @@ fn asked_at(
 struct Asked {
     window: AppWindow,
     asked: Arc<std::sync::Mutex<Vec<made_up::Asked>>>,
+    news: watch::Sender<Now>,
 }
 
 const LEO: &str =
@@ -558,7 +593,7 @@ fn who_asks_cannot_be_read_and_home_does_not_say_there_is_nothing() {
                     // It asks again by itself.
                     WORKS.store(true, SeqCst);
                     let again = std::time::Instant::now();
-                    while !there(&home.window, "Let in") {
+                    while !there(&home.window, "Let in Leo") {
                         assert!(again.elapsed() < Duration::from_secs(9));
                         made_up::pause().await;
                     }
@@ -580,36 +615,130 @@ fn those_who_were_read_show_and_that_others_werent_is_said() {
     open.window.set_home_asks(ModelRc::new(VecModel::from(vec![ask])));
     let says = "Couldn't load who is asking to join. Trying again";
     settle();
-    assert!(open.says("Let in") && !open.says(says));
+    assert!(open.says("Let in Leo") && !open.says(says));
     open.window.set_home_asks_failed(true);
     settle();
-    assert!(open.says("Let in") && open.says(says));
+    assert!(open.says("Let in Leo") && open.says(says));
 }
 
 #[test]
-#[ignore = "to fix: HOME-F8"]
 fn an_answer_on_its_way_is_seen_and_takes_no_second_one() {
-    i_slint_backend_testing::init_integration_test_with_system_time();
-    asked_at(
-        |what| {
-            if what.starts_with("POST") {
-                std::thread::sleep(Duration::from_millis(1500));
-                return Answer::ok("[]");
-            }
-            Answer::ok(LEO)
-        },
-        async |home| {
-            until("Leo", || there(&home.window, "Let in")).await;
-            press(&home.window, "Let in");
-            made_up::pause().await;
-            assert!(home.asked.lock().unwrap().is_empty(), "the API hasn't answered");
-            let decline = ElementHandle::find_by_accessible_label(&home.window, "Decline").next();
-            let off = decline.is_none_or(|button| button.accessible_enabled() == Some(false));
-            assert!(
-                off,
-                "Decline looks as if it could still be pressed, and does nothing"
+    crate::e2e_rooms::alone_in(
+        "e2e_home",
+        "an_answer_on_its_way_is_seen_and_takes_no_second_one",
+        || {
+            asked_at(
+                |what| {
+                    if what.starts_with("POST") {
+                        std::thread::sleep(Duration::from_millis(1500));
+                        return Answer::ok("[]");
+                    }
+                    Answer::ok(LEO)
+                },
+                async |home| {
+                    until("Leo", || there(&home.window, "Let in Leo")).await;
+                    press(&home.window, "Let in Leo");
+                    made_up::pause().await;
+                    assert!(home.asked.lock().unwrap().is_empty(), "the API hasn't answered");
+                    let decline = ElementHandle::find_by_accessible_label(&home.window, "Decline Leo").next();
+                    let off = decline.is_none_or(|button| button.accessible_enabled() == Some(false));
+                    assert!(
+                        off,
+                        "Decline looks as if it could still be pressed, and does nothing"
+                    );
+                },
             );
         },
+    );
+}
+
+/// The keyboard is on "Let in" of the first of two, and Enter is pressed again once that one is gone.
+fn enter_again_after(mine: bool) {
+    static GONE: AtomicBool = AtomicBool::new(false);
+    asked_at(
+        |what| {
+            GONE.fetch_or(what.starts_with("POST"), SeqCst);
+            let bia = LEO
+                .replace("LEO", "BIA")
+                .replace("Leo", "Bia")
+                .replace("T10", "T11");
+            Answer::ok(if GONE.load(SeqCst) {
+                bia
+            } else {
+                format!("{},{}", LEO.trim_end_matches(']'), bia.trim_start_matches('['))
+            })
+        },
+        async move |home| {
+            let (window, asked) = (&home.window, &home.asked);
+            let key = |key: Key| {
+                for event in [
+                    WindowEvent::KeyPressed { text: key.into() },
+                    WindowEvent::KeyReleased { text: key.into() },
+                ] {
+                    window.window().dispatch_event(event);
+                }
+            };
+            let sent = || asked.lock().unwrap().len();
+            until("both", || {
+                there(window, "Leo asks to join SOFA0000") && there(window, "Bia asks to join SOFA0000")
+            })
+            .await;
+            window
+                .window()
+                .dispatch_event(WindowEvent::WindowActiveChanged(true));
+            let enters = ElementHandle::find_by_accessible_label(window, "Enter a room code").next();
+            let (at, size) = enters
+                .map(|piece| (piece.absolute_position(), piece.size()))
+                .unwrap();
+            let position = LogicalPosition::new(at.x + size.width / 2.0, at.y + size.height / 2.0);
+            let button = PointerEventButton::Left;
+            for event in [
+                WindowEvent::PointerMoved { position },
+                WindowEvent::PointerPressed { position, button },
+                WindowEvent::PointerReleased { position, button },
+            ] {
+                window.window().dispatch_event(event);
+            }
+            until("its dialog", || there(window, "Room code")).await;
+            key(Key::Escape);
+            until("it closed", || !there(window, "Room code")).await;
+            made_up::pause().await;
+            key(Key::Tab);
+            if mine {
+                key(Key::Return);
+                until("my answer", || sent() == 1).await;
+            } else {
+                GONE.store(true, SeqCst);
+                home.news.send_modify(|now| now.members_news += 1);
+            }
+            until("Leo is gone", || !there(window, "Leo asks to join SOFA0000")).await;
+            made_up::pause().await;
+            key(Key::Return);
+            made_up::pause().await;
+            assert_eq!(sent(), if mine { 2 } else { 0 });
+            if mine {
+                let asked = asked.lock().unwrap();
+                assert!(asked[1].what.contains("BIA") && asked[0].body == asked[1].body);
+            }
+        },
+    );
+}
+
+#[test]
+fn after_my_answer_enter_gives_the_next_one_the_same() {
+    crate::e2e_rooms::alone_in(
+        "e2e_home",
+        "after_my_answer_enter_gives_the_next_one_the_same",
+        || enter_again_after(true),
+    );
+}
+
+#[test]
+fn after_someone_elses_answer_enter_lets_nobody_in() {
+    crate::e2e_rooms::alone_in(
+        "e2e_home",
+        "after_someone_elses_answer_enter_lets_nobody_in",
+        || enter_again_after(false),
     );
 }
 

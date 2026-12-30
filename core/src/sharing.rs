@@ -362,11 +362,144 @@ impl Making {
     }
 }
 
+/// How long to wait before each try to have the card again, or an encoder on it: a new driver takes some seconds to be
+/// there.
+pub const TRIES: [Duration; 6] = [
+    Duration::ZERO,
+    Duration::from_millis(250),
+    Duration::from_millis(500),
+    Duration::from_secs(1),
+    Duration::from_secs(2),
+    Duration::from_secs(4),
+];
+
+/// Having the graphics card again after Windows took it away. It gives it back at once, or after some tries. A card that
+/// goes again and again may be going because of what it's asked to do here, and each time the person's whole screen blinks.
+///
+/// Every time is since the share began.
+#[derive(Debug, Default)]
+pub struct Comeback {
+    /// When each loss began, of the last while.
+    losses: Vec<Duration>,
+    /// Of the last loss.
+    tries: usize,
+    /// Since when it's there again, after that one.
+    back: Option<Duration>,
+}
+
+/// Why it isn't tried any more.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum GivesUp {
+    Often,
+    NotBack,
+}
+
+impl Comeback {
+    const MOST: usize = 3;
+    const WITHIN: Duration = Duration::from_secs(10 * 60);
+    /// One that goes sooner than this wasn't really back: it's the same loss, and one more try that failed.
+    const STAYS: Duration = Duration::from_secs(3);
+    /// For this long the screens may still be missing from Windows' list, or have other numbers, and an encoder may not open.
+    const SETTLES: Duration = Duration::from_secs(10);
+
+    /// It's lost, or the last try failed. How long to wait before the next one.
+    pub fn lost(&mut self, now: Duration) -> Result<Duration, GivesUp> {
+        let same = self.tries > 0
+            && self
+                .back
+                .is_none_or(|back| now.saturating_sub(back) < Self::STAYS);
+        self.back = None;
+        if !same {
+            self.tries = 0;
+            self.losses.retain(|at| now.saturating_sub(*at) < Self::WITHIN);
+            self.losses.push(now);
+            if self.losses.len() > Self::MOST {
+                return Err(GivesUp::Often);
+            }
+        }
+        self.tries += 1;
+        TRIES.get(self.tries - 1).copied().ok_or(GivesUp::NotBack)
+    }
+
+    pub fn is_back(&mut self, now: Duration) {
+        self.back = Some(now);
+    }
+
+    /// Whether what's missing or fails now may only be the card, on its way back.
+    pub fn settles(&self, now: Duration) -> bool {
+        self.tries > 0
+            && self
+                .back
+                .is_none_or(|back| now.saturating_sub(back) < Self::SETTLES)
+    }
+}
+
+/// An encoder that fails just after the card came back is opened again in the same way, for some seconds, before another
+/// way is tried.
+#[derive(Debug, Default)]
+pub struct Reopens {
+    /// The return it's about.
+    of: Option<Duration>,
+    tries: usize,
+}
+
+impl Reopens {
+    /// It failed. How long to wait before the same way is tried again; none when it's time for another.
+    pub fn failed(&mut self, card: &Comeback, now: Duration) -> Option<Duration> {
+        if card.back.is_none() || !card.settles(now) {
+            return None;
+        }
+        if self.of != card.back {
+            *self = Self {
+                of: card.back,
+                tries: 0,
+            };
+        }
+        self.tries += 1;
+        TRIES.get(self.tries - 1).copied()
+    }
+}
+
+/// What Windows' list says of the screen that's shared.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Listed {
+    There,
+    /// Under another number, so it has to be captured again.
+    Renumbered,
+    Missing,
+}
+
+/// Whether the screen that's shared was unplugged. Asked once a second.
+#[derive(Debug, Default)]
+pub struct Unplugged(u32);
+
+impl Unplugged {
+    /// How often in a row it may have another number: each time it's captured again, and that failed.
+    const MOST: u32 = 8;
+
+    pub fn is(&mut self, listed: Listed, card_settles: bool) -> bool {
+        if listed == Listed::There || card_settles {
+            self.0 = 0;
+            return false;
+        }
+        self.0 += 1;
+        listed == Listed::Missing || self.0 >= Self::MOST
+    }
+}
+
 /// Something that changed by itself while sharing. The person is told, in a line; the log has the reason.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum Note {
     Halved,
-    Moved { from: Way, to: Way, why: String },
+    Moved {
+        from: Way,
+        to: Way,
+        why: String,
+    },
+    /// Windows took the graphics card away, and it's sent from it again, in the same way.
+    Reset {
+        why: String,
+    },
 }
 
 /// Why a share ended by itself.
@@ -746,6 +879,96 @@ mod tests {
             ..choice
         };
         assert_eq!(start.slower(thirty, limits).unwrap().way, Way::Windows);
+    }
+
+    const fn ms(time: u64) -> Duration {
+        Duration::from_millis(time)
+    }
+
+    #[test]
+    fn a_card_that_goes_again_and_again_isnt_opened_for_ever() {
+        let goes = |card: &mut Comeback, second: u64| {
+            let wait = card.lost(ms(second * 1000));
+            card.is_back(ms(second * 1000));
+            wait
+        };
+        let mut card = Comeback::default();
+        assert_eq!([0, 60, 120].map(|at| goes(&mut card, at)), [Ok(ms(0)); 3]);
+        assert_eq!(goes(&mut card, 180), Err(GivesUp::Often));
+        // Now and then, for as long as it's shared.
+        let mut card = Comeback::default();
+        assert!((0..50).all(|time| goes(&mut card, time * 300) == Ok(ms(0))));
+    }
+
+    #[test]
+    fn a_card_that_goes_at_once_wasnt_back() {
+        let mut card = Comeback::default();
+        let mut now = ms(5000);
+        // Each time it's there, and gone within moments: one loss, and every wait is used.
+        for wait in TRIES {
+            assert_eq!(card.lost(now), Ok(wait));
+            now += wait;
+            card.is_back(now);
+            now += ms(20);
+        }
+        assert_eq!(card.lost(now), Err(GivesUp::NotBack));
+        assert_eq!(card.losses, [ms(5000)]);
+        // One that stays was back, and the next loss begins again.
+        let mut card = Comeback::default();
+        for at in [0, 100, 5000] {
+            assert!(card.lost(ms(at)).is_ok());
+            card.is_back(ms(at));
+        }
+        assert_eq!((card.losses.len(), card.tries), (2, 1));
+    }
+
+    #[test]
+    fn a_card_that_doesnt_open_is_tried_for_some_seconds() {
+        let (mut card, mut now) = (Comeback::default(), ms(700));
+        while let Ok(wait) = card.lost(now) {
+            now += wait;
+        }
+        assert_eq!(now, ms(700 + 7750));
+        assert_eq!((card.losses.len(), card.settles(now)), (1, true));
+    }
+
+    #[test]
+    fn an_encoder_that_fails_just_after_a_return_is_opened_again() {
+        let (mut card, mut opens) = (Comeback::default(), Reopens::default());
+        assert_eq!(opens.failed(&card, ms(100)), None, "the card never went");
+        card.lost(ms(1000)).unwrap();
+        card.is_back(ms(1000));
+        let mut now = ms(1010);
+        for wait in TRIES {
+            assert_eq!(opens.failed(&card, now), Some(wait));
+            now += wait;
+        }
+        assert_eq!(opens.failed(&card, now), None);
+        // Another return has its own tries, and long after it there are none.
+        card.lost(ms(60_000)).unwrap();
+        card.is_back(ms(60_000));
+        assert_eq!(opens.failed(&card, ms(60_100)), Some(ms(0)));
+        assert_eq!(opens.failed(&card, ms(90_000)), None);
+    }
+
+    #[test]
+    fn a_screen_that_misses_while_the_card_is_away_wasnt_unplugged() {
+        let (mut card, mut gone) = (Comeback::default(), Unplugged::default());
+        assert!(gone.is(Listed::Missing, card.settles(ms(500))));
+        let mut gone = Unplugged::default();
+        card.lost(ms(1000)).unwrap();
+        assert!(
+            !gone.is(Listed::Missing, card.settles(ms(6000))),
+            "it isn't back yet"
+        );
+        card.is_back(ms(6000));
+        assert!(!gone.is(Listed::Missing, card.settles(ms(15_000))));
+        assert!(gone.is(Listed::Missing, card.settles(ms(16_000))));
+        // One with another number is only captured again, unless that never works.
+        let mut gone = Unplugged::default();
+        let times = |gone: &mut Unplugged, count| (0..count).any(|_| gone.is(Listed::Renumbered, false));
+        assert!(!times(&mut gone, 7) && !gone.is(Listed::There, false));
+        assert!(!times(&mut gone, 7) && times(&mut gone, 1));
     }
 
     #[test]

@@ -4,7 +4,9 @@ import { RoomSizes, Watching } from "watching.slint";
 
 export component Glass inherits Rectangle {
     in property <length> tall: RoomSizes.pill;
-    height: root.tall * App.part;
+    // In a row with many small ones it's smaller, with all of theirs.
+    in property <float> part: App.part;
+    height: root.tall * root.part;
     border-radius: self.height / 2;
     border-width: Sizes.line;
     border-color: Colours.veil-line;
@@ -23,8 +25,10 @@ export component RoundButton inherits Rectangle {
     in property <bool> off;
     // The mouse or the keyboard is on it.
     out property <bool> near: press.pointed || press.ringed;
+    out property <bool> has-focus: press.has-focus;
+    in property <float> part: App.part;
     callback clicked();
-    width: root.size * App.part;
+    width: root.size * root.part;
     height: self.width;
     border-radius: self.width / 2;
     forward-focus: press;
@@ -43,7 +47,7 @@ export component RoundButton inherits Rectangle {
     }
     Icon {
         shape: root.icon;
-        size: root.icon-size * App.part;
+        size: root.icon-size * root.part;
         color: root.bad ? Colours.on-bad : Colours.text;
         transform-scale: press.scale;
     }
@@ -69,12 +73,15 @@ export component FoldButton inherits RoundButton {
 export component Sound inherits Glass {
     in property <string> id;
     in property <string> name;
+    // Which of the two they share, when it's both: "Bia's screen".
+    in property <string> which;
     in property <bool> on;
     in property <float> volume;
     // How long the line is.
     in property <length> long: RoomSizes.volume;
     out property <bool> near: over.has-hover || button.near || loud.busy;
-    private property <float> part: App.part;
+    out property <bool> has-focus: button.has-focus || loud.has-focus;
+    forward-focus: button;
     private property <length> aside: (root.height - button.width) / 2;
     private property <float> open: root.near ? 1 : 0;
     animate open { duration: Motion.flip; easing: ease-out-quart; }
@@ -82,22 +89,24 @@ export component Sound inherits Glass {
     over := TouchArea {
         button := RoundButton {
             x: root.aside;
+            part: root.part;
             size: root.tall < RoomSizes.pill ? RoomSizes.pill-small-face : RoomSizes.pill-face;
             can-be-on: true;
             icon: root.on ? Icons.sound : Icons.sound-muted;
-            name: root.on ? @tr("Mute {}", root.name) : @tr("Turn {}'s sound on", root.name);
+            name: root.which != "" ? (root.on ? @tr("Mute {}", root.which) : @tr("Turn on the sound of {}", root.which)) : root.on ? @tr("Mute {}", root.name) : @tr("Turn {}'s sound on", root.name);
             clicked => { Watching.set-sound(root.id, !root.on); }
         }
         Rectangle {
             x: root.aside + button.width;
-            width: parent.width - self.x;
+            // Closed, it reaches the line and no further: Tab only goes to what isn't all cut away, and it's opened by that.
+            width: max(parent.width - self.x, loud.x);
             // Open, the outline of the keyboard goes past it.
             clip: root.open < 1;
             opacity: root.open;
             loud := Slider {
                 x: Space.tiny * root.part;
                 width: root.long * root.part;
-                name: @tr("{}'s volume", root.name);
+                name: root.which != "" ? @tr("Volume of {}", root.which) : @tr("{}'s volume", root.name);
                 value: root.on ? root.volume : 0;
                 said: Math.round(self.value * 100) + "%";
                 step: 0.05;

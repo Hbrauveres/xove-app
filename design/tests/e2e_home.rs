@@ -140,7 +140,6 @@ fn middle(piece: &ElementHandle) -> f32 {
 }
 
 #[test]
-#[ignore = "to fix: HOME-F9"]
 fn the_keyboard_goes_through_homes_cards_from_the_top_to_the_bottom() {
     let open = Open::with(vec![
         room("Empty favorite", 0, false),
@@ -215,20 +214,27 @@ fn the_name_beside_the_bar_is_of_the_room_under_the_mouse_after_the_wheel() {
 }
 
 #[test]
-#[ignore = "to fix: HOME-F12"]
 fn the_name_beside_the_bar_goes_when_its_room_moves_away_from_the_mouse() {
     let open = Open::with(numbered(5));
-    open.point("04 room");
+    let position = open.point("04 room");
+    let mouse = position.y;
+    // As the app does.
+    let shown = open.window.as_weak();
+    open.window.on_bar_settled(move || {
+        let moved = WindowEvent::PointerMoved { position };
+        shown.unwrap().window().dispatch_event(moved);
+    });
     assert_eq!(open.window.get_hint(), "04 room");
     let moved = open.rooms.remove(4);
     open.rooms.insert(0, moved);
     open.settle();
-    let hint = open.window.get_hint();
-    assert_ne!(hint, "04 room", "the mouse is on another one");
+    let [_, top, _, bottom] = sides(&open.piece("03 room"));
+    assert!(top <= mouse && mouse <= bottom, "{mouse}: {top} to {bottom}");
+    assert_eq!(open.window.get_hint(), "03 room", "it's under the mouse now");
+    assert!((open.hint_middle() - middle(&open.piece("03 room"))).abs() < 2.0);
 }
 
 #[test]
-#[ignore = "to fix: HOME-F12"]
 fn the_name_beside_the_bar_stays_when_another_room_comes() {
     let open = Open::with(numbered(5));
     open.point("01 room");
@@ -238,7 +244,6 @@ fn the_name_beside_the_bar_stays_when_another_room_comes() {
 }
 
 #[test]
-#[ignore = "to fix: HOME-F13"]
 fn a_long_name_stays_inside_the_activity_box() {
     let open = Open::with(vec![room("Sofa", 0, false)]);
     open.asks(vec![
@@ -263,7 +268,6 @@ fn a_long_name_stays_inside_the_activity_box() {
 }
 
 #[test]
-#[ignore = "to fix: HOME-F14"]
 fn the_words_between_two_names_are_whole() {
     let open = Open::with(vec![room("Sofa", 0, false)]);
     open.asks(vec![ask("1", "Alexandre", "Sofa")]);
@@ -338,7 +342,6 @@ fn many_faces_and_long_names_never_meet_on_a_card() {
 }
 
 #[test]
-#[ignore = "to fix: HOME-F10"]
 fn the_keyboard_goes_on_to_the_next_one_who_asks_after_an_answer() {
     let open = Open::with(vec![room("Sofa", 0, false)]);
     let asks = open.asks(vec![ask("1", "Ana", "Sofa"), ask("2", "Bia", "Sofa")]);
@@ -357,7 +360,71 @@ fn the_keyboard_goes_on_to_the_next_one_who_asks_after_an_answer() {
 }
 
 #[test]
-#[ignore = "to fix: HOME-F11"]
+fn an_enter_meant_for_who_someone_else_answered_answers_nobody() {
+    let open = Open::with(vec![room("Sofa", 0, false)]);
+    let asks = open.asks(vec![ask("1", "Ana", "Sofa"), ask("2", "Bia", "Sofa")]);
+    open.click("Enter a room code");
+    open.did.borrow_mut().clear();
+    open.key(Key::Tab);
+    asks.remove(0);
+    open.settle();
+    open.key(Key::Return);
+    open.key(" ");
+    assert!(open.did.borrow().is_empty(), "{:?}", open.did.borrow());
+    // It waits right there: the answers are the next thing.
+    open.key(Key::Tab);
+    open.key(Key::Return);
+    assert_eq!(*open.did.borrow(), ["let in 2"]);
+}
+
+#[test]
+fn an_answer_that_wasnt_taken_is_no_longer_mine() {
+    let open = Open::with(vec![room("Sofa", 0, false)]);
+    let asks = open.asks(vec![ask("1", "Ana", "Sofa"), ask("2", "Bia", "Sofa")]);
+    open.click("Enter a room code");
+    open.key(Key::Tab);
+    open.key(Key::Return);
+    for answering in [true, false] {
+        let row = asks.row_data(0).unwrap();
+        asks.set_row_data(0, HomeAsk { answering, ..row });
+        open.settle();
+    }
+    open.did.borrow_mut().clear();
+    asks.remove(0);
+    open.settle();
+    open.key(Key::Return);
+    assert!(open.did.borrow().is_empty(), "{:?}", open.did.borrow());
+}
+
+fn nobody_is_left(mine: bool) {
+    let open = Open::with(vec![room("Sofa", 0, false)]);
+    let asks = open.asks(vec![ask("1", "Ana", "Sofa")]);
+    open.click("Enter a room code");
+    open.key(Key::Tab);
+    if mine {
+        open.key(Key::Return);
+    }
+    open.did.borrow_mut().clear();
+    asks.remove(0);
+    open.settle();
+    open.key(Key::Return);
+    assert!(open.did.borrow().is_empty(), "{:?}", open.did.borrow());
+    open.key(Key::Tab);
+    open.key(Key::Return);
+    assert_eq!(*open.did.borrow(), ["enter SOFA"], "the first card is next");
+}
+
+#[test]
+fn after_my_last_answer_the_keyboard_waits_beside_the_cards() {
+    nobody_is_left(true);
+}
+
+#[test]
+fn when_someone_else_gives_the_last_answer_the_keyboard_waits_beside_the_cards() {
+    nobody_is_left(false);
+}
+
+#[test]
 fn a_new_room_fades_in_on_the_bar_and_on_home() {
     let open = Open::with(numbered(3));
     set_motion_preference(MotionPreference::NoPreference);
@@ -371,7 +438,6 @@ fn a_new_room_fades_in_on_the_bar_and_on_home() {
 }
 
 #[test]
-#[ignore = "to fix: HOME-F11"]
 fn who_was_answered_leaves_little_by_little() {
     let open = Open::with(vec![room("Sofa", 0, false)]);
     let asks = open.asks(vec![ask("1", "Ana", "Sofa"), ask("2", "Bia", "Sofa")]);

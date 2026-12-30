@@ -63,7 +63,7 @@ export component AppWindow inherits Window {
     // The room whose page shows, and its code. Empty on Home, whatever room I'm in.
     in-out property <string> open;
     in property <RailRoom> open-room;
-    // The room I'm in, or want to be.
+    // The room I'm in. While I have a seat in none, the one I want to be in.
     in property <string> in-room;
     // I have a seat in it. Until then I wait for one.
     in property <bool> seated;
@@ -84,20 +84,41 @@ export component AppWindow inherits Window {
     public function ask-for-room() { about-rooms.open-create(); }
     public function close-create() { about-rooms.close-create(); }
     public function close-room-picture() { about-rooms.close-picture(); }
+    out property <bool> room-picture-open: about-rooms.picture-open;
+    // My role changed, and what was asked was for the last one.
+    public function close-questions() {
+        about-rooms.close-all();
+        Floating.close-menu += 1;
+    }
     // It's gone, or it's no longer mine to look after.
     public function close-settings() {
         RoomSettings.page = SettingsPage.none;
-        about-rooms.close-all();
+        // So is a menu, or the panel to invite.
+        root.close-questions();
     }
 
     callback go-home();
+    // The bar's rooms are in their places, and another one may be under the mouse.
+    callback bar-settled();
     // Back to what showed before, and forward again. It changes only what shows, never the room I'm in.
     in property <bool> can-go-back;
     in property <bool> can-go-forward;
     callback back();
     callback forward();
     callback went();
-    changed open => { root.went(); }
+    // Until the second click of the two that opened this page would have come. A step back or forward has none: the mouse
+    // is anywhere, and its next press is meant.
+    private property <bool> just-came;
+    changed open => {
+        root.just-came = root.next-way == 0;
+        coming.restart();
+        root.went();
+    }
+    coming := Timer {
+        interval: Motion.second-click;
+        running: root.just-came;
+        triggered => { root.just-came = false; }
+    }
     private property <SettingsPage> settings-page: RoomSettings.page;
     changed settings-page => { root.went(); }
     // One step along where I've been was taken: 1 forward, or -1 back.
@@ -137,13 +158,15 @@ export component AppWindow inherits Window {
         root.next-gate = step;
         root.start("", SettingsPage.none, 0);
     }
+    // What's on its way isn't lost: if it fails, a toast says so.
+    private property <bool> unsaved: root.open != "" && RoomSettings.page == SettingsPage.general && RoomSettings.changed-it && !RoomSettings.saving;
     function start(code: string, page: SettingsPage, way: int) {
         // Going somewhere is no longer waiting for a new room to open.
         NewRoom.made = "";
         root.next = code;
         root.next-page = page;
         root.next-way = way;
-        if RoomSettings.page == SettingsPage.general && RoomSettings.changed-it {
+        if root.unsaved {
             about-rooms.ask-to-go();
         } else {
             root.arrive();
@@ -158,6 +181,7 @@ export component AppWindow inherits Window {
             if !NewRoom.busy {
                 about-rooms.close-create();
             }
+            choosing-share.close();
             signing-out.close();
         }
         if root.next-way != 0 {
@@ -222,6 +246,9 @@ export component AppWindow inherits Window {
         // Nor can what was being dragged.
         Watching.taken = "";
         Watching.brought = "";
+        // Nor which controls had the mouse or the keyboard.
+        Watching.in-hand = "";
+        Watching.handed = false;
         Watching.look();
     }
     changed filled => {
@@ -258,6 +285,20 @@ export component AppWindow inherits Window {
     private property <Showing> reason: Showing.opening;
     changed showing => {
         root.going = false;
+        root.slow = false;
+        // What's asked, or open, belongs to the screen it came from.
+        if root.showing != Showing.app {
+            about-rooms.close-all();
+            about-rooms.close-create();
+            choosing-share.close();
+            entering.close();
+            signing-out.close();
+        }
+        if root.showing != Showing.profile {
+            remove-picture.close();
+            MyProfile.opened = ProfileView.form;
+        }
+        Floating.close-menu += 1;
         if root.showing == Showing.no-connection || root.showing == Showing.too-many || root.showing == Showing.crashed {
             root.reason = root.showing;
         }
@@ -266,12 +307,23 @@ export component AppWindow inherits Window {
         }
         root.take-step();
     }
+    // Back from the browser, and the answer takes long enough to be said.
+    private property <bool> slow;
+    Timer {
+        interval: Motion.answer-late;
+        running: root.showing == Showing.finishing && !root.slow;
+        triggered => {
+            root.slow = true;
+            root.take-step();
+        }
+    }
     private property <ProfileView> view: MyProfile.view;
     changed view => { root.take-step(); }
     function take-step() {
         if root.showing != Showing.app {
             root.step = root.showing == Showing.opening ? Step.opening
                 : root.showing == Showing.sign-in ? Step.sign-in
+                : root.showing == Showing.finishing && root.slow ? Step.finishing
                 : root.showing == Showing.browser || root.showing == Showing.finishing ? Step.browser
                 : root.showing == Showing.is-this-you ? Step.is-this-you
                 : root.showing == Showing.ask || root.showing == Showing.declined ? Step.ask
@@ -298,6 +350,7 @@ export component AppWindow inherits Window {
             private property <length> top: root.full-screen ? 0px : bar.height;
             private property <length> beside: rail.x + rail.width + Sizes.page-side * App.part;
             rail := Rail {
+                settled => { root.bar-settled(); }
                 // Its glass is over the light of what plays.
                 z: 1;
                 visible: !Watching.filled;
@@ -345,7 +398,7 @@ export component AppWindow inherits Window {
                         earlier: root.home-earlier;
                         in-room: root.seated ? root.in-room : "";
                         problem: root.offline;
-                        enter(code) => { root.choose-room(code); }
+                        enter(code) => { root.go(code, SettingsPage.none); }
                         create => { root.ask-for-room(); }
                         enter-code => { root.ask-for-code(); }
                         let-in(id) => { root.let-in(id); }
@@ -375,13 +428,26 @@ export component AppWindow inherits Window {
                         asks: root.open-room.asks;
                         filled: Watching.filled;
                         offline: root.offline;
-                        manage-invites => { root.go(root.open, SettingsPage.invites); }
+                        manage-invites => {
+                            if root.may-invite {
+                                root.go(root.open, SettingsPage.invites);
+                            }
+                        }
                         settings => { root.go(root.open, root.may-settings ? SettingsPage.general : SettingsPage.invites); }
                         mark(favorite) => { root.mark-favorite(favorite); }
                         leave => { about-rooms.ask-to-leave(); }
                         sign-out => { signing-out.open(); }
                     }
                 }
+            }
+            // The second click of two is never for the page that just came: it's still over where the first one was. The rest
+            // of the page can be used at once.
+            if root.just-came: TouchArea {
+                z: 2;
+                x: Pressed.x - self.width / 2;
+                y: Pressed.y - self.height / 2;
+                width: 2 * Sizes.drags;
+                height: self.width;
             }
             PageWave { z: 2; }
             RailHint { z: 2; says: rail.says; bar: rail.x + rail.width; }
@@ -396,6 +462,7 @@ export component AppWindow inherits Window {
             step: root.step;
             person: root.person;
             been-here: root.been-here;
+            offline: root.offline;
             email: root.email;
             declined: root.declined;
             stop: {
@@ -477,7 +544,7 @@ export component AppWindow inherits Window {
     entering := EnterCode { x: 0; y: 0; width: 100%; height: 100%; }
     signing-out := Dialog {
         title: @tr("Sign out?");
-        effect: @tr("You are signed out on this computer.");
+        effect: root.unsaved ? @tr("Your changes are lost.") : @tr("You are signed out on this computer.");
         action: @tr("Sign out");
         can-be-undone: true;
         confirmed => { root.sign-out(); }

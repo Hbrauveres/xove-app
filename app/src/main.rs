@@ -148,7 +148,7 @@ fn main() -> Result<(), Box<dyn Error>> {
         Some(_) => Opens::Behind,
     };
     if ended.as_ref().is_some_and(|ended| ended.again) {
-        return crash_screen(only, place, how);
+        return crash_screen(only, place, how, name, addresses.api.as_str());
     }
     // After a crash it opens again by itself, and says nothing: it's in the file.
     let restarted = ended.is_some();
@@ -183,7 +183,13 @@ fn main() -> Result<(), Box<dyn Error>> {
 }
 
 /// After a second crash in a row: a window that says so and waits, and nothing else.
-fn crash_screen(only: Option<First>, place: Option<PathBuf>, how: Opens) -> Result<(), Box<dyn Error>> {
+fn crash_screen(
+    only: Option<First>,
+    place: Option<PathBuf>,
+    how: Opens,
+    name: String,
+    api: &str,
+) -> Result<(), Box<dyn Error>> {
     window::pick_drawing(how)?;
     let window = AppWindow::new()?;
     window.set_showing(Showing::Crashed);
@@ -193,10 +199,24 @@ fn crash_screen(only: Option<First>, place: Option<PathBuf>, how: Opens) -> Resu
         asked.set(true);
         let _ = slint::quit_event_loop();
     });
+    // A link followed meanwhile waits for the Xovê that opens after this one.
+    let work = tokio::runtime::Runtime::new()?;
+    let (keep, kept) = tokio::sync::watch::channel(String::new());
+    work.spawn(async move {
+        let listened = link::listen(name, move |link| {
+            keep.send_replace(link);
+        });
+        if let Err(error) = listened.await {
+            eprintln!("Links aren't heard: {error}");
+        }
+    });
     watch::crash_on_purpose(Stage::CrashScreen);
     show(&window, only, place, how, None)?;
+    work.shutdown_background();
     if again.get() {
-        watch::reopen()?;
+        let link = kept.borrow().clone();
+        let given = (!link.is_empty()).then(|| link::handed(api, &link));
+        watch::reopen(given.as_ref().map_or(&[], |given| given.as_slice()))?;
     }
     Ok(())
 }
@@ -264,7 +284,7 @@ fn app(
     sharing::connect(&window, work.handle(), &api, &core, video, &toasts, folder);
     let form = profile::Form::new(api.clone());
     profile::connect(&window, work.handle(), &form, &core);
-    let desk_of_images = picture::connect(&window, work.handle(), &api, &core);
+    let desk_of_images = picture::connect(&window, work.handle(), &api, &core, &toasts);
     banner::connect(&window, &desk_of_images);
     let ready = signing::connect(&window, &work, &api, &core, &desk, to_do, mine, form, toasts);
     work.spawn(opening::follow(
@@ -756,7 +776,8 @@ pub mod tests {
         press(&window, "Open again");
         press(&window, "Cancel");
         window.set_showing(Showing::Finishing);
-        settle();
+        // Before it's long enough for other words to come.
+        (0..6).for_each(|_| mock_elapsed_time(Duration::from_millis(50)));
         press(&window, "Cancel");
         assert_eq!(
             *asked.borrow(),
@@ -1103,7 +1124,7 @@ pub mod tests {
         let (core, following) = live::start(api.clone());
         work.spawn(following);
         let window = AppWindow::new().unwrap();
-        let desk = picture::connect(&window, work.handle(), &api, &core);
+        let desk = picture::connect(&window, work.handle(), &api, &core, &signing::toasts(&window));
         banner::connect(&window, &desk);
         let shown = window.as_weak();
         let now = core.now();
@@ -1331,7 +1352,10 @@ pub mod tests {
         });
         let (core, following) = live::start(api.clone());
         work.spawn(following);
-        banner::connect(&window, &picture::connect(&window, work.handle(), &api, &core));
+        banner::connect(
+            &window,
+            &picture::connect(&window, work.handle(), &api, &core, &signing::toasts(&window)),
+        );
         let shown = window.as_weak();
         slint::spawn_local(async move {
             let window = shown.unwrap();

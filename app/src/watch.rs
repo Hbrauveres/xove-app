@@ -355,9 +355,10 @@ fn is_crash(code: u32) -> bool {
         || matches!(code >> 28, 0xC | 0xE) && ![STOPPED, LEAVING_WINDOWS, NOT_ANSWERING].contains(&code)
 }
 
-/// Another Xovê, from the start. It isn't watched by this one.
-pub fn reopen() -> io::Result<()> {
+/// Another Xovê, from the start, with what it's to begin with. It isn't watched by this one.
+pub fn reopen(given: &[String]) -> io::Result<()> {
     Command::new(this_program()?)
+        .args(given)
         .env_remove(ON_PURPOSE)
         .spawn()
         .map(drop)

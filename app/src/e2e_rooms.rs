@@ -61,7 +61,7 @@ impl Xove {
             rooms::open(&opens.unwrap(), &code, &known);
         });
         let goes = window.as_weak();
-        window.on_go_home(move || goes.unwrap().set_open("".into()));
+        window.on_go_home(move || rooms::go_home(&goes.unwrap()));
         let it = Self { window, model, now };
         it.news(|_| {});
         it
@@ -271,7 +271,6 @@ fn what_was_typed_is_kept_by_a_click_outside_and_let_go_by_escape() {
 }
 
 #[test]
-#[ignore = "to fix: ROOMS-F5"]
 fn a_room_i_open_from_home_stays_when_the_one_i_made_comes() {
     let xove = Xove::new(vec![room("ONE")]);
     rooms::open_once_listed(&xove.window, "NEW");
@@ -293,7 +292,6 @@ fn a_room_i_open_from_the_bar_stays_when_the_one_i_made_comes() {
 }
 
 #[test]
-#[ignore = "to fix: ROOMS-F6"]
 fn no_dialog_about_rooms_stays_over_the_screen_to_sign_in() {
     let xove = Xove::new(vec![]);
     xove.window.invoke_ask_for_room();
@@ -329,7 +327,6 @@ fn a_code_is_looked_up_only_when_its_whole_and_once() {
 }
 
 #[test]
-#[ignore = "to fix: ROOMS-F7"]
 fn what_was_wrong_with_a_code_goes_when_another_is_written() {
     let xove = Xove::new(vec![]);
     let gate = Gate::get(&xove.window);
@@ -449,7 +446,6 @@ fn the_card_has_the_keyboard_near() {
 }
 
 #[test]
-#[ignore = "to fix: ROOMS-F9"]
 fn the_card_grows_and_shrinks_little_by_little() {
     let xove = Xove::new(vec![]);
     Gate::get(&xove.window).set_name("Sofa".into());
@@ -487,7 +483,6 @@ fn nothing_of_the_rooms_panel_stays_on_the_cloth_after_it() {
 }
 
 #[test]
-#[ignore = "to fix: ROOMS-F10"]
 fn nothing_stays_over_the_card_a_link_brings() {
     let xove = Xove::new(vec![room("ONE")]);
     xove.goes("ONE", SettingsPage::None);
@@ -502,7 +497,6 @@ fn nothing_stays_over_the_card_a_link_brings() {
 }
 
 #[test]
-#[ignore = "to fix: ROOMS-F11"]
 fn a_message_that_was_too_long_is_fine_once_its_shorter() {
     alone("a_message_that_was_too_long_is_fine_once_its_shorter", || {
         let work = tokio::runtime::Runtime::new().unwrap();
@@ -565,7 +559,6 @@ fn save_and_cancel_are_there_only_with_something_to_save() {
 }
 
 #[test]
-#[ignore = "to fix: ROOMS-F1"]
 fn what_is_being_saved_isnt_said_to_be_lost() {
     let xove = Xove::new(vec![mine("ONE", Role::Owner), room("TWO")]);
     let settings = RoomSettings::get(&xove.window);
@@ -579,7 +572,6 @@ fn what_is_being_saved_isnt_said_to_be_lost() {
 }
 
 #[test]
-#[ignore = "to fix: ROOMS-F2"]
 fn signing_out_says_what_isnt_saved_too() {
     let xove = Xove::new(vec![mine("ONE", Role::Owner)]);
     xove.window.set_me("Hugo".into());
@@ -677,7 +669,6 @@ fn whoever_is_no_longer_the_owner_loses_the_page_and_its_question() {
 }
 
 #[test]
-#[ignore = "to fix: ROOMS-F3"]
 fn whoever_may_no_longer_invite_loses_the_panel_and_the_page() {
     let xove = Xove::new(vec![mine("ONE", Role::Moderator)]);
     xove.goes("ONE", SettingsPage::None);
@@ -692,7 +683,6 @@ fn whoever_may_no_longer_invite_loses_the_panel_and_the_page() {
 }
 
 #[test]
-#[ignore = "to fix: ROOMS-F20"]
 fn a_moderator_who_becomes_the_owner_stays_on_the_invites() {
     let xove = Xove::new(vec![mine("ONE", Role::Moderator)]);
     xove.goes("ONE", SettingsPage::Invites);
@@ -843,7 +833,6 @@ fn a_screen_reader_hears_whom_each_button_of_a_list_is_about() {
 }
 
 #[test]
-#[ignore = "to fix: ROOMS-F4"]
 fn a_message_with_many_lines_stays_in_its_row() {
     let xove = Xove::new(vec![mine("ONE", Role::Owner)]);
     xove.goes("ONE", SettingsPage::Invites);
@@ -971,7 +960,69 @@ fn an_invite_that_fails_after_its_panel_closed_is_still_said() {
 }
 
 #[test]
-#[ignore = "to fix: ROOMS-F15"]
+fn an_answer_to_an_earlier_save_changes_nothing_thats_typed_since() {
+    alone(
+        "an_answer_to_an_earlier_save_changes_nothing_thats_typed_since",
+        || {
+            static WAITS: AtomicBool = AtomicBool::new(true);
+            let work = tokio::runtime::Runtime::new().unwrap();
+            let (api, _changes) = made_up::api(|what| {
+                while what.starts_with("PUT") && WAITS.load(SeqCst) {
+                    std::thread::sleep(Duration::from_millis(5));
+                }
+                Answer::ok(if what.starts_with("PUT") {
+                    r#"{"code":"ONE","name":"Films","picture":null,"asking":false}"#
+                } else {
+                    "[]"
+                })
+            });
+            let xove = alive(vec![mine("ONE", Role::Owner)]);
+            let toasts = signing::toasts(&xove.window);
+            room_settings::tests::listen(&xove.window, work.handle(), &api, xove.now.subscribe(), &toasts);
+            made_up::run(async move {
+                let window = &xove.window;
+                let settings = RoomSettings::get(window);
+                for typed in ["Music", ""] {
+                    WAITS.store(true, SeqCst);
+                    window.invoke_go("ONE".into(), SettingsPage::None);
+                    window.invoke_go("ONE".into(), SettingsPage::General);
+                    let before = settings.get_saved_name();
+                    assert_ne!(before, "Films");
+                    settings.set_name("Films".into());
+                    settings.invoke_save();
+                    pause().await;
+                    window.invoke_go("ONE".into(), SettingsPage::None);
+                    window.invoke_go("ONE".into(), SettingsPage::General);
+                    assert_eq!(settings.get_name(), before, "opened again");
+                    if !typed.is_empty() {
+                        settings.set_name(typed.into());
+                    }
+                    WAITS.store(false, SeqCst);
+                    until("it's saved", || settings.get_saved_name() == "Films").await;
+                    let shows = if typed.is_empty() { "Films" } else { typed };
+                    assert_eq!(settings.get_name(), shows);
+                    settings.set_name("Films".into());
+                }
+                let _ = slint::quit_event_loop();
+            });
+        },
+    );
+}
+
+#[test]
+fn news_dont_close_what_is_open_on_home() {
+    let xove = Xove::new(vec![mine("ONE", Role::Owner)]);
+    xove.goes("ONE", SettingsPage::None);
+    xove.window.invoke_go("".into(), SettingsPage::None);
+    settle();
+    assert_eq!(xove.window.get_open(), "");
+    xove.press("Add a room");
+    assert!(xove.there("Create a room…"));
+    xove.news(|now| now.rooms[0].people += 1);
+    assert!(xove.there("Create a room…"));
+}
+
+#[test]
 fn a_picture_that_fails_after_a_link_closed_its_dialog_is_still_said() {
     alone(
         "a_picture_that_fails_after_a_link_closed_its_dialog_is_still_said",

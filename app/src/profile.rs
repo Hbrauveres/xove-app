@@ -153,6 +153,7 @@ pub fn answer(window: &AppWindow) {
     screen.set_most_accounts(MOST as i32);
     screen.set_most_letters(rules::NAME_MAX as i32);
     let said = |problem: Option<&'static str>| SharedString::from(problem.unwrap_or_default());
+    screen.on_name_length(|typed| rules::name_length(&typed) as i32);
     screen.on_name_wrong(move |typed| said(rules::name(&typed)));
     screen.on_about_wrong(move |typed| said(rules::about(&typed)));
     screen.on_handle_wrong(move |typed| said(rules::handle(&typed)));
