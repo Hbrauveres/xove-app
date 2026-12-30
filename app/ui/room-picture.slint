@@ -9,6 +9,7 @@ export global RoomPicture {
     in-out property <float> most: 4;
     // It's being chosen, read or saved.
     in-out property <bool> busy;
+    in-out property <bool> saving;
     in-out property <string> failed;
     // Nothing of the last time is there.
     callback begin();

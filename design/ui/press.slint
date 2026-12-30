@@ -9,6 +9,8 @@ export global Keyboard {
     in-out property <bool> in-use;
     private property <length> mouse-x;
     private property <length> mouse-y;
+    // It goes up each time the mouse moves on a piece.
+    out property <int> stirs;
 
     // The mouse is on a piece, at this place in the window: the person is back to it. A piece that moves under a
     // mouse that's still doesn't count.
@@ -17,6 +19,7 @@ export global Keyboard {
             root.mouse-x = x;
             root.mouse-y = y;
             root.in-use = false;
+            root.stirs += 1;
         }
     }
 }

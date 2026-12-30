@@ -104,6 +104,7 @@ export component RoomDialogs inherits Rectangle {
         waits: true;
         busy: RoomPicture.busy;
         doing: @tr("Saving");
+        does: RoomPicture.saving;
         action-off: RoomPicture.photo.width == 0;
         confirmed => { root.save-picture(); }
         PlaceRoomPicture { letters: root.room.letters; }
@@ -111,7 +112,11 @@ export component RoomDialogs inherits Rectangle {
             alignment: center;
             // The same as for my own picture. The question takes this dialog's place. It's asked for first: where nothing
             // moves this dialog is gone at once, and this button with it.
-            IconButton { name: @tr("Remove the room's picture"); icon: Icons.trash; kind: IconButtonKind.bad; off: RoomPicture.busy; clicked => { no-picture.open(); picture.close(); } }
+            IconButton { name: @tr("Remove the room's picture"); icon: Icons.trash; kind: IconButtonKind.bad; off: RoomPicture.busy; clicked => {
+                RoomPicture.failed = "";
+                no-picture.open();
+                picture.close();
+            }  }
         }
     }
     no-picture := Dialog {

@@ -1,7 +1,7 @@
 // A new member's profile, once: their picture, their name, a line about them and where to find them.
 import { BannerKind } from "banner-editor.slint";
 import { Person } from "person.slint";
-import { AccountChip, AddChip, ButtonKind, ColumnActions, ColumnButton, ColumnField, ColumnLabel, ColumnPerson, ColumnProblem, ColumnSignedIn, ColumnTile, ColumnWords, Colours, Scene, Sizes, Type, Words } from "@design";
+import { AccountChip, AddChip, ButtonKind, ColumnActions, ColumnButton, ColumnField, ColumnFoot, ColumnLabel, ColumnPerson, ColumnProblem, ColumnTile, ColumnWords, Colours, Scene, Sizes, Type, Words } from "@design";
 
 // Its place in `Network::ALL`, which is its place in `Brands.all` too.
 export struct Account { network: int, handle: string, url: string }
@@ -44,7 +44,6 @@ export global MyProfile {
 
 export component ProfileForm inherits VerticalLayout {
     in property <Person> person;
-    in property <string> email;
     in property <string> offline;
     in property <bool> ready;
     in property <bool> on;
@@ -181,8 +180,8 @@ export component ProfileForm inherits VerticalLayout {
             off: !root.can-go;
             clicked => { root.go(); }
         }
+        ColumnFoot { question: @tr("Not you?"); action: @tr("Use another account"); off: !root.free; clicked => { root.another(); } }
     }
-    ColumnSignedIn { email: root.email; off: !root.free; another => { root.another(); } }
     function starts() {
         if MyProfile.opened == ProfileView.picture {
             picture.focus();

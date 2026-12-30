@@ -111,7 +111,7 @@ fn act(
                     browser::open(&address, move |error| {
                         eprintln!("The browser didn't open: {error}");
                         desk.cancel();
-                        let _ = tell.send("The browser could not be opened");
+                        let _ = tell.send("The browser could not be opened.");
                     });
                 }
             }

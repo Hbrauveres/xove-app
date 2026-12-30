@@ -169,7 +169,7 @@ Its pieces are the app's own, in `app/ui/room/`. Their sizes are in `RoomSizes`.
 - **How loud a stream is, is a round button** (`Sound`). Under the mouse or the keyboard it opens into its line, and closes after.
 - **A small one's buttons are inside it,** in its upper corners: its sound at the left, and at the right the swap and multi-view. The mouse's other button opens its person's menu, as in the list, and on a big one too, wherever it is on it.
 - **What's over a stream leaves with the mouse at rest,** in both views.
-- **What's over the stage never covers its controls:** the name, the sound and my share's buttons go beside the small one, and glide back when it's gone.
+- **What's over the stage doesn't cover its controls,** unless it's so big that there's no room beside it: the name, the sound and my share's buttons go beside the small one, and glide back when it's gone.
 - **In full screen the mouse's pointer goes with the controls,** and comes back with them.
 - **Ctrl and an arrow change the places of two streams,** from the buttons of one of them, as a drag does.
 - **The lines under a name take turns only while the window is in use.**
