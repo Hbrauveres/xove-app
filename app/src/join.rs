@@ -1,6 +1,7 @@
 //! Joins asking to be a member, which the core does, to its screen.
 use crate::{AppWindow, Joining};
 use slint::{ComponentHandle, Global, SharedString};
+use std::time::Duration;
 use tokio::runtime::Handle;
 use xove_core::{
     api::{Api, Problem},
@@ -87,13 +88,28 @@ fn refused(joining: &Joining, problem: Problem, invited: bool) {
     }
 }
 
-/// Why something wasn't done: the API's own words when it said no.
-/// The API was reached, and said to wait.
+/// The API was reached, and said to wait, but not for how long.
 pub const TOO_MANY: &str = "Too many tries. Try again in a minute.";
 
+/// Never less than the wait: whoever comes back then is let in.
+pub fn too_many(wait: Option<Duration>) -> String {
+    let Some(wait) = wait else {
+        return TOO_MANY.into();
+    };
+    let seconds = wait.as_secs().max(1);
+    let (many, of) = match (seconds, seconds.div_ceil(60)) {
+        (..60, _) => (seconds, "second"),
+        (_, minutes @ ..60) => (minutes, "minute"),
+        _ => (seconds.div_ceil(3600), "hour"),
+    };
+    let s = if many == 1 { "" } else { "s" };
+    format!("Too many tries. Try again in {many} {of}{s}.")
+}
+
+/// Why something wasn't done: the API's own words when it said no.
 pub fn words(problem: Problem, not_reached: &str) -> String {
     match problem {
-        Problem::TooMany => TOO_MANY.into(),
+        Problem::TooMany(wait) => too_many(wait),
         Problem::Refused(why) if !why.is_empty() => why,
         _ => not_reached.into(),
     }
@@ -106,6 +122,23 @@ pub fn said(problem: Option<&'static str>) -> SharedString {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_wait_is_said_as_long_as_it_is() {
+        let says = |seconds| words(Problem::TooMany(Some(Duration::from_secs(seconds))), NOT_SENT);
+        for (seconds, wait) in [
+            (0, "1 second"),
+            (40, "40 seconds"),
+            (60, "1 minute"),
+            (61, "2 minutes"),
+            (300, "5 minutes"),
+            (3590, "1 hour"),
+            (3601, "2 hours"),
+        ] {
+            assert_eq!(says(seconds), format!("Too many tries. Try again in {wait}."));
+        }
+        assert_eq!(words(Problem::TooMany(None), NOT_SENT), TOO_MANY);
+    }
 
     #[test]
     fn why_an_invite_wasnt_taken_is_said_under_it() {

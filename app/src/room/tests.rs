@@ -1490,7 +1490,7 @@ async fn what_i_watch_is_said_again_until_it_arrives() {
         Ok(()),
         Err(Problem::NotReached),
         Ok(()),
-        Err(Problem::TooMany),
+        Err(Problem::TooMany(None)),
         Err(Problem::NotReached),
     ]);
     let (began, heard) = (tokio::time::Instant::now(), said.clone());

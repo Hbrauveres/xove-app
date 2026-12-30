@@ -42,8 +42,8 @@ const NOT_SAID: &str = "Xovê couldn't do this. Try again.";
 pub enum Problem {
     /// No session, or it ended.
     SignedOut,
-    /// This person has too many Xovês open.
-    TooMany,
+    /// Too often, or too many Xovês open for this person. How long to wait, when the API says it.
+    TooMany(Option<Duration>),
     /// The API said no; its words, safe to show.
     Refused(String),
     /// No answer, or one that isn't the API's.
@@ -308,13 +308,19 @@ pub(crate) async fn answered(answer: reqwest::Result<Response>) -> Result<Respon
     match status {
         _ if status.is_success() => Ok(answer),
         StatusCode::UNAUTHORIZED => Err(Problem::SignedOut),
-        StatusCode::TOO_MANY_REQUESTS => Err(Problem::TooMany),
+        StatusCode::TOO_MANY_REQUESTS => Err(Problem::TooMany(how_long(&answer))),
         _ if status.is_client_error() => Err(Problem::Refused(match answer.json::<Said>().await {
             Ok(said) => said.detail,
             Err(_) => NOT_SAID.into(),
         })),
         _ => Err(Problem::NotReached),
     }
+}
+
+/// `Retry-After`, in seconds: the API never says it as a date.
+fn how_long(answer: &Response) -> Option<Duration> {
+    let said = answer.headers().get("Retry-After")?.to_str().ok()?;
+    said.trim().parse().ok().map(Duration::from_secs)
 }
 
 pub(crate) async fn read<T: DeserializeOwned>(answer: Response) -> Result<T, Problem> {
@@ -523,6 +529,11 @@ pub(crate) mod tests {
         let (api, _) = api(vec![
             ("401 Unauthorized", ""),
             ("429 Too Many Requests", ""),
+            ("429 Too Many Requests\r\nRetry-After: 300", said),
+            (
+                "429 Too Many Requests\r\nRetry-After: Wed, 30 Dec 2026 10:00:00 GMT",
+                "",
+            ),
             ("409 Conflict", said),
             ("403 Forbidden", ""),
             ("503 Service Unavailable", said),
@@ -531,7 +542,9 @@ pub(crate) mod tests {
         .await;
         for expected in [
             Problem::SignedOut,
-            Problem::TooMany,
+            Problem::TooMany(None),
+            Problem::TooMany(Some(Duration::from_secs(300))),
+            Problem::TooMany(None),
             Problem::Refused("No offer: it ran out".into()),
             Problem::Refused(NOT_SAID.into()),
             Problem::NotReached,

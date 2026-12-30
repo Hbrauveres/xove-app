@@ -79,7 +79,7 @@ pub async fn stay_connected(
             let VideoPass { url, token } = pass.get().await.map_err(|problem| match problem {
                 Problem::SignedOut => None,
                 Problem::Refused(why) => Some(why),
-                Problem::TooMany | Problem::NotReached => Some(String::new()),
+                Problem::TooMany(_) | Problem::NotReached => Some(String::new()),
             })?;
             let mut options = RoomOptions::default();
             options.auto_subscribe = false;

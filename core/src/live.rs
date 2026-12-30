@@ -272,7 +272,7 @@ impl<S: Server> Follower<S> {
     async fn run(mut self) {
         loop {
             let end = match self.follow().await {
-                End::Failed(Problem::TooMany) => self.wait(Link::TooMany).await,
+                End::Failed(Problem::TooMany(_)) => self.wait(Link::TooMany).await,
                 End::Failed(Problem::NotReached | Problem::Refused(_)) => self.wait(Link::Cut).await,
                 end => Some(end),
             };
@@ -432,7 +432,7 @@ impl<S: Server> Follower<S> {
             if ask_again.is_none() && self.now.link == Link::Live {
                 match self.speak().await {
                     Ok(()) => asked_tries = 0,
-                    Err(End::Failed(Problem::NotReached | Problem::TooMany | Problem::Refused(_))) => {
+                    Err(End::Failed(Problem::NotReached | Problem::TooMany(_) | Problem::Refused(_))) => {
                         let asked = self.needs_seat();
                         self.change(|now| {
                             let taken = if now.accepting { now.at.clone() } else { asked };
@@ -482,7 +482,7 @@ impl<S: Server> Follower<S> {
             };
             match answered {
                 // What's wanted now is another thing, and doesn't wait.
-                Err(End::Failed(Problem::NotReached | Problem::TooMany)) if self.pressed => {}
+                Err(End::Failed(Problem::NotReached | Problem::TooMany(_))) if self.pressed => {}
                 answered => answered?,
             }
         }
@@ -1469,7 +1469,7 @@ pub(crate) mod tests {
 
     #[tokio::test(start_paused = true)]
     async fn once_loaded_no_drop_is_an_opening_again() {
-        for (seat, end) in [("null", None), (IN, None), ("null", Some(Problem::TooMany))] {
+        for (seat, end) in [("null", None), (IN, None), ("null", Some(Problem::TooMany(None)))] {
             let api = MadeUp::new();
             let line = api.will_connect();
             let (core, _work) = following(&api);
@@ -1505,7 +1505,7 @@ pub(crate) mod tests {
     #[tokio::test(start_paused = true)]
     async fn too_many_open_says_so_and_keeps_trying() {
         let api = MadeUp::new();
-        api.will_refuse(Problem::TooMany);
+        api.will_refuse(Problem::TooMany(None));
         let line = api.will_connect();
         let (core, _work) = following(&api);
         pass(0).await;

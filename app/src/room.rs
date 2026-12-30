@@ -225,7 +225,7 @@ async fn say_what_i_watch<Says: Future<Output = Result<(), Problem>>>(
             now = newer;
         }
         next = match say(now.clone()).await {
-            Err(Problem::NotReached | Problem::TooMany) => tokio::select! {
+            Err(Problem::NotReached | Problem::TooMany(_)) => tokio::select! {
                 newer = told.recv() => newer,
                 () = tokio::time::sleep(AGAIN) => Some(now),
             },
