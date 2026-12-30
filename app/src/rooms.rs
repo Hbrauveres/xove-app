@@ -5,7 +5,7 @@ use crate::{
     person::{initials, tag},
     pictures::Pictures,
     room::Inside,
-    rows::arrange_by,
+    rows::{and_who_leaves, arrange_by, made_here},
     trail::Trail,
 };
 use slint::{ComponentHandle, Global, Image, Model, ModelRc, SharedString, Timer, VecModel, Weak};
@@ -469,7 +469,9 @@ fn show_with(
         .into_iter()
         .map(|room| row(room, now, pictures))
         .collect();
-    arrange_by(model, moved(model, staged(rows)), |room| &room.code, same);
+    let rows = staged(rows);
+    show_bar(window, rows.clone());
+    arrange_by(model, moved(model, rows), |room| &room.code, same);
     place_on_home(window, model);
     let page = window.get_open();
     let [invite, settings, leave] = allowed(&page, now);
@@ -511,6 +513,17 @@ fn show_with(
         window.set_my_picture(pictures.get(me.picture.as_ref()));
         window.set_admin(me.admin);
     }
+}
+
+/// The bar's own list: my rooms, and for a moment one that isn't any more, on its way out.
+fn show_bar(window: &AppWindow, rows: Vec<RailRoom>) {
+    if window.get_bar_rooms() == window.get_rooms() {
+        window.set_bar_rooms(ModelRc::new(VecModel::default()));
+    }
+    let bar = window.get_bar_rooms();
+    let rows = and_who_leaves(&bar, rows, Scene::get(window).get_still());
+    let bar = made_here(&bar);
+    arrange_by(bar, moved(bar, rows), |room| &room.code, same);
 }
 
 /// Each row with how far it moved from where it is now, for the bar to take it there.
@@ -585,6 +598,7 @@ fn row(room: &MyRoom, now: &Now, pictures: &Pictures) -> RailRoom {
         // Rooms have no description yet.
         about: "".into(),
         moved: 0,
+        leaves: false,
     }
 }
 

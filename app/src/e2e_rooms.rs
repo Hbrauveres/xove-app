@@ -715,6 +715,82 @@ fn top(xove: &Xove, name: &str) -> f32 {
     all(&xove.window, name).next().expect(name).absolute_position().y
 }
 
+/// The news, before anything has moved.
+fn at_once(xove: &Xove, change: impl FnOnce(&mut Now)) {
+    xove.now.send_modify(change);
+    let now = xove.now.borrow().clone();
+    show(&xove.window, &xove.model, &now, &Pictures::default());
+}
+
+#[test]
+fn a_deleted_room_leaves_the_bar_little_by_little_and_the_next_ones_glide_up() {
+    let xove = Xove::new(["ONE", "TWO", "THREE"].map(room).into());
+    with_motion(&xove);
+    let chosen = Rc::new(Cell::new(0));
+    let count = chosen.clone();
+    xove.window.on_choose_room(move |_| count.set(count.get() + 1));
+    let (two, three) = (top(&xove, "TWO"), top(&xove, "THREE"));
+    assert_eq!(seen(&xove, "TWO"), 1.0);
+    let x = all(&xove.window, "TWO").next().unwrap().absolute_position().x;
+    at_once(&xove, |now| drop(now.rooms.remove(1)));
+    assert_eq!(xove.model.row_count(), 2, "it's no room of mine from now on");
+    pass(&xove, 60);
+    let fades = seen(&xove, "TWO");
+    assert!(fades > 0.0 && fades < 1.0, "{fades}");
+    assert_eq!((top(&xove, "TWO"), top(&xove, "THREE")), (two, three));
+    let position = LogicalPosition::new(x + 10.0, two + 10.0);
+    let button = PointerEventButton::Left;
+    for event in [
+        WindowEvent::PointerMoved { position },
+        WindowEvent::PointerPressed { position, button },
+        WindowEvent::PointerReleased { position, button },
+    ] {
+        xove.window.window().dispatch_event(event);
+    }
+    all(&xove.window, "TWO")
+        .next()
+        .unwrap()
+        .invoke_accessible_default_action();
+    assert_eq!(chosen.get(), 0, "it can't be pressed any more");
+    pass(&xove, 140);
+    assert!(!xove.there("TWO"));
+    let glides = top(&xove, "THREE");
+    assert!(glides < three && glides > two, "{two} {glides} {three}");
+    settle();
+    assert_eq!(top(&xove, "THREE"), two);
+}
+
+#[test]
+fn a_room_that_comes_back_while_it_leaves_stays_in_the_bar() {
+    let xove = Xove::new(["ONE", "TWO", "THREE"].map(room).into());
+    with_motion(&xove);
+    let two = top(&xove, "TWO");
+    assert_eq!(seen(&xove, "TWO"), 1.0);
+    let mut kept = None;
+    at_once(&xove, |now| kept = Some(now.rooms.remove(1)));
+    pass(&xove, 60);
+    let mut last = seen(&xove, "TWO");
+    assert!(last > 0.0 && last < 1.0, "{last}");
+    at_once(&xove, |now| now.rooms.insert(1, kept.unwrap()));
+    for _ in 0..30 {
+        pass(&xove, 10);
+        let now = seen(&xove, "TWO");
+        assert!(now >= last && top(&xove, "TWO") == two, "{last} {now}");
+        last = now;
+    }
+    assert_eq!(seen(&xove, "TWO"), 1.0);
+}
+
+#[test]
+fn without_motion_a_deleted_room_is_gone_from_the_bar_at_once() {
+    let xove = Xove::new(["ONE", "TWO", "THREE"].map(room).into());
+    Scene::get(&xove.window).set_still(true);
+    let two = top(&xove, "TWO");
+    at_once(&xove, |now| drop(now.rooms.remove(1)));
+    assert!(!xove.there("TWO"));
+    assert_eq!(top(&xove, "THREE"), two);
+}
+
 #[test]
 fn a_member_and_an_invite_that_are_gone_fade_out_and_the_ones_under_them_close_the_gap() {
     let xove = Xove::new(vec![mine("ONE", Role::Owner)]);
