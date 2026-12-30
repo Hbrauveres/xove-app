@@ -57,6 +57,7 @@ export component ColumnTile inherits Rectangle {
     in property <bool> square;
     in property <bool> off;
     callback clicked();
+    forward-focus: press;
     private property <float> part: Scene.part;
 
     height: (Sizes.column-tile-face + 2 * Sizes.column-tile-side) * root.part;

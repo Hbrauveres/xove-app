@@ -18,6 +18,7 @@ pub fn for_whom(window: &AppWindow, email: &str) {
         joining.set_message(SharedString::default());
         joining.set_invite(SharedString::default());
         joining.set_failed(SharedString::default());
+        joining.set_invite_failed(SharedString::default());
         joining.set_sending(false);
     }
 }
@@ -36,6 +37,7 @@ pub fn connect(window: &AppWindow, work: &Handle, api: &Api, core: &Core) {
         let Some(window) = shown.upgrade() else { return };
         let joining = Joining::get(&window);
         joining.set_failed(SharedString::default());
+        joining.set_invite_failed(SharedString::default());
         joining.set_sending(true);
         let whose = joining.get_whose();
         let (shown, api, core) = (shown.clone(), api.clone(), core.clone());
@@ -57,11 +59,22 @@ pub fn connect(window: &AppWindow, work: &Handle, api: &Api, core: &Core) {
                         joining.set_message(SharedString::default());
                         joining.set_invite(SharedString::default());
                     }
-                    Err(problem) => joining.set_failed(words(problem, NOT_SENT).into()),
+                    Err(problem) => refused(&joining, problem, !invite.is_empty()),
                 }
             });
         });
     });
+}
+
+/// Under what caused it. The message was checked while it was written, so with an invite a no is about that.
+fn refused(joining: &Joining, problem: Problem, invited: bool) {
+    let about_the_invite = invited && matches!(problem, Problem::Refused(_));
+    let why = words(problem, NOT_SENT).into();
+    if about_the_invite {
+        joining.set_invite_failed(why);
+    } else {
+        joining.set_failed(why);
+    }
 }
 
 /// Why something wasn't done: the API's own words when it said no.
@@ -79,6 +92,26 @@ pub fn said(problem: Option<&'static str>) -> SharedString {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn why_an_invite_wasnt_taken_is_said_under_it() {
+        i_slint_backend_testing::init_no_event_loop();
+        let window = AppWindow::new().unwrap();
+        let joining = Joining::get(&window);
+        let said = || {
+            (
+                joining.get_failed().to_string(),
+                joining.get_invite_failed().to_string(),
+            )
+        };
+        refused(&joining, Problem::Refused("This invite was used.".into()), true);
+        assert_eq!(said(), (String::new(), "This invite was used.".into()));
+        joining.set_invite_failed("".into());
+        refused(&joining, Problem::Refused("Not now.".into()), false);
+        assert_eq!(said(), ("Not now.".into(), String::new()));
+        refused(&joining, Problem::NotReached, true);
+        assert_eq!(said(), (NOT_SENT.into(), String::new()), "nobody read the invite");
+    }
 
     #[test]
     fn what_one_person_wrote_isnt_the_next_ones() {

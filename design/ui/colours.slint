@@ -151,6 +151,9 @@ export component ColourDot inherits Rectangle {
     callback moved(x: float, y: float);
     callback keep();
     private property <float> part: Scene.part;
+    // How much light its colour gives, from 0 to 1.
+    private property <float> light: 0.2126 * Math.pow(root.colour.red / 255, 2.2) + 0.7152 * Math.pow(root.colour.green / 255, 2.2)
+        + 0.0722 * Math.pow(root.colour.blue / 255, 2.2);
     private property <length> half: Sizes.dot / 2 * root.part;
     private property <length> whole: root.width / 3;
     private property <length> cut: (root.whole - root.height) / 2;
@@ -180,7 +183,7 @@ export component ColourDot inherits Rectangle {
         Words {
             text: root.number;
             style: Type.sized(Type.column-dot, root.part);
-            color: Colours.pure-white;
+            color: root.light > Colours.reads-dark ? Colours.ink : Colours.pure-white;
         }
         touch := TouchArea {
             private property <length> taken-x;
