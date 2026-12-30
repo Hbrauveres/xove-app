@@ -8,7 +8,7 @@ import { Account, MyProfile, ProfileView } from "profile.slint";
 import { EnterCode, Gate, GatePage, GateStep } from "gate.slint";
 import { AskRow, InviteRow, Invites } from "invites.slint";
 import { RoomPage } from "room.slint";
-import { BigStream, Moving, PersonAt, RoomPerson, RoomSizes, RoomStand, RowPlace, SmallStream, StageSays, TileAt, Watching } from "room/watching.slint";
+import { BigStream, Moving, PersonAt, RoomPerson, RoomSizes, RoomStand, RowPlace, NextStream, SmallStream, StageSays, TileAt, Watching } from "room/watching.slint";
 import { NewRoom, RoomDialogs } from "room-dialogs.slint";
 import { RoomPicture } from "room-picture.slint";
 import { ShareHow, Shareable, SharePicker, Sharing, SharingStand } from "sharing.slint";
@@ -21,7 +21,7 @@ export enum Showing { opening, no-connection, too-many, crashed, sign-in, browse
 
 export { CodeEdit, Codes } from "@design";
 export { ShareHow, Shareable, Sharing, SharingStand }
-export { BigStream, Moving, PersonAt, RoomPerson, RoomSizes, RoomStand, RowPlace, SmallStream, StageSays, TileAt, Watching }
+export { BigStream, Moving, NextStream, PersonAt, RoomPerson, RoomSizes, RoomStand, RowPlace, SmallStream, StageSays, TileAt, Watching }
 export { AskRow, Gate, GateStep, InviteRow, Invites, Account, App, BannerColour, BannerEditor, BannerKind, BannerTab, BarAt, Brands, CardAt, Floating, GoesLive, HomeAsk, HomeEvent, HomePart, HomePlan, HomeSpot, Joining, MarkMood, Member, MyProfile, NewRoom, OnStage, Person, PictureEditor, Place, Pressed, ProfileView, QuietAt, RailRoom, RecentPhoto, RoomFace, RoomPicture, RoomSettings, RoomStream, Scene, SettingsPage, Squares, ToastCard, ToastKind, Toasts, UnderLight }
 
 export component AppWindow inherits Window {
@@ -246,6 +246,8 @@ export component AppWindow inherits Window {
         // Nor can what was being dragged.
         Watching.taken = "";
         Watching.brought = "";
+        Watching.next-shows = false;
+        Watching.clicked = false;
         // Nor which controls had the mouse or the keyboard.
         Watching.in-hand = "";
         Watching.handed = false;
@@ -341,6 +343,16 @@ export component AppWindow inherits Window {
 
     keys := FillsScreen {
         on <=> root.filled;
+        // What I changed on the stage, back and forward again.
+        key(event) => {
+            let undoes = event.text == "z" || event.text == "Z";
+            let does-again = event.text == "y" || event.text == "Y" || (undoes && event.modifiers.shift);
+            if !event.modifiers.control || event.modifiers.alt || !(undoes || does-again) || !root.room-shows || Watching.looks || Watching.taken != "" || Floating.menu-open || Floating.dialog-open {
+                return reject;
+            }
+            Watching.step(!does-again);
+            accept
+        }
         Cloth {
             on: root.showing == Showing.app && (root.open == "" || (RoomSettings.page == SettingsPage.none && !Watching.filled));
             away: root.open != "";

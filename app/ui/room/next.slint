@@ -1,0 +1,80 @@
+// What the multi-view button is about to do: who goes to the stage, and where.
+import { App, Colours, Motion, Press, Space, Type, Words } from "@design";
+import { RoomSizes, StageSpace, TileAt, Watching } from "watching.slint";
+
+// As wide as its place, and no wider.
+component PlaceName inherits Words {
+    horizontal-alignment: center;
+    overflow: elide;
+    style: Type.sized(Type.next-name, App.part);
+}
+
+// Over the stage, the place of each one.
+export component NextPlaces inherits Rectangle {
+    in property <StageSpace> space;
+    private property <bool> on: Watching.next-shows;
+    opacity: root.on ? 1 : 0;
+    animate opacity { duration: root.on ? RoomSizes.next-takes : Watching.next-cut ? 0ms : Motion.leave; easing: ease-out; }
+    visible: self.opacity > 0;
+    for stream[index] in Watching.next: Rectangle {
+        private property <TileAt> at: Watching.next-tile(index, root.space.width, root.space.height, RoomSizes.tiles-gap * App.part, root.space.clear-wide, root.space.clear-tall, Watching.next-turn);
+        x: self.at.x;
+        y: self.at.y;
+        width: self.at.width;
+        height: self.at.height;
+        border-radius: RoomSizes.tile-corner * App.part;
+        border-width: RoomSizes.small-ring * App.part;
+        border-color: Colours.next-line;
+        background: Colours.next-place;
+        accessible-role: text;
+        accessible-label: @tr("{} goes here", stream.name);
+        // Its soft shadow, for a bright picture under it: Slint has none for words.
+        for by in [{ x: 0, y: -1 }, { x: 1, y: 0 }, { x: -1, y: 0 }, { x: 0, y: 1 }, { x: 1.4, y: 1.4 }, { x: -1.4, y: 1.4 }, { x: 0, y: 2.4 }]: PlaceName {
+            width: parent.width - 2 * Space.snug * App.part;
+            x: Space.snug * App.part + by.x * 1px * App.part;
+            y: (parent.height - self.height) / 2 + by.y * 1px * App.part;
+            text: stream.name;
+            color: Colours.next-shadow;
+        }
+        PlaceName { width: parent.width - 2 * Space.snug * App.part; text: stream.name; }
+    }
+}
+
+// On a small stream that's in my multi-view: all of it drawn small, with this one's place lit. A press takes it out.
+export component MineMark inherits Rectangle {
+    in property <StageSpace> space;
+    in property <int> place;
+    in property <int> behind: -1;
+    in property <string> name;
+    in property <float> part;
+    out property <bool> near: press.pointed || press.ringed;
+    callback clicked();
+    private property <length> wide: RoomSizes.mark * root.part;
+    private property <length> tall: clamp(root.wide * (root.space.height / max(1px, root.space.width)), RoomSizes.mark-least * root.part, root.wide);
+    private property <float> across: root.wide / max(1px, root.space.width);
+    private property <float> down: root.tall / max(1px, root.space.height);
+    private property <length> gap: RoomSizes.mark-box-gap * root.part;
+    width: root.wide + 2 * RoomSizes.mark-side * root.part;
+    height: root.tall + 2 * RoomSizes.mark-side * root.part;
+    accessible-role: button;
+    accessible-label: root.name;
+    accessible-action-default => { press.act(); }
+    Rectangle {
+        border-radius: RoomSizes.mark-corner * root.part;
+        background: Colours.shade(Colours.mark-shades, press.pointed, press.pressed);
+        animate background { duration: Motion.touch; }
+        transform-scale: press.scale;
+        for stream[index] in Watching.next: Rectangle {
+            private property <TileAt> at: Watching.next-tile(index, root.space.width, root.space.height, RoomSizes.tiles-gap * App.part, root.space.clear-wide, root.space.clear-tall, Watching.next-turn);
+            private property <bool> lit: index == root.place || index == root.behind;
+            x: RoomSizes.mark-side * root.part + self.at.x * root.across + root.gap / 2;
+            y: RoomSizes.mark-side * root.part + self.at.y * root.down + root.gap / 2;
+            width: max(RoomSizes.mark-box-least * root.part, self.at.width * root.across - root.gap);
+            height: max(RoomSizes.mark-box-least * root.part, self.at.height * root.down - root.gap);
+            border-radius: RoomSizes.mark-box-corner * root.part;
+            background: self.lit ? Colours.mark-this : Colours.mark-others;
+            animate background { duration: Motion.touch; }
+        }
+    }
+    press := Press { corner: RoomSizes.mark-corner * root.part; done => { root.clicked(); } }
+}

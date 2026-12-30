@@ -21,7 +21,7 @@ cd xove-app
 
 `run` copies the source to `%LOCALAPPDATA%\xove-app-build` on Windows and builds it there, because Windows is slow on WSL's disk. The first build downloads LiveKit's video library and takes several minutes; later ones take seconds. What `./run` opens is built with fast libraries (the `look` profile in `Cargo.toml`), or what moves would stutter; the tests and checks use the usual build, so the first time each takes its own few minutes. Close the window before running it again: Windows can't replace a program that's open, and a second Xovê for the same API only brings the first one to the front.
 
-The window opens where it was closed. That's remembered in `%LOCALAPPDATA%\Xove\<the API's name>\window.json`; delete it to open as the first time. What the cog at the top sets is in `settings.json` beside it. **F11** fills the screen, and F11 or Escape goes back.
+The window opens where it was closed. That's remembered in `%LOCALAPPDATA%\Xove\<the API's name>\window.json`; delete it to open as the first time. What the cog at the top sets is in `settings.json` beside it, and the multi-view chosen in each room in `multi-view.json`. **F11** fills the screen, and F11 or Escape goes back.
 
 It says "Connection lost", and tries again by itself. The terminal prints the same lines as they change. Next, give it something to reach.
 

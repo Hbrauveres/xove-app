@@ -1,6 +1,7 @@
 // Under the stage: a small picture of every stream, to put on the stage, or beside what's there.
 import { App, Colours, Dashes, FadesIn, Icon, Icons, Initials, Keyboard, Motion, Press, Pressed, Sizes, Space, Type, Words } from "@design";
-import { Moving, PersonAt, RoomSizes, RowPlace, SmallStream, TileAt, Watching } from "watching.slint";
+import { Moving, PersonAt, RoomSizes, RowPlace, SmallStream, StageSpace, TileAt, Watching } from "watching.slint";
+import { MineMark } from "next.slint";
 import { FullMark, Glass, RoundButton, Sound, StreamSettings } from "controls.slint";
 import { Video } from "video.slint";
 import { Sharing } from "../sharing.slint";
@@ -13,6 +14,8 @@ component Small inherits Rectangle {
     in property <bool> joins-now;
     // The stage, in the window. The mouse has to be on it for the stage to take this one.
     in property <TileAt> stage;
+    // The stage as the multi-view button would have it.
+    in property <StageSpace> next-space;
     private property <bool> over-stage: press.moving && press.at-x >= root.stage.x && press.at-x < root.stage.x + root.stage.width
         && press.at-y >= root.stage.y && press.at-y < root.stage.y + root.stage.height;
     changed over-stage => { root.over(root.over-stage); }
@@ -39,8 +42,16 @@ component Small inherits Rectangle {
     in property <float> part;
     private property <bool> mine: root.stream.code == Watching.me.code;
     private property <string> their: root.mine ? (root.stream.camera ? @tr("Your camera") : @tr("Your screen")) : root.stream.camera ? @tr("{}'s camera", root.stream.name) : @tr("{}'s screen", root.stream.name);
-    // The same, inside a line.
-    private property <string> inside: !root.mine ? root.their : root.stream.camera ? @tr("your camera") : @tr("your screen");
+    // The same, inside a line, and of the one behind it.
+    pure function inside-of(camera: bool) -> string {
+        root.mine ? (camera ? @tr("your camera") : @tr("your screen")) : camera ? @tr("{}'s camera", root.stream.name) : @tr("{}'s screen", root.stream.name)
+    }
+    private property <string> inside: root.inside-of(root.stream.camera);
+    private property <bool> marked: root.stream.marked != "";
+    private property <bool> adds: root.stream.adds != "";
+    private property <string> added: root.inside-of(root.stream.adds == root.stream.behind ? !root.stream.camera : root.stream.camera);
+    // Something here that had the keyboard is gone, and nobody in the row goes on with it.
+    callback strays();
     private property <length> behind: root.stream.behind != "" ? RoomSizes.small-behind * root.part : 0px;
     private property <float> came: 0;
     init => {
@@ -136,13 +147,14 @@ component Small inherits Rectangle {
         let-go(x, y) => {
             // What the stage said is what it does.
             if root.over-stage {
-                Watching.add(root.stream.id);
+                root.goes();
+                Watching.drop-on(root.stream.id);
             }
             root.over(false);
         }
     }
     // What can be done with it without putting it on the stage, in its upper corners.
-    private property <bool> near: !Watching.looks && (press.pointed || press.ringed || sound.near || swap.near || many.near || (PersonAt.is-open && PersonAt.from == root.stream.id)) && !press.moving;
+    private property <bool> near: !Watching.looks && (press.pointed || press.ringed || sound.near || swap.near || many.near || mark.near || (PersonAt.is-open && PersonAt.from == root.stream.id)) && !press.moving;
     // Hidden, they'd still answer the mouse on its way over them.
     private property <bool> open;
     changed near => { root.open = root.near; }
@@ -167,28 +179,69 @@ component Small inherits Rectangle {
             volume: root.stream.volume;
         }
         Glass {
-            x: parent.width - self.width;
+            // The mark has the corner.
+            visible: root.adds || root.stream.behind != "";
+            x: parent.width - self.width - (root.marked ? mark.width + Space.tiny * root.part : 0px);
             part: root.part;
             tall: RoomSizes.pill-small;
             width: right.preferred-width;
             right := HorizontalLayout {
                 padding: Space.hair * root.part;
-                spacing: root.stream.behind != "" ? Space.hair * root.part : 0px;
+                spacing: root.stream.behind != "" && root.adds ? Space.hair * root.part : 0px;
                 swap := RoundButton { part: root.part; visible: root.stream.behind != ""; width: root.stream.behind != "" ? self.size * root.part : 0px; size: RoomSizes.pill-small-face; icon-size: Sizes.icon-small; icon: Icons.swap; name: root.stream.camera ? @tr("Watch {}'s screen", root.stream.name) : @tr("Watch {}'s camera", root.stream.name); clicked => {
                         root.goes();
                         if !Pressed.again {
                             Watching.pick(root.stream.behind);
                         }
                     }  }
-                many := RoundButton { part: root.part; size: RoomSizes.pill-small-face; icon-size: Sizes.icon-small; icon: Icons.tiles; name: Watching.many ? @tr("Add {} to multi-view", root.inside) : @tr("Watch {} side by side with the stage", root.inside); clicked => {
+                many := RoundButton { part: root.part; visible: root.adds; width: root.adds ? self.size * root.part : 0px; size: RoomSizes.pill-small-face; icon-size: Sizes.icon-small; icon: Icons.tiles; name: Watching.adds-to-mine ? @tr("Add {} to multi-view", root.added) : @tr("Watch {} side by side with the stage", root.added); clicked => {
                         root.goes();
                         // The next one is under the mouse after the first of two quick clicks.
                         if !Pressed.again {
-                            Watching.add(root.stream.id);
+                            Watching.add(root.stream.adds);
                         }
                     }  }
             }
         }
+    }
+    mark := MineMark {
+        visible: root.marked && !Watching.looks && !press.moving;
+        x: front.width - self.width - Space.small * root.part;
+        y: root.behind + Space.small * root.part;
+        part: root.part;
+        space: root.next-space;
+        // Only what's in it, of the two.
+        place: root.stream.marked == root.stream.id ? root.stream.next : root.stream.next-behind;
+        behind: root.adds ? -1 : root.stream.next-behind;
+        name: @tr("Take {} out of multi-view", root.inside-of(root.stream.marked == root.stream.id ? root.stream.camera : !root.stream.camera));
+        clicked => {
+            if Pressed.again {
+                return;
+            }
+            Watching.forget(root.stream.marked);
+            // It's gone, and the keyboard was on it.
+            if Keyboard.in-use {
+                press.focus();
+            } else {
+                root.strays();
+            }
+        }
+    }
+    // With the mouse on the multi-view button: whether it goes to the stage.
+    Rectangle {
+        private property <bool> on: Watching.next-shows;
+        private property <bool> goes: root.stream.next >= 0 || root.stream.next-behind >= 0;
+        opacity: self.on ? 1 : 0;
+        animate opacity { duration: self.on ? RoomSizes.next-takes : Watching.next-cut ? 0ms : Motion.leave; easing: ease-out; }
+        visible: self.opacity > 0;
+        x: 0;
+        y: root.behind;
+        width: front.width;
+        height: front.height;
+        border-radius: RoomSizes.tile-corner * root.part;
+        border-width: self.goes ? RoomSizes.small-ring * root.part : 0px;
+        border-color: Colours.white;
+        background: self.goes ? Colours.none : Colours.next-stays;
     }
 }
 
@@ -212,6 +265,7 @@ component Awaits inherits Rectangle {
 export component Previews inherits Rectangle {
     // Where it is, in the window.
     in property <TileAt> stage;
+    in property <StageSpace> next-space;
     // One is being taken off the stage: its place opens here, and the others move aside.
     in property <bool> awaits;
     in property <string> awaited;
@@ -281,6 +335,8 @@ export component Previews inherits Rectangle {
                 stream: stream;
                 moving: Watching.small-moving[index];
                 stage: root.stage;
+                next-space: root.next-space;
+                strays => { root.strays(); }
                 is-over(name) => { root.over-name = name; }
                 goes => {
                     if Keyboard.in-use {
@@ -322,13 +378,41 @@ component ViewButton inherits Rectangle {
     height: RoomSizes.view-tall * App.part;
     border-radius: self.height / 2;
     accessible-role: button;
-    accessible-label: root.many ? @tr("Multi-view: every stream") : @tr("One stream");
+    accessible-label: !root.many ? @tr("One stream") : Watching.next-is-all ? @tr("Multi-view: every stream") : @tr("Multi-view: my streams");
     accessible-checkable: true;
     accessible-checked: root.on;
     accessible-action-default => { press.act(); }
     Rectangle { border-radius: root.border-radius; background: Colours.shade(root.on ? Colours.veil-shades : Colours.clear-shades, press.pointed, press.pressed); animate background { duration: Motion.touch; } }
     Icon { shape: root.many ? Icons.tiles : Icons.theatre; size: Sizes.icon * App.part; color: root.on ? Colours.text : Colours.text-muted; transform-scale: press.scale; }
-    press := Press { corner: root.border-radius; done => { Watching.show-all(root.many); } }
+    press := Press { corner: root.border-radius; done => {
+            // Two quick clicks are one: the second would forget which ones are mine.
+            if Pressed.again {
+                return;
+            }
+            if root.many {
+                root.pressed = true;
+                Watching.next-cut = true;
+                Watching.next-shows = false;
+            }
+            Watching.show-many(root.many);
+        } }
+    // What a press does shows on the stage. After one, the next waits until everything is in its place.
+    private property <bool> pressed;
+    private property <bool> near: root.many && Watching.next.length > 0 && (press.pointed || press.ringed);
+    changed near => {
+        if !root.near {
+            root.pressed = false;
+            Watching.next-shows = false;
+        }
+    }
+    Timer {
+        running: root.near && !Watching.next-shows;
+        interval: root.pressed ? RoomSizes.glides + RoomSizes.next-after : RoomSizes.next-after;
+        triggered => {
+            Watching.next-cut = false;
+            Watching.next-shows = true;
+        }
+    }
 }
 
 // What isn't a view, beside them.
@@ -360,6 +444,7 @@ export component ViewSwitch inherits Rectangle {
     callback came();
     changed away => {
         if root.away {
+            Watching.next-shows = false;
             return;
         }
         if root.takes-the-keyboard {
@@ -368,28 +453,43 @@ export component ViewSwitch inherits Rectangle {
         root.came();
     }
     width: RoomSizes.views * App.part;
-    height: (RoomSizes.view-tall + 2 * Space.tiny) * App.part;
-    border-radius: self.height / 2;
-    border-width: Sizes.line;
-    border-color: Colours.line;
-    background: Colours.panel;
-    HorizontalLayout {
-        padding: Space.tiny * App.part;
-        spacing: Space.tiny * App.part;
-        ViewButton { }
-        ViewButton { many: true; }
-        VerticalLayout { alignment: center; Rectangle { width: Sizes.line; height: RoomSizes.view-line * App.part; background: Colours.line; } }
+    height: RoomSizes.views-tall * App.part;
+    // About the streams, and not one of the views.
+    Rectangle {
+        x: 0;
+        width: self.height;
+        border-radius: self.height / 2;
+        border-width: Sizes.line;
+        border-color: Colours.line;
+        background: Colours.panel;
         Beside {
+            width: parent.width;
+            height: parent.height;
             name: @tr("Stream settings");
             open: menu.is-open;
             clicked => { menu.open(); }
             Icon { shape: Icons.settings; size: Sizes.icon * App.part; color: parent.ink; transform-scale: parent.scale; }
             menu := StreamSettings { }
         }
-        full := Beside {
-            name: @tr("Full screen");
-            clicked => { Watching.filled = true; }
-            FullMark { near: parent.near; ink: parent.ink; transform-scale: parent.scale; }
+    }
+    Rectangle {
+        x: parent.width - self.width;
+        width: views.preferred-width;
+        border-radius: self.height / 2;
+        border-width: Sizes.line;
+        border-color: Colours.line;
+        background: Colours.panel;
+        views := HorizontalLayout {
+            padding: Space.tiny * App.part;
+            spacing: Space.tiny * App.part;
+            ViewButton { }
+            ViewButton { many: true; }
+            VerticalLayout { alignment: center; Rectangle { width: Sizes.line; height: RoomSizes.view-line * App.part; background: Colours.line; } }
+            full := Beside {
+                name: @tr("Full screen");
+                clicked => { Watching.filled = true; }
+                FullMark { near: parent.near; ink: parent.ink; transform-scale: parent.scale; }
+            }
         }
     }
 }

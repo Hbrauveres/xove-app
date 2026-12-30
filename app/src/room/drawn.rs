@@ -168,6 +168,12 @@ fn pictures_of_the_room() {
                 "face-150",
                 "face-300",
                 "small-menu",
+                "mine",
+                "mine-mark",
+                "mine-next",
+                "mine-all",
+                "mine-back",
+                "narrow",
                 "out",
                 "out-one",
                 "out-empty",
@@ -195,7 +201,11 @@ fn pictures_of_the_room() {
                     continue;
                 }
                 // Half a screen.
-                let across = if name == "pile" { wide / 2.0 } else { wide };
+                let across = if ["pile", "narrow"].contains(&name) {
+                    wide / 2.0
+                } else {
+                    wide
+                };
                 window
                     .window()
                     .set_size(slint::PhysicalSize::new(pixels(across), pixels(tall)));
@@ -212,6 +222,9 @@ fn pictures_of_the_room() {
                     "loading" => "DAVI screen,LEO camera",
                     "row" => "BIA screen,LEO camera,RAFA screen,GIL screen,NINA screen,DAVI camera",
                     "cant-show" => "GIL camera,LEO camera",
+                    "mine" | "mine-mark" | "mine-next" | "mine-all" | "mine-back" => {
+                        "BIA screen,LEO camera,RAFA screen,GIL screen,NINA screen"
+                    }
                     _ => "BIA screen,LEO camera,RAFA screen",
                 };
                 let mut now = now(streams, &people);
@@ -260,7 +273,12 @@ fn pictures_of_the_room() {
                     unknown(&feeds, &Which::new("GIL", Kind::Camera));
                 }
                 watching.set_filled(false);
-                watching.invoke_show_all(false);
+                watching.invoke_show_many(false);
+                // Nobody was chosen by the picture before.
+                for code in people {
+                    watching.invoke_forget(format!("{code} screen").into());
+                    watching.invoke_forget(format!("{code} camera").into());
+                }
                 watching.invoke_set_folded(name.ends_with("folded"));
                 watching.invoke_pick("BIA screen".into());
                 inside.show(&window, &now, &Pictures::default());
@@ -277,18 +295,27 @@ fn pictures_of_the_room() {
                 match name {
                     "many" | "back" | "pile" | "mixed" | "over" | "start-450" | "start-900" | "end-150"
                     | "end-300" => {
-                        watching.invoke_show_all(true);
+                        watching.invoke_show_many(true);
                     }
                     "two" | "lift" | "back-150" | "alone-150" | "alone-300" => {
                         watching.invoke_add("LEO camera".into())
                     }
+                    "mine" | "mine-mark" | "mine-next" | "mine-all" => {
+                        watching.invoke_add("RAFA screen".into());
+                        watching.invoke_add("NINA screen".into());
+                        watching.invoke_show_many(name == "mine-all");
+                        if name == "mine-all" {
+                            watching.invoke_undo();
+                        }
+                    }
+                    "mine-back" => watching.invoke_add("NINA screen".into()),
                     "tall" => watching.invoke_pick("NINA screen".into()),
                     "filled" | "filled-lost" => watching.set_filled(true),
-                    "lost-many" => watching.invoke_show_all(true),
+                    "lost-many" => watching.invoke_show_many(true),
                     "small-sound" => watching.invoke_set_sound("LEO camera".into(), false),
-                    "settings-many" => watching.invoke_show_all(true),
+                    "settings-many" => watching.invoke_show_many(true),
                     "filled-many" => {
-                        watching.invoke_show_all(true);
+                        watching.invoke_show_many(true);
                         watching.set_filled(true);
                     }
                     _ => {}
@@ -316,6 +343,20 @@ fn pictures_of_the_room() {
                     "settings" | "settings-many" => press(&window, "Stream settings"),
                     "corner" => {
                         let [x, y, across, down] = place(&window, "Bia's camera, over the stage");
+                        let position = slint::LogicalPosition::new(x + across / 2.0, y + down / 2.0);
+                        window
+                            .window()
+                            .dispatch_event(WindowEvent::PointerMoved { position });
+                    }
+                    "mine-mark" | "mine-next" | "mine-all" => {
+                        let [x, y, across, down] = place(
+                            &window,
+                            match name {
+                                "mine-mark" => "Take Rafa's screen out of multi-view",
+                                "mine-next" => "Multi-view: my streams",
+                                _ => "Multi-view: every stream",
+                            },
+                        );
                         let position = slint::LogicalPosition::new(x + across / 2.0, y + down / 2.0);
                         window
                             .window()
@@ -355,8 +396,13 @@ fn pictures_of_the_room() {
                         }
                     }
                     // On its way back to the row, not let go yet.
-                    "back" | "lift" | "over" => {
-                        let [x, y, across, down] = place(&window, "Leo's camera");
+                    "back" | "lift" | "over" | "mine-back" => {
+                        let what = if name == "mine-back" {
+                            "Nina's screen"
+                        } else {
+                            "Leo's camera"
+                        };
+                        let [x, y, across, down] = place(&window, what);
                         let mut position = slint::LogicalPosition::new(x + across / 2.0, y + down / 2.0);
                         let button = slint::platform::PointerEventButton::Left;
                         let window = window.window();
@@ -387,7 +433,7 @@ fn pictures_of_the_room() {
                         "back" => watching.invoke_take_out("LEO camera".into()),
                         "tall" => watching.invoke_pick("NINA screen".into()),
                         "face" => watching.invoke_pick("BIA camera".into()),
-                        "grow" => watching.invoke_show_all(true),
+                        "grow" => watching.invoke_show_many(true),
                         "start" => {
                             let more = self::now("BIA screen,LEO camera,RAFA screen,GIL screen", &people);
                             inside.show(&window, &more, &Pictures::default());

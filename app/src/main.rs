@@ -267,6 +267,11 @@ fn app(
     let screen = Screen::new(&feeds);
     let (wants, wanted) = tokio::sync::watch::channel(Wanted::default());
     let inside = room::connect(&window, work.handle(), &api, &core, &screen, wants);
+    inside.keeps(
+        place
+            .as_ref()
+            .map(|place| place.with_file_name("multi-view.json")),
+    );
     let watching = video::Watching {
         wanted,
         feeds: feeds.clone(),

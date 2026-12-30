@@ -1,6 +1,6 @@
 // The streams that play big: one on the stage, or all of them side by side. It's the same picture in both: going from
 // one to the other it glides to its new place.
-import { App, Colours, FadesIn, Icons, Initials, Keyboard, Motion, Press, Sizes, Space, Squares, StreamAt, Type, Words } from "@design";
+import { App, Colours, FadesIn, Icons, Initials, Keyboard, Motion, Press, Pressed, Sizes, Space, Squares, StreamAt, Type, Words } from "@design";
 import { ShareTools, Sharing } from "../sharing.slint";
 import { BigStream, Moving, PersonAt, RoomSizes, TileAt, Watching } from "watching.slint";
 import { ExitFull, Glass, RoundButton, Sound, StreamSettings } from "controls.slint";
@@ -130,6 +130,7 @@ component Big inherits Placed {
     // It leaves with the keyboard on one of its controls. Another one goes on with it.
     in property <bool> takes-the-keyboard;
     callback gives-the-keyboard();
+    callback clicked();
     callback took-the-keyboard();
     private property <bool> leaving: root.stream.leaves;
     private property <bool> tools-focus;
@@ -150,6 +151,8 @@ component Big inherits Placed {
         }
         root.took-the-keyboard();
     }
+    // It was taken since the mouse went down, so letting it go isn't a click.
+    private property <bool> went;
     // The mouse moved on it.
     callback stirs();
     // It's being taken back to the row: where the mouse is, in the window.
@@ -176,12 +179,22 @@ component Big inherits Placed {
     if !root.stream.leaves && !Watching.looks: TouchArea {
         function at-x() -> length { self.absolute-position.x + self.mouse-x }
         function at-y() -> length { self.absolute-position.y + self.mouse-y }
+        // Alone. With a second click, over the whole screen too.
+        clicked => {
+            if !root.alone && !root.went {
+                Pressed.by-mouse(self.at-x(), self.at-y());
+                Watching.clicked = true;
+                Watching.pick(root.stream.id);
+                root.clicked();
+            }
+        }
         double-clicked => { Watching.filled = !Watching.filled; }
         changed mouse-x => { root.stirs(); }
         changed mouse-y => { root.stirs(); }
         moved => {
             if !root.alone && root.can-go && self.pressed && (abs(self.mouse-x - self.pressed-x) > Sizes.drags || abs(self.mouse-y - self.pressed-y) > Sizes.drags) {
                 root.can-go = false;
+                root.went = true;
                 Watching.taken = root.stream.id;
             }
             if root.taken {
@@ -191,6 +204,7 @@ component Big inherits Placed {
         pointer-event(event) => {
             if event.kind == PointerEventKind.down && event.button == PointerEventButton.left {
                 root.can-go = true;
+                root.went = false;
             }
             // How loud they are for me, as in the list.
             if event.kind == PointerEventKind.down && event.button == PointerEventButton.right && !root.mine {
@@ -351,6 +365,9 @@ export component Stage inherits Rectangle {
     }
     // What had it isn't there any more, and what it went to is the last one here.
     public function takes-the-keyboard() { root.hand(Watching.count - 1); }
+    private property <int> steps: Watching.steps;
+    // What had the keyboard may be gone. It's here, on no button: nobody asked for one.
+    changed steps => { keys.focus(); }
     private property <bool> takes: root.taken >= 0;
     changed takes => {
         if root.takes {
@@ -388,6 +405,7 @@ export component Stage inherits Rectangle {
             root.hand(stream.place);
         }
         took-the-keyboard => { root.hands-to = -1; }
+        clicked => { keys.focus(); }
         stirs => { root.wake(); }
         takes(x, y) => {
             root.returns = false;

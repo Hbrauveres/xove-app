@@ -96,6 +96,15 @@ fn right(room: &Watched, now: &Now, inside: bool) {
     );
     assert_eq!(ids.len(), state.view.big().len(), "the stage shows what's chosen");
     assert_eq!(watching.get_many(), state.view.is_many());
+    let next: Vec<_> = watching.get_next().iter().map(|one| one.id.to_string()).collect();
+    assert!(next.iter().all(|one| live.contains(one)), "{next:?} would show");
+    assert!(next.is_empty() || next != ids, "a press would change nothing");
+    assert!(
+        watching
+            .get_small()
+            .iter()
+            .all(|row| row.next < next.len() as i32)
+    );
     // The last one goes in squares first, wherever it is. Without animations there are none.
     let goes = room.inside.0.models.big.row_count() > 0 && !Squares::get(&room.window).get_plain();
     if live.is_empty() && !goes {
@@ -186,6 +195,10 @@ enum Op {
     Shape(String, [u32; 2]),
     Home,
     Wheel([f32; 2]),
+    /// Ctrl+Z, or the same with Shift.
+    Undo {
+        again: bool,
+    },
 }
 
 /// Who shares what, and who is there.
@@ -239,7 +252,7 @@ fn next(dice: &mut Dice, room: &Watched, last: &mut Vec<String>) -> Op {
             dice.up_to(size.height as usize) as f32,
         ]
     };
-    match dice.up_to(20) {
+    match dice.up_to(22) {
         0..=6 => {
             let mut all = buttons(&room.window);
             all.retain(|(name, _)| !name.ends_with(" window"));
@@ -252,7 +265,7 @@ fn next(dice: &mut Dice, room: &Watched, last: &mut Vec<String>) -> Op {
                 at: [x + w / 2.0, y + h / 2.0],
                 button: [left, left, PointerEventButton::Right][dice.up_to(3)],
                 times: 1 + usize::from(dice.up_to(5) == 0),
-                waits: dice.up_to(3) as u64 * 60,
+                waits: [0, 60, 120, 400][dice.up_to(4)],
             }
         }
         7 | 8 => Op::Drag {
@@ -296,6 +309,9 @@ fn next(dice: &mut Dice, room: &Watched, last: &mut Vec<String>) -> Op {
             None => Op::Home,
         },
         18 => Op::Home,
+        19 | 20 => Op::Undo {
+            again: dice.up_to(3) == 0,
+        },
         _ => Op::Wheel(anywhere(dice)),
     }
 }
@@ -369,6 +385,21 @@ fn does(room: &Watched, now: &mut Now, op: &Op) {
             pass(120);
             room.window.set_open("SOFA".into());
         }
+        Op::Undo { again } => {
+            let shift = again.then_some(slint::platform::Key::Shift);
+            let with: Vec<SharedString> = [Some(slint::platform::Key::Control), shift]
+                .into_iter()
+                .flatten()
+                .map(SharedString::from)
+                .collect();
+            let letter: SharedString = if *again { "Z" } else { "z" }.into();
+            for text in with.iter().chain([&letter]).cloned() {
+                win.dispatch_event(WindowEvent::KeyPressed { text });
+            }
+            for text in [&letter].into_iter().chain(&with).cloned() {
+                win.dispatch_event(WindowEvent::KeyReleased { text });
+            }
+        }
         Op::Wheel(spot) => {
             let position = at(*spot);
             win.dispatch_event(WindowEvent::PointerMoved { position });
@@ -424,9 +455,12 @@ fn wild(seed: u64, script: Option<Vec<(Op, u64)>>, steps: usize, motion: bool, d
     );
     let left = room.inside.0.models.big.iter().filter(|row| row.leaves).count();
     assert_eq!(left, 0, "one that left is still there");
-    Watching::get(&room.window).invoke_show_all(true);
-    room.show(&now);
-    pass(1500);
+    // Mine, if there's one, and everyone.
+    for _ in 0..2 {
+        Watching::get(&room.window).invoke_show_many(true);
+        room.show(&now);
+        pass(1500);
+    }
     right(&room, &now, true);
     assert_eq!(room.inside.0.models.big.row_count(), 3);
 }
@@ -575,7 +609,7 @@ fn everything_that_can_be_pressed() {
                     }
                     room.show(&now);
                     let watching = Watching::get(&room.window);
-                    watching.invoke_show_all(many);
+                    watching.invoke_show_many(many);
                     watching.invoke_set_folded(folded);
                     settle();
                     room.window.window().dispatch_event(WindowEvent::PointerMoved {

@@ -580,7 +580,7 @@ fn a_small_one_dragged_to_the_stage_is_beside_whats_there() {
     drag(&room.window, "Watch Leo's camera", [700.0, 300.0]);
     assert!(watching.get_many());
     assert_eq!(watching.get_count(), 2);
-    watching.invoke_show_all(false);
+    watching.invoke_show_many(false);
     settle();
     let leo = ElementHandle::find_by_accessible_label(&room.window, "Watch Leo's camera")
         .next()
@@ -728,7 +728,7 @@ fn those_side_by_side_use_the_foot_and_leave_the_switch_clear() {
                 &all[..count].join(","),
                 &["BIA", "LEO", "RAFA", "GIL", "ANA"],
             ));
-            watching.invoke_show_all(true);
+            watching.invoke_show_many(true);
             settle();
             let switch = place(&room.window, "One stream");
             for index in 0..count {
@@ -1229,7 +1229,7 @@ fn the_switch_keeps_its_place_and_is_level_with_the_small_ones() {
         settle();
         assert_eq!(place(&room.window, one), alone, "folded: {folded}");
     }
-    watching.invoke_show_all(true);
+    watching.invoke_show_many(true);
     settle();
     assert_eq!(place(&room.window, one), alone, "with many");
 }
@@ -1474,6 +1474,7 @@ fn nobody_sharing_keeps_its_place_when_i_join() {
     assert_eq!(place(&room.window, "No one is sharing"), title);
 }
 
+mod remembers;
 mod stress;
 
 #[tokio::test(start_paused = true)]

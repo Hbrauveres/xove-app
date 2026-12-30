@@ -241,12 +241,15 @@ export component TitleBar inherits Rectangle {
 // floats keeps every key to itself.
 export component FillsScreen inherits FocusScope {
     in-out property <bool> on;
+    // The keys a window adds to Escape.
+    callback key(event: KeyEvent) -> EventResult;
+    key(event) => { reject }
     key-pressed(event) => {
         if event.text == Key.Escape && root.on {
             root.on = false;
             return accept;
         }
-        reject
+        root.key(event)
     }
     @children
 }
