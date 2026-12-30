@@ -141,7 +141,6 @@ const SCREENS: [(&str, Showing); 13] = [
 ];
 
 #[test]
-#[ignore = "to fix: FIRST-F1"]
 fn no_question_is_left_over_the_sign_in_screen() {
     let mut left = Vec::new();
     for (opens, question) in [
@@ -336,7 +335,6 @@ fn the_mouses_back_and_forward_do_nothing_before_the_app_or_behind_a_question() 
 }
 
 #[test]
-#[ignore = "to fix: FIRST-F4"]
 fn placing_a_picture_gives_the_keyboard_back_to_what_opened_it() {
     let window = opened(Showing::Profile);
     let (opens, count) = counted();
@@ -425,7 +423,6 @@ fn nothing_of_a_request_can_change_while_its_sent() {
 }
 
 #[test]
-#[ignore = "to fix: FIRST-F6"]
 fn half_an_invite_says_why_it_cant_be_sent() {
     let window = opened(Showing::Ask);
     let words = || {
@@ -443,6 +440,61 @@ fn half_an_invite_says_why_it_cant_be_sent() {
         Some(false)
     );
     assert_ne!(words(), before, "nothing says why");
+}
+
+#[test]
+fn why_an_invite_wasnt_taken_goes_when_another_is_written() {
+    let window = opened(Showing::Ask);
+    let joining = Joining::get(&window);
+    joining.set_invite("K7Q2PX9M".into());
+    settle();
+    joining.set_invite_failed("This invite was used.".into());
+    settle();
+    let about = |name: &str| all(&window, name)[0].accessible_description().unwrap();
+    assert_eq!(
+        (about("Message"), about("Invite code")),
+        ("Optional".into(), "This invite was used.".into())
+    );
+    joining.set_invite("K7Q2PX9N".into());
+    settle();
+    assert_eq!(about("Invite code"), "Optional");
+}
+
+#[test]
+fn a_lost_connection_is_said_while_someone_new_waits() {
+    const LOST: &str = "Connection lost. Trying again";
+    for (showing, line) in [
+        (Showing::Ask, "An admin will review your request."),
+        (Showing::Pending, "Your request is awaiting admin approval."),
+        (Showing::Profile, "You can change it at any time."),
+    ] {
+        let window = opened(showing);
+        assert!(says(&window, line) && !says(&window, LOST), "{line}");
+        window.set_offline(LOST.into());
+        settle();
+        assert!(!says(&window, line) && says(&window, LOST), "{line}");
+        window.set_offline("".into());
+        settle();
+        assert!(says(&window, line) && !says(&window, LOST), "{line}");
+    }
+}
+
+#[test]
+fn an_answer_that_takes_long_after_the_browser_is_waited_for_in_words() {
+    let window = opened(Showing::Browser);
+    window.set_showing(Showing::Finishing);
+    mock_elapsed_time(Duration::from_millis(300));
+    assert!(says(&window, "Continue in your browser"), "most come sooner");
+    settle();
+    assert!(says(&window, "Signing in") && !says(&window, "Continue in your browser"));
+    // And the next one starts over.
+    window.set_showing(Showing::SignIn);
+    settle();
+    window.set_showing(Showing::Browser);
+    settle();
+    window.set_showing(Showing::Finishing);
+    mock_elapsed_time(Duration::from_millis(300));
+    assert!(says(&window, "Continue in your browser") && !says(&window, "Signing in"));
 }
 
 #[test]
@@ -478,6 +530,8 @@ fn a_whole_profile_is_set_up_without_the_mouse() {
         (ProfileView::Form, 1)
     );
     assert_eq!(mine.get_about(), "Racing");
+    // The keyboard is back on what opened it, right before the button that ends it.
+    strike(&window, Key::Tab);
     strike(&window, Key::Return);
     assert_eq!(went.get(), 1);
 }
@@ -541,19 +595,28 @@ fn slow_removal(works: bool) -> Vec<String> {
 }
 
 #[test]
-#[ignore = "to fix: FIRST-F2"]
 fn a_picture_removed_and_a_screen_left_at_once_is_gone_from_the_profile() {
-    i_slint_backend_testing::init_integration_test_with_system_time();
-    let wrong = slow_removal(true);
-    assert!(wrong.is_empty(), "{wrong:?}");
+    crate::e2e_rooms::alone_in(
+        "e2e_first",
+        "a_picture_removed_and_a_screen_left_at_once_is_gone_from_the_profile",
+        || {
+            let wrong = slow_removal(true);
+            assert!(wrong.is_empty(), "{wrong:?}");
+        },
+    );
 }
 
 #[test]
 #[ignore = "to fix: FIRST-F3"]
 fn a_picture_that_couldnt_be_removed_doesnt_speak_of_saving() {
-    i_slint_backend_testing::init_integration_test_with_system_time();
-    let wrong = slow_removal(false);
-    assert!(wrong.is_empty(), "{wrong:?}");
+    crate::e2e_rooms::alone_in(
+        "e2e_first",
+        "a_picture_that_couldnt_be_removed_doesnt_speak_of_saving",
+        || {
+            let wrong = slow_removal(false);
+            assert!(wrong.is_empty(), "{wrong:?}");
+        },
+    );
 }
 
 #[test]

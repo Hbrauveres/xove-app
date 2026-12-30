@@ -275,6 +275,20 @@ export component AppWindow inherits Window {
     private property <Showing> reason: Showing.opening;
     changed showing => {
         root.going = false;
+        root.slow = false;
+        // What's asked, or open, belongs to the screen it came from.
+        if root.showing != Showing.app {
+            about-rooms.close-all();
+            about-rooms.close-create();
+            choosing-share.close();
+            entering.close();
+            signing-out.close();
+        }
+        if root.showing != Showing.profile {
+            remove-picture.close();
+            MyProfile.opened = ProfileView.form;
+        }
+        Floating.close-menu += 1;
         if root.showing == Showing.no-connection || root.showing == Showing.too-many || root.showing == Showing.crashed {
             root.reason = root.showing;
         }
@@ -283,12 +297,23 @@ export component AppWindow inherits Window {
         }
         root.take-step();
     }
+    // Back from the browser, and the answer takes long enough to be said.
+    private property <bool> slow;
+    Timer {
+        interval: Motion.answer-late;
+        running: root.showing == Showing.finishing && !root.slow;
+        triggered => {
+            root.slow = true;
+            root.take-step();
+        }
+    }
     private property <ProfileView> view: MyProfile.view;
     changed view => { root.take-step(); }
     function take-step() {
         if root.showing != Showing.app {
             root.step = root.showing == Showing.opening ? Step.opening
                 : root.showing == Showing.sign-in ? Step.sign-in
+                : root.showing == Showing.finishing && root.slow ? Step.finishing
                 : root.showing == Showing.browser || root.showing == Showing.finishing ? Step.browser
                 : root.showing == Showing.is-this-you ? Step.is-this-you
                 : root.showing == Showing.ask || root.showing == Showing.declined ? Step.ask
@@ -425,6 +450,7 @@ export component AppWindow inherits Window {
             step: root.step;
             person: root.person;
             been-here: root.been-here;
+            offline: root.offline;
             email: root.email;
             declined: root.declined;
             stop: {

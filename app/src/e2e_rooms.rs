@@ -292,7 +292,6 @@ fn a_room_i_open_from_the_bar_stays_when_the_one_i_made_comes() {
 }
 
 #[test]
-#[ignore = "to fix: ROOMS-F6"]
 fn no_dialog_about_rooms_stays_over_the_screen_to_sign_in() {
     let xove = Xove::new(vec![]);
     xove.window.invoke_ask_for_room();

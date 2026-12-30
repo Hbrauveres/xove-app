@@ -61,6 +61,8 @@ struct Editor {
     recent: Vec<(Recent, Picture)>,
     /// Counts what was opened and closed: an answer for something that's gone is dropped.
     turn: u32,
+    /// Counts the faces I've had here: one that's newer than an answer stays.
+    faces: u32,
     /// Who opened it: another person may have signed in before an answer comes.
     whose: Option<Code>,
 }
@@ -87,6 +89,7 @@ pub fn connect(window: &AppWindow, work: &Handle, api: &Api, core: &Core) -> Des
             open: None,
             recent: Vec::new(),
             turn: 0,
+            faces: 0,
             whose: None,
         })),
         work: work.clone(),
@@ -455,12 +458,20 @@ impl Desk {
     async fn remove(self) {
         self.say("");
         self.screen(|_, screen| screen.set_busy(true));
-        let (turn, kind) = {
+        let (turn, kind, faces) = {
             let editor = self.editor.borrow();
-            (editor.turn, editor.kind)
+            (editor.turn, editor.kind, editor.faces)
         };
         let answer = self.ask(async move |api| api.remove_image(kind).await).await;
         if !self.same(turn) {
+            // Its screen was left before the answer, and it's gone all the same.
+            let still = {
+                let editor = self.editor.borrow();
+                editor.faces == faces && editor.whose == self.me().map(|me| me.code)
+            };
+            if still && kind == Kind::Picture && answer.is_ok() {
+                self.has(None);
+            }
             return;
         }
         let answer = match answer {
@@ -491,12 +502,16 @@ impl Desk {
 
     /// My face from now on, on every screen of mine.
     fn has(&self, face: Option<Picture>) {
+        self.editor.borrow_mut().faces += 1;
         self.screen(|window, screen| {
             let has_one = face.is_some();
             let mut person = window.get_person();
             person.picture = face.map(Image::from_rgba8_premultiplied).unwrap_or_default();
             window.set_person(person);
-            screen.set_in_use(has_one);
+            // It may be the banner's by now.
+            if self.editor.borrow().kind == Kind::Picture {
+                screen.set_in_use(has_one);
+            }
             MyProfile::get(window).set_has_photo(has_one);
         });
     }

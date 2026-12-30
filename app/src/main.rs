@@ -753,7 +753,8 @@ pub mod tests {
         press(&window, "Open again");
         press(&window, "Cancel");
         window.set_showing(Showing::Finishing);
-        settle();
+        // Before it's long enough for other words to come.
+        (0..6).for_each(|_| mock_elapsed_time(Duration::from_millis(50)));
         press(&window, "Cancel");
         assert_eq!(
             *asked.borrow(),

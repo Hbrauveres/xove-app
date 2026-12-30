@@ -46,6 +46,8 @@ export global Colours {
     out property <color> none: transparent;
     // The ends of a colour picker, and the number on a colour. And the colours that are ready in it.
     out property <color> pure-white: #ffffff;
+    // Over a colour that gives more light than this, `ink` reads better than white.
+    out property <float> reads-dark: 0.19;
     out property <color> pure-black: #000000;
     out property <[{name: string, colour: color}]> ready: [
         { name: @tr("Red"), colour: #ef4b4b },
@@ -290,6 +292,8 @@ export global Motion {
     out property <duration> pile: 280ms;
     // As long as Windows waits for the second click of two.
     out property <duration> second-click: 500ms;
+    // An answer that takes longer than this is waited for in words.
+    out property <duration> answer-late: 500ms;
     // How long a browser may take to open, before there's a way to open it again.
     out property <duration> browser-opens: 3s;
     // The caret of a code, on and off, as Windows' own.
