@@ -1162,7 +1162,7 @@ pub mod tests {
         let count = chosen.clone();
         window.on_choose_room(move |_| count.set(count.get() + 1));
         let press = || {
-            let card = i_slint_backend_testing::ElementHandle::find_by_accessible_label(&window, "Enter ONE")
+            let card = i_slint_backend_testing::ElementHandle::find_by_accessible_label(&window, "Open ONE")
                 .find(|piece| piece.size().width > 100.0);
             let position = slint::LogicalPosition::new(300.0, 160.0);
             let button = PointerEventButton::Left;

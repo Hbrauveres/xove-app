@@ -431,8 +431,9 @@ impl Sharer {
             return;
         }
         live.covered = Some(Instant::now());
-        // Without one, it's covered in dark squares.
+        // Without one, it's covered in dark squares. Something else that's shared may have no picture yet.
         let Ok(small) = live.share.small(COVERED).await else {
+            live.covered = None;
             return;
         };
         let Some(cover) = Cover::of(&small.points, small.width as usize, small.height as usize) else {

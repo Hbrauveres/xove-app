@@ -176,10 +176,12 @@ fn as_room(look: Look) -> Room {
     }
 }
 
+/// Joining it would only put me in its queue. A seat that's held for someone isn't counted as taken, and whoever waits
+/// goes first.
 pub fn is_full(room: &Room) -> bool {
     room.seats
         .as_ref()
-        .is_some_and(|seats| seats.total > 0 && seats.taken >= seats.total)
+        .is_some_and(|seats| seats.total > 0 && (seats.taken >= seats.total || seats.waiting > 0))
 }
 
 /// Its people, as I see them from outside: what they share, and not what they watch, which only those inside hear.
