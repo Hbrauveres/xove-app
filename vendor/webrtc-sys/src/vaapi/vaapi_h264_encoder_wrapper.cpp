@@ -1,3 +1,4 @@
+// Changed for xove-app in December 2026: vendor/README.md says what.
 #include "vaapi_h264_encoder_wrapper.h"
 
 #include <assert.h>
@@ -1793,7 +1794,8 @@ bool VaapiH264EncoderWrapper::Initialize(int width,
 
   // the buffer to receive the encoded frames from encodeImage
   context_->encoded_buffer = (uint8_t*)malloc(
-      context_->frame_width_mbaligned * context_->frame_height_mbaligned * 3);
+      (size_t)context_->frame_width_mbaligned * context_->frame_height_mbaligned *
+      3);
   if (!context_->encoded_buffer) {
     RTC_LOG(LS_ERROR) << "failed to allocate encoded frame buffer";
     return false;
