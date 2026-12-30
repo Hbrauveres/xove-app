@@ -594,7 +594,6 @@ fn how_loud_i_made_someone_isnt_there_for_the_next_account() {
 }
 
 #[test]
-#[ignore = "to fix: PEOPLE-F9"]
 fn from_outside_the_people_dont_look_as_if_they_could_be_pressed() {
     let (room, mut now) = (There::new(), out());
     room.look(&mut now, "BIA screen", &["BIA", "RAFA"], [20, 0]);
@@ -636,7 +635,6 @@ fn long_names_on_the_stage_stay_beside_the_people() {
 }
 
 #[test]
-#[ignore = "to fix: PEOPLE-F12"]
 fn everything_someone_does_is_said_and_not_only_the_first_of_it() {
     let room = There::new();
     let mut now = now("BIA screen,LEO screen", &["BIA", "LEO"]);
@@ -654,6 +652,38 @@ fn everything_someone_does_is_said_and_not_only_the_first_of_it() {
         said.contains("Sharing a screen") && said.contains("Watching Leo"),
         "{said}"
     );
+}
+
+#[test]
+fn my_two_rows_say_the_same_at_any_moment() {
+    let room = There::new();
+    let mut now = now("HUGO screen,LEO screen", &["LEO"]);
+    let watch = |code: &str, sharer: &str| xove_core::room::Watch {
+        code: code.into(),
+        sharer_code: sharer.into(),
+        kind: xove_core::room::Kind::Screen,
+    };
+    let watching = &mut now.room.as_mut().unwrap().watching;
+    watching.extend([watch("LEO", "HUGO"), watch("HUGO", "LEO")]);
+    room.show(&now);
+    // Which of the lines is seen, in each row.
+    let seen = |name: &str| -> Vec<bool> {
+        let row = find(&room.window, name).unwrap();
+        let lines = row.query_descendants().match_inherits("Lines").find_all();
+        assert_eq!(lines.len(), 1, "{name}");
+        let words = lines[0].query_descendants().match_inherits("Words").find_all();
+        words.iter().map(|one| one.computed_opacity() > 0.5).collect()
+    };
+    let mut both = Vec::new();
+    for _ in 0..20 {
+        let mine = seen("Hugo, live");
+        assert_eq!(mine, seen("Hugo, your menu"));
+        both.push(mine);
+        mock_elapsed_time(Duration::from_millis(1000));
+        settle();
+    }
+    both.dedup();
+    assert!(both.len() > 2, "they take turns: {both:?}");
 }
 
 #[test]

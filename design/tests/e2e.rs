@@ -129,7 +129,6 @@ fn a_slider_that_is_off_keeps_its_value() {
 }
 
 #[test]
-#[ignore = "to fix: DESIGN-F5"]
 fn a_copy_button_keeps_its_width_when_it_says_copied() {
     let open = Open::new();
     let (before, link) = (
@@ -197,7 +196,6 @@ fn what_opens_under_a_tab_turned_on_and_off_fast_ends_closed() {
 }
 
 #[test]
-#[ignore = "to fix: DESIGN-F6"]
 fn every_piece_goes_off_little_by_little() {
     let open = Open::moving(MotionPreference::NoPreference);
     let seen = || {
@@ -225,6 +223,10 @@ fn tabs_answer_the_mouse_and_the_arrows_and_stop_at_the_ends() {
     open.key(Key::RightArrow);
     open.key(Key::LeftArrow);
     assert_eq!(open.did(), ["part 2", "part 1"]);
+    open.key(Key::Home);
+    open.key(Key::Home);
+    open.key(Key::End);
+    assert_eq!(open.did(), ["part 0", "part 2"]);
     open.window.set_off(true);
     open.settle();
     open.click("General");
@@ -259,7 +261,6 @@ fn a_role_opens_its_menu_only_when_there_is_something_to_choose() {
 }
 
 #[test]
-#[ignore = "to fix: DESIGN-F28"]
 fn a_role_that_goes_off_while_its_menu_is_open_changes_nothing() {
     let open = Open::new();
     open.click("Rafa's role: Member");

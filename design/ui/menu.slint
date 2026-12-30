@@ -1,5 +1,5 @@
 import { Slider } from "slider.slint";
-import { Colours, Sizes, Space, Type } from "tokens.slint";
+import { Colours, Motion, Sizes, Space, Type } from "tokens.slint";
 import { Initials } from "faces.slint";
 import { Icon } from "icon.slint";
 import { Icons, Shape } from "icons.slint";
@@ -76,6 +76,7 @@ component Row inherits Rectangle {
 
     height: root.entry.under != "" ? Sizes.menu-two-lines : root.entry.kind == EntryKind.option ? Sizes.menu-option : root.entry.kind == EntryKind.slider ? Sizes.menu-slider : Sizes.menu-row;
     opacity: root.entry.off ? Sizes.off : 1;
+    animate opacity { duration: Motion.touch; }
 
     accessible-role: list-item;
     accessible-label: root.entry.text;
@@ -349,6 +350,8 @@ export component PopMenu inherits Rectangle {
                 root.move(root.usable((root.at < 0 ? root.entries.length : root.at) - 1, -1));
             } else if root.at >= 0 && root.entries[root.at].kind == EntryKind.slider && (event.text == Key.LeftArrow || event.text == Key.RightArrow) {
                 root.asks-level(clamp(root.level + (event.text == Key.RightArrow ? Sizes.menu-step : -Sizes.menu-step), 0, 1));
+            } else if root.at >= 0 && root.entries[root.at].kind == EntryKind.slider && (event.text == Key.Home || event.text == Key.End) {
+                root.asks-level(event.text == Key.End ? 1 : 0);
             } else if event.text == Key.Home {
                 root.move(root.usable(0, 1));
             } else if event.text == Key.End {

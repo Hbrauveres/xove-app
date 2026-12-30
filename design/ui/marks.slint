@@ -70,6 +70,7 @@ export component Tag inherits Rectangle {
     preferred-width: self.min-width;
     horizontal-stretch: 0;
     opacity: root.off ? Sizes.off : 1;
+    animate opacity { duration: Motion.touch; }
     border-radius: self.height / 2;
     border-width: Sizes.line;
     border-color: Colours.line;

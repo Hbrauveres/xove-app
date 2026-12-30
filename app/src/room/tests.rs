@@ -1278,6 +1278,21 @@ fn the_glow_is_made_stronger_and_weaker_in_the_stages_settings() {
     drag(&room.window, strength, [x + wide + 40.0, y + tall / 2.0]);
     assert_eq!(watching.get_glow_level(), 1.0);
     assert_eq!(of(&room.window).accessible_value().unwrap(), "100%");
+    // Home and End are its own ends, while the keyboard or the mouse is on it.
+    for (end, level) in [
+        (slint::platform::Key::Home, 0.0),
+        (slint::platform::Key::End, 1.0),
+    ] {
+        let text: SharedString = end.into();
+        room.window
+            .window()
+            .dispatch_event(WindowEvent::KeyPressed { text: text.clone() });
+        room.window
+            .window()
+            .dispatch_event(WindowEvent::KeyReleased { text });
+        settle();
+        assert_eq!(watching.get_glow_level(), level);
+    }
     watching.invoke_set_glow(false);
     settle();
     assert_eq!(of(&room.window).accessible_enabled(), Some(false));

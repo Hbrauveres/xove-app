@@ -65,6 +65,11 @@ export component RoleChip inherits Rectangle {
     in property <bool> off;
     callback chosen(id: string);
     private property <bool> opens: root.entries.length > 0;
+    changed off => {
+        if root.off {
+            menu.close();
+        }
+    }
 
     height: Sizes.role;
     min-width: inside.preferred-width;
@@ -97,7 +102,13 @@ export component RoleChip inherits Rectangle {
         Words { text: root.role; style: Type.small; }
         if root.opens: VerticalLayout {
             alignment: center;
-            Icon { shape: Icons.chevron-down; size: Sizes.role-arrow; color: Colours.text-mid; }
+            Icon {
+                shape: Icons.chevron-down;
+                size: Sizes.role-arrow;
+                color: Colours.text-mid;
+                transform-rotation: menu.is-open ? 180deg : 0deg;
+                animate transform-rotation { duration: Motion.flip; easing: ease-in-out-quad; }
+            }
         }
     }
     press := Press { off: root.off || !root.opens; corner: root.height / 2; done => { menu.open(); } }
