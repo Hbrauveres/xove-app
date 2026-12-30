@@ -155,7 +155,7 @@ export component RoomPage inherits Rectangle {
             y: parent.height - self.height - Sizes.rail-away * root.part;
             height: RoomSizes.small-row * root.part;
             space: parent.row-space;
-            emptied => { stage.takes-the-keyboard(); }
+            strays => { stage.takes-the-keyboard(); }
             visible: parent.has-row || self.opens;
             awaits: stage.taken >= 0 && !root.filled;
             awaited: stage.taken-id;

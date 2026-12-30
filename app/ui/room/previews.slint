@@ -1,5 +1,5 @@
 // Under the stage: a small picture of every stream, to put on the stage, or beside what's there.
-import { App, Colours, Dashes, FadesIn, Icon, Icons, Initials, Motion, Press, Pressed, Sizes, Space, Type, Words } from "@design";
+import { App, Colours, Dashes, FadesIn, Icon, Icons, Initials, Keyboard, Motion, Press, Pressed, Sizes, Space, Type, Words } from "@design";
 import { Moving, PersonAt, RoomSizes, RowPlace, SmallStream, TileAt, Watching } from "watching.slint";
 import { FullMark, Glass, RoundButton, Sound, StreamSettings } from "controls.slint";
 import { Video } from "video.slint";
@@ -25,7 +25,7 @@ component Small inherits Rectangle {
         }
     }
     callback is-over(name: string);
-    // It was used, and goes from here. What takes its place goes on with the keyboard.
+    // It was used, and goes from here. With the keyboard, what takes its place goes on with it.
     callback goes();
     in property <bool> takes-the-keyboard;
     callback took-the-keyboard();
@@ -122,8 +122,8 @@ component Small inherits Rectangle {
         corner: RoomSizes.tile-corner * root.part;
         moves: true;
         done => {
+            root.goes();
             if !Pressed.again {
-                root.goes();
                 Watching.pick(root.stream.id);
             }
         }
@@ -174,14 +174,17 @@ component Small inherits Rectangle {
                 padding: Space.hair * root.part;
                 spacing: root.stream.behind != "" ? Space.hair * root.part : 0px;
                 swap := RoundButton { part: root.part; visible: root.stream.behind != ""; width: root.stream.behind != "" ? self.size * root.part : 0px; size: RoomSizes.pill-small-face; icon-size: Sizes.icon-small; icon: Icons.swap; name: root.stream.camera ? @tr("Watch {}'s screen", root.stream.name) : @tr("Watch {}'s camera", root.stream.name); clicked => {
+                        root.goes();
                         if !Pressed.again {
-                            root.goes();
                             Watching.pick(root.stream.behind);
                         }
                     }  }
                 many := RoundButton { part: root.part; size: RoomSizes.pill-small-face; icon-size: Sizes.icon-small; icon: Icons.tiles; name: Watching.many ? @tr("Add {} to multi-view", root.inside) : @tr("Watch {} side by side with the stage", root.inside); clicked => {
                         root.goes();
-                        Watching.add(root.stream.id);
+                        // The next one is under the mouse after the first of two quick clicks.
+                        if !Pressed.again {
+                            Watching.add(root.stream.id);
+                        }
                     }  }
             }
         }
@@ -231,14 +234,15 @@ export component Previews inherits Rectangle {
     // The keyboard goes to whoever is in this place, once the one that was there is gone.
     private property <int> hands-to: -1;
     private property <string> gone;
-    callback emptied();
+    // Nobody here goes on with it: the stage does.
+    callback strays();
     Timer {
         running: root.hands-to >= 0;
         interval: Motion.touch;
         triggered => {
             root.hands-to = -1;
             if Watching.small.length == 0 {
-                root.emptied();
+                root.strays();
             }
         }
     }
@@ -278,8 +282,12 @@ export component Previews inherits Rectangle {
                 stage: root.stage;
                 is-over(name) => { root.over-name = name; }
                 goes => {
-                    root.gone = stream.id;
-                    root.hands-to = index;
+                    if Keyboard.in-use {
+                        root.gone = stream.id;
+                        root.hands-to = index;
+                    } else {
+                        root.strays();
+                    }
                 }
                 takes-the-keyboard: root.hands-to >= 0 && index == min(root.hands-to, Watching.small.length - 1) && stream.id != root.gone;
                 took-the-keyboard => { root.hands-to = -1; }
