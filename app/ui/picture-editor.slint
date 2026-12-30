@@ -1,6 +1,6 @@
 // Placing a person's picture: the photo in the circle over their banner, its zoom, the ones used before, and another file.
 import { Person } from "person.slint";
-import { ButtonKind, Colours, ColumnProblem, ColumnTool, Crop, Icon, IconButton, IconButtonKind, Icons, Placed, RecentPicture, Scene, Sizes, Slider, Space, Type, Words } from "@design";
+import { ButtonKind, Colours, ColumnProblem, ColumnTool, Crop, Icon, IconButton, IconButtonKind, Icons, Motion, Placed, RecentPicture, Scene, Sizes, Slider, Space, Type, Words } from "@design";
 
 export struct RecentPhoto { picture: image, chosen: bool }
 
@@ -115,6 +115,9 @@ export component PlacePicture inherits VerticalLayout {
             Words {
                 width: Sizes.column-percent * root.part;
                 text: round(PictureEditor.zoom * 100) + "%";
+                // With the slider it's of.
+                opacity: !root.free || !root.filled || PictureEditor.most <= 1 ? Sizes.off : 1;
+                animate opacity { duration: Motion.touch; }
                 style: Type.sized(Type.column-percent, root.part);
                 horizontal-alignment: right;
             }

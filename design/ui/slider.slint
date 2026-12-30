@@ -109,10 +109,11 @@ export component Slider inherits Rectangle {
             }
         }
         key-pressed(event) => {
+            let by = root.step * (event.modifiers.shift ? 10 : 1);
             if event.text == Key.RightArrow || event.text == Key.UpArrow {
-                root.ask(root.value + root.step);
+                root.ask(root.value + by);
             } else if event.text == Key.LeftArrow || event.text == Key.DownArrow {
-                root.ask(root.value - root.step);
+                root.ask(root.value - by);
             } else if event.text == Key.Home {
                 root.ask(root.least);
             } else if event.text == Key.End {

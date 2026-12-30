@@ -41,6 +41,11 @@ pub struct Opened {
     pub link: String,
 }
 
+/// What a new Xovê is started with, for a link that came while this one couldn't follow it.
+pub fn handed(api: &str, link: &str) -> [String; 3] {
+    [LINK, api, link].map(str::to_owned)
+}
+
 pub fn opened() -> Option<Opened> {
     // Whoever can choose these can already open any program as this person.
     // nosemgrep: rust.lang.security.args.args
@@ -199,6 +204,13 @@ mod tests {
         assert_eq!(given(&[LINK]), None);
         assert_eq!(given(&[]), None);
         assert_eq!(given(&[link]), None);
+    }
+
+    #[test]
+    fn a_new_one_reads_the_link_it_is_given() {
+        let (api, link) = ("http://localhost:8080/", "xove-dev://a?b=c d");
+        let given = read(handed(api, link).into_iter()).unwrap();
+        assert_eq!((given.api.as_str(), given.link.as_str()), (api, link));
     }
 
     #[tokio::test]

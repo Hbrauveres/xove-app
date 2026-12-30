@@ -53,6 +53,9 @@ component Spot inherits Rectangle {
     in property <bool> current;
     // It has a place, and nothing behind it yet.
     in property <bool> soon;
+    // Goes up when whoever is pointed at has to say so again.
+    in property <int> asked;
+    changed asked => { self.says-again(); }
     in property <length> corner: self.width / 2;
     out property <bool> lit: press.pointed || press.ringed;
     out property <bool> pointed: press.pointed;
@@ -63,7 +66,8 @@ component Spot inherits Rectangle {
 
     function say() { root.shows(root.lit, root.of, root.name, root.soon, root.absolute-position.y + root.height / 2); }
     changed lit => { self.say(); }
-    changed name => {
+    changed name => { self.says-again(); }
+    public function says-again() {
         if root.lit {
             root.say();
         }
@@ -340,9 +344,32 @@ export component Rail inherits Rectangle {
 
     // What `RailHint` shows.
     out property <RailSays> says;
-    // A room that goes away can't say that it isn't pointed at any more.
+    // A room that goes away, or is made again in another place, can't say that it isn't pointed at any more: when the list
+    // changes, whichever is says it again.
+    private property <bool> says-room;
+    private property <int> asked;
     private property <int> many: root.rooms.length;
-    changed many => { root.says.on = false; }
+    changed many => { root.ask-again(); }
+    // And once they're all in their places: one that came under a mouse that's still isn't told so by Slint. Whoever
+    // knows where the mouse is says it again.
+    callback settled();
+    private property <bool> settles;
+    moves := Timer {
+        interval: Motion.home-moves;
+        running: root.settles;
+        triggered => {
+            root.settles = false;
+            root.settled();
+        }
+    }
+    function ask-again() {
+        if root.says-room {
+            root.says.on = false;
+            root.asked += 1;
+            root.settles = true;
+            moves.restart();
+        }
+    }
     function show(on: bool, of: string, name: string, soon: bool, middle: length) {
         if on {
             root.says = { on: true, of: of, name: name, soon: soon, middle: middle };
@@ -418,14 +445,22 @@ export component Rail inherits Rectangle {
                 init => {
                     self.from = 0;
                     self.seen = 1;
+                    root.ask-again();
                 }
+                asked: root.asked;
+                // Its name goes along.
+                private property <length> now-at: self.y;
+                changed now-at => { self.says-again(); }
                 opacity: self.seen;
                 x: (parent.width - self.width) / 2;
                 y: parent.top + (self.place + self.from) * parent.step;
                 room: room;
                 current: room.code == root.open;
                 in-it: room.code == root.in-room;
-                shows(on, of, name, soon, middle) => { root.show(on, of, name, soon, middle); }
+                shows(on, of, name, soon, middle) => {
+                    root.show(on, of, name, soon, middle);
+                    root.says-room = root.says.on && root.says.of == of;
+                }
                 clicked => { root.chosen(room.code); }
             }
         }

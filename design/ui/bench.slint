@@ -272,6 +272,7 @@ export component Colouring inherits Window {
 
 // The bar on the left, with Home beside it.
 export component Roomed inherits Window {
+    callback bar-settled();
     callback did(what: string);
     in property <[RailRoom]> rooms;
     in property <string> open;
@@ -285,6 +286,7 @@ export component Roomed inherits Window {
     preferred-width: 1280px;
     preferred-height: 720px;
     rail := Rail {
+        settled => { root.bar-settled(); }
         x: 0;
         rooms: root.rooms;
         open: root.open;
