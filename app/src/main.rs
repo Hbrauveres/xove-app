@@ -83,7 +83,7 @@ fn log(name: &str, line: &str, last: &mut String) {
 }
 
 /// How long closing the window may wait for the goodbye.
-const LEAVING: Duration = Duration::from_secs(1);
+const LEAVING: Duration = Duration::from_secs(2);
 
 fn setting(name: &str) -> Option<String> {
     let value = std::env::var(name).ok()?.trim().to_owned();
