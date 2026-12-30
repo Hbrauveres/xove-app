@@ -13,7 +13,7 @@ import { NewRoom, RoomDialogs } from "room-dialogs.slint";
 import { RoomPicture } from "room-picture.slint";
 import { ShareHow, Shareable, SharePicker, Sharing, SharingStand } from "sharing.slint";
 import { Member, RoomSettings, RoomSettingsPage, SettingsPage } from "room-settings.slint";
-import { Above, App, BarAt, Brands, ButtonKind, CardAt, Cloth, Colours, Dialog, EntryKind, FadesIn, FillsScreen, Floating, GoesLive, Home, HomeAsk, HomeEvent, HomePart, HomePlan, HomeSpot, Keyboard, MarkMood, Motion, OnStage, PageWave, Place, Pressed, QuietAt, Rail, RailHint, RailRoom, RoomFace, RoomStream, Scene, Sizes, Squares, TitleBar, ToastCard, ToastKind, Toasts, UnderLight, WindowButton } from "@design";
+import { Above, App, BarAt, Brands, ButtonKind, CardAt, Cloth, Colours, Dialog, EntryKind, FadesIn, FillsScreen, Floating, GoesLive, Home, HomeAsk, HomeEvent, HomePart, HomePlan, HomeSpot, Keyboard, MarkMood, Motion, OnStage, PageWave, Place, Pressed, QuietAt, Rail, RailHint, RailRoom, RoomFace, RoomStream, Scene, Sizes, Squares, Stays, TitleBar, ToastCard, ToastKind, Toasts, UnderLight, WindowButton } from "@design";
 
 // What fills the window under its bar.
 // finishing: back from the browser, and the session is on its way.
@@ -366,111 +366,115 @@ export component AppWindow inherits Window {
             away: root.open != "";
         }
         // The bar comes after it, so Tab gets to the window's buttons last.
-        if root.showing == Showing.app: FadesIn {
-            private property <length> top: root.full-screen ? 0px : bar.height;
-            private property <length> beside: rail.x + rail.width + Sizes.page-side * App.part;
-            rail := Rail {
-                settled => { root.bar-settled(); }
-                // Its glass is over the light of what plays.
-                z: 1;
-                visible: !Watching.filled;
-                x: Sizes.rail-away * App.part;
-                y: parent.top;
-                height: parent.height - self.y - Sizes.rail-away * App.part;
-                cache-rendering-hint: Squares.goes.code == "";
-                rooms: root.rooms;
-                open: root.open;
-                in-room: root.seated ? root.in-room : "";
-                admin: root.admin;
-                me: root.me;
-                my-initials: root.my-initials;
-                my-code: root.my-code;
-                my-picture: root.my-picture;
-                home => { root.go("", SettingsPage.none); }
-                chosen(code) => { root.go(code, SettingsPage.none); }
-                create => { root.ask-for-room(); }
-                enter-code => { root.ask-for-code(); }
-                sign-out => { signing-out.open(); }
-            }
-            Rectangle {
-                x: Watching.filled ? 0px : parent.beside;
-                y: Watching.filled ? 0px : parent.top + Sizes.rail-top * App.part;
-                width: parent.width - self.x - (Watching.filled ? 0px : Sizes.page-right * App.part);
-                height: parent.height - self.y;
-                if root.open == "" && Gate.step != GateStep.none: FadesIn {
-                    GatePage { home => { root.go("", SettingsPage.none); } }
-                }
-                // Home stays while a room's page is open: making all its cards again would hold up the press.
-                Rectangle {
-                    private property <float> shown: root.at-home ? 1 : 0;
-                    animate shown { duration: root.at-home ? Motion.touch : 0ms; easing: ease-out; }
-                    visible: root.at-home;
-                    // Drawn again only when something in it changes, and not each time the cloth behind it moves. The
-                    // ring changes on the graphics card, where nobody notices, so it's always drawn during one.
+        // Signed out, it leaves as the first screen comes.
+        app := Stays {
+            on: root.showing == Showing.app;
+            if app.there: Rectangle {
+                private property <length> top: root.full-screen ? 0px : bar.height;
+                private property <length> beside: rail.x + rail.width + Sizes.page-side * App.part;
+                rail := Rail {
+                    settled => { root.bar-settled(); }
+                    // Its glass is over the light of what plays.
+                    z: 1;
+                    visible: !Watching.filled;
+                    x: Sizes.rail-away * App.part;
+                    y: parent.top;
+                    height: parent.height - self.y - Sizes.rail-away * App.part;
                     cache-rendering-hint: Squares.goes.code == "";
-                    opacity: self.shown;
-                    Home {
-                        rooms: root.rooms;
-                        plan: root.home-plan;
-                        away: Gate.step != GateStep.none;
-                        asks: root.home-asks;
-                        asks-failed: root.home-asks-failed;
-                        earlier: root.home-earlier;
-                        in-room: root.seated ? root.in-room : "";
-                        problem: root.offline;
-                        enter(code) => { root.go(code, SettingsPage.none); }
-                        create => { root.ask-for-room(); }
-                        enter-code => { root.ask-for-code(); }
-                        let-in(id) => { root.let-in(id); }
-                        decline(id) => { root.decline(id); }
-                    }
+                    rooms: root.rooms;
+                    open: root.open;
+                    in-room: root.seated ? root.in-room : "";
+                    admin: root.admin;
+                    me: root.me;
+                    my-initials: root.my-initials;
+                    my-code: root.my-code;
+                    my-picture: root.my-picture;
+                    home => { root.go("", SettingsPage.none); }
+                    chosen(code) => { root.go(code, SettingsPage.none); }
+                    create => { root.ask-for-room(); }
+                    enter-code => { root.ask-for-code(); }
+                    sign-out => { signing-out.open(); }
                 }
-                if root.open != "" && RoomSettings.page != SettingsPage.none: FadesIn {
-                    RoomSettingsPage {
-                        room: root.open-room;
-                        owner: root.may-settings;
-                        goes(page) => { root.go(root.open, page); }
-                        back => { root.go(root.open, SettingsPage.none); }
-                        asks(what, who) => { about-rooms.ask(what, who); }
+                Rectangle {
+                    x: Watching.filled ? 0px : parent.beside;
+                    y: Watching.filled ? 0px : parent.top + Sizes.rail-top * App.part;
+                    width: parent.width - self.x - (Watching.filled ? 0px : Sizes.page-right * App.part);
+                    height: parent.height - self.y;
+                    if root.open == "" && Gate.step != GateStep.none: FadesIn {
+                        GatePage { home => { root.go("", SettingsPage.none); } }
                     }
-                }
-                if root.open != "" && RoomSettings.page == SettingsPage.none: FadesIn {
-                    RoomPage {
-                        code: root.open;
-                        name: root.open-room.name;
-                        letters: root.open-room.letters;
-                        picture: root.open-room.picture;
-                        count: root.open-room.people;
-                        favorite: root.open-room.favorite;
-                        may-invite: root.may-invite;
-                        may-settings: root.may-settings;
-                        may-leave: root.may-leave;
-                        asks: root.open-room.asks;
-                        filled: Watching.filled;
-                        offline: root.offline;
-                        manage-invites => {
-                            if root.may-invite {
-                                root.go(root.open, SettingsPage.invites);
-                            }
+                    // Home stays while a room's page is open: making all its cards again would hold up the press.
+                    Rectangle {
+                        private property <float> shown: root.at-home ? 1 : 0;
+                        animate shown { duration: root.at-home ? Motion.touch : 0ms; easing: ease-out; }
+                        visible: root.at-home;
+                        // Drawn again only when something in it changes, and not each time the cloth behind it moves. The
+                        // ring changes on the graphics card, where nobody notices, so it's always drawn during one.
+                        cache-rendering-hint: Squares.goes.code == "";
+                        opacity: self.shown;
+                        Home {
+                            rooms: root.rooms;
+                            plan: root.home-plan;
+                            away: Gate.step != GateStep.none;
+                            asks: root.home-asks;
+                            asks-failed: root.home-asks-failed;
+                            earlier: root.home-earlier;
+                            in-room: root.seated ? root.in-room : "";
+                            problem: root.offline;
+                            enter(code) => { root.go(code, SettingsPage.none); }
+                            create => { root.ask-for-room(); }
+                            enter-code => { root.ask-for-code(); }
+                            let-in(id) => { root.let-in(id); }
+                            decline(id) => { root.decline(id); }
                         }
-                        settings => { root.go(root.open, root.may-settings ? SettingsPage.general : SettingsPage.invites); }
-                        mark(favorite) => { root.mark-favorite(favorite); }
-                        leave => { about-rooms.ask-to-leave(); }
-                        sign-out => { signing-out.open(); }
+                    }
+                    if root.open != "" && RoomSettings.page != SettingsPage.none: FadesIn {
+                        RoomSettingsPage {
+                            room: root.open-room;
+                            owner: root.may-settings;
+                            goes(page) => { root.go(root.open, page); }
+                            back => { root.go(root.open, SettingsPage.none); }
+                            asks(what, who) => { about-rooms.ask(what, who); }
+                        }
+                    }
+                    if root.open != "" && RoomSettings.page == SettingsPage.none: FadesIn {
+                        RoomPage {
+                            code: root.open;
+                            name: root.open-room.name;
+                            letters: root.open-room.letters;
+                            picture: root.open-room.picture;
+                            count: root.open-room.people;
+                            favorite: root.open-room.favorite;
+                            may-invite: root.may-invite;
+                            may-settings: root.may-settings;
+                            may-leave: root.may-leave;
+                            asks: root.open-room.asks;
+                            filled: Watching.filled;
+                            offline: root.offline;
+                            manage-invites => {
+                                if root.may-invite {
+                                    root.go(root.open, SettingsPage.invites);
+                                }
+                            }
+                            settings => { root.go(root.open, root.may-settings ? SettingsPage.general : SettingsPage.invites); }
+                            mark(favorite) => { root.mark-favorite(favorite); }
+                            leave => { about-rooms.ask-to-leave(); }
+                            sign-out => { signing-out.open(); }
+                        }
                     }
                 }
+                // The second click of two is never for the page that just came: it's still over where the first one was. The rest
+                // of the page can be used at once.
+                if root.just-came: TouchArea {
+                    z: 2;
+                    x: Pressed.x - self.width / 2;
+                    y: Pressed.y - self.height / 2;
+                    width: 2 * Sizes.drags;
+                    height: self.width;
+                }
+                PageWave { z: 2; }
+                RailHint { z: 2; says: rail.says; bar: rail.x + rail.width; }
             }
-            // The second click of two is never for the page that just came: it's still over where the first one was. The rest
-            // of the page can be used at once.
-            if root.just-came: TouchArea {
-                z: 2;
-                x: Pressed.x - self.width / 2;
-                y: Pressed.y - self.height / 2;
-                width: 2 * Sizes.drags;
-                height: self.width;
-            }
-            PageWave { z: 2; }
-            RailHint { z: 2; says: rail.says; bar: rail.x + rail.width; }
         }
         Entrance {
             private property <bool> crashed: root.reason == Showing.crashed;
@@ -568,6 +572,23 @@ export component AppWindow inherits Window {
         action: @tr("Sign out");
         can-be-undone: true;
         confirmed => { root.sign-out(); }
+    }
+    // Closing the window loses what isn't saved, so it asks, as every other way out does.
+    callback close-anyway();
+    public function may-close() -> bool {
+        if root.unsaved {
+            about-rooms.close-all();
+            closing.open();
+            return false;
+        }
+        true
+    }
+    closing := Dialog {
+        title: @tr("Close Xovê?");
+        effect: @tr("Your changes are lost.");
+        action: @tr("Close");
+        can-be-undone: true;
+        confirmed => { root.close-anyway(); }
     }
     remove-picture := Dialog {
         title: PictureEditor.for-banner ? @tr("Remove your banner?") : @tr("Remove your picture?");

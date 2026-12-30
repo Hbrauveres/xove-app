@@ -144,9 +144,11 @@ export struct TextStyle {
 }
 
 export global Type {
+    // The smallest any words get in a small window.
+    out property <length> least: 11px;
     // The same style, bigger or smaller.
     public pure function sized(style: TextStyle, part: float) -> TextStyle {
-        { family: style.family, size: style.size * part, weight: style.weight, spacing: style.spacing * part }
+        { family: style.family, size: max(style.size * part, min(style.size, root.least)), weight: style.weight, spacing: style.spacing * part }
     }
 
     out property <string> body: "IBM Plex Sans";
@@ -227,6 +229,11 @@ export global Motion {
     out property <duration> touch: 140ms;
     // How long a button says that it did.
     out property <duration> said: 2s;
+    // How long the mouse rests on a button before its name shows; how often the button says it's still there; and when
+    // one that no longer does is gone.
+    out property <duration> hint-waits: 500ms;
+    out property <duration> hint-beat: 250ms;
+    out property <duration> hint-gone: 700ms;
     // Going down under a press is quicker than coming back, so even the shortest click is seen.
     out property <duration> press: 50ms;
     out property <duration> release: 220ms;

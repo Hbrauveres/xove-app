@@ -376,6 +376,8 @@ export component Kit inherits Window {
         Opens { on: root.why != ""; Rectangle { height: 40px; } }
         after-ready := Rectangle { height: 20px; }
     }
+    // At the window's edge, where its name has less room than it needs.
+    IconButton { x: 1244px; y: 600px; name: "Chat tools"; icon: Icons.tiles; clicked => { root.did("tools"); } }
     dialog := Dialog { title: root.asks; action: "Delete room"; confirmed => { root.did("deleted"); } cancelled => { root.did("cancelled"); } }
 
     Above { }

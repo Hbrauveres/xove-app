@@ -289,9 +289,23 @@ fn dress(
         }
         EventResult::Propagate
     });
-    window.window().on_close_requested(move || {
+    let close = Rc::new(move || {
         settled.stop();
         save();
+    });
+    let (weak, last) = (window.as_weak(), close.clone());
+    window.on_close_anyway(move || {
+        last();
+        if let Some(window) = weak.upgrade() {
+            let _ = window.hide();
+        }
+    });
+    let weak = window.as_weak();
+    window.window().on_close_requested(move || {
+        if weak.upgrade().is_some_and(|window| !window.invoke_may_close()) {
+            return CloseRequestResponse::KeepWindowShown;
+        }
+        close();
         CloseRequestResponse::HideWindow
     });
     Some(frame)

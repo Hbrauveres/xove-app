@@ -16,6 +16,14 @@ export component Fades inherits Rectangle {
     visible: self.opacity > 0;
 }
 
+// For what's made when it's needed: inside, `if x.there: Page { }`. It fades out before it's gone, and nothing in it can
+// be used meanwhile.
+export component Stays inherits Fades {
+    out property <bool> there: root.on || root.opacity > 0;
+    @children
+    if !root.on && root.there: TouchArea { }
+}
+
 // The highlight of a list: it glides from one row to the next. The first time, it just fades in where it's needed.
 export component Mark inherits Rectangle {
     in property <bool> on;

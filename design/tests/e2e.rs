@@ -338,3 +338,59 @@ fn a_very_long_question_is_heard_whole_and_leaves_the_dialog_in_the_window() {
     let (at, size) = (panel.absolute_position(), panel.size());
     assert!(at.x >= 0.0 && at.y >= 0.0 && at.x + size.width <= 1280.0 && at.y + size.height <= 720.0);
 }
+
+/// Whether the name of an icon button shows, and where: left, top, right and bottom.
+fn hint(open: &Open) -> Option<[f32; 4]> {
+    let view = ElementHandle::find_by_element_type_name(&open.window, "HintView").next()?;
+    let (at, size) = (view.absolute_position(), view.size());
+    (view.computed_opacity() > 0.0).then_some([at.x, at.y, at.x + size.width, at.y + size.height])
+}
+
+#[test]
+fn an_icon_buttons_name_shows_after_a_short_rest_of_the_mouse() {
+    let open = Open::new();
+    let position = open.at("Chat tools", 0.5, 0.5);
+    open.send(WindowEvent::PointerMoved { position });
+    open.wait(300);
+    assert!(hint(&open).is_none(), "too soon");
+    open.wait(300);
+    let [left, top, right, bottom] = hint(&open).expect("it rested on it");
+    let button = open.at("Chat tools", 0.5, 0.0);
+    assert!(left >= 0.0 && top >= 0.0 && right <= 1280.0, "{left} {right}");
+    assert!(bottom <= button.y || top > button.y, "it's over its button");
+    // It stays for as long as the mouse does.
+    (0..12).for_each(|_| open.wait(250));
+    assert!(hint(&open).is_some());
+    open.send(WindowEvent::PointerMoved {
+        position: LogicalPosition::new(1.0, 700.0),
+    });
+    open.wait(10);
+    assert!(hint(&open).is_none(), "the mouse left");
+}
+
+#[test]
+fn a_press_puts_an_icon_buttons_name_away_until_the_mouse_is_back() {
+    let open = Open::new();
+    let position = open.at("Chat tools", 0.5, 0.5);
+    open.send(WindowEvent::PointerMoved { position });
+    open.wait(600);
+    assert!(hint(&open).is_some());
+    open.click("Chat tools");
+    open.wait(2000);
+    assert!(hint(&open).is_none());
+}
+
+#[test]
+fn a_dialogs_icon_button_shows_its_name_over_the_dialog() {
+    let open = Open::new();
+    open.window.invoke_ask();
+    open.settle();
+    let position = open.at("Close", 0.5, 0.5);
+    open.send(WindowEvent::PointerMoved { position });
+    open.wait(600);
+    assert!(hint(&open).is_some());
+    // The dialog goes with the mouse still on it, and can't say so.
+    open.key(Key::Escape);
+    (0..8).for_each(|_| open.wait(250));
+    assert!(hint(&open).is_none());
+}

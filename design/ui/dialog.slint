@@ -2,6 +2,7 @@ import { Colours, Motion, Sizes, Space, Type } from "tokens.slint";
 import { Button, ButtonKind, IconButton } from "button.slint";
 import { FaceSize, Initials } from "faces.slint";
 import { Floating, Panel } from "floating.slint";
+import { HintView } from "hint.slint";
 import { Icons } from "icons.slint";
 import { Keyboard } from "press.slint";
 import { Toasts, ToastView } from "toast.slint";
@@ -279,6 +280,7 @@ export component Dialog inherits Rectangle {
             }
 
             if Toasts.cards.length > 0: ToastView { }
+            HintView { }
         }
     }
 }
