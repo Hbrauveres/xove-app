@@ -657,7 +657,7 @@ fn everything_someone_does_is_said_and_not_only_the_first_of_it() {
 #[test]
 fn my_two_rows_say_the_same_at_any_moment() {
     let room = There::new();
-    let mut now = now("HUGO screen,LEO screen", &["LEO"]);
+    let mut now = now("LEO screen,HUGO screen", &["LEO"]);
     let watch = |code: &str, sharer: &str| xove_core::room::Watch {
         code: code.into(),
         sharer_code: sharer.into(),
