@@ -19,7 +19,7 @@ use xove_core::{
     api::Api,
     live::Core,
     now::{Link, Now, Opening},
-    room::{Code, Kind, Room},
+    room::{Kind, Room},
     rooms::{Action, MyRoom, Role, in_order},
     status,
 };
