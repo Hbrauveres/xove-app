@@ -1,5 +1,5 @@
 import { Slider } from "slider.slint";
-import { Colours, Sizes, Space, Type } from "tokens.slint";
+import { Colours, Motion, Sizes, Space, Type } from "tokens.slint";
 import { Initials } from "faces.slint";
 import { Icon } from "icon.slint";
 import { Icons, Shape } from "icons.slint";
@@ -66,6 +66,8 @@ component Row inherits Rectangle {
     changed at => { self.mark(); }
 
     private property <color> ink: root.entry.bad ? Colours.bad-words : Colours.text;
+    // Its quieter words light up with it: muted ones are too dim there.
+    private property <color> quiet: root.at ? Colours.text-mid : Colours.text-muted;
     private property <bool> has-mark: root.entry.kind == EntryKind.option || root.entry.icon.lines != "";
     private property <length> text-x: Space.normal + (root.has-mark ? Sizes.icon + Space.normal : 0px);
     private property <length> end-wide: root.entry.kind == EntryKind.toggle ? Sizes.toggle
@@ -74,6 +76,7 @@ component Row inherits Rectangle {
 
     height: root.entry.under != "" ? Sizes.menu-two-lines : root.entry.kind == EntryKind.option ? Sizes.menu-option : root.entry.kind == EntryKind.slider ? Sizes.menu-slider : Sizes.menu-row;
     opacity: root.entry.off ? Sizes.off : 1;
+    animate opacity { duration: Motion.touch; }
 
     accessible-role: list-item;
     accessible-label: root.entry.text;
@@ -108,7 +111,7 @@ component Row inherits Rectangle {
         if root.entry.under != "": Words {
             text: root.entry.under;
             style: Type.small;
-            color: Colours.text-muted;
+            color: root.quiet;
             overflow: elide;
         }
     }
@@ -118,7 +121,7 @@ component Row inherits Rectangle {
         visible: root.entry.value == "" && root.entry.kind != EntryKind.toggle;
         text: root.entry.note;
         style: Type.small;
-        color: Colours.text-muted;
+        color: root.quiet;
     }
 
     Rectangle {
@@ -347,6 +350,8 @@ export component PopMenu inherits Rectangle {
                 root.move(root.usable((root.at < 0 ? root.entries.length : root.at) - 1, -1));
             } else if root.at >= 0 && root.entries[root.at].kind == EntryKind.slider && (event.text == Key.LeftArrow || event.text == Key.RightArrow) {
                 root.asks-level(clamp(root.level + (event.text == Key.RightArrow ? Sizes.menu-step : -Sizes.menu-step), 0, 1));
+            } else if root.at >= 0 && root.entries[root.at].kind == EntryKind.slider && (event.text == Key.Home || event.text == Key.End) {
+                root.asks-level(event.text == Key.End ? 1 : 0);
             } else if event.text == Key.Home {
                 root.move(root.usable(0, 1));
             } else if event.text == Key.End {

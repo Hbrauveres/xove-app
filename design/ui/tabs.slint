@@ -60,6 +60,14 @@ export component Tabs inherits Rectangle {
                 root.ask(root.chosen - 1);
                 return accept;
             }
+            if event.text == Key.Home {
+                root.ask(0);
+                return accept;
+            }
+            if event.text == Key.End {
+                root.ask(root.options.length - 1);
+                return accept;
+            }
             reject
         }
     }

@@ -7,7 +7,7 @@ import { Video } from "room/video.slint";
 import { StageWords } from "room/waiting.slint";
 import { RoomSizes, TileAt, Watching } from "room/watching.slint";
 import { Glass } from "room/controls.slint";
-import { App, Colours, Entry, FadesIn, Icons, Keyboard, Motion, OnStage, Sizes, Space, Squares, Type, Words } from "@design";
+import { App, Colours, Entry, Fades, FadesIn, Icons, Keyboard, Motion, OnStage, Sizes, Space, Squares, Type, Words } from "@design";
 
 // Why the room may not be as it shows. It keeps its words while it leaves.
 component Trouble inherits Glass {
@@ -165,7 +165,10 @@ export component RoomPage inherits Rectangle {
             landed: stage.landed;
             stage: { x: stage.absolute-position.x, y: stage.absolute-position.y, width: stage.width, height: stage.height };
         }
-        if self.switch: FadesIn {
+        Fades {
+            on: parent.switch;
+            // Full screen has it gone at once: the stage is over its place.
+            visible: self.opacity > 0 && !root.filled;
             x: parent.width - self.width;
             y: parent.height - self.height - Sizes.rail-away * root.part;
             width: views.width;

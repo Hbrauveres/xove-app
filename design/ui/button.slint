@@ -10,6 +10,8 @@ export enum ButtonKind { main, plain, live, bad, clear }
 
 export component Button inherits Rectangle {
     in property <string> text;
+    // What a screen reader says, when its words alone don't tell whose it is: it starts with them.
+    in property <string> name: root.text;
     in property <ButtonKind> kind: ButtonKind.plain;
     in property <bool> big;
     // Its width comes from where it is, and words that are too long for it are cut with "…".
@@ -40,7 +42,7 @@ export component Button inherits Rectangle {
     forward-focus: press;
 
     accessible-role: button;
-    accessible-label: root.text;
+    accessible-label: root.name;
     accessible-enabled: !root.off;
     accessible-action-default => { press.act(); }
 
@@ -216,6 +218,8 @@ export component Dismiss inherits Rectangle {
 // A small button, for a row of them or beside a name.
 export component Pill inherits Rectangle {
     in property <string> text;
+    // What a screen reader says, when its words alone don't tell whose it is: it starts with them.
+    in property <string> name: root.text;
     in property <bool> can-be-on;
     in property <bool> on;
     in property <bool> off;
@@ -235,7 +239,7 @@ export component Pill inherits Rectangle {
     forward-focus: press;
 
     accessible-role: button;
-    accessible-label: root.text;
+    accessible-label: root.name;
     accessible-enabled: !root.off;
     accessible-checkable: root.can-be-on;
     accessible-checked: root.on;

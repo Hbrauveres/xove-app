@@ -804,9 +804,13 @@ fn long_names_and_many_members_keep_their_buttons_in_the_smallest_window() {
         .map(|name| (name.as_str(), Role::Moderator))
         .collect();
     xove.members(&people);
-    let rows: Vec<_> = all(&xove.window, "Remove").collect();
+    let removes = |name: &String| all(&xove.window, &format!("Remove {name}")).next();
+    let rows: Vec<_> = names
+        .iter()
+        .filter_map(|name| Some((name, removes(name)?)))
+        .collect();
     assert!(rows.len() > 5, "those that fit");
-    for (name, remove) in names.iter().zip(rows) {
+    for (name, remove) in rows {
         let role = all(&xove.window, &format!("{name}'s role: Moderator"))
             .next()
             .unwrap();
@@ -820,15 +824,12 @@ fn long_names_and_many_members_keep_their_buttons_in_the_smallest_window() {
 }
 
 #[test]
-#[ignore = "to fix: ROOMS-F16"]
 fn a_screen_reader_hears_whom_each_button_of_a_list_is_about() {
     let xove = Xove::new(vec![mine("ONE", Role::Owner)]);
     xove.goes("ONE", SettingsPage::Members);
     xove.members(&[("Ana", Role::Owner), ("Leo", Role::Member), ("Lia", Role::Member)]);
-    let says: Vec<_> = all(&xove.window, "Remove")
-        .map(|one| one.accessible_description())
-        .collect();
-    assert_eq!(says, [Some("Leo".into()), Some("Lia".into())]);
+    assert!(xove.there("Remove Leo") && xove.there("Remove Lia"));
+    assert!(!xove.there("Remove") && !xove.there("Remove Ana"));
 }
 
 #[test]
@@ -853,22 +854,13 @@ fn a_message_with_many_lines_stays_in_its_row() {
     assert!(tallest <= row.size().height, "{tallest} in {}", row.size().height);
 }
 #[test]
-#[ignore = "to fix: ROOMS-F17"]
 fn a_question_about_a_room_with_a_long_name_is_whole() {
     let name = "Sexta-feira de filmes e jogos";
     let xove = Xove::new(vec![mine(name, Role::Owner)]);
     xove.general(name);
     xove.press("Delete the room…");
-    let words = ElementQuery::from_root(&xove.window)
-        .match_inherits("Dialog")
-        .match_descendants()
-        .match_inherits("Words")
-        .find_all();
-    let title = words
-        .iter()
-        .map(|one| one.size())
-        .max_by(|one, other| one.height.total_cmp(&other.height));
-    let title = title.unwrap();
+    let title = ElementHandle::find_by_element_id(&xove.window, "Dialog::question");
+    let title = title.map(|one| one.size()).next().unwrap();
     assert!(title.width >= 337.0 || title.height > 30.0, "{title:?}");
 }
 
@@ -892,8 +884,10 @@ fn an_invite_by_someone_else_can_be_revoked_but_not_copied() {
         row("2", "", ""),
     ])));
     settle();
-    assert_eq!(all(&xove.window, "Revoke").count(), 2);
-    assert_eq!(all(&xove.window, "Copy link").count(), before + 1);
+    let one = |name: &str| all(&xove.window, name).count() == 1;
+    assert!(one("Revoke K7Q2-PX9M") && one(&format!("Revoke an invite by {}", "W".repeat(32))));
+    assert!(one("Copy link of K7Q2-PX9M"));
+    assert_eq!(all(&xove.window, "Copy link").count(), before);
 }
 
 const MINE: &str = r#"{"id":"1","code":"K7Q2PX9M","state":"OPEN","by":null,"madeAt":"2026-12-28T10:00:00Z",

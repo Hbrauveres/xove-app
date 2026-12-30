@@ -144,7 +144,6 @@ fn a_slider_that_is_off_keeps_its_value() {
 }
 
 #[test]
-#[ignore = "to fix: DESIGN-F5"]
 fn a_copy_button_keeps_its_width_when_it_says_copied() {
     let open = Open::new();
     let (before, link) = (
@@ -183,7 +182,6 @@ fn a_problem_that_is_always_there_opens_its_place_little_by_little() {
 }
 
 #[test]
-#[ignore = "to fix: DESIGN-F3"]
 fn a_problem_made_only_when_there_is_one_also_opens_little_by_little() {
     let open = Open::moving(MotionPreference::NoPreference);
     let first = open.window.get_under_made();
@@ -213,7 +211,6 @@ fn what_opens_under_a_tab_turned_on_and_off_fast_ends_closed() {
 }
 
 #[test]
-#[ignore = "to fix: DESIGN-F6"]
 fn every_piece_goes_off_little_by_little() {
     let open = Open::moving(MotionPreference::NoPreference);
     let seen = || {
@@ -241,6 +238,10 @@ fn tabs_answer_the_mouse_and_the_arrows_and_stop_at_the_ends() {
     open.key(Key::RightArrow);
     open.key(Key::LeftArrow);
     assert_eq!(open.did(), ["part 2", "part 1"]);
+    open.key(Key::Home);
+    open.key(Key::Home);
+    open.key(Key::End);
+    assert_eq!(open.did(), ["part 0", "part 2"]);
     open.window.set_off(true);
     open.settle();
     open.click("General");
@@ -275,7 +276,6 @@ fn a_role_opens_its_menu_only_when_there_is_something_to_choose() {
 }
 
 #[test]
-#[ignore = "to fix: DESIGN-F28"]
 fn a_role_that_goes_off_while_its_menu_is_open_changes_nothing() {
     let open = Open::new();
     open.click("Rafa's role: Member");
@@ -305,6 +305,22 @@ fn a_dialog_asked_for_many_times_is_one_and_answers_once() {
         (open.did(), open.there("Delete room")),
         (vec!["deleted".to_owned()], false)
     );
+}
+
+#[test]
+fn a_question_too_long_for_one_line_goes_on_to_another() {
+    let open = Open::new();
+    let tall = |asks: &str| {
+        open.window.set_asks(asks.into());
+        open.window.invoke_ask();
+        open.settle();
+        let tall = open.piece(asks).size().height;
+        open.key(Key::Escape);
+        tall
+    };
+    let one = tall("Delete Sofá?");
+    let two = tall("Transfer Noite de Jogos to Mariana Albuquerque?");
+    assert!(two > one + 10.0, "{one} {two}");
 }
 
 #[test]

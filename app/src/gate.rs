@@ -1115,7 +1115,11 @@ pub mod tests {
             // A no is said; a yes takes them off the list.
             screen.invoke_revoke("2".into());
             until("the no", || xove.toast() == "Someone already used this invite.").await;
-            press(window, "Let in").await;
+            press(
+                window,
+                &format!("Let in {}", screen.get_asks().row_data(0).unwrap().name),
+            )
+            .await;
             until("nobody waits", || screen.get_asks().row_count() == 0).await;
             ANSWERED.store(false, SeqCst);
 

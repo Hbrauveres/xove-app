@@ -146,13 +146,15 @@ export component GatePage inherits Rectangle {
                 off: Gate.busy;
                 edited => { Gate.failed = Gate.message-wrong(Gate.message); }
             }
-            if Gate.failed != "": Problem { text: Gate.failed; }
-            HorizontalLayout {
-                spacing: Space.snug;
-                Button { horizontal-stretch: 1; text: @tr("Back to Home"); kind: root.wrong ? ButtonKind.main : ButtonKind.plain; clicked => { root.home(); } }
-                if Gate.step == GateStep.mine: Button { horizontal-stretch: 1; text: @tr("Open room"); kind: ButtonKind.main; clicked => { Gate.enter-mine(); } }
-                if Gate.step == GateStep.invite: Button { horizontal-stretch: 1; text: @tr("Open room"); kind: ButtonKind.main; off: Gate.busy; clicked => { Gate.go-in(); } }
-                if Gate.step == GateStep.door: Button { horizontal-stretch: 1; text: @tr("Request access"); kind: ButtonKind.main; off: Gate.busy; clicked => { Gate.ask(); } }
+            VerticalLayout {
+                Problem { text: Gate.failed; under: Space.normal * App.part; }
+                HorizontalLayout {
+                    spacing: Space.snug;
+                    Button { horizontal-stretch: 1; text: @tr("Back to Home"); kind: root.wrong ? ButtonKind.main : ButtonKind.plain; clicked => { root.home(); } }
+                    if Gate.step == GateStep.mine: Button { horizontal-stretch: 1; text: @tr("Open room"); kind: ButtonKind.main; clicked => { Gate.enter-mine(); } }
+                    if Gate.step == GateStep.invite: Button { horizontal-stretch: 1; text: @tr("Open room"); kind: ButtonKind.main; off: Gate.busy; clicked => { Gate.go-in(); } }
+                    if Gate.step == GateStep.door: Button { horizontal-stretch: 1; text: @tr("Request access"); kind: ButtonKind.main; off: Gate.busy; clicked => { Gate.ask(); } }
+                }
             }
         }
     }

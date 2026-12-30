@@ -40,7 +40,6 @@ fn piece(window: &AppWindow, name: &str) -> ElementHandle {
 }
 
 #[test]
-#[ignore = "to fix: DESIGN-F1"]
 fn a_slider_is_as_big_as_the_buttons_beside_it_at_the_smallest_window() {
     let window = of(1280.0, 720.0);
     press(&window, "Create a room");
@@ -52,7 +51,6 @@ fn a_slider_is_as_big_as_the_buttons_beside_it_at_the_smallest_window() {
 }
 
 #[test]
-#[ignore = "to fix: DESIGN-F17"]
 fn no_two_buttons_of_home_have_the_same_spoken_name() {
     let window = of(1280.0, 720.0);
     let ask = |id: &str, name: &str| HomeAsk {

@@ -1,6 +1,6 @@
 // A room's settings: their menu on the left, and General or Members.
-import { InvitesPage } from "invites.slint";
-import { App, Body, Button, ButtonKind, Colours, Count, Entry, EntryKind, Face, FadesIn, Field, IconButton, IconButtonKind, Icons, Icon, Pill, Press, Problem, RailRoom, RoleChip, Scrolls, Sizes, Space, Toggle, Type, Words } from "@design";
+import { InvitesPage, NotRead } from "invites.slint";
+import { App, Body, Button, ButtonKind, Colours, Count, Entry, EntryKind, Face, Fades, FadesIn, Field, IconButton, IconButtonKind, Icons, Icon, Pill, Press, Problem, RailRoom, RoleChip, Scrolls, Sizes, Space, Toggle, Type, Words } from "@design";
 
 export enum SettingsPage { none, general, members, invites }
 
@@ -184,13 +184,7 @@ component Members inherits VerticalLayout {
         Rectangle { width: Sizes.member-remove; }
     }
     Rectangle { height: Sizes.line; background: Colours.line; }
-    if RoomSettings.members-failed != "": HorizontalLayout {
-        alignment: start;
-        spacing: Space.normal;
-        padding-top: Space.normal;
-        VerticalLayout { alignment: center; Words { text: RoomSettings.members-failed; style: Type.field; color: Colours.text-mid; accessible-role: text; accessible-label: self.text; } }
-        Button { text: @tr("Try again"); clicked => { RoomSettings.read-members(); } }
-    }
+    NotRead { text: RoomSettings.members-failed; above: Space.normal; again => { RoomSettings.read-members(); } }
     for one in RoomSettings.members: FadesIn {
         height: Sizes.member-row * App.part + Sizes.line;
         accessible-role: groupbox;
@@ -238,7 +232,7 @@ component Members inherits VerticalLayout {
                 alignment: end;
                 VerticalLayout {
                     alignment: center;
-                    if !one.owner: Pill { text: @tr("Remove"); off: RoomSettings.busy-with != ""; clicked => { root.asks(Asks.remove, one); } }
+                    if !one.owner: Pill { text: @tr("Remove"); name: @tr("Remove {}", one.name); off: RoomSettings.busy-with != ""; clicked => { root.asks(Asks.remove, one); } }
                 }
             }
         }
@@ -278,7 +272,8 @@ export component RoomSettingsPage inherits Rectangle {
             Words { text: root.general ? @tr("General") : root.page == SettingsPage.members ? @tr("Members") : @tr("Invites"); style: Type.sized(Type.title, App.part); horizontal-alignment: left; accessible-role: text; accessible-label: self.text; }
             Rectangle { horizontal-stretch: 1; }
             // They're there only with something to save.
-            if root.general && (RoomSettings.changed-it || RoomSettings.saving): FadesIn {
+            to-save := Fades {
+                on: root.general && (RoomSettings.changed-it || RoomSettings.saving);
                 HorizontalLayout {
                     spacing: Space.snug;
                     VerticalLayout {
@@ -295,7 +290,7 @@ export component RoomSettingsPage inherits Rectangle {
                     }
                     VerticalLayout {
                         alignment: center;
-                        Button { text: @tr("Save"); kind: ButtonKind.main; off: RoomSettings.saving || RoomSettings.name-wrong(RoomSettings.name) != ""; clicked => { RoomSettings.save(); } }
+                        Button { text: @tr("Save"); kind: ButtonKind.main; off: RoomSettings.saving || RoomSettings.name-wrong(RoomSettings.name) != ""; clicked => { if to-save.on { RoomSettings.save(); } } }
                     }
                 }
             }

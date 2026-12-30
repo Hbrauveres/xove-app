@@ -817,7 +817,7 @@ pub mod tests {
             // Someone is taken out, and the list is read again when it changes.
             settings_of("MINE", SettingsPage::Members);
             until("the members", || screen.get_members().row_count() == 2).await;
-            press(&window, "Remove").await;
+            press(&window, "Remove Rafa").await;
             until("the question", || there(&window, "Remove Rafa from MINE?")).await;
             press(&window, "Remove").await;
             until("they're out", || screen.get_members().row_count() == 1).await;

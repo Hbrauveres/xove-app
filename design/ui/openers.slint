@@ -65,6 +65,11 @@ export component RoleChip inherits Rectangle {
     in property <bool> off;
     callback chosen(id: string);
     private property <bool> opens: root.entries.length > 0;
+    changed off => {
+        if root.off {
+            menu.close();
+        }
+    }
 
     height: Sizes.role;
     min-width: inside.preferred-width;
@@ -97,7 +102,13 @@ export component RoleChip inherits Rectangle {
         Words { text: root.role; style: Type.small; }
         if root.opens: VerticalLayout {
             alignment: center;
-            Icon { shape: Icons.chevron-down; size: Sizes.role-arrow; color: Colours.text-mid; }
+            Icon {
+                shape: Icons.chevron-down;
+                size: Sizes.role-arrow;
+                color: Colours.text-mid;
+                transform-rotation: menu.is-open ? 180deg : 0deg;
+                animate transform-rotation { duration: Motion.flip; easing: ease-in-out-quad; }
+            }
         }
     }
     press := Press { off: root.off || !root.opens; corner: root.height / 2; done => { menu.open(); } }
@@ -113,12 +124,21 @@ export component RoleChip inherits Rectangle {
 export component Problem inherits Rectangle {
     in property <string> text;
     private property <string> last;
+    // How far what's under it is. It opens with its place.
+    in property <length> under;
+    // One that's made with its words opens too.
+    private property <float> made: 0;
     private property <bool> open: root.text != "";
-    height: root.open ? words.preferred-height + Space.small : 0px;
-    opacity: root.open ? 1 : 0;
+    private property <length> tall: root.open ? words.preferred-height + Space.small + root.under : 0px;
+    private property <float> seen: root.open ? 1 : 0;
+    height: root.tall * root.made;
+    opacity: root.seen * root.made;
     clip: true;
-    animate height, opacity { duration: Motion.arrive; easing: ease-out; }
-    init => { root.last = root.text; }
+    animate tall, seen, made { duration: Motion.arrive; easing: ease-out; }
+    init => {
+        root.last = root.text;
+        root.made = 1;
+    }
     // It keeps its words until it's closed.
     changed text => {
         if root.text != "" {

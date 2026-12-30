@@ -50,6 +50,7 @@ export component Toggle inherits Rectangle {
     width: Sizes.toggle * root.part;
     height: Sizes.toggle-tall * root.part;
     opacity: root.off ? Sizes.off : 1;
+    animate opacity { duration: Motion.touch; }
     border-radius: self.height / 2;
     forward-focus: press;
 
