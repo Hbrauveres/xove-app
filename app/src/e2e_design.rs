@@ -114,7 +114,7 @@ fn the_buttons_of_a_page_grow_with_the_window_as_its_words_do() {
 fn a_video_that_cant_be_reached_is_said_without_the_programs_own_error() {
     let window = of(1280.0, 720.0);
     let why = "signal failure: ws failure: HTTP error: 503";
-    crate::room::say_video(&window, &Video::NotReached(why.into()));
+    crate::room::say_video(&window, None, &Video::NotReached(why.into()));
     let said = Watching::get(&window).get_problem();
     assert!(!said.is_empty() && !said.contains("signal failure"), "{said}");
 }

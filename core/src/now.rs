@@ -120,6 +120,14 @@ pub enum Seat {
     Unknown,
 }
 
+/// Something about a seat that failed: only that room's page says it.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct SeatProblem {
+    pub room: Code,
+    /// Safe to show.
+    pub why: String,
+}
+
 /// The connection to the API's events.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub enum Link {
@@ -155,8 +163,14 @@ pub struct Now {
     pub seat: Seat,
     /// What goes on in it. Only with a seat.
     pub room: Option<Room>,
-    /// Why the last thing I asked about my seat failed, safe to show.
-    pub seat_problem: Option<String>,
+    /// Why the last thing I asked about my seat failed.
+    pub seat_problem: Option<SeatProblem>,
+    /// The room I asked to go out of. Until the API answers, my seat or my place there is still mine for it.
+    pub leaving: Option<Code>,
+    /// I took the seat held for me, and the API hasn't answered yet.
+    pub accepting: bool,
+    /// My seat shows as mine, but the API hasn't given it back yet: it lost it, or I may have been moved.
+    pub unconfirmed: bool,
     /// When the next try to connect is. None during a try, and while connected.
     pub again: Option<Instant>,
     /// It connected once, so there's something to show, whatever happens to the connection later.
@@ -336,6 +350,7 @@ impl Now {
         self.wants
             .as_ref()
             .filter(|room| self.at.as_ref() == Some(room) && self.seat == Seat::In)
+            .filter(|room| self.leaving.as_ref() != Some(room))
     }
 
     /// The banner as the API has it after I changed it. Nothing comes to say so.

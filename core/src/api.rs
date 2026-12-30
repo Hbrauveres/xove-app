@@ -31,6 +31,9 @@ const LARGEST_ORIGINAL: usize = 64 * 1024 * 1024;
 /// A whole photo goes as fast as the person's connection takes it.
 pub(crate) const PHOTO: Duration = Duration::from_secs(90);
 
+/// A no that brings no words of its own.
+const NOT_SAID: &str = "Xovê couldn't do this. Try again.";
+
 /// Why a call failed. It never carries an address, a session or a token.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum Problem {
@@ -297,7 +300,7 @@ pub(crate) async fn answered(answer: reqwest::Result<Response>) -> Result<Respon
         StatusCode::TOO_MANY_REQUESTS => Err(Problem::TooMany),
         _ if status.is_client_error() => Err(Problem::Refused(match answer.json::<Said>().await {
             Ok(said) => said.detail,
-            Err(_) => format!("The API refused it ({})", status.as_u16()),
+            Err(_) => NOT_SAID.into(),
         })),
         _ => Err(Problem::NotReached),
     }
@@ -488,7 +491,7 @@ pub(crate) mod tests {
             Problem::SignedOut,
             Problem::TooMany,
             Problem::Refused("No offer: it ran out".into()),
-            Problem::Refused("The API refused it (403)".into()),
+            Problem::Refused(NOT_SAID.into()),
             Problem::NotReached,
             Problem::NotReached,
         ] {

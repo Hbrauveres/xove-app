@@ -408,6 +408,7 @@ export component AppWindow inherits Window {
                 }
                 if root.open != "" && RoomSettings.page == SettingsPage.none: FadesIn {
                     RoomPage {
+                        code: root.open;
                         name: root.open-room.name;
                         letters: root.open-room.letters;
                         picture: root.open-room.picture;

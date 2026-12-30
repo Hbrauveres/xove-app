@@ -23,7 +23,7 @@ use std::{
 use tokio::sync::watch;
 use xove_core::{
     live,
-    now::{Link, Now, Seat},
+    now::{Link, Now, Seat, SeatProblem},
     status::Video,
 };
 
@@ -183,6 +183,12 @@ fn close_menus(window: &AppWindow) {
     let floating = Floating::get(window);
     floating.set_close_menu(floating.get_close_menu() + 1);
     settle();
+}
+
+/// What the API said no to, and in which room.
+fn no(room: &str, why: &str) -> Option<SeatProblem> {
+    let (room, why) = (room.into(), why.into());
+    Some(SeatProblem { room, why })
 }
 
 /// Out of every room.
@@ -360,10 +366,51 @@ fn joining_says_so_everywhere_and_a_no_is_said_with_the_button_back() {
     assert_eq!(both("Joining"), (2, false));
     let mine: Vec<_> = room.watching().get_me().lines.iter().collect();
     assert_eq!(mine, ["Joining"]);
-    (now.wants, now.seat_problem) = (None, Some("You were removed from this room.".into()));
+    (now.wants, now.seat_problem) = (None, no("SOFA", "You were removed from this room."));
     room.show(&now);
     assert_eq!(both("Join room"), (2, true));
     assert!(room.says("You were removed from this room."));
+}
+
+#[test]
+fn joining_that_takes_long_can_be_cancelled() {
+    let (room, mut now) = (There::new(), out());
+    for (total, joins) in [(20, "Join room"), (1, "Join queue")] {
+        room.look(&mut now, "", &["BIA"], [total, 0]);
+        now.wants = Some("SOFA".into());
+        room.show(&now);
+        assert!(
+            room.says("Joining") && !room.says("Cancel"),
+            "most of the time it's quick"
+        );
+        let early = std::rc::Rc::new(std::cell::Cell::new(false));
+        let told = early.clone();
+        room.watching().on_take_back(move || told.set(true));
+        // It has just opened: someone who presses Join again, right there, doesn't cancel it.
+        for _ in 0..8 {
+            mock_elapsed_time(Duration::from_millis(50));
+            slint::platform::update_timers_and_animations();
+        }
+        click(&room.window, "Cancel", PointerEventButton::Left);
+        assert!(!early.get() && room.says("Joining"));
+        settle();
+        let taken_back = std::rc::Rc::new(std::cell::Cell::new(false));
+        let told = taken_back.clone();
+        room.watching().on_take_back(move || told.set(true));
+        click(&room.window, "Cancel", PointerEventButton::Left);
+        assert!(taken_back.get());
+        // What the core says while the API still answers.
+        now.leaving = now.wants.clone();
+        room.show(&now);
+        assert!(!room.says("Cancel") && !room.says("Joining") && room.says(joins));
+        // The keyboard goes on from there.
+        let entered = std::rc::Rc::new(std::cell::Cell::new(0));
+        let count = entered.clone();
+        room.watching().on_enter(move || count.set(count.get() + 1));
+        key(&room.window, Key::Return);
+        assert_eq!(entered.get(), 1, "{joins}");
+        (now.wants, now.leaving) = (None, None);
+    }
 }
 
 #[test]
@@ -376,7 +423,7 @@ fn trying_another_room_keeps_the_one_im_in_until_its_answered() {
     let heard = room.heard();
     assert_eq!(heard.len(), 2);
     // Refused, I'm still where I was.
-    now.seat_problem = Some("No.".into());
+    now.seat_problem = no("SOFA", "No.");
     room.show(&now);
     assert!(room.says("Join room") && room.says("No."));
     assert_eq!(room.heard(), heard);
@@ -463,11 +510,10 @@ fn a_lost_connection_is_said_in_the_room_too() {
 }
 
 #[test]
-#[ignore = "to fix: PEOPLE-F3"]
 fn why_one_room_said_no_isnt_said_in_another() {
     let (room, mut now) = (There::new(), out());
     now.rooms.push(crate::rooms::tests::room("OTHER"));
-    now.seat_problem = Some("You were removed from this room.".into());
+    now.seat_problem = no("SOFA", "You were removed from this room.");
     room.look(&mut now, "", &["BIA"], [20, 0]);
     assert!(room.says("You were removed from this room."));
     room.window.set_open("OTHER".into());
@@ -476,13 +522,14 @@ fn why_one_room_said_no_isnt_said_in_another() {
 }
 
 #[test]
-#[ignore = "to fix: PEOPLE-F4"]
 fn trouble_with_the_video_of_my_room_isnt_said_over_one_i_only_look_into() {
     let (room, mut now) = (There::new(), out());
     room.look(&mut now, "BIA screen", &["BIA"], [20, 0]);
-    room::say_video(&room.window, &Video::TakenOver);
-    settle();
-    assert!(!room.says("Joined from another Xovê"));
+    for (whose, said) in [("OTHER", false), ("SOFA", true)] {
+        room::say_video(&room.window, Some(whose), &Video::TakenOver);
+        settle();
+        assert_eq!(room.says("Joined from another Xovê"), said, "{whose}");
+    }
 }
 
 #[test]
@@ -491,7 +538,7 @@ fn what_the_video_server_answers_is_never_shown_as_it_is() {
     room.show(&now("BIA screen", &["BIA"]));
     let why =
         "engine: signal failure: ws failure: wss://rtc.example.test/rtc?access_token=[token] HTTP error: 503";
-    room::say_video(&room.window, &Video::NotReached(why.into()));
+    room::say_video(&room.window, Some("SOFA"), &Video::NotReached(why.into()));
     settle();
     let shown = room.watching().get_problem();
     assert!(
@@ -501,7 +548,6 @@ fn what_the_video_server_answers_is_never_shown_as_it_is() {
 }
 
 #[test]
-#[ignore = "to fix: PEOPLE-F6"]
 fn without_an_answer_the_column_doesnt_say_nobody_is_there() {
     let (room, mut now) = (There::new(), out());
     room.asks(&mut now);
@@ -510,7 +556,6 @@ fn without_an_answer_the_column_doesnt_say_nobody_is_there() {
 }
 
 #[test]
-#[ignore = "to fix: PEOPLE-F7"]
 fn a_look_that_failed_is_asked_again() {
     let (room, mut now) = (There::new(), out());
     room.asks(&mut now);
@@ -523,7 +568,6 @@ fn a_look_that_failed_is_asked_again() {
 }
 
 #[test]
-#[ignore = "to fix: PEOPLE-F8"]
 fn how_loud_i_made_someone_isnt_there_for_the_next_account() {
     let room = There::new();
     room.show(&now("BIA screen", &["BIA"]));
@@ -549,7 +593,6 @@ fn from_outside_the_people_dont_look_as_if_they_could_be_pressed() {
 }
 
 #[test]
-#[ignore = "to fix: PEOPLE-F10"]
 fn the_keyboard_stays_on_what_folds_the_names() {
     let room = There::new();
     room.show(&now("", &["BIA"]));
@@ -560,7 +603,6 @@ fn the_keyboard_stays_on_what_folds_the_names() {
 }
 
 #[test]
-#[ignore = "to fix: PEOPLE-F11"]
 fn long_names_on_the_stage_stay_beside_the_people() {
     let (room, mut now) = (There::new(), out());
     let long = ["B", "L", "R"].map(|letter| format!("{letter}{}", "A".repeat(31)));
@@ -612,7 +654,6 @@ fn a_menu_stays_open_when_its_person_starts_to_share() {
 }
 
 #[test]
-#[ignore = "to fix: PEOPLE-F16"]
 fn alone_and_sharing_the_room_doesnt_count_nobody() {
     let room = There::new();
     room.show(&now("HUGO screen", &[]));
@@ -631,7 +672,6 @@ fn sharing_alone_shows_me_my_own_screen_in_silence() {
 }
 
 #[test]
-#[ignore = "to fix: PEOPLE-F17"]
 fn leaving_the_queue_is_said_before_the_api_answers() {
     let (room, mut now) = (There::new(), out());
     (now.at, now.wants) = (Some("SOFA".into()), Some("SOFA".into()));
@@ -639,9 +679,28 @@ fn leaving_the_queue_is_said_before_the_api_answers() {
     room.look(&mut now, "", &["BIA", "LEO"], [2, 2]);
     assert!(room.says("Leave queue") && room.says("Position 2 in queue"));
     // What the core says from the press on.
-    now.wants = None;
+    (now.wants, now.leaving) = (None, Some("SOFA".into()));
     room.show(&now);
-    let still =
-        find(&room.window, "Leave queue").is_some_and(|button| button.accessible_enabled() == Some(true));
-    assert!(!still);
+    assert!(!room.says("Leave queue") && room.says("Join queue") && room.says("Sofá is full"));
+}
+
+#[test]
+fn a_held_seat_answers_the_press_before_the_api_does() {
+    let (room, mut now) = (There::new(), out());
+    (now.at, now.wants) = (Some("SOFA".into()), Some("SOFA".into()));
+    now.seat = Seat::Offered { seconds: 30 };
+    room.look(&mut now, "", &["BIA", "LEO"], [2, 1]);
+    now.accepting = true;
+    room.show(&now);
+    let off = |name: &str| {
+        let mut all = ElementHandle::find_by_accessible_label(&room.window, name).peekable();
+        all.peek().is_some() && all.all(|one| one.accessible_enabled() == Some(false))
+    };
+    assert!(
+        off("Joining") && !off("Decline") && !room.says("Join room"),
+        "there's a way out"
+    );
+    (now.accepting, now.wants, now.leaving) = (false, None, Some("SOFA".into()));
+    room.show(&now);
+    assert!(!room.says("Decline") && room.says("Join queue"));
 }

@@ -63,7 +63,7 @@ pub fn seat_line(now: &Now) -> String {
     };
     match &now.seat_problem {
         None => seat,
-        Some(why) => format!("{seat}. {why}"),
+        Some(problem) => format!("{seat}. {}", problem.why),
     }
 }
 

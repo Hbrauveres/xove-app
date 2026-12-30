@@ -67,6 +67,7 @@ use xove_core::{
     api::Api,
     live::{self, Core},
     now::Now,
+    room::Code,
     sign_in,
     status::{self, Video},
 };
@@ -282,7 +283,7 @@ fn app(
     let video = match setting("XOVE_LIVEKIT_TOKEN") {
         Some(token) => {
             let address = addresses.livekit.to_string();
-            let mut show = show_video(window.as_weak());
+            let mut show = show_video(window.as_weak(), None);
             // Not mine as far as the API knows, so the core isn't told of it.
             let tell = move |video, _| show(video);
             work.spawn(async move {
@@ -350,7 +351,6 @@ async fn video_with_seat(
     window: Weak<AppWindow>,
 ) {
     let mut news = core.now();
-    let mut show = show_video(window);
     loop {
         let room = tokio::select! {
             seated = news.wait_for(|now| now.seated_in().is_some()) => match seated {
@@ -359,6 +359,7 @@ async fn video_with_seat(
             },
             () = closed(closing.clone()) => return,
         };
+        let mut show = show_video(window.clone(), Some(room.clone()));
         let there = |now: &Now| now.seated_in() == Some(&room);
         let mut until = news.clone();
         let left = async {
@@ -393,12 +394,14 @@ async fn video_with_seat(
     }
 }
 
-fn show_video(window: Weak<AppWindow>) -> impl FnMut(Video) {
+/// Without a room, it's the one of a test token.
+fn show_video(window: Weak<AppWindow>, room: Option<Code>) -> impl FnMut(Video) {
     let mut last = String::new();
     move |video| {
         let line = status::video_line(&video);
         log("Video server", &line, &mut last);
-        let _ = window.upgrade_in_event_loop(move |window| room::say_video(&window, &video));
+        let room = room.clone();
+        let _ = window.upgrade_in_event_loop(move |window| room::say_video(&window, room.as_deref(), &video));
     }
 }
 
