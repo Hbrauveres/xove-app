@@ -291,7 +291,8 @@ impl Inside {
             if many {
                 state.view.show_all(&streams.unwrap_or_default());
             } else {
-                state.view.show_one();
+                let me = state.my_code().to_owned();
+                state.view.show_one(&me);
             }
         });
         watching.on_show_all(all);
@@ -642,7 +643,7 @@ impl Inside {
             };
             outside::people(now, room, &line)
         } else {
-            People::of(now, state.view.main())
+            People::of(now, state.main())
         };
         self.say(&watching, state, &all, looks);
         let People { live, others, me } = all;
@@ -798,7 +799,8 @@ impl Inside {
             if other == *one {
                 return;
             }
-            state.view.swap(one, &other);
+            let me = state.my_code().to_owned();
+            state.view.swap(one, &other, &me);
         }
         self.glide(window, Duration::ZERO);
         self.follow();
@@ -977,7 +979,7 @@ impl Inside {
     fn big_row(&self, state: &State, stream: &Stream, place: usize) -> BigStream {
         let which = Which::from(stream);
         let sound = state.sounds_of(&id(&which)).remove(0);
-        let mine = state.view.main() == Some(&which);
+        let mine = state.main() == Some(&which);
         let my_code = state.my_code();
         let watching = state
             .now
@@ -1133,7 +1135,7 @@ impl Inside {
             changed
         });
         if let Some(room) = state.room.clone().filter(|_| state.now.link == Link::Live) {
-            let watch = (room, state.view.main().cloned());
+            let watch = (room, state.main().cloned());
             if state.told.as_ref() != Some(&watch) {
                 state.told = Some(watch.clone());
                 let _ = self.0.tell.send(watch);
@@ -1163,7 +1165,7 @@ impl Inside {
             return;
         };
         let state = self.0.state.borrow();
-        let first = state.view.main();
+        let first = state.main();
         let size = first.and_then(|which| self.0.screen.size(which));
         let now = size.map_or(String::new(), |[wide, tall]| format!("{}p", wide.min(tall)));
         Watching::get(&window).set_quality_now(now.into());
@@ -1297,9 +1299,14 @@ impl State {
         self.now.me.as_ref().map_or("", |me| me.code.as_str())
     }
 
-    /// Whose sound comes by itself: whoever is on the stage, or first of those side by side.
+    /// Whose sound comes by itself: whoever is on the stage, or first of those side by side, but me.
     fn heard(&self) -> Option<&str> {
-        self.view.main().map(|which| which.code.as_str())
+        self.main().map(|which| which.code.as_str())
+    }
+
+    /// The one the others see me watch.
+    fn main(&self) -> Option<&Which> {
+        self.view.main(self.my_code())
     }
 
     /// What a stream's sound button is about. Someone who shares one thing has their voice in it too.
