@@ -624,6 +624,7 @@ impl Inside {
         } else if !page.is_empty() {
             state.outside.ask(&state.now);
         }
+        state.outside.count_me(&state.now);
         // I can be in one room, and hear it, while I look into another.
         let mine = state.streams().to_vec();
         state.view = std::mem::take(&mut state.view).after(&mine);
