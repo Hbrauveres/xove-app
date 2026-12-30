@@ -146,7 +146,7 @@ fn two_quick_clicks_on_a_card_open_its_room_and_never_join_it() {
         let cards: Vec<_> = now
             .rooms
             .iter()
-            .flat_map(|room| open.all(&format!("Enter {}", room.code)))
+            .flat_map(|room| open.all(&format!("Open {}", room.code)))
             .map(|card| Open::sides(&card))
             .collect();
         watching.set_looks(true);
@@ -196,7 +196,7 @@ fn the_room_i_am_changing_to_is_not_marked_as_mine_before_the_api_lets_me_in() {
         bar.unwrap().contains("You are here")
     };
     assert!(!here("ROOM01"), "the seat I have is still in the other one");
-    assert!(open.says("Enter ROOM01") && !open.says("Return to ROOM01"));
+    assert!(open.says("Open ROOM01") && !open.says("Return to ROOM01"));
 }
 
 #[test]
@@ -234,7 +234,7 @@ fn going_back_from_full_screen_with_the_mouse_brings_the_bar_back() {
 fn a_right_click_on_a_room_opens_nothing() {
     let open = Open::new(SMALLEST);
     open.show(&news(many(3)));
-    for name in ["ROOM01", "Enter ROOM01"] {
+    for name in ["ROOM01", "Open ROOM01"] {
         open.click(open.middle(name), PointerEventButton::Right);
         settle();
         assert_eq!(open.window.get_open(), "", "{name}");
@@ -269,7 +269,7 @@ fn a_press_that_is_let_go_somewhere_else_opens_nothing() {
 fn a_room_opens_from_the_bar_and_from_home_and_the_logo_goes_back() {
     let open = Open::new(FULL_HD);
     open.show(&news(many(3)));
-    for name in ["ROOM02", "Enter ROOM01"] {
+    for name in ["ROOM02", "Open ROOM01"] {
         open.click(open.middle(name), PointerEventButton::Left);
         settle();
         assert!(!open.window.get_open().is_empty(), "{name}");
@@ -295,7 +295,7 @@ fn home_comes_back_where_it_was_scrolled_to() {
     };
     open.window.window().dispatch_event(scroll);
     settle();
-    let place = || open.middle("Enter ROOM30");
+    let place = || open.middle("Open ROOM30");
     let before = place();
     press(&open.window, "ROOM05");
     settle();
@@ -357,11 +357,11 @@ fn a_lost_connection_is_said_on_home_with_room_for_it_and_the_rooms_stay() {
             let title = Open::sides(&open.all("Your rooms")[0]);
             let button = Open::sides(&open.all("Create a room")[0]);
             assert!(title[2] <= left && right <= button[0], "{size:?} {line}");
-            assert!(open.says("Enter ROOM01"));
+            assert!(open.says("Open ROOM01"));
         }
         now.link = Link::Live;
         open.show(&now);
-        assert!(!open.says("Connection lost. Trying again") && open.says("Enter ROOM01"));
+        assert!(!open.says("Connection lost. Trying again") && open.says("Open ROOM01"));
     }
 }
 

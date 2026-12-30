@@ -16,8 +16,8 @@ const ROUND: Duration = Duration::from_millis(1500);
 pub enum Seen {
     /// What's there now.
     List(Vec<Window>, Vec<Screen>),
-    /// How one looks, and its program's icon.
-    Picture(Source, Picture, Option<Picture>),
+    /// How one looks, and its program's icon: at least one of the two.
+    Picture(Source, Option<Picture>, Option<Picture>),
 }
 
 /// It looks while this is there.
@@ -63,8 +63,9 @@ fn go_round(shared: Option<WindowId>, stopped: &Receiver<()>, tell: &UnboundedSe
                 Source::Window(window) => icon(window),
                 Source::Screen(_) => None,
             };
-            if let Some(picture) = picture {
-                let _ = tell.send(Seen::Picture(source, made(&picture), icon.as_ref().map(made)));
+            if picture.is_some() || icon.is_some() {
+                let (picture, icon) = (picture.as_ref().map(made), icon.as_ref().map(made));
+                let _ = tell.send(Seen::Picture(source, picture, icon));
             }
         }
         if over(ROUND) {

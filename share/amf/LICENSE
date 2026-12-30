@@ -1,5 +1,5 @@
 AMD's Advanced Media Framework (AMF), the headers of its public interface, unchanged but for their line ends:
-https://github.com/GPUOpen-LibrariesAndSDKs/AMF, folder amf/public/include. Only the ones amf.cpp includes are here.
+https://github.com/GPUOpen-LibrariesAndSDKs/AMF, folder amf/public/include, version 1.5.3. Only the ones amf.cpp includes are here.
 
 Notice Regarding Standards.  AMD does not provide a license or sublicense to
 any Intellectual Property Rights relating to any standards, including but not

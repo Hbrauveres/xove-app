@@ -7,7 +7,7 @@ use anyhow::{Result, ensure};
 use std::{
     sync::{
         Arc, Mutex, MutexGuard, PoisonError,
-        atomic::{AtomicU64, Ordering},
+        atomic::{AtomicU32, AtomicU64, Ordering},
     },
     time::Duration,
 };
@@ -26,11 +26,13 @@ use windows::{
             Direct3D11::{CreateDirect3D11DeviceFromDXGIDevice, IDirect3DDxgiInterfaceAccess},
             Graphics::Capture::IGraphicsCaptureItemInterop,
         },
-        UI::WindowsAndMessaging::{IsIconic, IsWindow},
+        UI::WindowsAndMessaging::{IsIconic, IsWindow, IsWindowVisible},
     },
     core::{IInspectable, Interface, factory},
 };
 
+/// A window is hidden when its program closes it and stays by the clock. For a moment, it can also be on its way elsewhere.
+const HIDDEN: u32 = 3;
 /// How many pictures Windows may have on the way.
 const ON_THE_WAY: i32 = 3;
 
@@ -60,6 +62,8 @@ pub struct Capture {
     session: GraphicsCaptureSession,
     pool: Direct3D11CaptureFramePool,
     source: Source,
+    /// How many times in a row it was hidden when asked.
+    hidden: AtomicU32,
 }
 
 impl Drop for Capture {
@@ -134,6 +138,7 @@ impl Capture {
             session,
             pool,
             source,
+            hidden: AtomicU32::new(0),
         })
     }
 
@@ -142,8 +147,12 @@ impl Capture {
         self.newest.count.load(Ordering::Acquire)
     }
 
-    /// Whether the window was closed, or the screen unplugged.
+    /// Whether the window was closed, or the screen unplugged. Asked once a second.
     pub fn gone(&self) -> bool {
+        if self.source.hidden() {
+            return self.hidden.fetch_add(1, Ordering::Relaxed) + 1 >= HIDDEN;
+        }
+        self.hidden.store(0, Ordering::Relaxed);
         self.source.gone()
     }
 
@@ -189,6 +198,18 @@ impl Source {
             // SAFETY: only a question.
             Self::Window(window) => !unsafe { IsWindow(Some(window.handle())) }.as_bool(),
             Self::Screen(screen) => !screens().iter().any(|one| one.id == screen),
+        }
+    }
+
+    /// Not minimised, nor on another desktop: closed, to the eye.
+    fn hidden(self) -> bool {
+        match self {
+            // SAFETY: only questions; a window that's gone is no hidden one.
+            Self::Window(window) => unsafe {
+                let window = window.handle();
+                IsWindow(Some(window)).as_bool() && !IsWindowVisible(window).as_bool()
+            },
+            Self::Screen(_) => false,
         }
     }
 

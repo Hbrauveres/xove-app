@@ -680,7 +680,7 @@ pub mod tests {
             xove.enter("https://xove.app/i/1NV1-TE00").await;
             until("the card", || there(window, "Ana invited you to this room.")).await;
             USED.store(true, SeqCst);
-            press(window, "Enter room").await;
+            press(window, "Open room").await;
             until("the no", || there(window, "Someone already used this invite.")).await;
             assert_eq!(gate.get_step(), GateStep::Wrong);
             press(window, "Back to Home").await;
@@ -689,7 +689,7 @@ pub mod tests {
             xove.enter("1NV1TE00").await;
             // Home's cards have the same button.
             until("the card", || there(window, "Ana invited you to this room.")).await;
-            press(window, "Enter room").await;
+            press(window, "Open room").await;
             until("it's used", || NewRoom::get(window).get_made() == "MOVIES").await;
             assert!(gate.get_busy(), "nothing to press meanwhile");
             assert_eq!(window.get_open(), "", "not in the list yet");
@@ -722,7 +722,7 @@ pub mod tests {
             };
             xove.told(answered(false));
             until("the no", || gate.get_step() == GateStep::Later).await;
-            assert!(gate.get_again().contains("days"));
+            until("when I can ask again", || gate.get_again().contains("days")).await;
             gate.set_step(GateStep::Waiting);
             xove.told(answered(true));
             xove.now(|now| now.rooms.push(room("GAMES000")));
@@ -795,7 +795,7 @@ pub mod tests {
             xove.enter("1NV1TE00").await;
             until("the card", || there(window, "Ana invited you to this room.")).await;
             WAITS.store(true, SeqCst);
-            press(window, "Enter room").await;
+            press(window, "Open room").await;
             window.invoke_go("HOME".into(), SettingsPage::None);
             WAITS.store(false, SeqCst);
             until("it's said", || xove.toast() == "You can now enter Movies.").await;
@@ -902,7 +902,7 @@ pub mod tests {
             gate.invoke_sent("H0ME0000".into(), false);
             until("the card", || there(window, "You are a member of this room.")).await;
             assert_eq!(window.get_open(), "");
-            press(window, "Enter room").await;
+            press(window, "Open room").await;
             until("I'm in", || window.get_open() == "H0ME0000").await;
             assert!(xove.sent().is_empty(), "nothing was used or asked");
 
@@ -910,7 +910,7 @@ pub mod tests {
             gate.invoke_sent("0THER000".into(), false);
             until("the card", || gate.get_step() == GateStep::Mine).await;
             REMOVED.store(true, SeqCst);
-            press(window, "Enter room").await;
+            press(window, "Open room").await;
             until("where I stand", || gate.get_step() == GateStep::Door).await;
             assert_eq!(crate::NewRoom::get(window).get_made(), "");
 
@@ -933,13 +933,15 @@ pub mod tests {
             // A press on its way when another link comes, which can't be looked up: the first is still said.
             gate.invoke_sent("1NV1TE00".into(), true);
             until("the card", || gate.get_step() == GateStep::Invite).await;
-            press(window, "Enter room").await;
+            press(window, "Open room").await;
             gate.invoke_sent("BUSY0000".into(), false);
             until("both were answered", || {
                 !gate.get_busy() && gate.get_not_found() == TOO_MANY
             })
             .await;
             window.invoke_close_code();
+            // While it fades it's still there, and takes no presses.
+            until("it closed", || !there(window, "Room code")).await;
 
             // From a room, one that can't be used says why. Without the API, it can be tried again.
             gate.invoke_sent("0LD00000".into(), true);

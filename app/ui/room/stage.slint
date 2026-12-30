@@ -100,6 +100,14 @@ component Glow inherits Placed {
 }
 
 component Big inherits Placed {
+    // Which row it is. Another one may go while this one is being taken.
+    in property <int> nth;
+    callback moved-to(nth: int);
+    changed nth => {
+        if root.taken {
+            root.moved-to(root.nth);
+        }
+    }
     in property <bool> awake;
     // Something is being brought to it.
     in property <bool> waits;
@@ -274,6 +282,8 @@ export component Stage inherits Rectangle {
         clear-wide: root.clear-wide;
         clear-tall: root.clear-tall;
         row-y: root.row-y;
+        nth: index;
+        moved-to(nth) => { root.last-taken = nth; }
         awake: root.awake;
         waits: root.waits || (root.taken >= 0 && root.taken != index && !root.over-row && !stream.leaves && root.taken-x > self.absolute-position.x && root.taken-x < self.absolute-position.x + self.width && root.taken-y > self.absolute-position.y && root.taken-y < self.absolute-position.y + self.height);
         held(on) => { root.held = on; }

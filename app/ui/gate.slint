@@ -132,8 +132,8 @@ export component GatePage inherits Rectangle {
             HorizontalLayout {
                 spacing: Space.snug;
                 Button { horizontal-stretch: 1; text: @tr("Back to Home"); kind: root.wrong ? ButtonKind.main : ButtonKind.plain; clicked => { root.home(); } }
-                if Gate.step == GateStep.mine: Button { horizontal-stretch: 1; text: @tr("Enter room"); kind: ButtonKind.main; clicked => { Gate.enter-mine(); } }
-                if Gate.step == GateStep.invite: Button { horizontal-stretch: 1; text: @tr("Enter room"); kind: ButtonKind.main; off: Gate.busy; clicked => { Gate.go-in(); } }
+                if Gate.step == GateStep.mine: Button { horizontal-stretch: 1; text: @tr("Open room"); kind: ButtonKind.main; clicked => { Gate.enter-mine(); } }
+                if Gate.step == GateStep.invite: Button { horizontal-stretch: 1; text: @tr("Open room"); kind: ButtonKind.main; off: Gate.busy; clicked => { Gate.go-in(); } }
                 if Gate.step == GateStep.door: Button { horizontal-stretch: 1; text: @tr("Request access"); kind: ButtonKind.main; off: Gate.busy; clicked => { Gate.ask(); } }
             }
         }

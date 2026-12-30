@@ -175,7 +175,7 @@ component RoomCard inherits Rectangle {
     background: Colours.shade(Colours.panel-shades, press.pointed, press.pressed);
     animate background, border-color { duration: Motion.touch; }
     accessible-role: button;
-    accessible-label: root.in-it ? @tr("Return to {}", root.room.name) : @tr("Enter {}", root.room.name);
+    accessible-label: root.in-it ? @tr("Return to {}", root.room.name) : @tr("Open {}", root.room.name);
     accessible-description: (root.room.live ? @tr("Someone is live. ") : "") + root.who;
     accessible-action-default => { press.act(); }
 

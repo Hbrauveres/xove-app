@@ -116,6 +116,16 @@ impl Encoder for Windows {
     }
 }
 
+impl Drop for Windows {
+    fn drop(&mut self) {
+        // An encoder that works on its own time holds on to what it has until it's told.
+        if let Ok(encoder) = self.machine.encoder.cast::<IMFShutdown>() {
+            // SAFETY: nobody uses it after this.
+            let _ = unsafe { encoder.Shutdown() };
+        }
+    }
+}
+
 /// Windows' Media Foundation, on this thread. Counted by Windows, so it may be asked for again.
 pub(super) fn start() -> Result<()> {
     // SAFETY: a thread that has it already says so, and that's as good.

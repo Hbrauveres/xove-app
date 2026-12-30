@@ -10,7 +10,6 @@ use livekit::{
 };
 use std::collections::HashMap;
 use tokio::time::Instant;
-use xove_core::quality::SMALL_TRACK;
 
 /// This PC's speakers, open for as long as this is kept.
 pub struct Ears(#[expect(dead_code, reason = "it plays until it's let go of")] PlatformAudio);
@@ -92,7 +91,7 @@ impl Tracks {
         all.sort_by(|(one, _), (other, _)| one.track.cmp(&other.track));
         let (sent, publications): (Vec<_>, Vec<_>) = all.into_iter().unzip();
         let now = Instant::now();
-        let orders = orders(&sent, wanted, |code| self.feeds.is_behind(code, now));
+        let orders = orders(&sent, wanted, |which| self.feeds.is_behind(which, now));
         for gone in self.decoding.keys().cloned().collect::<Vec<_>>() {
             if sent.iter().all(|sent| sent.track != gone) {
                 self.forget(&gone);
@@ -130,7 +129,7 @@ impl Tracks {
                 if !self.decoding.contains_key(&sent.track)
                     && let Some(which) = sent.which()
                 {
-                    match decode(&self.feeds, which, track, sent.name != SMALL_TRACK) {
+                    match decode(&self.feeds, which, track, sent.is_big()) {
                         Ok(decoding) => {
                             self.decoding.insert(sent.track.clone(), decoding);
                         }

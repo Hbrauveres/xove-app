@@ -60,6 +60,8 @@ impl View {
     pub fn after(mut self, streams: &[Stream]) -> Self {
         if let Some(many) = &mut self.many {
             many.on.retain(|which| which.is_live(streams));
+            // Back again, it's as anyone else.
+            many.main.take_if(|which| !which.is_live(streams));
             if many.all {
                 for which in streams.iter().map(Which::from) {
                     if !many.on.contains(&which) {
@@ -374,6 +376,8 @@ pub mod tests {
             Some(&which("LEO camera")),
             "the first, once it ended"
         );
+        let back = without.clone().after(&live);
+        assert_eq!(back.main(), Some(&which("LEO camera")), "also when it's back");
         without.swap(&which("LEO camera"), &which("BIA screen"));
         assert_eq!(all(without.big()), "LEO camera,ANA screen", "who isn't there");
         view.show_one();

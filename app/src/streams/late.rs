@@ -2,7 +2,7 @@
 //! two friends are, and nothing leaves this PC. By hand, the same goes through a real video server.
 use super::{
     Feeds,
-    decoder::{Codec, tests::sample},
+    decoder::{Codec, Decoder, tests::sample},
     feed::{decode, decode_as},
 };
 use livekit::webrtc::{
@@ -80,6 +80,11 @@ fn send(source: &NativeVideoSource, pictures: &[Vec<u8>], at: usize) {
 
 #[tokio::test(flavor = "multi_thread")]
 async fn a_whole_picture_is_asked_for_again_when_the_first_time_is_lost() {
+    // It's the Store's, and not on every computer.
+    if let Err(error) = Decoder::new(None, Codec::Vp9, [SIZE.width, SIZE.height]) {
+        println!("no VP9 here: {error}");
+        return;
+    }
     let sending = PeerConnectionFactory::default();
     let watching = PeerConnectionFactory::with_video_decoder_backend(VideoDecoderBackend::PassThrough);
     let sends = sending

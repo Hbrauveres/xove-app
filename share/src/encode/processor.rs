@@ -17,6 +17,8 @@ pub struct Processor {
     size: (usize, usize),
     /// How much memory a frame may need.
     room: u32,
+    /// Where the next frame goes. It's asked for far more often than there is one.
+    into: Option<IMFSample>,
 }
 
 impl Processor {
@@ -36,6 +38,7 @@ impl Processor {
             size: (copy.width as usize, copy.height as usize),
             // A whole picture that doesn't fit would be lost.
             room: room.max(copy.width * copy.height * 3 / 2),
+            into: None,
         })
     }
 }
@@ -71,13 +74,20 @@ impl Encoder for Processor {
     }
 
     fn take(&mut self) -> Result<Option<Frame>> {
-        // SAFETY: plain calls, whose answers are checked.
-        let into = unsafe {
-            let sample = MFCreateSample().context("Windows gave no memory")?;
-            sample.AddBuffer(&MFCreateMemoryBuffer(self.room)?)?;
-            sample
+        let into = match self.into.take() {
+            Some(into) => into,
+            // SAFETY: plain calls, whose answers are checked.
+            None => unsafe {
+                let sample = MFCreateSample().context("Windows gave no memory")?;
+                sample.AddBuffer(&MFCreateMemoryBuffer(self.room)?)?;
+                sample
+            },
         };
-        self.machine.take(Some(into))
+        let frame = self.machine.take(Some(into.clone()))?;
+        if frame.is_none() {
+            self.into = Some(into);
+        }
+        Ok(frame)
     }
 
     fn limit(&mut self, bits: u32) {
