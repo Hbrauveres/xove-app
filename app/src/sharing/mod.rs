@@ -37,7 +37,7 @@ use xove_core::{
     live::Core,
     now::{Link, Now},
     room::Code,
-    sharing::{Choice, Mode, Quality},
+    sharing::{Choice, Mode, Offer, Quality},
 };
 use xove_design::ToastLine;
 use xove_share::{ScreenId, Source, WindowId, is_seen_on};
@@ -109,10 +109,22 @@ pub fn connect(
     });
     desk.listen(window);
     let here = window.as_weak();
+    let (asking, api) = (work.clone(), api.clone());
     follow(joined, move |joined| {
-        if let Some(window) = here.upgrade() {
-            Sharing::get(&window).set_can(joined.is_some());
+        let Some(window) = here.upgrade() else { return };
+        Sharing::get(&window).set_can(joined.is_some());
+        if joined.is_none() {
+            return;
         }
+        let (here, api) = (here.clone(), api.clone());
+        let answer = asking.spawn(async move { api.share_offer().await });
+        let told = async move {
+            // Without an answer, what was known stays.
+            if let (Ok(Some(offer)), Some(window)) = (answer.await, here.upgrade()) {
+                offers(&window, offer);
+            }
+        };
+        slint::spawn_local(told).expect("the window's thread is this one");
     });
     let here = window.as_weak();
     let looks = Timer::default();
@@ -235,9 +247,38 @@ fn next_to<'a, T: PartialEq>(before: &[T], now: &'a [T], had: &T) -> Option<Opti
     (!now.contains(had)).then(|| now.get(at).or(now.last()))
 }
 
+/// Which of the qualities there are this one is, or the nearest to it.
+fn place_of(sharing: &Sharing, quality: Quality) -> i32 {
+    let there = sharing.get_qualities();
+    let at = there.iter().position(|name| name == quality.name());
+    at.unwrap_or(0) as i32
+}
+
+fn quality_at(sharing: &Sharing, at: i32) -> Quality {
+    let name = usize::try_from(at)
+        .ok()
+        .and_then(|at| sharing.get_qualities().row_data(at));
+    let named = |one: &Quality| name.as_ref().is_some_and(|name| name == one.name());
+    Quality::ALL.into_iter().find(named).unwrap_or_default()
+}
+
+/// Only what the site lists can be chosen. What was chosen by then goes to the nearest.
+fn offers(window: &AppWindow, offer: Offer) {
+    let sharing = Sharing::get(window);
+    let how = sharing.get_shared_how();
+    let [chosen, shared] = [sharing.get_quality(), how.quality].map(|at| quality_at(&sharing, at));
+    let names: Vec<_> = offer.qualities().map(|one| one.name().into()).collect();
+    sharing.set_qualities(ModelRc::new(VecModel::from(names)));
+    sharing.set_quality(place_of(&sharing, chosen));
+    sharing.set_shared_how(ShareHow {
+        quality: place_of(&sharing, shared),
+        ..how
+    });
+}
+
 fn choose(window: &AppWindow, choice: Choice) {
     let sharing = Sharing::get(window);
-    sharing.set_quality(i32::from(choice.quality == Quality::Half));
+    sharing.set_quality(place_of(&sharing, choice.quality));
     sharing.set_rate(i32::from(choice.sixty));
     sharing.set_mode(i32::from(choice.mode == Mode::Sharp));
 }
@@ -246,11 +287,7 @@ fn chosen(window: &AppWindow) -> Choice {
     let sharing = Sharing::get(window);
     let is = |value: i32| value != 0;
     Choice {
-        quality: if is(sharing.get_quality()) {
-            Quality::Half
-        } else {
-            Quality::Full
-        },
+        quality: quality_at(&sharing, sharing.get_quality()),
         sixty: is(sharing.get_rate()),
         mode: if is(sharing.get_mode()) {
             Mode::Sharp
@@ -554,6 +591,53 @@ mod tests {
         assert!(there(&window, "What to share").is_none(), "it closed");
         fs::write(folder.path().join("sharing.json"), "broken").unwrap();
         assert_eq!(desk.kept().screen, Choice::default());
+    }
+
+    #[test]
+    fn only_the_qualities_the_site_lists_can_be_chosen() {
+        let window = in_a_room();
+        let folder = tempfile::tempdir().unwrap();
+        let (desk, mut asked) = desk(Some(folder.path().to_owned()));
+        // From another time, when there were two.
+        desk.keep(Choice::default());
+        let half = Choice {
+            quality: Quality::Half,
+            ..Choice::default()
+        };
+        desk.listen(&window);
+        let sharing = Sharing::get(&window);
+        sharing.on_opened(|| {});
+        let site = |words: &str| {
+            let (api, _) = crate::made_up::api({
+                let body = format!(r#"{{"screenQualities":"{words}"}}"#);
+                move |_| crate::made_up::Answer::ok(body.clone())
+            });
+            let work = tokio::runtime::Runtime::new().unwrap();
+            work.block_on(api.share_offer()).unwrap()
+        };
+        choose(&window, desk.kept().screen);
+        press(&window, "Share my screen");
+        settle();
+        assert!(there(&window, "1080p").is_some());
+        offers(&window, site("720p:3"));
+        settle();
+        assert!(there(&window, "1080p").is_none() && there(&window, "720p").is_some());
+        assert!(there(&window, "Quality").is_some(), "the row stays");
+        desk.saw(&window, Seen::List(windows(&[1]), vec![]));
+        settle();
+        press(&window, "Window 1");
+        press(&window, "Share");
+        settle();
+        let Ok(Ask::Share(_, choice)) = asked.try_recv() else {
+            panic!("nothing was asked")
+        };
+        assert_eq!(choice, half);
+        // Both again: what was chosen is still what it was.
+        offers(&window, site("1080p:9,720p:3"));
+        assert_eq!(chosen(&window), half);
+        choose(&window, Choice::default());
+        offers(&window, site("1080p:9"));
+        assert_eq!(chosen(&window), Choice::default());
     }
 
     #[test]

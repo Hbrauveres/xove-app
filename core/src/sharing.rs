@@ -23,6 +23,9 @@ pub enum Quality {
 }
 
 impl Quality {
+    /// The best first.
+    pub const ALL: [Self; 2] = [Self::Full, Self::Half];
+
     /// The API's name for it.
     pub fn name(self) -> &'static str {
         match self {
@@ -93,36 +96,73 @@ impl Default for Limits {
 }
 
 impl Limits {
-    /// From the site's words, such as `1080p:12,720p:3.5`. What can't be read stays as it is by default.
-    fn read(words: &str) -> Self {
-        let mut limits = Self::default();
-        for part in words.split(',') {
-            let Some((name, most)) = part.trim().split_once(':') else {
-                continue;
-            };
-            let Some(most) = most
-                .trim()
-                .parse()
-                .ok()
-                .filter(|most| (0.1..=50.0).contains(most))
-            else {
-                continue;
-            };
-            let most = (most * 1e6) as u32;
-            match name.trim() {
-                "1080p" => limits.full = most,
-                "720p" => limits.half = most,
-                _ => {}
-            }
-        }
-        limits
-    }
-
     fn of(self, quality: Quality) -> u32 {
         match quality {
             Quality::Full => self.full,
             Quality::Half => self.half,
         }
+    }
+}
+
+/// What the site lets a screen be shared as.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Offer {
+    full: bool,
+    half: bool,
+    pub limits: Limits,
+}
+
+impl Default for Offer {
+    fn default() -> Self {
+        Self {
+            full: true,
+            half: true,
+            limits: Limits::default(),
+        }
+    }
+}
+
+impl Offer {
+    /// From the site's words, such as `1080p:12,720p:3.5`: only what's named is offered. A limit that can't be read is
+    /// the usual one, and words that name nothing known offer it all.
+    fn read(words: &str) -> Self {
+        let mut offer = Self {
+            full: false,
+            half: false,
+            limits: Limits::default(),
+        };
+        for part in words.split(',') {
+            let Some((name, most)) = part.trim().split_once(':') else {
+                continue;
+            };
+            let (offered, limit) = match name.trim() {
+                "1080p" => (&mut offer.full, &mut offer.limits.full),
+                "720p" => (&mut offer.half, &mut offer.limits.half),
+                _ => continue,
+            };
+            *offered = true;
+            let most = most.trim().parse().ok();
+            if let Some(most) = most.filter(|most| (0.1..=50.0).contains(most)) {
+                *limit = (most * 1e6) as u32;
+            }
+        }
+        if offer.full || offer.half {
+            offer
+        } else {
+            Self::default()
+        }
+    }
+
+    fn has(self, quality: Quality) -> bool {
+        match quality {
+            Quality::Full => self.full,
+            Quality::Half => self.half,
+        }
+    }
+
+    /// The best first. There's always one.
+    pub fn qualities(self) -> impl Iterator<Item = Quality> {
+        Quality::ALL.into_iter().filter(move |one| self.has(*one))
     }
 }
 
@@ -137,6 +177,15 @@ pub struct Copy {
 }
 
 impl Choice {
+    /// The same, in the nearest quality there is.
+    pub fn within(self, offer: Offer) -> Self {
+        let other = offer.qualities().next().filter(|_| !offer.has(self.quality));
+        Self {
+            quality: other.unwrap_or(self.quality),
+            ..self
+        }
+    }
+
     fn fps(self) -> u32 {
         if self.sixty { 60 } else { 30 }
     }
@@ -624,8 +673,9 @@ pub struct Connection {
 }
 
 impl Api {
-    /// How much of the upload each quality may take. Without an answer, what's usual: a share never waits for it.
-    pub async fn share_limits(&self) -> Limits {
+    /// Which qualities there are, and how much of the upload each may take. None without an answer: a share never waits
+    /// for it.
+    pub async fn share_offer(&self) -> Option<Offer> {
         #[derive(Deserialize)]
         #[serde(rename_all = "camelCase")]
         struct Site {
@@ -635,8 +685,8 @@ impl Api {
             let call = self.request(Method::GET, "/config.json")?.timeout(PATIENCE / 3);
             read::<Site>(answered(call.send().await).await?).await
         };
-        let said = ask.await.ok().and_then(|site| site.screen_qualities);
-        said.map_or_else(Limits::default, |words| Limits::read(&words))
+        let said = ask.await.ok()?.screen_qualities;
+        Some(said.map_or_else(Offer::default, |words| Offer::read(&words)))
     }
 
     /// The room sees my screen from now on. Said again for the same share, it changes nothing.
@@ -712,15 +762,42 @@ mod tests {
     #[test]
     fn the_sites_limits_are_read_and_nonsense_is_not() {
         assert_eq!(
-            Limits::read("1080p:8, 720p:2.5"),
+            Offer::read("1080p:8, 720p:2.5").limits,
             Limits {
                 full: 8_000_000,
                 half: 2_500_000
             }
         );
         for words in ["", "1080p", "1080p:lots,720p:-3", "4k:40", "1080p:9000,720p:NaN"] {
-            assert_eq!(Limits::read(words), Limits::default(), "{words}");
+            assert_eq!(Offer::read(words), Offer::default(), "{words}");
         }
+    }
+
+    #[test]
+    fn only_what_the_site_lists_is_offered_and_the_nearest_takes_its_place() {
+        let offers = |words| Offer::read(words).qualities().collect::<Vec<_>>();
+        assert_eq!(offers("720p:3, 1080p:9"), Quality::ALL);
+        for (words, only, gone) in [
+            ("720p:3", Quality::Half, Quality::Full),
+            ("1080p:9,480p:1", Quality::Full, Quality::Half),
+            ("720p:lots", Quality::Half, Quality::Full),
+        ] {
+            assert_eq!(offers(words), [only], "{words}");
+            let wanted = |quality| Choice {
+                quality,
+                sixty: false,
+                mode: Mode::Sharp,
+            };
+            for quality in [only, gone] {
+                assert_eq!(
+                    wanted(quality).within(Offer::read(words)),
+                    wanted(only),
+                    "{words}"
+                );
+            }
+        }
+        // The small track is always there, with the usual limit.
+        assert_eq!(Offer::read("1080p:9").limits.half, Limits::default().half);
     }
 
     #[test]
@@ -1075,14 +1152,14 @@ mod tests {
         )])
         .await;
         assert_eq!(
-            site.share_limits().await,
+            site.share_offer().await.unwrap().limits,
             Limits {
                 full: 9_000_000,
                 half: 3_000_000
             }
         );
         let (broken, _) = api(vec![("404 Not Found", "")]).await;
-        assert_eq!(broken.share_limits().await, Limits::default());
+        assert_eq!(broken.share_offer().await, None);
     }
 
     #[test]

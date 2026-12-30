@@ -40,6 +40,8 @@ export global Sharing {
     in-out property <int> none-left;
     // The lists have come.
     in property <bool> looked;
+    // The ones there are, the best first.
+    in property <[string]> qualities: ["1080p", "720p"];
     // Of each choice, which one.
     in-out property <int> part;
     in-out property <int> quality;
@@ -258,7 +260,7 @@ component Setting inherits VerticalLayout {
     spacing: Space.small;
     alignment: start;
     Words { text: root.name; style: Type.field-strong; color: Colours.text-mid; horizontal-alignment: left; }
-    choice := Choice { name: root.name; options: [{ text: root.options[0] }, { text: root.options[1] }]; }
+    choice := Choice { name: root.name; options: root.options.length > 1 ? [{ text: root.options[0] }, { text: root.options[1] }] : [{ text: root.options[0] }]; }
 }
 
 export component SharePicker inherits Rectangle {
@@ -344,7 +346,7 @@ export component SharePicker inherits Rectangle {
         HorizontalLayout {
             alignment: start;
             spacing: Space.page;
-            Setting { name: @tr("Quality"); options: ["1080p", "720p"]; chosen <=> Sharing.quality; }
+            Setting { name: @tr("Quality"); options: Sharing.qualities; chosen <=> Sharing.quality; }
             Setting { name: @tr("Frame rate"); options: [@tr("30 fps"), @tr("60 fps")]; chosen <=> Sharing.rate; }
             Setting { name: @tr("Mode"); options: [@tr("Smooth"), @tr("Sharp")]; chosen <=> Sharing.mode; }
         }
