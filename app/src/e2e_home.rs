@@ -132,7 +132,6 @@ impl Open {
 }
 
 #[test]
-#[ignore = "to fix: HOME-F1"]
 fn two_quick_clicks_on_a_card_open_its_room_and_never_join_it() {
     let open = Open::new(SMALLEST);
     for size in [SMALLEST, FULL_HD] {
@@ -180,7 +179,6 @@ fn two_quick_clicks_on_a_card_open_its_room_and_never_join_it() {
 }
 
 #[test]
-#[ignore = "to fix: HOME-F2"]
 fn the_room_i_am_changing_to_is_not_marked_as_mine_before_the_api_lets_me_in() {
     let open = Open::new(SMALLEST);
     let now = Now {
@@ -419,7 +417,6 @@ fn a_favorite_goes_up_and_the_open_page_stays() {
 }
 
 #[test]
-#[ignore = "to fix: HOME-F5"]
 fn a_room_that_moves_up_glides_there() {
     let open = Open::new(SMALLEST);
     let mut now = news(many(5));
@@ -587,7 +584,6 @@ fn those_who_were_read_show_and_that_others_werent_is_said() {
 }
 
 #[test]
-#[ignore = "to fix: HOME-F8"]
 fn an_answer_on_its_way_is_seen_and_takes_no_second_one() {
     i_slint_backend_testing::init_integration_test_with_system_time();
     asked_at(

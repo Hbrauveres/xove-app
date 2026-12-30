@@ -63,7 +63,7 @@ export component AppWindow inherits Window {
     // The room whose page shows, and its code. Empty on Home, whatever room I'm in.
     in-out property <string> open;
     in property <RailRoom> open-room;
-    // The room I'm in, or want to be.
+    // The room I'm in. While I have a seat in none, the one I want to be in.
     in property <string> in-room;
     // I have a seat in it. Until then I wait for one.
     in property <bool> seated;
@@ -100,7 +100,18 @@ export component AppWindow inherits Window {
     callback back();
     callback forward();
     callback went();
-    changed open => { root.went(); }
+    // Until the second click of the two that opened this page would have come.
+    private property <bool> just-came;
+    changed open => {
+        root.just-came = true;
+        coming.restart();
+        root.went();
+    }
+    coming := Timer {
+        interval: Motion.second-click;
+        running: root.just-came;
+        triggered => { root.just-came = false; }
+    }
     private property <SettingsPage> settings-page: RoomSettings.page;
     changed settings-page => { root.went(); }
     // One step along where I've been was taken: 1 forward, or -1 back.
@@ -140,6 +151,8 @@ export component AppWindow inherits Window {
         root.next-gate = step;
         root.start("", SettingsPage.none, 0);
     }
+    // What's on its way isn't lost: if it fails, a toast says so.
+    private property <bool> unsaved: root.open != "" && RoomSettings.page == SettingsPage.general && RoomSettings.changed-it && !RoomSettings.saving;
     function start(code: string, page: SettingsPage, way: int) {
         // Going somewhere is no longer waiting for a new room to open.
         NewRoom.made = "";
@@ -151,8 +164,6 @@ export component AppWindow inherits Window {
         } else {
             root.arrive();
         }
-    // What's on its way isn't lost: if it fails, a toast says so.
-    private property <bool> unsaved: root.open != "" && RoomSettings.page == SettingsPage.general && RoomSettings.changed-it && !RoomSettings.saving;
     }
     function arrive() {
         let from-settings = RoomSettings.page != SettingsPage.none;
@@ -163,6 +174,7 @@ export component AppWindow inherits Window {
             if !NewRoom.busy {
                 about-rooms.close-create();
             }
+            choosing-share.close();
             signing-out.close();
         }
         if root.next-way != 0 {
@@ -174,7 +186,6 @@ export component AppWindow inherits Window {
             } else if root.next-way != 0 {
                 root.show-room(root.next);
             } else {
-            choosing-share.close();
                 root.choose-room(root.next);
             }
             // The page that was there is gone by now, with its settings.
@@ -391,6 +402,15 @@ export component AppWindow inherits Window {
                         sign-out => { signing-out.open(); }
                     }
                 }
+            }
+            // The second click of two is never for the page that just came: it's still over where the first one was. The rest
+            // of the page can be used at once.
+            if root.just-came: TouchArea {
+                z: 2;
+                x: Pressed.x - self.width / 2;
+                y: Pressed.y - self.height / 2;
+                width: 2 * Sizes.drags;
+                height: self.width;
             }
             PageWave { z: 2; }
             RailHint { z: 2; says: rail.says; bar: rail.x + rail.width; }

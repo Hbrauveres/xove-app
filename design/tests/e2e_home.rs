@@ -140,7 +140,6 @@ fn middle(piece: &ElementHandle) -> f32 {
 }
 
 #[test]
-#[ignore = "to fix: HOME-F9"]
 fn the_keyboard_goes_through_homes_cards_from_the_top_to_the_bottom() {
     let open = Open::with(vec![
         room("Empty favorite", 0, false),
@@ -238,7 +237,6 @@ fn the_name_beside_the_bar_stays_when_another_room_comes() {
 }
 
 #[test]
-#[ignore = "to fix: HOME-F13"]
 fn a_long_name_stays_inside_the_activity_box() {
     let open = Open::with(vec![room("Sofa", 0, false)]);
     open.asks(vec![
@@ -263,7 +261,6 @@ fn a_long_name_stays_inside_the_activity_box() {
 }
 
 #[test]
-#[ignore = "to fix: HOME-F14"]
 fn the_words_between_two_names_are_whole() {
     let open = Open::with(vec![room("Sofa", 0, false)]);
     open.asks(vec![ask("1", "Alexandre", "Sofa")]);
@@ -338,7 +335,6 @@ fn many_faces_and_long_names_never_meet_on_a_card() {
 }
 
 #[test]
-#[ignore = "to fix: HOME-F10"]
 fn the_keyboard_goes_on_to_the_next_one_who_asks_after_an_answer() {
     let open = Open::with(vec![room("Sofa", 0, false)]);
     let asks = open.asks(vec![ask("1", "Ana", "Sofa"), ask("2", "Bia", "Sofa")]);
@@ -357,7 +353,6 @@ fn the_keyboard_goes_on_to_the_next_one_who_asks_after_an_answer() {
 }
 
 #[test]
-#[ignore = "to fix: HOME-F11"]
 fn a_new_room_fades_in_on_the_bar_and_on_home() {
     let open = Open::with(numbered(3));
     set_motion_preference(MotionPreference::NoPreference);
@@ -371,7 +366,6 @@ fn a_new_room_fades_in_on_the_bar_and_on_home() {
 }
 
 #[test]
-#[ignore = "to fix: HOME-F11"]
 fn who_was_answered_leaves_little_by_little() {
     let open = Open::with(vec![room("Sofa", 0, false)]);
     let asks = open.asks(vec![ask("1", "Ana", "Sofa"), ask("2", "Bia", "Sofa")]);

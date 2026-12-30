@@ -469,7 +469,7 @@ fn show_with(
         .into_iter()
         .map(|room| row(room, now, pictures))
         .collect();
-    arrange_by(model, staged(rows), |room| &room.code, same);
+    arrange_by(model, moved(model, staged(rows)), |room| &room.code, same);
     place_on_home(window, model);
     let page = window.get_open();
     if may(window) != allowed(&page, now) {
@@ -482,9 +482,10 @@ fn show_with(
         None if now.me.is_some() => go_home(window),
         None => window.set_open("".into()),
     }
-    let mine = now.wants.as_ref().map_or("", String::as_str);
+    let here = here(now);
+    let mine = here.or(now.wants.as_ref()).map_or("", String::as_str);
     window.set_in_room(mine.into());
-    window.set_seated(now.seat == Seat::In);
+    window.set_seated(here.is_some());
     show_place(window, now);
     // The one I just made, now that it's here.
     let made = NewRoom::get(window).get_made();
@@ -499,6 +500,21 @@ fn show_with(
         window.set_my_picture(pictures.get(me.picture.as_ref()));
         window.set_admin(me.admin);
     }
+}
+
+/// The room I have a seat in. While I change to another one it's still the last one, until the API lets me in.
+fn here(now: &Now) -> Option<&Code> {
+    let chosen = now.wants.is_some() && now.seat == Seat::In;
+    now.at.as_ref().filter(|_| chosen)
+}
+
+/// Each row with how far it moved from where it is now, for the bar to take it there.
+fn moved(model: &VecModel<RailRoom>, mut rows: Vec<RailRoom>) -> Vec<RailRoom> {
+    for (at, row) in rows.iter_mut().enumerate() {
+        let before = model.iter().position(|there| there.code == row.code);
+        row.moved = before.map_or(0, |before| before as i32 - at as i32);
+    }
+    rows
 }
 
 /// To invite, to change its settings, and to leave: what my role in a room allows. Nothing in one that isn't mine.
@@ -546,7 +562,7 @@ fn show_place(window: &AppWindow, now: &Now) {
 
 fn row(room: &MyRoom, now: &Now, pictures: &Pictures) -> RailRoom {
     // The API says who's in the room I'm in, and only how many are in the others.
-    let inside = now.room.as_ref().filter(|_| now.seated_in() == Some(&room.code));
+    let inside = now.room.as_ref().filter(|_| here(now) == Some(&room.code));
     let (faces, streams) = inside.map_or_else(Default::default, |inside| there(inside, now, pictures));
     RailRoom {
         code: room.code.as_str().into(),
@@ -563,6 +579,7 @@ fn row(room: &MyRoom, now: &Now, pictures: &Pictures) -> RailRoom {
         streams: ModelRc::new(VecModel::from(streams)),
         // Rooms have no description yet.
         about: "".into(),
+        moved: 0,
     }
 }
 
@@ -592,6 +609,7 @@ fn same(one: &RailRoom, other: &RailRoom) -> bool {
     let lists_apart = RailRoom {
         faces: other.faces.clone(),
         streams: other.streams.clone(),
+        moved: other.moved,
         ..one.clone()
     };
     lists_apart == *other
