@@ -149,6 +149,7 @@ Its pieces are the app's own, in `app/ui/room/`. Their sizes are in `RoomSizes`.
 - **With no small ones, they have the foot of the page too,** and never cover the switch.
 - **A tile glides to its new place** when one comes or goes or another shape stays for half a second (`shapes.rs`), and never because the window changes size.
 - **One that starts comes in squares once the others made room, and one that ends goes in squares before they take its place.** From one to all, the small ones grow from the row to their places.
+- **One let go nowhere goes home** from under the mouse, big or small.
 - **One dropped on another changes places with it.** Only that: I still hear the same one, and the people stay in their order.
 - **Whoever is on the stage isn't in the row.** A click on a small one watches it alone, and two quick ones do the same as one. Dragging it to the stage, or its button, puts it beside what's there.
 - **A stream doesn't say it's LIVE:** it's on the stage, so it is. The neon sign is for the people and Home.

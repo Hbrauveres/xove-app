@@ -174,7 +174,8 @@ export component Corner inherits Rectangle {
     drop-shadow-offset-y: RoomSizes.corner-shadow-down * root.part * root.up;
 
     accessible-role: button;
-    accessible-label: Watching.corner-camera ? @tr("Their camera, over the stage") : @tr("Their screen, over the stage");
+    accessible-label: Watching.corner-name == "" ? (Watching.corner-camera ? @tr("Your camera, over the stage") : @tr("Your screen, over the stage"))
+        : Watching.corner-camera ? @tr("{}'s camera, over the stage", Watching.corner-name) : @tr("{}'s screen, over the stage", Watching.corner-name);
     accessible-action-default => { press.act(); }
 
     over := TouchArea {
@@ -296,7 +297,8 @@ export component CornerButton inherits Glass {
     button := RoundButton {
         size: RoomSizes.pill-face;
         icon: Icons.small-view;
-        name: Watching.corner-camera ? @tr("Show their camera") : @tr("Show their screen");
+        name: Watching.corner-name == "" ? (Watching.corner-camera ? @tr("Show your camera") : @tr("Show your screen"))
+            : Watching.corner-camera ? @tr("Show {}'s camera", Watching.corner-name) : @tr("Show {}'s screen", Watching.corner-name);
         clicked => { root.clicked(); }
     }
 }

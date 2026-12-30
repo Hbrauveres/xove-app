@@ -275,9 +275,8 @@ impl Inside {
         watching.on_take_out(out);
         let (this, shown) = (self.clone(), window.as_weak());
         watching.on_swap_at(move |id, x, y| {
-            if let (Some(window), Some(one)) = (shown.upgrade(), which(&id)) {
-                this.swap_at(&window, &one, [x, y]);
-            }
+            let there = shown.upgrade().zip(which(&id));
+            there.is_some_and(|(window, one)| this.swap_at(&window, &one, [x, y]))
         });
         let this = self.clone();
         watching.on_row_place(move |id| {
@@ -755,6 +754,9 @@ impl Inside {
         let folded = other.is_some() && view.is_corner_folded();
         watching.set_corner_folded(folded);
         // Before it comes: the button says which one it is.
+        let theirs = other.as_ref().and_then(|which| found(streams, which));
+        let theirs = theirs.filter(|stream| stream.code != state.my_code());
+        watching.set_corner_name(theirs.map_or("", |stream| stream.name.as_str()).into());
         watching.set_corner_camera(other.is_some_and(|which| which.kind == Kind::Camera));
         let corner = view.corner(streams).filter(|_| !looks);
         let name = corner.as_ref().map(id).unwrap_or_default();
@@ -783,14 +785,15 @@ impl Inside {
             initials: initials(&stream.name).into(),
             face: self.0.pictures.borrow().get(stream.picture.as_ref()),
             camera: which.kind == Kind::Camera,
+            both: which.other().is_live(state.streams()),
             sound: state.hears(which),
             volume: state.hearing.of(&Sound::of(which), state.heard()).volume,
             tag: tag(&which.code).into(),
         }
     }
 
-    /// One was let go here on the stage, in the window's measure.
-    fn swap_at(&self, window: &AppWindow, one: &Which, at: [f32; 2]) {
+    /// One was let go here on the stage, in the window's measure. Whether another one was there, to change places with.
+    fn swap_at(&self, window: &AppWindow, one: &Which, at: [f32; 2]) -> bool {
         let scale = window.window().scale_factor();
         let gap = RoomSizes::get(window).get_tiles_gap() * App::get(window).get_part() * scale;
         {
@@ -802,16 +805,17 @@ impl Inside {
             let tiles = self.0.grid.lay(state.places.space(gap));
             let there = tiles.iter().position(is_there);
             let Some(other) = there.and_then(|there| state.view.big().get(there).cloned()) else {
-                return;
+                return false;
             };
             if other == *one {
-                return;
+                return false;
             }
             let me = state.my_code().to_owned();
             state.view.swap(one, &other, &me);
         }
         self.glide(window, Duration::ZERO);
         self.follow();
+        true
     }
 
     /// Whether these are the ones on the stage already, in any order.
@@ -1018,6 +1022,7 @@ impl Inside {
             initials: initials(&stream.name).into(),
             face: self.0.pictures.borrow().get(stream.picture.as_ref()),
             camera: stream.kind == Kind::Camera,
+            both: which.other().is_live(state.streams()),
             place: place as i32,
             leaves: false,
             ends: false,

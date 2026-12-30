@@ -217,11 +217,9 @@ impl View {
             seen.push(which.clone());
             new
         });
-        self.many = Some(Many {
-            on,
-            all: true,
-            main: None,
-        });
+        // Chosen again, I still hear the same one.
+        let main = self.many.take().and_then(|many| many.main);
+        self.many = Some(Many { on, all: true, main });
     }
 
     /// Back to one: the one I hear.
@@ -454,6 +452,17 @@ pub mod tests {
         assert_eq!(all(view.big()), "LEO camera,BIA screen");
         view.show_one("ME");
         assert_eq!((view.is_many(), all(view.big())), (false, "LEO camera".into()));
+    }
+
+    #[test]
+    fn every_stream_chosen_again_changes_nothing() {
+        let live = streams("BIA screen,LEO camera,ANA screen");
+        let mut view = View::default().after(&live);
+        view.show_all(&live);
+        view.swap(&which("BIA screen"), &which("LEO camera"), "ME");
+        let before = view.clone();
+        view.show_all(&live);
+        assert_eq!(view, before);
     }
 
     #[test]
