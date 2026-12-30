@@ -5,7 +5,7 @@ use tokio::{runtime::Handle, sync::mpsc};
 use xove_core::{
     api::Api,
     look::{Cover, Look, names},
-    now::{Link, Now},
+    now::{Link, Now, Seat},
     people::{People, Row},
     room::{Code, Room, Seats, Settings, Stream},
     view::{View, Which},
@@ -20,6 +20,8 @@ pub struct Asked {
     pub code: Code,
     version: u64,
     connection: u32,
+    /// I was in its queue, so what's told counts me too.
+    queued: bool,
 }
 
 pub type Answer = (Asked, Option<Look>);
@@ -34,6 +36,8 @@ pub struct Outside {
     /// The room it's about, and it as a room, once it's known.
     code: Code,
     pub room: Option<Room>,
+    /// Its queue, as it is there, counts me.
+    counts_me: bool,
     covers: HashMap<Which, Cover>,
     /// The API couldn't tell. All that's known is what it says to every member.
     pub untold: bool,
@@ -54,6 +58,7 @@ impl Outside {
             asked: None,
             code: Code::new(),
             room: None,
+            counts_me: false,
             covers: HashMap::new(),
             untold: false,
             failed: false,
@@ -67,6 +72,7 @@ impl Outside {
         if self.code != code {
             self.code = code.into();
             (self.room, self.asked, self.untold, self.failed) = (None, None, false, false);
+            self.counts_me = false;
             self.covers.clear();
             self.view = View::default();
         }
@@ -84,6 +90,7 @@ impl Outside {
         if self.code != code || self.room.is_some() {
             return;
         }
+        self.counts_me = false;
         self.room = room.cloned().map(|mut room| {
             room.watching.clear();
             room.here.retain(|person| person.code != me);
@@ -100,8 +107,34 @@ impl Outside {
         (self.room, self.asked, self.failed) = (None, None, false);
     }
 
+    /// Going into its queue or out of it shows at once in how many wait, before the API tells of the room again.
+    pub fn count_me(&mut self, now: &Now) {
+        let queued = self.queued(now) && now.leaving.as_ref() != Some(&self.code);
+        if queued == self.counts_me {
+            return;
+        }
+        self.counts_me = queued;
+        if let Some(seats) = self.room.as_mut().and_then(|room| room.seats.as_mut()) {
+            seats.waiting = if queued {
+                seats.waiting + 1
+            } else {
+                seats.waiting.saturating_sub(1)
+            };
+        }
+    }
+
+    /// The API has me in its queue. A seat it holds for me is still a place there.
+    fn queued(&self, now: &Now) -> bool {
+        now.at.as_ref() == Some(&self.code) && matches!(now.seat, Seat::Waiting { .. } | Seat::Offered { .. })
+    }
+
     /// Asks when there's something new to know.
     pub fn ask(&mut self, now: &Now) {
+        let queued = self.queued(now);
+        if queued && self.room.is_some() && now.leaving.as_ref() == Some(&self.code) {
+            // Whether the answer counts me couldn't be told. It's asked once I'm out.
+            return;
+        }
         let Some(mine) = now.rooms.iter().find(|room| room.code == self.code) else {
             return;
         };
@@ -109,6 +142,7 @@ impl Outside {
             code: self.code.clone(),
             version: mine.version,
             connection: self.connection,
+            queued,
         };
         if self.link != Link::Live || self.asked.as_ref() == Some(&asks) {
             return;
@@ -142,6 +176,7 @@ impl Outside {
             });
             self.covers = covers.collect();
             self.room = Some(as_room(look));
+            self.counts_me = asked.queued;
         }
     }
 

@@ -675,3 +675,87 @@ fn enter_after_a_whole_invite_sends_the_request() {
     strike(&window, Key::Return);
     assert_eq!(sent.get(), 1);
 }
+
+/// What a no brings, with an invite, when this is where the API has me by then.
+fn refused_with_an_invite(access: &'static str) -> (bool, String, String) {
+    let work = tokio::runtime::Runtime::new().unwrap();
+    // It isn't a member at first: what I am changes with the asking.
+    static ASKED: AtomicBool = AtomicBool::new(false);
+    let (api, _) = made_up::api(move |what| match what {
+        "GET /api/me" => {
+            let now = if ASKED.load(SeqCst) { access } else { "NONE" };
+            made_up::Answer::ok(format!(
+                r#"{{"code":"CZ7ZYB3S","name":"Hugo","picture":null,"status":"{now}"}}"#
+            ))
+        }
+        "POST /api/access-requests" => {
+            ASKED.store(true, SeqCst);
+            made_up::Answer {
+                status: 409,
+                body: r#"{"detail":"The API's own words."}"#.into(),
+            }
+        }
+        _ => made_up::Answer::no(404),
+    });
+    let (core, following) = xove_core::live::start(api.clone());
+    work.spawn(following);
+    let window = AppWindow::new().unwrap();
+    join::connect(&window, work.handle(), &api, &core);
+    let (now, shown) = (core.now(), window.as_weak());
+    let said = Rc::new(RefCell::new(None));
+    let tell = said.clone();
+    made_up::run(async move {
+        let window = shown.unwrap();
+        let joining = Joining::get(&window);
+        made_up::until("who I am", || now.borrow().me.is_some()).await;
+        joining.set_invite("K7Q2PX9M".into());
+        joining.invoke_send("Hi".into(), "K7Q2PX9M".into());
+        made_up::until("the answer", || !joining.get_sending()).await;
+        made_up::pause().await;
+        let me = now.borrow().me.clone().unwrap();
+        tell.replace(Some((
+            me.access == xove_core::now::Access::Pending,
+            joining.get_failed().to_string(),
+            joining.get_invite_failed().to_string(),
+        )));
+        let _ = slint::quit_event_loop();
+    });
+    work.shutdown_background();
+    said.take().unwrap()
+}
+
+#[test]
+fn a_request_thats_already_there_is_waiting_and_no_fault_of_the_invite() {
+    crate::e2e_rooms::alone_in(
+        "e2e_first",
+        "a_request_thats_already_there_is_waiting_and_no_fault_of_the_invite",
+        || {
+            let none = String::new;
+            assert_eq!(refused_with_an_invite("PENDING"), (true, none(), none()));
+        },
+    );
+}
+
+#[test]
+fn being_a_member_already_is_no_fault_of_the_invite() {
+    crate::e2e_rooms::alone_in(
+        "e2e_first",
+        "being_a_member_already_is_no_fault_of_the_invite",
+        || {
+            let words = "The API's own words.".to_owned();
+            assert_eq!(refused_with_an_invite("MEMBER"), (false, words, String::new()));
+        },
+    );
+}
+
+#[test]
+fn an_invite_that_wasnt_taken_still_says_so_under_it() {
+    crate::e2e_rooms::alone_in(
+        "e2e_first",
+        "an_invite_that_wasnt_taken_still_says_so_under_it",
+        || {
+            let words = "The API's own words.".to_owned();
+            assert_eq!(refused_with_an_invite("NONE"), (false, String::new(), words));
+        },
+    );
+}

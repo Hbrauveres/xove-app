@@ -4,7 +4,8 @@ use slint::{ComponentHandle, Global, SharedString};
 use tokio::runtime::Handle;
 use xove_core::{
     api::{Api, Problem},
-    live::Core,
+    live::{Core, Server},
+    now::Access,
     rules,
 };
 
@@ -42,7 +43,16 @@ pub fn connect(window: &AppWindow, work: &Handle, api: &Api, core: &Core) {
         let whose = joining.get_whose();
         let (shown, api, core) = (shown.clone(), api.clone(), core.clone());
         work.spawn(async move {
-            let answer = api.ask_to_join(&message, &invite).await;
+            let mut answer = api.ask_to_join(&message, &invite).await;
+            let mut invited = !invite.is_empty();
+            if matches!(answer, Err(Problem::Refused(_))) {
+                // Where I stand says it better: an earlier try may have got there, or another Xovê of mine.
+                match api.me().await.map(|me| me.access) {
+                    Ok(Access::Pending) => answer = Ok(()),
+                    Ok(Access::Member) => invited = false,
+                    _ => {}
+                }
+            }
             match &answer {
                 Ok(()) => core.asked_to_join(),
                 Err(Problem::SignedOut) => core.session_ended(),
@@ -59,7 +69,7 @@ pub fn connect(window: &AppWindow, work: &Handle, api: &Api, core: &Core) {
                         joining.set_message(SharedString::default());
                         joining.set_invite(SharedString::default());
                     }
-                    Err(problem) => refused(&joining, problem, !invite.is_empty()),
+                    Err(problem) => refused(&joining, problem, invited),
                 }
             });
         });

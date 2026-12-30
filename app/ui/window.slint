@@ -52,6 +52,8 @@ export component AppWindow inherits Window {
 
     // My rooms, in the bar's order.
     in property <[RailRoom]> rooms;
+    // The same, with one that's gone still on its way out of the bar.
+    in property <[RailRoom]> bar-rooms: root.rooms;
     // Where each goes on Home, who asks to join one, and what happened.
     in property <HomePlan> home-plan;
     in property <[HomeAsk]> home-asks;
@@ -381,7 +383,7 @@ export component AppWindow inherits Window {
                     y: parent.top;
                     height: parent.height - self.y - Sizes.rail-away * App.part;
                     cache-rendering-hint: Squares.goes.code == "";
-                    rooms: root.rooms;
+                    rooms: root.bar-rooms;
                     open: root.open;
                     in-room: root.seated ? root.in-room : "";
                     admin: root.admin;

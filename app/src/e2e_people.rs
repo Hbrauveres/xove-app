@@ -750,6 +750,33 @@ fn leaving_the_queue_is_said_before_the_api_answers() {
 }
 
 #[test]
+fn a_queue_i_leave_doesnt_count_me_any_more() {
+    let (room, mut now) = (There::new(), out());
+    room.look(&mut now, "", &["BIA", "LEO"], [2, 1]);
+    // I go into it, and the news of my place come before anything new about the room.
+    (now.at, now.wants) = (Some("SOFA".into()), Some("SOFA".into()));
+    now.seat = Seat::Waiting { place: 2 };
+    room.show(&now);
+    assert_eq!(room.watching().get_waiting(), 2);
+    assert!(room.hears(), "its count may be another by now");
+    room.look(&mut now, "", &["BIA", "LEO"], [2, 2]);
+    assert_eq!(room.watching().get_waiting(), 2, "I'm in the one the API gives");
+    // From the press on, until the API tells of the room again.
+    (now.wants, now.leaving) = (None, Some("SOFA".into()));
+    room.show(&now);
+    assert!(room.says("1 person is in the queue"));
+    *room.look.lock().unwrap() = Some(r#"{"total":2,"taken":2,"waiting":3,"people":[],"streams":[]}"#.into());
+    let asked = room.looks.load(Ordering::SeqCst);
+    (now.at, now.leaving, now.seat) = (None, None, Seat::Out);
+    room.show(&now);
+    assert!(room.says("1 person is in the queue"));
+    assert!(room.hears());
+    room.show(&now);
+    assert!(room.says("3 people are in the queue"));
+    assert_eq!(room.looks.load(Ordering::SeqCst), asked + 1);
+}
+
+#[test]
 fn a_held_seat_answers_the_press_before_the_api_does() {
     let (room, mut now) = (There::new(), out());
     (now.at, now.wants) = (Some("SOFA".into()), Some("SOFA".into()));

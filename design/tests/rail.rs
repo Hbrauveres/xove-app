@@ -176,6 +176,45 @@ fn the_name_beside_the_bar_follows_the_room_and_goes_with_it() {
 }
 
 #[test]
+fn a_room_that_leaves_loses_its_name_and_its_light_and_the_next_one_under_the_mouse_says_its_own() {
+    let open = Open::with(vec![room("Games"), room("Sofa"), room("Tea")]);
+    let settled = Rc::new(RefCell::new(0));
+    let count = settled.clone();
+    open.window.on_bar_settled(move || *count.borrow_mut() += 1);
+    open.window.set_open("GAMES".into());
+    open.click(&open.piece("Sofa"));
+    let sofa = open.piece("Sofa").absolute_position();
+    assert_eq!(open.window.get_hint(), "Sofa");
+    open.did.borrow_mut().clear();
+    let rooms = open.window.get_rooms();
+    let leaves = RailRoom {
+        leaves: true,
+        ..room("Sofa")
+    };
+    rooms.set_row_data(1, leaves);
+    open.settle();
+    assert_eq!(open.window.get_hint(), "", "nothing speaks for one that's gone");
+    assert_eq!(open.piece("Sofa").accessible_enabled(), Some(false));
+    open.click(&open.piece("Sofa"));
+    open.key(Key::Return);
+    assert!(open.did.borrow().is_empty(), "{:?}", open.did.borrow());
+    assert_eq!(open.piece("Games").accessible_checked(), Some(true));
+    let rooms = rooms.as_any().downcast_ref::<VecModel<RailRoom>>().unwrap();
+    rooms.remove(1);
+    open.settle();
+    assert_eq!(open.top("Tea"), sofa.y);
+    open.settle();
+    assert_eq!(
+        *settled.borrow(),
+        1,
+        "whoever knows where the mouse is says it again"
+    );
+    let position = LogicalPosition::new(sofa.x + 10.0, sofa.y + 10.0);
+    open.send(WindowEvent::PointerMoved { position });
+    assert_eq!(open.window.get_hint(), "Tea");
+}
+
+#[test]
 fn my_face_has_the_way_out() {
     let open = Open::with(vec![]);
     open.click(&open.piece("Hugo"));
