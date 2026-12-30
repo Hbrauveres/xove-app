@@ -585,25 +585,30 @@ fn those_who_were_read_show_and_that_others_werent_is_said() {
 
 #[test]
 fn an_answer_on_its_way_is_seen_and_takes_no_second_one() {
-    i_slint_backend_testing::init_integration_test_with_system_time();
-    asked_at(
-        |what| {
-            if what.starts_with("POST") {
-                std::thread::sleep(Duration::from_millis(1500));
-                return Answer::ok("[]");
-            }
-            Answer::ok(LEO)
-        },
-        async |home| {
-            until("Leo", || there(&home.window, "Let in")).await;
-            press(&home.window, "Let in");
-            made_up::pause().await;
-            assert!(home.asked.lock().unwrap().is_empty(), "the API hasn't answered");
-            let decline = ElementHandle::find_by_accessible_label(&home.window, "Decline").next();
-            let off = decline.is_none_or(|button| button.accessible_enabled() == Some(false));
-            assert!(
-                off,
-                "Decline looks as if it could still be pressed, and does nothing"
+    crate::e2e_rooms::alone_in(
+        "e2e_home",
+        "an_answer_on_its_way_is_seen_and_takes_no_second_one",
+        || {
+            asked_at(
+                |what| {
+                    if what.starts_with("POST") {
+                        std::thread::sleep(Duration::from_millis(1500));
+                        return Answer::ok("[]");
+                    }
+                    Answer::ok(LEO)
+                },
+                async |home| {
+                    until("Leo", || there(&home.window, "Let in")).await;
+                    press(&home.window, "Let in");
+                    made_up::pause().await;
+                    assert!(home.asked.lock().unwrap().is_empty(), "the API hasn't answered");
+                    let decline = ElementHandle::find_by_accessible_label(&home.window, "Decline").next();
+                    let off = decline.is_none_or(|button| button.accessible_enabled() == Some(false));
+                    assert!(
+                        off,
+                        "Decline looks as if it could still be pressed, and does nothing"
+                    );
+                },
             );
         },
     );

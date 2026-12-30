@@ -1248,7 +1248,8 @@ pub mod tests {
         window.window().dispatch_event(WindowEvent::KeyPressed { text });
         assert_eq!(chosen.get(), 1);
         window.set_open("".into());
-        mock_elapsed_time(Duration::from_millis(500));
+        // The time in which a second click counts for nothing starts once the page is there.
+        (0..12).for_each(|_| mock_elapsed_time(Duration::from_millis(50)));
         press();
         assert_eq!(chosen.get(), 2, "it's back");
     }
