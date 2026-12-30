@@ -309,7 +309,7 @@ fn a_screen_reader_is_told_what_a_menu_holds() {
         ("Copy text", "", true),
         ("Not now", "", false),
         ("Auto", "1080p now", true),
-        ("Stage glow", "colours around it", true),
+        ("Stage glow", "Colours around it", true),
         ("Delete…", "", true),
     ] {
         let row = open.piece(name);

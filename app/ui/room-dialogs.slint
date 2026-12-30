@@ -1,5 +1,5 @@
 // Everything about a room that's asked in a dialog: making one, its picture, and what can't be undone.
-import { Button, ButtonKind, Colours, Dialog, Field, IconButton, IconButtonKind, Icons, Problem, RailRoom, Space, Toggle, Type, Words, WrappedWords } from "@design";
+import { App, Button, ButtonKind, Colours, Dialog, Field, IconButton, IconButtonKind, Icons, Problem, RailRoom, Space, Toggle, Type, Words, WrappedWords } from "@design";
 import { PlaceRoomPicture, RoomPicture } from "room-picture.slint";
 import { Asks, Member, RoomSettings } from "room-settings.slint";
 
@@ -80,7 +80,7 @@ export component RoomDialogs inherits Rectangle {
         confirmed => { NewRoom.create(); }
         VerticalLayout {
             spacing: Space.small;
-            Words { text: @tr("Name"); style: Type.field-strong; color: Colours.text-mid; horizontal-alignment: left; }
+            Words { text: @tr("Name"); style: Type.sized(Type.field-strong, App.part); color: Colours.text-mid; horizontal-alignment: left; }
             Field { name: @tr("Name"); text <=> NewRoom.name; off: NewRoom.busy; accepted => { if !create.action-off && !NewRoom.busy { NewRoom.create(); } } }
             Problem { text: create.wrong != "" ? create.wrong : NewRoom.failed; }
         }
@@ -90,8 +90,8 @@ export component RoomDialogs inherits Rectangle {
             VerticalLayout {
                 horizontal-stretch: 1;
                 spacing: Space.hair;
-                Words { text: @tr("Ask to join"); style: Type.field-strong; horizontal-alignment: left; }
-                Words { text: @tr("People with the room's link can ask."); style: Type.small; color: Colours.text-muted; horizontal-alignment: left; }
+                Words { text: @tr("Ask to join"); style: Type.sized(Type.field-strong, App.part); horizontal-alignment: left; }
+                Words { text: @tr("People with the room's link can ask."); style: Type.sized(Type.small, App.part); color: Colours.text-muted; horizontal-alignment: left; }
             }
             VerticalLayout { alignment: center; Toggle { name: @tr("Ask to join"); on <=> NewRoom.asking; off: NewRoom.busy; } }
         }
@@ -156,7 +156,7 @@ export component RoomDialogs inherits Rectangle {
         confirmed => { root.delete-room(); }
         VerticalLayout {
             spacing: Space.snug;
-            WrappedWords { text: @tr("Type {} to confirm", root.room.name); style: Type.field-strong; color: Colours.text-mid; }
+            WrappedWords { text: @tr("Type {} to confirm", root.room.name); style: Type.sized(Type.field-strong, App.part); color: Colours.text-mid; }
             Field { name: @tr("Type {} to confirm", root.room.name); text <=> root.typed; }
         }
     }
@@ -178,7 +178,7 @@ export component RoomDialogs inherits Rectangle {
         confirmed => { RoomSettings.hand-over(root.who.code); }
         VerticalLayout {
             spacing: Space.snug;
-            WrappedWords { text: @tr("Type {} to confirm", root.room.name); style: Type.field-strong; color: Colours.text-mid; }
+            WrappedWords { text: @tr("Type {} to confirm", root.room.name); style: Type.sized(Type.field-strong, App.part); color: Colours.text-mid; }
             Field { name: @tr("Type {} to confirm", root.room.name); text <=> root.typed; }
         }
     }

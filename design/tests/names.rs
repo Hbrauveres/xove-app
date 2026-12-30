@@ -231,33 +231,74 @@ fn quieter_words_can_be_read_on_what_they_sit_on() {
             assert!(seen >= 4.5, "{words} {ink} on #{behind}, lit {lit}: {seen:.1}");
         }
     }
-    // Snooping, what I am is faded with my picture.
-    let people = "../../app/ui/room/people.slint";
-    let sizes = fs::read_to_string(ui().join("../../app/ui/room/watching.slint")).unwrap();
-    let faded = sizes.split("<float> snoops: ").nth(1).unwrap();
-    let faded: f32 = faded.split(';').next().unwrap().parse().unwrap();
-    let ground = value("ground", "ground");
-    for words in ["text: @tr(\"you\")", "Lines {"] {
-        let said = match set(
-            people,
-            "Me",
-            words,
-            if words == "Lines {" { "ink" } else { "color" },
-        )
-        .as_str()
-        {
-            "root.ink" => set(people, "Me", "<color> ink", "ink"),
-            own => own.to_owned(),
+    // Snooping, only my picture fades: my name gets a quieter colour, which is read too.
+    let people = fs::read_to_string(ui().join("../../app/ui/room/people.slint")).unwrap();
+    let me = people
+        .split("component Me ")
+        .nth(1)
+        .unwrap()
+        .split("\n}")
+        .next()
+        .unwrap();
+    let faded: Vec<_> = me.lines().filter(|line| line.contains("opacity:")).collect();
+    assert!(faded.len() == 1 && faded[0].contains("Initials {"), "{faded:?}");
+    let quiet = me.split("root.dim ? Colours.").nth(1).unwrap();
+    let quiet = quiet.split(' ').next().unwrap();
+    let seen = contrast(&value(quiet, quiet), &value("ground", "ground"));
+    assert!(seen >= 4.5, "{quiet}: {seen:.1}");
+}
+
+/// Thin or tiny letters look jagged on a dark background, most of all on a small screen. These are the few that are
+/// letters in a face, or a number in a dot, and never words.
+const NOT_WORDS: [&str; 5] = ["count", "face-tiny", "face-mark", "rail-room", "code-box"];
+
+/// What's pressed, and what names something, has this weight or more.
+const NAMES_AND_ACTIONS: [&str; 16] = [
+    "menu",
+    "control",
+    "button",
+    "button-big",
+    "field-strong",
+    "subheading",
+    "heading",
+    "dialog-title",
+    "title",
+    "column-title",
+    "column-button",
+    "column-name",
+    "stage-title",
+    "home-name",
+    "home-part",
+    "label",
+];
+
+#[test]
+fn no_words_are_thin_or_tiny() {
+    let tokens = fs::read_to_string(ui().join("tokens.slint")).unwrap();
+    let number = |line: &str, name: &str| -> f32 {
+        let from = line.split(name).nth(1).unwrap();
+        let end = from.find([',', ' ', 'p', '}']).unwrap();
+        from[..end].parse().unwrap()
+    };
+    let mut seen = Vec::new();
+    for line in tokens.lines().filter(|line| line.contains("<TextStyle>")) {
+        let Some((name, style)) = line
+            .split("<TextStyle> ")
+            .nth(1)
+            .and_then(|all| all.split_once(": {"))
+        else {
+            continue;
         };
-        let dim = said.split(" ? ").last().unwrap().split(" : ").next().unwrap();
-        let ink = dim.strip_prefix("Colours.").unwrap();
-        let part = |of: &str, at: usize| u8::from_str_radix(&of[at..at + 2], 16).unwrap();
-        let ink_value = value(ink, ink);
-        let mixed: String = [0, 2, 4]
-            .map(|at| f32::from(part(&ink_value, at)) * faded + f32::from(part(&ground, at)) * (1.0 - faded))
-            .map(|one| format!("{:02x}", one.round() as u8))
-            .concat();
-        let seen = contrast(&mixed, &ground);
-        assert!(seen >= 4.5, "{words} {ink}, faded: {seen:.1}");
+        let (size, weight) = (number(style, "size: "), number(style, "weight: "));
+        assert!(weight >= 500.0, "{name} is thin: {weight}");
+        assert!(
+            size >= 12.0 || NOT_WORDS.contains(&name),
+            "{name} is tiny: {size}"
+        );
+        if NAMES_AND_ACTIONS.contains(&name) {
+            assert!(weight >= 600.0, "{name} is light for what it is: {weight}");
+            seen.push(name);
+        }
     }
+    assert_eq!(seen.len(), NAMES_AND_ACTIONS.len(), "only {seen:?} are there");
 }

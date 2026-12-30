@@ -1,3 +1,4 @@
+import { App } from "app.slint";
 import { Colours, Motion, Sizes, Space, Type } from "tokens.slint";
 import { Floating } from "floating-state.slint";
 import { Words } from "words.slint";
@@ -65,19 +66,19 @@ export component HintView inherits Rectangle {
     private property <int> seen;
     private property <float> shown: root.on ? 1 : 0;
     animate shown { duration: Motion.touch; }
-    private property <bool> above: Hinting.top - self.height - Space.small >= Sizes.title-bar;
+    private property <bool> above: Hinting.top - self.height - Space.small * App.part >= Sizes.title-bar;
 
-    x: max(Space.small, min(Floating.width - self.width - Space.small, Hinting.middle - self.width / 2));
-    y: (root.above ? Hinting.top - self.height - Space.small : Hinting.bottom + Space.small) + (1 - root.shown) * (root.above ? Space.tiny : -Space.tiny);
-    width: said.preferred-width + 2 * Space.normal;
-    height: Sizes.hint;
+    x: max(Space.small * App.part, min(Floating.width - self.width - Space.small * App.part, Hinting.middle - self.width / 2));
+    y: (root.above ? Hinting.top - self.height - Space.small * App.part : Hinting.bottom + Space.small * App.part) + (1 - root.shown) * (root.above ? Space.tiny * App.part : -Space.tiny * App.part);
+    width: said.preferred-width + 2 * Space.normal * App.part;
+    height: Sizes.hint * App.part;
     opacity: root.shown;
     visible: root.shown > 0;
-    border-radius: Sizes.list-row-corner;
+    border-radius: Sizes.list-row-corner * App.part;
     border-width: Sizes.line;
     border-color: Colours.line;
     background: Colours.raised;
-    said := Words { x: Space.normal; y: (parent.height - self.height) / 2; text: Hinting.name; style: Type.control; }
+    said := Words { x: Space.normal * App.part; y: (parent.height - self.height) / 2; text: Hinting.name; style: Type.sized(Type.control, App.part); }
     Timer {
         interval: Motion.hint-gone;
         running: Hinting.on;

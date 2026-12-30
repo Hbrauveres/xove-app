@@ -74,11 +74,12 @@ component PersonInside inherits VerticalLayout {
     VerticalLayout {
         spacing: Space.small * root.part;
         HorizontalLayout {
-            Words { text: @tr("Volume"); style: Type.sized(Type.field, root.part); horizontal-alignment: left; horizontal-stretch: 1; }
+            Words { text: @tr("Volume"); style: Type.sized(Type.menu, root.part); horizontal-alignment: left; horizontal-stretch: 1; }
             Words { text: root.sound ? Math.round(root.volume * 100) + "%" : "0%"; style: Type.sized(Type.number, root.part); color: Colours.text-mid; }
         }
         Slider {
             name: @tr("{}'s volume", root.person.name);
+            part: root.part;
             value: root.sound ? root.volume : 0;
             said: Math.round(self.value * 100) + "%";
             step: 0.05;
@@ -90,8 +91,8 @@ component PersonInside inherits VerticalLayout {
         VerticalLayout {
             horizontal-stretch: 1;
             alignment: center;
-            Words { text: @tr("Mute for me"); style: Type.sized(Type.field, root.part); horizontal-alignment: left; }
-            Words { text: @tr("only you"); style: Type.sized(Type.small, root.part); color: Colours.text-muted; horizontal-alignment: left; }
+            Words { text: @tr("Mute for me"); style: Type.sized(Type.menu, root.part); horizontal-alignment: left; }
+            Words { text: @tr("Only you"); style: Type.sized(Type.small, root.part); color: Colours.text-muted; horizontal-alignment: left; }
         }
         VerticalLayout {
             alignment: center;
@@ -217,8 +218,6 @@ component Me inherits Rectangle {
     callback sign-out();
     private property <float> part: App.part;
     private property <length> out: root.folded ? 0px : Space.snug * root.part;
-    // Faded, muted words couldn't be read.
-    private property <color> ink: root.dim ? Colours.text : Colours.text-muted;
     height: RoomSizes.face * root.part;
     accessible-role: button;
     accessible-label: @tr("{}, your menu", Watching.me.name);
@@ -247,19 +246,13 @@ component Me inherits Rectangle {
     HorizontalLayout {
         alignment: root.folded ? center : stretch;
         spacing: Space.normal * root.part;
-        opacity: root.dim ? RoomSizes.snoops : 1;
-        animate opacity { duration: Motion.arrive; }
-        VerticalLayout { alignment: center; Initials { part: root.part; initials: Watching.me.initials; picture: Watching.me.picture; } }
+        // Only my face fades: faded words are thin, and hard to read.
+        VerticalLayout { alignment: center; opacity: root.dim ? RoomSizes.snoops : 1; animate opacity { duration: Motion.arrive; } Initials { part: root.part; initials: Watching.me.initials; picture: Watching.me.picture; } }
         if !root.folded: VerticalLayout {
             horizontal-stretch: 1;
             alignment: center;
-            HorizontalLayout {
-                alignment: start;
-                spacing: Space.tiny * root.part;
-                Words { text: Watching.me.name; style: Type.sized(Type.subheading, root.part); overflow: elide; }
-                Words { text: @tr("you"); style: Type.sized(Type.small, root.part); color: root.ink; }
-            }
-            Lines { lines: Watching.me.lines; ink: root.ink; mine: true; }
+            Words { text: Watching.me.name; style: Type.sized(Type.subheading, root.part); color: root.dim ? Colours.text-mid : Colours.text; horizontal-alignment: left; overflow: elide; }
+            Lines { lines: Watching.me.lines; mine: true; }
         }
     }
 }
@@ -498,7 +491,7 @@ export component PeopleColumn inherits Rectangle {
                     }
                     if !root.folded: Rectangle {
                         height: RoomSizes.part-head * root.part;
-                        Named { x: 0; y: Space.normal * root.part; text: @tr("In this room"); number: Watching.others.length + (Watching.me-live || Watching.looks ? 0 : 1); }
+                        Named { x: 0; y: Space.normal * root.part; text: @tr("In This Room"); number: Watching.others.length + (Watching.me-live || Watching.looks ? 0 : 1); }
                         if root.may-invite: RoundButton {
                             x: parent.width - self.width;
                             y: Space.small * root.part;

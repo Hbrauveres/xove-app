@@ -11,7 +11,7 @@ use xove_core::status::Video;
 fn of(wide: f32, tall: f32) -> AppWindow {
     let window = window();
     window.set_me("Hugo".into());
-    window.set_my_initials("HU".into());
+    window.set_my_initials(crate::person::initials("Hugo").into());
     window.set_rooms(ModelRc::new(VecModel::from(vec![RailRoom {
         code: "SOFA".into(),
         name: "Sofá".into(),

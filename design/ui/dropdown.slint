@@ -1,3 +1,4 @@
+import { App } from "app.slint";
 import { Colours, Motion, Sizes, Space, Type } from "tokens.slint";
 import { Icon } from "icon.slint";
 import { Icons } from "icons.slint";
@@ -23,12 +24,12 @@ export component Dropdown inherits Rectangle {
     private property <int> most-rows: 8;
     private property <int> rows: min(root.options.length, root.most-rows);
 
-    height: root.small ? Sizes.pill : Sizes.field;
-    min-width: root.small ? Sizes.dropdown-pill : Sizes.number-field;
-    preferred-width: root.small ? max(Sizes.dropdown-pill, words.preferred-width + 2 * Sizes.field-side + Space.normal + Sizes.icon-small) : Sizes.field-wide;
+    height: root.small ? Sizes.pill * App.part : Sizes.field * App.part;
+    min-width: root.small ? Sizes.dropdown-pill * App.part : Sizes.number-field * App.part;
+    preferred-width: root.small ? max(Sizes.dropdown-pill * App.part, words.preferred-width + 2 * Sizes.field-side * App.part + Space.normal * App.part + Sizes.icon-small * App.part) : Sizes.field-wide * App.part;
     horizontal-stretch: root.small ? 0 : 1;
     opacity: root.off ? Sizes.off : 1;
-    border-radius: root.small ? self.height / 2 : Sizes.field-corner;
+    border-radius: root.small ? self.height / 2 : Sizes.field-corner * App.part;
     border-width: Sizes.line;
     border-color: press.pointed || root.open ? Colours.line-lit : Colours.line;
     background: Colours.shade(Colours.raised-shades, press.pointed, press.pressed);
@@ -69,17 +70,17 @@ export component Dropdown inherits Rectangle {
     accessible-action-default => { press.act(); }
 
     words := Words {
-        x: Sizes.field-side;
-        width: parent.width - 2 * Sizes.field-side - Space.normal - Sizes.icon-small;
+        x: Sizes.field-side * App.part;
+        width: parent.width - 2 * Sizes.field-side * App.part - Space.normal * App.part - Sizes.icon-small * App.part;
         text: root.options[root.chosen];
-        style: root.small ? Type.control : Type.field;
+        style: root.small ? Type.sized(Type.control, App.part) : Type.sized(Type.field, App.part);
         overflow: elide;
     }
 
     Icon {
-        x: parent.width - self.width - Sizes.field-side;
+        x: parent.width - self.width - Sizes.field-side * App.part;
         shape: Icons.chevron-down;
-        size: Sizes.icon-small;
+        size: Sizes.icon-small * App.part;
         color: press.pointed || root.open ? Colours.text : Colours.text-mid;
         // It turns towards the list while that's open.
         transform-rotation: root.open ? 180deg : 0deg;
@@ -119,12 +120,12 @@ export component Dropdown inherits Rectangle {
     // Scrolls as little as it takes to have the keyboard's row in sight. Never for the mouse, whose row is in sight
     // already: the list would slide under it.
     function follow() {
-        let top = root.at * Sizes.list-row;
-        let sight = root.rows * Sizes.list-row;
+        let top = root.at * Sizes.list-row * App.part;
+        let sight = root.rows * Sizes.list-row * App.part;
         if top < -root.scrolled {
             root.scrolled = -top;
-        } else if top + Sizes.list-row > sight - root.scrolled {
-            root.scrolled = sight - top - Sizes.list-row;
+        } else if top + Sizes.list-row * App.part > sight - root.scrolled {
+            root.scrolled = sight - top - Sizes.list-row * App.part;
         }
     }
 
@@ -133,8 +134,8 @@ export component Dropdown inherits Rectangle {
         height: 100%;
         name: root.name;
         wide: root.width;
-        tall: root.rows * Sizes.list-row + 2 * Space.tiny;
-        corner: Sizes.list-corner;
+        tall: root.rows * Sizes.list-row * App.part + 2 * Space.tiny * App.part;
+        corner: Sizes.list-corner * App.part;
         count: root.options.length;
         at: root.at;
         opening => { root.follow(); }
@@ -158,26 +159,26 @@ export component Dropdown inherits Rectangle {
         }
 
         scroll := Flickable {
-            x: Space.tiny;
-            y: Space.tiny;
-            width: root.width - 2 * Space.tiny;
-            height: root.rows * Sizes.list-row;
+            x: Space.tiny * App.part;
+            y: Space.tiny * App.part;
+            width: root.width - 2 * Space.tiny * App.part;
+            height: root.rows * Sizes.list-row * App.part;
             content-width: self.width;
-            content-height: root.options.length * Sizes.list-row;
+            content-height: root.options.length * Sizes.list-row * App.part;
             content-y <=> root.scrolled;
 
             Mark {
-                y: root.at * Sizes.list-row;
+                y: root.at * Sizes.list-row * App.part;
                 width: 100%;
-                height: Sizes.list-row;
-                border-radius: Sizes.list-row-corner;
+                height: Sizes.list-row * App.part;
+                border-radius: Sizes.list-row-corner * App.part;
                 on: root.at >= 0;
             }
 
             for option[index] in root.options: row := Rectangle {
-                y: index * Sizes.list-row;
-                height: Sizes.list-row;
-                border-radius: Sizes.list-row-corner;
+                y: index * Sizes.list-row * App.part;
+                height: Sizes.list-row * App.part;
+                border-radius: Sizes.list-row-corner * App.part;
                 background: touch.pressed ? Colours.raised : Colours.none;
                 animate background { duration: Motion.touch; }
 
@@ -189,17 +190,17 @@ export component Dropdown inherits Rectangle {
                 accessible-action-default => { touch.clicked(); }
 
                 Words {
-                    x: Space.snug;
-                    width: parent.width - 2 * Space.snug - Space.normal - Sizes.icon-small;
+                    x: Space.snug * App.part;
+                    width: parent.width - 2 * Space.snug * App.part - Space.normal * App.part - Sizes.icon-small * App.part;
                     text: option;
-                    style: Type.field;
+                    style: Type.sized(Type.menu, App.part);
                     overflow: elide;
                 }
 
                 if index == root.chosen: Icon {
-                    x: parent.width - self.width - Space.snug;
+                    x: parent.width - self.width - Space.snug * App.part;
                     shape: Icons.check;
-                    size: Sizes.icon-small;
+                    size: Sizes.icon-small * App.part;
                 }
 
                 touch := TouchArea {

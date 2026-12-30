@@ -1,3 +1,4 @@
+import { App } from "app.slint";
 import { Colours, Motion, Shades, Sizes, TextStyle, Type } from "tokens.slint";
 import { Hint } from "hint.slint";
 import { Icon } from "icon.slint";
@@ -20,7 +21,7 @@ export component Button inherits Rectangle {
     // Room for a mark right before the words. Whoever asks for it draws it, at `mark-x`.
     in property <length> mark-space;
     out property <length> mark-x: words.x - root.mark-space;
-    in property <TextStyle> style: root.big ? Type.button-big : Type.button;
+    in property <TextStyle> style: root.big ? Type.sized(Type.button-big, App.part) : Type.sized(Type.button, App.part);
     // What it says instead while it waits for an answer, such as "Saving". It keeps the width of the longer one.
     in property <string> doing;
     in property <bool> busy;
@@ -35,9 +36,9 @@ export component Button inherits Rectangle {
         : root.kind == ButtonKind.bad ? Colours.bad-shades
         : root.kind == ButtonKind.clear ? Colours.clear-shades : Colours.raised-shades;
 
-    height: root.big ? Sizes.button-big : Sizes.button;
+    height: root.big ? Sizes.button-big * App.part : Sizes.button * App.part;
     // The space beside its words.
-    in property <length> side: root.big ? Sizes.button-big-side : Sizes.button-side;
+    in property <length> side: root.big ? Sizes.button-big-side * App.part : Sizes.button-side * App.part;
     private property <length> widest: root.doing == "" ? words.preferred-width : max(before.preferred-width, during.preferred-width);
     min-width: root.cuts ? 0px : root.widest + 2 * root.side;
     preferred-width: root.widest + 2 * root.side;
@@ -95,7 +96,7 @@ export component IconButton inherits Rectangle {
     in property <bool> can-be-on;
     in property <bool> on;
     in property <float> line: Sizes.icon-line;
-    in property <length> icon-size: root.kind == IconButtonKind.square ? Sizes.icon-large : Sizes.icon;
+    in property <length> icon-size: root.kind == IconButtonKind.square ? Sizes.icon-large * App.part : Sizes.icon * App.part;
     in property <bool> off;
     in property <Pose> pose;
     callback clicked();
@@ -103,10 +104,10 @@ export component IconButton inherits Rectangle {
     private property <Shades> shades: root.on ? Colours.veil-shades
         : root.kind == IconButtonKind.clear ? Colours.clear-shades : Colours.raised-shades;
 
-    width: root.kind == IconButtonKind.square ? Sizes.button : Sizes.icon-button;
+    width: root.kind == IconButtonKind.square ? Sizes.button * App.part : Sizes.icon-button * App.part;
     height: self.width;
     opacity: root.off ? Sizes.off : 1;
-    border-radius: root.kind == IconButtonKind.square ? Sizes.square-corner : self.width / 2;
+    border-radius: root.kind == IconButtonKind.square ? Sizes.square-corner * App.part : self.width / 2;
     animate opacity { duration: Motion.touch; }
     forward-focus: press;
 
@@ -146,7 +147,7 @@ export component IconButton inherits Rectangle {
 
 // How a × looks.
 export component DismissShape inherits Rectangle {
-    in property <length> size: Sizes.dismiss;
+    in property <length> size: Sizes.dismiss * App.part;
     in property <bool> round;
     in property <bool> pointed;
     in property <bool> pressed;
@@ -156,7 +157,7 @@ export component DismissShape inherits Rectangle {
     height: root.size;
 
     Body {
-        border-radius: root.round ? self.height / 2 : Sizes.dismiss-corner;
+        border-radius: root.round ? self.height / 2 : Sizes.dismiss-corner * App.part;
         background: Colours.shade(Colours.clear-shades, root.pointed, root.pressed);
         transform-scale: root.scale;
     }
@@ -167,7 +168,7 @@ export component DismissShape inherits Rectangle {
         y: (parent.height - self.height) / 2;
         transform-scale: root.scale;
         shape: Icons.close;
-        size: root.round ? Sizes.icon-tag : Sizes.icon-small;
+        size: root.round ? Sizes.icon-tag * App.part : Sizes.icon-small * App.part;
         color: root.pointed ? Colours.text : Colours.text-mid;
     }
 }
@@ -175,7 +176,7 @@ export component DismissShape inherits Rectangle {
 // The × that closes or takes away what it sits on.
 export component Dismiss inherits Rectangle {
     in property <string> name;
-    in property <length> size: Sizes.dismiss;
+    in property <length> size: Sizes.dismiss * App.part;
     // Inside a round end, such as a tag's, it's a circle that follows it.
     in property <bool> round;
     in property <bool> off;
@@ -193,7 +194,7 @@ export component Dismiss inherits Rectangle {
     width: root.size;
     height: root.size;
     opacity: root.off ? Sizes.off : 1;
-    border-radius: root.round ? self.height / 2 : Sizes.dismiss-corner;
+    border-radius: root.round ? self.height / 2 : Sizes.dismiss-corner * App.part;
     animate opacity { duration: Motion.touch; }
     forward-focus: press;
 
@@ -236,8 +237,8 @@ export component Pill inherits Rectangle {
     in property <Pose> pose;
     callback clicked();
 
-    height: Sizes.pill;
-    min-width: words.preferred-width + 2 * Sizes.pill-side;
+    height: Sizes.pill * App.part;
+    min-width: words.preferred-width + 2 * Sizes.pill-side * App.part;
     preferred-width: self.min-width;
     horizontal-stretch: 0;
     opacity: root.off ? Sizes.off : 1;
@@ -261,9 +262,9 @@ export component Pill inherits Rectangle {
     }
 
     words := Words {
-        x: root.quiet ? Sizes.pill-side : (parent.width - self.width) / 2;
+        x: root.quiet ? Sizes.pill-side * App.part : (parent.width - self.width) / 2;
         text: root.text;
-        style: Type.control;
+        style: Type.sized(Type.control, App.part);
     }
 
     press := Press {
