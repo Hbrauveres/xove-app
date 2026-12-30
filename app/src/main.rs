@@ -29,6 +29,7 @@ mod rooms;
 mod rows;
 mod saved;
 mod settings;
+mod sharing;
 mod signing;
 mod streams;
 mod trail;
@@ -231,13 +232,20 @@ fn app(
     let screen = Screen::new(&feeds);
     let (wants, wanted) = tokio::sync::watch::channel(Wanted::default());
     let inside = room::connect(&window, work.handle(), &api, &core, &screen, wants);
-    let watching = video::Watching { wanted, feeds };
+    let watching = video::Watching {
+        wanted,
+        feeds: feeds.clone(),
+    };
     rooms::connect(&window, work.handle(), &api, &core, &inside);
     let toasts = signing::toasts(&window);
     room_settings::connect(&window, work.handle(), &api, &core, &toasts);
     asks::connect(&window, work.handle(), &api, &core, &toasts);
     invites::connect(&window, work.handle(), &api, &core, &toasts);
     gate::connect(&window, work.handle(), &api, &core, &toasts);
+    let (lend, joined) = tokio::sync::watch::channel(None);
+    let folder = place.as_deref().and_then(Path::parent).map(Path::to_owned);
+    let video = sharing::Video { joined, feeds };
+    sharing::connect(&window, work.handle(), &api, &core, video, &toasts, folder);
     let form = profile::Form::new(api.clone());
     profile::connect(&window, work.handle(), &form, &core);
     let desk_of_images = picture::connect(&window, work.handle(), &api, &core);
@@ -262,14 +270,19 @@ fn app(
             let mut show = show_video(window.as_weak());
             // Not mine as far as the API knows, so the core isn't told of it.
             let tell = move |video, _| show(video);
-            work.spawn(video::stay_connected(
-                Pass::Test { address, token },
-                watching,
-                closed(closing),
-                tell,
-            ))
+            work.spawn(async move {
+                let pass = Pass::Test { address, token };
+                video::stay_connected(pass, watching, &lend, closed(closing), tell).await;
+            })
         }
-        None => work.spawn(video_with_seat(api, core, watching, closing, window.as_weak())),
+        None => work.spawn(video_with_seat(
+            api,
+            core,
+            watching,
+            lend,
+            closing,
+            window.as_weak(),
+        )),
     };
 
     show(&window, only, place, how, Some(&screen))?;
@@ -317,6 +330,7 @@ async fn video_with_seat(
     api: Api,
     core: Core,
     watching: video::Watching,
+    lend: tokio::sync::watch::Sender<Option<sharing::Joined>>,
     closing: tokio::sync::watch::Receiver<bool>,
     window: Weak<AppWindow>,
 ) {
@@ -347,6 +361,7 @@ async fn video_with_seat(
         video::stay_connected(
             Pass::Seat(api.clone(), core.clone(), room.clone()),
             watching.clone(),
+            &lend,
             left,
             tell,
         )

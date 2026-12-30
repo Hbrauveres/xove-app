@@ -11,7 +11,7 @@ import { Words } from "words.slint";
 // What's written inside it is its content. Its first field starts with the keyboard.
 export component Dialog inherits Rectangle {
     in property <string> title;
-    // One line on what will happen.
+    // One line on what will happen, unless the title says it all.
     in property <string> effect;
     in property <string> action;
     in property <ButtonKind> kind: ButtonKind.bad;
@@ -25,6 +25,8 @@ export component Dialog inherits Rectangle {
     // Whose, or which room, it is about: the letters, and the picture that's there instead when there's one.
     in property <string> face;
     in property <string> room;
+    // Wider, for one that shows pictures.
+    in property <length> wide: Sizes.dialog;
     in property <image> picture;
     out property <bool> is-open: pop.is-open && !root.leaving;
     callback confirmed();
@@ -169,7 +171,7 @@ export component Dialog inherits Rectangle {
                 Panel {
                     y: (parent.height - self.height) / 2 + (1 - root.shown) * Sizes.dialog-arrive-from;
                     opacity: root.shown;
-                    width: Sizes.dialog;
+                    width: root.wide;
                     height: box.preferred-height;
                     border-radius: Sizes.dialog-corner;
                     accessible-role: groupbox;
@@ -197,7 +199,7 @@ export component Dialog inherits Rectangle {
                                 spacing: Space.hair;
                                 horizontal-stretch: 1;
                                 Words { text: root.title; style: Type.dialog-title; overflow: elide; }
-                                Text {
+                                if root.effect != "": Text {
                                     text: root.effect;
                                     wrap: word-wrap;
                                     line-height-factor: Type.small-wrapped-line;

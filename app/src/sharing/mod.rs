@@ -1,0 +1,680 @@
+//! Sharing my screen, from the window: choosing what, how, and changing it. The sharing itself is in `sharer.rs`.
+#[cfg(test)]
+mod drawn;
+mod log;
+mod pictures;
+mod sharer;
+
+pub use sharer::Joined;
+
+use crate::{
+    AppWindow, Shareable, Sharing, SharingStand, frame::Frame, place, rows::arrange, streams::Feeds,
+};
+use log::Log;
+use pictures::{Look, Seen};
+use serde::{Deserialize, Serialize};
+use sharer::{Ask, Say, Sharer, Stand};
+use slint::{
+    ComponentHandle, Global, Image, Model, ModelRc, Timer, TimerMode, VecModel,
+    winit_030::WinitWindowAccessor,
+};
+use std::{
+    cell::{Cell, RefCell},
+    collections::HashMap,
+    fs,
+    path::PathBuf,
+    rc::Rc,
+    time::Duration,
+};
+use tokio::{
+    runtime::Handle,
+    sync::{mpsc, watch},
+};
+use xove_core::{
+    api::Api,
+    live::Core,
+    sharing::{Choice, Mode, Quality},
+};
+use xove_design::ToastLine;
+use xove_share::{ScreenId, Source, WindowId, is_seen_on};
+
+/// How often it's asked whether this window is on the screen that's shared.
+const LOOKS: Duration = Duration::from_millis(200);
+
+/// How I shared the last time, on this PC.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Serialize, Deserialize)]
+#[serde(default)]
+struct Kept {
+    screen: Choice,
+}
+
+/// The window's side of it.
+struct Desk {
+    asks: mpsc::UnboundedSender<Ask>,
+    file: Option<PathBuf>,
+    windows: Rc<VecModel<Shareable>>,
+    screens: Rc<VecModel<Shareable>>,
+    /// The pictures taken so far, while the picker is open.
+    seen: RefCell<HashMap<Source, (Image, Image)>>,
+    look: RefCell<Option<Look>>,
+    /// What's on its way from a picker that was closed says another number.
+    turn: Cell<u32>,
+}
+
+/// The video of the room I'm in, as `video.rs` says it, and where its pictures go.
+pub struct Video {
+    pub joined: watch::Receiver<Option<Joined>>,
+    pub feeds: Feeds,
+}
+
+/// `folder` is where this PC's files are.
+pub fn connect(
+    window: &AppWindow,
+    work: &Handle,
+    api: &Api,
+    core: &Core,
+    Video { joined, feeds }: Video,
+    toasts: &ToastLine,
+    folder: Option<PathBuf>,
+) {
+    let (asks, asked) = mpsc::unbounded_channel();
+    let (stand, stands) = watch::channel(Stand::default());
+    let (say, said) = mpsc::unbounded_channel();
+    work.spawn(
+        Sharer {
+            api: api.clone(),
+            news: core.now(),
+            joined: joined.clone(),
+            asks: asked,
+            stand,
+            say,
+            log: Log::new(folder.as_ref().map(|folder| folder.join("sharing.txt"))),
+            feeds: feeds.clone(),
+            later: Default::default(),
+        }
+        .run(),
+    );
+    let desk = Rc::new(Desk {
+        asks,
+        file: folder.map(|folder| folder.join("sharing.json")),
+        windows: Rc::default(),
+        screens: Rc::default(),
+        seen: RefCell::default(),
+        look: RefCell::default(),
+        turn: Cell::default(),
+    });
+    desk.listen(window);
+    let here = window.as_weak();
+    follow(joined, move |joined| {
+        if let Some(window) = here.upgrade() {
+            Sharing::get(&window).set_can(joined.is_some());
+        }
+    });
+    let here = window.as_weak();
+    let looks = Timer::default();
+    follow(stands, move |stand| {
+        let Some(window) = here.upgrade() else { return };
+        show(&window, *stand);
+        let Stand::Live(Source::Screen(screen), _) = *stand else {
+            looks.stop();
+            return;
+        };
+        let (here, feeds) = (here.clone(), feeds.clone());
+        let look = move || {
+            if let Some(window) = here.upgrade() {
+                cover(&window, &feeds, screen);
+            }
+        };
+        look();
+        looks.start(TimerMode::Repeated, LOOKS, look);
+    });
+    slint::spawn_local(say_all(said, toasts.clone())).expect("the window's thread is this one");
+}
+
+/// Of the screen this window is on, my own picture isn't shown in it: it would have itself inside, over and over.
+fn cover(window: &AppWindow, feeds: &Feeds, screen: ScreenId) {
+    let frame = window.window().with_winit_window(Frame::of).flatten();
+    let covered = frame.is_none_or(|frame| is_seen_on(frame.address(), screen));
+    feeds.cover_mine(Source::Screen(screen), covered);
+    Sharing::get(window).set_covered(covered);
+}
+
+/// Tells the window each change, on its own thread.
+fn follow<T: 'static + Send + Sync>(mut what: watch::Receiver<T>, tell: impl Fn(&T) + 'static) {
+    slint::spawn_local(async move {
+        loop {
+            tell(&what.borrow_and_update());
+            if what.changed().await.is_err() {
+                return;
+            }
+        }
+    })
+    .expect("the window's thread is this one");
+}
+
+async fn say_all(mut said: mpsc::UnboundedReceiver<Say>, toasts: ToastLine) {
+    while let Some(say) = said.recv().await {
+        match say {
+            Say::Note(words) => toasts.note(words),
+            Say::Bad(words) => toasts.bad(words),
+        }
+    }
+}
+
+fn show(window: &AppWindow, stand: Stand) {
+    let sharing = Sharing::get(window);
+    sharing.set_stand(match stand {
+        Stand::Not => SharingStand::None,
+        Stand::Starting => SharingStand::Starting,
+        Stand::Live(..) => SharingStand::Live,
+    });
+    if let Stand::Live(source, choice) = stand {
+        sharing.set_shared(id(source).into());
+        if matches!(source, Source::Window(_)) {
+            sharing.set_covered(false);
+        }
+        choose(window, choice);
+    } else {
+        sharing.set_shared(Default::default());
+        sharing.set_covered(false);
+    }
+}
+
+/// As the window has it: "w" or "s", and Windows' number for it.
+fn id(source: Source) -> String {
+    match source {
+        Source::Window(WindowId(number)) => format!("w{number}"),
+        Source::Screen(ScreenId(number)) => format!("s{number}"),
+    }
+}
+
+fn source(id: &str) -> Option<Source> {
+    let number = id.get(1..)?.parse().ok()?;
+    match id.as_bytes()[0] {
+        b'w' => Some(Source::Window(WindowId(number))),
+        b's' => Some(Source::Screen(ScreenId(number))),
+        _ => None,
+    }
+}
+
+fn choose(window: &AppWindow, choice: Choice) {
+    let sharing = Sharing::get(window);
+    sharing.set_quality(i32::from(choice.quality == Quality::Half));
+    sharing.set_rate(i32::from(choice.sixty));
+    sharing.set_mode(i32::from(choice.mode == Mode::Sharp));
+}
+
+fn chosen(window: &AppWindow) -> Choice {
+    let sharing = Sharing::get(window);
+    let is = |value: i32| value != 0;
+    Choice {
+        quality: if is(sharing.get_quality()) {
+            Quality::Half
+        } else {
+            Quality::Full
+        },
+        sixty: is(sharing.get_rate()),
+        mode: if is(sharing.get_mode()) {
+            Mode::Sharp
+        } else {
+            Mode::Smooth
+        },
+    }
+}
+
+impl Desk {
+    fn listen(self: &Rc<Self>, window: &AppWindow) {
+        let sharing = Sharing::get(window);
+        sharing.set_windows(ModelRc::from(self.windows.clone()));
+        sharing.set_screens(ModelRc::from(self.screens.clone()));
+        let (desk, here) = (self.clone(), window.as_weak());
+        sharing.on_opened(move || {
+            if let Some(window) = here.upgrade() {
+                desk.open(&window);
+            }
+        });
+        let desk = self.clone();
+        sharing.on_closed(move || desk.close());
+        let (desk, here) = (self.clone(), window.as_weak());
+        sharing.on_share(move || {
+            let Some(window) = here.upgrade() else { return };
+            let choice = chosen(&window);
+            if let Some(source) = source(&Sharing::get(&window).get_chosen()) {
+                desk.keep(choice);
+                let _ = desk.asks.send(Ask::Share(source, choice));
+            }
+        });
+        let desk = self.clone();
+        sharing.on_stop(move || {
+            let _ = desk.asks.send(Ask::Stop);
+        });
+    }
+
+    fn open(self: &Rc<Self>, window: &AppWindow) {
+        let sharing = Sharing::get(window);
+        let live = sharing.get_stand() == SharingStand::Live;
+        if !live {
+            choose(window, self.kept().screen);
+        }
+        sharing.set_chosen(sharing.get_shared());
+        if live {
+            sharing.set_part(i32::from(sharing.get_shared().starts_with('s')));
+        }
+        sharing.set_looked(false);
+        self.turn.set(self.turn.get() + 1);
+        let shared = source(&sharing.get_shared()).and_then(|source| match source {
+            Source::Window(window) => Some(window),
+            Source::Screen(_) => None,
+        });
+        let (look, mut seen) = pictures::look(shared);
+        *self.look.borrow_mut() = Some(look);
+        let (desk, turn, here) = (self.clone(), self.turn.get(), window.as_weak());
+        slint::spawn_local(async move {
+            while let Some(seen) = seen.recv().await {
+                let Some(window) = here.upgrade().filter(|_| desk.turn.get() == turn) else {
+                    return;
+                };
+                desk.saw(&window, seen);
+            }
+        })
+        .expect("the window's thread is this one");
+    }
+
+    /// The pictures stay for the moment it takes to leave, and go when it's opened again.
+    fn close(&self) {
+        *self.look.borrow_mut() = None;
+    }
+
+    fn saw(&self, window: &AppWindow, seen: Seen) {
+        let sharing = Sharing::get(window);
+        match seen {
+            Seen::List(windows, screens) => {
+                let there = |source: &Source| {
+                    windows.iter().any(|one| Source::Window(one.id) == *source)
+                        || screens.iter().any(|one| Source::Screen(one.id) == *source)
+                };
+                self.seen.borrow_mut().retain(|source, _| there(source));
+                let row = |source: Source, name: String| {
+                    let (picture, icon) = self.seen.borrow().get(&source).cloned().unwrap_or_default();
+                    Shareable {
+                        id: id(source).into(),
+                        name: name.into(),
+                        picture,
+                        icon,
+                    }
+                };
+                let rows = windows
+                    .iter()
+                    .map(|one| row(Source::Window(one.id), one.title.clone()));
+                // Those that stay keep their place, whichever is on top now: a card never moves from under the mouse.
+                let mut rows: Vec<_> = rows.collect();
+                let order: HashMap<_, _> = self
+                    .windows
+                    .iter()
+                    .enumerate()
+                    .map(|(at, row)| (row.id, at))
+                    .collect();
+                rows.sort_by_key(|row| order.get(&row.id).copied().unwrap_or(usize::MAX));
+                arrange(&self.windows, rows, |row| &row.id);
+                let rows = screens.iter().enumerate().map(|(at, one)| {
+                    let (width, height) = one.size;
+                    row(
+                        Source::Screen(one.id),
+                        format!("Screen {}, {width} × {height}", at + 1),
+                    )
+                });
+                arrange(&self.screens, rows.collect(), |row| &row.id);
+                sharing.set_looked(true);
+                if source(&sharing.get_chosen()).is_none_or(|source| !there(&source)) {
+                    sharing.set_chosen(Default::default());
+                }
+            }
+            Seen::Picture(source, picture, icon) => {
+                // What it doesn't give this time stays as it was.
+                let before = self.seen.borrow().get(&source).cloned().unwrap_or_default();
+                let picture = picture.map_or(before.0, Image::from_rgba8_premultiplied);
+                let icon = icon.map_or(before.1, Image::from_rgba8_premultiplied);
+                let list = if matches!(source, Source::Window(_)) {
+                    &self.windows
+                } else {
+                    &self.screens
+                };
+                let name = id(source);
+                let at = list.iter().position(|row| row.id == name.as_str());
+                if let Some((at, mut row)) = at.and_then(|at| Some((at, list.row_data(at)?))) {
+                    row.picture = picture.clone();
+                    row.icon = icon.clone();
+                    list.set_row_data(at, row);
+                }
+                self.seen.borrow_mut().insert(source, (picture, icon));
+            }
+        }
+    }
+
+    fn kept(&self) -> Kept {
+        let file = self.file.as_ref().and_then(|file| fs::read(file).ok());
+        file.and_then(|bytes| serde_json::from_slice(&bytes).ok())
+            .unwrap_or_default()
+    }
+
+    fn keep(&self, screen: Choice) {
+        if let Some(file) = &self.file
+            && let Err(error) = place::write(file, &Kept { screen })
+        {
+            eprintln!("How you share wasn't saved: {error}");
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::{
+        BigStream, Moving, RailRoom, RoomPerson, RoomStand, Showing, TileAt, Watching, rooms::tests::press,
+    };
+    use i_slint_backend_testing::{ElementHandle, mock_elapsed_time};
+    use xove_share::{Screen, Window};
+
+    /// Never opened with a real list: that would look at this PC's windows.
+    fn desk(folder: Option<PathBuf>) -> (Rc<Desk>, mpsc::UnboundedReceiver<Ask>) {
+        let (asks, asked) = mpsc::unbounded_channel();
+        let desk = Desk {
+            asks,
+            file: folder.map(|folder| folder.join("sharing.json")),
+            windows: Rc::default(),
+            screens: Rc::default(),
+            seen: RefCell::default(),
+            look: RefCell::default(),
+            turn: Cell::default(),
+        };
+        (Rc::new(desk), asked)
+    }
+
+    fn in_a_room() -> AppWindow {
+        i_slint_backend_testing::init_no_event_loop();
+        let window = AppWindow::new().unwrap();
+        window.set_showing(Showing::App);
+        window.set_open_room(RailRoom {
+            code: "SOFA".into(),
+            name: "Sofá".into(),
+            ..Default::default()
+        });
+        window.set_open("SOFA".into());
+        let watching = Watching::get(&window);
+        watching.set_stand(RoomStand::Inside);
+        watching.set_me(RoomPerson {
+            code: "ME".into(),
+            ..Default::default()
+        });
+        watching.on_tile(|_, _, width, height, _| TileAt {
+            x: 0.0,
+            y: 0.0,
+            width,
+            height,
+        });
+        Sharing::get(&window).set_can(true);
+        window.show().unwrap();
+        settle();
+        window
+    }
+
+    fn settle() {
+        (0..40).for_each(|_| mock_elapsed_time(Duration::from_millis(20)));
+    }
+
+    fn there(window: &AppWindow, name: &str) -> Option<ElementHandle> {
+        ElementHandle::find_by_accessible_label(window, name).next()
+    }
+
+    /// One screen on the stage, of this person.
+    fn stage(window: &AppWindow, whose: &str) {
+        let watching = Watching::get(window);
+        let stream = BigStream {
+            id: format!("{whose} screen").into(),
+            code: whose.into(),
+            ..Default::default()
+        };
+        watching.set_any(true);
+        watching.set_count(1);
+        watching.set_big(ModelRc::new(VecModel::from(vec![stream])));
+        watching.set_big_moving(ModelRc::new(VecModel::from(vec![Moving::default()])));
+    }
+
+    fn windows(numbers: &[isize]) -> Vec<Window> {
+        let one = |number: &isize| Window {
+            id: WindowId(*number),
+            title: format!("Window {number}"),
+            program: String::new(),
+        };
+        numbers.iter().map(one).collect()
+    }
+
+    fn names(desk: &Desk) -> Vec<String> {
+        desk.windows.iter().map(|row| row.name.into()).collect()
+    }
+
+    #[test]
+    fn what_was_chosen_is_asked_for_and_kept_for_next_time() {
+        let window = in_a_room();
+        let folder = tempfile::tempdir().unwrap();
+        let (desk, mut asked) = desk(Some(folder.path().to_owned()));
+        desk.listen(&window);
+        let sharing = Sharing::get(&window);
+        sharing.on_opened(|| {});
+        assert_eq!(desk.kept().screen, Choice::default());
+
+        press(&window, "Share my screen");
+        settle();
+        let screens = vec![Screen {
+            id: ScreenId(7),
+            size: (2560, 1440),
+        }];
+        desk.saw(&window, Seen::List(windows(&[1, 2]), screens));
+        settle();
+        // Nothing is chosen for the person.
+        let share = || {
+            ElementHandle::find_by_accessible_label(&window, "Share")
+                .next()
+                .unwrap()
+        };
+        assert_eq!(share().accessible_enabled(), Some(false));
+        press(&window, "Screens");
+        settle();
+        press(&window, "Screen 1, 2560 × 1440");
+        press(&window, "720p");
+        press(&window, "Sharp");
+        settle();
+        assert_eq!(share().accessible_enabled(), Some(true));
+        press(&window, "Share");
+        settle();
+        let less = Choice {
+            quality: Quality::Half,
+            sixty: false,
+            mode: Mode::Sharp,
+        };
+        let Ok(Ask::Share(source, choice)) = asked.try_recv() else {
+            panic!("nothing was asked")
+        };
+        assert_eq!(source, Source::Screen(ScreenId(7)));
+        assert_eq!((choice.quality, choice.mode), (less.quality, less.mode));
+        assert_eq!(desk.kept().screen, choice);
+        assert!(there(&window, "What to share").is_none(), "it closed");
+        fs::write(folder.path().join("sharing.json"), "broken").unwrap();
+        assert_eq!(desk.kept().screen, Choice::default());
+    }
+
+    #[test]
+    fn a_card_stays_in_its_place_while_the_windows_change() {
+        let window = in_a_room();
+        let (desk, _asked) = desk(None);
+        desk.saw(&window, Seen::List(windows(&[1, 2, 3]), vec![]));
+        let sharing = Sharing::get(&window);
+        sharing.set_chosen("w2".into());
+        // Another came to the front, a new one opened and one closed.
+        desk.saw(&window, Seen::List(windows(&[3, 4, 2]), vec![]));
+        assert_eq!(names(&desk), ["Window 2", "Window 3", "Window 4"]);
+        assert_eq!(sharing.get_chosen(), "w2");
+
+        let picture = xove_design::Picture::new(8, 4);
+        desk.saw(
+            &window,
+            Seen::Picture(Source::Window(WindowId(3)), Some(picture.clone()), None),
+        );
+        // One that just closed is nowhere.
+        desk.saw(
+            &window,
+            Seen::Picture(Source::Window(WindowId(1)), Some(picture.clone()), None),
+        );
+        let wide = |desk: &Desk| {
+            desk.windows
+                .iter()
+                .map(|row| row.picture.size().width)
+                .collect::<Vec<_>>()
+        };
+        assert_eq!(wide(&desk), [0, 8, 0]);
+        // A minimised one gives only its icon, and a busy one nothing for a moment: what was there stays.
+        let icon = xove_design::Picture::new(2, 2);
+        for number in [2, 3] {
+            desk.saw(
+                &window,
+                Seen::Picture(Source::Window(WindowId(number)), None, Some(icon.clone())),
+            );
+        }
+        desk.saw(
+            &window,
+            Seen::Picture(Source::Window(WindowId(3)), Some(picture), None),
+        );
+        let icons: Vec<_> = desk.windows.iter().map(|row| row.icon.size().width).collect();
+        assert_eq!((wide(&desk), icons), (vec![0, 8, 0], vec![2, 2, 0]));
+        // Its picture is still there with the next list, and what was chosen isn't when it closes.
+        desk.saw(&window, Seen::List(windows(&[3, 4]), vec![]));
+        assert_eq!(wide(&desk), [8, 0]);
+        assert_eq!(sharing.get_chosen(), "");
+    }
+
+    #[test]
+    fn the_buttons_follow_what_is_going_on() {
+        let window = in_a_room();
+        let (desk, mut asked) = desk(None);
+        desk.listen(&window);
+        let sharing = Sharing::get(&window);
+        assert!(there(&window, "Share my screen").is_some() && there(&window, "Stop sharing").is_none());
+        show(&window, Stand::Starting);
+        settle();
+        assert_eq!(
+            there(&window, "Starting").unwrap().accessible_enabled(),
+            Some(false)
+        );
+        let choice = Choice {
+            quality: Quality::Half,
+            ..Choice::default()
+        };
+        show(&window, Stand::Live(Source::Window(WindowId(5)), choice));
+        stage(&window, "BIA");
+        settle();
+        // Someone else's screen has no such buttons, and mine changes from my controls.
+        assert!(
+            there(&window, "Stop sharing").is_none() && there(&window, "Change what you share").is_some()
+        );
+        stage(&window, "ME");
+        settle();
+        assert_eq!((sharing.get_shared().as_str(), chosen(&window)), ("w5", choice));
+        assert!(there(&window, "Share my screen").is_none() && there(&window, "Change window").is_some());
+        press(&window, "Stop sharing");
+        assert!(matches!(asked.try_recv(), Ok(Ask::Stop)));
+        show(&window, Stand::Not);
+        Watching::get(&window).set_any(false);
+        sharing.set_can(false);
+        settle();
+        assert_eq!(
+            there(&window, "Share my screen").unwrap().accessible_enabled(),
+            Some(false)
+        );
+    }
+
+    #[test]
+    fn many_windows_scroll_inside_the_picker_and_a_long_name_stays_in_its_card() {
+        let window = in_a_room();
+        let (desk, _asked) = desk(None);
+        desk.listen(&window);
+        let sharing = Sharing::get(&window);
+        sharing.on_opened(|| {});
+        press(&window, "Share my screen");
+        settle();
+        let size = |name: &str| there(&window, name).unwrap().size();
+        let share = || {
+            let button = there(&window, "Share").unwrap();
+            (button.absolute_position().y, button.size().height)
+        };
+        desk.saw(&window, Seen::List(windows(&[1]), vec![]));
+        settle();
+        let foot = share();
+        let mut all = windows(&(1..=60).collect::<Vec<_>>());
+        all[1].title = "A name that goes on and on ".repeat(20);
+        let long = all[1].title.clone();
+        desk.saw(&window, Seen::List(all, vec![]));
+        settle();
+        assert_eq!(share(), foot, "the dialog stays as it was");
+        assert_eq!(size(&long), size("Window 1"));
+        assert!(
+            there(&window, "Window 60").is_none(),
+            "it's further down in the list"
+        );
+        let first = there(&window, "Window 1").unwrap().absolute_position();
+        let position = slint::LogicalPosition::new(first.x + 20.0, first.y + 20.0);
+        window
+            .window()
+            .dispatch_event(slint::platform::WindowEvent::PointerScrolled {
+                position,
+                delta_x: 0.0,
+                delta_y: -10_000.0,
+            });
+        settle();
+        let far = there(&window, "Window 60").unwrap().absolute_position();
+        assert!(far.y > first.y && far.y < foot.0, "{far:?}");
+        press(&window, "Window 60");
+        assert_eq!(sharing.get_chosen(), "w60");
+        // It closes, or goes to the taskbar, while the picker is open: nothing else is chosen in its place.
+        desk.saw(&window, Seen::List(windows(&[1, 2]), vec![]));
+        settle();
+        assert_eq!(sharing.get_chosen(), "");
+        assert_eq!(there(&window, "Share").unwrap().accessible_enabled(), Some(false));
+        desk.saw(&window, Seen::List(vec![], vec![]));
+        settle();
+        assert!(there(&window, "Window 1").is_none());
+    }
+
+    #[test]
+    fn of_the_screen_this_window_is_on_it_only_says_so() {
+        let window = in_a_room();
+        let sharing = Sharing::get(&window);
+        let screen = Stand::Live(Source::Screen(ScreenId(3)), Choice::default());
+        show(&window, screen);
+        // A window whose place isn't known, as in this test, counts as being there.
+        cover(&window, &Feeds::default(), ScreenId(3));
+        stage(&window, "ME");
+        settle();
+        let covered = "You are sharing the screen this window is on";
+        assert!(there(&window, covered).is_some() && there(&window, "Stop sharing").is_some());
+        show(
+            &window,
+            Stand::Live(Source::Window(WindowId(5)), Choice::default()),
+        );
+        settle();
+        assert!(!sharing.get_covered() && there(&window, covered).is_none());
+        show(&window, screen);
+        cover(&window, &Feeds::default(), ScreenId(3));
+        show(&window, Stand::Not);
+        assert!(!sharing.get_covered());
+    }
+
+    #[test]
+    fn every_source_comes_back_from_its_name() {
+        for one in [Source::Window(WindowId(-3)), Source::Screen(ScreenId(65537))] {
+            assert_eq!(source(&id(one)), Some(one));
+        }
+        for wrong in ["", "w", "x1", "wide"] {
+            assert_eq!(source(wrong), None);
+        }
+    }
+}

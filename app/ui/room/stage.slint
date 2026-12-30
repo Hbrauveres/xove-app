@@ -1,6 +1,7 @@
 // The streams that play big: one on the stage, or all of them side by side. It's the same picture in both: going from
 // one to the other it glides to its new place.
 import { App, Colours, EntryKind, FadesIn, Icons, Initials, Keyboard, Motion, PopMenu, Press, Sizes, Slider, Space, Type, Words } from "@design";
+import { ShareTools, Sharing } from "../sharing.slint";
 import { BigStream, Moving, RoomSizes, TileAt, Watching } from "watching.slint";
 import { Glass, LiveChip, RoundButton } from "controls.slint";
 import { Corner, CornerButton } from "corner.slint";
@@ -87,7 +88,8 @@ component Placed inherits Rectangle {
 }
 
 component Glow inherits Placed {
-    Light { moving: root.moving; on: Watching.glow && !root.stream.leaves; }
+    private property <bool> covered: Sharing.covered && !root.stream.camera && root.stream.code == Watching.me.code;
+    Light { moving: root.moving; on: Watching.glow && !root.stream.leaves && !root.covered; }
 }
 
 component Big inherits Placed {
@@ -105,7 +107,9 @@ component Big inherits Placed {
     in property <length> foot;
     private property <bool> taken;
     private property <bool> alone: !Watching.many;
-    private property <string> their: root.stream.camera ? @tr("{}'s camera", root.stream.name) : @tr("{}'s screen", root.stream.name);
+    // It comes from this PC: the video server sends nobody their own.
+    private property <bool> mine: !root.stream.camera && root.stream.code != "" && root.stream.code == Watching.me.code;
+    private property <string> their: root.mine ? @tr("Your screen") : root.stream.camera ? @tr("{}'s camera", root.stream.name) : @tr("{}'s screen", root.stream.name);
     private property <length> corner: (Watching.filled && root.alone ? 0px : root.alone ? RoomSizes.stage-corner : RoomSizes.tile-corner) * root.part;
     private property <float> tools: root.awake || !root.alone ? 1 : 0;
     animate tools { duration: Motion.touch; }
@@ -113,7 +117,7 @@ component Big inherits Placed {
     accessible-role: groupbox;
     accessible-label: root.their;
 
-    Video { moving: root.moving; corner: root.corner; loading: @tr("Loading {}", root.their); }
+    Video { moving: root.mine && Sharing.covered ? { shape: 0 } : root.moving; corner: root.corner; loading: root.mine && Sharing.covered ? @tr("You are sharing the screen this window is on") : root.mine ? @tr("You are sharing your screen") : @tr("Loading {}", root.their); rests: root.mine; }
 
     // Under the controls. What is left behind is dim.
     Rectangle { border-radius: root.corner; background: Colours.ground.with-alpha(root.taken ? 0.7 : 0); animate background { duration: Motion.touch; } }
@@ -155,7 +159,14 @@ component Big inherits Placed {
             if root.alone && root.stream.watching > 0: Words { text: @tr("{} watching", root.stream.watching); style: Type.sized(Type.field, root.part); color: Colours.text-mid; }
         }
     }
+    if root.mine && root.alone: ShareTools {
+        x: parent.width - self.width - Space.wide * root.part;
+        y: Space.wide * root.part;
+        width: self.preferred-width;
+        height: self.preferred-height;
+    }
     sound := Sound {
+        visible: !root.mine;
         x: Space.wide * root.part;
         y: parent.height - self.height - Space.wide * root.part;
         tall: root.alone ? RoomSizes.pill : RoomSizes.pill-small;
@@ -210,7 +221,7 @@ component Big inherits Placed {
         y: Space.wide * root.part;
         tall: RoomSizes.pill-small;
         width: self.height;
-        RoundButton { size: 22px; icon-size: Sizes.icon-small; icon: Icons.close; name: @tr("Take {} out of multi-view", root.their); clicked => { Watching.take-out(root.stream.id); } }
+        RoundButton { size: 22px; icon-size: Sizes.icon-small; icon: Icons.close; name: @tr("Take {} out of multi-view", root.mine ? @tr("your screen") : root.their); clicked => { Watching.take-out(root.stream.id); } }
     }
     // Something from the row is over it.
     if root.waits: FadesIn {

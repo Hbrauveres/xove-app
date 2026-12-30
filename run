@@ -2,6 +2,7 @@
 # Builds the app on Windows and opens it, from a terminal in WSL.
 #   ./run              build and open the window
 #   ./run test         the tests
+#   ./run test-share   what needs a graphics card and a video server: it starts one, and shares a small window of its own
 #   ./run check        formatting and lints
 #   ./run pieces       the page with every button, field and icon; with --pictures <folder> [name], saves it as pictures;
 #                      with --measure, measures the first screens' background on the whole screen
@@ -40,6 +41,13 @@ case "${1:-open}" in
     "$cargo" test --workspace "$@"
     keep_lock
     ;;
+  test-share)
+    shift
+    python3 "$OLDPWD/tools/test_with_room.py" bash -c '
+      "$0" test --package xove-share "$@" -- --include-ignored --test-threads=1 &&
+      "$0" test --package xove -- sharing::sharer my_own_screen --include-ignored --test-threads=1' "$cargo" "$@"
+    keep_lock
+    ;;
   check)
     "$cargo" fmt --all --check
     "$cargo" clippy --workspace --all-targets -- --deny warnings
@@ -56,5 +64,5 @@ case "${1:-open}" in
     export WSLENV="SLINT_SCALE_FACTOR${WSLENV:+:$WSLENV}"
     exec ./target/look/pieces.exe "$@"
     ;;
-  *) fail "unknown command '$1' (nothing, test, check or pieces)" ;;
+  *) fail "unknown command '$1' (nothing, test, test-share, check or pieces)" ;;
 esac

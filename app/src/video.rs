@@ -1,7 +1,10 @@
 //! The connection to the video server.
-use crate::streams::{Ears, Feeds, Tracks, Wanted};
+use crate::{
+    sharing::Joined,
+    streams::{Ears, Feeds, Tracks, Wanted},
+};
 use livekit::{ConnectionState, DisconnectReason, Room, RoomEvent, RoomOptions, webrtc::stats::RtcStats};
-use std::time::Duration;
+use std::{sync::Arc, time::Duration};
 use tokio::sync::{mpsc::UnboundedReceiver, watch};
 use xove_core::{
     api::{Api, Problem, VideoPass},
@@ -33,6 +36,26 @@ impl Pass {
     }
 }
 
+/// Says whose room it is while it's joined, to whoever sends something there. When this goes, so does the room.
+struct Lent<'a>(&'a watch::Sender<Option<Joined>>);
+
+impl<'a> Lent<'a> {
+    fn new(to: &'a watch::Sender<Option<Joined>>, room: Arc<Room>, pass: &Pass) -> Self {
+        let code = match pass {
+            Pass::Test { .. } => None,
+            Pass::Seat(_, _, code) => Some(code.clone()),
+        };
+        to.send_replace(Some(Joined { room, code }));
+        Self(to)
+    }
+}
+
+impl Drop for Lent<'_> {
+    fn drop(&mut self) {
+        self.0.send_replace(None);
+    }
+}
+
 /// What the window wants to see and hear, and where it goes.
 #[derive(Clone)]
 pub struct Watching {
@@ -45,6 +68,7 @@ pub struct Watching {
 pub async fn stay_connected(
     pass: Pass,
     watching: Watching,
+    lend: &watch::Sender<Option<Joined>>,
     closing: impl Future<Output = ()>,
     mut tell: impl FnMut(Video, Option<String>),
 ) {
@@ -59,6 +83,8 @@ pub async fn stay_connected(
             })?;
             let mut options = RoomOptions::default();
             options.auto_subscribe = false;
+            // What nobody watches isn't sent.
+            options.dynacast = true;
             // Before the room: what plays on this PC's speakers is chosen when the first connection is made.
             let ears = Ears::open().await;
             let (room, events) = Room::connect(&url, &token, options)
@@ -72,6 +98,8 @@ pub async fn stay_connected(
         };
         let why = match joined {
             Ok((room, mut events, _ears)) => {
+                let room = Arc::new(room);
+                let _lent = Lent::new(lend, room.clone(), &pass);
                 tokio::select! {
                     ended = follow(&room, &mut events, watching.clone(), &mut tell) => {
                         if ended == DisconnectReason::DuplicateIdentity {
@@ -233,14 +261,13 @@ mod tests {
             feeds: feeds.clone(),
         };
         let (close, closing) = tokio::sync::oneshot::channel::<()>();
-        let joined = tokio::spawn(stay_connected(
-            pass,
-            watching,
-            async {
+        let joined = tokio::spawn(async move {
+            let (lend, _joined) = watch::channel(None);
+            let closed = async {
                 let _ = closing.await;
-            },
-            |video, _| println!("{video:?}"),
-        ));
+            };
+            stay_connected(pass, watching, &lend, closed, |video, _| println!("{video:?}")).await;
+        });
         let look = async |seconds: u64| {
             came.lock().unwrap().clear();
             tokio::time::sleep(Duration::from_secs(seconds)).await;

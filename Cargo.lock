@@ -7449,6 +7449,7 @@ dependencies = [
  "winresource",
  "xove-core",
  "xove-design",
+ "xove-share",
 ]
 
 [[package]]
@@ -7483,6 +7484,19 @@ dependencies = [
  "slint",
  "slint-build",
  "windows",
+]
+
+[[package]]
+name = "xove-share"
+version = "0.0.0"
+dependencies = [
+ "anyhow",
+ "cc",
+ "futures-util",
+ "livekit",
+ "tokio",
+ "windows",
+ "xove-core",
 ]
 
 [[package]]

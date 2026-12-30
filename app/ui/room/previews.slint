@@ -3,6 +3,7 @@ import { App, Colours, Dashes, FadesIn, Icon, Icons, Initials, Motion, Press, Si
 import { Moving, RoomSizes, RowPlace, SmallStream, Watching } from "watching.slint";
 import { Glass, RoundButton } from "controls.slint";
 import { Video } from "video.slint";
+import { Sharing } from "../sharing.slint";
 
 component Small inherits Rectangle {
     in property <SmallStream> stream;
@@ -17,7 +18,10 @@ component Small inherits Rectangle {
     changed over-stage => { root.over(root.over-stage, root.stream.name); }
     callback over(on: bool, name: string);
     private property <float> part: App.part;
-    private property <string> their: root.stream.camera ? @tr("{}'s camera", root.stream.name) : @tr("{}'s screen", root.stream.name);
+    private property <bool> mine: root.stream.code == Watching.me.code;
+    private property <string> their: root.mine ? (root.stream.camera ? @tr("Your camera") : @tr("Your screen")) : root.stream.camera ? @tr("{}'s camera", root.stream.name) : @tr("{}'s screen", root.stream.name);
+    // The same, inside a line.
+    private property <string> inside: !root.mine ? root.their : root.stream.camera ? @tr("your camera") : @tr("your screen");
     private property <length> behind: root.stream.behind != "" ? RoomSizes.small-behind * root.part : 0px;
     private property <float> came: 0;
     init => { root.came = 1; }
@@ -26,7 +30,7 @@ component Small inherits Rectangle {
     height: RoomSizes.small-tall * root.part + root.behind;
     opacity: root.came;
     accessible-role: button;
-    accessible-label: root.stream.on-stage ? @tr("{}, on the stage", root.their) : Watching.many ? @tr("Add {}", root.their) : @tr("Watch {}", root.their);
+    accessible-label: root.stream.on-stage ? @tr("{}, on the stage", root.their) : Watching.many ? @tr("Add {}", root.inside) : @tr("Watch {}", root.inside);
     accessible-action-default => { press.act(); }
 
     if root.behind > 0: Rectangle {
@@ -56,7 +60,7 @@ component Small inherits Rectangle {
         transform-rotation: press.moving ? -4deg : 0deg;
         transform-scale: press.moving ? 1.06 : press.scale;
         animate transform-rotation { duration: Motion.flip; easing: ease-out-quart; }
-        Video { moving: root.moving; corner: RoomSizes.tile-corner * root.part; }
+        Video { moving: root.mine && !root.stream.camera && Sharing.covered ? { shape: 0 } : root.moving; corner: RoomSizes.tile-corner * root.part; }
         Rectangle {
             border-radius: RoomSizes.tile-corner * root.part;
             border-width: root.stream.on-stage ? RoomSizes.small-ring : Sizes.line;
@@ -123,10 +127,12 @@ component Small inherits Rectangle {
         height: RoomSizes.small-tools * root.part;
         padding-bottom: Space.small * root.part;
         Glass {
+            // Mine has no sound here, and can have nothing else to do.
+            visible: !root.mine || root.stream.behind != "" || !root.stream.on-stage;
             HorizontalLayout {
                 padding: Space.tiny * root.part;
                 spacing: Space.tiny * root.part;
-                sound := RoundButton { size: RoomSizes.pill-face; icon: root.stream.sound ? Icons.sound : Icons.sound-muted; name: root.stream.sound ? @tr("Mute {}", root.stream.name) : @tr("Turn {}'s sound on", root.stream.name); clicked => { Watching.set-sound(root.stream.id, !root.stream.sound); } }
+                sound := RoundButton { visible: !root.mine; width: !root.mine ? RoomSizes.pill-face * root.part : 0px; size: RoomSizes.pill-face; icon: root.stream.sound ? Icons.sound : Icons.sound-muted; name: root.stream.sound ? @tr("Mute {}", root.stream.name) : @tr("Turn {}'s sound on", root.stream.name); clicked => { Watching.set-sound(root.stream.id, !root.stream.sound); } }
                 swap := RoundButton { visible: root.stream.behind != ""; width: root.stream.behind != "" ? RoomSizes.pill-face * root.part : 0px; size: RoomSizes.pill-face; icon: Icons.swap; name: root.stream.camera ? @tr("Watch {}'s screen", root.stream.name) : @tr("Watch {}'s camera", root.stream.name); clicked => { Watching.pick(root.stream.behind); } }
                 many := RoundButton { visible: !root.stream.on-stage; width: !root.stream.on-stage ? RoomSizes.pill-face * root.part : 0px; size: RoomSizes.pill-face; icon: Icons.tiles; name: @tr("Side by side with the stage"); clicked => { Watching.add(root.stream.id); } }
             }

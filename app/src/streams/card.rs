@@ -1,7 +1,6 @@
 //! The graphics card as the decoders use it, and how a decoded picture gets to Slint. It stays on the card all the way:
 //! decoded by Direct3D 11, turned into colours at the size it's shown, in a texture that Direct3D 12, which draws the
 //! window, has too.
-use super::decoder::OnCard;
 use slint::wgpu_30::wgpu;
 use std::{collections::HashMap, mem::ManuallyDrop};
 use windows::{
@@ -87,6 +86,17 @@ struct Shared {
     read: wgpu::Texture,
 }
 
+/// A picture to bring to the window.
+#[derive(Clone, Copy)]
+pub struct Piece<'a> {
+    pub texture: &'a ID3D11Texture2D,
+    pub slice: u32,
+    /// It's in a screen's colours, and not a video's.
+    pub of_screen: bool,
+    /// Another device makes it, and it's whole once this counter reaches this.
+    pub after: Option<(&'a ID3D11Fence, u64)>,
+}
+
 /// Turns pictures of one size into colours. Each takes up to 10 MB of the card, so the streams of a size share one.
 type Converter = (ID3D11VideoProcessorEnumerator, ID3D11VideoProcessor);
 
@@ -106,7 +116,8 @@ pub struct Bridge {
     made: ID3D11Fence,
     awaited: ID3D12Fence,
     count: u64,
-    converters: HashMap<[u32; 2], Converter>,
+    /// By the size of what comes, and whether it's of a screen.
+    converters: HashMap<([u32; 2], bool), Converter>,
 }
 
 impl Bridge {
@@ -148,7 +159,7 @@ impl Bridge {
     /// The picture in colours, at this size. It can be drawn after `hand_over`.
     pub fn bring(
         &mut self,
-        picture: &OnCard,
+        picture: Piece,
         from: [u32; 2],
         to: [u32; 2],
         round: &mut Option<Round>,
@@ -161,7 +172,7 @@ impl Bridge {
                 next: 0,
             });
         }
-        let (enumerator, processor) = self.converter(from)?;
+        let (enumerator, processor) = self.converter(from, picture.of_screen)?;
         let Some(round) = round else {
             return Err(wrong("nowhere to go"));
         };
@@ -178,9 +189,13 @@ impl Bridge {
         unsafe {
             let device: ID3D11VideoDevice = self.card.device.cast()?;
             let context: ID3D11VideoContext = self.card.context.cast()?;
+            if let Some((made, count)) = picture.after {
+                let context: ID3D11DeviceContext4 = self.card.context.cast()?;
+                context.Wait(made, count)?;
+            }
             let (mut input, mut output) = (None, None);
             device.CreateVideoProcessorInputView(
-                &picture.texture,
+                picture.texture,
                 &enumerator,
                 &D3D11_VIDEO_PROCESSOR_INPUT_VIEW_DESC {
                     ViewDimension: D3D11_VPIV_DIMENSION_TEXTURE2D,
@@ -234,11 +249,11 @@ impl Bridge {
 
     /// Forgets the converters of sizes that no stream has any more.
     pub fn keep(&mut self, sizes: &[[u32; 2]]) {
-        self.converters.retain(|size, _| sizes.contains(size));
+        self.converters.retain(|(size, _), _| sizes.contains(size));
     }
 
-    fn converter(&mut self, from: [u32; 2]) -> Result<Converter> {
-        if let Some(known) = self.converters.get(&from) {
+    fn converter(&mut self, from: [u32; 2], of_screen: bool) -> Result<Converter> {
+        if let Some(known) = self.converters.get(&(from, of_screen)) {
             return Ok(known.clone());
         }
         let rate = DXGI_RATIONAL {
@@ -262,16 +277,16 @@ impl Bridge {
             })?;
             let processor = device.CreateVideoProcessor(&enumerator, 0)?;
             context.VideoProcessorSetStreamAutoProcessingMode(&processor, 0, false);
-            // From a video's colours (BT.709, 16 to 235) to the screen's.
-            let video = D3D11_VIDEO_PROCESSOR_COLOR_SPACE {
-                _bitfield: 1 << 2 | 1 << 4,
+            // From a video's colours (BT.709, 16 to 235) to the screen's, or from the screen's own.
+            let colours = D3D11_VIDEO_PROCESSOR_COLOR_SPACE {
+                _bitfield: if of_screen { 0 } else { 1 << 2 | 1 << 4 },
             };
-            context.VideoProcessorSetStreamColorSpace(&processor, 0, &raw const video);
+            context.VideoProcessorSetStreamColorSpace(&processor, 0, &raw const colours);
             context
                 .VideoProcessorSetOutputColorSpace(&processor, &D3D11_VIDEO_PROCESSOR_COLOR_SPACE::default());
             (enumerator, processor)
         };
-        self.converters.insert(from, made.clone());
+        self.converters.insert((from, of_screen), made.clone());
         Ok(made)
     }
 
@@ -344,11 +359,24 @@ impl Bridge {
 #[cfg(test)]
 pub mod tests {
     use super::super::decoder::{
-        Codec, Decoder, What,
+        Codec, Decoder,
         tests::{LEFT, RIGHT, is_near, sample},
     };
+    use super::super::{Feeds, Spot};
     use super::*;
-    use std::sync::mpsc;
+    use std::{
+        sync::mpsc,
+        time::{Duration, Instant},
+    };
+    use xove_core::{
+        room::Kind,
+        sharing::{Choice, Limits},
+        view::Which,
+    };
+    use xove_share::{
+        ScreenId, Share, Source,
+        testing::window::{CORNERS, TestWindow},
+    };
 
     /// The graphics card, as Slint opens it. None on a computer without one.
     pub fn drawing() -> Option<(wgpu::Device, wgpu::Queue)> {
@@ -429,10 +457,8 @@ pub mod tests {
                     .decode(&parts[picture], [320, 180], |one| last = Some(one))
                     .unwrap();
                 if let Some(last) = last {
-                    let What::OnCard(on_card) = &last.what else {
-                        panic!("it left the card");
-                    };
-                    shown[at] = Some(bridge.bring(on_card, last.size, *to, round).unwrap());
+                    let piece = last.what.piece().expect("it left the card");
+                    shown[at] = Some(bridge.bring(piece, last.size, *to, round).unwrap());
                 }
             }
             bridge.hand_over().unwrap();
@@ -451,5 +477,81 @@ pub mod tests {
         }
         bridge.keep(&[]);
         assert!(bridge.converters.is_empty());
+    }
+
+    /// A small window of the test's own, from its capture to a texture of the window's.
+    #[tokio::test(flavor = "multi_thread")]
+    #[ignore = "needs a graphics card and a desk"]
+    async fn my_own_screen_reaches_my_window_in_its_colours_without_leaving_the_card() {
+        let window = TestWindow::open(480, 270);
+        let (device, queue) = tokio::task::spawn_blocking(drawing)
+            .await
+            .unwrap()
+            .expect("a graphics card");
+        let card = Card::of(&device).unwrap();
+        let mut bridge = Bridge::new(card.clone(), &device).unwrap();
+        let feeds = Feeds::default();
+        feeds.draw_on(Some(card));
+        let mine = Which::new("ME", Kind::Screen);
+        let share = Share::start(window.source(), Choice::default(), Limits::default())
+            .await
+            .unwrap();
+        feeds.mine_is(Some(mine.clone()));
+        feeds.mine_shows(Some(window.source()));
+        let (wants, takes) = (feeds.clone(), feeds.clone());
+        share
+            .mirror(
+                move || wants.mine_wanted(),
+                move |picture| takes.mine_came(picture.unwrap()),
+            )
+            .unwrap();
+        tokio::time::sleep(Duration::from_millis(300)).await;
+        assert!(feeds.take(&mine).is_none(), "nothing is made for nobody");
+
+        let spot = Spot {
+            which: mine.clone(),
+            big: true,
+        };
+        feeds.are_shown(vec![spot]);
+        let next = async || {
+            let end = Instant::now() + Duration::from_secs(5);
+            loop {
+                if let Some(picture) = feeds.take(&mine) {
+                    return picture;
+                }
+                assert!(Instant::now() < end, "no picture");
+                tokio::time::sleep(Duration::from_millis(1)).await;
+            }
+        };
+        let (begin, mut came, mut round, to) = (Instant::now(), 0, None, [320, 180]);
+        while begin.elapsed() < Duration::from_secs(2) {
+            let picture = next().await;
+            assert_eq!(picture.size, [480, 270]);
+            let texture = bridge
+                .bring(picture.what.piece().unwrap(), picture.size, to, &mut round)
+                .unwrap();
+            bridge.hand_over().unwrap();
+            let points = points(&device, &queue, &texture);
+            for (i, colour) in CORNERS.into_iter().enumerate() {
+                let point = points[(30 + i / 2 * 120) * 320 + 80 + i % 2 * 160];
+                let far = |at: usize| point[at].abs_diff(colour[at]);
+                assert!((0..3).all(|at| far(at) <= 6), "{point:?} and not {colour:?}");
+            }
+            came += 1;
+        }
+        println!("{came} pictures in 2 s");
+        assert!((30..=62).contains(&came), "{came}");
+
+        // Of the screen the window is on it would be a tunnel.
+        let screen = Source::Screen(ScreenId(1));
+        feeds.mine_shows(Some(screen));
+        tokio::time::sleep(Duration::from_millis(200)).await;
+        assert!(feeds.take(&mine).is_none());
+        feeds.cover_mine(window.source(), false);
+        assert!(feeds.mine_wanted().is_none(), "that's another source");
+        feeds.cover_mine(screen, false);
+        next().await;
+        feeds.mine_is(None);
+        assert!(feeds.mine_wanted().is_none() && feeds.take(&mine).is_none());
     }
 }

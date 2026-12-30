@@ -20,6 +20,7 @@ export component RoundButton inherits Rectangle {
     in property <bool> on;
     in property <bool> bad;
     in property <bool> edge;
+    in property <bool> off;
     // The mouse or the keyboard is on it.
     out property <bool> near: press.pointed || press.ringed;
     callback clicked();
@@ -29,6 +30,7 @@ export component RoundButton inherits Rectangle {
     forward-focus: press;
     accessible-role: button;
     accessible-label: root.name;
+    accessible-enabled: !root.off;
     accessible-checkable: root.can-be-on;
     accessible-checked: root.on;
     accessible-action-default => { press.act(); }
@@ -45,7 +47,8 @@ export component RoundButton inherits Rectangle {
         color: root.bad ? Colours.on-bad : Colours.text;
         transform-scale: press.scale;
     }
-    press := Press { corner: root.border-radius; done => { root.clicked(); } }
+    opacity: root.off ? Sizes.off : 1;
+    press := Press { corner: root.border-radius; off: root.off; done => { root.clicked(); } }
 }
 
 export component LiveChip inherits Rectangle {

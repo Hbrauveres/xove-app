@@ -11,6 +11,7 @@ import { RoomPage } from "room.slint";
 import { BigStream, Moving, RoomPerson, RoomSizes, RoomStand, RowPlace, SmallStream, TileAt, Watching } from "room/watching.slint";
 import { NewRoom, RoomDialogs } from "room-dialogs.slint";
 import { RoomPicture } from "room-picture.slint";
+import { Shareable, SharePicker, Sharing, SharingStand } from "sharing.slint";
 import { Member, RoomSettings, RoomSettingsPage, SettingsPage } from "room-settings.slint";
 import { Above, App, BarAt, Brands, ButtonKind, CardAt, Cloth, Colours, Dialog, EntryKind, FadesIn, FillsScreen, Floating, GoesLive, Home, HomeAsk, HomeEvent, HomePart, HomePlan, HomeSpot, Keyboard, MarkMood, Motion, PageWave, Place, Pressed, QuietAt, Rail, RailHint, RailRoom, RoomFace, RoomStream, Scene, Sizes, Squares, TitleBar, ToastCard, ToastKind, Toasts, UnderLight, WindowButton } from "@design";
 
@@ -19,6 +20,7 @@ import { Above, App, BarAt, Brands, ButtonKind, CardAt, Cloth, Colours, Dialog, 
 export enum Showing { opening, no-connection, too-many, crashed, sign-in, browser, finishing, is-this-you, ask, declined, pending, profile, app }
 
 export { CodeEdit, Codes } from "@design";
+export { Shareable, Sharing, SharingStand }
 export { BigStream, Moving, RoomPerson, RoomSizes, RoomStand, RowPlace, SmallStream, TileAt, Watching }
 export { AskRow, Gate, GateStep, InviteRow, Invites, Account, App, BannerColour, BannerEditor, BannerKind, BannerTab, BarAt, Brands, CardAt, Floating, GoesLive, HomeAsk, HomeEvent, HomePart, HomePlan, HomeSpot, Joining, MarkMood, Member, MyProfile, NewRoom, Person, PictureEditor, Place, Pressed, ProfileView, QuietAt, RailRoom, RecentPhoto, RoomFace, RoomPicture, RoomSettings, RoomStream, Scene, SettingsPage, Squares, ToastCard, ToastKind, Toasts, UnderLight }
 
@@ -439,6 +441,7 @@ export component AppWindow inherits Window {
         save-picture => { root.save-room-picture(); }
         remove-picture => { root.remove-room-picture(); }
     }
+    choosing-share := SharePicker { x: 0; y: 0; width: 100%; height: 100%; }
     entering := EnterCode { x: 0; y: 0; width: 100%; height: 100%; }
     signing-out := Dialog {
         title: @tr("Sign out?");

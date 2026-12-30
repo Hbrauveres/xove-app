@@ -1,6 +1,6 @@
 //! Videos as they come, turned into pictures by the decoders Windows has: on the graphics card, or by the processor on a
 //! computer without one.
-use super::card::Card;
+use super::card::{Card, Piece};
 use slint::{Rgba8Pixel, SharedPixelBuffer};
 use std::mem::ManuallyDrop;
 use windows::{
@@ -15,6 +15,7 @@ use windows::{
     },
     core::{Error, GUID, Interface, Result, w},
 };
+use xove_share::Mirrored;
 
 /// What a stream can be coded in.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -51,12 +52,35 @@ pub struct OnCard {
 
 pub enum What {
     OnCard(OnCard),
+    /// My own screen, in a screen's colours. It was never encoded.
+    Mine(Mirrored),
     /// Its light, row by row, and then its colours, one for each four points.
     InMemory {
         bytes: Vec<u8>,
         stride: usize,
         rows: usize,
     },
+}
+
+impl What {
+    /// As the card brings it to the window. None: it isn't on the card.
+    pub fn piece(&self) -> Option<Piece<'_>> {
+        match self {
+            Self::OnCard(one) => Some(Piece {
+                texture: &one.texture,
+                slice: one.slice,
+                of_screen: false,
+                after: None,
+            }),
+            Self::Mine(one) => Some(Piece {
+                texture: &one.texture,
+                slice: 0,
+                of_screen: true,
+                after: Some((&one.made, one.count)),
+            }),
+            Self::InMemory { .. } => None,
+        }
+    }
 }
 
 pub struct Picture {

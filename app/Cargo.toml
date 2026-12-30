@@ -57,11 +57,13 @@ windows-sys = { version = "0.61", features = [
 ] }
 xove-core = { path = "../core" }
 xove-design = { path = "../design" }
+xove-share = { path = "../share" }
 
 [dev-dependencies]
 # As in `design`: it moves only with Slint.
 i-slint-backend-testing = "=1.19.1"
 tempfile = "3"
+xove-share = { path = "../share", features = ["testing"] }
 tokio = { version = "1", features = ["test-util"] }
 
 [build-dependencies]

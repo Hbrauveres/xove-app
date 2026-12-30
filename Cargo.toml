@@ -1,5 +1,5 @@
 [workspace]
-members = ["core", "app", "design"]
+members = ["core", "app", "design", "share"]
 resolver = "3"
 # LiveKit's libraries, with our changes: `vendor/README.md`.
 exclude = ["vendor"]

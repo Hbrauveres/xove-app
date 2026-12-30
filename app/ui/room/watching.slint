@@ -68,6 +68,8 @@ export global Watching {
     in property <[RoomPerson]> live;
     in property <[RoomPerson]> others;
     in property <RoomPerson> me;
+    // I'm in `live` too.
+    in property <bool> me-live;
 
     in property <[BigStream]> big;
     in property <[Moving]> big-moving;

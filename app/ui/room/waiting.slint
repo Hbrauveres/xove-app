@@ -1,5 +1,6 @@
 // The room before I'm in it: going in, waiting for a seat, and the seat that's held for me.
 import { App, Button, ButtonKind, CalmAround, Colours, FadesIn, Logo, Motion, Problem, Sizes, Space, Type, Words } from "@design";
+import { ShareButton } from "../sharing.slint";
 import { RoomSizes, RoomStand, Watching } from "watching.slint";
 
 component Said inherits Text {
@@ -143,7 +144,10 @@ export component Quiet inherits Rectangle {
             HorizontalLayout { alignment: center; Logo { asleep: true; size: RoomSizes.asleep * App.part; } }
             Rectangle { height: Space.small * App.part; }
             Words { text: @tr("No one is sharing"); style: Type.sized(Type.heading, App.part); horizontal-alignment: center; accessible-role: text; accessible-label: self.text; }
-            // "Share a screen or a camera to start.", and the two buttons that do it, come here.
+            // The camera comes here too.
+            Words { text: @tr("Share a screen to start."); style: Type.sized(Type.text, App.part); color: Colours.text-mid; horizontal-alignment: center; accessible-role: text; accessible-label: self.text; }
+            Rectangle { height: Space.small * App.part; }
+            HorizontalLayout { alignment: center; ShareButton { kind: ButtonKind.main; } }
         }
     }
 }

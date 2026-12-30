@@ -70,7 +70,7 @@ A window that uses any of these ends with `Above { }`, its last piece. It tells 
 
 - **The window** needs room for the biggest of them: they don't scroll. The app's is never smaller than 1280 × 720, or than the screen's free space.
 - **A menu** (`PopMenu`) goes inside what opens it, and takes its rows as a list. `open()` opens it beside that, with an arrow to its middle, or under it, `open-at(x, y)` at the pointer. It flips to stay inside the window, and says what was chosen by its `id`. One is open at a time.
-- **A dialog** (`Dialog`) goes straight inside the window, never in a row or behind an `if`. It says what will happen before it does. One about a room or a person shows their picture, or their letters when there is none. `confirmed` is the only way anything changes: Cancel, the × and Escape close it. So does a click outside, unless something was typed. When it can't be undone, the keyboard starts on Cancel. What's written inside it, such as a field, goes under its title. One that `waits` stays open after it's confirmed, `busy` until there's an answer: a no is said inside it, with what was written still there.
+- **A dialog** (`Dialog`) goes straight inside the window, never in a row or behind an `if`. It says what will happen before it does. One about a room or a person shows their picture, or their letters when there is none. `confirmed` is the only way anything changes: Cancel, the × and Escape close it. So does a click outside, unless something was typed. When it can't be undone, the keyboard starts on Cancel. What's written inside it, such as a field, goes under its title. One that shows pictures can be `wide`. One that `waits` stays open after it's confirmed, `busy` until there's an answer: a no is said inside it, with what was written still there.
 - **A toast** says one line, without taking the keyboard. It comes from Rust, through the window's `ToastLine`:
 
   | | Its colour and icon | It stays |
@@ -135,7 +135,7 @@ A window that uses any of these ends with `Above { }`, its last piece. It tells 
 
 Its pieces are the app's own, in `app/ui/room/`. Their sizes are in `RoomSizes`.
 
-- **The people column is beside the bar,** a closed box like it, with the room's own colour from its top edge down, but not when it's folded. Whoever shares comes first. It folds to faces, with LIVE under them.
+- **The people column is beside the bar,** a closed box like it, with the room's own colour from its top edge down, but not when it's folded. Whoever shares comes first, me too, with "you" beside my name. I'm always at its foot, with my controls. It folds to faces, with LIVE under them.
 - **The stage is always 16:9.** A stream of another shape is whole inside it. Its foot is on the same line in every view, and what's under it (the small ones, the switch between one and many) shares one middle line and never moves.
 - **The stage's light is the stream's own** (`scene/light.rs`): its colours just inside each edge, moving a little after it. It falls on the people column's colour, under what's written there, and stays off the window's bar. The stage's settings turn it off and set its strength. Without a graphics card there is none.
 - **What's over a video sits on dark glass** (`Glass`), and leaves soon after the mouse rests. It stays while the keyboard is in use.
@@ -149,6 +149,18 @@ Its pieces are the app's own, in `app/ui/room/`. Their sizes are in `RoomSizes`.
 
 - **One card in the middle, in Home's place:** the room's picture, its name, one line, and what I can do. It's the same card while I ask, wait and am answered. "Back to Home" is always there.
 - **A code is written in its boxes,** wherever one is asked for. Pasting a whole link fills them.
+
+## Choosing what to share
+
+A wide dialog (`SharePicker` in `app/ui/sharing.slint`): windows, three in a row, or screens, two in a row; under them the quality, the frame rate and the mode.
+
+- **Nothing is chosen for the person,** so nobody shares the wrong window by pressing twice. While something is shared, the picker opens on it, and the same dialog changes any of it.
+- **What's chosen has a white outline and a lighter card.** It's the one place where the outline isn't the keyboard's.
+- **A card never moves** while the picker is open: a new window comes last, and one that closed goes.
+- **A picture keeps its shape** inside 16 by 9, and fades in when it comes. Before it, or without one, its program's icon is there.
+- **It's reached from three places:** the button of an empty stage, the one among my controls, lit while I share, and "Change window" over my own screen, beside "Stop sharing".
+- **My own screen is on the stage and in the row like any other,** with no sound to change. When it's the screen this window is on, it says so instead of showing itself inside itself: "You are sharing the screen this window is on".
+- **It's as tall with one screen as with twenty windows:** only the cards scroll.
 
 ## The first screens
 

@@ -17,9 +17,9 @@ pub struct Row {
 
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct People {
-    /// Who shares, the oldest stream first.
+    /// Who shares, me too, the oldest stream first.
     pub live: Vec<Row>,
-    /// Everyone else, who came first first.
+    /// Everyone else but me, who came first first.
     pub others: Vec<Row>,
     pub me: Row,
 }
@@ -48,10 +48,14 @@ impl People {
             code: code.into(),
             name: name.into(),
             picture: picture.clone(),
-            lines: lines(room, code, watched(code)),
+            lines: if code == my_code {
+                all.me.lines.clone()
+            } else {
+                lines(room, code, watched(code))
+            },
         };
         for stream in &room.streams {
-            if stream.code != my_code && all.live.iter().all(|row| row.code != stream.code) {
+            if all.live.iter().all(|row| row.code != stream.code) {
                 all.live.push(row(&stream.code, &stream.name, &stream.picture));
             }
         }
@@ -94,13 +98,13 @@ fn lines(room: &Room, code: &str, watched: Option<&str>) -> Vec<String> {
     lines
 }
 
-/// How many have this on their stage, me too when I do.
+/// How many have this on their stage, me too when I do. My own is only seen by the others.
 pub fn watching(room: &Room, which: &Which, me: &str, mine: bool) -> usize {
     let others = room
         .watching
         .iter()
         .filter(|watch| watch.sharer_code == which.code && watch.kind == which.kind && watch.code != me);
-    others.count() + usize::from(mine)
+    others.count() + usize::from(mine && which.code != me)
 }
 
 /// The same, up to now.
@@ -161,6 +165,21 @@ mod tests {
         assert_eq!(codes(&people.live), ["BIA", "LEO"]);
         assert_eq!(codes(&people.others), ["RAFA"]);
         assert_eq!(people.me.name, "Ana");
+    }
+
+    #[test]
+    fn i_am_among_who_shares_too() {
+        let mut now = now();
+        let room = now.room.as_mut().unwrap();
+        let mut mine = room.streams[0].clone();
+        (mine.code, mine.name) = ("ANA".into(), "Ana".into());
+        room.streams.push(mine);
+        let people = People::of(&now, Some(&which("ANA screen")));
+        assert_eq!(people.live.last(), Some(&people.me));
+        assert_eq!((people.live.len(), people.others.len()), (3, 1));
+        assert_eq!(people.me.lines, ["Sharing a screen"]);
+        let room = now.room.unwrap();
+        assert_eq!(watching(&room, &which("ANA screen"), "ANA", true), 0, "not by me");
     }
 
     #[test]
