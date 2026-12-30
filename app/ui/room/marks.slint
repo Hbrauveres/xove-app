@@ -174,13 +174,13 @@ component Arc inherits Path {
 export component HeldRing inherits Rectangle {
     private property <float> part: App.part;
     private property <float> seconds: Watching.held;
-    animate seconds { duration: 1s; }
+    animate seconds { duration: RoomSizes.held-second; }
     private property <float> left: clamp(root.seconds / max(1, Watching.held-of), 0, 1);
-    private property <float> red: clamp((14 - root.seconds) / 6, 0, 1);
-    private property <color> colour: Colours.held-last.mix(Colours.held-soon.mix(Colours.held-long, clamp((30 - root.seconds) / 10, 0, 1)), root.red);
-    private property <color> tube: Colours.on-bad.mix(root.colour, 0.34 - 0.2 * root.red);
+    private property <float> ends: clamp((14 - root.seconds) / 6, 0, 1);
+    private property <color> colour: Colours.held-last.mix(Colours.held-soon.mix(Colours.held-long, clamp((30 - root.seconds) / 10, 0, 1)), root.ends);
+    private property <color> tube: Colours.on-bad.mix(root.colour, 0.34 - 0.2 * root.ends);
     // The last ten beat.
-    private property <float> beat: Watching.held > 10 || Scene.still || !Scene.in-use ? 1 : 1 - 0.65 * mod(animation-tick(), 1s) / 1s;
+    private property <float> beat: Watching.held > 10 || Scene.still || !Scene.in-use ? 1 : 1 - 0.65 * mod(animation-tick(), RoomSizes.held-second) / RoomSizes.held-second;
     width: RoomSizes.held * root.part;
     height: self.width;
     border-radius: self.width / 2;

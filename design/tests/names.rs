@@ -1,5 +1,8 @@
 //! The design's values come from one place, and none of its icons is missing. Nothing is drawn.
-use std::{fs, path::PathBuf};
+use std::{
+    fs,
+    path::{Path, PathBuf},
+};
 
 fn ui() -> PathBuf {
     PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("ui")
@@ -10,22 +13,24 @@ const COLOURS: [&str; 10] = [
     "white", "black", "red", "green", "blue", "yellow", "orange", "purple", "gray", "grey",
 ];
 
-/// The colours, sizes and fonts a line sets by itself instead of by name.
+/// The colours, sizes, times and fonts a line sets by itself instead of by name.
 fn own_values(line: &str) -> Vec<String> {
     let code = line.split("//").next().unwrap_or_default();
     // Text a person reads, and the lines of a drawing, aren't values of the design.
     let code: String = code.split('"').step_by(2).collect::<Vec<_>>().join("\"\"");
+    // One pixel here only makes a number of a length, or a length of a number, or keeps it from being divided by nothing.
+    let code = ["/ 1px", "/ 1phx", "* 1px", "* 1phx", "/ max(1px,"]
+        .iter()
+        .fold(code, |code, unit| code.replace(unit, ""));
     let words = code.split(|c: char| !(c.is_ascii_alphanumeric() || "#.-_".contains(c)));
     let mut found: Vec<String> = words
         .filter(|word| {
-            let length = word
-                .strip_suffix("px")
-                .or(word.strip_suffix("rem"))
-                .or(word.strip_suffix("pt"));
-            let is_length = length.is_some_and(|n| n.parse::<f32>().is_ok_and(|n| n != 0.0));
-            word.starts_with('#')
-                || COLOURS.contains(word)
-                || (is_length && !code.contains(&format!("/ {word}")))
+            // `ms` before `s`, which it ends in too.
+            let number = ["px", "phx", "rem", "pt", "ms", "s"]
+                .iter()
+                .find_map(|unit| word.strip_suffix(unit));
+            let is_value = number.is_some_and(|n| n.parse::<f32>().is_ok_and(|n| n != 0.0));
+            word.starts_with('#') || COLOURS.contains(word) || is_value
         })
         .map(str::to_owned)
         .collect();
@@ -61,15 +66,36 @@ fn a_value_of_its_own_is_noticed() {
         ("background: Colours.white;", false),
         ("width: Sizes.field; // 40px", false),
         ("x: 0px;", false),
+        ("animate x { duration: 900ms; }", true),
+        ("interval: 1s + self.nth * 1s;", true),
+        ("way: mod(animation-tick(), 2s) / 2s;", true),
+        ("x: self.width / 24px;", true),
+        ("x: max(1px, self.width);", true),
+        ("animate x { duration: Motion.touch; delay: 0ms; }", false),
         ("viewbox-width: self.width / 1px;", false),
+        ("height: self.tall * 1px * App.part;", false),
+        ("down: root.tall / max(1px, root.space.height);", false),
         ("text: \"12px\";", false),
     ] {
         assert_eq!(!own_values(line).is_empty(), own, "{line}");
     }
 }
 
+/// Every drawing of a folder, and of the folders in it.
+fn drawings(folder: &Path) -> Vec<PathBuf> {
+    let mut all = Vec::new();
+    for path in fs::read_dir(folder).unwrap().map(|file| file.unwrap().path()) {
+        if path.is_dir() {
+            all.extend(drawings(&path));
+        } else if path.extension().is_some_and(|kind| kind == "slint") {
+            all.push(path);
+        }
+    }
+    all
+}
+
 #[test]
-fn every_piece_uses_only_the_named_values() {
+fn every_piece_and_screen_uses_only_the_named_values() {
     // The names themselves, Google's mark in Google's colours, and the windows that show the pieces and aren't pieces.
     let not_pieces = [
         "google.slint",
@@ -78,29 +104,38 @@ fn every_piece_uses_only_the_named_values() {
         "bench.slint",
         "floats.slint",
     ];
-    let mut looked = 0;
-    for file in fs::read_dir(ui()).unwrap().map(|file| file.unwrap().path()) {
-        let name = file.file_name().unwrap().to_string_lossy().into_owned();
-        if not_pieces.contains(&name.as_str()) {
-            continue;
-        }
-        looked += 1;
-        for (number, line) in fs::read_to_string(&file).unwrap().lines().enumerate() {
-            // The one place where text gets its style, by name.
-            let gives_the_style = line.contains("style.") && line.trim_start().starts_with("font-");
-            // A reason is written beside each exception.
-            if gives_the_style || line.contains("// own value: ") {
+    let app = ui().join("../../app/ui");
+    let mut own = Vec::new();
+    for folder in [ui(), app] {
+        let files = drawings(&folder);
+        assert!(files.len() >= 10, "only {} files in {folder:?}", files.len());
+        for file in files {
+            let name = file.file_name().unwrap().to_string_lossy().into_owned();
+            if not_pieces.contains(&name.as_str()) {
                 continue;
             }
-            let own = own_values(line);
-            assert!(
-                own.is_empty(),
-                "{name}:{}: {own:?} belongs in tokens.slint",
-                number + 1
-            );
+            // The room's own names are there, beside what it shows.
+            let mut names = false;
+            for (number, line) in fs::read_to_string(&file).unwrap().lines().enumerate() {
+                names = line.starts_with("export global RoomSizes {") || (names && line != "}");
+                // The one place where text gets its style, by name.
+                let gives_the_style = line.contains("style.") && line.trim_start().starts_with("font-");
+                // A reason is written beside each exception.
+                if names || gives_the_style || line.contains("// own value: ") {
+                    continue;
+                }
+                let values = own_values(line);
+                if !values.is_empty() {
+                    own.push(format!("{name}:{}: {}", number + 1, values.join(", ")));
+                }
+            }
         }
     }
-    assert!(looked >= 10, "only {looked} files looked at");
+    let all = own.join("\n");
+    assert!(
+        own.is_empty(),
+        "these belong in tokens.slint, or in RoomSizes:\n{all}"
+    );
 }
 
 #[test]
@@ -196,33 +231,74 @@ fn quieter_words_can_be_read_on_what_they_sit_on() {
             assert!(seen >= 4.5, "{words} {ink} on #{behind}, lit {lit}: {seen:.1}");
         }
     }
-    // Snooping, what I am is faded with my picture.
-    let people = "../../app/ui/room/people.slint";
-    let sizes = fs::read_to_string(ui().join("../../app/ui/room/watching.slint")).unwrap();
-    let faded = sizes.split("<float> snoops: ").nth(1).unwrap();
-    let faded: f32 = faded.split(';').next().unwrap().parse().unwrap();
-    let ground = value("ground", "ground");
-    for words in ["text: @tr(\"you\")", "Lines {"] {
-        let said = match set(
-            people,
-            "Me",
-            words,
-            if words == "Lines {" { "ink" } else { "color" },
-        )
-        .as_str()
-        {
-            "root.ink" => set(people, "Me", "<color> ink", "ink"),
-            own => own.to_owned(),
+    // Snooping, only my picture fades: my name gets a quieter colour, which is read too.
+    let people = fs::read_to_string(ui().join("../../app/ui/room/people.slint")).unwrap();
+    let me = people
+        .split("component Me ")
+        .nth(1)
+        .unwrap()
+        .split("\n}")
+        .next()
+        .unwrap();
+    let faded: Vec<_> = me.lines().filter(|line| line.contains("opacity:")).collect();
+    assert!(faded.len() == 1 && faded[0].contains("Initials {"), "{faded:?}");
+    let quiet = me.split("root.dim ? Colours.").nth(1).unwrap();
+    let quiet = quiet.split(' ').next().unwrap();
+    let seen = contrast(&value(quiet, quiet), &value("ground", "ground"));
+    assert!(seen >= 4.5, "{quiet}: {seen:.1}");
+}
+
+/// Thin or tiny letters look jagged on a dark background, most of all on a small screen. These are the few that are
+/// letters in a face, or a number in a dot, and never words.
+const NOT_WORDS: [&str; 5] = ["count", "face-tiny", "face-mark", "rail-room", "code-box"];
+
+/// What's pressed, and what names something, has this weight or more.
+const NAMES_AND_ACTIONS: [&str; 16] = [
+    "menu",
+    "control",
+    "button",
+    "button-big",
+    "field-strong",
+    "subheading",
+    "heading",
+    "dialog-title",
+    "title",
+    "column-title",
+    "column-button",
+    "column-name",
+    "stage-title",
+    "home-name",
+    "home-part",
+    "label",
+];
+
+#[test]
+fn no_words_are_thin_or_tiny() {
+    let tokens = fs::read_to_string(ui().join("tokens.slint")).unwrap();
+    let number = |line: &str, name: &str| -> f32 {
+        let from = line.split(name).nth(1).unwrap();
+        let end = from.find([',', ' ', 'p', '}']).unwrap();
+        from[..end].parse().unwrap()
+    };
+    let mut seen = Vec::new();
+    for line in tokens.lines().filter(|line| line.contains("<TextStyle>")) {
+        let Some((name, style)) = line
+            .split("<TextStyle> ")
+            .nth(1)
+            .and_then(|all| all.split_once(": {"))
+        else {
+            continue;
         };
-        let dim = said.split(" ? ").last().unwrap().split(" : ").next().unwrap();
-        let ink = dim.strip_prefix("Colours.").unwrap();
-        let part = |of: &str, at: usize| u8::from_str_radix(&of[at..at + 2], 16).unwrap();
-        let ink_value = value(ink, ink);
-        let mixed: String = [0, 2, 4]
-            .map(|at| f32::from(part(&ink_value, at)) * faded + f32::from(part(&ground, at)) * (1.0 - faded))
-            .map(|one| format!("{:02x}", one.round() as u8))
-            .concat();
-        let seen = contrast(&mixed, &ground);
-        assert!(seen >= 4.5, "{words} {ink}, faded: {seen:.1}");
+        let (size, weight) = (number(style, "size: "), number(style, "weight: "));
+        assert!(weight >= 500.0, "{name} is thin: {weight}");
+        assert!(
+            size >= 12.0 || NOT_WORDS.contains(&name),
+            "{name} is tiny: {size}"
+        );
+        if NAMES_AND_ACTIONS.contains(&name) {
+            assert!(weight >= 600.0, "{name} is light for what it is: {weight}");
+            seen.push(name);
+        }
     }
+    assert_eq!(seen.len(), NAMES_AND_ACTIONS.len(), "only {seen:?} are there");
 }

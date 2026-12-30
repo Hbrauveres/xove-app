@@ -1,5 +1,5 @@
 // Placing a room's picture: the photo in its square, and its zoom.
-import { Button, Colours, Crop, Icons, IconButton, Pill, Placed, Problem, Slider, Space, Sizes, Type, Words } from "@design";
+import { App, Button, Colours, Crop, Icons, IconButton, Pill, Placed, Problem, Slider, Space, Sizes, Type, Words } from "@design";
 
 // The photo that's being placed, for the dialog that's open.
 export global RoomPicture {
@@ -43,7 +43,7 @@ export component PlaceRoomPicture inherits VerticalLayout {
     }
     Words {
         text: root.filled ? @tr("Click and drag to adjust") : @tr("PNG, JPEG or WebP, up to 5 MB");
-        style: Type.small;
+        style: Type.sized(Type.small, App.part);
         color: Colours.text-muted;
         horizontal-alignment: center;
         accessible-role: AccessibleRole.text;
@@ -56,6 +56,7 @@ export component PlaceRoomPicture inherits VerticalLayout {
             alignment: center;
             Slider {
                 name: @tr("Zoom");
+                part: App.part;
                 value: RoomPicture.zoom;
                 least: 1;
                 most: RoomPicture.most;

@@ -247,7 +247,7 @@ export component RoomPage inherits Rectangle {
         private property <length> clear: self.clear-wide;
         private property <float> corner-size: Watching.corner-size;
         // A window that goes to a screen with another scale is as big as before in this measure, and not in points.
-        private property <float> scale: 1px / 1phx;
+        private property <float> scale: 1px / 1phx; // own value: how many of the screen's points one is
         private property <length> left: stage.absolute-position.x;
         private property <length> high: stage.absolute-position.y;
         private property <length> under: root.filled ? 0px : stage.absolute-position.y - root.absolute-position.y + Sizes.rail-top * root.part;
@@ -263,7 +263,7 @@ export component RoomPage inherits Rectangle {
         // The cloth makes room for what plays. Nothing of it shows around one that fills the screen.
         private property <TileAt> alone: Watching.tile(0, stage.width, stage.height, 0px, 0px, 0px, Watching.tile-turn);
         private property <OnStage> on-stage: {
-            on: Watching.any && (Watching.many || !root.filled || self.alone.width < stage.width - 1px || self.alone.height < stage.height - 1px),
+            on: Watching.any && (Watching.many || !root.filled || self.alone.width < stage.width - 1px || self.alone.height < stage.height - 1px), // own value: less than one is rounding
             people: { x: column.absolute-position.x, y: column.absolute-position.y, width: column.width, height: column.height, corner: Sizes.rail-corner * root.part },
         };
         changed on-stage => { Squares.stage = self.on-stage; }

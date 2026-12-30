@@ -119,10 +119,10 @@ export component Sound inherits Glass {
 
 // Something is on its way. It turns by itself, and stands still when Windows shows no animations.
 export component Spinner inherits Rectangle {
-    in property <length> size: 28px;
+    in property <length> size: RoomSizes.spinner;
     private property <float> way: 0;
     init => { root.way = 1; }
-    animate way { duration: 900ms; iteration-count: -1; }
+    animate way { duration: RoomSizes.spins; iteration-count: -1; }
     width: root.size * App.part;
     height: self.width;
     Path {
@@ -132,7 +132,7 @@ export component Spinner inherits Rectangle {
         viewbox-height: 24;
         commands: "M12 3a9 9 0 0 1 9 9";
         stroke: Colours.text;
-        stroke-width: 2px * App.part;
+        stroke-width: RoomSizes.spinner-line * App.part;
         stroke-line-cap: round;
         transform-rotation: root.way * 360deg;
     }
@@ -184,7 +184,7 @@ export component StreamSettings inherits PopMenu {
         { kind: EntryKind.option, id: "auto", text: @tr("Auto"), note: Watching.quality-now == "" ? "" : @tr("{} now", Watching.quality-now), on: Watching.quality == "auto", title: @tr("Quality, only for me") },
         { kind: EntryKind.option, id: "1080", text: "1080p", on: Watching.quality == "1080" },
         { kind: EntryKind.option, id: "720", text: "720p", on: Watching.quality == "720" },
-        { kind: EntryKind.toggle, id: "glow", text: @tr("Stage glow"), icon: Icons.glow, under: @tr("colours around the stream"), on: Watching.glow, line: true },
+        { kind: EntryKind.toggle, id: "glow", text: @tr("Stage glow"), icon: Icons.glow, under: @tr("Colours around the stream"), on: Watching.glow, line: true },
         { kind: EntryKind.slider, id: "glow-level", text: @tr("Stage glow's strength"), off: !Watching.glow },
     ];
     level: Watching.glow-level;

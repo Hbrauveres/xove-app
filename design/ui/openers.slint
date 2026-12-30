@@ -1,3 +1,4 @@
+import { App } from "app.slint";
 // Words that open a menu under them: a room's name, and someone's role in it.
 import { Icon } from "icon.slint";
 import { Icons } from "icons.slint";
@@ -6,17 +7,20 @@ import { Body, Press } from "press.slint";
 import { Colours, Motion, Sizes, Space, TextStyle, Type } from "tokens.slint";
 import { Words } from "words.slint";
 
-// The name at the top of a page. It ends in "…" when it doesn't fit.
+// The name at the top of a page. It ends in "…" when it doesn't fit. Pointed at, only its arrow lights up.
 export component TitleMenu inherits Rectangle {
     in property <string> text;
     // What a screen reader says: "Sofá, room menu".
     in property <string> name: root.text;
-    in property <TextStyle> style: Type.title;
+    in property <TextStyle> style: Type.subheading;
+    // For one that grows with the window. Its style is already as big as it has to be.
+    in property <float> part: 1;
     in property <[Entry]> entries;
     callback chosen(id: string);
+    private property <length> beside: Space.small * root.part;
 
-    height: root.style.size * 1.4;
-    preferred-width: words.preferred-width + Sizes.icon + Space.snug + 2 * Space.snug;
+    height: Sizes.title-menu * root.part;
+    preferred-width: words.preferred-width + Sizes.line + root.beside + Sizes.icon * root.part;
     min-width: 0;
     forward-focus: press;
     accessible-role: button;
@@ -25,29 +29,23 @@ export component TitleMenu inherits Rectangle {
     accessible-expanded: menu.is-open;
     accessible-action-default => { press.act(); }
 
-    // The words begin where the page does, so what's lit goes a little out of it.
-    Body {
-        x: -Space.snug;
-        width: parent.width + Space.snug;
-        border-radius: Sizes.field-corner;
-        background: Colours.shade(Colours.clear-shades, press.pointed || menu.is-open, press.pressed);
-    }
     words := Words {
         x: 0;
-        width: min(self.preferred-width, parent.width - Sizes.icon - 2 * Space.snug);
+        width: min(self.preferred-width + Sizes.line, parent.width - Sizes.icon * root.part - root.beside);
         text: root.text;
         style: root.style;
         horizontal-alignment: left;
         overflow: elide;
     }
     Icon {
-        x: words.width + Space.snug;
+        x: words.width + root.beside;
         shape: Icons.chevron-down;
-        color: Colours.text-mid;
+        size: Sizes.icon-small * root.part;
+        color: press.pointed ? Colours.text : Colours.text-mid;
         transform-rotation: menu.is-open ? 180deg : 0deg;
         animate transform-rotation { duration: Motion.flip; easing: ease-in-out-quad; }
     }
-    press := Press { corner: Sizes.field-corner; done => { menu.open(); } }
+    press := Press { corner: Space.small; done => { menu.open(); } }
     menu := PopMenu {
         name: root.name;
         entries: root.entries;
@@ -73,7 +71,7 @@ export component RoleChip inherits Rectangle {
         }
     }
 
-    height: Sizes.role;
+    height: Sizes.role * App.part;
     min-width: inside.preferred-width;
     preferred-width: self.min-width;
     horizontal-stretch: 0;
@@ -94,20 +92,20 @@ export component RoleChip inherits Rectangle {
         background: Colours.shade(Colours.clear-shades, press.pointed || menu.is-open, press.pressed);
     }
     inside := HorizontalLayout {
-        padding-left: Sizes.role-side;
-        padding-right: Sizes.role-side;
-        spacing: Space.small;
+        padding-left: Sizes.role-side * App.part;
+        padding-right: Sizes.role-side * App.part;
+        spacing: Space.small * App.part;
         VerticalLayout {
             alignment: center;
-            if !root.crown: Rectangle { width: Sizes.live-dot; height: self.width; border-radius: self.width / 2; background: root.colour; }
-            if root.crown: Icon { shape: Icons.crown-solid; size: Sizes.role-crown; color: root.colour; }
+            if !root.crown: Rectangle { width: Sizes.live-dot * App.part; height: self.width; border-radius: self.width / 2; background: root.colour; }
+            if root.crown: Icon { shape: Icons.crown-solid; size: Sizes.role-crown * App.part; color: root.colour; }
         }
-        Words { text: root.role; style: Type.small; }
+        Words { text: root.role; style: Type.sized(Type.small, App.part); }
         if root.opens: VerticalLayout {
             alignment: center;
             Icon {
                 shape: Icons.chevron-down;
-                size: Sizes.role-arrow;
+                size: Sizes.role-arrow * App.part;
                 color: Colours.text-mid;
                 transform-rotation: menu.is-open ? 180deg : 0deg;
                 animate transform-rotation { duration: Motion.flip; easing: ease-in-out-quad; }
@@ -117,7 +115,7 @@ export component RoleChip inherits Rectangle {
     press := Press { off: root.off || !root.opens; corner: root.height / 2; done => { menu.open(); } }
     menu := PopMenu {
         name: root.name;
-        wide: Sizes.role-menu;
+        wide: Sizes.role-menu * App.part;
         entries: root.entries;
         chosen(id) => { root.chosen(id); }
     }
@@ -132,7 +130,7 @@ export component Problem inherits Rectangle {
     // One that's made with its words opens too.
     private property <float> made: 0;
     private property <bool> open: root.text != "";
-    private property <length> tall: root.open ? words.preferred-height + Space.small + root.under : 0px;
+    private property <length> tall: root.open ? words.preferred-height + Space.small * App.part + root.under : 0px;
     private property <float> seen: root.open ? 1 : 0;
     height: root.tall * root.made;
     opacity: root.seen * root.made;
@@ -149,13 +147,14 @@ export component Problem inherits Rectangle {
         }
     }
     words := Text {
-        y: Space.small;
+        y: Space.small * App.part;
         width: 100%;
         text: root.last;
         wrap: word-wrap;
         color: Colours.bad-words;
         font-family: Type.small.family; // own value: `Words` has one line, and this wraps
-        font-size: Type.small.size; // own value: the same
+        font-size: Type.small.size * App.part; // own value: the same
+        font-weight: Type.small.weight; // own value: the same
         accessible-role: AccessibleRole.text;
         accessible-label: root.text;
         accessible-live-region: polite;

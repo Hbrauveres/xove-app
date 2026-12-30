@@ -47,11 +47,6 @@ component Pieces inherits HorizontalLayout {
             Middle { Button { text: "Join now"; kind: ButtonKind.main; big: true; } }
         }
         Group {
-            name: "Share";
-            Middle { Button { text: "Screen"; kind: ButtonKind.live; } }
-            Middle { IconButton { icon: Icons.go-live; name: "Share my screen"; kind: IconButtonKind.live; } }
-        }
-        Group {
             name: "Icon button";
             Middle { IconButton { icon: Icons.chevron-left; name: "Back"; kind: IconButtonKind.plain; } }
             Middle { mic := IconButton { icon: Icons.mic; name: "Mic"; can-be-on: true; on: true; clicked => { mic.on = !mic.on; } } }
@@ -200,12 +195,10 @@ component InEveryState inherits HorizontalLayout {
         StateRow { name: "Button, main"; for s in States.each: Cell { Button { text: "Save"; kind: ButtonKind.main; pose: s.pose; off: s.off; } } }
         StateRow { name: "Button, big"; for s in States.each: Cell { Button { text: "Join now"; kind: ButtonKind.main; big: true; pose: s.pose; off: s.off; } } }
         StateRow { name: "Button, plain"; for s in States.each: Cell { Button { text: "Cancel"; pose: s.pose; off: s.off; } } }
-        StateRow { name: "Button, share"; for s in States.each: Cell { Button { text: "Screen"; kind: ButtonKind.live; pose: s.pose; off: s.off; } } }
         StateRow { name: "Icon button, clear"; for s in States.each: Cell { IconButton { name: "Settings"; pose: s.pose; off: s.off; } } }
         StateRow { name: "Icon button, plain"; for s in States.each: Cell { IconButton { name: "Back"; icon: Icons.chevron-left; kind: IconButtonKind.plain; pose: s.pose; off: s.off; } } }
         StateRow { name: "Icon button, on"; for s in States.each: Cell { IconButton { name: "Mic"; icon: Icons.mic; can-be-on: true; on: true; pose: s.pose; off: s.off; } } }
         StateRow { name: "Icon button, square"; for s in States.each: Cell { IconButton { name: "Chat tools"; icon: Icons.tiles; kind: IconButtonKind.square; pose: s.pose; off: s.off; } } }
-        StateRow { name: "Icon button, share"; for s in States.each: Cell { IconButton { name: "Share"; icon: Icons.go-live; kind: IconButtonKind.live; pose: s.pose; off: s.off; } } }
         StateRow { name: "Dismiss"; for s in States.each: Cell { Dismiss { name: "Dismiss"; pose: s.pose; off: s.off; } } }
         StateRow { name: "Pill"; for s in States.each: Cell { Pill { text: "Remove"; pose: s.pose; off: s.off; } } }
         StateRow { name: "Pill, on"; for s in States.each: Cell { Pill { text: "Chat"; can-be-on: true; on: true; pose: s.pose; off: s.off; } } }
@@ -325,7 +318,7 @@ component WhatFloats inherits HorizontalLayout {
                     person-initials: "RA";
                     person-code: "R7FA-0NX3";
                     entries: [
-                        { id: "mute", text: "Mute for me", icon: Icons.sound-muted, note: "only you" },
+                        { id: "mute", text: "Mute for me", icon: Icons.sound-muted, note: "Only you" },
                         { id: "profile", text: "View profile", icon: Icons.person },
                         { id: "mic", text: "Turn off mic", icon: Icons.mic-off, note: "everyone", line: true, title: "Moderation" },
                         { id: "stream", text: "Mute their stream", icon: Icons.sound-muted, note: "everyone" },
@@ -346,7 +339,7 @@ component WhatFloats inherits HorizontalLayout {
                         { kind: EntryKind.option, id: "0", text: "Auto", note: "1080p now", title: "Quality, only for me", on: root.quality == 0 },
                         { kind: EntryKind.option, id: "1", text: "1080p", note: "what Marina sends", on: root.quality == 1 },
                         { kind: EntryKind.option, id: "2", text: "720p", on: root.quality == 2 },
-                        { kind: EntryKind.toggle, id: "glow", text: "Stage glow", under: "colours around the stream", icon: Icons.glow, line: true, on: root.glow },
+                        { kind: EntryKind.toggle, id: "glow", text: "Stage glow", under: "Colours around the stream", icon: Icons.glow, line: true, on: root.glow },
                         { id: "send", text: "What I send", icon: Icons.screen, value: "1080p", line: true },
                     ];
                     chosen(id) => {

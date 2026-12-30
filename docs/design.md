@@ -11,7 +11,7 @@ Every colour, text style, icon and small piece of the app is made once, in `desi
 
 | In `design/ui/` | Holds |
 | --- | --- |
-| `tokens.slint` | The named values: `Colours`, `Type`, `Space`, `Sizes`, and `Motion`, how long everything that moves takes. The only file where a piece's colour, text style or size may be written |
+| `tokens.slint` | The named values: `Colours`, `Type`, `Space`, `Sizes`, and `Motion`, how long everything that moves takes. The only file where a piece's colour, text style, size or time may be written. The room's own sizes and times are in `RoomSizes`, in `app/ui/room/watching.slint` |
 | `words.slint` | Text in one of those styles, and the small label above a group |
 | `icons.slint`, `icon.slint` | Every icon as lines on a 24 × 24 grid, and what draws them |
 | `press.slint` | What anything pressable does with the mouse and the keyboard, a right-click and a drag too, and the shape that dips under a press |
@@ -32,10 +32,18 @@ Every colour, text style, icon and small piece of the app is made once, in `desi
 | `app.slint`, `rail.slint`, `home.slint`, `light.slint` | Xovê once it's open: how big everything is, the bar on the left with the names beside it, Home with a room's card, and the light a room's picture gives |
 | `page.slint`, `bench.slint`, `floats.slint` | The page above, and the windows the tests use. Not for the app |
 
-The fonts are in `design/fonts/`, with their licences, and go inside the program: IBM Plex Sans for text, IBM Plex Mono for labels and numbers, and Bricolage Grotesque for titles. The titles of the first screens are in IBM Plex Sans.
+The fonts are in `design/fonts/`, with their licences, and go inside the program: Wix Madefor Text for everything that is read, and IBM Plex Mono for numbers that change in place and for codes being typed, where every digit has the same width.
 
 ## The rules
 
+- **Words look solid.** On a dark background thin or tiny letters look jagged, most of all on a small screen.
+  - Nothing is lighter than medium (500). What's pressed and what names something, as a menu's rows, buttons, people, sections and titles, is semibold (600), and a page's or a dialog's title is bold (700).
+  - No words are under 12 px, and they grow with the window. Only a number in a dot and the letters in a small face are smaller.
+  - Quieter words are quieter by their colour, never by being faded or thin: `text`, then `text-mid`, then `text-muted`.
+  - The name of a page or of a section has capitals, "Live Now". Buttons, menus and dialogs are sentences, "Create a room".
+  - Somebody's letters are the same everywhere: the first of their first name and of their last. Someone with one name has one.
+  - Where it's clear whose something is, no word says it: no "you" beside me at the foot of the people.
+  - `design/tests/names.rs` checks the weights and sizes. How they look is checked at 1280 × 720, up close, before a change of words is shown to anyone.
 - **One state, one look, everywhere.**
 
   | State | Look |
@@ -44,7 +52,7 @@ The fonts are in `design/fonts/`, with their licences, and go inside the program
   | Pressed | Darker. A button, a check or a tag also dips and springs back, and a toggle's knob stretches. Words stay still: Slint cuts letters while they change size |
   | Reached with the keyboard | A 2 px white outline. **Only the keyboard brings it:** a click never does, not even in a field, and it goes when the mouse gets to a piece |
   | Being written in | A field stays lit |
-  | Off | Faded, and it doesn't react |
+  | Off | Faded, and it doesn't react. In a menu only its colour is quieter, so it and its "Soon" are still read |
 
 - **Red means live,** and only that. The keyboard's outline is never red. Errors, a button that takes something away or stops it, the badge that counts what's waiting, and the window's × when pointed at have their own red, `bad`: dark enough for white words on it. Words and thin lines in red are `bad-words`, lighter, because `bad` is too dim to read over the dark.
 - **Nothing lags or stretches.** What's on screen keeps its size and its place while the window is resized. A window that falls behind has something to fix, not to hide.
@@ -107,7 +115,7 @@ A window that uses any of these ends with `Above { }`, its last piece. It tells 
 - **Only the rooms scroll.** The rest of the bar stays where it is.
 - **`RailHint` shows the name of what's pointed at,** beside the bar, and glides from one to the next. When the rooms change, it's always the name of the one under the mouse. It's a piece of its own, placed after the page: Tab goes through the bar first, and the name still shows over the page.
 - **What doesn't exist yet looks like the rest** and says "Soon", in its hint and to a screen reader. Pressing it does nothing.
-- **`Home` has a card for each room, by what happens in it:** "Live now", "Hanging around" (people, nobody live) and "Offline" (empty), in the bar's order inside each part. A part with no rooms isn't there. `home.rs` says where each room goes (`home_plan!`), and the page only turns that into pixels.
+- **`Home` has a card for each room, by what happens in it:** "Live Now", "Hanging Around" (people, nobody live) and "Offline" (empty), in the bar's order inside each part. A part with no rooms isn't there. `home.rs` says where each room goes (`home_plan!`), and the page only turns that into pixels.
 - **Live cards fill their rows:** three at most, and none alone under others (4 are 2 and 2, 5 are 3 and 2). A live card has its streams above its line: two side by side, three as one tall and two over each other, four as two by two. While there's no still of a stream, it shows who it is.
 - **A card glides to its new place when its room changes part,** and never because the window changes size (`HomePlan.turn`).
 - **An empty room has no colours** until it's pointed at.
@@ -127,7 +135,7 @@ A window that uses any of these ends with `Above { }`, its last piece. It tells 
 
 ## A room's name, and its settings
 
-- **`TitleMenu` is the room's name at the top of its page.** Its menu has only what my role allows, and what leaves the room is red and last.
+- **`TitleMenu` is the room's name at the top of its page.** Pointed at, its arrow lights up, and turns while its menu is open. The menu has only what my role allows, and what leaves the room is red and last.
 - **What's asked goes with the screen it's about.** When the session ends, or another screen comes, every dialog and menu closes.
 - **A menu that stays, on the left of a page, is made of `quiet` pills:** their words start at the left, and only the one that's open has a body. "Cancel" and "Save" show at the top right only when there's something to save.
 - **A setting is a row:** its name on the left, what changes it on the right, and a line under it.
@@ -283,9 +291,25 @@ Tab goes through the pieces in reading order. Space and Enter press; the menu ke
 
 Every piece says what it is, its name and its state. The words and icons inside it are silent, so it's heard once. An icon button has no words, so it takes a `name`. The name also shows beside it (`Hint`, `HintView`) after half a second of the mouse at rest, or with the keyboard on it. A press puts it away. One of a list says whose it is, starting with its own words: "Remove" is heard as "Remove Rafa". The window's own buttons say so too: "Close window". A toggle tells Windows it's a button that's on or off, as Windows' own do: Slint's `switch` says the keyboard can't reach it. A dialog's explanation and each toast are said out loud when they appear.
 
+## Pieces that wait for their screen
+
+Nothing in the app uses these yet. Each stays for a screen that's planned, and goes if that screen is built without it.
+
+| Piece | Waits for |
+| --- | --- |
+| `Typing` | A room's chat |
+| `Badge` | The bell: how much is new |
+| `NumberField` | Admin's rules: how many rooms, people and streams |
+| `Pick` | Admin's lists, and a room's bans and time-outs: which of them show |
+| `Chip`, `RoomTile` | Admin's rooms and people |
+| `Colours.ok`, `Colours.warning`, `Colours.away` | Someone's status, and who is talking |
+| `Tag`, `Suggestion` | A room's events, after the first release: their tags |
+| `Check` | Roles that a room makes for itself, after the first release |
+| `IconButton`, `square` | The chat's tools, after the first release |
+
 ## Adding a piece
 
-1. Its values go in `tokens.slint`, with a name. A test fails on a colour, text style or size written in a piece.
+1. Its values go in `tokens.slint`, with a name. A test fails on a colour, text style, size or time written in a piece or in a screen of the app; an exception has its reason beside it (`// own value: …`).
 2. If it can be pressed, it uses `Press`, which brings the states, the keys and the outline.
 3. It's exported from `design.slint` and shown on the page, in every state. The bar and Home need rooms around them: `design/tests/rail.rs` has them, and `pictures_of_rooms` in `app/src/rooms/drawn.rs` draws them.
 4. `design/tests/pieces.rs`, or `floats.rs` for what floats, `column.rs` for the first screens, `placing.rs` for placing a photo, `colours.rs` for a banner's colours and `code.rs` for a code, says what it does with the mouse and the keyboard, and what a screen reader hears. What only the real drawing can show is in `drawn.rs`: it needs a graphics card, so `./run test -- --ignored` runs it by hand.

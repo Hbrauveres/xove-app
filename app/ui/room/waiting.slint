@@ -149,6 +149,9 @@ export component StageWords inherits Rectangle {
     private property <length> tall: inside.preferred-height;
     changed wide => { root.measure(); }
     changed tall => { root.measure(); }
+    // On a screen with another scale the words are as big as before here, and not in the screen's points.
+    private property <float> scale: 1px / 1phx; // own value: how many of the screen's points one is
+    changed scale => { root.measure(); }
     function measure() {
         Watching.said(root.on ? root.wide : 0px, root.on ? root.tall : 0px);
     }

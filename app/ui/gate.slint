@@ -1,5 +1,5 @@
 // Getting into a room: entering a code, and the card that shows the room before going in.
-import { App, Button, ButtonKind, CodeBoxes, Colours, Dialog, FadesIn, Field, Motion, Problem, RoomTile, Sizes, Space, Type, Words } from "@design";
+import { App, Button, ButtonKind, CodeBoxes, Colours, Dialog, FadesIn, Field, Motion, Problem, Sizes, Space, Type, Words } from "@design";
 
 // mine: a link to a room I'm in. invite: go in. door: ask to. waiting: asked. later: declined, for a day. wrong: it can't be used.
 export enum GateStep { none, mine, invite, door, waiting, later, wrong }
@@ -97,7 +97,7 @@ export component GatePage inherits Rectangle {
                 Rectangle {
                     width: Sizes.gate-icon * App.part;
                     height: self.width;
-                    border-radius: Sizes.room-picture-corner;
+                    border-radius: Sizes.room-picture-corner * App.part;
                     background: Colours.raised;
                     clip: true;
                     if Gate.picture.width > 0: Image { width: 100%; height: 100%; source: Gate.picture; image-fit: cover; }
