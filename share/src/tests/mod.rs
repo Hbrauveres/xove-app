@@ -190,7 +190,10 @@ fn a_window_is_followed_while_it_changes_size_and_until_it_closes() {
     assert!(!capture.gone());
     window.hide(true);
     settle();
-    assert_eq!([capture.gone(), capture.gone(), capture.gone()], [false, false, true]);
+    assert_eq!(
+        [capture.gone(), capture.gone(), capture.gone()],
+        [false, false, true]
+    );
     window.hide(false);
     settle();
     assert!(!capture.gone());
