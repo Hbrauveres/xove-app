@@ -82,7 +82,8 @@ export component Slider inherits Rectangle {
             root.ask(root.least + (self.mouse-x - self.taken) / root.way * (root.most - root.least));
         }
         pointer-event(event) => {
-            if event.kind == PointerEventKind.down {
+            // The mouse's other button does nothing here.
+            if event.kind == PointerEventKind.down && event.button == PointerEventButton.left {
                 Keyboard.in-use = false;
                 if root.alone {
                     keys.focus();
@@ -92,7 +93,11 @@ export component Slider inherits Rectangle {
                 self.drag();
             }
         }
-        moved => { self.drag(); }
+        moved => {
+            if self.pressed {
+                self.drag();
+            }
+        }
     }
     keys := FocusScope {
         focus-on-click: false;

@@ -109,9 +109,11 @@ export component Press inherits Rectangle {
         pointer-event(event) => {
             if event.kind == PointerEventKind.down {
                 Keyboard.in-use = false;
-                root.moved = false;
-                root.from-x = self.absolute-position.x + self.mouse-x;
-                root.from-y = self.absolute-position.y + self.mouse-y;
+                if event.button == PointerEventButton.left {
+                    root.moved = false;
+                    root.from-x = self.absolute-position.x + self.mouse-x;
+                    root.from-y = self.absolute-position.y + self.mouse-y;
+                }
                 if root.alone && !root.leaves-the-keyboard {
                     keys.focus();
                 }
@@ -120,14 +122,19 @@ export component Press inherits Rectangle {
                 }
             } else if root.moving && (event.kind == PointerEventKind.up || event.kind == PointerEventKind.cancel) {
                 root.moved = true;
-                // Still where it was taken: whoever hears it can ask where that is.
-                if event.kind == PointerEventKind.up {
+                // Still where it was taken: whoever hears it can ask where that is. The mouse's other button, let go in
+                // the middle of it, puts it back: from then on nothing says when the first one is.
+                if event.kind == PointerEventKind.up && event.button == PointerEventButton.left {
                     root.let-go(self.mouse-x, self.mouse-y);
                 }
                 root.moving = false;
             }
         }
         moved => {
+            // Only the main button takes it anywhere.
+            if !self.pressed {
+                return;
+            }
             // Both before either is told: the piece may move or grow as soon as it knows one.
             let x = self.absolute-position.x + self.mouse-x - root.from-x;
             let y = self.absolute-position.y + self.mouse-y - root.from-y;

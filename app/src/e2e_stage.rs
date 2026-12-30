@@ -452,7 +452,6 @@ fn two_quick_clicks_on_the_one_over_the_stage_swap_it_once() {
 }
 
 #[test]
-#[ignore = "to fix: STAGE-F9"]
 fn the_mouses_other_button_never_drags_a_small_one() {
     let room = room(ALL, &PEOPLE);
     let to = of(&room, "Bia's screen");
@@ -464,7 +463,6 @@ fn the_mouses_other_button_never_drags_a_small_one() {
 }
 
 #[test]
-#[ignore = "to fix: STAGE-F9"]
 fn the_mouses_other_button_never_drags_the_one_over_the_stage() {
     let room = room("BIA screen,BIA camera", &["BIA"]);
     let from = of(&room, "Their camera, over the stage");
@@ -480,7 +478,6 @@ fn the_mouses_other_button_never_drags_the_one_over_the_stage() {
 }
 
 #[test]
-#[ignore = "to fix: STAGE-F9"]
 fn the_mouses_other_button_never_changes_how_loud_someone_is() {
     let room = room("BIA screen", &["BIA"]);
     goes(&room, of(&room, "Bia's screen"));

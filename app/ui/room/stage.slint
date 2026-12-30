@@ -156,7 +156,7 @@ component Big inherits Placed {
                 PersonAt.open({ code: root.stream.code, tag: root.stream.tag, name: root.stream.name, initials: root.stream.initials, picture: root.stream.face }, root.stream.id, self.at-x(), self.at-y());
             }
             if root.taken && (event.kind == PointerEventKind.up || event.kind == PointerEventKind.cancel) {
-                root.let-go(event.kind == PointerEventKind.up);
+                root.let-go(event.kind == PointerEventKind.up && event.button == PointerEventButton.left);
                 Watching.taken = "";
             }
         }
