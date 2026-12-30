@@ -125,6 +125,23 @@ pub fn screens() -> Vec<Screen> {
     screens.into_iter().map(|(_, screen)| screen).collect()
 }
 
+/// Windows' own name for a screen, of the plug it's on. It outlives the number, which can change when the card is reset.
+pub(crate) fn screen_name(screen: ScreenId) -> Option<String> {
+    let mut about = MONITORINFOEXW::default();
+    about.monitorInfo.cbSize = size_of::<MONITORINFOEXW>() as u32;
+    // SAFETY: it says which of the two kinds it is by its size, and begins with the other one.
+    let known = unsafe { GetMonitorInfoW(screen.handle(), (&raw mut about).cast()) }.as_bool();
+    let name = &about.szDevice;
+    let end = name.iter().position(|letter| *letter == 0).unwrap_or(name.len());
+    (known && end > 0).then(|| String::from_utf16_lossy(&name[..end]))
+}
+
+pub(crate) fn screen_called(name: &str) -> Option<ScreenId> {
+    let ids = screens().into_iter().map(|screen| screen.id);
+    ids.into_iter()
+        .find(|id| screen_name(*id).as_deref() == Some(name))
+}
+
 /// Whether a window of ours can be seen on this screen. A maximised one reaches a few points into the screen beside it,
 /// and that isn't being there.
 pub fn is_seen_on(window: isize, screen: ScreenId) -> bool {

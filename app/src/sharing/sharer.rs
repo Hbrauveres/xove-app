@@ -349,7 +349,11 @@ impl Sharer {
         let mut shown = before;
         if source != before {
             self.feeds.mine_shows(None);
-            match live.share.show(source).await {
+            // It can wait for the card. Stop doesn't: it's the next thing done, and takes all of it away.
+            let Some(done) = self.unless_stopped(live.share.show(source)).await else {
+                return live;
+            };
+            match done {
                 Ok(()) => {
                     shown = source;
                     live.covered = None;
@@ -407,6 +411,7 @@ impl Sharer {
                 let _ = self.say.send(Say::Note(say.into()));
             }
         }
+        self.follow_the_screen(&live.share);
         if let Some(ended) = &report.ended {
             let _ = self.say.send(match ended {
                 Ended::Gone => Say::Note(CLOSED.into()),
@@ -419,6 +424,18 @@ impl Sharer {
         }
         self.cover(&mut live).await;
         Some(live)
+    }
+
+    /// The same screen, under another number.
+    fn follow_the_screen(&self, share: &Share) {
+        let now = share.source();
+        let stand = *self.stand.borrow();
+        if let Stand::Live(before, choice) = stand
+            && before != now
+        {
+            self.feeds.mine_shows(Some(now));
+            self.stand.send_replace(Stand::Live(now, choice));
+        }
     }
 
     /// What's seen of it from outside: its colours, never the picture. Only when they changed.

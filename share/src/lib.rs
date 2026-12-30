@@ -54,7 +54,10 @@ impl Share {
             tokio::task::spawn_blocking(move || Capture::start(Arc::new(Card::open()?), source)).await??;
         let common = Arc::new(Common {
             capture: Mutex::new(Arc::new(capture)),
-            losses: Mutex::default(),
+            comeback: Mutex::default(),
+            opening: Mutex::default(),
+            wanted: Mutex::default(),
+            moved: AtomicBool::new(false),
             asked: Mutex::new(Asked {
                 choice,
                 limits,
@@ -157,6 +160,11 @@ impl Share {
         tokio::task::spawn_blocking(move || common.show(source)).await?
     }
 
+    /// What's captured. A screen's number can change by itself, when Windows resets the card.
+    pub fn source(&self) -> Source {
+        lock(&self.common.capture).source()
+    }
+
     /// Gives my own window what's shared, small, where and while `wanted` asks for it. `show` hears each picture on a thread
     /// of its own, and once why there can be none.
     pub fn mirror(
@@ -189,8 +197,14 @@ impl Share {
     /// How it went since the last time. Asked once a second.
     pub fn report(&self) -> Report {
         let capture = lock(&self.common.capture).clone();
-        if capture.gone() {
+        let settles = capture.card().lost().is_some()
+            || lock(&self.common.comeback).settles(self.common.began.elapsed());
+        let (gone, moved) = capture.gone(settles);
+        if gone {
             lock(&self.common.ended).get_or_insert(Ended::Gone);
+        }
+        if moved {
+            self.common.moved.store(true, Ordering::Release);
         }
         let count = capture.count();
         let before = self.counted.swap(count, Ordering::Relaxed);

@@ -6,7 +6,7 @@ use crate::{
     capture::Capture,
     card::{Card, For, Scaler},
     encode::{self, Frame},
-    sources::{Photographer, Source, WindowId, icon, screens, windows},
+    sources::{Photographer, ScreenId, Source, WindowId, icon, screen_called, screen_name, screens, windows},
     testing::{
         decode::Decoder,
         window::{CORNERS, TestWindow},
@@ -188,26 +188,30 @@ fn a_window_is_followed_while_it_changes_size_and_until_it_closes() {
     let count = capture.count();
     std::thread::sleep(Duration::from_millis(300));
     assert!(capture.count() - count <= 1);
-    assert!(!capture.gone());
+    assert!(!capture.gone(false).0);
     // Hidden for a moment is nothing. For longer, it's closed as far as anyone can see.
     let settle = || std::thread::sleep(Duration::from_millis(200));
     window.hide(true);
     settle();
-    assert!(!capture.gone() && !capture.gone());
+    assert!(!capture.gone(false).0 && !capture.gone(false).0);
     window.hide(false);
     settle();
-    assert!(!capture.gone());
+    assert!(!capture.gone(false).0);
     window.hide(true);
     settle();
     assert_eq!(
-        [capture.gone(), capture.gone(), capture.gone()],
+        [
+            capture.gone(false).0,
+            capture.gone(false).0,
+            capture.gone(false).0
+        ],
         [false, false, true]
     );
     window.hide(false);
     settle();
-    assert!(!capture.gone());
+    assert!(!capture.gone(false).0);
     window.close();
-    wait("it's gone", || capture.gone());
+    wait("it's gone", || capture.gone(false).0);
 }
 
 #[test]
@@ -232,6 +236,21 @@ fn a_small_picture_of_a_window_has_its_colours_and_shape() {
         assert!(far <= Some(6), "{seen:?} and not {colour:?}");
         assert_eq!(seen[3], 255);
     }
+}
+
+#[test]
+fn a_screen_is_found_by_its_name() {
+    let all: Vec<_> = screens().into_iter().map(|screen| screen.id).collect();
+    let names: Vec<_> = all.iter().map(|id| screen_name(*id).unwrap()).collect();
+    assert_eq!(
+        names.iter().collect::<BTreeSet<_>>().len(),
+        all.len(),
+        "{names:?}"
+    );
+    let found: Vec<_> = names.iter().map(|name| screen_called(name).unwrap()).collect();
+    assert_eq!(found, all);
+    assert_eq!(screen_name(ScreenId(1)), None);
+    assert_eq!(screen_called("no screen's name"), None);
 }
 
 /// In a program of its own, by itself: all of a program's Direct3D 12 is one device, and these take it away.
