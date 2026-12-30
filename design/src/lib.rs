@@ -130,6 +130,7 @@ macro_rules! home_plan {
                 row: spot.row as i32,
                 column: spot.column as i32,
                 columns: spot.columns as i32,
+                order: spot.order as i32,
             })
             .collect();
         HomePlan {

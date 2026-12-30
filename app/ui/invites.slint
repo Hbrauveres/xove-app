@@ -202,7 +202,7 @@ component Who inherits HorizontalLayout {
     VerticalLayout {
         alignment: center;
         Words { text: root.name; style: Type.sized(Type.field-strong, App.part); horizontal-alignment: left; overflow: elide; }
-        if root.under != "": Words { text: root.under; style: Type.sized(root.is-code ? Type.code : Type.small, App.part); color: Colours.text-muted; horizontal-alignment: left; overflow: elide; }
+        if root.under != "": Words { text: root.under; style: Type.sized(root.is-code ? Type.code : Type.small, App.part); color: Colours.text-muted; horizontal-alignment: left; overflow: elide; one-line: true; }
     }
 }
 

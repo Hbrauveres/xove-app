@@ -14,6 +14,7 @@ export component Slider inherits Rectangle {
     // Off for a part of a bigger piece that has the keyboard itself.
     in property <bool> alone: true;
     out property <bool> pointed: touch.has-hover;
+    out property <bool> has-focus: keys.has-focus;
     // It's being dragged, or the keyboard is on it.
     out property <bool> busy: touch.pressed || (keys.has-focus && Keyboard.in-use);
     // What it should become. Whoever owns the value changes it.
@@ -82,7 +83,8 @@ export component Slider inherits Rectangle {
             root.ask(root.least + (self.mouse-x - self.taken) / root.way * (root.most - root.least));
         }
         pointer-event(event) => {
-            if event.kind == PointerEventKind.down {
+            // The mouse's other button does nothing here.
+            if event.kind == PointerEventKind.down && event.button == PointerEventButton.left {
                 Keyboard.in-use = false;
                 if root.alone {
                     keys.focus();
@@ -92,7 +94,11 @@ export component Slider inherits Rectangle {
                 self.drag();
             }
         }
-        moved => { self.drag(); }
+        moved => {
+            if self.pressed {
+                self.drag();
+            }
+        }
     }
     keys := FocusScope {
         focus-on-click: false;

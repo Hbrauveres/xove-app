@@ -8,6 +8,8 @@ export global Joining {
     in-out property <string> message;
     // Why it wasn't sent.
     in-out property <string> failed;
+    // The same, when it was for the invite.
+    in-out property <string> invite-failed;
     in-out property <bool> sending;
     // What's wrong with the message, or nothing.
     pure callback wrong(message: string) -> string;
@@ -18,6 +20,7 @@ export global Joining {
 
 export component AskToJoin inherits VerticalLayout {
     in property <string> email;
+    in property <string> offline;
     in property <bool> declined;
     // It can be used: nothing is coming or leaving.
     in property <bool> ready;
@@ -28,12 +31,18 @@ export component AskToJoin inherits VerticalLayout {
     private property <bool> free: root.ready && !Joining.sending;
     // It's about the last try.
     private property <string> invite: Joining.invite;
-    changed invite => { Joining.failed = ""; }
+    changed invite => {
+        Joining.failed = "";
+        Joining.invite-failed = "";
+    }
+    // Half a code is a mistake; none is fine.
+    private property <bool> half: Joining.invite != "" && Joining.invite.character-count < 8;
     alignment: start;
 
     ColumnWords {
         title: root.declined ? @tr("Your request was declined") : @tr("Ask to join");
         text: root.declined ? @tr("You can ask again.") : @tr("An admin will review your request.");
+        instead: root.offline;
     }
     ColumnActions {
         message := ColumnField {
@@ -50,12 +59,12 @@ export component AskToJoin inherits VerticalLayout {
             name: @tr("Invite code");
             note: @tr("Optional");
             code <=> Joining.invite;
+            problem: root.half ? @tr("An invite code has 8 characters.") : Joining.invite-failed;
         }
         ColumnButton {
             text: @tr("Request access");
             kind: ButtonKind.main;
-            // Half a code is a mistake; none is fine.
-            off: !root.free || root.wrong != "" || (Joining.invite != "" && Joining.invite.character-count < 8);
+            off: !root.free || root.wrong != "" || root.half;
             clicked => { Joining.send(Joining.message, Joining.invite); }
         }
     }
@@ -70,6 +79,7 @@ export component AskToJoin inherits VerticalLayout {
 
 export component RequestPending inherits VerticalLayout {
     in property <string> email;
+    in property <string> offline;
     in property <bool> ready;
     callback another();
     alignment: start;
@@ -77,6 +87,7 @@ export component RequestPending inherits VerticalLayout {
         announced: true;
         title: @tr("Request pending");
         text: @tr("Your request is awaiting admin approval.");
+        instead: root.offline;
     }
     ColumnSignedIn {
         email: root.email;

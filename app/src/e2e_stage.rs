@@ -139,7 +139,7 @@ fn is_on(room: &Watched, what: &str) -> bool {
         let (there, size) = (piece.absolute_position(), piece.size());
         let [mx, my] = middle([there.x, there.y, size.width, size.height]);
         // A line's outline is around its knob.
-        let far = if what.ends_with("'s volume") {
+        let far = if what.ends_with("'s volume") || what.starts_with("Volume of ") {
             size.width / 2.0
         } else {
             3.0
@@ -240,7 +240,6 @@ fn everything_glides_when_one_ends_as_another_starts() {
 }
 
 #[test]
-#[ignore = "to fix: STAGE-F7"]
 fn escape_cancels_a_big_one_thats_being_dragged() {
     let room = many(ALL, &PEOPLE);
     let foot = [700.0, 660.0];
@@ -253,7 +252,6 @@ fn escape_cancels_a_big_one_thats_being_dragged() {
 }
 
 #[test]
-#[ignore = "to fix: STAGE-F7"]
 fn escape_cancels_a_small_one_thats_being_dragged() {
     let room = room(ALL, &PEOPLE);
     let to = of(&room, "Bia's screen");
@@ -262,6 +260,80 @@ fn escape_cancels_a_small_one_thats_being_dragged() {
     up(&room, to, LEFT);
     settle();
     assert!(!Watching::get(&room.window).get_many());
+}
+
+#[test]
+fn one_that_escape_put_back_isnt_taken_again_by_the_same_press() {
+    let room = many(ALL, &PEOPLE);
+    press(&room.window, "Full screen");
+    settle();
+    let (bia, leo) = (of(&room, "Bia's screen"), of(&room, "Leo's camera"));
+    takes(&room, leo, bia, LEFT);
+    key(&room, Key::Escape);
+    assert!(room.window.get_filled(), "only the drag");
+    goes(&room, [bia[0] + 40.0, bia[1]]);
+    settle();
+    assert_eq!(Watching::get(&room.window).get_taken(), "");
+    up(&room, bia, LEFT);
+    settle();
+    assert_eq!((of(&room, "Bia's screen"), of(&room, "Leo's camera")), (bia, leo));
+    takes(&room, leo, bia, LEFT);
+    up(&room, bia, LEFT);
+    settle();
+    assert_eq!(of(&room, "Leo's camera"), bia, "and the next press takes it");
+}
+
+#[test]
+fn a_big_one_let_go_nowhere_goes_home_from_under_the_mouse() {
+    let room = many(ALL, &PEOPLE);
+    for put_back in [false, true] {
+        let home = place(&room.window, "Leo's camera");
+        let bia = place(&room.window, "Bia's screen");
+        // Between the two of them.
+        let nowhere = [bia[0] - 6.0, bia[1] + 30.0];
+        takes(&room, middle(home), nowhere, LEFT);
+        set_motion_preference(MotionPreference::NoPreference);
+        let flies = || {
+            let piece = ElementHandle::find_by_element_id(&room.window, "RoomPage::flying").next()?;
+            let (there, size) = (piece.absolute_position(), piece.size());
+            Some([there.x, there.y, size.width, size.height])
+        };
+        let pass = |millis| {
+            mock_elapsed_time(Duration::from_millis(millis));
+            slint::platform::update_timers_and_animations();
+        };
+        let from = flies().expect("under the mouse");
+        if put_back {
+            let text: SharedString = Key::Escape.into();
+            room.window
+                .window()
+                .dispatch_event(WindowEvent::KeyPressed { text });
+        } else {
+            up(&room, nowhere, LEFT);
+        }
+        pass(10);
+        pass(50);
+        let there = flies().expect("on its way");
+        assert!(
+            there[2] > from[2] && there[2] < home[2],
+            "{from:?} {there:?} {home:?}"
+        );
+        settle();
+        assert!(flies().is_none());
+        assert_eq!(place(&room.window, "Leo's camera"), home);
+        set_motion_preference(MotionPreference::Reduced);
+    }
+}
+
+#[test]
+fn a_click_after_two_quick_ones_counts_again() {
+    let room = room(ALL, &PEOPLE);
+    let there = of(&room, "Watch Leo's camera");
+    click(&room, there);
+    settle();
+    click(&room, there);
+    settle();
+    assert_ne!(big(&room), ["LEO camera"]);
 }
 
 #[test]
@@ -276,7 +348,6 @@ fn the_mouse_leaving_the_window_mid_drag_changes_nothing() {
 }
 
 #[test]
-#[ignore = "to fix: STAGE-F3"]
 fn the_controls_still_leave_after_one_was_taken_out_with_its_button() {
     let room = many(ALL, &PEOPLE);
     click(&room, of(&room, "Take Leo's camera out of multi-view"));
@@ -290,7 +361,6 @@ fn the_controls_still_leave_after_one_was_taken_out_with_its_button() {
 }
 
 #[test]
-#[ignore = "to fix: STAGE-F3"]
 fn the_controls_still_leave_after_the_stream_under_the_mouse_ended() {
     let room = many(ALL, &PEOPLE);
     goes(&room, of(&room, "Turn Leo's sound on"));
@@ -302,7 +372,6 @@ fn the_controls_still_leave_after_the_stream_under_the_mouse_ended() {
 }
 
 #[test]
-#[ignore = "to fix: STAGE-F3"]
 fn the_controls_still_leave_after_escape_with_the_mouse_on_the_way_out() {
     let room = room(ALL, &PEOPLE);
     press(&room.window, "Full screen");
@@ -395,19 +464,16 @@ fn says_what_it_does(down_it: f32) {
 }
 
 #[test]
-#[ignore = "to fix: STAGE-F8"]
 fn a_small_one_taken_by_its_foot_does_what_the_stage_says() {
     says_what_it_does(0.95);
 }
 
 #[test]
-#[ignore = "to fix: STAGE-F8"]
 fn a_small_one_taken_by_its_top_does_what_the_stage_says() {
     says_what_it_does(0.3);
 }
 
 #[test]
-#[ignore = "to fix: STAGE-F10"]
 fn a_small_one_dropped_on_the_people_isnt_put_on_the_stage() {
     let room = room(ALL, &PEOPLE);
     let to = of(&room, "Rafa, live");
@@ -418,7 +484,26 @@ fn a_small_one_dropped_on_the_people_isnt_put_on_the_stage() {
 }
 
 #[test]
-#[ignore = "to fix: STAGE-F5"]
+fn a_big_one_dropped_low_on_the_people_isnt_taken_out() {
+    let room = room(ALL, &PEOPLE);
+    goes(&room, of(&room, "Watch Leo's camera"));
+    settle();
+    click(&room, of(&room, "Watch Leo's camera side by side with the stage"));
+    settle();
+    let row = of(&room, "Watch Rafa's screen");
+    let low = [of(&room, "Rafa, live")[0], row[1]];
+    takes(&room, of(&room, "Leo's camera"), low, LEFT);
+    assert!(!room.says("Take Leo back to the row"));
+    up(&room, low, LEFT);
+    settle();
+    assert_eq!(big(&room), ["BIA screen", "LEO camera"]);
+    takes(&room, of(&room, "Leo's camera"), row, LEFT);
+    up(&room, row, LEFT);
+    settle();
+    assert_eq!(big(&room), ["BIA screen"]);
+}
+
+#[test]
 fn two_quick_clicks_on_a_small_one_watch_it() {
     let room = room(ALL, &PEOPLE);
     let there = of(&room, "Watch Leo's camera");
@@ -435,10 +520,30 @@ fn two_quick_clicks_on_a_small_one_watch_it() {
 }
 
 #[test]
-#[ignore = "to fix: STAGE-F5"]
+fn two_quick_clicks_on_the_button_of_a_small_one_add_only_that_one() {
+    let all = "BIA screen,LEO camera,RAFA screen,GIL screen,ANA screen,DAVI screen";
+    let room = room(all, &["BIA", "LEO", "RAFA", "GIL", "ANA", "DAVI"]);
+    room.window.window().set_size(LogicalSize::new(1280.0, 720.0));
+    settle();
+    goes(&room, of(&room, "Watch Davi's screen"));
+    settle();
+    let there = of(&room, "Watch Davi's screen side by side with the stage");
+    goes(&room, there);
+    settle();
+    for _ in 0..2 {
+        down(&room, there, LEFT);
+        up(&room, there, LEFT);
+        mock_elapsed_time(Duration::from_millis(100));
+        goes(&room, there);
+    }
+    settle();
+    assert_eq!(big(&room), ["BIA screen", "DAVI screen"]);
+}
+
+#[test]
 fn two_quick_clicks_on_the_one_over_the_stage_swap_it_once() {
     let room = room("BIA screen,BIA camera", &["BIA"]);
-    let there = of(&room, "Their camera, over the stage");
+    let there = of(&room, "Bia's camera, over the stage");
     goes(&room, there);
     settle();
     for _ in 0..2 {
@@ -452,7 +557,6 @@ fn two_quick_clicks_on_the_one_over_the_stage_swap_it_once() {
 }
 
 #[test]
-#[ignore = "to fix: STAGE-F9"]
 fn the_mouses_other_button_never_drags_a_small_one() {
     let room = room(ALL, &PEOPLE);
     let to = of(&room, "Bia's screen");
@@ -464,10 +568,9 @@ fn the_mouses_other_button_never_drags_a_small_one() {
 }
 
 #[test]
-#[ignore = "to fix: STAGE-F9"]
 fn the_mouses_other_button_never_drags_the_one_over_the_stage() {
     let room = room("BIA screen,BIA camera", &["BIA"]);
-    let from = of(&room, "Their camera, over the stage");
+    let from = of(&room, "Bia's camera, over the stage");
     let watching = Watching::get(&room.window);
     let to = [from[0] - 200.0, from[1] + 100.0];
     takes(&room, from, to, RIGHT);
@@ -480,7 +583,6 @@ fn the_mouses_other_button_never_drags_the_one_over_the_stage() {
 }
 
 #[test]
-#[ignore = "to fix: STAGE-F9"]
 fn the_mouses_other_button_never_changes_how_loud_someone_is() {
     let room = room("BIA screen", &["BIA"]);
     goes(&room, of(&room, "Bia's screen"));
@@ -500,7 +602,7 @@ fn the_mouses_other_button_never_changes_how_loud_someone_is() {
 #[ignore = "to fix: STAGE-F16"]
 fn the_mouses_other_button_on_the_one_over_the_stage_opens_its_persons_menu() {
     let room = room("BIA screen,BIA camera", &["BIA"]);
-    let there = of(&room, "Their camera, over the stage");
+    let there = of(&room, "Bia's camera, over the stage");
     goes(&room, there);
     settle();
     down(&room, there, RIGHT);
@@ -510,7 +612,6 @@ fn the_mouses_other_button_on_the_one_over_the_stage_opens_its_persons_menu() {
 }
 
 #[test]
-#[ignore = "to fix: STAGE-F6"]
 fn the_keyboard_isnt_lost_when_it_watches_a_small_one() {
     let room = room(ALL, &PEOPLE);
     assert!(tab_to(&room, "Watch Leo's camera"));
@@ -526,20 +627,18 @@ fn the_keyboard_isnt_lost_when_it_watches_a_small_one() {
 }
 
 #[test]
-#[ignore = "to fix: STAGE-F6"]
 fn the_keyboard_isnt_lost_when_it_opens_the_one_over_the_stage_again() {
     let room = room("BIA screen,BIA camera", &["BIA"]);
     assert!(tab_to(&room, "Minimize"));
     key(&room, Key::Return);
-    assert!(is_on(&room, "Show their camera"), "folded, it's on its button");
+    assert!(is_on(&room, "Show Bia's camera"), "folded, it's on its button");
     key(&room, Key::Return);
-    assert!(room.says("Their camera, over the stage"));
+    assert!(room.says("Bia's camera, over the stage"));
     let [x, ..] = place(&room.window, "Bia's screen");
     assert!(ring(&room.window).is_some_and(|there| there[0] > x));
 }
 
 #[test]
-#[ignore = "to fix: STAGE-F6"]
 fn the_keyboard_isnt_lost_when_it_fills_the_screen_and_comes_back() {
     let room = room(ALL, &PEOPLE);
     assert!(tab_to(&room, "Full screen"));
@@ -553,7 +652,6 @@ fn the_keyboard_isnt_lost_when_it_fills_the_screen_and_comes_back() {
 }
 
 #[test]
-#[ignore = "to fix: STAGE-F6"]
 fn the_keyboard_isnt_lost_when_it_takes_one_out() {
     let room = many(ALL, &PEOPLE);
     let out = "Take Leo's camera out of multi-view";
@@ -566,12 +664,107 @@ fn the_keyboard_isnt_lost_when_it_takes_one_out() {
 }
 
 #[test]
+fn the_keyboard_goes_on_from_the_stream_that_took_the_place() {
+    let room = room(ALL, &PEOPLE);
+    assert!(tab_to(&room, "Watch Leo's camera"));
+    key(&room, Key::Return);
+    assert!(is_on(&room, "Watch Bia's screen"));
+    // The last of the row goes on where it went.
+    for left in ["Bia's screen", "Rafa's screen"] {
+        assert!(tab_to(&room, &format!("Watch {left}")));
+        let add = if big(&room).len() == 1 {
+            format!("Watch {left} side by side with the stage")
+        } else {
+            format!("Add {left} to multi-view")
+        };
+        assert!(tab_to(&room, &add));
+        key(&room, Key::Return);
+    }
+    assert_eq!(big(&room).len(), 3);
+    assert!(is_on(&room, "Take Rafa's screen out of multi-view"));
+    // Also when it ends by itself.
+    room.show(&now("LEO camera,BIA screen", &PEOPLE));
+    assert!(is_on(&room, "Take Bia's screen out of multi-view"));
+}
+
+#[test]
+fn the_keyboard_goes_on_from_my_own_share_when_it_stops() {
+    let room = room("HUGO screen,BIA screen", &["BIA"]);
+    if big(&room) != ["HUGO screen"] {
+        press(&room.window, "Watch your screen");
+        settle();
+    }
+    assert_eq!(big(&room), ["HUGO screen"]);
+    assert!(tab_to(&room, "Stop sharing"));
+    room.show(&now("BIA screen", &["BIA"]));
+    settle();
+    assert!(is_on(&room, "Mute Bia"));
+}
+
+#[test]
+fn space_after_a_click_that_took_one_out_does_nothing_to_another() {
+    let room = many(ALL, &PEOPLE);
+    press(&room.window, "Full screen");
+    settle();
+    goes(&room, of(&room, "Leo's camera"));
+    settle();
+    click(&room, of(&room, "Take Leo's camera out of multi-view"));
+    settle();
+    assert_eq!(big(&room), ["BIA screen", "RAFA screen"]);
+    assert_eq!(ring(&room.window), None);
+    key(&room, Key::Space);
+    assert_eq!(big(&room), ["BIA screen", "RAFA screen"]);
+    key(&room, Key::Escape);
+    assert!(!room.window.get_filled());
+}
+
+#[test]
+fn space_after_a_click_on_a_small_one_opens_no_other() {
+    space_opens_no_other_after(1);
+}
+
+#[test]
+fn space_after_two_quick_clicks_on_a_small_one_opens_no_other() {
+    space_opens_no_other_after(2);
+}
+
+fn space_opens_no_other_after(clicks: usize) {
+    let room = room(ALL, &PEOPLE);
+    let there = of(&room, "Watch Leo's camera");
+    goes(&room, there);
+    settle();
+    for _ in 0..clicks {
+        down(&room, there, LEFT);
+        up(&room, there, LEFT);
+        mock_elapsed_time(Duration::from_millis(100));
+        goes(&room, there);
+    }
+    settle();
+    assert_eq!(big(&room), ["LEO camera"]);
+    key(&room, Key::Space);
+    assert_eq!(big(&room), ["LEO camera"], "{clicks} clicks");
+}
+
+#[test]
+fn escape_leaves_full_screen_after_the_keyboard_took_one_out_there() {
+    let room = many(ALL, &PEOPLE);
+    press(&room.window, "Full screen");
+    settle();
+    let out = "Take Leo's camera out of multi-view";
+    assert!(tab_to(&room, out));
+    key(&room, Key::Return);
+    assert!(is_on(&room, "Take Rafa's screen out of multi-view"));
+    key(&room, Key::Escape);
+    assert!(!room.window.get_filled());
+}
+
+#[test]
 fn the_keyboard_reaches_every_control_of_the_stage_and_the_row() {
     let room = room("BIA screen,BIA camera,LEO camera", &["BIA", "LEO"]);
     let mut left = vec![
-        "Mute Bia",
-        "Bia's volume",
-        "Their camera, over the stage",
+        "Mute Bia's screen",
+        "Volume of Bia's screen",
+        "Bia's camera, over the stage",
         "Its size",
         "Swap with the stage",
         "Minimize",
@@ -594,7 +787,7 @@ fn the_keyboard_reaches_every_control_of_the_stage_and_the_row() {
 fn the_arrows_move_the_one_over_the_stage_and_its_grip_resizes_it() {
     let room = room("BIA screen,BIA camera", &["BIA"]);
     let watching = Watching::get(&room.window);
-    assert!(tab_to(&room, "Their camera, over the stage"));
+    assert!(tab_to(&room, "Bia's camera, over the stage"));
     key(&room, Key::LeftArrow);
     key(&room, Key::DownArrow);
     assert!((watching.get_corner_across() - 0.95).abs() < 0.001);
@@ -626,9 +819,26 @@ fn row_is_clear_of_the_switch(wide: f32, tall: f32) {
 }
 
 #[test]
-#[ignore = "to fix: STAGE-F4"]
 fn five_small_ones_are_clear_of_the_switch_in_the_smallest_window() {
     row_is_clear_of_the_switch(1280.0, 720.0);
+}
+
+#[test]
+fn a_row_with_less_room_is_smaller_on_the_same_line_and_asked_for_at_that_size() {
+    let all = "BIA screen,LEO camera,RAFA screen,GIL screen,ANA screen,DAVI screen";
+    let room = room(all, &["BIA", "LEO", "RAFA", "GIL", "ANA", "DAVI"]);
+    let [_, y, wide, tall] = place(&room.window, "Watch Leo's camera");
+    assert!(
+        wide < 160.0 && (wide / tall - 16.0 / 9.0).abs() < 0.01,
+        "{wide} {tall}"
+    );
+    let [_, top, _, high] = place(&room.window, "One stream");
+    assert!((y + tall / 2.0 - top - high / 2.0).abs() < 1.0);
+    let small = room.sizes()[1].2;
+    assert!((small[0] as f32 - wide).abs() <= 1.0 && (small[1] as f32 - tall).abs() <= 1.0);
+    // With fewer they are as big as ever.
+    room.show(&now("BIA screen,LEO camera,RAFA screen", &PEOPLE));
+    assert_eq!(place(&room.window, "Watch Leo's camera")[2], 160.0);
 }
 
 #[test]
@@ -637,11 +847,21 @@ fn five_small_ones_are_clear_of_the_switch_in_full_hd() {
 }
 
 #[test]
-#[ignore = "to fix: STAGE-F15"]
 fn two_things_that_one_person_shares_have_controls_with_two_names() {
     let room = many("BIA screen,BIA camera", &["BIA"]);
-    let sounds = count(&room, "Mute Bia") + count(&room, "Turn Bia's sound on");
-    assert_eq!((sounds, count(&room, "Bia's volume")), (1, 1));
+    for (what, times) in [
+        ("Mute Bia's screen", 1),
+        ("Mute Bia's camera", 1),
+        ("Volume of Bia's screen", 1),
+        ("Volume of Bia's camera", 1),
+        ("Mute Bia", 0),
+        ("Turn Bia's sound on", 0),
+        ("Bia's volume", 0),
+    ] {
+        assert_eq!(count(&room, what), times, "{what}");
+    }
+    room.show(&now("BIA camera", &["BIA"]));
+    assert_eq!(count(&room, "Mute Bia"), 1, "with one, her name is enough");
 }
 
 #[test]
@@ -671,7 +891,6 @@ fn a_mouse_that_moved_in_the_moment_the_stream_came_brings_them_too() {
 }
 
 #[test]
-#[ignore = "to fix: STAGE-F11"]
 fn the_last_stream_goes_in_squares_too() {
     let room = room("BIA screen", &["BIA"]);
     Squares::get(&room.window).set_plain(false);
@@ -684,6 +903,43 @@ fn the_last_stream_goes_in_squares_too() {
         "ends: {}, the stage shows: {}",
         row.ends,
         watching.get_any()
+    );
+    let says = "No one is sharing";
+    assert!(!room.says(says), "the words wait for it");
+    settle();
+    assert!(room.says(says) && !watching.get_any() && watching.get_big().row_count() == 0);
+}
+
+#[test]
+fn the_last_stream_goes_in_full_screen_before_full_screen_does() {
+    let room = room("BIA screen", &["BIA"]);
+    Squares::get(&room.window).set_plain(false);
+    press(&room.window, "Full screen");
+    settle();
+    room.inside
+        .show(&room.window, &now("", &["BIA"]), &Default::default());
+    mock_elapsed_time(Duration::from_millis(100));
+    slint::platform::update_timers_and_animations();
+    assert!(Watching::get(&room.window).get_filled());
+    settle();
+    assert!(!room.window.get_filled() && room.says("No one is sharing"));
+}
+
+#[test]
+fn one_that_starts_as_the_last_one_goes_takes_the_stage() {
+    let room = room("BIA screen", &["BIA", "LEO"]);
+    Squares::get(&room.window).set_plain(false);
+    for streams in ["", "LEO screen"] {
+        room.inside
+            .show(&room.window, &now(streams, &["BIA", "LEO"]), &Default::default());
+        mock_elapsed_time(Duration::from_millis(60));
+    }
+    settle();
+    let watching = Watching::get(&room.window);
+    assert!(watching.get_any() && !room.says("No one is sharing"));
+    assert_eq!(
+        (big(&room), watching.get_big().row_count()),
+        (vec!["LEO screen".to_owned()], 1)
     );
 }
 
@@ -737,7 +993,6 @@ fn someone_impatient_who_changes_view_again_and_again_ends_where_they_pressed_la
 }
 
 #[test]
-#[ignore = "to fix: STAGE-F14"]
 fn multi_view_pressed_again_changes_nothing_i_hear() {
     let room = many(ALL, &PEOPLE);
     let to = of(&room, "Bia's screen");
@@ -846,6 +1101,27 @@ fn what_is_downloaded_is_as_big_as_it_shows_in_each_layout() {
 }
 
 #[test]
+fn on_a_screen_with_another_scale_a_video_is_asked_for_at_its_new_size() {
+    let room = room("BIA screen,LEO camera", &["BIA", "LEO"]);
+    let before = room.sizes();
+    let window = room.window.window();
+    let size = window.size().to_logical(window.scale_factor());
+    window.dispatch_event(WindowEvent::ScaleFactorChanged { scale_factor: 1.5 });
+    window.set_size(size);
+    window.dispatch_event(WindowEvent::Resized { size });
+    settle();
+    let after = room.sizes();
+    for ((_, _, before), (which, _, after)) in before.iter().zip(&after) {
+        for side in 0..2 {
+            assert!(
+                (before[side] as f32 * 1.5 - after[side] as f32).abs() < 2.0,
+                "{which}: {before:?} {after:?}"
+            );
+        }
+    }
+}
+
+#[test]
 fn in_full_screen_two_side_by_side_change_places_and_none_goes_to_a_row() {
     let room = many(ALL, &PEOPLE);
     press(&room.window, "Full screen");
@@ -884,7 +1160,7 @@ fn full_screen_goes_on_with_another_stream_when_the_one_i_watch_ends() {
 #[test]
 fn the_one_over_the_stage_is_inside_a_tall_stream_and_stays_in_when_the_window_shrinks() {
     let room = room("BIA screen,BIA camera", &["BIA"]);
-    let camera = "Their camera, over the stage";
+    let camera = "Bia's camera, over the stage";
     room.window.window().set_size(LogicalSize::new(1920.0, 1080.0));
     Watching::get(&room.window).invoke_set_corner(1.0, 1.0, 1.0);
     for (shape, corner) in [
@@ -909,19 +1185,51 @@ fn the_one_over_the_stage_is_inside_a_tall_stream_and_stays_in_when_the_window_s
 }
 
 #[test]
+fn escape_puts_back_the_size_of_the_one_over_the_stage_and_only_that() {
+    let room = room("BIA screen,BIA camera", &["BIA"]);
+    press(&room.window, "Full screen");
+    settle();
+    let what = "Bia's camera, over the stage";
+    let [x, y, _, h] = place(&room.window, what);
+    let from = [x + 2.0, y + h - 2.0];
+    goes(&room, from);
+    settle();
+    let before = place(&room.window, what);
+    let watching = Watching::get(&room.window);
+    let kept = || {
+        let across = watching.get_corner_across();
+        (across, watching.get_corner_down(), watching.get_corner_size())
+    };
+    let was = kept();
+    takes(&room, from, [from[0] - 200.0, from[1] + 100.0], LEFT);
+    assert!(place(&room.window, what)[2] > before[2] + 50.0);
+    key(&room, Key::Escape);
+    assert!(room.window.get_filled());
+    // The same press doesn't pull it again.
+    goes(&room, [from[0] - 250.0, from[1] + 120.0]);
+    settle();
+    assert!((place(&room.window, what)[2] - before[2]).abs() < 30.0);
+    up(&room, [from[0] - 250.0, from[1] + 120.0], LEFT);
+    settle();
+    assert_eq!(kept(), was);
+    key(&room, Key::Escape);
+    assert!(!room.window.get_filled());
+}
+
+#[test]
 fn a_stream_that_ends_while_its_small_one_is_pulled_leaves_the_next_one_whole() {
     let room = room("BIA screen,BIA camera,LEO screen,LEO camera", &["BIA", "LEO"]);
-    let [x, y, _, h] = place(&room.window, "Their camera, over the stage");
+    let [x, y, _, h] = place(&room.window, "Bia's camera, over the stage");
     let from = [x + 2.0, y + h - 2.0];
     takes(&room, from, [from[0] - 100.0, from[1] + 50.0], LEFT);
     room.show(&now("BIA screen,LEO screen,LEO camera", &["BIA", "LEO"]));
     up(&room, [from[0] - 100.0, from[1] + 50.0], LEFT);
     settle();
-    assert!(!room.says("Their camera, over the stage"));
+    assert!(!room.says("Bia's camera, over the stage"));
     press(&room.window, "Watch Leo's screen");
     settle();
     let [x, .., wide, _] = place(&room.window, "Leo's screen");
-    let small = place(&room.window, "Their camera, over the stage");
+    let small = place(&room.window, "Leo's camera, over the stage");
     assert!(small[0] > x && small[2] < wide / 2.0);
 }
 
@@ -1083,7 +1391,6 @@ fn escape_leaves_full_screen_after_a_click_on_a_small_one_and_two_on_the_stage()
 }
 
 #[test]
-#[ignore = "to fix: STAGE-F13"]
 fn side_by_side_with_my_own_first_someone_else_is_heard() {
     let room = many("HUGO screen,BIA screen", &["BIA"]);
     assert!(
@@ -1135,7 +1442,6 @@ fn two_quick_clicks_beside_a_tall_stream_fill_the_screen_too() {
 }
 
 #[test]
-#[ignore = "to fix: STAGE-F4"]
 fn the_row_and_the_switch_in_every_size() {
     let all = [
         "BIA screen",
@@ -1193,7 +1499,6 @@ fn the_next_after_the_sound_is_the_volume(motion: MotionPreference) -> bool {
 }
 
 #[test]
-#[ignore = "to fix: STAGE-F25"]
 fn the_keyboard_reaches_the_volume_of_a_small_one_with_animations_off() {
     assert!(the_next_after_the_sound_is_the_volume(MotionPreference::Reduced));
 }

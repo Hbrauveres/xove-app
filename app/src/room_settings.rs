@@ -40,6 +40,8 @@ struct Settings {
     toasts: ToastLine,
     frame: PictureFrame,
     people: Rc<People>,
+    /// Counts the times they were opened: an answer from an earlier one changes nothing that's written now.
+    openings: Rc<Cell<u32>>,
 }
 
 /// The room's members, as last read.
@@ -79,6 +81,7 @@ fn settings(
             tell,
             turn: Cell::default(),
         }),
+        openings: Rc::default(),
     };
     let screen = RoomSettings::get(window);
     screen.set_members(ModelRc::from(settings.people.rows.clone()));
@@ -261,6 +264,7 @@ impl Settings {
                 screen.set_saved_asking(room.asking);
                 screen.set_saving(false);
                 screen.set_busy_with("".into());
+                self.openings.set(self.openings.get() + 1);
                 self.has_all(Vec::new());
                 self.later(Self::read_members);
             }
@@ -286,16 +290,18 @@ impl Settings {
 
     async fn save(self) {
         let Some(change) = self.change() else { return };
-        let room = self.room();
+        let (room, opening) = (self.room(), self.openings.get());
         self.screen(|_, screen| {
             screen.set_failed("".into());
         });
         let asked = room.clone();
         let answer = self.ask(async move |api| api.change_room(&asked, &change).await);
         let answer = answer.await;
-        let general = self.window.upgrade().is_some_and(|window| {
-            RoomSettings::get(&window).get_page() == SettingsPage::General && window.get_open() == room
-        });
+        let same = self.openings.get() == opening;
+        let general = same
+            && self.window.upgrade().is_some_and(|window| {
+                RoomSettings::get(&window).get_page() == SettingsPage::General && window.get_open() == room
+            });
         if let Err(problem) = &answer
             && !general
         {
@@ -303,7 +309,12 @@ impl Settings {
             self.toasts.bad(words(problem.clone(), NOT_DONE));
         }
         if self.open_room().is_some_and(|open| open.code == room) {
-            self.saved(answer);
+            match answer {
+                answer if same => self.saved(answer),
+                // They were closed and opened again: what's written there now is about something else.
+                Ok(room) => self.follow_room(&room),
+                Err(_) => {}
+            }
         }
     }
 
@@ -346,8 +357,10 @@ impl Settings {
         });
         self.later(|here| async move {
             let answer = here.ask(|api| what(api, room)).await;
-            if here.frame.turn() != turn {
-                // Another dialog is open by now.
+            let window = here.window.upgrade();
+            let open = window.is_some_and(|window| window.get_room_picture_open());
+            if here.frame.turn() != turn || !open {
+                // Another dialog is open by now, or something closed this one.
                 if let Err(problem) = answer {
                     here.toasts.bad(words(problem, NOT_DONE));
                 }
@@ -394,7 +407,7 @@ impl Settings {
     where
         F: Future<Output = Result<Option<Vec<Member>>, Problem>> + Send + 'static,
     {
-        let (turn, room) = (self.next_turn(), self.room());
+        let (turn, room, opening) = (self.next_turn(), self.room(), self.openings.get());
         self.screen(|_, screen| screen.set_busy_with(who.clone()));
         self.later(|here| async move {
             let asked = room.clone();
@@ -406,7 +419,9 @@ impl Settings {
             if here.open_room().is_none_or(|open| open.code != room) {
                 return;
             }
-            here.screen(|_, screen| screen.set_busy_with("".into()));
+            if here.openings.get() == opening {
+                here.screen(|_, screen| screen.set_busy_with("".into()));
+            }
             match answer {
                 Ok(Some(all)) => here.read(turn, Ok(all)),
                 Ok(None) => {}
@@ -646,6 +661,18 @@ pub mod tests {
             let _ = slint::quit_event_loop();
         };
         made_up::run(test);
+    }
+
+    /// The settings, with news of a test's own.
+    pub fn listen(
+        window: &AppWindow,
+        work: &Handle,
+        api: &Api,
+        news: watch::Receiver<Now>,
+        toasts: &ToastLine,
+    ) {
+        let (settings, read) = settings(window, work, api, news, toasts);
+        slint::spawn_local(settings.follow(read)).unwrap();
     }
 
     /// Presses the one with these words, as whoever listens to the screen does, once it's there.

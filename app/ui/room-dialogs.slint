@@ -35,6 +35,7 @@ export component RoomDialogs inherits Rectangle {
         create.open();
     }
     public function close-create() { create.close(); }
+    out property <bool> picture-open: picture.is-open;
     public function close-picture() { picture.close(); }
     public function ask-to-go() { unsaved.open(); }
     public function ask-to-leave() { leave.open(); }

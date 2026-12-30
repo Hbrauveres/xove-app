@@ -12,6 +12,8 @@ export enum ProfileView { form, picture, banner, account }
 // What's being written. It's kept here, so nothing is lost while the screen changes.
 export global MyProfile {
     in-out property <ProfileView> view;
+    // The step aside that was opened: on the way back, the keyboard goes to what opened it.
+    in-out property <ProfileView> opened;
     in-out property <string> name;
     in-out property <string> about;
     in-out property <[Account]> accounts;
@@ -40,6 +42,7 @@ export global MyProfile {
 
 export component ProfileForm inherits VerticalLayout {
     in property <Person> person;
+    in property <string> offline;
     in property <bool> ready;
     in property <bool> on;
     private property <string> name-wrong: MyProfile.name-wrong(MyProfile.name);
@@ -47,6 +50,8 @@ export component ProfileForm inherits VerticalLayout {
     private property <bool> free: root.ready && !MyProfile.saving;
     private property <bool> can-go: root.free && root.name-wrong == "" && root.about-wrong == "";
     private property <int> asks-for-add;
+    // The same, for when it isn't there yet.
+    private property <bool> starts-at-add;
     alignment: start;
 
     function go() {
@@ -63,22 +68,26 @@ export component ProfileForm inherits VerticalLayout {
     ColumnWords {
         title: @tr("Set up your profile");
         text: @tr("You can change it at any time.");
+        instead: root.offline;
     }
     VerticalLayout {
         padding-top: Sizes.column-tile-gap * Scene.part;
         spacing: Sizes.column-beside * Scene.part;
         HorizontalLayout {
             spacing: Sizes.column-beside * Scene.part;
-            ColumnTile {
+            picture := ColumnTile {
                 name: @tr("Picture");
                 says: MyProfile.has-photo ? @tr("Your photo") : @tr("Just your initials");
                 chosen: MyProfile.has-photo;
                 initials: root.person.initials;
                 picture: root.person.picture;
                 off: !root.free;
-                clicked => { MyProfile.place-picture(); }
+                clicked => {
+                    MyProfile.opened = ProfileView.picture;
+                    MyProfile.place-picture();
+                }
             }
-            ColumnTile {
+            banner := ColumnTile {
                 name: @tr("Banner");
                 says: MyProfile.banner-kind == BannerKind.image ? @tr("Your image")
                     : MyProfile.banner-kind == BannerKind.colours ? @tr("Your colours") : @tr("From your code");
@@ -86,7 +95,10 @@ export component ProfileForm inherits VerticalLayout {
                 picture: root.person.banner;
                 square: true;
                 off: !root.free;
-                clicked => { MyProfile.change-banner(); }
+                clicked => {
+                    MyProfile.opened = ProfileView.banner;
+                    MyProfile.change-banner();
+                }
             }
         }
         Words {
@@ -140,8 +152,17 @@ export component ProfileForm inherits VerticalLayout {
                     private property <int> asked: root.asks-for-add;
                     text: @tr("Add an account");
                     changed asked => { self.focus(); }
+                    init => {
+                        if root.starts-at-add {
+                            self.focus();
+                        }
+                        root.starts-at-add = false;
+                    }
                     off: !root.free;
-                    clicked => { MyProfile.view = ProfileView.account; }
+                    clicked => {
+                        MyProfile.opened = ProfileView.account;
+                        MyProfile.view = ProfileView.account;
+                    }
                 }
             }
         }
@@ -155,6 +176,26 @@ export component ProfileForm inherits VerticalLayout {
             clicked => { root.go(); }
         }
     }
-    changed ready => { if self.ready { name.go-on(); } }
-    init => { if root.on { name.go-on(); } }
+    function starts() {
+        if MyProfile.opened == ProfileView.picture {
+            picture.focus();
+        } else if MyProfile.opened == ProfileView.banner {
+            banner.focus();
+        } else if MyProfile.opened == ProfileView.account && MyProfile.accounts.length < MyProfile.most-accounts {
+            root.starts-at-add = true;
+            root.asks-for-add += 1;
+        } else {
+            name.go-on();
+        }
+    }
+    changed ready => {
+        if self.ready {
+            root.starts();
+        }
+    }
+    init => {
+        if root.on {
+            root.starts();
+        }
+    }
 }

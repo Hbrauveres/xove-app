@@ -94,10 +94,12 @@ impl View {
         self.many.is_some()
     }
 
-    /// The one the others see me watch, and the one I hear.
-    pub fn main(&self) -> Option<&Which> {
+    /// The one the others see me watch, and the one I hear. My own has no sound for me: beside others, it's the first
+    /// of theirs.
+    pub fn main(&self, me: &str) -> Option<&Which> {
         let main = self.many.as_ref().and_then(|many| many.main.as_ref());
         main.filter(|which| self.big().contains(which))
+            .or_else(|| self.big().iter().find(|which| which.code != me))
             .or_else(|| self.big().first())
     }
 
@@ -164,7 +166,8 @@ impl View {
 
     /// Puts it on the stage, alone.
     pub fn pick(&mut self, which: Which) {
-        if self.main().is_some_and(|last| last.code != which.code) {
+        // Mine counts as anyone's here.
+        if self.main("").is_some_and(|last| last.code != which.code) {
             self.corner_folded = false;
         }
         self.many = None;
@@ -172,8 +175,8 @@ impl View {
     }
 
     /// Two of those side by side change places, and only that: I still hear the same one.
-    pub fn swap(&mut self, one: &Which, other: &Which) {
-        let main = self.main().cloned();
+    pub fn swap(&mut self, one: &Which, other: &Which, me: &str) {
+        let main = self.main(me).cloned();
         if let Some(many) = &mut self.many {
             let at = |which| many.on.iter().position(|one| one == which);
             if let (Some(one), Some(other)) = (at(one), at(other)) {
@@ -214,16 +217,14 @@ impl View {
             seen.push(which.clone());
             new
         });
-        self.many = Some(Many {
-            on,
-            all: true,
-            main: None,
-        });
+        // Chosen again, I still hear the same one.
+        let main = self.many.take().and_then(|many| many.main);
+        self.many = Some(Many { on, all: true, main });
     }
 
     /// Back to one: the one I hear.
-    pub fn show_one(&mut self) {
-        let main = self.main().cloned();
+    pub fn show_one(&mut self, me: &str) {
+        let main = self.main(me).cloned();
         if self.many.take().is_some() && main.is_some() {
             self.stage = main;
         }
@@ -365,23 +366,36 @@ pub mod tests {
         let live = streams("BIA screen,LEO camera,ANA screen");
         let mut view = View::default().after(&live);
         view.show_all(&live);
-        view.swap(&which("BIA screen"), &which("ANA screen"));
+        view.swap(&which("BIA screen"), &which("ANA screen"), "ME");
         assert_eq!(all(view.big()), "ANA screen,LEO camera,BIA screen");
-        assert_eq!(view.main(), Some(&which("BIA screen")));
-        view.swap(&which("LEO camera"), &which("ANA screen"));
-        assert_eq!(view.main(), Some(&which("BIA screen")));
+        assert_eq!(view.main("ME"), Some(&which("BIA screen")));
+        view.swap(&which("LEO camera"), &which("ANA screen"), "ME");
+        assert_eq!(view.main("ME"), Some(&which("BIA screen")));
         let mut without = view.clone().after(&streams("LEO camera,ANA screen"));
         assert_eq!(
-            without.main(),
+            without.main("ME"),
             Some(&which("LEO camera")),
             "the first, once it ended"
         );
         let back = without.clone().after(&live);
-        assert_eq!(back.main(), Some(&which("LEO camera")), "also when it's back");
-        without.swap(&which("LEO camera"), &which("BIA screen"));
+        assert_eq!(back.main("ME"), Some(&which("LEO camera")), "also when it's back");
+        without.swap(&which("LEO camera"), &which("BIA screen"), "ME");
         assert_eq!(all(without.big()), "LEO camera,ANA screen", "who isn't there");
-        view.show_one();
+        view.show_one("ME");
         assert_eq!(all(view.big()), "BIA screen");
+    }
+
+    #[test]
+    fn beside_my_own_i_hear_the_first_of_the_others() {
+        let live = streams("ME screen,BIA screen,LEO camera");
+        let mut view = View::default().after(&live);
+        assert_eq!(view.main("ME"), Some(&which("ME screen")), "alone on the stage");
+        view.show_all(&live);
+        assert_eq!(view.main("ME"), Some(&which("BIA screen")));
+        view.swap(&which("BIA screen"), &which("LEO camera"), "ME");
+        assert_eq!(view.main("ME"), Some(&which("BIA screen")), "still the same one");
+        view.show_one("ME");
+        assert_eq!(all(view.big()), "BIA screen", "the one I hear");
     }
 
     #[test]
@@ -436,8 +450,19 @@ pub mod tests {
         view.take_out(&which("ANA screen"));
         let mut view = view.after(&streams("BIA screen,LEO camera,ANA screen,RAFA screen"));
         assert_eq!(all(view.big()), "LEO camera,BIA screen");
-        view.show_one();
+        view.show_one("ME");
         assert_eq!((view.is_many(), all(view.big())), (false, "LEO camera".into()));
+    }
+
+    #[test]
+    fn every_stream_chosen_again_changes_nothing() {
+        let live = streams("BIA screen,LEO camera,ANA screen");
+        let mut view = View::default().after(&live);
+        view.show_all(&live);
+        view.swap(&which("BIA screen"), &which("LEO camera"), "ME");
+        let before = view.clone();
+        view.show_all(&live);
+        assert_eq!(view, before);
     }
 
     #[test]

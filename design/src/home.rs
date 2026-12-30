@@ -18,6 +18,8 @@ pub struct Spot {
     pub row: usize,
     pub column: usize,
     pub columns: usize,
+    /// Its place among all of them, from the top of the page.
+    pub order: usize,
 }
 
 /// Every room's spot, in the rooms' own order, and how many rows each part has.
@@ -64,11 +66,17 @@ pub fn plan(rooms: impl IntoIterator<Item = (u32, bool)>) -> Plan {
             Part::Around => (at, 0, 1),
             Part::Offline => (at / 2, at % 2, 2),
         };
+        let above = match part {
+            Part::Live => 0,
+            Part::Around => many(Part::Live),
+            Part::Offline => many(Part::Live) + many(Part::Around),
+        };
         Spot {
             part: *part,
             row,
             column,
             columns,
+            order: above + at,
         }
     });
     Plan {

@@ -22,6 +22,7 @@ export component Button inherits Rectangle {
     in property <TextStyle> style: root.big ? Type.button-big : Type.button;
     in property <bool> off;
     in property <Pose> pose;
+    out property <bool> has-focus: press.has-focus;
     callback clicked();
 
     private property <Shades> shades: root.kind == ButtonKind.main ? Colours.white-shades
