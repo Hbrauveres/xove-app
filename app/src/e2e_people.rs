@@ -383,7 +383,16 @@ fn joining_that_takes_long_can_be_cancelled() {
             room.says("Joining") && !room.says("Cancel"),
             "most of the time it's quick"
         );
-        settle();
+        let early = std::rc::Rc::new(std::cell::Cell::new(false));
+        let told = early.clone();
+        room.watching().on_take_back(move || told.set(true));
+        // It has just opened: someone who presses Join again, right there, doesn't cancel it.
+        for _ in 0..8 {
+            mock_elapsed_time(Duration::from_millis(50));
+            slint::platform::update_timers_and_animations();
+        }
+        click(&room.window, "Cancel", PointerEventButton::Left);
+        assert!(!early.get() && room.says("Joining"));
         settle();
         let taken_back = std::rc::Rc::new(std::cell::Cell::new(false));
         let told = taken_back.clone();
@@ -394,6 +403,12 @@ fn joining_that_takes_long_can_be_cancelled() {
         now.leaving = now.wants.clone();
         room.show(&now);
         assert!(!room.says("Cancel") && !room.says("Joining") && room.says(joins));
+        // The keyboard goes on from there.
+        let entered = std::rc::Rc::new(std::cell::Cell::new(0));
+        let count = entered.clone();
+        room.watching().on_enter(move || count.set(count.get() + 1));
+        key(&room.window, Key::Return);
+        assert_eq!(entered.get(), 1, "{joins}");
         (now.wants, now.leaving) = (None, None);
     }
 }
@@ -681,7 +696,10 @@ fn a_held_seat_answers_the_press_before_the_api_does() {
         let mut all = ElementHandle::find_by_accessible_label(&room.window, name).peekable();
         all.peek().is_some() && all.all(|one| one.accessible_enabled() == Some(false))
     };
-    assert!(off("Joining") && off("Decline") && !room.says("Join room"));
+    assert!(
+        off("Joining") && !off("Decline") && !room.says("Join room"),
+        "there's a way out"
+    );
     (now.accepting, now.wants, now.leaving) = (false, None, Some("SOFA".into()));
     room.show(&now);
     assert!(!room.says("Decline") && room.says("Join queue"));
