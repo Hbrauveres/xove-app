@@ -59,6 +59,7 @@ struct Slot {
 }
 
 struct Round {
+    card: Arc<Card>,
     place: ID3D11Device,
     from: (u32, u32),
     size: (u32, u32),
@@ -74,17 +75,21 @@ struct Round {
 pub fn run(common: &Common, wanted: impl Fn() -> Option<Place>, show: impl Fn(Result<Mirrored>)) {
     let mut round: Option<Round> = None;
     let mut last: Option<(u64, Instant)> = None;
-    let mut refused: Option<ID3D11Device> = None;
+    let mut refused: Option<(ID3D11Device, Arc<Card>)> = None;
     while !common.stop.load(Ordering::Acquire) && lock(&common.ended).is_none() {
         std::thread::sleep(PACE);
         let Some(place) = wanted() else {
             (round, last) = (None, None);
             continue;
         };
-        if refused.as_ref() == Some(&place.device) {
+        let capture = lock(&common.capture).clone();
+        let card = capture.card();
+        if refused
+            .as_ref()
+            .is_some_and(|(there, from)| *there == place.device && Arc::ptr_eq(from, card))
+        {
             continue;
         }
-        let capture = lock(&common.capture).clone();
         let count = capture.count();
         if last.is_some_and(|(before, at)| before == count && at.elapsed() < AGAIN) {
             continue;
@@ -92,15 +97,17 @@ pub fn run(common: &Common, wanted: impl Fn() -> Option<Place>, show: impl Fn(Re
         let made = {
             let picture = capture.picture();
             let Some(picture) = picture.as_ref() else { continue };
-            draw(&common.card, &place, picture, &mut round)
+            draw(card, &place, picture, &mut round)
         };
         last = Some((count, Instant::now()));
         match made {
             Ok(Some(made)) => show(Ok(made)),
             // The window still holds all of them.
             Ok(None) => {}
+            // It comes back with another card, or the share ends.
+            Err(_) if card.lost().is_some() => round = None,
             Err(e) => {
-                (round, refused) = (None, Some(place.device));
+                (round, refused) = (None, Some((place.device, card.clone())));
                 show(Err(e));
             }
         }
@@ -108,14 +115,17 @@ pub fn run(common: &Common, wanted: impl Fn() -> Option<Place>, show: impl Fn(Re
 }
 
 fn draw(
-    card: &Card,
+    card: &Arc<Card>,
     place: &Place,
     picture: &Picture,
     round: &mut Option<Round>,
 ) -> Result<Option<Mirrored>> {
     let size = inside(picture.size, place.most);
-    let fits =
-        |round: &Round| (round.from, round.size) == (picture.size, size) && round.place == place.device;
+    let fits = |round: &Round| {
+        (round.from, round.size) == (picture.size, size)
+            && round.place == place.device
+            && Arc::ptr_eq(&round.card, card)
+    };
     if !round.as_ref().is_some_and(fits) {
         *round = Some(Round::new(card, place, picture.size, size)?);
     }
@@ -144,7 +154,7 @@ fn draw(
 }
 
 impl Round {
-    fn new(card: &Card, place: &Place, from: (u32, u32), size: (u32, u32)) -> Result<Self> {
+    fn new(card: &Arc<Card>, place: &Place, from: (u32, u32), size: (u32, u32)) -> Result<Self> {
         // SAFETY: plain questions and calls, whose answers are checked. Each handle is closed once the other side has it.
         unsafe {
             let theirs = place
@@ -172,6 +182,7 @@ impl Round {
             let _ = CloseHandle(handle);
             opened?;
             Ok(Self {
+                card: card.clone(),
                 place: place.device.clone(),
                 from,
                 size,

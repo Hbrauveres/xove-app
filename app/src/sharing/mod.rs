@@ -204,6 +204,12 @@ fn source(id: &str) -> Option<Source> {
     }
 }
 
+/// The one at the place of `had`, or the last one, when that isn't in the list any more. The inner none: there's no other.
+fn next_to<'a, T: PartialEq>(before: &[T], now: &'a [T], had: &T) -> Option<Option<&'a T>> {
+    let at = before.iter().position(|one| one == had)?;
+    (!now.contains(had)).then(|| now.get(at).or(now.last()))
+}
+
 fn choose(window: &AppWindow, choice: Choice) {
     let sharing = Sharing::get(window);
     sharing.set_quality(i32::from(choice.quality == Quality::Half));
@@ -268,6 +274,8 @@ impl Desk {
             sharing.set_part(i32::from(sharing.get_shared().starts_with('s')));
         }
         sharing.set_looked(false);
+        sharing.set_keyboard(Default::default());
+        sharing.set_given(Default::default());
         self.turn.set(self.turn.get() + 1);
         let shared = source(&sharing.get_shared()).and_then(|source| match source {
             Source::Window(window) => Some(window),
@@ -322,6 +330,8 @@ impl Desk {
                     .map(|(at, row)| (row.id, at))
                     .collect();
                 rows.sort_by_key(|row| order.get(&row.id).copied().unwrap_or(usize::MAX));
+                let ids = |list: &VecModel<Shareable>| list.iter().map(|row| row.id).collect::<Vec<_>>();
+                let before = [ids(&self.windows), ids(&self.screens)];
                 arrange(&self.windows, rows, |row| &row.id);
                 let rows = screens.iter().enumerate().map(|(at, one)| {
                     let (width, height) = one.size;
@@ -331,6 +341,16 @@ impl Desk {
                     )
                 });
                 arrange(&self.screens, rows.collect(), |row| &row.id);
+                // A card that goes takes the keyboard with it, unless another one gets it.
+                let had = sharing.get_keyboard();
+                for (before, now) in before.iter().zip([ids(&self.windows), ids(&self.screens)]) {
+                    match next_to(before, &now, &had) {
+                        Some(Some(next)) => sharing.set_given(next.clone()),
+                        Some(None) => sharing.set_none_left(sharing.get_none_left() + 1),
+                        None => continue,
+                    }
+                    sharing.set_keyboard(Default::default());
+                }
                 sharing.set_looked(true);
                 if source(&sharing.get_chosen()).is_none_or(|source| !there(&source)) {
                     sharing.set_chosen(Default::default());
