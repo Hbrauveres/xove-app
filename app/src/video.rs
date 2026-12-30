@@ -97,7 +97,7 @@ pub async fn stay_connected(
             () = &mut closing => return,
         };
         let why = match joined {
-            Ok((room, mut events, _ears)) => {
+            Ok((room, mut events, mut ears)) => {
                 let room = Arc::new(room);
                 let _lent = Lent::new(lend, room.clone(), &pass);
                 tokio::select! {
@@ -111,6 +111,7 @@ pub async fn stay_connected(
                         }
                         String::new()
                     }
+                    never = ears.stay_where_windows_plays() => match never {},
                     () = &mut closing => {
                         let _ = room.close().await;
                         return;
