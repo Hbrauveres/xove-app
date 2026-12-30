@@ -1,6 +1,6 @@
 //! What a person does on the bar and on Home, from one end to the other. `design/tests/e2e.rs` has what the pieces do alone.
 use crate::{
-    AppWindow, Gate, GateStep, NewRoom, RailRoom, SettingsPage, Showing, Squares, StageSays, Toasts,
+    AppWindow, Gate, GateStep, NewRoom, Pressed, RailRoom, SettingsPage, Showing, Squares, StageSays, Toasts,
     Watching,
     made_up::{self, Answer, until},
     pictures::Pictures,
@@ -334,6 +334,44 @@ fn the_mouses_side_buttons_close_a_menu_and_go_but_never_behind_a_dialog() {
 }
 
 #[test]
+fn a_press_right_after_a_step_back_counts() {
+    let open = Open::new(SMALLEST);
+    let now = news(many(2));
+    open.show(&now);
+    let shown = open.window.as_weak();
+    open.window.on_show_room(move |code| {
+        rooms::open(&shown.unwrap(), &code, &now);
+    });
+    let back = open.window.as_weak();
+    open.window.on_back(move || {
+        back.unwrap()
+            .invoke_go_along("ROOM00".into(), SettingsPage::None, -1);
+    });
+    let watching = Watching::get(&open.window);
+    let joined = Rc::new(Cell::new(0));
+    let count = joined.clone();
+    watching.on_enter(move || count.set(count.get() + 1));
+    watching.set_looks(true);
+    watching.set_says(StageSays::Empty);
+    open.window.invoke_go("ROOM00".into(), SettingsPage::None);
+    settle();
+    let at = open.middle("Join room");
+    open.window.invoke_go("".into(), SettingsPage::None);
+    settle();
+    open.window.set_can_go_back(true);
+    // The mouse is right where it'll be, and its side button is no first click of two.
+    let from = Pressed::get(&open.window);
+    from.set_x(at[0]);
+    from.set_y(at[1]);
+    open.window.invoke_mouse_goes(false);
+    (0..3).for_each(|_| mock_elapsed_time(Duration::from_millis(50)));
+    assert_eq!(open.window.get_open(), "ROOM00");
+    open.click(at, PointerEventButton::Left);
+    settle();
+    assert_eq!(joined.get(), 1);
+}
+
+#[test]
 fn a_lost_connection_is_said_on_home_with_room_for_it_and_the_rooms_stay() {
     let open = Open::new(SMALLEST);
     for size in [SMALLEST, FULL_HD] {
@@ -364,7 +402,6 @@ fn a_lost_connection_is_said_on_home_with_room_for_it_and_the_rooms_stay() {
 }
 
 #[test]
-#[ignore = "to fix: HOME-F4"]
 fn the_line_about_a_lost_connection_fades_in() {
     let open = Open::new(SMALLEST);
     let mut now = news(many(3));
@@ -479,7 +516,6 @@ fn with_no_rooms_there_is_the_plus_and_the_two_buttons() {
 }
 
 #[test]
-#[ignore = "to fix: HOME-F6"]
 fn the_name_of_the_open_room_is_heard_once_in_the_title_bar() {
     let open = Open::new(SMALLEST);
     open.show(&news(many(2)));
@@ -557,7 +593,7 @@ fn who_asks_cannot_be_read_and_home_does_not_say_there_is_nothing() {
                     // It asks again by itself.
                     WORKS.store(true, SeqCst);
                     let again = std::time::Instant::now();
-                    while !there(&home.window, "Let in") {
+                    while !there(&home.window, "Let in Leo") {
                         assert!(again.elapsed() < Duration::from_secs(9));
                         made_up::pause().await;
                     }
@@ -579,10 +615,10 @@ fn those_who_were_read_show_and_that_others_werent_is_said() {
     open.window.set_home_asks(ModelRc::new(VecModel::from(vec![ask])));
     let says = "Couldn't load who is asking to join. Trying again";
     settle();
-    assert!(open.says("Let in") && !open.says(says));
+    assert!(open.says("Let in Leo") && !open.says(says));
     open.window.set_home_asks_failed(true);
     settle();
-    assert!(open.says("Let in") && open.says(says));
+    assert!(open.says("Let in Leo") && open.says(says));
 }
 
 #[test]
@@ -600,11 +636,11 @@ fn an_answer_on_its_way_is_seen_and_takes_no_second_one() {
                     Answer::ok(LEO)
                 },
                 async |home| {
-                    until("Leo", || there(&home.window, "Let in")).await;
-                    press(&home.window, "Let in");
+                    until("Leo", || there(&home.window, "Let in Leo")).await;
+                    press(&home.window, "Let in Leo");
                     made_up::pause().await;
                     assert!(home.asked.lock().unwrap().is_empty(), "the API hasn't answered");
-                    let decline = ElementHandle::find_by_accessible_label(&home.window, "Decline").next();
+                    let decline = ElementHandle::find_by_accessible_label(&home.window, "Decline Leo").next();
                     let off = decline.is_none_or(|button| button.accessible_enabled() == Some(false));
                     assert!(
                         off,

@@ -4,6 +4,7 @@ use crate::{
     crop::Crop,
     profile::FileKind,
     room::Code,
+    rules,
 };
 use bytes::Bytes;
 use jiff::Timestamp;
@@ -104,8 +105,11 @@ impl MyRoom {
     }
 }
 
-/// What stands for a room's picture when it has none: the name's first two letters.
+/// What stands for a room's picture when it has none: the name's first two letters. A name with none has its first emoji.
 pub fn letters(name: &str) -> String {
+    if !name.contains(char::is_alphanumeric) {
+        return rules::first_seen(name.trim_start()).to_owned();
+    }
     let mut letters = name.chars().filter(|c| c.is_alphanumeric());
     let first = letters.next().into_iter().flat_map(char::to_uppercase);
     first.chain(letters.next()).collect()
@@ -304,7 +308,10 @@ mod tests {
             ("🎮 games", "Ga"),
             ("X", "X"),
             ("1º de maio", "1º"),
-            ("🎮", ""),
+            // With no letter, its first emoji, whole.
+            ("🎮", "🎮"),
+            (" 🇧🇷🎮", "🇧🇷"),
+            ("", ""),
         ] {
             assert_eq!(room(name, "MEMBER", false).letters(), letters, "{name}");
         }

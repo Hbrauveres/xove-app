@@ -104,6 +104,7 @@ fn way(window: &AppWindow, work: &Handle, api: &Api, toasts: &ToastLine) -> Way 
         here.starts();
         here.later(Way::go_in);
     });
+    gate.on_message_wrong(|message| rules::message(&message).unwrap_or_default().into());
     let here = way.clone();
     gate.on_ask(move || {
         let message = here.gate(|_, gate| gate.get_message()).unwrap_or_default();
@@ -179,7 +180,10 @@ impl Way {
                 return;
             }
             match answer {
-                Err(problem) => gate.set_not_found(why(problem).into()),
+                Err(problem) => {
+                    gate.set_not_found_of(code);
+                    gate.set_not_found(why(problem).into());
+                }
                 Ok((opens, picture)) => {
                     window.invoke_close_code();
                     gate.set_code(code);
@@ -226,6 +230,7 @@ impl Way {
             // It can be tried again from where a code is written.
             Err(problem) => {
                 window.invoke_ask_for_code();
+                gate.set_not_found_of(sent.code.as_str().into());
                 gate.set_written(sent.code.into());
                 gate.set_not_found(why(problem).into());
             }

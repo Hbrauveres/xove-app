@@ -30,6 +30,8 @@ export global MyProfile {
     in property <int> most-letters: 32;
     // What's wrong with each, or nothing.
     pure callback name-wrong(typed: string) -> string;
+    // As it'll be kept: a space at its end isn't in it.
+    pure callback name-length(typed: string) -> int;
     pure callback about-wrong(typed: string) -> string;
     pure callback handle-wrong(typed: string) -> string;
     pure callback link-wrong(typed: string) -> string;
@@ -115,7 +117,7 @@ export component ProfileForm inherits VerticalLayout {
         spacing: Sizes.column-field-gap * Scene.part;
         name := ColumnField {
             name: @tr("Name");
-            note: @tr("{}/{}", MyProfile.name.character-count, MyProfile.most-letters);
+            note: @tr("{}/{}", MyProfile.name-length(MyProfile.name), MyProfile.most-letters);
             text <=> MyProfile.name;
             problem: root.name-wrong != "" ? root.name-wrong : MyProfile.name-failed;
             off: MyProfile.saving;

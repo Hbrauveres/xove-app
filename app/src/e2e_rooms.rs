@@ -327,7 +327,6 @@ fn a_code_is_looked_up_only_when_its_whole_and_once() {
 }
 
 #[test]
-#[ignore = "to fix: ROOMS-F7"]
 fn what_was_wrong_with_a_code_goes_when_another_is_written() {
     let xove = Xove::new(vec![]);
     let gate = Gate::get(&xove.window);
@@ -447,7 +446,6 @@ fn the_card_has_the_keyboard_near() {
 }
 
 #[test]
-#[ignore = "to fix: ROOMS-F9"]
 fn the_card_grows_and_shrinks_little_by_little() {
     let xove = Xove::new(vec![]);
     Gate::get(&xove.window).set_name("Sofa".into());
@@ -499,7 +497,6 @@ fn nothing_stays_over_the_card_a_link_brings() {
 }
 
 #[test]
-#[ignore = "to fix: ROOMS-F11"]
 fn a_message_that_was_too_long_is_fine_once_its_shorter() {
     alone("a_message_that_was_too_long_is_fine_once_its_shorter", || {
         let work = tokio::runtime::Runtime::new().unwrap();
@@ -686,7 +683,6 @@ fn whoever_may_no_longer_invite_loses_the_panel_and_the_page() {
 }
 
 #[test]
-#[ignore = "to fix: ROOMS-F20"]
 fn a_moderator_who_becomes_the_owner_stays_on_the_invites() {
     let xove = Xove::new(vec![mine("ONE", Role::Moderator)]);
     xove.goes("ONE", SettingsPage::Invites);
