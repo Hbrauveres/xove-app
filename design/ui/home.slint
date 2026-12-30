@@ -687,7 +687,7 @@ export component Home inherits Rectangle {
         y: 0;
         height: Sizes.page-head * root.part;
         spacing: Space.normal * root.part;
-        Words { text: root.rooms.length > 0 ? @tr("Your Rooms") : ""; style: Type.sized(Type.title, root.part); horizontal-alignment: left; accessible-role: text; accessible-label: self.text; }
+        Words { text: root.rooms.length > 0 ? @tr("Rooms") : ""; style: Type.sized(Type.title, root.part); horizontal-alignment: left; accessible-role: text; accessible-label: self.text; }
         Rectangle { horizontal-stretch: 1; }
         if root.problem != "" || root.problem-seen > 0: Words { text: root.last-problem; opacity: root.problem-seen; style: Type.sized(Type.field, root.part); color: Colours.text-muted; accessible-role: text; accessible-label: self.text; }
         VerticalLayout {

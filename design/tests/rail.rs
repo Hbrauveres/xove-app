@@ -560,7 +560,7 @@ fn whoever_asks_to_join_is_let_in_or_not_from_home() {
 #[test]
 fn with_no_rooms_home_says_so() {
     let open = Open::with(vec![]);
-    assert!(open.there("No Rooms") && !open.there("Your Rooms"));
+    assert!(open.there("No Rooms") && !open.there("Rooms"));
     assert!(!open.there("Activity") && !open.there("Offline"));
     assert!(open.there("Create a room") && open.there("Enter a room code"));
 }

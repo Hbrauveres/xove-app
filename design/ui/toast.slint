@@ -49,7 +49,7 @@ component Card inherits Rectangle {
     in property <float> scale: 1;
     out property <length> own-width: min(root.most, max(Sizes.toast-least * App.part, root.around + words.preferred-width));
     // Everything in it but its words.
-    private property <length> around: 2 * (Sizes.toast-side * App.part + Sizes.dismiss + Space.wide);
+    private property <length> around: 2 * ((Sizes.toast-side + Sizes.dismiss + Space.wide) * App.part);
     private property <float> at: root.card.id > Toasts.arrived ? (root.card.place == 0 ? -1 : root.card.place + 1) : root.card.place;
     private property <float> behind: clamp(root.at, 0, 1);
     private property <float> far: clamp(root.at - 1, 0, 1);
