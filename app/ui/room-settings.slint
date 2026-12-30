@@ -108,12 +108,12 @@ component RoomPictureButton inherits Rectangle {
     accessible-label: @tr("Change the room's picture");
     accessible-action-default => { press.act(); }
     Body {
-        border-radius: Sizes.room-picture-corner;
+        border-radius: Sizes.room-picture-corner * App.part;
         background: Colours.shade(Colours.raised-shades, press.pointed, press.pressed);
         transform-scale: press.scale;
     }
     if root.room.picture.width > 0: Rectangle {
-        border-radius: Sizes.room-picture-corner;
+        border-radius: Sizes.room-picture-corner * App.part;
         clip: true;
         transform-scale: press.scale;
         Image { width: 100%; height: 100%; source: root.room.picture; image-fit: cover; }
@@ -122,15 +122,15 @@ component RoomPictureButton inherits Rectangle {
     Rectangle {
         x: parent.width - self.width + Space.tiny;
         y: parent.height - self.height + Space.tiny;
-        width: Sizes.role;
+        width: Sizes.role * App.part;
         height: self.width;
         border-radius: self.width / 2;
         border-width: Sizes.room-picture-ring;
         border-color: Colours.ground;
         background: Colours.high;
-        Icon { shape: Icons.edit; size: Sizes.role-arrow; }
+        Icon { shape: Icons.edit; size: Sizes.role-arrow * App.part; }
     }
-    press := Press { corner: Sizes.room-picture-corner; done => { root.clicked(); } }
+    press := Press { corner: Sizes.room-picture-corner * App.part; done => { root.clicked(); } }
 }
 
 component General inherits VerticalLayout {
@@ -177,11 +177,11 @@ component Members inherits VerticalLayout {
     callback asks(what: Asks, who: Member);
     alignment: start;
     HorizontalLayout {
-        height: Sizes.field;
+        height: Sizes.field * App.part;
         Words { horizontal-stretch: 1; text: @tr("Person"); style: Type.sized(Type.small, App.part); color: Colours.text-muted; horizontal-alignment: left; }
         Words { width: Sizes.member-role * App.part; text: @tr("Role"); style: Type.sized(Type.small, App.part); color: Colours.text-muted; horizontal-alignment: left; }
         Words { width: Sizes.member-joined * App.part; text: @tr("Joined"); style: Type.sized(Type.small, App.part); color: Colours.text-muted; horizontal-alignment: left; }
-        Rectangle { width: Sizes.member-remove; }
+        Rectangle { width: Sizes.member-remove * App.part; }
     }
     Rectangle { height: Sizes.line; background: Colours.line; }
     NotRead { text: RoomSettings.members-failed; above: Space.normal; again => { RoomSettings.read-members(); } }
@@ -229,7 +229,7 @@ component Members inherits VerticalLayout {
             }
             Words { width: Sizes.member-joined * App.part; text: one.joined; style: Type.sized(Type.field, App.part); color: Colours.text-mid; horizontal-alignment: left; }
             HorizontalLayout {
-                width: Sizes.member-remove;
+                width: Sizes.member-remove * App.part;
                 alignment: end;
                 VerticalLayout {
                     alignment: center;

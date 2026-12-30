@@ -79,6 +79,7 @@ component PersonInside inherits VerticalLayout {
         }
         Slider {
             name: @tr("{}'s volume", root.person.name);
+            part: root.part;
             value: root.sound ? root.volume : 0;
             said: Math.round(self.value * 100) + "%";
             step: 0.05;

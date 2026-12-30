@@ -1,3 +1,4 @@
+import { App } from "app.slint";
 import { Colours, Motion, Sizes, Space, Type } from "tokens.slint";
 import { Button, ButtonKind, IconButton } from "button.slint";
 import { FaceSize, Initials } from "faces.slint";
@@ -31,7 +32,7 @@ export component Dialog inherits Rectangle {
     in property <string> face;
     in property <string> room;
     // Wider, for one that shows pictures.
-    in property <length> wide: Sizes.dialog;
+    in property <length> wide: Sizes.dialog * App.part;
     in property <image> picture;
     out property <bool> is-open: pop.is-open && !root.leaving;
     callback confirmed();
@@ -178,7 +179,7 @@ export component Dialog inherits Rectangle {
                     opacity: root.shown;
                     width: root.wide;
                     height: box.preferred-height;
-                    border-radius: Sizes.dialog-corner;
+                    border-radius: Sizes.dialog-corner * App.part;
                     accessible-role: groupbox;
                     accessible-label: root.title;
 
@@ -187,31 +188,32 @@ export component Dialog inherits Rectangle {
 
                     box := VerticalLayout {
                         header := HorizontalLayout {
-                            padding: Sizes.dialog-side + Sizes.line;
-                            padding-top: Sizes.dialog-top + Sizes.line;
-                            padding-bottom: Sizes.dialog-under;
-                            spacing: Sizes.dialog-gap;
+                            padding: Sizes.dialog-side * App.part + Sizes.line;
+                            padding-top: Sizes.dialog-top * App.part + Sizes.line;
+                            padding-bottom: Sizes.dialog-under * App.part;
+                            spacing: Sizes.dialog-gap * App.part;
                             if root.face != "": VerticalLayout {
                                 alignment: center;
-                                Initials { initials: root.face; picture: root.picture; size: FaceSize.medium; }
+                                Initials { initials: root.face; picture: root.picture; size: FaceSize.medium; part: App.part; }
                             }
                             if root.room != "": VerticalLayout {
                                 alignment: center;
-                                Initials { initials: root.room; picture: root.picture; square: true; size: FaceSize.medium; }
+                                Initials { initials: root.room; picture: root.picture; square: true; size: FaceSize.medium; part: App.part; }
                             }
                             VerticalLayout {
                                 alignment: center;
-                                spacing: Space.hair;
+                                spacing: Space.hair * App.part;
                                 horizontal-stretch: 1;
                                 // The whole question, on as many lines as it takes.
-                                question := WrappedWords { text: root.title; style: Type.dialog-title; }
+                                question := WrappedWords { text: root.title; style: Type.sized(Type.dialog-title, App.part); }
                                 if root.effect != "": Text {
                                     text: root.effect;
                                     wrap: word-wrap;
                                     line-height-factor: Type.small-wrapped-line;
                                     color: Colours.text-muted;
                                     font-family: Type.small.family; // own value: the only text of a piece that wraps
-                                    font-size: Type.small.size; // own value: the same
+                                    font-size: Type.small.size * App.part; // own value: the same
+                                    font-weight: Type.small.weight; // own value: the same
                                     // Said when it opens, after what has the keyboard.
                                     accessible-role: AccessibleRole.text;
                                     accessible-label: root.effect;
@@ -219,29 +221,29 @@ export component Dialog inherits Rectangle {
                                 }
                             }
                             // Its place; the × itself comes last, after the buttons.
-                            Rectangle { width: Sizes.icon-button; }
+                            Rectangle { width: Sizes.icon-button * App.part; }
                         }
 
                         VerticalLayout {
-                            padding-left: Sizes.dialog-side + Sizes.line;
-                            padding-right: Sizes.dialog-side + Sizes.line;
-                            padding-bottom: content.preferred-height > 0 ? Sizes.dialog-side : 0px;
+                            padding-left: Sizes.dialog-side * App.part + Sizes.line;
+                            padding-right: Sizes.dialog-side * App.part + Sizes.line;
+                            padding-bottom: content.preferred-height > 0 ? Sizes.dialog-side * App.part : 0px;
                             content := VerticalLayout {
-                                spacing: Sizes.dialog-under;
+                                spacing: Sizes.dialog-under * App.part;
                                 @children
                             }
                         }
 
                         Rectangle {
-                            height: Sizes.dialog-foot;
-                            border-bottom-left-radius: Sizes.dialog-corner;
-                            border-bottom-right-radius: Sizes.dialog-corner;
+                            height: Sizes.dialog-foot * App.part;
+                            border-bottom-left-radius: Sizes.dialog-corner * App.part;
+                            border-bottom-right-radius: Sizes.dialog-corner * App.part;
                             background: Colours.footer;
                             Rectangle { y: 0; height: Sizes.line; background: Colours.line; }
                             HorizontalLayout {
                                 alignment: end;
-                                spacing: Space.snug;
-                                padding-right: Sizes.dialog-side + Sizes.line;
+                                spacing: Space.snug * App.part;
+                                padding-right: Sizes.dialog-side * App.part + Sizes.line;
                                 VerticalLayout { alignment: center; cancel := Button { text: @tr("Cancel"); off: root.busy; clicked => { root.cancel(); } } }
                                 VerticalLayout {
                                     alignment: center;
@@ -259,8 +261,8 @@ export component Dialog inherits Rectangle {
                     }
 
                     IconButton {
-                        x: parent.width - self.width - Sizes.dialog-side - Sizes.line;
-                        y: Sizes.dialog-top + Sizes.line + (header.height - Sizes.dialog-top - Sizes.line - Sizes.dialog-under - self.height) / 2;
+                        x: parent.width - self.width - Sizes.dialog-side * App.part - Sizes.line;
+                        y: Sizes.dialog-top * App.part + Sizes.line + (header.height - Sizes.dialog-top * App.part - Sizes.line - Sizes.dialog-under * App.part - self.height) / 2;
                         icon: Icons.close;
                         name: @tr("Close");
                         off: root.busy;

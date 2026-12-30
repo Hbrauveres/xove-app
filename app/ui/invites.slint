@@ -57,15 +57,15 @@ export global Invites {
 
 component LinkLine inherits Rectangle {
     in property <string> text;
-    height: Sizes.field;
-    border-radius: Sizes.field-corner;
+    height: Sizes.field * App.part;
+    border-radius: Sizes.field-corner * App.part;
     border-width: Sizes.line;
     border-color: Colours.line;
     background: Colours.panel;
     accessible-role: AccessibleRole.text;
     accessible-label: root.text;
     Words {
-        x: Sizes.field-side;
+        x: Sizes.field-side * App.part;
         width: parent.width - 2 * self.x;
         text: root.text;
         style: Type.sized(Type.code, App.part);
@@ -80,12 +80,12 @@ component PanelInside inherits VerticalLayout {
     callback measured(height: length);
     init => { root.measured(self.preferred-height); }
     changed preferred-height => { root.measured(self.preferred-height); }
-    width: Sizes.invite-panel;
+    width: Sizes.invite-panel * App.part;
     padding: Space.wide;
     spacing: Space.snug;
     alignment: start;
-    Words { text: @tr("Invite to {}", root.room); style: Type.field-strong; horizontal-alignment: left; overflow: elide; }
-    Words { text: @tr("For one person. Expires in 1 day."); style: Type.small; color: Colours.text-muted; horizontal-alignment: left; }
+    Words { text: @tr("Invite to {}", root.room); style: Type.sized(Type.field-strong, App.part); horizontal-alignment: left; overflow: elide; }
+    Words { text: @tr("For one person. Expires in 1 day."); style: Type.sized(Type.small, App.part); color: Colours.text-muted; horizontal-alignment: left; }
     if Invites.link == "": Button {
         text: @tr("Create and copy a link");
         kind: ButtonKind.main;
@@ -122,8 +122,8 @@ export component InvitePanel inherits Rectangle {
         name: @tr("Invite to {}", root.room);
         opens-at: OpensAt.below;
         free: true;
-        corner: Sizes.card-corner;
-        wide: Sizes.invite-panel;
+        corner: Sizes.card-corner * App.part;
+        wide: Sizes.invite-panel * App.part;
         tall: root.tall;
         PanelInside {
             room: root.room;
@@ -153,7 +153,7 @@ export component NotRead inherits Opens {
         alignment: start;
         spacing: Space.normal;
         padding-top: root.above;
-        VerticalLayout { alignment: center; Words { text: root.last; style: Type.field; color: Colours.text-mid; accessible-role: AccessibleRole.text; accessible-label: self.text; } }
+        VerticalLayout { alignment: center; Words { text: root.last; style: Type.sized(Type.field, App.part); color: Colours.text-mid; accessible-role: AccessibleRole.text; accessible-label: self.text; } }
         Button { text: @tr("Try again"); clicked => { root.again(); } }
     }
 }
@@ -164,7 +164,7 @@ component Group inherits VerticalLayout {
     in property <string> none;
     padding-top: Space.page;
     HorizontalLayout {
-        height: Sizes.field;
+        height: Sizes.field * App.part;
         spacing: Space.snug;
         alignment: start;
         Words { text: root.name; style: Type.sized(Type.field-strong, App.part); accessible-role: text; accessible-label: self.text; }
@@ -240,7 +240,7 @@ export component InvitesPage inherits VerticalLayout {
                 VerticalLayout {
                     alignment: center;
                     lasts := Dropdown {
-                        width: Sizes.invite-lasts;
+                        width: Sizes.invite-lasts * App.part;
                         name: @tr("Expires in");
                         options: [@tr("1 hour"), @tr("1 day"), @tr("7 days")];
                         chosen: 1;

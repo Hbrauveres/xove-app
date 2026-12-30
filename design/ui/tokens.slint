@@ -3,8 +3,6 @@ import "../fonts/IBMPlexSans-Regular.ttf";
 import "../fonts/IBMPlexSans-Medium.ttf";
 import "../fonts/IBMPlexSans-SemiBold.ttf";
 import "../fonts/IBMPlexMono-Medium.ttf";
-import "../fonts/BricolageGrotesque-Bold.ttf";
-import "../fonts/BricolageGrotesque-ExtraBold.ttf";
 
 // What a piece is filled with at rest, pointed at and pressed.
 export struct Shades {
@@ -72,7 +70,7 @@ export global Colours {
     out property <color> next-shadow: #00000033;
     // Over the window while a dialog is open, the shadow under what floats, and the strip of a dialog's buttons.
     out property <color> scrim: #06060899;
-    out property <color> shadow: #00000080;
+    out property <color> shadow: #000000bf;
     out property <color> footer: #ffffff05;
     // The toasts waiting behind the one in front, each darker.
     out property <color> toast-next: #111114;
@@ -153,7 +151,6 @@ export global Type {
 
     out property <string> body: "IBM Plex Sans";
     out property <string> mono: "IBM Plex Mono";
-    out property <string> display: "Bricolage Grotesque";
 
     out property <TextStyle> title-where: { family: root.body, size: 12px, weight: 500 };
     out property <TextStyle> column-title: { family: root.body, size: 30px, weight: 600, spacing: -0.3px };
@@ -173,23 +170,23 @@ export global Type {
     out property <float> column-line: 1.4;
     out property <TextStyle> code-box: { family: root.mono, size: 16px, weight: 500 };
     out property <TextStyle> code-box-large: { family: root.mono, size: 25px, weight: 500 };
-    out property <TextStyle> title: { family: root.display, size: 30px, weight: 800 };
-    out property <TextStyle> heading: { family: root.display, size: 20px, weight: 700 };
-    out property <TextStyle> dialog-title: { family: root.display, size: 19px, weight: 800 };
+    out property <TextStyle> title: { family: root.body, size: 30px, weight: 600 };
+    out property <TextStyle> heading: { family: root.body, size: 20px, weight: 600 };
+    out property <TextStyle> dialog-title: { family: root.body, size: 19px, weight: 600 };
     out property <TextStyle> subheading: { family: root.body, size: 15px, weight: 600 };
     out property <TextStyle> text: { family: root.body, size: 14px, weight: 400 };
-    out property <TextStyle> small: { family: root.body, size: 12px, weight: 400 };
+    out property <TextStyle> small: { family: root.body, size: 12px, weight: 500 };
     // For small text of more than one line: the design's 1.4 of its size, as part of the font's own line.
     out property <float> small-wrapped-line: 1.077;
-    out property <TextStyle> field: { family: root.body, size: 13px, weight: 400 };
-    out property <TextStyle> field-strong: { family: root.body, size: 13px, weight: 600 };
+    out property <TextStyle> field: { family: root.body, size: 13.5px, weight: 500 };
+    out property <TextStyle> field-strong: { family: root.body, size: 13.5px, weight: 600 };
     out property <TextStyle> number: { family: root.mono, size: 13px, weight: 500 };
-    out property <TextStyle> control: { family: root.body, size: 13px, weight: 500 };
+    out property <TextStyle> control: { family: root.body, size: 13.5px, weight: 600 };
     out property <TextStyle> toast: { family: root.body, size: 14px, weight: 500 };
     out property <TextStyle> button: { family: root.body, size: 14px, weight: 600 };
     out property <TextStyle> button-big: { family: root.body, size: 15px, weight: 600 };
     // What the stage of a room says.
-    out property <TextStyle> stage-title: { family: root.display, size: 28.33px, weight: 700 };
+    out property <TextStyle> stage-title: { family: root.body, size: 28.33px, weight: 600 };
     out property <TextStyle> stage-line: { family: root.body, size: 15px, weight: 400 };
     out property <TextStyle> next-name: { family: root.body, size: 17px, weight: 600 };
     out property <TextStyle> stage-face: { family: root.body, size: 17.5px, weight: 600 };
@@ -200,10 +197,10 @@ export global Type {
     out property <TextStyle> badge: { family: root.body, size: 11px, weight: 600 };
     out property <TextStyle> face: { family: root.body, size: 12px, weight: 600 };
     // A room in the bar on the left without a picture, then on Home, with its name, its part's and LIVE.
-    out property <TextStyle> rail-room: { family: root.display, size: 11px, weight: 700 };
-    out property <TextStyle> room-picture-letters: { family: root.display, size: 34px, weight: 700 };
-    out property <TextStyle> home-letters: { family: root.display, size: 12px, weight: 700 };
-    out property <TextStyle> home-name: { family: root.display, size: 15px, weight: 700 };
+    out property <TextStyle> rail-room: { family: root.body, size: 11px, weight: 600 };
+    out property <TextStyle> room-picture-letters: { family: root.body, size: 34px, weight: 600 };
+    out property <TextStyle> home-letters: { family: root.body, size: 12px, weight: 600 };
+    out property <TextStyle> home-name: { family: root.body, size: 15px, weight: 600 };
     out property <TextStyle> home-part: { family: root.body, size: 12px, weight: 500 };
     out property <TextStyle> face-tiny: { family: root.body, size: 8px, weight: 600 };
     out property <TextStyle> face-mark: { family: root.body, size: 10px, weight: 600 };
@@ -578,8 +575,8 @@ export global Sizes {
     // How far from its place something starts when it arrives.
     out property <length> arrive-from: 8px;
     out property <length> dialog-arrive-from: 16px;
-    out property <length> float-shadow-down: 30px;
-    out property <length> float-shadow-blur: 80px;
+    out property <length> float-shadow-down: 5px;
+    out property <length> float-shadow-blur: 26px;
 
     out property <length> logo: 36px;
     // The app grows with its window, up to this much: `App.part`.
