@@ -1,6 +1,6 @@
 // A room's settings: their menu on the left, and General or Members.
 import { InvitesPage, NotRead } from "invites.slint";
-import { App, Body, Button, ButtonKind, Colours, Count, Entry, EntryKind, Face, Fades, FadesIn, Field, IconButton, IconButtonKind, Icons, Icon, Pill, Press, Problem, RailRoom, RoleChip, Scrolls, Sizes, Space, Toggle, Type, Words } from "@design";
+import { App, Body, Button, ButtonKind, Colours, Count, Entry, EntryKind, Face, Fades, Field, IconButton, IconButtonKind, Icons, Icon, ListRow, ListRows, Pill, Press, Problem, RailRoom, RoleChip, Scrolls, Sizes, Space, Stays, Toggle, Type, Words } from "@design";
 
 export enum SettingsPage { none, general, members, invites }
 
@@ -13,6 +13,8 @@ export struct Member {
     owner: bool,
     moderator: bool,
     joined: string,
+    // It's no longer in the list, and is on its way out.
+    leaves: bool,
 }
 
 export global RoomSettings {
@@ -185,59 +187,104 @@ component Members inherits VerticalLayout {
     }
     Rectangle { height: Sizes.line; background: Colours.line; }
     NotRead { text: RoomSettings.members-failed; above: Space.normal; again => { RoomSettings.read-members(); } }
-    for one in RoomSettings.members: FadesIn {
-        height: Sizes.member-row * App.part + Sizes.line;
-        accessible-role: groupbox;
-        accessible-label: one.name;
-        HorizontalLayout {
-            height: Sizes.member-row * App.part;
+    list := ListRows {
+        many: RoomSettings.members.length;
+        tall: Sizes.member-row * App.part + Sizes.line;
+        for one[index] in RoomSettings.members: ListRow {
+            index: index;
+            tall: list.tall;
+            leaves: one.leaves;
+            accessible-role: groupbox;
+            accessible-label: one.name;
             HorizontalLayout {
-                horizontal-stretch: 1;
-                spacing: Space.normal;
-                VerticalLayout { alignment: center; Face { name: one.name; initials: one.initials; picture: one.picture; part: App.part; } }
-                VerticalLayout {
-                    alignment: center;
-                    Words { text: one.name; style: Type.sized(Type.field-strong, App.part); horizontal-alignment: left; overflow: elide; }
-                    Words { text: one.tag; style: Type.sized(Type.code, App.part); color: Colours.text-muted; horizontal-alignment: left; }
+                height: Sizes.member-row * App.part;
+                HorizontalLayout {
+                    horizontal-stretch: 1;
+                    spacing: Space.normal;
+                    VerticalLayout { alignment: center; Face { name: one.name; initials: one.initials; picture: one.picture; part: App.part; } }
+                    VerticalLayout {
+                        alignment: center;
+                        Words { text: one.name; style: Type.sized(Type.field-strong, App.part); horizontal-alignment: left; overflow: elide; }
+                        Words { text: one.tag; style: Type.sized(Type.code, App.part); color: Colours.text-muted; horizontal-alignment: left; }
+                    }
                 }
-            }
-            HorizontalLayout {
-                width: Sizes.member-role * App.part;
-                alignment: start;
-                VerticalLayout {
-                    alignment: center;
-                    RoleChip {
-                        role: one.owner ? @tr("Owner") : one.moderator ? @tr("Moderator") : @tr("Member");
-                        name: @tr("{}'s role: {}", one.name, self.role);
-                        crown: one.owner;
-                        colour: one.owner ? Colours.owner : one.moderator ? Colours.moderator : Colours.member;
-                        off: RoomSettings.busy-with != "";
-                        entries: one.owner ? [] : [
-                            { kind: EntryKind.option, id: "moderator", text: @tr("Moderator"), under: @tr("Invites, lets people in, stops streams"), on: one.moderator },
-                            { kind: EntryKind.option, id: "member", text: @tr("Member"), under: @tr("Watches, shares and chats"), on: !one.moderator },
-                            { kind: EntryKind.action, id: "hand-over", text: @tr("Transfer ownership…"), icon: Icons.crown-solid, line: true },
-                        ];
-                        chosen(id) => {
-                            if id == "hand-over" {
-                                root.asks(Asks.hand-over, one);
-                            } else if (id == "moderator") != one.moderator {
-                                RoomSettings.give(one.code, id == "moderator");
+                HorizontalLayout {
+                    width: Sizes.member-role * App.part;
+                    alignment: start;
+                    VerticalLayout {
+                        alignment: center;
+                        RoleChip {
+                            role: one.owner ? @tr("Owner") : one.moderator ? @tr("Moderator") : @tr("Member");
+                            name: @tr("{}'s role: {}", one.name, self.role);
+                            crown: one.owner;
+                            colour: one.owner ? Colours.owner : one.moderator ? Colours.moderator : Colours.member;
+                            off: RoomSettings.busy-with != "" || one.leaves;
+                            entries: one.owner ? [] : [
+                                { kind: EntryKind.option, id: "moderator", text: @tr("Moderator"), under: @tr("Invites, lets people in, stops streams"), on: one.moderator },
+                                { kind: EntryKind.option, id: "member", text: @tr("Member"), under: @tr("Watches, shares and chats"), on: !one.moderator },
+                                { kind: EntryKind.action, id: "hand-over", text: @tr("Transfer ownership…"), icon: Icons.crown-solid, line: true },
+                            ];
+                            chosen(id) => {
+                                if id == "hand-over" {
+                                    root.asks(Asks.hand-over, one);
+                                } else if (id == "moderator") != one.moderator {
+                                    RoomSettings.give(one.code, id == "moderator");
+                                }
                             }
                         }
                     }
                 }
+                Words { width: Sizes.member-joined * App.part; text: one.joined; style: Type.sized(Type.field, App.part); color: Colours.text-mid; horizontal-alignment: left; }
+                HorizontalLayout {
+                    width: Sizes.member-remove;
+                    alignment: end;
+                    VerticalLayout {
+                        alignment: center;
+                        if !one.owner: Pill { text: @tr("Remove"); name: @tr("Remove {}", one.name); off: RoomSettings.busy-with != "" || one.leaves; clicked => { root.asks(Asks.remove, one); } }
+                    }
+                }
             }
-            Words { width: Sizes.member-joined * App.part; text: one.joined; style: Type.sized(Type.field, App.part); color: Colours.text-mid; horizontal-alignment: left; }
+            Rectangle { y: parent.height - self.height; height: Sizes.line; background: Colours.line; }
+        }
+    }
+}
+
+// One of the pages, and the title over it. Each scrolls by itself, so the one that leaves stays as it was, over the one
+// that comes, and the choice waits for neither.
+component Page inherits Stays {
+    in property <string> title;
+    in property <length> wide;
+    FocusScope {
+        focus-on-click: false;
+        focus-on-tab-navigation: false;
+        // The keyboard may still be on something in it.
+        capture-key-pressed(event) => { root.on ? reject : accept }
+        Words {
+            x: 0;
+            y: 0;
+            height: Sizes.page-head * App.part;
+            text: root.title;
+            style: Type.sized(Type.title, App.part);
+            horizontal-alignment: left;
+            accessible-role: text;
+            accessible-label: self.text;
+        }
+        Scrolls {
+            x: 0;
+            y: (Sizes.page-head + Sizes.page-side) * App.part;
+            width: parent.width + Sizes.page-right * App.part;
+            height: parent.height - self.y;
+            fades: Sizes.page-fades * App.part;
             HorizontalLayout {
-                width: Sizes.member-remove;
-                alignment: end;
+                padding-right: Sizes.page-right * App.part;
+                padding-bottom: Sizes.page-side * App.part;
+                alignment: center;
                 VerticalLayout {
-                    alignment: center;
-                    if !one.owner: Pill { text: @tr("Remove"); name: @tr("Remove {}", one.name); off: RoomSettings.busy-with != ""; clicked => { root.asks(Asks.remove, one); } }
+                    width: root.wide;
+                    @children
                 }
             }
         }
-        Rectangle { y: parent.height - self.height; height: Sizes.line; background: Colours.line; }
     }
 }
 
@@ -266,11 +313,12 @@ export component RoomSettingsPage inherits Rectangle {
     beside := Rectangle {
         x: side.width + Sizes.settings-side * App.part;
         width: parent.width - self.x;
-        head := HorizontalLayout {
+        // Over the pages, and before them for the keyboard.
+        HorizontalLayout {
+            z: 1;
             y: 0;
             height: Sizes.page-head * App.part;
             spacing: Space.snug;
-            Words { text: root.general ? @tr("General") : root.page == SettingsPage.members ? @tr("Members") : @tr("Invites"); style: Type.sized(Type.title, App.part); horizontal-alignment: left; accessible-role: text; accessible-label: self.text; }
             Rectangle { horizontal-stretch: 1; }
             // They're there only with something to save.
             to-save := Fades {
@@ -296,24 +344,24 @@ export component RoomSettingsPage inherits Rectangle {
                 }
             }
         }
-        Scrolls {
-            x: 0;
-            y: head.height + Sizes.page-side * App.part;
-            width: parent.width + Sizes.page-right * App.part;
-            height: parent.height - self.y;
-            fades: Sizes.page-fades * App.part;
-            HorizontalLayout {
-                padding-right: Sizes.page-right * App.part;
-                padding-bottom: Sizes.page-side * App.part;
-                alignment: center;
-                VerticalLayout {
-                    // One column in the middle; the others' are wider, as wide as fits.
-                    width: root.general ? min(Sizes.settings-column * App.part, beside.width - 2 * Sizes.page-right * App.part) : beside.width;
-                    if root.general: FadesIn { General { room: root.room; asks(what) => { root.asks(what, root.nobody); } } }
-                    if root.page == SettingsPage.members: FadesIn { Members { asks(what, who) => { root.asks(what, who); } } }
-                    if root.page == SettingsPage.invites: FadesIn { InvitesPage { room: root.room; } }
-                }
-            }
+        general-page := Page {
+            on: root.general;
+            title: @tr("General");
+            // One column in the middle; the others' are wider, as wide as fits.
+            wide: min(Sizes.settings-column * App.part, beside.width - 2 * Sizes.page-right * App.part);
+            if general-page.there: General { room: root.room; asks(what) => { root.asks(what, root.nobody); } }
+        }
+        members-page := Page {
+            on: root.page == SettingsPage.members;
+            title: @tr("Members");
+            wide: beside.width;
+            if members-page.there: Members { asks(what, who) => { root.asks(what, who); } }
+        }
+        invites-page := Page {
+            on: root.page == SettingsPage.invites;
+            title: @tr("Invites");
+            wide: beside.width;
+            if invites-page.there: InvitesPage { room: root.room; }
         }
     }
 }

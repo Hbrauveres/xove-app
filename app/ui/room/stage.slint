@@ -1,6 +1,6 @@
 // The streams that play big: one on the stage, or all of them side by side. It's the same picture in both: going from
 // one to the other it glides to its new place.
-import { App, Colours, FadesIn, Icons, Initials, Keyboard, Motion, Press, Pressed, Sizes, Space, Squares, StreamAt, Type, Words } from "@design";
+import { App, Colours, FadesIn, Icons, Initials, Keyboard, Motion, Press, Pressed, Sizes, Space, Squares, Stays, StreamAt, Type, Words } from "@design";
 import { ShareTools, Sharing } from "../sharing.slint";
 import { BigStream, Moving, PersonAt, RoomSizes, TileAt, Watching } from "watching.slint";
 import { ExitFull, Glass, RoundButton, Sound, StreamSettings } from "controls.slint";
@@ -265,17 +265,20 @@ component Big inherits Placed {
             if root.alone && root.stream.watching > 0: Words { text: @tr("{} watching", root.stream.watching); style: Type.sized(Type.field, root.part); color: Colours.text-mid; }
         }
     }
-    if root.mine && root.alone: ShareTools {
-        changed has-focus => { root.tools-focus = self.has-focus; }
-        changed near => { root.tools-near = self.near; }
+    Stays {
+        on: root.mine && root.alone && !root.stream.leaves;
         // Under the name where there's no room for both.
         private property <length> beside-name: root.width - self.width - root.side - root.from-right(top.y, self.width, self.height);
         y: top.y + (root.side + top.goes + top.width + Space.wide * root.part > self.beside-name ? top.height + Space.snug * root.part : 0px);
         private property <length> aside: root.from-right(self.y, self.width, self.height);
         animate aside { duration: Motion.flip; easing: ease-out-quart; }
         x: root.width - self.width - root.side - self.aside;
-        width: self.preferred-width;
-        height: self.preferred-height;
+        width: share.preferred-width;
+        height: share.preferred-height;
+        share := ShareTools {
+            changed has-focus => { root.tools-focus = self.has-focus; }
+            changed near => { root.tools-near = self.near; }
+        }
     }
     sound := Sound {
         visible: !root.mine && !Watching.looks;

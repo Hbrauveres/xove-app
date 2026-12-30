@@ -4,11 +4,12 @@ use crate::{
     cookies::Cookies,
     live::Server,
     now::{Me, Seat},
+    room::Code,
     sign_in::Door,
     view::Which,
 };
 use bytes::Bytes;
-use futures_util::StreamExt;
+use futures_util::{StreamExt, future::join_all};
 use reqwest::{Client, Method, RequestBuilder, Response, StatusCode, redirect};
 use serde::{Deserialize, de::DeserializeOwned};
 use serde_json::{Value, json};
@@ -21,6 +22,8 @@ pub(crate) const PATIENCE: Duration = Duration::from_secs(10);
 
 /// Signing out waits less: the app is signed out whatever the answer.
 const GOODBYE: Duration = Duration::from_secs(3);
+/// Of it, how long being out of my rooms has before the session ends anyway.
+const OUT_FIRST: Duration = Duration::from_millis(if cfg!(test) { 100 } else { 1000 });
 
 /// The API takes photos of up to 5 MB, and gives smaller cuts of them.
 const LARGEST_PICTURE: usize = 8 * 1024 * 1024;
@@ -226,26 +229,34 @@ impl Server for Api {
         self.post("/api/me/confirm", None).await.map(drop)
     }
 
-    fn sign_out(&self) -> impl Future<Output = ()> + Send + 'static {
+    fn sign_out(&self, rooms: Vec<Code>) -> impl Future<Output = ()> + Send + 'static {
         let token = self.cookies.value("XSRF-TOKEN", &self.address);
         let session = self.session();
         // First, so a new sign-in can't be mixed up with this one.
         self.forget();
-        let all = (session, token, self.address.join("/api/auth/logout"));
-        let call = if let (Some(session), Some(token), Ok(url)) = all {
+        let call = |path: &str| {
+            let (session, token) = (session.as_ref()?, token.as_ref()?);
             let call = self
                 .apart
-                .post(url)
+                .post(self.address.join(path).ok()?)
                 .header("Cookie", format!("XOVE_SESSION={session}; XSRF-TOKEN={token}"))
                 .header("X-XSRF-TOKEN", token);
-            Some(call.timeout(GOODBYE))
-        } else {
-            None
+            Some(call)
         };
+        let exits = rooms
+            .iter()
+            .filter_map(|room| call(&format!("/api/rooms/{room}/exit")));
+        let exits: Vec<_> = exits.map(RequestBuilder::send).collect();
+        let ends = call("/api/auth/logout");
         async move {
-            if let Some(call) = call {
-                let _ = call.send().await;
-            }
+            let all = async {
+                // While there's still a session to be put out with.
+                let _ = timeout(OUT_FIRST, join_all(exits)).await;
+                if let Some(ends) = ends {
+                    let _ = ends.send().await;
+                }
+            };
+            let _ = timeout(GOODBYE, all).await;
         }
     }
 
@@ -314,6 +325,7 @@ pub(crate) async fn read<T: DeserializeOwned>(answer: Response) -> Result<T, Pro
 pub(crate) mod tests {
     use super::*;
     use crate::room::Kind;
+    use reqwest::cookie::CookieStore as _;
     use tokio::io::{AsyncReadExt, AsyncWriteExt};
     use tokio::net::TcpListener;
 
@@ -415,6 +427,7 @@ pub(crate) mod tests {
             ),
             ("200 OK\r\nSet-Cookie: XSRF-TOKEN=xt; Path=/", ANA),
             ("204 No Content", ""),
+            ("204 No Content", ""),
             (
                 "204 No Content\r\nSet-Cookie: XOVE_SESSION=stray; Path=/; Secure",
                 "",
@@ -430,22 +443,51 @@ pub(crate) mod tests {
         assert_eq!(api.session().as_deref(), Some("mine"));
         api.me().await.unwrap();
         assert_eq!(api.confirm().await, Ok(()));
-        api.sign_out().await;
+        api.sign_out(vec!["SOFA".into()]).await;
         assert_eq!(api.session(), None, "whatever the answer brings");
 
         let asked = asked.await.unwrap();
         assert!(asked[0].starts_with("post /api/auth/app/session "));
         assert!(asked[0].contains(r#"{"code":"the-code","secret":"the-secret"}"#));
-        for (asked, start) in asked[2..]
-            .iter()
-            .zip(["post /api/me/confirm ", "post /api/auth/logout "])
-        {
+        for (asked, start) in asked[2..].iter().zip([
+            "post /api/me/confirm ",
+            "post /api/rooms/sofa/exit ",
+            "post /api/auth/logout ",
+        ]) {
             assert!(asked.starts_with(start), "{asked}");
             assert!(
                 asked.contains("xove_session=mine") && asked.contains("x-xsrf-token: xt"),
                 "{asked}"
             );
         }
+    }
+
+    #[tokio::test]
+    async fn signing_out_ends_the_session_even_when_a_room_never_answers() {
+        let door = TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let api = at(&format!("http://{}", door.local_addr().unwrap()));
+        api.use_test_session("mine").unwrap();
+        api.cookies.set_cookies(
+            &mut [&"XSRF-TOKEN=xt; Path=/".parse().unwrap()].into_iter(),
+            &api.address,
+        );
+        let leaving = tokio::spawn(api.sign_out(vec!["SOFA".into()]));
+        let mut asked = Vec::new();
+        let mut kept = Vec::new();
+        while asked.len() < 2 {
+            let (mut caller, _) = door.accept().await.unwrap();
+            let mut request = [0; 4096];
+            let n = caller.read(&mut request).await.unwrap();
+            let said = String::from_utf8_lossy(&request[..n]).to_lowercase();
+            asked.push(said.split(" http").next().unwrap().to_owned());
+            if asked.len() == 2 {
+                let yes = b"HTTP/1.1 204 No Content\r\nConnection: close\r\n\r\n";
+                caller.write_all(yes).await.unwrap();
+            }
+            kept.push(caller);
+        }
+        assert_eq!(asked, ["post /api/rooms/sofa/exit", "post /api/auth/logout"]);
+        leaving.await.unwrap();
     }
 
     #[tokio::test]

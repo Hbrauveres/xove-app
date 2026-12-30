@@ -1,12 +1,12 @@
 //! Making a room, and what its Owner changes in it: its name and picture, who can ask to join, and its people.
 use crate::{
-    AppWindow, Member as Row, NewRoom, RoomPicture, RoomSettings, SettingsPage,
+    AppWindow, Member as Row, NewRoom, RoomPicture, RoomSettings, Scene, SettingsPage,
     join::{said, words},
     person::{initials, tag},
     pictures::{Pictures, Read},
     room_picture::{self, PictureFrame, ToSend},
     rooms,
-    rows::arrange,
+    rows::{and_who_leaves, arrange, made_here},
 };
 use slint::{ComponentHandle, Global, ModelRc, SharedString, VecModel, Weak};
 use std::{
@@ -46,7 +46,7 @@ struct Settings {
 
 /// The room's members, as last read.
 struct People {
-    rows: Rc<VecModel<Row>>,
+    rows: ModelRc<Row>,
     all: RefCell<Vec<Member>>,
     faces: RefCell<Pictures>,
     tell: mpsc::UnboundedSender<Read>,
@@ -75,7 +75,7 @@ fn settings(
         toasts: toasts.clone(),
         frame: room_picture::connect(window, work),
         people: Rc::new(People {
-            rows: Rc::default(),
+            rows: ModelRc::new(VecModel::default()),
             all: RefCell::default(),
             faces: RefCell::default(),
             tell,
@@ -84,7 +84,7 @@ fn settings(
         openings: Rc::default(),
     };
     let screen = RoomSettings::get(window);
-    screen.set_members(ModelRc::from(settings.people.rows.clone()));
+    screen.set_members(settings.people.rows.clone());
     screen.on_name_wrong(|name| said(rules::name(&name)));
     NewRoom::get(window).on_letters(|name| letters(&name).into());
     let here = settings.clone();
@@ -265,7 +265,7 @@ impl Settings {
                 screen.set_saving(false);
                 screen.set_busy_with("".into());
                 self.openings.set(self.openings.get() + 1);
-                self.has_all(Vec::new());
+                self.starts_empty();
                 self.later(Self::read_members);
             }
             screen.set_name(screen.get_saved_name());
@@ -441,6 +441,12 @@ impl Settings {
         self.show_all();
     }
 
+    /// Nobody of the last room is left in this one.
+    fn starts_empty(&self) {
+        made_here(&self.people.rows).clear();
+        self.has_all(Vec::new());
+    }
+
     fn show_all(&self) {
         let all = self.people.all.borrow();
         let mut faces = self.people.faces.borrow_mut();
@@ -455,8 +461,12 @@ impl Settings {
             owner: one.role == Role::Owner,
             moderator: one.role == Role::Moderator,
             joined: since::until_now(one.since).into(),
+            leaves: false,
         };
-        arrange(&self.people.rows, all.iter().map(row).collect(), |row| &row.code);
+        let window = self.window.upgrade();
+        let still = window.is_none_or(|window| Scene::get(&window).get_still());
+        let rows = and_who_leaves(&self.people.rows, all.iter().map(row).collect(), still);
+        arrange(made_here(&self.people.rows), rows, |row| &row.code);
     }
 
     async fn follow(self, mut read: mpsc::UnboundedReceiver<Read>) {
@@ -893,5 +903,25 @@ pub mod tests {
         settings.read(new, Err(Problem::NotReached));
         assert_eq!(screen.get_members_failed(), NO_MEMBERS);
         assert_eq!(screen.get_members().row_count(), 2, "those read before stay");
+    }
+
+    #[test]
+    fn a_member_whos_gone_leaves_little_by_little_and_another_rooms_at_once() {
+        let window = rooms::tests::window();
+        let work = tokio::runtime::Runtime::new().unwrap();
+        let (api, _) = made_up::api(|_| Answer::no(404));
+        let (_tell, news) = watch::channel(Now::default());
+        let (settings, _read) = settings(&window, work.handle(), &api, news, &signing::toasts(&window));
+        crate::Scene::get(&window).set_still(false);
+        let screen = RoomSettings::get(&window);
+        let people: Vec<Member> = serde_json::from_str(PEOPLE).unwrap();
+        settings.has_all(people.clone());
+        settings.has_all(people[1..].to_vec());
+        let rows: Vec<_> = screen.get_members().iter().collect();
+        assert_eq!((rows.len(), rows[0].leaves, rows[1].leaves), (2, true, false));
+        i_slint_backend_testing::mock_elapsed_time(std::time::Duration::from_millis(200));
+        assert_eq!(screen.get_members().row_count(), 1);
+        settings.starts_empty();
+        assert_eq!(screen.get_members().row_count(), 0);
     }
 }

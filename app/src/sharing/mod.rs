@@ -17,7 +17,7 @@ use pictures::{Look, Seen};
 use serde::{Deserialize, Serialize};
 use sharer::{Ask, Say, Sharer, Stand};
 use slint::{
-    ComponentHandle, Global, Image, Model, ModelRc, Timer, TimerMode, VecModel,
+    ComponentHandle, Global, Image, Model, ModelRc, Timer, TimerMode, VecModel, Weak,
     winit_030::WinitWindowAccessor,
 };
 use std::{
@@ -35,6 +35,8 @@ use tokio::{
 use xove_core::{
     api::Api,
     live::Core,
+    now::{Link, Now},
+    room::Code,
     sharing::{Choice, Mode, Quality},
 };
 use xove_design::ToastLine;
@@ -117,6 +119,7 @@ pub fn connect(
     follow(stands, move |stand| {
         let Some(window) = here.upgrade() else { return };
         show(&window, *stand);
+        crate::watch::sharing(matches!(stand, Stand::Live(..)));
         let Stand::Live(Source::Screen(screen), _) = *stand else {
             looks.stop();
             return;
@@ -139,6 +142,24 @@ fn cover(window: &AppWindow, feeds: &Feeds, screen: ScreenId) {
     let covered = frame.is_none_or(|frame| is_seen_on(frame.address(), screen));
     feeds.cover_mine(Source::Screen(screen), covered);
     Sharing::get(window).set_covered(covered);
+}
+
+/// Xovê crashed while I shared in this room, and I'm on my way back into it. The window says it once I can share again.
+/// Anywhere else it would be about something long gone, so with another room, or none, it's forgotten.
+pub async fn says_it_ended(mut news: watch::Receiver<Now>, window: Weak<AppWindow>, room: Code) {
+    let set = |ended| {
+        if let Some(window) = window.upgrade() {
+            Sharing::get(&window).set_ended(ended);
+        }
+    };
+    set(true);
+    // Going in may still be on its way to the news.
+    let gone = |now: &Now| now.link == Link::SignedOut;
+    let _ = news.wait_for(|now| now.wants.is_some() || gone(now)).await;
+    let _ = news
+        .wait_for(|now| now.wants.as_ref() != Some(&room) || gone(now))
+        .await;
+    set(false);
 }
 
 /// Tells the window each change, on its own thread.
@@ -165,6 +186,10 @@ async fn say_all(mut said: mpsc::UnboundedReceiver<Say>, toasts: ToastLine) {
 
 fn show(window: &AppWindow, stand: Stand) {
     let sharing = Sharing::get(window);
+    if stand != Stand::Not {
+        // I shared again before it was said that the last one ended.
+        sharing.set_ended(false);
+    }
     sharing.set_stand(match stand {
         Stand::Not => SharingStand::None,
         Stand::Starting => SharingStand::Starting,

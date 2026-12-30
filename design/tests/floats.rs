@@ -489,6 +489,41 @@ fn a_dialog_waits_for_the_open_menu_and_keeps_the_keyboard() {
 }
 
 #[test]
+fn an_open_dialog_follows_the_window_in_the_same_moment() {
+    let open = Open::new();
+    open.window.invoke_open_dialog();
+    open.settle();
+    for (width, height) in [(1920.0, 1080.0), (1280.0, 720.0), (900.0, 500.0)] {
+        let size = LogicalSize::new(width, height);
+        open.window.window().set_size(size);
+        open.window.window().dispatch_event(WindowEvent::Resized { size });
+        // Before any time goes by: a picture later it would already lag behind the window's edge.
+        let (x, y, wide, tall) = open.panel(DIALOG);
+        let middle = (x + wide / 2.0, y + tall / 2.0);
+        assert_eq!(middle, (width / 2.0, height / 2.0), "{width}");
+        open.settle();
+        // What was outside before is the dialog's outside now.
+        open.click_at(
+            LogicalPosition::new(width - 5.0, height - 5.0),
+            PointerEventButton::Left,
+        );
+        assert_eq!((open.popups(), open.did()), (0, vec!["cancelled".to_owned()]));
+        open.window.invoke_open_dialog();
+        open.settle();
+    }
+}
+
+#[test]
+fn a_dialog_keeps_its_distance_from_a_narrow_windows_edges() {
+    let open = Open::new();
+    open.size(400.0, 720.0);
+    open.window.invoke_open_dialog();
+    open.settle();
+    let (x, _, wide, _) = open.panel(DIALOG);
+    assert_eq!((x, wide), (24.0, 352.0));
+}
+
+#[test]
 fn a_screen_reader_is_told_what_a_dialog_asks() {
     let open = Open::new();
     open.window.invoke_open_dialog();

@@ -158,6 +158,8 @@ pub struct Now {
     pub told: Vec<(u32, Tell)>,
     /// The room I chose here, and want to be in.
     pub wants: Option<Code>,
+    /// The room I was in here when I chose that one. It's still mine until the API lets me into the other.
+    pub before: Option<Code>,
     /// The room the API has me in, which another Xovê of mine may have chosen. `seat` and `room` are about it.
     pub at: Option<Code>,
     pub seat: Seat,
@@ -351,6 +353,13 @@ impl Now {
             .as_ref()
             .filter(|room| self.at.as_ref() == Some(room) && self.seat == Seat::In)
             .filter(|room| self.leaving.as_ref() != Some(room))
+    }
+
+    /// The room I have a seat in here. While I change to another one it's still the last one, until the API lets me in.
+    pub fn mine(&self) -> Option<&Code> {
+        let at = self.at.as_ref().filter(|_| self.seat == Seat::In);
+        // Another Xovê of mine may be in the one I'm in.
+        at.filter(|_| self.wants.is_some() && [&self.wants, &self.before].contains(&&self.at))
     }
 
     /// The banner as the API has it after I changed it. Nothing comes to say so.

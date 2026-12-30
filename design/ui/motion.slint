@@ -24,6 +24,38 @@ export component Stays inherits Fades {
     if !root.on && root.there: TouchArea { }
 }
 
+// A list whose rows are all as tall, as `ListRow`s. It has room for a new one at once, and closes over one that's gone.
+export component ListRows inherits Rectangle {
+    in property <int> many;
+    in property <length> tall;
+    private property <float> places: root.many;
+    animate places { duration: Motion.glide; easing: ease-out-quart; }
+    height: max(root.many, root.places) * root.tall;
+}
+
+// One of them. It fades in, glides when its place is another, and fades out where it is once it leaves: from then on it
+// can't be pressed. What's in it that the keyboard reaches is turned off by whoever puts it there.
+export component ListRow inherits Rectangle {
+    in property <int> index;
+    in property <length> tall;
+    in property <bool> leaves;
+    // In rows and not in pixels, so nothing glides because the window changes size.
+    private property <float> place: root.index;
+    animate place { duration: Motion.glide; easing: ease-out-quart; }
+    private property <float> came: 0;
+    animate came { duration: Motion.touch; easing: ease-out; }
+    private property <float> stays: root.leaves ? 0 : 1;
+    animate stays { duration: Motion.leave; easing: ease-out; }
+    init => { root.came = 1; }
+    x: 0;
+    y: root.place * root.tall;
+    width: 100%;
+    height: root.tall;
+    opacity: root.came * root.stays;
+    @children
+    if root.leaves: TouchArea { }
+}
+
 // The highlight of a list: it glides from one row to the next. The first time, it just fades in where it's needed.
 export component Mark inherits Rectangle {
     in property <bool> on;
