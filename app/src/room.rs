@@ -1213,7 +1213,11 @@ impl Inside {
             }
             changed
         });
-        if let Some(room) = state.room.clone().filter(|_| state.now.link == Link::Live) {
+        if let Some(room) = state
+            .room
+            .clone()
+            .filter(|_| state.now.link == Link::Live && !state.now.unconfirmed)
+        {
             let watch = (room, state.main().cloned());
             if state.told.as_ref() != Some(&watch) {
                 state.told = Some(watch.clone());
