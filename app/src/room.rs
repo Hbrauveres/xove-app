@@ -107,6 +107,21 @@ struct Models {
 /// What the API is told: the room I'm in, and what's on my stage there.
 type Told = (Code, Option<Which>);
 
+/// How long nothing has to play before the API hears it: another stream takes a moment to come.
+const STILL: Duration = Duration::from_secs(1);
+
+/// What the API has to hear now, if anything. Only a video that plays here is watched.
+fn news(last: Option<&Told>, now: Told, quiet: &mut Option<Instant>, at: Instant) -> Option<Told> {
+    if now.1.is_some() {
+        *quiet = None;
+    } else if last.is_some_and(|(room, what)| *room == now.0 && what.is_some())
+        && at.duration_since(*quiet.get_or_insert(at)) < STILL
+    {
+        return None;
+    }
+    (last != Some(&now)).then_some(now)
+}
+
 /// The places of the streams, in the screen's points.
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
 struct Places {
@@ -148,6 +163,8 @@ struct State {
     next_places: Places,
     /// What the API was told, and on which connection.
     told: Option<Told>,
+    /// Since when nothing of what it was told plays.
+    quiet: Option<Instant>,
     /// When the seat that's held for me is gone.
     held: Option<Instant>,
 }
@@ -587,11 +604,11 @@ impl Inside {
                     .map(|room| self.0.chosen.borrow().of(state.whose.as_deref(), room));
                 state.view = View::with_mine(mine.unwrap_or_default());
                 state.room = room;
-                state.told = None;
+                (state.told, state.quiet) = (None, None);
             }
             if now.link != Link::Live {
                 // It may not have heard, and forgets it when it starts again.
-                state.told = None;
+                (state.told, state.quiet) = (None, None);
             }
             match now.seat {
                 Seat::Offered { seconds } if state.now.seat != now.seat => {
@@ -1359,10 +1376,21 @@ impl Inside {
             .clone()
             .filter(|_| state.now.link == Link::Live && !state.now.unconfirmed)
         {
-            let watch = (room, state.main().cloned());
-            if state.told.as_ref() != Some(&watch) {
-                state.told = Some(watch.clone());
-                let _ = self.0.tell.send(watch);
+            let mine = |which: &Which| which.code == state.my_code();
+            let plays = state
+                .main()
+                .filter(|which| mine(which) || self.0.screen.size(which).is_some())
+                .cloned();
+            let news = news(
+                state.told.as_ref(),
+                (room, plays),
+                &mut state.quiet,
+                Instant::now(),
+            );
+            if let Some(news) = news {
+                state.quiet = None;
+                state.told = Some(news.clone());
+                let _ = self.0.tell.send(news);
             }
         }
     }
@@ -1372,6 +1400,7 @@ impl Inside {
         let outside = state.outside.room.as_ref();
         let needed = !state.streams().is_empty()
             || state.held.is_some()
+            || state.quiet.is_some()
             || outside.is_some_and(|room| !room.streams.is_empty());
         if !needed {
             self.0.ticks.stop();
@@ -1493,6 +1522,7 @@ impl State {
             places: Places::default(),
             next_places: Places::default(),
             told: None,
+            quiet: None,
             held: None,
         }
     }

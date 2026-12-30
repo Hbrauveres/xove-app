@@ -2,7 +2,10 @@ use super::*;
 use crate::{
     made_up,
     rooms::tests::{press, room, window},
-    streams::{Feeds, feed::tests::unknown},
+    streams::{
+        Feeds,
+        feed::tests::{grey, unknown},
+    },
 };
 use i_slint_backend_testing::{AccessibleRole, ElementHandle, mock_elapsed_time};
 use slint::platform::{PointerEventButton, WindowEvent};
@@ -613,6 +616,8 @@ fn the_api_hears_what_i_watch_and_again_after_a_cut() {
         }
         panic!("never: {times}, {last}");
     };
+    grey(&room.feeds, &which("BIA screen").unwrap(), [16, 9]);
+    grey(&room.feeds, &which("LEO camera").unwrap(), [16, 9]);
     room.show(&now);
     room.show(&now);
     hears(1, "BIA");
@@ -624,6 +629,58 @@ fn the_api_hears_what_i_watch_and_again_after_a_cut() {
     now.link = Link::Live;
     room.show(&now);
     hears(3, "LEO");
+}
+
+#[test]
+fn nobody_hears_that_i_watch_what_never_got_here() {
+    let room = Watched::new();
+    let bia = which("BIA screen");
+    let told = || {
+        room.inside
+            .0
+            .state
+            .borrow()
+            .told
+            .clone()
+            .and_then(|(_, what)| what)
+    };
+    room.show(&now("BIA screen", &["BIA"]));
+    settle();
+    assert_eq!(told(), None, "nothing of it came");
+    grey(&room.feeds, bia.as_ref().unwrap(), [16, 9]);
+    // It's looked at each second.
+    settle();
+    settle();
+    assert_eq!(told(), bia);
+}
+
+#[test]
+fn what_stops_playing_is_told_only_when_nothing_takes_its_place() {
+    let (bia, leo) = (which("BIA screen"), which("LEO camera"));
+    let told = |what: &Option<Which>| Some(("SOFA".to_owned(), what.clone()));
+    let (began, mut quiet) = (Instant::now(), None);
+    let at = |ms| began + Duration::from_millis(ms);
+    let mut hears = |last: &Option<Told>, now: &Option<Which>, ms| {
+        news(last.as_ref(), told(now).unwrap(), &mut quiet, at(ms))
+    };
+    assert_eq!(
+        hears(&None, &None, 0),
+        told(&None),
+        "a new connection hears it at once"
+    );
+    assert_eq!(hears(&told(&None), &bia, 0), told(&bia));
+    assert_eq!(hears(&told(&bia), &bia, 100), None);
+    assert_eq!(hears(&told(&bia), &None, 200), None);
+    assert_eq!(hears(&told(&bia), &leo, 900), told(&leo), "the other one came");
+    assert_eq!(hears(&told(&leo), &None, 1300), None, "it counts from now");
+    assert_eq!(hears(&told(&leo), &None, 2299), None);
+    assert_eq!(hears(&told(&leo), &None, 2300), told(&None));
+    let other = Some(("GAMES".to_owned(), leo));
+    assert_eq!(
+        hears(&other, &None, 2400),
+        told(&None),
+        "another room doesn't wait"
+    );
 }
 
 /// Where something is, and how big.
@@ -1520,6 +1577,7 @@ async fn what_i_watch_is_said_again_until_it_arrives() {
 fn what_i_watch_waits_for_a_seat_the_api_lost() {
     let room = Watched::new();
     let mut now = now("BIA screen", &["BIA"]);
+    grey(&room.feeds, &which("BIA screen").unwrap(), [16, 9]);
     let told = || room.inside.0.state.borrow().told.clone();
     room.show(&now);
     assert!(told().is_some());

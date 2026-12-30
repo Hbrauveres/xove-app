@@ -70,6 +70,7 @@ Choosing a room shows its page without going in; "Join room" there does. Home, o
 What is shown and heard is decided in `core/`, as plain functions: who is where (`people.rs`), what is on the stage or side by side (`view.rs`), how big each tile is (`tiles.rs`), which of a screen's two tracks to ask for (`quality.rs`) and how loud each sound is (`hearing.rs`). `app/src/room.rs` takes the news and the presses there, and fills the window.
 
 - **Only what shows is downloaded,** at the size it shows. The window says how big each place is; `app/src/streams/orders.rs` compares what is wanted with what was asked for. On Home, or minimized, no video comes, and the sound goes on.
+- **The others see that I watch someone only once their video plays here,** and no longer when nothing has played for a second.
 - **Two Direct3Ds share each picture** (`card.rs`): 11 writes it and 12 draws it. Before 11 writes over one, 12 has read it and given it back in the common state (`take_back`). When Windows takes the card away, the app ends at once and opens again in the same room.
 - **The graphics card decodes the video,** and it never passes through the processor's memory. LiveKit's library hands it over still encoded (`vendor/`), Windows' own decoder opens it on a thread of its own (`decoder.rs`), and `card.rs` brings each picture to the card's device that draws the window. Without a graphics card the processor does both.
 - **A broken video never closes the app:** its decoder starts again and asks for a whole picture. A size over 8192 isn't opened.
