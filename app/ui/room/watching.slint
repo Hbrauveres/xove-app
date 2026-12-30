@@ -1,5 +1,5 @@
 // What the room's screen shows, and what it asks for. The sizes are those of the drawings at 1280 by 720.
-import { Sizes, Space } from "@design";
+import { App, Sizes, Space } from "@design";
 
 export struct RoomPerson {
     code: string,
@@ -126,6 +126,8 @@ export global Watching {
     in property <bool> many;
     in property <[SmallStream]> small;
     in property <[Moving]> small-moving;
+    // How many of them have another one behind.
+    in property <int> behinds;
     // The one being taken off the stage, and the small one being brought over it. It may end meanwhile: then it's no
     // longer here.
     in-out property <string> taken;
@@ -159,6 +161,15 @@ export global Watching {
     // They start this much later: one that ended goes first.
     in property <duration> glides-after;
     in-out property <bool> filled;
+
+    // How much smaller the row is than it would be, for this many to fit in this much. It keeps its shape.
+    public pure function row-part(count: float, behinds: int, space: length) -> float {
+        min(1, space / max(1px, (count * RoomSizes.small-wide + max(0, count - 1) * RoomSizes.small-gap + behinds * RoomSizes.small-behind) * App.part))
+    }
+    // Where it begins: in the middle of all there is, or as near to it as what's beside it leaves.
+    public pure function row-left(wide: length, space: length, all: length) -> length {
+        max(0px, min((all - wide) / 2, space - wide))
+    }
 
     callback pick(id: string);
     callback add(id: string);

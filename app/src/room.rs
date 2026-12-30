@@ -740,6 +740,7 @@ impl Inside {
         if !small.iter().any(|row| row.id == brought) {
             watching.set_brought("".into());
         }
+        watching.set_behinds(small.iter().filter(|row| !row.behind.is_empty()).count() as i32);
         side_by_side(&models.small, &models.small_moving, small);
 
         // From outside there's only what they say over the stage.

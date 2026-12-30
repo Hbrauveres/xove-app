@@ -25,7 +25,7 @@ component Small inherits Rectangle {
         }
     }
     callback is-over(name: string);
-    private property <float> part: App.part;
+    in property <float> part;
     private property <bool> mine: root.stream.code == Watching.me.code;
     private property <string> their: root.mine ? (root.stream.camera ? @tr("Your camera") : @tr("Your screen")) : root.stream.camera ? @tr("{}'s camera", root.stream.name) : @tr("{}'s screen", root.stream.name);
     // The same, inside a line.
@@ -142,6 +142,7 @@ component Small inherits Rectangle {
         sound := Sound {
             visible: !root.mine;
             x: 0;
+            part: root.part;
             tall: RoomSizes.pill-small;
             long: RoomSizes.volume-small;
             id: root.stream.id;
@@ -151,17 +152,18 @@ component Small inherits Rectangle {
         }
         Glass {
             x: parent.width - self.width;
+            part: root.part;
             tall: RoomSizes.pill-small;
             width: right.preferred-width;
             right := HorizontalLayout {
                 padding: Space.hair * root.part;
                 spacing: root.stream.behind != "" ? Space.hair * root.part : 0px;
-                swap := RoundButton { visible: root.stream.behind != ""; width: root.stream.behind != "" ? self.size * root.part : 0px; size: RoomSizes.pill-small-face; icon-size: Sizes.icon-small; icon: Icons.swap; name: root.stream.camera ? @tr("Watch {}'s screen", root.stream.name) : @tr("Watch {}'s camera", root.stream.name); clicked => {
+                swap := RoundButton { part: root.part; visible: root.stream.behind != ""; width: root.stream.behind != "" ? self.size * root.part : 0px; size: RoomSizes.pill-small-face; icon-size: Sizes.icon-small; icon: Icons.swap; name: root.stream.camera ? @tr("Watch {}'s screen", root.stream.name) : @tr("Watch {}'s camera", root.stream.name); clicked => {
                         if !Pressed.again {
                             Watching.pick(root.stream.behind);
                         }
                     }  }
-                many := RoundButton { size: RoomSizes.pill-small-face; icon-size: Sizes.icon-small; icon: Icons.tiles; name: Watching.many ? @tr("Add {} to multi-view", root.inside) : @tr("Watch {} side by side with the stage", root.inside); clicked => { Watching.add(root.stream.id); } }
+                many := RoundButton { part: root.part; size: RoomSizes.pill-small-face; icon-size: Sizes.icon-small; icon: Icons.tiles; name: Watching.many ? @tr("Add {} to multi-view", root.inside) : @tr("Watch {} side by side with the stage", root.inside); clicked => { Watching.add(root.stream.id); } }
             }
         }
     }
@@ -171,15 +173,16 @@ component Small inherits Rectangle {
 component Awaits inherits Rectangle {
     // It's over the row.
     in property <bool> over;
-    private property <length> corner: RoomSizes.tile-corner * App.part;
-    width: RoomSizes.small-wide * App.part;
-    height: RoomSizes.small-tall * App.part;
+    in property <float> part;
+    private property <length> corner: RoomSizes.tile-corner * root.part;
+    width: RoomSizes.small-wide * root.part;
+    height: RoomSizes.small-tall * root.part;
     border-radius: root.corner;
     background: Colours.panel.with-alpha(root.over ? 1 : 0.5);
     accessible-role: text;
     accessible-label: @tr("Drop here");
     animate background { duration: Motion.touch; }
-    Words { text: @tr("Drop here"); style: Type.sized(Type.badge, App.part); color: root.over ? Colours.text : Colours.text-mid; }
+    Words { text: @tr("Drop here"); style: Type.sized(Type.badge, root.part); color: root.over ? Colours.text : Colours.text-mid; }
     Dashes { corner: root.corner; ink: root.over ? Colours.text : Colours.text-muted; animate ink { duration: Motion.touch; } }
 }
 
@@ -208,13 +211,16 @@ export component Previews inherits Rectangle {
     private property <length> one: RoomSizes.small-wide * root.part;
     // Of the one that's over the stage.
     out property <string> over-name;
-    private property <float> part: App.part;
+    // How wide the row can be: what's at its right isn't covered. With too many for it, all of them are smaller.
+    in property <length> space;
+    out property <float> part: App.part * Watching.row-part(Watching.small.length + root.open, Watching.behinds, root.space);
     accessible-role: groupbox;
     accessible-label: @tr("Streams");
     row := HorizontalLayout {
-        x: max(0px, (parent.width - self.preferred-width) / 2);
+        x: Watching.row-left(self.preferred-width, root.space, parent.width);
         width: self.preferred-width;
-        y: parent.height - self.height;
+        // Smaller, they stay on the middle line of the switch.
+        y: parent.height - self.height - RoomSizes.small-tall * (App.part - root.part) / 2;
         height: self.preferred-height;
         for stream[index] in Watching.small: Rectangle {
             private property <length> before: index > 0 ? root.gap : 0px;
@@ -226,10 +232,12 @@ export component Previews inherits Rectangle {
                 y: parent.height - self.height;
                 opacity: root.open;
                 over: root.over-place;
+                part: root.part;
             }
             small := Small {
                 x: parent.before + parent.aside;
                 y: parent.height - self.height;
+                part: root.part;
                 joined: root.wanted && root.place.joins && index == root.place.at;
                 joins-now: root.over-place;
                 stream: stream;
@@ -248,6 +256,7 @@ export component Previews inherits Rectangle {
                 y: parent.height - self.height;
                 opacity: root.open;
                 over: root.over-place;
+                part: root.part;
             }
         }
     }

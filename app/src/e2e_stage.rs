@@ -645,9 +645,26 @@ fn row_is_clear_of_the_switch(wide: f32, tall: f32) {
 }
 
 #[test]
-#[ignore = "to fix: STAGE-F4"]
 fn five_small_ones_are_clear_of_the_switch_in_the_smallest_window() {
     row_is_clear_of_the_switch(1280.0, 720.0);
+}
+
+#[test]
+fn a_row_with_less_room_is_smaller_on_the_same_line_and_asked_for_at_that_size() {
+    let all = "BIA screen,LEO camera,RAFA screen,GIL screen,ANA screen,DAVI screen";
+    let room = room(all, &["BIA", "LEO", "RAFA", "GIL", "ANA", "DAVI"]);
+    let [_, y, wide, tall] = place(&room.window, "Watch Leo's camera");
+    assert!(
+        wide < 160.0 && (wide / tall - 16.0 / 9.0).abs() < 0.01,
+        "{wide} {tall}"
+    );
+    let [_, top, _, high] = place(&room.window, "One stream");
+    assert!((y + tall / 2.0 - top - high / 2.0).abs() < 1.0);
+    let small = room.sizes()[1].2;
+    assert!((small[0] as f32 - wide).abs() <= 1.0 && (small[1] as f32 - tall).abs() <= 1.0);
+    // With fewer they are as big as ever.
+    room.show(&now("BIA screen,LEO camera,RAFA screen", &PEOPLE));
+    assert_eq!(place(&room.window, "Watch Leo's camera")[2], 160.0);
 }
 
 #[test]
@@ -1174,7 +1191,6 @@ fn two_quick_clicks_beside_a_tall_stream_fill_the_screen_too() {
 }
 
 #[test]
-#[ignore = "to fix: STAGE-F4"]
 fn the_row_and_the_switch_in_every_size() {
     let all = [
         "BIA screen",
