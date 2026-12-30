@@ -43,6 +43,8 @@ const VALUES: usize = NUMBERS_FIRST + PRESSES * 4;
 
 /// This computer has a graphics card for Direct3D 12. Without one Windows draws as a card would, on the processor, and a
 /// single picture of the window takes a second. `WGPU_ADAPTER_NAME` picks one by its name, as it does for Slint.
+///
+/// Windows' own drawing says it's software, but not where it stands in for a card whose driver is missing or broken.
 #[cfg(windows)]
 pub fn has_graphics_card() -> bool {
     use windows::Win32::Graphics::{
@@ -65,7 +67,8 @@ pub fn has_graphics_card() -> bool {
             return false;
         };
         let called = String::from_utf16_lossy(&about.Description).to_lowercase();
-        let by_hand = about.Flags & DXGI_ADAPTER_FLAG_SOFTWARE.0 as u32 != 0;
+        let by_hand =
+            about.Flags & DXGI_ADAPTER_FLAG_SOFTWARE.0 as u32 != 0 || is_windows_own(about.VendorId, &called);
         // SAFETY: with nowhere to put it nothing is made: it only says whether it could be.
         let draws = || unsafe {
             D3D12CreateDevice(
@@ -76,6 +79,12 @@ pub fn has_graphics_card() -> bool {
         };
         !by_hand && called.contains(&name) && draws().is_ok()
     })
+}
+
+/// Microsoft makes no graphics cards: what has its number, or this name, is Windows drawing on the processor.
+#[cfg(any(windows, test))]
+fn is_windows_own(maker: u32, called: &str) -> bool {
+    maker == 0x1414 || called.trim_end_matches('\0') == "microsoft basic render driver"
 }
 
 /// Only Windows is asked: the app runs nowhere else.
@@ -471,6 +480,14 @@ fn part_of(ground: u32) -> [f32; 2] {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn windows_own_drawing_is_no_graphics_card() {
+        assert!(is_windows_own(0x1414, "any"));
+        // The name comes with the empty places after it.
+        assert!(is_windows_own(0, "microsoft basic render driver\0\0"));
+        assert!(!is_windows_own(0x1002, "amd radeon rx 9070 xt\0"));
+    }
 
     #[test]
     fn each_time_its_another_part_of_the_cloth() {
