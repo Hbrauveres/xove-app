@@ -47,11 +47,6 @@ component Pieces inherits HorizontalLayout {
             Middle { Button { text: "Join now"; kind: ButtonKind.main; big: true; } }
         }
         Group {
-            name: "Share";
-            Middle { Button { text: "Screen"; kind: ButtonKind.live; } }
-            Middle { IconButton { icon: Icons.go-live; name: "Share my screen"; kind: IconButtonKind.live; } }
-        }
-        Group {
             name: "Icon button";
             Middle { IconButton { icon: Icons.chevron-left; name: "Back"; kind: IconButtonKind.plain; } }
             Middle { mic := IconButton { icon: Icons.mic; name: "Mic"; can-be-on: true; on: true; clicked => { mic.on = !mic.on; } } }
@@ -200,12 +195,10 @@ component InEveryState inherits HorizontalLayout {
         StateRow { name: "Button, main"; for s in States.each: Cell { Button { text: "Save"; kind: ButtonKind.main; pose: s.pose; off: s.off; } } }
         StateRow { name: "Button, big"; for s in States.each: Cell { Button { text: "Join now"; kind: ButtonKind.main; big: true; pose: s.pose; off: s.off; } } }
         StateRow { name: "Button, plain"; for s in States.each: Cell { Button { text: "Cancel"; pose: s.pose; off: s.off; } } }
-        StateRow { name: "Button, share"; for s in States.each: Cell { Button { text: "Screen"; kind: ButtonKind.live; pose: s.pose; off: s.off; } } }
         StateRow { name: "Icon button, clear"; for s in States.each: Cell { IconButton { name: "Settings"; pose: s.pose; off: s.off; } } }
         StateRow { name: "Icon button, plain"; for s in States.each: Cell { IconButton { name: "Back"; icon: Icons.chevron-left; kind: IconButtonKind.plain; pose: s.pose; off: s.off; } } }
         StateRow { name: "Icon button, on"; for s in States.each: Cell { IconButton { name: "Mic"; icon: Icons.mic; can-be-on: true; on: true; pose: s.pose; off: s.off; } } }
         StateRow { name: "Icon button, square"; for s in States.each: Cell { IconButton { name: "Chat tools"; icon: Icons.tiles; kind: IconButtonKind.square; pose: s.pose; off: s.off; } } }
-        StateRow { name: "Icon button, share"; for s in States.each: Cell { IconButton { name: "Share"; icon: Icons.go-live; kind: IconButtonKind.live; pose: s.pose; off: s.off; } } }
         StateRow { name: "Dismiss"; for s in States.each: Cell { Dismiss { name: "Dismiss"; pose: s.pose; off: s.off; } } }
         StateRow { name: "Pill"; for s in States.each: Cell { Pill { text: "Remove"; pose: s.pose; off: s.off; } } }
         StateRow { name: "Pill, on"; for s in States.each: Cell { Pill { text: "Chat"; can-be-on: true; on: true; pose: s.pose; off: s.off; } } }

@@ -282,6 +282,22 @@ Tab goes through the pieces in reading order. Space and Enter press; the menu ke
 
 Every piece says what it is, its name and its state. The words and icons inside it are silent, so it's heard once. An icon button has no words, so it takes a `name`. The name also shows beside it (`Hint`, `HintView`) after half a second of the mouse at rest, or with the keyboard on it. A press puts it away. One of a list says whose it is, starting with its own words: "Remove" is heard as "Remove Rafa". The window's own buttons say so too: "Close window". A toggle tells Windows it's a button that's on or off, as Windows' own do: Slint's `switch` says the keyboard can't reach it. A dialog's explanation and each toast are said out loud when they appear.
 
+## Pieces that wait for their screen
+
+Nothing in the app uses these yet. Each stays for a screen that's planned, and goes if that screen is built without it.
+
+| Piece | Waits for |
+| --- | --- |
+| `Typing` | A room's chat |
+| `Badge` | The bell: how much is new |
+| `NumberField` | Admin's rules: how many rooms, people and streams |
+| `Pick` | Admin's lists, and a room's bans and time-outs: which of them show |
+| `Chip`, `RoomTile` | Admin's rooms and people |
+| `Colours.ok`, `Colours.warning`, `Colours.away` | Someone's status, and who is talking |
+| `Tag`, `Suggestion` | A room's events, after the first release: their tags |
+| `Check` | Roles that a room makes for itself, after the first release |
+| `IconButton`, `square` | The chat's tools, after the first release |
+
 ## Adding a piece
 
 1. Its values go in `tokens.slint`, with a name. A test fails on a colour, text style, size or time written in a piece or in a screen of the app; an exception has its reason beside it (`// own value: …`).
