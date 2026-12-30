@@ -294,7 +294,7 @@ fn a_dialog_asked_for_many_times_is_one_and_answers_once() {
 #[test]
 fn a_question_too_long_for_one_line_goes_on_to_another() {
     let open = Open::new();
-    let mut tall = |asks: &str| {
+    let tall = |asks: &str| {
         open.window.set_asks(asks.into());
         open.window.invoke_ask();
         open.settle();
