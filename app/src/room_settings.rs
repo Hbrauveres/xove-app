@@ -845,7 +845,7 @@ pub mod tests {
 
             // Deleting waits for the name, exactly.
             settings_of("MINE", SettingsPage::General);
-            press(&window, "Delete the room…").await;
+            press(&window, "Delete the room").await;
             until("the question", || there(&window, "Delete MINE?")).await;
             assert!(off("Delete room"));
             type_in("Type MINE to confirm", "mine");

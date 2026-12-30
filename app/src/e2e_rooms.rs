@@ -234,7 +234,7 @@ fn enter_makes_a_room_once_however_often_its_pressed() {
     xove.key(Key::Return);
     xove.key(Key::Return);
     assert_eq!(times.get(), 1);
-    assert!(xove.off("Create") && xove.off("Cancel") && xove.off("Close"));
+    assert!(xove.off("Creating") && xove.off("Cancel") && xove.off("Close"));
 }
 
 #[test]
@@ -366,7 +366,7 @@ fn the_card_says_where_i_stand_and_what_i_can_do() {
             GateStep::Door,
             "Sofa is private",
             "Access requires approval from the room's moderators.",
-            "Request access",
+            "Ask to join",
         ),
         (
             GateStep::Waiting,
@@ -393,7 +393,7 @@ fn the_card_says_where_i_stand_and_what_i_can_do() {
             xove.there(title) && xove.there(line) && xove.there("Back to Home"),
             "{title}"
         );
-        for name in ["Open room", "Request access"] {
+        for name in ["Open room", "Ask to join"] {
             assert_eq!(xove.there(name), name == button, "{title}: {name}");
         }
     }
@@ -555,7 +555,7 @@ fn save_and_cancel_are_there_only_with_something_to_save() {
     assert_eq!(times.get(), 1);
     settings.set_saving(true);
     settle();
-    assert!(xove.off("Save") && xove.off("The room's name") && xove.off("Ask to join"));
+    assert!(xove.off("Saving") && xove.off("The room's name") && xove.off("Ask to join"));
 }
 
 #[test]
@@ -615,7 +615,6 @@ fn every_way_out_of_general_asks_about_what_isnt_saved() {
 }
 
 #[test]
-#[ignore = "to fix: ROOMS-F12"]
 fn taking_a_rooms_picture_away_asks_first_as_my_own_does() {
     let xove = Xove::new(vec![mine("ONE", Role::Owner)]);
     let (times, count) = counts();
@@ -628,8 +627,12 @@ fn taking_a_rooms_picture_away_asks_first_as_my_own_does() {
     });
     settle();
     xove.press("Change the room's picture");
-    xove.press("Remove the picture");
+    xove.press("Remove the room's picture");
+    settle();
     assert_eq!(times.get(), 0);
+    assert!(xove.there("Remove the room's picture?"));
+    xove.press("Remove");
+    assert_eq!(times.get(), 1);
 }
 
 #[test]
@@ -638,7 +641,7 @@ fn a_room_is_deleted_only_by_its_exact_name_and_once() {
     let (times, count) = counts();
     xove.window.on_delete_room(count);
     xove.general("Sofá");
-    xove.press("Delete the room…");
+    xove.press("Delete the room");
     for wrong in ["", "Sofa", "sofá", "Sofá "] {
         xove.write("Type Sofá to confirm", wrong);
         xove.key(Key::Return);
@@ -650,7 +653,7 @@ fn a_room_is_deleted_only_by_its_exact_name_and_once() {
     delete.invoke_accessible_default_action();
     settle();
     assert_eq!(times.get(), 1);
-    xove.press("Delete the room…");
+    xove.press("Delete the room");
     assert!(xove.off("Delete room"), "nothing is left written");
 }
 
@@ -658,7 +661,7 @@ fn a_room_is_deleted_only_by_its_exact_name_and_once() {
 fn whoever_is_no_longer_the_owner_loses_the_page_and_its_question() {
     let xove = Xove::new(vec![mine("ONE", Role::Owner)]);
     xove.general("ONE");
-    xove.press("Delete the room…");
+    xove.press("Delete the room");
     assert!(xove.there("Delete ONE?"));
     xove.news(|now| now.rooms[0].role = Role::Member);
     assert!(!xove.there("Delete ONE?"));
@@ -858,7 +861,7 @@ fn a_question_about_a_room_with_a_long_name_is_whole() {
     let name = "Sexta-feira de filmes e jogos";
     let xove = Xove::new(vec![mine(name, Role::Owner)]);
     xove.general(name);
-    xove.press("Delete the room…");
+    xove.press("Delete the room");
     let title = ElementHandle::find_by_element_id(&xove.window, "Dialog::question");
     let title = title.map(|one| one.size()).next().unwrap();
     assert!(title.width >= 337.0 || title.height > 30.0, "{title:?}");
@@ -875,7 +878,7 @@ fn an_invite_by_someone_else_can_be_revoked_but_not_copied() {
         code: code.into(),
         link: link.into(),
         by: "W".repeat(32).into(),
-        says: "Expires in 24 hours".into(),
+        says: "Expires in 1 day".into(),
         ..Default::default()
     };
     let before = all(&xove.window, "Copy link").count();

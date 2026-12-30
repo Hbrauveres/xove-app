@@ -140,7 +140,7 @@ async fn say(toasts: ToastLine, mut words: UnboundedReceiver<&'static str>, mut 
                     (now.link, now.session_ended)
                 };
                 if now == Link::SignedOut && link != now && ended {
-                    toasts.warning("Your session ended. Sign in again");
+                    toasts.warning("Your session ended. Sign in again.");
                 }
                 link = now;
             }
@@ -150,11 +150,11 @@ async fn say(toasts: ToastLine, mut words: UnboundedReceiver<&'static str>, mut 
 
 pub fn words_for(why: Failed) -> &'static str {
     match why {
-        Failed::NotCompleted => "Sign-in was not completed",
-        Failed::EmailNotVerified => "This Google account's email is not verified",
-        Failed::TooLate => "Sign-in took too long",
-        Failed::TooManyTries => "Too many tries. Try again in a minute",
-        Failed::NotReached => "No connection. Try again",
+        Failed::NotCompleted => "Sign-in was not completed.",
+        Failed::EmailNotVerified => "This Google account's email is not verified.",
+        Failed::TooLate => "Sign-in took too long.",
+        Failed::TooManyTries => crate::join::TOO_MANY,
+        Failed::NotReached => "No connection. Try again.",
     }
 }
 

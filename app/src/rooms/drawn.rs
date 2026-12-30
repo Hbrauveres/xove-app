@@ -387,7 +387,7 @@ fn pictures_of_rooms() {
                 match name {
                     "title" => press(window, "Sofá, room menu"),
                     "create" => window.invoke_ask_for_room(),
-                    "delete" => press(window, "Delete the room…"),
+                    "delete" => press(window, "Delete the room"),
                     "add" => press(window, "Add a room"),
                     "enter" => window.invoke_ask_for_code(),
                     "invite" => {

@@ -67,7 +67,7 @@ export component RoomPage inherits Rectangle {
     private property <Entry> invite: { id: "invite", text: @tr("Invite people"), icon: Icons.invite };
     private property <Entry> open-settings: { id: "settings", text: @tr("Room settings"), icon: Icons.settings, note: root.asks > 0 ? @tr("{} waiting", root.asks) : "" };
     private property <Entry> star: { id: "favorite", text: root.favorite ? @tr("Remove from favorites") : @tr("Add to favorites"), icon: root.favorite ? Icons.star-solid : Icons.star, line: root.may-invite };
-    private property <Entry> out-of-it: { id: "leave", text: @tr("Leave room…"), icon: Icons.sign-out, bad: true, line: true };
+    private property <Entry> out-of-it: { id: "leave", text: @tr("Leave room…"), icon: Icons.leave, bad: true, line: true };
     private property <[Entry]> entries: root.may-settings ? [root.invite, root.open-settings, root.star]
         : root.may-invite ? [root.invite, root.open-settings, root.star, root.out-of-it]
         : [root.star, root.out-of-it];

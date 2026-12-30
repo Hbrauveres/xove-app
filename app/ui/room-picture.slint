@@ -67,7 +67,7 @@ export component PlaceRoomPicture inherits VerticalLayout {
         IconButton { name: @tr("Zoom in"); icon: Icons.zoom-in; off: !root.free || !root.filled || RoomPicture.zoom >= RoomPicture.most; clicked => { RoomPicture.zoom-to(RoomPicture.zoom + 0.2); } }
         VerticalLayout {
             alignment: center;
-            Pill { text: root.filled ? @tr("Choose another") : @tr("Choose a picture"); off: !root.free; clicked => { RoomPicture.choose(); } }
+            Pill { text: root.filled ? @tr("Change") : @tr("Choose"); name: root.filled ? @tr("Change the picture") : self.text; off: !root.free; clicked => { RoomPicture.choose(); } }
         }
     }
     Problem { text: RoomPicture.failed; }

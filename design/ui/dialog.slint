@@ -20,6 +20,8 @@ export component Dialog inherits Rectangle {
     // It stays open when it's confirmed, for whoever has to wait for an answer: they close it. Meanwhile it's `busy`.
     in property <bool> waits;
     in property <bool> busy;
+    // What the action says meanwhile, such as "Saving".
+    in property <string> doing;
     // The keyboard starts on the action. If it can't be undone, on Cancel.
     in property <bool> can-be-undone;
     // Whose, or which room, it is about: the letters, and the picture that's there instead when there's one.
@@ -243,6 +245,8 @@ export component Dialog inherits Rectangle {
                                     action := Button {
                                         text: root.action;
                                         kind: root.kind;
+                                        doing: root.doing;
+                                        busy: root.busy;
                                         off: root.action-off || root.busy;
                                         clicked => { root.confirm(); }
                                     }

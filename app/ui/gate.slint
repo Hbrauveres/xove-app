@@ -59,12 +59,14 @@ export component EnterCode inherits Rectangle {
         kind: ButtonKind.main;
         waits: true;
         busy: Gate.looking;
+        doing: @tr("Checking");
         action-off: Gate.written.character-count < 8;
         confirmed => { Gate.look(); }
         VerticalLayout {
             CodeBoxes {
                 name: @tr("Room code");
                 code <=> Gate.written;
+                off: Gate.looking;
                 accepted => { if !dialog.action-off && !Gate.looking { Gate.look(); } }
             }
             Problem { text: Gate.not-found; }
@@ -153,7 +155,7 @@ export component GatePage inherits Rectangle {
                     Button { horizontal-stretch: 1; text: @tr("Back to Home"); kind: root.wrong ? ButtonKind.main : ButtonKind.plain; clicked => { root.home(); } }
                     if Gate.step == GateStep.mine: Button { horizontal-stretch: 1; text: @tr("Open room"); kind: ButtonKind.main; clicked => { Gate.enter-mine(); } }
                     if Gate.step == GateStep.invite: Button { horizontal-stretch: 1; text: @tr("Open room"); kind: ButtonKind.main; off: Gate.busy; clicked => { Gate.go-in(); } }
-                    if Gate.step == GateStep.door: Button { horizontal-stretch: 1; text: @tr("Request access"); kind: ButtonKind.main; off: Gate.busy; clicked => { Gate.ask(); } }
+                    if Gate.step == GateStep.door: Button { horizontal-stretch: 1; text: @tr("Ask to join"); doing: @tr("Sending"); busy: Gate.busy; kind: ButtonKind.main; off: Gate.busy; clicked => { Gate.ask(); } }
                 }
             }
         }

@@ -242,12 +242,12 @@ export component InvitesPage inherits VerticalLayout {
                     lasts := Dropdown {
                         width: Sizes.invite-lasts;
                         name: @tr("Expires in");
-                        options: [@tr("1 hour"), @tr("1 day"), @tr("1 week")];
+                        options: [@tr("1 hour"), @tr("1 day"), @tr("7 days")];
                         chosen: 1;
                         off: Invites.making;
                     }
                 }
-                VerticalLayout { alignment: center; Button { text: @tr("Create invite"); kind: ButtonKind.main; off: Invites.making; clicked => { Invites.make(lasts.chosen); } } }
+                VerticalLayout { alignment: center; Button { text: @tr("Create invite"); doing: @tr("Creating"); busy: Invites.making; kind: ButtonKind.main; off: Invites.making; clicked => { Invites.make(lasts.chosen); } } }
             }
             Problem { text: Invites.failed; }
             Opens {
@@ -258,7 +258,7 @@ export component InvitesPage inherits VerticalLayout {
                     HorizontalLayout {
                         spacing: Space.small;
                         LinkLine { horizontal-stretch: 1; text: root.last-link; }
-                        VerticalLayout { alignment: center; CopyButton { copies: root.last-link; } }
+                        VerticalLayout { alignment: center; CopyButton { text: @tr("Copy link"); copies: root.last-link; } }
                     }
                     Words { text: root.last-about; style: Type.sized(Type.small, App.part); color: Colours.text-muted; horizontal-alignment: left; accessible-role: text; accessible-label: self.text; }
                 }

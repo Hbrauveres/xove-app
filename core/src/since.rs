@@ -35,7 +35,8 @@ pub fn left(then: Timestamp, now: Timestamp) -> String {
         .div_ceil(60);
     let (many, what) = match minutes {
         ..=59 => (minutes, "minute"),
-        60..=1440 => (minutes.div_ceil(60), "hour"),
+        // 24 hours are said as they're chosen: 1 day.
+        60..=1380 => (minutes.div_ceil(60), "hour"),
         _ => (minutes.div_ceil(1440), "day"),
     };
     format!("{many} {what}{}", if many == 1 { "" } else { "s" })
@@ -53,7 +54,7 @@ mod tests {
             ("2026-12-28T12:59:30Z", "1 hour"),
             ("2026-12-28T12:20:00Z", "20 minutes"),
             ("2026-12-28T18:00:00Z", "6 hours"),
-            ("2026-12-29T12:00:00Z", "24 hours"),
+            ("2026-12-29T12:00:00Z", "1 day"),
             ("2027-01-04T11:59:00Z", "7 days"),
         ] {
             assert_eq!(left(then.parse().unwrap(), now), words, "{then}");

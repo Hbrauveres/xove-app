@@ -165,10 +165,10 @@ component General inherits VerticalLayout {
     }
     Row {
         name: @tr("Delete the room");
-        under: @tr("For everyone. This cannot be undone.");
+        under: @tr("For everyone. This can't be undone.");
         HorizontalLayout {
             alignment: start;
-            Button { text: @tr("Delete the room…"); kind: ButtonKind.bad; clicked => { root.asks(Asks.delete); } }
+            Button { text: @tr("Delete the room"); kind: ButtonKind.bad; clicked => { root.asks(Asks.delete); } }
         }
     }
 }
@@ -209,6 +209,7 @@ component Members inherits VerticalLayout {
                     RoleChip {
                         role: one.owner ? @tr("Owner") : one.moderator ? @tr("Moderator") : @tr("Member");
                         name: @tr("{}'s role: {}", one.name, self.role);
+                        crown: one.owner;
                         colour: one.owner ? Colours.owner : one.moderator ? Colours.moderator : Colours.member;
                         off: RoomSettings.busy-with != "";
                         entries: one.owner ? [] : [
@@ -290,7 +291,7 @@ export component RoomSettingsPage inherits Rectangle {
                     }
                     VerticalLayout {
                         alignment: center;
-                        Button { text: @tr("Save"); kind: ButtonKind.main; off: RoomSettings.saving || RoomSettings.name-wrong(RoomSettings.name) != ""; clicked => { if to-save.on { RoomSettings.save(); } } }
+                        Button { text: @tr("Save"); doing: @tr("Saving"); busy: RoomSettings.saving; kind: ButtonKind.main; off: RoomSettings.saving || RoomSettings.name-wrong(RoomSettings.name) != ""; clicked => { if to-save.on { RoomSettings.save(); } } }
                     }
                 }
             }

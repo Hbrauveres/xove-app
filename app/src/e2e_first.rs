@@ -265,7 +265,7 @@ fn many_steps_one_after_the_other_end_on_the_last_alone() {
             "Is this you?",
             "Ask to join",
             "Request pending",
-            "Retry now",
+            "Try again",
         ] {
             assert!(!says(&window, other), "{wait}: {other}");
         }
@@ -407,13 +407,12 @@ fn initials_keep_an_emoji_whole() {
 }
 
 #[test]
-#[ignore = "to fix: FIRST-F7"]
 fn nothing_of_a_request_can_change_while_its_sent() {
     let window = opened(Showing::Ask);
     let joining = Joining::get(&window);
     joining.set_sending(true);
     settle();
-    let still_on: Vec<_> = ["Message", "Invite code", "Request access", "Use another account"]
+    let still_on: Vec<_> = ["Message", "Invite code", "Sending", "Use another account"]
         .into_iter()
         .filter(|name| all(&window, name)[0].accessible_enabled() != Some(false))
         .collect();
@@ -433,10 +432,7 @@ fn half_an_invite_says_why_it_cant_be_sent() {
     let before = words();
     Joining::get(&window).set_invite("K7Q2".into());
     settle();
-    assert_eq!(
-        all(&window, "Request access")[0].accessible_enabled(),
-        Some(false)
-    );
+    assert_eq!(all(&window, "Ask to join")[0].accessible_enabled(), Some(false));
     assert_ne!(words(), before, "nothing says why");
 }
 

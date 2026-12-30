@@ -220,7 +220,7 @@ export component StageWords inherits Rectangle {
                     : root.says == StageSays.empty ? (root.who == "" ? @tr("No one is in the room") : root.many ? @tr("{} are in the room", root.who) : @tr("{} is in the room", root.who))
                     : root.says == StageSays.full ? root.queue
                     : root.says == StageSays.waiting ? @tr("A seat is offered when one becomes available")
-                    : root.says == StageSays.offered ? @tr("If you don’t join in time, it goes to the next person") : root.how-many;
+                    : root.says == StageSays.offered ? @tr("If you don't join in time, it goes to the next person") : root.how-many;
             }
         }
         VerticalLayout {
@@ -249,7 +249,7 @@ export component StageWords inherits Rectangle {
                     style: Type.sized(Type.button-big, App.part);
                     height: RoomSizes.says-button * App.part;
                     side: RoomSizes.says-button-side * App.part + self.mark-space / 2;
-                    text: Sharing.stand == SharingStand.starting ? @tr("Starting") : @tr("Share screen");
+                    text: Sharing.stand == SharingStand.starting ? @tr("Starting") : @tr("Share my screen");
                     kind: ButtonKind.main;
                     mark-space: (RoomSizes.says-icon + Space.small) * root.part;
                     Icon { x: parent.mark-x; shape: Icons.share-screen; size: RoomSizes.says-icon * root.part; color: Colours.ink; }

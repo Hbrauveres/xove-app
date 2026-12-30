@@ -458,7 +458,7 @@ pub mod tests {
         window.set_showing(Showing::App);
         for _ in 0..20 {
             mock_elapsed_time(Duration::from_millis(20));
-            assert!(!says(&window, "Connection lost") && !says(&window, "Retry now"));
+            assert!(!says(&window, "Connection lost") && !says(&window, "Try again"));
         }
     }
 
@@ -471,12 +471,12 @@ pub mod tests {
             (
                 Showing::NoConnection,
                 8,
-                ["Connection lost", "Retrying in 8 s.", "Retry now"],
+                ["Connection lost", "Retrying in 8 s.", "Try again"],
             ),
             (
                 Showing::NoConnection,
                 -1,
-                ["Connection lost", "Connecting", "Retry now"],
+                ["Connection lost", "Connecting", "Try again"],
             ),
             (
                 Showing::TooMany,
@@ -484,7 +484,7 @@ pub mod tests {
                 [
                     "Too many open",
                     "Close Xovê on another device. Retrying in 3 s.",
-                    "Retry now",
+                    "Try again",
                 ],
             ),
             (
@@ -827,33 +827,33 @@ pub mod tests {
         window.set_showing(Showing::Ask);
         settle();
         for words in [
-            "Ask to join",
+            "Ask to join Xovê",
             "An admin will review your request.",
             "Signed in as hugo@example.com",
             "Use another account",
         ] {
             assert!(says(&window, words), "{words}");
         }
-        press(&window, "Request access");
+        press(&window, "Ask to join");
         write(&window, "Message", &"a".repeat(501));
         assert!(says(&window, xove_core::rules::MESSAGE_LONG));
-        press(&window, "Request access");
+        press(&window, "Ask to join");
         write(&window, "Message", "from the Friday group");
         assert!(!says(&window, xove_core::rules::MESSAGE_LONG));
-        press(&window, "Request access");
+        press(&window, "Ask to join");
         assert_eq!(*asked.borrow(), ["", "from the Friday group"]);
 
         // Half an invite is a mistake, and a pasted link is a whole one.
         write(&window, "Invite code", "K7Q2");
-        press(&window, "Request access");
+        press(&window, "Ask to join");
         assert_eq!(asked.borrow().len(), 2);
         write(&window, "Invite code", "https://xove.app/i/K7Q2-PX9M");
-        press(&window, "Request access");
+        press(&window, "Ask to join");
         assert_eq!(asked.borrow_mut().pop().unwrap(), "from the Friday groupK7Q2PX9M");
 
         joining.set_sending(true);
         settle();
-        press(&window, "Request access");
+        press(&window, "Sending");
         press(&window, "Use another account");
         assert_eq!(asked.borrow().len(), 2, "one at a time");
         joining.set_sending(false);
@@ -873,10 +873,10 @@ pub mod tests {
         ] {
             assert!(says(&window, words), "{words}");
         }
-        assert!(!says(&window, "Request access"));
+        assert!(!says(&window, "Ask to join"));
         window.set_showing(Showing::Declined);
         settle();
-        assert!(says(&window, "Your request was declined") && says(&window, "Request access"));
+        assert!(says(&window, "Your request was declined") && says(&window, "Ask to join"));
     }
 
     /// Someone just let in, with their profile to set up.

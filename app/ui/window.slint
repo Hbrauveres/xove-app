@@ -481,7 +481,7 @@ export component AppWindow inherits Window {
                 title: self.crashed ? @tr("Something went wrong") : root.reason == Showing.too-many ? @tr("Too many open") : @tr("Connection lost"),
                 line: self.crashed ? @tr("Xovê closed unexpectedly.")
                     : root.reason == Showing.too-many && root.seconds >= 0 ? @tr("Close Xovê on another device. {}", self.retrying) : self.retrying,
-                action: self.crashed ? @tr("Reopen Xovê") : @tr("Retry now"),
+                action: self.crashed ? @tr("Reopen Xovê") : @tr("Try again"),
                 kind: self.crashed ? ButtonKind.main : ButtonKind.plain,
                 mood: self.crashed ? MarkMood.out : root.seconds < 0 ? MarkMood.working : MarkMood.trying,
                 off: !self.crashed && root.seconds < 0,
