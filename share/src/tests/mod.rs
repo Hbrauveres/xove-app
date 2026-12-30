@@ -265,7 +265,7 @@ fn card_to_lose() -> (Card, ID3D12Device5) {
             .CreateCommandQueue(&D3D12_COMMAND_QUEUE_DESC::default())
             .unwrap();
         let (mut device, mut context) = (None, None);
-        let bgra = D3D11_CREATE_DEVICE_BGRA_SUPPORT.0 as u32;
+        let bgra = D3D11_CREATE_DEVICE_BGRA_SUPPORT.0;
         let queues = [Some(queue.cast().unwrap())];
         D3D11On12CreateDevice(
             &under,
