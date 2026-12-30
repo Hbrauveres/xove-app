@@ -874,6 +874,27 @@ fn the_mouses_other_button_opens_the_menu_of_that_person_and_only_theirs_changes
 }
 
 #[test]
+fn on_a_screen_with_another_scale_the_words_of_an_empty_stage_have_as_much_room_as_before() {
+    let room = Watched::new();
+    room.show(&now("", &["BIA"]));
+    let size_of_words = || room.inside.0.screen.size_of_words().expect("it says something");
+    let before = size_of_words();
+    let window = room.window.window();
+    let size = window.size().to_logical(window.scale_factor());
+    window.dispatch_event(WindowEvent::ScaleFactorChanged { scale_factor: 1.5 });
+    window.set_size(size);
+    window.dispatch_event(WindowEvent::Resized { size });
+    settle();
+    let after = size_of_words();
+    for side in 0..2 {
+        assert!(
+            (before[side] * 1.5 - after[side]).abs() < 2.0,
+            "{before:?} {after:?}"
+        );
+    }
+}
+
+#[test]
 fn full_screen_is_the_stage_alone_and_escape_or_the_last_stream_ends_it() {
     let room = Watched::new();
     let streams = now("BIA screen,LEO camera", &["BIA", "LEO"]);
