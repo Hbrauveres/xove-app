@@ -325,7 +325,7 @@ component WhatFloats inherits HorizontalLayout {
                     person-initials: "RA";
                     person-code: "R7FA-0NX3";
                     entries: [
-                        { id: "mute", text: "Mute for me", icon: Icons.sound-muted, note: "only you" },
+                        { id: "mute", text: "Mute for me", icon: Icons.sound-muted, note: "Only you" },
                         { id: "profile", text: "View profile", icon: Icons.person },
                         { id: "mic", text: "Turn off mic", icon: Icons.mic-off, note: "everyone", line: true, title: "Moderation" },
                         { id: "stream", text: "Mute their stream", icon: Icons.sound-muted, note: "everyone" },
@@ -346,7 +346,7 @@ component WhatFloats inherits HorizontalLayout {
                         { kind: EntryKind.option, id: "0", text: "Auto", note: "1080p now", title: "Quality, only for me", on: root.quality == 0 },
                         { kind: EntryKind.option, id: "1", text: "1080p", note: "what Marina sends", on: root.quality == 1 },
                         { kind: EntryKind.option, id: "2", text: "720p", on: root.quality == 2 },
-                        { kind: EntryKind.toggle, id: "glow", text: "Stage glow", under: "colours around the stream", icon: Icons.glow, line: true, on: root.glow },
+                        { kind: EntryKind.toggle, id: "glow", text: "Stage glow", under: "Colours around the stream", icon: Icons.glow, line: true, on: root.glow },
                         { id: "send", text: "What I send", icon: Icons.screen, value: "1080p", line: true },
                     ];
                     chosen(id) => {
