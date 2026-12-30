@@ -517,6 +517,8 @@ fn a_full_room_shows_my_place_and_then_the_seat() {
     room.show(&now);
     assert!(room.says("Sofá is full") && room.says("1 person is in the queue"));
     assert!(room.says("Join queue") && !room.says("Decline"));
+    // Out of the queue, it asked again how many are in it.
+    room.answers.borrow_mut().blocking_recv().unwrap();
     // A seat is free, and held for whoever waits first: I'd still go in the queue.
     now.at = None;
     room.look(&mut now, "BIA screen", &["BIA", "LEO"], [3, 1]);
