@@ -216,7 +216,7 @@ async fn say_what_i_watch<Says: Future<Output = Result<(), Problem>>>(
                 newer = told.recv() => newer,
                 () = tokio::time::sleep(AGAIN) => Some(now),
             },
-            // Refused only when I'm not in it any more.
+            // It's told only with a seat the API has confirmed, so a no is that I'm out by now. Back in, it's told again.
             _ => told.recv().await,
         };
     }
@@ -446,18 +446,19 @@ impl Inside {
 
         let look = self.when(|_, ()| {});
         watching.on_look(move || look(()));
-        let (asks, shown) = (core.clone(), window.as_weak());
-        watching.on_enter(move || {
-            if let Some(window) = shown.upgrade() {
-                asks.enter(window.get_open().into());
+        // Each is about the room whose page it's pressed on, wherever the API has me by then.
+        let of_this_page = |then: fn(&Core, String)| {
+            let (asks, shown) = (core.clone(), window.as_weak());
+            move || {
+                if let Some(window) = shown.upgrade() {
+                    then(&asks, window.get_open().into());
+                }
             }
-        });
-        let asks = core.clone();
-        watching.on_accept(move || asks.accept());
-        let asks = core.clone();
-        watching.on_go_out(move || asks.go_out());
-        let asks = core.clone();
-        watching.on_take_back(move || asks.take_back());
+        };
+        watching.on_enter(of_this_page(Core::enter));
+        watching.on_accept(of_this_page(Core::accept));
+        watching.on_go_out(of_this_page(Core::go_out));
+        watching.on_take_back(of_this_page(Core::take_back));
     }
 
     /// The first size counts at once, and the others when the window stops changing.
@@ -1182,7 +1183,11 @@ impl Inside {
             }
             changed
         });
-        if let Some(room) = state.room.clone().filter(|_| state.now.link == Link::Live) {
+        if let Some(room) = state
+            .room
+            .clone()
+            .filter(|_| state.now.link == Link::Live && !state.now.unconfirmed)
+        {
             let watch = (room, state.view.main().cloned());
             if state.told.as_ref() != Some(&watch) {
                 state.told = Some(watch.clone());

@@ -169,6 +169,8 @@ pub struct Now {
     pub leaving: Option<Code>,
     /// I took the seat held for me, and the API hasn't answered yet.
     pub accepting: bool,
+    /// My seat shows as mine, but the API hasn't given it back yet: it lost it, or I may have been moved.
+    pub unconfirmed: bool,
     /// When the next try to connect is. None during a try, and while connected.
     pub again: Option<Instant>,
     /// It connected once, so there's something to show, whatever happens to the connection later.

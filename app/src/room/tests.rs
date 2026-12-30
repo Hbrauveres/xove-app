@@ -1437,3 +1437,21 @@ async fn what_i_watch_is_said_again_until_it_arrives() {
     let expected = expected.map(|(at, what)| (at, what.clone()));
     assert_eq!(*said.borrow(), expected);
 }
+
+#[test]
+fn what_i_watch_waits_for_a_seat_the_api_lost() {
+    let room = Watched::new();
+    let mut now = now("BIA screen", &["BIA"]);
+    let told = || room.inside.0.state.borrow().told.clone();
+    room.show(&now);
+    assert!(told().is_some());
+    // The API started again: my seat shows as mine until it's asked for.
+    now.link = Link::Cut;
+    room.show(&now);
+    (now.link, now.unconfirmed) = (Link::Live, true);
+    room.show(&now);
+    assert_eq!(told(), None, "a no would be the last word");
+    now.unconfirmed = false;
+    room.show(&now);
+    assert!(told().is_some());
+}

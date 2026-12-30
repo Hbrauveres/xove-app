@@ -870,16 +870,8 @@ fn a_question_about_a_room_with_a_long_name_is_whole() {
     let xove = Xove::new(vec![mine(name, Role::Owner)]);
     xove.general(name);
     xove.press("Delete the room…");
-    let words = ElementQuery::from_root(&xove.window)
-        .match_inherits("Dialog")
-        .match_descendants()
-        .match_inherits("WrappedWords")
-        .find_all();
-    let title = words
-        .iter()
-        .map(|one| one.size())
-        .max_by(|one, other| one.height.total_cmp(&other.height));
-    let title = title.unwrap();
+    let title = ElementHandle::find_by_element_id(&xove.window, "Dialog::question");
+    let title = title.map(|one| one.size()).next().unwrap();
     assert!(title.width >= 337.0 || title.height > 30.0, "{title:?}");
 }
 
