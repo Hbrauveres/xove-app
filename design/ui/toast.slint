@@ -1,3 +1,4 @@
+import { App } from "app.slint";
 import { Colours, Motion, Sizes, Space, Type } from "tokens.slint";
 import { Dismiss, DismissShape } from "button.slint";
 import { Icon } from "icon.slint";
@@ -46,9 +47,9 @@ component Card inherits Rectangle {
     in property <bool> pointed;
     in property <bool> pressed;
     in property <float> scale: 1;
-    out property <length> own-width: min(root.most, max(Sizes.toast-least, root.around + words.preferred-width));
+    out property <length> own-width: min(root.most, max(Sizes.toast-least * App.part, root.around + words.preferred-width));
     // Everything in it but its words.
-    private property <length> around: 2 * (Sizes.toast-side + Sizes.dismiss + Space.wide);
+    private property <length> around: 2 * (Sizes.toast-side * App.part + Sizes.dismiss + Space.wide);
     private property <float> at: root.card.id > Toasts.arrived ? (root.card.place == 0 ? -1 : root.card.place + 1) : root.card.place;
     private property <float> behind: clamp(root.at, 0, 1);
     private property <float> far: clamp(root.at - 1, 0, 1);
@@ -63,11 +64,11 @@ component Card inherits Rectangle {
     }
     changed card => { root.at = root.card.place; }
 
-    y: root.at < 0 ? -root.at * Sizes.toast-sinks : -root.at * Sizes.toast-peek;
-    width: root.own-width + (root.front-width - root.own-width) * root.behind - max(0, root.at) * Sizes.toast-narrower;
-    height: Sizes.toast;
+    y: root.at < 0 ? -root.at * Sizes.toast-sinks * App.part : -root.at * Sizes.toast-peek * App.part;
+    width: root.own-width + (root.front-width - root.own-width) * root.behind - max(0, root.at) * Sizes.toast-narrower * App.part;
+    height: Sizes.toast * App.part;
     opacity: root.at < 0 ? 1 + root.at : clamp(3 - root.at, 0, 1);
-    border-radius: Sizes.toast-corner;
+    border-radius: Sizes.toast-corner * App.part;
     background: Colours.toast-after.mix(Colours.toast-next.mix(Colours.panel, root.behind), root.far);
 
     // Like a neon tube: its light goes a little way out, and further in. The panel is drawn over what's under it.
@@ -104,8 +105,8 @@ component Card inherits Rectangle {
 
         // The kind isn't told by its colour alone.
         Icon {
-            x: Sizes.toast-side;
-            size: Sizes.toast-sign;
+            x: Sizes.toast-side * App.part;
+            size: Sizes.toast-sign * App.part;
             shape: root.card.kind == ToastKind.note ? Icons.note
                 : root.card.kind == ToastKind.good ? Icons.done : root.card.kind == ToastKind.warning ? Icons.alert : Icons.failed;
         }
@@ -114,13 +115,13 @@ component Card inherits Rectangle {
         words := Words {
             width: root.own-width - root.around;
             text: root.card.text;
-            style: Type.toast;
+            style: Type.sized(Type.toast, App.part);
             overflow: elide;
             horizontal-alignment: center;
         }
 
         DismissShape {
-            x: parent.width - self.width - Sizes.toast-side;
+            x: parent.width - self.width - Sizes.toast-side * App.part;
             pointed: root.pointed;
             pressed: root.pressed;
             scale: root.scale;
@@ -131,7 +132,7 @@ component Card inherits Rectangle {
 // The pile, at the bottom centre of whatever holds it.
 export component ToastView inherits Rectangle {
     private property <bool> in-use: over.has-hover || close.in-use;
-    private property <length> front-width: Sizes.toast-least;
+    private property <length> front-width: Sizes.toast-least * App.part;
     private property <bool> any: Toasts.text != "";
 
     init => {
@@ -141,8 +142,8 @@ export component ToastView inherits Rectangle {
     changed in-use => { Toasts.hold(root.in-use); }
 
     pile := Rectangle {
-        y: parent.height - self.height - Sizes.toast-above;
-        height: Sizes.toast;
+        y: parent.height - self.height - Sizes.toast-above * App.part;
+        height: Sizes.toast * App.part;
 
         for card in Toasts.cards: one := Card {
             card: card;
@@ -178,7 +179,7 @@ export component ToastView inherits Rectangle {
             over := TouchArea { enabled: root.any; }
 
             close := Dismiss {
-                x: parent.width - self.width - Sizes.toast-side;
+                x: parent.width - self.width - Sizes.toast-side * App.part;
                 name: @tr("Dismiss");
                 drawn-elsewhere: true;
                 off: !root.any;
