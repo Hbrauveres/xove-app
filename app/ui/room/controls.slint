@@ -184,7 +184,7 @@ export component StreamSettings inherits PopMenu {
         { kind: EntryKind.option, id: "auto", text: @tr("Auto"), note: Watching.quality-now == "" ? "" : @tr("{} now", Watching.quality-now), on: Watching.quality == "auto", title: @tr("Quality, only for me") },
         { kind: EntryKind.option, id: "1080", text: "1080p", on: Watching.quality == "1080" },
         { kind: EntryKind.option, id: "720", text: "720p", on: Watching.quality == "720" },
-        { kind: EntryKind.toggle, id: "glow", text: @tr("Stage glow"), icon: Icons.glow, under: @tr("colours around the stream"), on: Watching.glow, line: true },
+        { kind: EntryKind.toggle, id: "glow", text: @tr("Stage glow"), icon: Icons.glow, under: @tr("Colours around the stream"), on: Watching.glow, line: true },
         { kind: EntryKind.slider, id: "glow-level", text: @tr("Stage glow's strength"), off: !Watching.glow },
     ];
     level: Watching.glow-level;

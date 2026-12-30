@@ -63,7 +63,7 @@ fn staged() -> Staged {
     let window = AppWindow::new().unwrap();
     window.set_showing(Showing::App);
     window.set_me("Hugo".into());
-    window.set_my_initials("HU".into());
+    window.set_my_initials(crate::person::initials("Hugo").into());
     window.set_my_code("#CZ7ZYB3S".into());
     window.set_admin(true);
     window.set_seated(true);

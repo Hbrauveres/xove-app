@@ -284,7 +284,7 @@ component PartName inherits Words {
     in property <string> name;
     text: root.name;
     style: Type.sized(Type.home-part, App.part);
-    color: Colours.text-muted;
+    color: Colours.text-mid;
     horizontal-alignment: left;
     accessible-role: AccessibleRole.text;
     accessible-label: root.name;
@@ -454,7 +454,7 @@ export component Activity inherits Rectangle {
         spacing: Space.wide * root.part;
         Rectangle {
             height: named.preferred-height;
-            named := Words { width: 100%; text: @tr("Activity"); style: Type.sized(Type.home-name, root.part); horizontal-alignment: left; }
+            named := Words { width: 100%; text: @tr("Activity"); style: Type.sized(Type.heading, root.part); horizontal-alignment: left; }
             title := Rest { }
         }
         list := Scrolls {
@@ -465,7 +465,7 @@ export component Activity inherits Rectangle {
                 alignment: start;
                 padding-bottom: Sizes.activity-side * root.part;
                 spacing: Space.wide * root.part;
-                if root.asks.length > 0 || (root.asks-failed && root.earlier.length > 0): PartName { name: @tr("Waiting for you"); }
+                if root.asks.length > 0 || (root.asks-failed && root.earlier.length > 0): PartName { name: @tr("Waiting for You"); }
                 if root.asks.length > 0 || root.asked-for > 0: Rectangle {
                     height: max(0px, root.asked-for * root.ask-step - Space.wide * root.part);
                     for ask[index] in root.asks: FadesIn {
@@ -679,7 +679,7 @@ export component Home inherits Rectangle {
             y: (parent.height - self.height) / 2 - Sizes.page-head * root.part / 2;
             height: self.preferred-height;
             spacing: Sizes.page-side * root.part;
-            Words { text: @tr("No rooms"); style: Type.sized(Type.title, root.part); horizontal-alignment: center; accessible-role: text; accessible-label: self.text; }
+            Words { text: @tr("No Rooms"); style: Type.sized(Type.title, root.part); horizontal-alignment: center; accessible-role: text; accessible-label: self.text; }
             Words { text: @tr("Rooms you create or are invited to appear here."); style: Type.sized(Type.text, root.part); color: Colours.text-mid; horizontal-alignment: center; accessible-role: text; accessible-label: self.text; }
         }
     }
@@ -687,7 +687,7 @@ export component Home inherits Rectangle {
         y: 0;
         height: Sizes.page-head * root.part;
         spacing: Space.normal * root.part;
-        Words { text: root.rooms.length > 0 ? @tr("Your rooms") : ""; style: Type.sized(Type.title, root.part); horizontal-alignment: left; accessible-role: text; accessible-label: self.text; }
+        Words { text: root.rooms.length > 0 ? @tr("Rooms") : ""; style: Type.sized(Type.title, root.part); horizontal-alignment: left; accessible-role: text; accessible-label: self.text; }
         Rectangle { horizontal-stretch: 1; }
         if root.problem != "" || root.problem-seen > 0: Words { text: root.last-problem; opacity: root.problem-seen; style: Type.sized(Type.field, root.part); color: Colours.text-muted; accessible-role: text; accessible-label: self.text; }
         VerticalLayout {
@@ -744,8 +744,8 @@ export component Home inherits Rectangle {
                 height: max(0px, root.plan.live * (root.live-tall + root.gap) - root.gap);
             }
             for part in [
-                { name: @tr("Live now"), many: root.plan.live, y: 0px, line: false },
-                { name: @tr("Hanging around"), many: root.plan.around, y: root.around-y, line: false },
+                { name: @tr("Live Now"), many: root.plan.live, y: 0px, line: false },
+                { name: @tr("Hanging Around"), many: root.plan.around, y: root.around-y, line: false },
                 { name: @tr("Offline"), many: root.plan.offline, y: root.offline-y, line: true },
             ]: Rectangle {
                 x: 0;
