@@ -140,6 +140,31 @@ component Big inherits Placed {
         }
     }
     changed takes-the-keyboard => { root.take-it(); }
+    private property <bool> on-keys: !root.stream.leaves && (sound.has-focus || out-of-it.has-focus);
+    changed on-keys => {
+        if root.on-keys {
+            Watching.on-keys = root.stream.id;
+        } else if Watching.on-keys == root.stream.id {
+            Watching.on-keys = "";
+        }
+    }
+    // What's over the one that's alone. Its controls go beside that, never under it.
+    in property <TileAt> over;
+    private property <length> clear: (Space.normal + RoomSizes.corner-lift) * root.part;
+    pure function is-under(x: length, y: length, wide: length, tall: length) -> bool {
+        root.alone && root.over.width > 0px && x < root.over.x + root.over.width + root.clear && x + wide > root.over.x - root.clear && y < root.over.y + root.over.height + root.clear && y + tall > root.over.y - root.clear
+    }
+    // From the left side, or right after what's over it. With no room there, it stays.
+    pure function from-left(y: length, wide: length, tall: length) -> length {
+        let side = Space.wide * root.part;
+        let beside = root.over.x + root.over.width + root.clear;
+        root.is-under(side, y, wide, tall) && beside + wide + side <= root.width ? beside : side
+    }
+    pure function from-right(y: length, wide: length, tall: length) -> length {
+        let side = root.width - wide - Space.wide * root.part;
+        let beside = root.over.x - root.clear - wide;
+        root.is-under(side, y, wide, tall) && beside >= Space.wide * root.part ? beside : side
+    }
     function take-it() {
         if !root.takes-the-keyboard {
             return;
@@ -219,7 +244,8 @@ component Big inherits Placed {
 
     top := Glass {
         visible: !Watching.looks;
-        x: Space.wide * root.part;
+        x: root.from-left(self.y, self.width, self.height);
+        animate x { duration: Motion.flip; easing: ease-out-quart; }
         y: Space.wide * root.part;
         tall: root.alone ? RoomSizes.pill : RoomSizes.pill-small;
         width: min(about.preferred-width, parent.width - 5 * Space.wide * root.part);
@@ -237,7 +263,8 @@ component Big inherits Placed {
     }
     if root.mine && root.alone: ShareTools {
         changed has-focus => { root.tools-focus = self.has-focus; }
-        x: parent.width - self.width - Space.wide * root.part;
+        x: root.from-right(self.y, self.width, self.height);
+        animate x { duration: Motion.flip; easing: ease-out-quart; }
         // Under the name where a narrow one has no room for both.
         y: top.y + (top.width + self.width + 3 * Space.wide * root.part > parent.width ? top.height + Space.snug * root.part : 0px);
         width: self.preferred-width;
@@ -245,7 +272,9 @@ component Big inherits Placed {
     }
     sound := Sound {
         visible: !root.mine && !Watching.looks;
-        x: Space.wide * root.part;
+        // With room to open into its slider.
+        x: root.from-left(self.y, self.height + (Space.tiny + self.long / 1px * 1px + RoomSizes.pill-in) * root.part, self.height);
+        animate x { duration: Motion.flip; easing: ease-out-quart; }
         y: parent.height - self.height - Space.wide * root.part;
         tall: root.alone ? RoomSizes.pill : RoomSizes.pill-small;
         long: root.alone ? RoomSizes.volume : RoomSizes.volume-short;
@@ -307,6 +336,14 @@ export component Stage inherits Rectangle {
     private property <bool> has-exit: Watching.filled;
     changed has-corner => { root.on-corner = false; }
     changed has-exit => { root.on-exit = false; }
+    changed awake => { Watching.resting = !root.awake; }
+    init => { Watching.resting = !root.awake; }
+    // What's over the one that's alone: the small one, or the button it folds into.
+    private property <TileAt> corner-there;
+    private property <length> folded-into: RoomSizes.pill * App.part;
+    private property <TileAt> over: Watching.many || (Watching.corner == "" && !root.has-corner) ? { }
+        : root.has-corner ? { x: root.one.width - root.folded-into - Space.wide * App.part, y: Space.wide * App.part, width: root.folded-into, height: root.folded-into }
+        : root.corner-there;
     private property <bool> awake: root.moved || Watching.in-hand != "" || root.on-corner || root.on-exit || Keyboard.in-use;
     // The small one was opened from its button, or folded, with the keyboard.
     private property <bool> unfolds;
@@ -398,6 +435,7 @@ export component Stage inherits Rectangle {
         nth: index;
         moved-to(nth) => { root.last-taken = nth; }
         awake: root.awake;
+        over: root.over;
         waits: root.waits || (root.taken >= 0 && root.taken != index && !root.over-row && !stream.leaves && root.taken-x > self.absolute-position.x && root.taken-x < self.absolute-position.x + self.width && root.taken-y > self.absolute-position.y && root.taken-y < self.absolute-position.y + self.height);
         takes-the-keyboard: root.hands-to >= 0 && root.hands-to == stream.place && !stream.leaves;
         gives-the-keyboard => {
@@ -435,6 +473,7 @@ export component Stage inherits Rectangle {
             unfolds: root.unfolds;
             takes-the-keyboard: root.unfolds && root.by-keys;
             came => { root.unfolds = false; }
+            is-at(there) => { root.corner-there = there; }
             folded => {
                 root.by-keys = Keyboard.in-use;
                 Watching.fold-corner(true);

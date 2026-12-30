@@ -234,6 +234,8 @@ export component AppWindow inherits Window {
         }
     }
     private property <bool> room-shows: root.open != "" && RoomSettings.page == SettingsPage.none;
+    private property <bool> pointer-hides: root.room-shows && Watching.filled && Watching.resting && !Floating.menu-open && !Floating.dialog-open;
+    changed pointer-hides => { Watching.hide-pointer(root.pointer-hides); }
     private property <string> room-page: root.room-shows ? root.open : "";
     init => { Squares.in-room = root.room-page != ""; }
     changed room-page => {
@@ -345,6 +347,11 @@ export component AppWindow inherits Window {
         on <=> root.filled;
         // What I changed on the stage, back and forward again.
         key(event) => {
+            // What a drag of a big one does, for the keyboard.
+            if (event.text == Key.LeftArrow || event.text == Key.RightArrow) && event.modifiers.control && root.room-shows && Watching.many && Watching.on-keys != "" {
+                Watching.swap-beside(Watching.on-keys, event.text == Key.LeftArrow ? -1 : 1);
+                return accept;
+            }
             let undoes = event.text == "z" || event.text == "Z";
             let does-again = event.text == "y" || event.text == "Y" || (undoes && event.modifiers.shift);
             if !event.modifiers.control || event.modifiers.alt || !(undoes || does-again) || !root.room-shows || Watching.looks || Watching.taken != "" || Floating.menu-open || Floating.dialog-open {

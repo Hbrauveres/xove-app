@@ -239,6 +239,13 @@ export global Watching {
     pure callback person-sound(code: string, turn: int) -> bool;
     in property <int> sound-turn;
     callback set-quality(quality: string);
+    // In full screen, with nothing on it in use: the mouse's pointer goes with the controls.
+    in-out property <bool> resting;
+    callback hide-pointer(hides: bool);
+    // The big one that the keyboard is on.
+    in-out property <string> on-keys;
+    // It changes places with the one before it, or after.
+    callback swap-beside(id: string, way: int);
     callback set-glow(on: bool);
     callback set-glow-level(level: float);
     callback set-folded(folded: bool);

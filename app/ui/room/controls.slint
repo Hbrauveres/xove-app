@@ -193,6 +193,7 @@ export component StreamSettings inherits PopMenu {
             Watching.set-glow(!Watching.glow);
         } else {
             Watching.set-quality(id);
+            Watching.kept();
         }
     }
 }
