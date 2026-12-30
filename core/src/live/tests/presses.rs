@@ -11,6 +11,10 @@ const WAITING: &str = r#"{"status":"waiting","place":1}"#;
 const OFFERED: &str = r#"{"status":"offered","until":"2026-12-26T12:00:00Z","seconds":60}"#;
 /// Everything late is done by then, and what an unanswered call explains is forgotten.
 const QUIET: u64 = 75;
+/// How long news may be older than an answer: until then the app waits to see.
+const DOUBT: Duration = Duration::from_millis(3100);
+/// How long a call given up on can explain a move.
+const EXPLAINS: Duration = Duration::from_secs(60);
 /// How long after a yes "Cancel" can still be on its way.
 const LATE_CANCEL: Duration = Duration::from_secs(3);
 
@@ -20,7 +24,19 @@ struct Person {
     wants: Option<String>,
     /// I was let in there: it's where I am, not only where I'd like to be.
     mine: bool,
+    /// Read in that same moment, a move is before the seat is asked for again, or after.
+    went_back: Option<Instant>,
+    /// And nothing about it is being asked.
+    confirmed: bool,
     back: Option<(String, Option<Instant>)>,
+    /// The news said so of the room wanted, also when its page still shows the seat until the API answers.
+    said_out: bool,
+    /// News of another Xovê of mine: what's pressed or answered until then may be before it or after it.
+    doubt: Option<Instant>,
+    /// The room wanted before that news. Moved back into it at once, it's as if nothing was said.
+    doubted: Option<String>,
+    /// Nobody here could tell which of two is right. Either is fair, until the next quiet time.
+    unsure: bool,
 }
 
 impl Person {
@@ -35,6 +51,8 @@ impl Person {
         };
         self.mine = back.as_ref().is_some_and(|(back, _)| back == room);
         self.back = back.filter(|(back, _)| back != room);
+        self.confirmed = self.mine;
+        self.said_out = false;
         self.wants = Some(room.into());
     }
 
@@ -54,9 +72,10 @@ impl Person {
     }
 
     fn goes_back(&mut self) {
+        self.went_back = Some(Instant::now());
         let back = self.back.take();
         let back = back.filter(|(_, until)| until.is_none_or(|until| Instant::now() < until));
-        (self.wants, self.mine) = (back.map(|(back, _)| back), true);
+        (self.wants, self.mine, self.confirmed) = (back.map(|(back, _)| back), true, true);
     }
 
     fn takes_back(&mut self, room: &str) {
@@ -68,7 +87,7 @@ impl Person {
     /// The API said it, and it arrived.
     fn is_let_in(&mut self, room: &str) {
         if self.wants.as_deref() == Some(room) {
-            self.mine = true;
+            (self.mine, self.confirmed) = (true, true);
             if let Some((_, until @ None)) = &mut self.back {
                 *until = Some(Instant::now() + LATE_CANCEL);
             }
@@ -79,6 +98,30 @@ impl Person {
     fn has_no_place_in(&mut self, room: &str) {
         self.back = self.back.take().filter(|(back, _)| back != room);
         self.takes_back(room);
+    }
+
+    fn in_doubt(&self) -> bool {
+        self.doubt.is_some_and(|until| Instant::now() < until)
+    }
+
+    /// Read here: another Xovê of theirs went there, or out.
+    fn hears(&mut self, at: Option<&str>, still: bool) {
+        self.unsure |= self.went_back == Some(Instant::now());
+        self.unsure |= self.in_doubt() && at.is_some() && self.doubted.as_deref() == at;
+        if self.wants.is_none() || self.wants.as_deref() == at {
+            return;
+        }
+        self.doubted = self.wants.clone();
+        self.doubt = Some(Instant::now() + DOUBT);
+        if self.confirmed {
+            if still {
+                self.is_elsewhere();
+            }
+        } else if at.is_some() {
+            // What's asked for here counts, and not where they were.
+            self.unsure |= self.back.is_some();
+            self.back = None;
+        }
     }
 
     /// Another Xovê of theirs is the one in use.
@@ -101,8 +144,34 @@ struct Seats(Arc<Mutex<Inside>>);
 struct Inside {
     random: u64,
     at: Option<(String, &'static str)>,
-    /// Another Xovê of mine asked for that seat, or took it over.
-    by_another: bool,
+    /// The seat another Xovê of mine asked for, or took over. Only it, or a press here, may end it.
+    theirs: Option<String>,
+    /// Calls given up on: into a room, or out of it. A move they explain can be undone, once.
+    given_up: Vec<(Call, String, Instant)>,
+    /// The last room one of those was about that let me in. A move into it is another one's.
+    explained: Option<&'static str>,
+    /// Calls given up on that were done after all, since the last quiet time.
+    done_late: Vec<(Call, String)>,
+    /// Rooms I was in or asked for here, with no answer since that says I'm out: leaving them is still to be told.
+    owed: HashSet<String>,
+    /// The last exit that was still to be told when it was sent. Nothing calls it back.
+    owed_exit: Option<String>,
+    /// How often another Xovê of mine moved me, and how often by the last call done from here.
+    moves: u32,
+    /// The last of those that was read here.
+    read: u32,
+    moves_before_mine: u32,
+    /// My video was taken over during this call.
+    taken_over: Option<String>,
+    /// The last accept had no answer yet.
+    accepting: bool,
+    /// The last call that happened to. Given up on, what it does later is for either of us.
+    taken_in: Option<(u32, String)>,
+    /// Something was pressed since the cut.
+    pressed: bool,
+    /// Of how many quiet times, and in how many it couldn't be told.
+    quiets: u32,
+    unsures: u32,
     line: Option<Line>,
     /// It answers at once and loses nothing.
     calm: bool,
@@ -135,27 +204,144 @@ impl Inside {
         self.log.push(format!("{at:>7} {what}"));
     }
 
+    fn explains(&self, call: Call, room: Option<&str>) -> bool {
+        let one = |(which, of, since): &(Call, String, Instant)| {
+            (*which == call || (call, *which) == (Call::Enter, Call::Accept))
+                && room.is_none_or(|room| room == of)
+                && since.elapsed() < EXPLAINS + DOUBT * 2
+        };
+        self.given_up.iter().any(one)
+    }
+
+    fn is_explained(&mut self, room: &str) {
+        let one = |(call, of, _): &(Call, String, Instant)| *call != Call::Exit && of == room;
+        if self.given_up.iter().any(one) {
+            self.explained = [SOFA, GAMES, FULL].into_iter().find(|of| *of == room);
+        }
+        self.given_up
+            .retain(|(call, of, _)| *call == Call::Exit || of != room);
+    }
+
+    /// A call given up on looks the same as this move, and what it did is put right.
+    fn may_be_undone(&mut self, at: Option<&str>) {
+        let wants = self.person.wants.clone();
+        self.person.unsure |= self.accepting || self.explains(Call::Accept, wants.as_deref());
+        self.person.unsure |= match at {
+            Some(_) => self.explains(Call::Enter, at),
+            None => self.explains(Call::Enter, None) || self.explains(Call::Exit, wants.as_deref()),
+        };
+    }
+
+    /// Another Xovê of mine goes there, or out. A late call that nothing here remembers looks the same.
+    fn another_goes(&mut self, to: Option<(&str, &'static str)>) {
+        let room = to.map(|(room, _)| room);
+        self.may_be_undone(room);
+        self.theirs = room.map(str::to_owned);
+        self.moves += 1;
+        self.goes_as(to, &format!(r#","move":"{}""#, self.moves));
+    }
+
     fn goes(&mut self, to: Option<(&str, &'static str)>) {
+        self.moves_before_mine = self.moves;
+        self.goes_as(to, "");
+    }
+
+    fn goes_as(&mut self, to: Option<(&str, &'static str)>, by: &str) {
         let left = self
             .at
             .take()
             .filter(|(at, _)| to.is_none_or(|(room, _)| room != at));
         self.at = to.map(|(room, seat)| (room.to_owned(), seat));
+        self.log.push(format!("        now at {to:?}"));
         let Some(line) = &self.line else { return };
         if let Some((room, _)) = left {
-            seat(line, &room, r#""status":"out""#);
+            let by = if self.at.is_none() { by } else { "" };
+            seat(line, &room, &format!(r#""status":"out"{by}"#));
         }
         if let Some((room, status)) = &self.at {
-            seat(line, room, status.trim_matches(['{', '}']));
+            seat(line, room, &format!("{}{by}", status.trim_matches(['{', '}'])));
         }
     }
 
     fn is_read(&mut self, said: &[u8]) {
-        if said.starts_with(b"event: room.gone") {
+        let said = String::from_utf8_lossy(said);
+        let word = |name: &str| said.split(name).nth(1).and_then(|of| of.split('"').next());
+        let of = word(r#""room":""#);
+        if said.starts_with("event: seat.updated") && of == self.person.wants.as_deref() {
+            self.person.said_out = said.contains(r#""status":"out""#);
+        }
+        if said.starts_with("event: seat.updated") && !said.contains(r#""status":"out""#) {
+            // Without an answer too, the news lets me in. Another one's looks the same.
+            if let Some(room) = of.filter(|room| self.person.wants.as_deref() == Some(room)) {
+                self.is_explained(room);
+            }
+        }
+        if let Some(moved) = word(r#""move":""#) {
+            let at = of.filter(|_| !said.contains(r#""status":"out""#));
+            self.note(format!("read: another is at {at:?}"));
+            // Older than what was asked for here, it's over.
+            let still = moved
+                .parse()
+                .is_ok_and(|moved: u32| moved > self.moves_before_mine);
+            self.read = moved.parse().unwrap();
+            self.may_be_undone(at);
+            if still
+                && self.person.confirmed
+                && self.person.wants.is_some()
+                && self.person.wants.as_deref() != at
+            {
+                self.steps_back(at);
+            }
+            self.person.hears(at, still);
+        }
+        if said.starts_with("event: room.gone") && !self.unheard.is_empty() {
             let room = self.unheard.remove(0);
+            self.person.unsure |= self.person.in_doubt();
             self.note(format!("read: {room} is gone"));
             self.person.has_no_place_in(room);
         }
+    }
+
+    /// It may have chosen a room I gave up on here.
+    fn steps_back(&mut self, at: Option<&str>) {
+        self.given_up.retain(|(_, of, _)| Some(of.as_str()) != at);
+        self.owed.clear();
+    }
+
+    /// Long after I gave up on it.
+    fn does_late(&mut self, call: Call, room: &str, number: u32) -> bool {
+        let there = self.at.as_ref().is_some_and(|(at, _)| at == room);
+        if there == (call != Call::Exit) {
+            // It changes nothing.
+            return true;
+        }
+        let on_its_way = self.flying > 0 && self.calls == number;
+        let remembered = on_its_way || self.explains(call, Some(room));
+        // Of two into the same room, only one is remembered.
+        let one = (call, room.to_owned());
+        self.person.unsure |= self.taken_in.as_ref().is_some_and(|(call, _)| *call == number);
+        self.person.unsure |= self.person.in_doubt() || (remembered && self.done_late.contains(&one));
+        self.done_late.push(one);
+        if remembered {
+            if call != Call::Exit {
+                self.owed.insert(room.to_owned());
+            }
+            let theirs = self.theirs.take();
+            let done = self.does(call, room).is_ok();
+            if self.at.as_ref().map(|(at, _)| at) == theirs.as_ref() {
+                self.theirs = theirs;
+            }
+            return done;
+        }
+        // As if another one did it.
+        let (was, line) = (self.at.clone(), self.line.take());
+        let done = self.does(call, room).is_ok();
+        let to = std::mem::replace(&mut self.at, was);
+        self.line = line;
+        if done && to != self.at {
+            self.another_goes(to.as_ref().map(|(room, seat)| (room.as_str(), *seat)));
+        }
+        done
     }
 
     fn does(&mut self, call: Call, room: &str) -> Result<Seat, Problem> {
@@ -177,18 +363,22 @@ impl Inside {
                 }
                 let new = if self.full.contains(room) { WAITING } else { IN };
                 let seat = there.unwrap_or(new);
-                self.by_another = false;
+                // Asked for before my other one took over: the seat is that one's all the same.
+                self.theirs = self.taken_over.clone().filter(|of| of == room);
                 self.goes(Some((room, seat)));
                 Ok(serde_json::from_str(seat).unwrap())
             }
             Call::Accept if there == Some(OFFERED) => {
-                self.by_another = false;
+                self.theirs = None;
                 self.goes(Some((room, IN)));
                 Ok(Seat::In)
             }
             Call::Accept => no("No seat is held for you"),
             Call::Exit => {
                 if there.is_some() {
+                    if self.owed.contains(room) || self.owed_exit.as_deref() == Some(room) {
+                        self.theirs = None;
+                    }
                     self.goes(None);
                 }
                 Ok(Seat::Out)
@@ -215,14 +405,24 @@ impl Seats {
 
     async fn call(&self, call: Call, room: &str) -> Result<Seat, Problem> {
         let what = format!("{call:?} {room}").to_lowercase();
-        let (began, there, back, fate, long) = self.with(|api| {
+        let (began, there, back, fate, long, number) = self.with(|api| {
             api.note(&what);
+            api.taken_over = None;
+            api.accepting |= call == Call::Accept;
+            if call == Call::Enter && api.person.wants.as_deref() == Some(room) {
+                api.person.confirmed = false;
+            }
+            if call != Call::Exit {
+                api.owed.insert(room.to_owned());
+            } else if api.owed.contains(room) {
+                api.owed_exit = Some(room.to_owned());
+            }
             (api.calls, api.flying) = (api.calls + 1, api.flying + 1);
             let (calm, began) = (api.calm, api.began);
             let mut any = |most| if calm { 0 } else { api.any(most) };
             let (there, back) = (any(1500), any(1500));
             let fate = if calm { 9 } else { any(12) };
-            (began, there, back, fate, any(3) == 1)
+            (began, there, back, fate, any(3) == 1, api.calls)
         });
         let answers = BEGAN.scope(began, async {
             after(there, 0).await;
@@ -235,7 +435,7 @@ impl Seats {
                     tokio::spawn(BEGAN.scope(began, async move {
                         after(later, 0).await;
                         api.with(|api| {
-                            let done = api.does(call, &room).is_ok();
+                            let done = api.does_late(call, &room, number);
                             api.note(format!("{what}: done now, {done}"));
                         });
                     }));
@@ -263,8 +463,34 @@ impl Seats {
                 Ok(Err(_)) => "no",
             };
             api.note(format!("{what}: {word}"));
+            api.person.unsure |= api.person.in_doubt();
+            let taken = api.taken_in == Some((api.calls, room.to_owned()));
+            if answer.is_err() && !taken {
+                let given_up = (call, room.to_owned(), Instant::now());
+                api.given_up.push(given_up);
+                if fate == 1 {
+                    api.done_late.push((call, room.to_owned()));
+                }
+            }
+            if answer.is_ok() {
+                api.accepting = false;
+            }
+            if answer.is_ok() && call == Call::Exit {
+                api.owed.remove(room);
+            }
             match &answer {
-                Ok(Ok(_)) if call != Call::Exit => api.person.is_let_in(room),
+                Ok(Ok(_)) if call != Call::Exit => {
+                    if api.taken_in.as_ref().is_none_or(|(call, _)| *call != api.calls) {
+                        api.owed.clear();
+                    }
+                    if api.taken_over.as_deref() != Some(room) {
+                        api.owed.insert(room.to_owned());
+                    }
+                    if api.person.wants.as_deref() == Some(room) {
+                        api.is_explained(room);
+                    }
+                    api.person.is_let_in(room);
+                }
                 Ok(Err(_)) if call == Call::Enter => api.person.has_no_place_in(room),
                 _ => {}
             }
@@ -274,7 +500,10 @@ impl Seats {
 
     fn cut(&self) {
         self.with(|api| {
+            // Out by another one, or by a restart: nobody here can tell.
+            api.person.unsure |= api.person.in_doubt();
             api.line = None;
+            api.pressed = false;
             api.note("cut");
         });
     }
@@ -290,8 +519,24 @@ impl Server for Seats {
             let at = api.at.clone();
             let room = at.as_ref().map(|(room, _)| room.as_str());
             in_room(&line, 1, room, at.as_ref().map_or("null", |(_, seat)| *seat));
+            api.read = api.moves;
+            // The same when this says it.
+            api.person.unsure |= room.is_none() && api.person.in_doubt();
+            api.person.said_out = room != api.person.wants.as_deref();
+            // What wasn't read before the cut never is: a no says it, or this picture.
+            api.unheard.clear();
             if let Some(room) = room {
-                api.person.is_let_in(room);
+                if api.person.wants.as_deref() == Some(room) {
+                    api.is_explained(room);
+                    api.person.is_let_in(room);
+                } else if api.theirs.as_deref() == Some(room) {
+                    api.may_be_undone(Some(room));
+                    if api.person.confirmed && api.person.wants.is_some() {
+                        api.steps_back(Some(room));
+                    }
+                    api.person.unsure |= api.pressed;
+                    api.person.hears(Some(room), true);
+                }
             }
             api.line = Some(line);
             api.note(format!("connected, at {room:?}"));
@@ -384,14 +629,42 @@ impl Evening {
     async fn presses(&mut self, press: Press, page: &'static str) {
         self.presses += 1;
         let seen = self.now();
+        if press == Press::Accept && seen.at.as_deref() != Some(page) {
+            // Not there any more: nothing to take.
+            return;
+        }
         let there = seen.at.as_deref() == Some(page) && seen.leaving.as_deref() != Some(page);
         self.api.with(|api| {
-            api.note(format!("  {press:?} {page}"));
+            api.note(format!(
+                "  {press:?} {page}, at {:?} on the page",
+                seen.at.as_deref()
+            ));
+            api.pressed = true;
+            api.person.unsure |= api.person.in_doubt();
+            // Cancelling what already got its no does nothing.
+            let leaves =
+                press == Press::GoOut || (press == Press::TakeBack && seen.wants.as_deref() == Some(page));
+            if leaves {
+                api.owed.insert(page.to_owned());
+            }
+            let shown = seen.at.as_deref() == Some(page);
+            if shown && leaves && api.read == api.moves && api.theirs.as_deref() == Some(page) {
+                (api.theirs, api.taken_over) = (None, None);
+            }
+            // Its page shows it, answered or not.
+            let wants = api.person.wants.as_deref();
+            // What was shown as mine is left for the next one, and told if that one doesn't take me.
+            let left = wants.filter(|wants| press == Press::Enter && seen.at.as_deref() == Some(*wants));
+            api.owed.extend(left.map(str::to_owned));
+            let moves_on = press == Press::Enter && wants != Some(page);
+            api.person.mine |=
+                moves_on && !api.person.said_out && seen.at.as_deref() == wants && seen.leaving != seen.at;
             match press {
                 Press::Enter => {
                     api.person.enters(page);
                     // Its page shows me in it already.
                     api.person.mine |= there;
+                    api.person.confirmed |= there;
                 }
                 Press::Accept => api.person.accepts(page),
                 Press::GoOut => api.person.goes_out(page, there),
@@ -419,7 +692,11 @@ impl Evening {
     fn agrees(&self) {
         let now = self.now();
         let (still, wants) = self.api.with(|api| {
-            let still = api.flying == 0 && api.line.is_some() && api.unheard.is_empty();
+            let still = api.flying == 0
+                && api.line.is_some()
+                && api.unheard.is_empty()
+                && !api.person.unsure
+                && !api.person.in_doubt();
             (still, api.person.wants.clone())
         });
         if still && now.link == Link::Live {
@@ -443,18 +720,30 @@ impl Evening {
         }
         self.heard().await;
         let (now, story) = (self.now(), self.story());
-        let (at, by_another, right, calls) = self.api.with(|api| {
+        let (at, theirs, right, calls) = self.api.with(|api| {
+            api.quiets += 1;
+            if api.person.unsure {
+                // Either was fair, and from here on it's what it is.
+                api.unsures += 1;
+                api.person = Person {
+                    wants: now.wants.as_ref().map(ToString::to_string),
+                    mine: true,
+                    confirmed: true,
+                    ..Person::default()
+                };
+                let at = api.at.as_ref().map(|(at, _)| at.clone());
+                api.theirs = at.filter(|_| now.wants.is_none());
+            }
             (
                 api.at.clone(),
-                api.by_another,
+                api.theirs.clone(),
                 api.person.wants.clone(),
                 api.calls,
             )
         });
         let room = at.as_ref().map(|(room, _)| room.clone());
-        if !(right.is_none() && by_another) {
-            assert_eq!(room, right, "in the right room: {story}");
-        }
+        // With no room wanted here, another Xovê's seat is still there.
+        assert_eq!(room, right.clone().or(theirs), "in the right room: {story}");
         assert_eq!(now.wants.as_deref(), right.as_deref(), "and wanted: {story}");
         assert_eq!(
             now.at.as_deref(),
@@ -473,7 +762,10 @@ impl Evening {
         );
         let most = 4 + 5 * (self.presses + self.troubles);
         assert!(calls <= most, "{calls} calls, over {most}: {story}");
-        self.api.with(|api| api.calm = false);
+        self.api.with(|api| {
+            api.calm = false;
+            api.done_late.clear();
+        });
     }
 
     /// One thing that isn't up to me.
@@ -485,7 +777,7 @@ impl Evening {
             1 => {
                 api.with(|api| {
                     // It starts again and knows no seats; someone else may have taken mine by the time I ask.
-                    api.at = None;
+                    (api.at, api.theirs) = (None, None);
                     if api.any(2) == 0 {
                         api.full.insert(SOFA);
                     }
@@ -500,7 +792,8 @@ impl Evening {
                 }
                 api.note(format!("{room} is gone"));
                 if api.at.as_ref().is_some_and(|(at, _)| at == room) {
-                    api.goes(None);
+                    api.theirs = None;
+                    api.goes_as(None, "");
                 }
                 say(
                     api.line.as_ref().unwrap(),
@@ -518,7 +811,7 @@ impl Evening {
                 };
                 if let Some((room, seat)) = turn {
                     api.note(format!("{room}: {seat}"));
-                    api.goes(Some((&room, seat)));
+                    api.goes_as(Some((&room, seat)), "");
                 }
             }),
             _ => return false,
@@ -526,46 +819,68 @@ impl Evening {
         true
     }
 
-    /// After a quiet time: another Xovê of mine takes this one's video, or goes somewhere, seen or during a cut.
-    async fn another(&self) {
+    /// Another Xovê of mine takes this one's video, goes somewhere or out, whatever this one is doing.
+    fn another(&self) {
         let seated = self.now().seated_in().cloned();
-        let (kind, room) = self
-            .api
-            .with(|api| (api.any(3), [SOFA, GAMES, "DESK"][api.any(3) as usize]));
-        match seated {
-            Some(seated) if kind == 0 => {
-                self.api.with(|api| {
-                    api.note(format!("{seated} is taken over"));
-                    api.by_another = true;
-                    api.person.is_elsewhere();
-                });
-                self.core.taken_over(seated);
+        let taken = self.api.with(|api| {
+            let kind = api.any(4);
+            if let Some(seated) =
+                seated.filter(|room| kind < 2 && !api.gone.contains(room.to_string().as_str()))
+            {
+                api.note(format!("another takes over {seated}"));
+                // It asks for the seat too: after a restart nobody has it.
+                let there = api.at.clone().filter(|(at, _)| *at == *seated);
+                let (_, seat) = there.unwrap_or((String::new(), IN));
+                api.theirs = Some(seated.to_string());
+                api.moves_before_mine = api.moves;
+                api.goes_as(Some((&seated, seat)), "");
+                api.steps_back(Some(&seated));
+                api.taken_over = Some(seated.to_string());
+                api.taken_in = Some((api.calls, seated.to_string()));
+                api.person.is_elsewhere();
+                return Some(seated);
             }
-            _ => {
-                if kind == 1 {
-                    self.api.cut();
-                }
-                self.api.with(|api| {
-                    if api.gone.contains(room) || api.at.as_ref().is_some_and(|(at, _)| at == room) {
-                        return;
-                    }
-                    api.note(format!("another goes to {room}"));
-                    api.by_another = true;
-                    api.goes(Some((room, IN)));
-                    api.person.is_elsewhere();
-                });
+            let to = [Some(SOFA), Some(GAMES), Some("DESK"), None][api.any(4) as usize];
+            let at = api.at.as_ref().map(|(at, _)| at.as_str());
+            let to = api.explained.filter(|room| at != Some(*room)).or(to);
+            if to == api.explained {
+                api.explained = None;
             }
+            let at = api.at.as_ref().map(|(at, _)| at.as_str());
+            if at == to || to.is_some_and(|to| api.gone.contains(to)) {
+                return None;
+            }
+            api.note(format!("another goes to {to:?}"));
+            api.another_goes(to.map(|to| (to, IN)));
+            None
+        });
+        if let Some(room) = taken {
+            self.core.taken_over(room);
         }
-        tokio::time::sleep(Duration::from_secs(5)).await;
     }
 }
 
-async fn one_evening(number: u64) {
+/// How many quiet times it had, and in how many of them it couldn't be told where I should be.
+async fn one_evening(number: u64) -> (u32, u32) {
     let began = Instant::now();
     let api = Seats(Arc::new(Mutex::new(Inside {
         random: (number + 1).wrapping_mul(0x9E37_79B9_7F4A_7C15),
         at: None,
-        by_another: false,
+        theirs: None,
+        given_up: vec![],
+        explained: None,
+        done_late: vec![],
+        owed: HashSet::new(),
+        owed_exit: None,
+        moves: 0,
+        read: 0,
+        moves_before_mine: 0,
+        taken_over: None,
+        accepting: false,
+        taken_in: None,
+        pressed: false,
+        quiets: 0,
+        unsures: 0,
         line: None,
         calm: true,
         sofa_is_closed: false,
@@ -603,23 +918,31 @@ async fn one_evening(number: u64) {
                 });
                 after(late, 2).await;
                 let press = button(&seen, page, other);
-                let held = evening.now().at.as_deref() == Some(page);
-                let offered = held && matches!(evening.now().seat, Seat::Offered { .. });
                 // Nobody presses anything on the page of a room that's gone.
-                if !api.with(|api| api.gone.contains(page)) && (press != Press::Accept || offered) {
+                if !api.with(|api| api.gone.contains(page)) {
                     evening.presses(press, page).await;
                 }
                 after(rests / 2, 2).await;
                 evening.troubles += u32::from(evening.trouble());
+                // The hardest moments come more often: a call for the seat it takes over, and the time after one that
+                // had no answer was explained.
+                let taken = evening.now().wants == evening.now().at;
+                let hard = api.with(|api| {
+                    (api.flying > 0 && taken)
+                        || (api.flying == 0
+                            && api
+                                .explained
+                                .is_some_and(|room| api.at.as_ref().is_none_or(|(at, _)| at != room)))
+                });
+                if api.with(|api| api.any(if hard { 2 } else { 8 })) == 0 {
+                    evening.another();
+                    evening.troubles += 1;
+                }
                 after(rests, 2).await;
                 evening.heard().await;
                 evening.agrees();
                 if then < 2 {
                     evening.quiet().await;
-                    if then == 0 {
-                        evening.another().await;
-                        evening.troubles += 1;
-                    }
                     after(1, 2).await;
                 }
             }
@@ -627,11 +950,17 @@ async fn one_evening(number: u64) {
         })
         .await;
     work.abort();
+    api.with(|api| (api.quiets, api.unsures))
 }
 
 #[tokio::test(start_paused = true)]
 async fn whatever_is_pressed_im_where_i_asked_to_be() {
-    for evening in 0..300 {
-        one_evening(evening).await;
+    let (mut quiets, mut unsures) = (0, 0);
+    for evening in 0..500 {
+        let (all, unsure) = one_evening(evening).await;
+        (quiets, unsures) = (quiets + all, unsures + unsure);
     }
+    // One that excuses everything proves nothing.
+    println!("couldn't be told: {unsures} of {quiets}");
+    assert!(unsures * 8 < quiets, "couldn't be told: {unsures} of {quiets}");
 }
