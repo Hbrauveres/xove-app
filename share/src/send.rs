@@ -3,7 +3,7 @@ use crate::{
     capture::Capture,
     card::{Card, For, Scaler},
     encode::{self, Encoder, Frame},
-    sources::Source,
+    sources::{Chosen, Source},
 };
 use anyhow::{Context, Result, bail, ensure};
 use livekit::{
@@ -47,7 +47,7 @@ pub struct Common {
     /// Held by whoever is opening the card again. It can take seconds.
     pub opening: Mutex<()>,
     /// Something else to capture, chosen while the card is away.
-    pub wanted: Mutex<Option<Source>>,
+    pub wanted: Mutex<Option<Chosen>>,
     /// The screen that's captured has another number now.
     pub moved: AtomicBool,
     pub asked: Mutex<Asked>,
@@ -114,19 +114,23 @@ impl Common {
 
     /// Captures something else from now on. When the card is away, it waits for it as `come_back` does.
     pub fn show(&self, source: Source) -> Result<()> {
-        *lock(&self.wanted) = Some(source);
-        let shown = self.capture_now(source);
+        let chosen = Chosen::new(source);
+        *lock(&self.wanted) = Some(chosen.clone());
+        let shown = self.capture_now(&chosen);
         *lock(&self.wanted) = None;
         shown
     }
 
-    fn capture_now(&self, source: Source) -> Result<()> {
+    fn capture_now(&self, chosen: &Chosen) -> Result<()> {
+        let mut source = chosen.source;
         // Every turn but the last one, the card was lost: after some of those the share is over.
         while !self.is_over() {
             let before = lock(&self.capture).clone();
             let card = before.card();
             if let Some(why) = card.lost() {
                 self.come_back(card, why);
+                // Its number may be another screen's now.
+                source = chosen.now().context("it isn't there any more")?;
                 continue;
             }
             if before.source() == source {
@@ -194,13 +198,13 @@ impl Common {
         ensure!(!card.software || gone.software, "only the processor draws yet");
         let before = lock(&self.capture).clone();
         let same = before.source_now();
-        let wanted = *lock(&self.wanted);
+        let wanted = lock(&self.wanted).as_ref().and_then(Chosen::now);
         let other = wanted.and_then(|source| Capture::start(card.clone(), source).ok());
         let new = match other {
             Some(new) => new,
-            None => Capture::start(card.clone(), same)?,
+            None => Capture::start(card.clone(), same.context("the screen isn't back yet")?)?,
         };
-        if new.source() == same {
+        if Some(new.source()) == same {
             // Without it, nothing goes until the window is open again.
             let _ = new.go_on_from(&before);
         }
@@ -431,7 +435,9 @@ pub fn run(common: &Common, line: &Line) {
         }
         if common.moved.swap(false, Ordering::AcqRel) {
             // One that can't be captured is asked about again in a second, and in the end it's gone.
-            let _ = common.capture_now(capture.source_now());
+            if let Some(now) = capture.source_now() {
+                let _ = common.capture_now(&Chosen::new(now));
+            }
             continue;
         }
         drop(capture);

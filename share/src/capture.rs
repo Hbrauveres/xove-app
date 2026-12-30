@@ -2,7 +2,7 @@
 use crate::{
     card::{Card, For},
     send::lock,
-    sources::{Source, screen_called, screen_name},
+    sources::{Chosen, Source},
 };
 use anyhow::{Result, ensure};
 use std::{
@@ -70,8 +70,8 @@ pub struct Capture {
     session: GraphicsCaptureSession,
     pool: Direct3D11CaptureFramePool,
     source: Source,
-    /// Windows' own name for the screen. Its number can change while the card is away.
-    screen: Option<String>,
+    /// The same, told from any other even when its number changes while the card is away.
+    chosen: Chosen,
     unplugged: Mutex<Unplugged>,
     /// The last picture of a window while it's minimised, in the computer's own memory: Windows gives no other until it's
     /// open again, and the card may go meanwhile.
@@ -89,6 +89,7 @@ impl Drop for Capture {
 
 impl Capture {
     pub fn start(card: Arc<Card>, source: Source) -> Result<Self> {
+        let chosen = Chosen::new(source);
         let make = factory::<GraphicsCaptureItem, IGraphicsCaptureItemInterop>()?;
         // SAFETY: a window or a screen that's no longer there is an error, and not a danger.
         let item: GraphicsCaptureItem = unsafe {
@@ -151,11 +152,8 @@ impl Capture {
             newest,
             session,
             pool,
-            screen: match source {
-                Source::Screen(screen) => screen_name(screen),
-                Source::Window(_) => None,
-            },
             source,
+            chosen,
             unplugged: Mutex::default(),
             remembered: Mutex::default(),
             hidden: AtomicU32::new(0),
@@ -176,27 +174,9 @@ impl Capture {
         self.newest.count.load(Ordering::Acquire)
     }
 
-    /// What to capture to go on with the same: a screen may have another number now.
-    pub fn source_now(&self) -> Source {
-        let named = self.screen.as_deref().and_then(screen_called);
-        named.map_or(self.source, Source::Screen)
-    }
-
-    fn listed(&self) -> Listed {
-        match (self.source, self.screen.as_deref()) {
-            (Source::Screen(id), Some(name)) => match screen_called(name) {
-                Some(now) if now == id => Listed::There,
-                Some(_) => Listed::Renumbered,
-                None => Listed::Missing,
-            },
-            // It was gone before it had begun.
-            (Source::Screen(_), None) => Listed::Missing,
-            // SAFETY: only a question.
-            (Source::Window(window), _) if unsafe { IsWindow(Some(window.handle())) }.as_bool() => {
-                Listed::There
-            }
-            (Source::Window(_), _) => Listed::Missing,
-        }
+    /// What to capture to go on with the same: a screen may have another number now. None when it isn't there.
+    pub fn source_now(&self) -> Option<Source> {
+        self.chosen.now()
     }
 
     /// Whether the window was closed, or the screen unplugged; and whether it has to be captured again, as `source_now`.
@@ -207,9 +187,9 @@ impl Capture {
             return (self.hidden.fetch_add(1, Ordering::Relaxed) + 1 >= HIDDEN, false);
         }
         self.hidden.store(0, Ordering::Relaxed);
-        let listed = self.listed();
+        let listed = self.chosen.listed();
         // No card takes a window with it.
-        let settles = card_settles && self.screen.is_some();
+        let settles = card_settles && matches!(self.source, Source::Screen(_));
         let gone = lock(&self.unplugged).is(listed, settles);
         (gone, !gone && listed == Listed::Renumbered)
     }

@@ -6,7 +6,7 @@ use crate::{
     capture::Capture,
     card::{Card, For, Scaler},
     encode::{self, Frame},
-    sources::{Photographer, ScreenId, Source, WindowId, icon, screen_called, screen_name, screens, windows},
+    sources::{Chosen, Photographer, ScreenId, Source, WindowId, icon, screen_name, screens, windows},
     testing::{
         decode::Decoder,
         window::{CORNERS, TestWindow},
@@ -29,7 +29,7 @@ use windows::{
     },
     core::Interface,
 };
-use xove_core::sharing::{Copy, Mode, Way};
+use xove_core::sharing::{Copy, Listed, Mode, Way};
 
 const WINDOW: (u32, u32) = (480, 270);
 
@@ -240,17 +240,43 @@ fn a_small_picture_of_a_window_has_its_colours_and_shape() {
 
 #[test]
 fn a_screen_is_found_by_its_name() {
-    let all: Vec<_> = screens().into_iter().map(|screen| screen.id).collect();
-    let names: Vec<_> = all.iter().map(|id| screen_name(*id).unwrap()).collect();
+    // A PC with no monitor of its own may have a screen that says nothing.
+    let known = |id| Some((id, screen_name(id)?));
+    let all = screens().into_iter().filter_map(|screen| known(screen.id));
+    let (all, names): (Vec<_>, Vec<_>) = all.unzip();
     assert_eq!(
         names.iter().collect::<BTreeSet<_>>().len(),
         all.len(),
         "{names:?}"
     );
-    let found: Vec<_> = names.iter().map(|name| screen_called(name).unwrap()).collect();
-    assert_eq!(found, all);
-    assert_eq!(screen_name(ScreenId(1)), None);
-    assert_eq!(screen_called("no screen's name"), None);
+    for id in all {
+        // The monitor itself, and not the place it has among the others.
+        assert!(!screen_name(id).unwrap().contains(r"\\.\DISPLAY"), "{names:?}");
+        let chosen = Chosen::new(Source::Screen(id));
+        assert_eq!(
+            (chosen.now(), chosen.listed()),
+            (Some(Source::Screen(id)), Listed::There)
+        );
+    }
+    // One that can't be told from others is never another one.
+    let gone = Chosen::new(Source::Screen(ScreenId(1)));
+    assert_eq!((gone.now(), gone.listed()), (None, Listed::Missing));
+}
+
+#[test]
+fn a_screen_whose_number_is_another_ones_now_is_never_that_one() {
+    let known = |id| Some((id, screen_name(id)?));
+    let Some((other, name)) = screens().into_iter().find_map(|screen| known(screen.id)) else {
+        return;
+    };
+    // The number is a real screen's, and it was given to it after this one was chosen.
+    let unplugged = Chosen::called(Source::Screen(other), "a monitor that isn't here");
+    assert_eq!((unplugged.now(), unplugged.listed()), (None, Listed::Missing));
+    let moved = Chosen::called(Source::Screen(ScreenId(1)), &name);
+    assert_eq!(
+        (moved.now(), moved.listed()),
+        (Some(Source::Screen(other)), Listed::Renumbered)
+    );
 }
 
 /// In a program of its own, by itself: all of a program's Direct3D 12 is one device, and these take it away.
