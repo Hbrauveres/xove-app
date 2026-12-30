@@ -25,7 +25,7 @@ Nothing is asked on a timer. `core/src/live.rs` opens the API's event stream, wh
 - **A cut** (or a minute of silence) keeps the last picture, marked as out of date, and tries again after 1, 2, 4… seconds, at most 30. The next full picture replaces everything.
 - **An ended session** goes back to signing in and stops asking. A new one starts from nothing, in the same window.
 - **"Is this you?"** comes first when the API asks for it. The events aren't followed before the answer, because following them is being here.
-- **A seat** is asked for only when the person joins a room, and again only if the API forgot it. A person is in one room at a time: joining another leaves the first, and what the first still says is ignored. When another Xovê of theirs goes into another room, this one steps back.
+- **A seat** is asked for only when the person joins a room, and again only if the API forgot it. A person is in one room at a time: joining another leaves the first, and what the first still says is ignored. When another Xovê of theirs goes into another room, this one steps back. Joining can be taken back at any moment (`Core::take_back`), and what failed about a seat is said only on that room's page.
 - **While it opens** (`Now::opening`), the window says that there's no connection, and when it tries again. Once it has loaded, a cut never brings that screen back.
 - **What this version doesn't know** in an event is ignored.
 

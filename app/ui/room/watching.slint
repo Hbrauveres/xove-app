@@ -197,10 +197,14 @@ export global Watching {
     in property <string> refused;
     // Why what shows may be out of date, or nothing.
     in property <string> problem;
+    // The room it's about. Empty: any.
+    in property <string> problem-of;
     in property <bool> trying;
     callback enter();
     callback accept();
     callback go-out();
+    // I no longer want to join. I'm still where I was.
+    callback take-back();
 }
 
 export global RoomSizes {
@@ -276,6 +280,8 @@ export global RoomSizes {
     out property <length> says-button: 39.17px;
     out property <length> says-button-side: 28.33px;
     out property <length> says-icon: 18.33px;
+    // Joining takes this long before it can be taken back: most of the time it's over by then.
+    out property <duration> says-cancel-after: 1s;
     out property <length> says-title: 42.5px;
     out property <length> says-line: 22.5px;
     out property <length> over-faces: 6.67px;

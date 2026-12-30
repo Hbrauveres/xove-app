@@ -31,6 +31,7 @@ component Trouble inherits Glass {
 }
 
 export component RoomPage inherits Rectangle {
+    in property <string> code;
     in property <string> name;
     in property <string> letters;
     in property <image> picture;
@@ -175,7 +176,7 @@ export component RoomPage inherits Rectangle {
             x: parent.beside + (parent.width - parent.beside - self.width) / 2;
             // Inside what plays, at its top, and never across its edge.
             y: Watching.any ? stage.y + max(0px, parent.alone.y) + Space.wide * root.part : Space.page * root.part;
-            says: root.offline != "" ? root.offline : Watching.problem;
+            says: root.offline != "" ? root.offline : Watching.problem-of == "" || Watching.problem-of == root.code ? Watching.problem : "";
         }
         // How big each place is, for the videos to come at that size.
         private property <length> wide: stage.width;

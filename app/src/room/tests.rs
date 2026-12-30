@@ -1387,3 +1387,38 @@ fn nobody_sharing_keeps_its_place_when_i_join() {
 }
 
 mod stress;
+
+#[tokio::test(start_paused = true)]
+async fn what_i_watch_is_said_again_until_it_arrives() {
+    let said = Rc::new(RefCell::new(Vec::new()));
+    let (tell, told) = mpsc::unbounded_channel();
+    let (bia, leo) = (which("BIA screen"), which("LEO camera"));
+    let answers = RefCell::new(vec![
+        Ok(()),
+        Err(Problem::NotReached),
+        Ok(()),
+        Err(Problem::TooMany),
+        Err(Problem::NotReached),
+    ]);
+    let (began, heard) = (tokio::time::Instant::now(), said.clone());
+    let saying = say_what_i_watch(told, move |(_, what): Told| {
+        heard.borrow_mut().push((began.elapsed().as_secs(), what));
+        let answer = answers.borrow_mut().pop().unwrap();
+        async { answer }
+    });
+    let telling = async {
+        tell.send(("SOFA".into(), bia.clone())).unwrap();
+        // After two that failed it arrives, and nothing more is said.
+        tokio::time::sleep(Duration::from_secs(60)).await;
+        // What's newer doesn't wait, and what it takes the place of isn't said again.
+        tell.send(("SOFA".into(), bia.clone())).unwrap();
+        tokio::time::sleep(Duration::from_secs(2)).await;
+        tell.send(("SOFA".into(), leo.clone())).unwrap();
+        tokio::time::sleep(Duration::from_secs(60)).await;
+        drop(tell);
+    };
+    tokio::join!(saying, telling);
+    let expected = [(0, &bia), (5, &bia), (10, &bia), (60, &bia), (62, &leo)];
+    let expected = expected.map(|(at, what)| (at, what.clone()));
+    assert_eq!(*said.borrow(), expected);
+}

@@ -2,7 +2,7 @@
 use crate::{
     api::{Incoming, Problem},
     event::{self, Event},
-    now::{Access, Banner, Link, Me, Now, Seat},
+    now::{Access, Banner, Link, Me, Now, Seat, SeatProblem},
     room::Code,
 };
 use eventsource_stream::Eventsource;
@@ -42,6 +42,7 @@ enum Ask {
     Enter(Code),
     Accept,
     GoOut,
+    TakeBack,
     Video(Code, Option<String>),
     TakenOver(Code),
     SessionEnded,
@@ -87,6 +88,11 @@ impl Core {
     /// Out of the room I'm in: my seat, my place in its queue, or the seat held for me.
     pub fn go_out(&self) {
         self.ask(Ask::GoOut);
+    }
+
+    /// The room I asked to go into isn't wanted any more. I stay where I was.
+    pub fn take_back(&self) {
+        self.ask(Ask::TakeBack);
     }
 
     /// My connection to a room's video, or none: it proves I'm still there to an API that restarted.
@@ -168,8 +174,6 @@ pub fn start<S: Server>(server: S) -> (Core, impl Future<Output = ()> + Send) {
         before: None,
         settles: None,
         doubt: None,
-        leaving: None,
-        accepting: false,
         video: None,
         tries: 0,
         session: None,
@@ -213,10 +217,6 @@ struct Follower<S> {
     settles: Option<Instant>,
     /// What such news say. If nothing newer comes by then they're right: another Xovê of mine moved me.
     doubt: Option<Now>,
-    /// The room I'm going out of, until the API answers.
-    leaving: Option<Code>,
-    /// I took the seat held for me, and the API hasn't answered yet.
-    accepting: bool,
     /// My connection to a room's video.
     video: Option<(Code, String)>,
     /// Failed connections in a row.
@@ -304,8 +304,7 @@ impl<S: Server> Follower<S> {
     }
 
     fn start_over(&mut self, tell: oneshot::Sender<()>) {
-        (self.asking, self.accepting) = (false, false);
-        (self.before, self.settles, self.doubt, self.leaving) = (None, None, None, None);
+        (self.asking, self.before, self.settles, self.doubt) = (false, None, None, None);
         (self.video, self.tries, self.had_none) = (None, 0, false);
         self.held.clear();
         self.tell.send_replace(Now::default());
@@ -380,7 +379,12 @@ impl<S: Server> Follower<S> {
                 match self.speak().await {
                     Ok(()) => asked_tries = 0,
                     Err(End::Failed(Problem::NotReached | Problem::TooMany | Problem::Refused(_))) => {
-                        self.change(|now| now.seat_problem = Some(NO_ANSWER.into()));
+                        self.change(|now| {
+                            let taken = if now.accepting { &now.at } else { &now.wants };
+                            let room = now.leaving.as_ref().or(taken.as_ref()).cloned();
+                            let why = NO_ANSWER.into();
+                            now.seat_problem = room.map(|room| SeatProblem { room, why });
+                        });
                         ask_again = Some(Instant::now() + wait(asked_tries));
                         asked_tries += 1;
                     }
@@ -406,11 +410,9 @@ impl<S: Server> Follower<S> {
     async fn speak(&mut self) -> Result<(), End> {
         self.leave().await?;
         let server = self.server.clone();
-        let offered = Some(self.tell.borrow()).filter(|now| now.seat != Seat::In);
-        let offered = offered.and_then(|now| now.at.clone());
-        if self.accepting
-            && let Some(room) = offered
-        {
+        let taken = Some(self.tell.borrow()).filter(|now| now.accepting && now.seat != Seat::In);
+        let taken = taken.and_then(|now| now.at.clone());
+        if let Some(room) = taken {
             let answer = refusable(self.during(server.accept(&room)).await?)?;
             if answer.is_ok() {
                 self.change(|now| now.wants = Some(room.clone()));
@@ -418,7 +420,7 @@ impl<S: Server> Follower<S> {
             }
             self.answered(&room, answer);
         }
-        self.accepting = false;
+        self.change(|now| now.accepting = false);
         if let Some(room) = self.needs_seat() {
             let video = self.video.as_ref().filter(|(of, _)| *of == room);
             let video = video.map(|(_, connection)| connection.clone());
@@ -437,12 +439,16 @@ impl<S: Server> Follower<S> {
     }
 
     async fn leave(&mut self) -> Result<(), End> {
-        if let Some(room) = self.leaving.clone() {
+        let leaving = self.tell.borrow().leaving.clone();
+        if let Some(room) = leaving {
             let server = self.server.clone();
             // A no is that it isn't my room any more: out of it all the same.
             let _ = refusable(self.during(server.exit(&room)).await?)?;
-            (self.leaving, self.settles) = (None, Some(Instant::now() + SETTLES));
-            self.change(|now| now.stand(&room, Seat::Out));
+            self.settles = Some(Instant::now() + SETTLES);
+            self.change(|now| {
+                now.leaving = None;
+                now.stand(&room, Seat::Out);
+            });
         }
         Ok(())
     }
@@ -462,7 +468,13 @@ impl<S: Server> Follower<S> {
                 answer = &mut call => return Ok(answer),
                 ask = self.asked.recv() => match ask {
                     None | Some(Ask::SessionEnded | Ask::SignedIn(_) | Ask::SignOut) => self.keep_or_end(ask)?,
-                    Some(ask) => self.held.push_back(ask),
+                    Some(ask) => {
+                        if matches!(ask, Ask::TakeBack) {
+                            // It shows at once. The API may be letting me in right now, so it's told after its answer.
+                            self.change(|now| now.leaving = now.wants.clone());
+                        }
+                        self.held.push_back(ask);
+                    }
                 }
             }
         }
@@ -553,22 +565,41 @@ impl<S: Server> Follower<S> {
     fn keep(&mut self, ask: Ask) {
         match ask {
             Ask::Enter(room) => {
-                (self.leaving, self.accepting, self.doubt) = (None, false, None);
+                self.doubt = None;
                 let now = self.tell.borrow().clone();
                 if now.wants.is_none() || now.at == now.wants {
                     self.before = now.wants.filter(|was| *was != room);
                 }
                 // Where the API already has me there's nothing to ask, unless that may be old news.
                 self.asking |= now.at.as_ref() != Some(&room) || self.is_settling();
-                self.change(|now| (now.wants, now.seat_problem) = (Some(room), None));
+                self.change(|now| {
+                    (now.wants, now.seat_problem) = (Some(room), None);
+                    (now.leaving, now.accepting) = (None, false);
+                });
             }
             Ask::GoOut => {
-                let now = self.tell.borrow().clone();
-                (self.leaving, self.accepting) = (now.at.or(now.wants), false);
                 (self.asking, self.doubt) = (false, None);
-                self.change(|now| (now.wants, now.seat_problem) = (None, None));
+                self.change(|now| {
+                    now.leaving = now.at.clone().or(now.wants.take());
+                    (now.wants, now.accepting, now.seat_problem) = (None, false, None);
+                });
             }
-            Ask::Accept => (self.accepting, self.leaving) = (true, None),
+            Ask::TakeBack => match self.before.take() {
+                Some(before) => {
+                    self.keep(Ask::Enter(before));
+                    // The API may have moved me already, with its answer lost.
+                    self.asking = true;
+                }
+                // Another Xovê of mine may be in another room: that one stays.
+                None => {
+                    (self.asking, self.doubt) = (false, None);
+                    self.change(|now| {
+                        now.leaving = now.wants.take();
+                        now.seat_problem = None;
+                    });
+                }
+            },
+            Ask::Accept => self.change(|now| (now.accepting, now.leaving) = (true, None)),
             Ask::Video(room, Some(connection)) => self.video = Some((room, connection)),
             Ask::Video(room, None) => self.video = self.video.take().filter(|(of, _)| *of != room),
             Ask::TakenOver(room) => {
@@ -601,7 +632,10 @@ impl<S: Server> Follower<S> {
                 now.stand(room, seat);
                 now.seat_problem = None;
             }
-            Err(why) => now.seat_problem = Some(why),
+            Err(why) => {
+                let room = room.clone();
+                now.seat_problem = Some(SeatProblem { room, why });
+            }
         });
     }
 
@@ -626,7 +660,7 @@ fn refusable<T>(answer: Result<T, Problem>) -> Result<Result<T, String>, Problem
 
 /// The news of what I did come this soon after its answer, or not at all.
 const SETTLES: Duration = Duration::from_secs(3);
-const NO_ANSWER: &str = "The API didn't answer";
+const NO_ANSWER: &str = "Xovê didn't answer. Trying again";
 
 #[cfg(test)]
 pub(crate) mod tests {
@@ -844,6 +878,12 @@ pub(crate) mod tests {
 
     fn taken(core: &Core) -> Option<u32> {
         Some(core.now().borrow().rooms.first()?.people)
+    }
+
+    /// Which room it's about, and why.
+    fn problem(now: &Now) -> Option<(&str, &str)> {
+        let problem = now.seat_problem.as_ref()?;
+        Some((&problem.room, &problem.why))
     }
 
     fn link(core: &Core) -> Link {
@@ -1157,14 +1197,11 @@ pub(crate) mod tests {
         api.will_seat(Err(Problem::Refused("Members only".into())));
         core.enter(SOFA.into());
         pass(0).await;
-        assert_eq!(core.now().borrow().seat_problem.as_deref(), Some(NO_ANSWER));
+        assert_eq!(problem(&core.now().borrow()), Some((SOFA, NO_ANSWER)));
         pass(50).await;
         assert_eq!(api.when("enter"), [0, 1, 3]);
         let now = core.now().borrow().clone();
-        assert_eq!(
-            (now.seat_problem.as_deref(), now.wants),
-            (Some("Members only"), None)
-        );
+        assert_eq!((problem(&now), &now.wants), (Some((SOFA, "Members only")), &None));
     }
 
     #[tokio::test(start_paused = true)]
@@ -1225,7 +1262,8 @@ pub(crate) mod tests {
         pass(1).await;
         assert_eq!(api.asked("accept").len(), 1);
         let now = core.now().borrow().clone();
-        assert_eq!(now.seat_problem.as_deref(), Some("No offer: it ran out"));
+        assert_eq!(problem(&now), Some((SOFA, "No offer: it ran out")));
+        assert!(!now.accepting);
         // The API's word on where I stand settles it.
         seat(&back, SOFA, r#""status":"waiting","place":4"#);
         pass(50).await;
@@ -1245,11 +1283,17 @@ pub(crate) mod tests {
         api.0.lock().unwrap().exited.push_back(Problem::NotReached);
         core.go_out();
         pass(0).await;
-        assert_eq!(core.now().borrow().seat, Seat::Waiting { place: 2 });
-        pass(1).await;
+        let now = core.now().borrow().clone();
         assert_eq!(
-            (core.now().borrow().seat, api.asked("exit").len()),
-            (Seat::Out, 2)
+            (now.seat, now.leaving.as_deref()),
+            (Seat::Waiting { place: 2 }, Some(SOFA))
+        );
+        assert_eq!(problem(&now), Some((SOFA, NO_ANSWER)));
+        pass(1).await;
+        let now = core.now().borrow().clone();
+        assert_eq!(
+            (now.seat, now.leaving, api.asked("exit").len()),
+            (Seat::Out, None, 2)
         );
 
         // Both during one cut: the last one counts, and nothing is said before the full picture.
@@ -1382,8 +1426,72 @@ pub(crate) mod tests {
         pass(100).await;
         let now = core.now().borrow().clone();
         assert_eq!(now.seated_in().map(String::as_str), Some(SOFA));
-        assert_eq!(now.seat_problem.as_deref(), Some("There's no room here"));
+        assert_eq!(
+            problem(&now),
+            Some((GAMES, "There's no room here")),
+            "not of the sofa's"
+        );
         assert_eq!((api.asked("enter").len(), api.asked("exit").len()), (2, 0));
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn joining_is_taken_back_at_any_moment() {
+        // Before the API is told, while it answers a yes or a no, and while it doesn't.
+        for moment in ["cut", "yes", "no", "lost"] {
+            let api = MadeUp::new();
+            let line = api.will_connect();
+            let (core, _work) = following(&api);
+            picture(&line, 0, "null");
+            pass(0).await;
+            let back = api.will_connect();
+            match moment {
+                "cut" => drop(line),
+                "yes" => api.will_seat(Ok(Seat::In)),
+                "no" => api.will_seat(Err(Problem::Refused("Members only".into()))),
+                _ => api.will_seat(Err(Problem::NotReached)),
+            }
+            let mut news = core.now();
+            let seated = tokio::spawn(async move {
+                let _ = news.wait_for(|now| now.seated_in().is_some()).await;
+            });
+            core.enter(SOFA.into());
+            if moment == "lost" {
+                pass(0).await;
+            } else {
+                tokio::task::yield_now().await;
+            }
+            core.take_back();
+            let mut news = core.now();
+            let shown = news.wait_for(|now| now.wants.is_none() || now.leaving == now.wants);
+            shown.await.unwrap();
+            picture(&back, 0, "null");
+            pass(100).await;
+            let now = core.now().borrow().clone();
+            assert_eq!(
+                (&now.wants, &now.at, &now.leaving),
+                (&None, &None, &None),
+                "{moment}"
+            );
+            assert_eq!((now.seat, now.seat_problem), (Seat::Out, None), "{moment}");
+            assert!(!seated.is_finished(), "{moment}: the video was never asked for");
+            assert!(api.asked("enter").len() <= 1, "{moment}");
+        }
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn joining_another_room_taken_back_im_in_the_first() {
+        let api = MadeUp::new();
+        let (core, _line) = on_the_sofa(&api).await;
+        for _ in 0..2 {
+            api.will_seat(Ok(Seat::In));
+        }
+        core.enter(GAMES.into());
+        tokio::task::yield_now().await;
+        core.take_back();
+        pass(100).await;
+        assert_eq!(core.now().borrow().seated_in().map(String::as_str), Some(SOFA));
+        assert_eq!(api.asked("enter").last().unwrap(), "enter SOFA -");
+        assert!(api.asked("exit").is_empty());
     }
 
     #[tokio::test(start_paused = true)]

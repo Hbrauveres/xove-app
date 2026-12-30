@@ -135,7 +135,7 @@ A window that uses any of these ends with `Above { }`, its last piece. It tells 
 
 Its pieces are the app's own, in `app/ui/room/`. Their sizes are in `RoomSizes`.
 
-- **The people column is beside the bar,** a closed box like it, with the room's own colour from its top edge down, but not when it's folded. Whoever shares comes first, me too, with "you" beside my name. I'm always at its foot, with my controls, and a press on me opens my menu, the same as my face's in the bar (`MyMenu`). It folds to faces, with LIVE hanging from them: the same sign, as big. Two arrows fold it, and go a little to the left under the mouse; folded, the room's picture opens it.
+- **The people column is beside the bar,** a closed box like it, with the room's own colour from its top edge down, but not when it's folded. Whoever shares comes first, me too, with "you" beside my name. I'm always at its foot, with my controls, and a press on me opens my menu, the same as my face's in the bar (`MyMenu`). It folds to faces, with LIVE hanging from them: the same sign, as big. Two arrows fold it, and go a little to the left under the mouse; folded, the room's picture opens it, and the keyboard goes from one to the other.
 - **One stream has the stage in its own shape too,** as big as it fits, with the cloth and its light around it and no bars. Going to one of another shape, the first goes in squares while the other comes in squares in its place. From outside it's 16:9, as its cover is. What's under it (the small ones, and the switch between one and many with full screen beside it) shares one middle line and never moves.
 - **The stage's light is the stream's own** (`scene/light.rs`): its colours just inside each edge, moving a little after it. It comes through the glass of the people column and of the bar on the left (`Colours.bar-glass`), under what's written there, and stays off the window's bar. The top of the people column, with the room's own colour, is solid.
 - **The streams light the room, and the cloth goes quiet** (`Squares.streams`): a third of its light, half of that again at the foot, and the squares nearest the stream take a little of its colours. Its folds are only ever behind, never on a stream, and behind glass there's little of it. The stage's settings turn it off and set its strength. Without a graphics card there is none. Side by side, the cloth makes room for each one, follows it while it glides, and takes the colours of the nearest.
@@ -173,6 +173,7 @@ What's drawn on the graphics card is in `scene/arrive.rs` and `arrive.wgsl`; how
 - **A lost connection is one line at the top of what plays,** inside its picture and never across its edge, in full screen too: "Connection lost. Trying again". It fades in, keeps its words while it leaves, and covers no button. The room stays as it was. A server's own error is never shown.
 - **A room that's gone is said:** "You are no longer in Sofá.", as a toast, on the way to Home. Not when I left it or deleted it myself.
 - **What couldn't be read isn't "nothing":** Activity says that it couldn't load who is asking to join, and asks again by itself every 5 seconds.
+- **What's about one room is said only on its page:** why it didn't let me in, and trouble with its video. A room from outside that couldn't be loaded is asked for again every 5 seconds, and until then says how many are there.
 - **An answer finds whoever asked for it.** An invite that was made, or failed, after its panel closed is said as a toast. A link that no longer works isn't offered.
 
 ### A room from outside
@@ -180,6 +181,8 @@ What's drawn on the graphics card is in `scene/arrive.rs` and `arrive.wgsl`; how
 - **A click on a room opens it without joining.** Everything is where it is inside: who is there, who is live, the stage and the small ones. Only the squares and what the stage says are different, so joining moves nothing.
 - **A stream is only its cover:** 32 × 18 colours, going softly into each other, made on its sharer's PC every 15 seconds when they changed. Never its picture, and no sound. The small ones can't be pressed.
 - **What the stage says has no panel** (`room/waiting.slint`). The squares get smaller and darker towards the words until there are none, in the words' own shape; with nobody sharing, the cloth goes calm instead. Its two lines change in place: the new one rises a little as the last one goes.
+- **A press is answered at once.** "Joining" comes on the press, leaving the queue shows the room without me before the API answers, and joining that takes over a second can be cancelled: "Cancel" opens its place beside the button.
+- **Long names end in "…"** where the stage does. A screen reader says all of them.
 - **Over the words there's a mark** (`room/marks.slint`), and each one moves only for a reason, and rests while Xovê isn't the window in use:
   - who is live: their faces, each in a neon ring apart from the picture, and a light that passes from one to the next.
   - the queue: people as neon tubes, me in red, by a door that never moves, only its frame. It's red, and green while someone goes in; then everyone takes a step.
