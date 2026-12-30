@@ -107,10 +107,11 @@ async fn share_mine(window: &TestWindow, feeds: &Feeds) -> Share {
     share
 }
 
-/// `XOVE_PICTURES` is a folder that exists.
+/// `XOVE_PICTURES` is a folder that exists, and `XOVE_PICTURES_ONLY` some of the names, with commas between them.
 #[test]
 #[ignore = "needs a screen, and a folder for the pictures"]
 fn pictures_of_the_picker() {
+    let only = crate::setting("XOVE_PICTURES_ONLY").unwrap_or_default();
     let folder = PathBuf::from(crate::setting("XOVE_PICTURES").expect("XOVE_PICTURES"));
     let mut events = EventLoop::with_user_event();
     events.with_any_thread(true);
@@ -178,7 +179,12 @@ fn pictures_of_the_picker() {
         let _share = share;
         wait(500).await;
         play(&feeds, Which::new("BIA", Kind::Screen), true, [320, 180], sample);
-        for (size, wide, tall) in [("full-hd", 1920.0, 1080.0), ("smallest", 1280.0, 720.0)] {
+        for (size, wide, tall) in [
+            ("full-hd", 1920.0, 1080.0),
+            ("smallest", 1280.0, 720.0),
+            // A full HD screen at 200%, less its taskbar.
+            ("scaled", 960.0, 492.0),
+        ] {
             let scale = window.window().scale_factor();
             let pixels = |side: f32| (side * scale) as u32;
             window
@@ -186,8 +192,11 @@ fn pictures_of_the_picker() {
                 .set_size(slint::PhysicalSize::new(pixels(wide), pixels(tall)));
             for name in [
                 "button", "windows", "many", "screens", "nothing", "live", "beside", "folded", "covered",
-                "change",
+                "change", "ended",
             ] {
+                if !only.is_empty() && !only.split(',').any(|one| one == name) {
+                    continue;
+                }
                 let sharing = Sharing::get(&window);
                 let live = ["live", "beside", "folded", "covered", "change"].contains(&name);
                 sharing.set_stand(if live {
@@ -237,12 +246,13 @@ fn pictures_of_the_picker() {
                         },
                     );
                 }
+                sharing.set_ended(name == "ended");
                 wait(700).await;
                 let picture = window.window().take_snapshot().unwrap();
                 let file = folder.join(format!("share-{name}-{size}.png"));
                 let (width, height) = (picture.width(), picture.height());
                 image::save_buffer(file, picture.as_bytes(), width, height, image::ColorType::Rgba8).unwrap();
-                if open {
+                if open || name == "ended" {
                     press(&window, "Cancel");
                     wait(400).await;
                 }

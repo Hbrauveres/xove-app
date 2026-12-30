@@ -83,7 +83,7 @@ fn log(name: &str, line: &str, last: &mut String) {
 }
 
 /// How long closing the window may wait for the goodbye.
-const LEAVING: Duration = Duration::from_secs(1);
+const LEAVING: Duration = Duration::from_secs(2);
 
 fn setting(name: &str) -> Option<String> {
     let value = std::env::var(name).ok()?.trim().to_owned();
@@ -150,9 +150,9 @@ fn main() -> Result<(), Box<dyn Error>> {
     if ended.as_ref().is_some_and(|ended| ended.again) {
         return crash_screen(only, place, how, name, addresses.api.as_str());
     }
-    // After a crash it opens again by itself, and says nothing: it's in the file.
+    // After a crash it opens again by itself. It only says that my share ended, if there was one: the rest is in the file.
     let restarted = ended.is_some();
-    let back_to = ended.and_then(|ended| ended.room);
+    let back_to = ended.and_then(|ended| ended.back_to);
     let api = Api::new(&addresses)?;
     if let Some(session) = setting("XOVE_SESSION") {
         api.use_test_session(&session)?;
@@ -246,7 +246,7 @@ fn app(
     place: Option<PathBuf>,
     how: Opens,
     mine: signing::Mine,
-    back_to: Option<String>,
+    back_to: Option<watch::Back>,
 ) -> Result<(), Box<dyn Error>> {
     let (core, following) = live::start(api.clone());
 

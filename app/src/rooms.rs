@@ -5,8 +5,9 @@ use crate::{
     person::{initials, tag},
     pictures::Pictures,
     room::Inside,
-    rows::arrange_by,
+    rows::{and_who_leaves, arrange_by, made_here},
     trail::Trail,
+    watch::Back,
 };
 use slint::{ComponentHandle, Global, Image, Model, ModelRc, SharedString, Timer, VecModel, Weak};
 use std::{cell::RefCell, collections::VecDeque, rc::Rc, time::Duration};
@@ -17,8 +18,8 @@ use tokio::{
 use xove_core::{
     api::Api,
     live::Core,
-    now::{Link, Now, Opening, Seat},
-    room::{Code, Kind, Room},
+    now::{Link, Now, Opening},
+    room::{Kind, Room},
     rooms::{Action, MyRoom, Role, in_order},
     status,
 };
@@ -399,9 +400,9 @@ fn goes_back(now: &Now, room: &str) -> Option<bool> {
 }
 
 /// Keeps whoever watches for a crash told of the room I'm in, and after one goes back into it.
-pub async fn stays_known(core: Core, window: Weak<AppWindow>, back_to: Option<Code>) {
+pub async fn stays_known(core: Core, window: Weak<AppWindow>, back_to: Option<Back>) {
     let mut news = core.now();
-    if let Some(room) = back_to {
+    if let Some(Back { room, shared }) = back_to {
         let listed = match news.wait_for(|now| goes_back(now, &room).is_some()).await {
             Ok(now) => goes_back(&now, &room) == Some(true),
             Err(_) => return,
@@ -412,7 +413,11 @@ pub async fn stays_known(core: Core, window: Weak<AppWindow>, back_to: Option<Co
         {
             // Opened by the news, which the window may not have yet.
             open_once_listed(&window, &room);
-            core.enter(room);
+            core.enter(room.clone());
+            if shared {
+                let says = crate::sharing::says_it_ended(core.now(), window.as_weak(), room);
+                slint::spawn_local(says).expect("the window's thread is this one");
+            }
         }
     }
     let mut last = None;
@@ -469,7 +474,9 @@ fn show_with(
         .into_iter()
         .map(|room| row(room, now, pictures))
         .collect();
-    arrange_by(model, moved(model, staged(rows)), |room| &room.code, same);
+    let rows = staged(rows);
+    show_bar(window, rows.clone());
+    arrange_by(model, moved(model, rows), |room| &room.code, same);
     place_on_home(window, model);
     let page = window.get_open();
     let [invite, settings, leave] = allowed(&page, now);
@@ -493,7 +500,7 @@ fn show_with(
         None if now.me.is_some() => go_home(window),
         None => window.set_open("".into()),
     }
-    let here = here(now);
+    let here = now.mine();
     let mine = here.or(now.wants.as_ref()).map_or("", String::as_str);
     window.set_in_room(mine.into());
     window.set_seated(here.is_some());
@@ -513,10 +520,15 @@ fn show_with(
     }
 }
 
-/// The room I have a seat in. While I change to another one it's still the last one, until the API lets me in.
-fn here(now: &Now) -> Option<&Code> {
-    let chosen = now.wants.is_some() && now.seat == Seat::In;
-    now.at.as_ref().filter(|_| chosen)
+/// The bar's own list: my rooms, and for a moment one that isn't any more, on its way out.
+fn show_bar(window: &AppWindow, rows: Vec<RailRoom>) {
+    if window.get_bar_rooms() == window.get_rooms() {
+        window.set_bar_rooms(ModelRc::new(VecModel::default()));
+    }
+    let bar = window.get_bar_rooms();
+    let rows = and_who_leaves(&bar, rows, Scene::get(window).get_still());
+    let bar = made_here(&bar);
+    arrange_by(bar, moved(bar, rows), |room| &room.code, same);
 }
 
 /// Each row with how far it moved from where it is now, for the bar to take it there.
@@ -573,7 +585,7 @@ fn show_place(window: &AppWindow, now: &Now) {
 
 fn row(room: &MyRoom, now: &Now, pictures: &Pictures) -> RailRoom {
     // The API says who's in the room I'm in, and only how many are in the others.
-    let inside = now.room.as_ref().filter(|_| here(now) == Some(&room.code));
+    let inside = now.room.as_ref().filter(|_| now.mine() == Some(&room.code));
     let (faces, streams) = inside.map_or_else(Default::default, |inside| there(inside, now, pictures));
     RailRoom {
         code: room.code.as_str().into(),
@@ -591,6 +603,7 @@ fn row(room: &MyRoom, now: &Now, pictures: &Pictures) -> RailRoom {
         // Rooms have no description yet.
         about: "".into(),
         moved: 0,
+        leaves: false,
     }
 }
 
@@ -639,6 +652,7 @@ pub mod tests {
         ElementHandle, MotionPreference, mock_elapsed_time, set_motion_preference,
     };
     use std::cell::Cell;
+    use xove_core::now::Seat;
 
     pub fn room(code: &str) -> MyRoom {
         MyRoom {
@@ -1135,6 +1149,14 @@ pub mod tests {
         now.seat = Seat::In;
         show(&window, &model, &now, &Pictures::default());
         assert!(window.get_seated());
+        // While I go into another one, only a room I was in here is still marked. In this one another Xovê of mine is.
+        now.wants = Some("TWO".into());
+        for (before, seated) in [(None, false), (Some("ONE".into()), true)] {
+            now.before = before;
+            show(&window, &model, &now, &Pictures::default());
+            assert_eq!(window.get_seated(), seated);
+            assert_eq!(window.get_in_room(), if seated { "ONE" } else { "TWO" });
+        }
     }
 
     pub fn press(window: &AppWindow, name: &str) {

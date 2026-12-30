@@ -1,5 +1,5 @@
 // Sharing my screen: the buttons in the room, and choosing what is shared and how.
-import { App, Body, Button, ButtonKind, Choice, Colours, Dialog, Entry, FadesIn, Icons, Motion, PopMenu, Press, Scrolls, Sizes, Stays, Space, Type, Words } from "@design";
+import { App, Body, Button, ButtonKind, Choice, Colours, Dialog, Entry, Fades, Icons, Motion, PopMenu, Press, Scrolls, Sizes, Stays, Space, Type, Words } from "@design";
 import { RoundButton } from "room/controls.slint";
 import { RoomSizes } from "room/watching.slint";
 
@@ -29,6 +29,8 @@ export global Sharing {
     in-out property <string> chosen;
     in property <[Shareable]> windows;
     in property <[Shareable]> screens;
+    // It ended with the Xovê before this one, which crashed, and that wasn't said yet.
+    in-out property <bool> ended;
     // Goes up each time the picker is asked for, from wherever.
     in-out property <int> asked;
     public function choose() { self.asked += 1; }
@@ -126,7 +128,8 @@ component Cards inherits Rectangle {
     in property <int> across;
     in property <string> nothing;
     private property <length> card: (self.width - (root.across - 1) * Space.normal * App.part) / root.across;
-    private property <length> tall: (root.card - 2 * Sizes.share-card-in * App.part) * 9 / 16 + Sizes.share-card-in * App.part + Sizes.share-card-foot * App.part;
+    // In a small window no taller than what's in sight, so one is always seen whole. Its picture keeps its shape.
+    private property <length> tall: min(root.height, (root.card - 2 * Sizes.share-card-in * App.part) * 9 / 16 + (Sizes.share-card-in + Sizes.share-card-foot) * App.part);
     // The outline of what's chosen is outside its card.
     private property <length> out: Sizes.ring + Sizes.ring-gap;
     // Where the chosen one is, once its card said so; or the one that got the keyboard when another closed.
@@ -236,8 +239,15 @@ component Cards inherits Rectangle {
             }
         }
     }
-    if Sharing.looked && root.list.length == 0: FadesIn {
-        Words { text: root.nothing; style: Type.sized(Type.text, App.part); color: Colours.text-muted; }
+    Fades {
+        on: Sharing.looked && root.list.length == 0;
+        Words {
+            text: root.nothing;
+            style: Type.sized(Type.text, App.part);
+            color: Colours.text-muted;
+            accessible-role: text;
+            accessible-label: root.nothing;
+        }
     }
 }
 
@@ -257,10 +267,26 @@ export component SharePicker inherits Rectangle {
     private property <bool> cannot: !Sharing.can && !root.live;
     changed cannot => { if root.cannot { picker.close(); } }
 
-    public function close() { picker.close(); }
+    // Whatever was asked goes with the screen it was asked on.
+    public function close() {
+        picker.close();
+        Sharing.ended = false;
+    }
+
+    // It waits until its button can work, and comes back after a cut.
+    private property <bool> tells: Sharing.ended && Sharing.can;
+    changed tells => {
+        if root.tells {
+            ended.open();
+        } else {
+            ended.close();
+        }
+    }
 
     private property <int> asked: Sharing.asked;
     changed asked => {
+        // Choosing what to share, from wherever, is an answer to it.
+        Sharing.ended = false;
         // As it's shared now, and not as it was left the last time.
         if root.live {
             Sharing.quality = Sharing.shared-how.quality;
@@ -269,6 +295,17 @@ export component SharePicker inherits Rectangle {
         }
         Sharing.opened();
         picker.open();
+    }
+
+    ended := Dialog {
+        title: @tr("Your share ended");
+        action: @tr("Share my screen");
+        kind: ButtonKind.main;
+        can-be-undone: true;
+        // The picker is asked for first, and takes its place.
+        waits: true;
+        confirmed => { Sharing.choose(); }
+        cancelled => { Sharing.ended = false; }
     }
 
     picker := Dialog {
@@ -292,7 +329,8 @@ export component SharePicker inherits Rectangle {
             }
         }
         Rectangle {
-            height: Sizes.share-cards * App.part;
+            preferred-height: Sizes.share-cards * App.part;
+            min-height: Sizes.share-cards-least * App.part;
             windows := Stays {
                 on: Sharing.part == 0;
                 if windows.there: Cards { width: 100%; height: 100%; list: Sharing.windows; across: 3; nothing: @tr("No open windows"); }

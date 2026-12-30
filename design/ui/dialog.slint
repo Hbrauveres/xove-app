@@ -177,8 +177,10 @@ export component Dialog inherits Rectangle {
                 Panel {
                     y: (parent.height - self.height) / 2 + (1 - root.shown) * Sizes.dialog-arrive-from;
                     opacity: root.shown;
-                    width: root.wide;
-                    height: box.preferred-height;
+                    // Never closer than this to the window's edge. When there isn't room for all of it, what can be smaller in it
+                    // is, and scrolls inside its own piece.
+                    width: min(root.wide, parent.width - 2 * Space.page);
+                    height: max(box.min-height, min(box.preferred-height, parent.height - 2 * Space.page));
                     border-radius: Sizes.dialog-corner * App.part;
                     accessible-role: groupbox;
                     accessible-label: root.title;
@@ -187,6 +189,8 @@ export component Dialog inherits Rectangle {
                     TouchArea { }
 
                     box := VerticalLayout {
+                        width: 100%;
+                        height: 100%;
                         header := HorizontalLayout {
                             padding: Sizes.dialog-side * App.part + Sizes.line;
                             padding-top: Sizes.dialog-top * App.part + Sizes.line;

@@ -1,12 +1,12 @@
 //! Who asks to join the rooms I look after, on Home, with the answer right there.
 use crate::{
-    AppWindow, HomeAsk,
+    AppWindow, HomeAsk, Scene,
     join::words,
     person::initials,
     pictures::{Pictures, Read},
-    rows::arrange,
+    rows::{and_who_leaves, arrange, made_here},
 };
-use slint::{ComponentHandle, Model, ModelRc, SharedString, Timer, TimerMode, VecModel, Weak};
+use slint::{ComponentHandle, Global, ModelRc, SharedString, Timer, TimerMode, VecModel, Weak};
 use std::{
     cell::{Cell, RefCell},
     collections::HashSet,
@@ -27,8 +27,6 @@ use xove_core::{
 use xove_design::ToastLine;
 
 const NOT_DONE: &str = "Couldn't reach Xovê. Try again.";
-/// A little more than `Motion.leave`.
-const LEAVES: Duration = Duration::from_millis(150);
 /// Until what couldn't be read is asked for again.
 const AGAIN: Duration = Duration::from_millis(if cfg!(test) { 300 } else { 5000 });
 
@@ -56,7 +54,7 @@ struct Ways {
 }
 
 struct Lists {
-    shown: Rc<VecModel<HomeAsk>>,
+    shown: ModelRc<HomeAsk>,
     read: RefCell<Vec<Ask>>,
     faces: RefCell<Pictures>,
     tell: mpsc::UnboundedSender<Read>,
@@ -64,8 +62,6 @@ struct Lists {
     rooms: RefCell<Vec<(Code, String)>>,
     /// Those whose answer is on its way: a second press says nothing new.
     answering: RefCell<HashSet<String>>,
-    /// Takes away those who left the list, once they're out of sight.
-    leaves: Timer,
     /// Counts what was asked: an answer to an older question is dropped.
     turn: Cell<u32>,
     again: Timer,
@@ -83,18 +79,17 @@ pub fn listen(window: &AppWindow, work: &Handle, api: &Api, news: watch::Receive
         api: api.clone(),
         toasts: toasts.clone(),
         lists: Rc::new(Lists {
-            shown: Rc::default(),
+            shown: ModelRc::new(VecModel::default()),
             read: RefCell::default(),
             faces: RefCell::default(),
             tell,
             rooms: RefCell::default(),
             answering: RefCell::default(),
-            leaves: Timer::default(),
             turn: Cell::default(),
             again: Timer::default(),
         }),
     };
-    window.set_home_asks(ModelRc::from(ways.lists.shown.clone()));
+    window.set_home_asks(ways.lists.shown.clone());
     let here = ways.clone();
     window.on_let_in(move |id| here.answers(&id, true));
     let here = ways.clone();
@@ -207,27 +202,13 @@ impl Ways {
             picture: faces.get(ask.who.picture.as_ref()),
             room: ask.named.as_str().into(),
         };
-        let mut rows: Vec<_> = read.iter().map(row).collect();
+        let still = self
+            .window
+            .upgrade()
+            .is_none_or(|window| Scene::get(&window).get_still());
         // Whoever is no longer there leaves little by little, from where they are.
-        let mut leave = false;
-        for (at, gone) in self.lists.shown.iter().enumerate() {
-            if !rows.iter().any(|row| row.id == gone.id) {
-                leave |= !gone.leaves;
-                let gone = HomeAsk { leaves: true, ..gone };
-                rows.insert(at.min(rows.len()), gone);
-            }
-        }
-        arrange(&self.lists.shown, rows, |row| &row.id);
-        if leave {
-            let shown = self.lists.shown.clone();
-            self.lists.leaves.start(TimerMode::SingleShot, LEAVES, move || {
-                for at in (0..shown.row_count()).rev() {
-                    if shown.row_data(at).is_some_and(|row| row.leaves) {
-                        shown.remove(at);
-                    }
-                }
-            });
-        }
+        let rows = and_who_leaves(&self.lists.shown, read.iter().map(row).collect(), still);
+        arrange(made_here(&self.lists.shown), rows, |row| &row.id);
     }
 
     async fn follow(self, mut news: watch::Receiver<Now>, mut read: mpsc::UnboundedReceiver<Read>) {

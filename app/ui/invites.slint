@@ -1,5 +1,5 @@
 // Bringing people into a room: the panel under its name, and the Invites page of its settings.
-import { App, Button, ButtonKind, Colours, CopyButton, Count, Dropdown, Face, FadesIn, Opens, OpensAt, Popover, Problem, RailRoom, Sizes, Space, Type, Words } from "@design";
+import { App, Button, ButtonKind, Colours, CopyButton, Count, Dropdown, Face, ListRow, ListRows, Opens, OpensAt, Popover, Problem, RailRoom, Sizes, Space, Type, Words } from "@design";
 
 export struct InviteRow {
     id: string,
@@ -14,6 +14,8 @@ export struct InviteRow {
     used-by: string,
     used-initials: string,
     used-picture: image,
+    // It's no longer in the list, and is on its way out.
+    leaves: bool,
 }
 
 export struct AskRow {
@@ -24,6 +26,7 @@ export struct AskRow {
     picture: image,
     message: string,
     since: string,
+    leaves: bool,
 }
 
 export global Invites {
@@ -171,16 +174,21 @@ component Group inherits VerticalLayout {
         if root.number > 0: VerticalLayout { alignment: center; Count { number: root.number; } }
     }
     Rectangle { height: Sizes.line; background: Colours.line; }
-    if root.number == 0 && Invites.known: VerticalLayout {
-        padding-top: Space.normal;
+    Opens {
+        on: root.number == 0 && Invites.known;
+        Rectangle { height: Space.normal; }
         Words { text: root.none; style: Type.sized(Type.small, App.part); color: Colours.text-muted; horizontal-alignment: left; accessible-role: text; accessible-label: self.text; }
     }
-    @children
+    ListRows {
+        many: root.number;
+        tall: Sizes.member-row * App.part + Sizes.line;
+        @children
+    }
 }
 
-component Line inherits FadesIn {
+component Line inherits ListRow {
     in property <string> name;
-    height: Sizes.member-row * App.part + Sizes.line;
+    tall: Sizes.member-row * App.part + Sizes.line;
     accessible-role: groupbox;
     accessible-label: root.name;
     HorizontalLayout {
@@ -291,31 +299,37 @@ export component InvitesPage inherits VerticalLayout {
         name: @tr("Asked to join");
         number: Invites.asks.length;
         none: @tr("Nobody is waiting.");
-        for one in Invites.asks: Line {
+        for one[index] in Invites.asks: Line {
+            index: index;
+            leaves: one.leaves;
             name: one.name;
             Who { horizontal-stretch: 1; name: one.name; under: one.message != "" ? one.message : one.tag; is-code: one.message == ""; initials: one.initials; picture: one.picture; }
             Words { text: one.since; style: Type.sized(Type.small, App.part); color: Colours.text-muted; }
-            VerticalLayout { alignment: center; Button { text: @tr("Decline"); name: @tr("Decline {}", one.name); off: Invites.busy-with != ""; clicked => { Invites.answer(one.code, false); } } }
-            VerticalLayout { alignment: center; Button { text: @tr("Let in"); name: @tr("Let in {}", one.name); kind: ButtonKind.main; off: Invites.busy-with != ""; clicked => { Invites.answer(one.code, true); } } }
+            VerticalLayout { alignment: center; Button { text: @tr("Decline"); name: @tr("Decline {}", one.name); off: Invites.busy-with != "" || one.leaves; clicked => { Invites.answer(one.code, false); } } }
+            VerticalLayout { alignment: center; Button { text: @tr("Let in"); name: @tr("Let in {}", one.name); kind: ButtonKind.main; off: Invites.busy-with != "" || one.leaves; clicked => { Invites.answer(one.code, true); } } }
         }
     }
     Group {
         name: @tr("Unused");
         number: Invites.unused.length;
         none: @tr("No invites are open.");
-        for one in Invites.unused: Line {
+        for one[index] in Invites.unused: Line {
+            index: index;
+            leaves: one.leaves;
             name: one.code != "" ? one.code : @tr("An invite by {}", one.by);
             Who { horizontal-stretch: 1; name: one.by; under: one.code; is-code: true; initials: one.by-initials; picture: one.by-picture; }
             Words { text: one.says; style: Type.sized(Type.small, App.part); color: Colours.text-mid; accessible-role: text; accessible-label: self.text; }
             if one.link != "": VerticalLayout { alignment: center; CopyButton { text: @tr("Copy link"); name: @tr("Copy link of {}", one.code); copies: one.link; } }
-            VerticalLayout { alignment: center; Button { text: @tr("Revoke"); name: one.code != "" ? @tr("Revoke {}", one.code) : @tr("Revoke an invite by {}", one.by); off: Invites.busy-with != ""; clicked => { Invites.revoke(one.id); } } }
+            VerticalLayout { alignment: center; Button { text: @tr("Revoke"); name: one.code != "" ? @tr("Revoke {}", one.code) : @tr("Revoke an invite by {}", one.by); off: Invites.busy-with != "" || one.leaves; clicked => { Invites.revoke(one.id); } } }
         }
     }
     Group {
         name: @tr("Used");
         number: Invites.used.length;
         none: @tr("Nobody has used an invite yet.");
-        for one in Invites.used: Line {
+        for one[index] in Invites.used: Line {
+            index: index;
+            leaves: one.leaves;
             name: @tr("{}, invited by {}", one.used-by, one.by);
             Who { horizontal-stretch: 1; name: one.used-by; under: @tr("Invited by {}", one.by); initials: one.used-initials; picture: one.used-picture; }
             Words { text: one.says; style: Type.sized(Type.small, App.part); color: Colours.text-muted; }
