@@ -1,0 +1,418 @@
+// The people of the room, on the left: who is live, everyone else, and me with my controls. Folded, only their faces.
+import { App, Body, Colours, Count, Entry, Icon, Icons, Initials, Keyboard, Label, Motion, OpensAt, PopMenu, Popover, Press, Scrolls, Sizes, Slider, Space, Toggle, Type, UnderLight, Words } from "@design";
+import { InvitePanel } from "../invites.slint";
+import { RoomPerson, RoomSizes, Watching } from "watching.slint";
+import { LiveChip, RoundButton } from "controls.slint";
+
+// What someone does now. Two things take turns, each row from a moment of its own.
+component Lines inherits Rectangle {
+    in property <[string]> lines;
+    in property <int> nth;
+    private property <int> at;
+    private property <bool> begun;
+    height: RoomSizes.person-line * App.part;
+    clip: true;
+    for line[index] in root.lines: Words {
+        private property <bool> on: index == mod(root.at, max(1, root.lines.length));
+        width: 100%;
+        height: 100%;
+        y: self.on ? 0px : root.height / 2;
+        opacity: self.on ? 1 : 0;
+        animate y, opacity { duration: Motion.arrive; easing: ease-out; }
+        text: line;
+        style: Type.sized(Type.small, App.part);
+        color: Colours.text-muted;
+        horizontal-alignment: left;
+        overflow: elide;
+    }
+    Timer {
+        running: root.lines.length > 1;
+        interval: root.begun ? RoomSizes.turns : 1s + mod(root.nth * 1.7, 7) * 1s;
+        triggered => {
+            root.begun = true;
+            root.at += 1;
+        }
+    }
+}
+
+component PersonInside inherits VerticalLayout {
+    in property <RoomPerson> person;
+    callback measured(height: length);
+    init => { root.measured(self.preferred-height); }
+    changed preferred-height => { root.measured(self.preferred-height); }
+    private property <float> part: App.part;
+    private property <bool> sound: Watching.person-sound(root.person.code, Watching.sound-turn);
+    private property <float> volume: Watching.person-volume(root.person.code, Watching.sound-turn);
+    padding: Space.wide * root.part;
+    spacing: Space.wide * root.part;
+    HorizontalLayout {
+        spacing: Space.normal * root.part;
+        Initials { part: root.part; initials: root.person.initials; picture: root.person.picture; }
+        VerticalLayout {
+            alignment: center;
+            Words { text: root.person.name; style: Type.sized(Type.field-strong, root.part); horizontal-alignment: left; overflow: elide; }
+            Words { text: root.person.tag; style: Type.sized(Type.code, root.part); color: Colours.text-muted; horizontal-alignment: left; }
+        }
+    }
+    Rectangle { height: Sizes.line; background: Colours.line; }
+    VerticalLayout {
+        spacing: Space.small * root.part;
+        HorizontalLayout {
+            Words { text: @tr("Volume"); style: Type.sized(Type.field, root.part); horizontal-alignment: left; horizontal-stretch: 1; }
+            Words { text: root.sound ? Math.round(root.volume * 100) + "%" : "0%"; style: Type.sized(Type.number, root.part); color: Colours.text-mid; }
+        }
+        Slider {
+            name: @tr("{}'s volume", root.person.name);
+            value: root.sound ? root.volume : 0;
+            said: Math.round(self.value * 100) + "%";
+            step: 0.05;
+            asks(volume) => { Watching.set-person-volume(root.person.code, volume); }
+        }
+    }
+    HorizontalLayout {
+        spacing: Space.normal * root.part;
+        VerticalLayout {
+            horizontal-stretch: 1;
+            alignment: center;
+            Words { text: @tr("Mute for me"); style: Type.sized(Type.field, root.part); horizontal-alignment: left; }
+            Words { text: @tr("only you"); style: Type.sized(Type.small, root.part); color: Colours.text-muted; horizontal-alignment: left; }
+        }
+        VerticalLayout {
+            alignment: center;
+            Toggle { part: root.part; name: @tr("Mute {} for me", root.person.name); on: !root.sound; changed-to(on) => { Watching.set-person-sound(root.person.code, !on); } }
+        }
+    }
+}
+
+// How loud someone is for me, and only for me.
+component PersonMenu inherits Rectangle {
+    in property <RoomPerson> person;
+    private property <length> from-x;
+    private property <length> from-y;
+    private property <length> tall: 170px * App.part;
+    public function open-at(x: length, y: length) {
+        root.from-x = x;
+        root.from-y = y;
+        pop.open();
+    }
+    pop := Popover {
+        name: root.person.name;
+        opens-at: OpensAt.point;
+        point-x: root.from-x;
+        point-y: root.from-y;
+        wide: RoomSizes.person-menu * App.part;
+        tall: root.tall;
+        free: true;
+        PersonInside {
+            x: 0;
+            y: 0;
+            width: RoomSizes.person-menu * App.part;
+            person: root.person;
+            measured(height) => { root.tall = height; }
+        }
+    }
+}
+
+component PersonRow inherits Rectangle {
+    in property <RoomPerson> person;
+    in property <bool> live;
+    in property <bool> folded;
+    in property <int> nth;
+    private property <float> part: App.part;
+    height: (root.folded ? RoomSizes.face + (root.live ? 12px : 8px) : RoomSizes.person) * root.part;
+    border-radius: Sizes.field-corner * root.part;
+    forward-focus: press;
+    // Arrives, instead of being there from one moment to the next.
+    private property <float> came: 0;
+    init => { root.came = 1; }
+    animate came { duration: Motion.arrive; easing: ease-out; }
+    opacity: root.came;
+    accessible-role: button;
+    accessible-label: root.live ? @tr("{}, live", root.person.name) : root.person.name;
+    accessible-description: root.person.lines.length > 0 ? root.person.lines[0] : "";
+    accessible-action-default => { press.act(); }
+
+    Body {
+        x: root.folded ? 0px : -Space.snug * root.part;
+        width: parent.width - 2 * self.x;
+        border-radius: root.border-radius;
+        background: Colours.shade(Colours.clear-shades, press.pointed, press.pressed).with-alpha(press.pointed ? 0.6 : 0);
+    }
+    Initials {
+        x: root.folded ? (parent.width - self.width) / 2 : 0px;
+        y: root.folded ? 2px * root.part : (parent.height - self.height) / 2;
+        part: root.part;
+        initials: root.person.initials;
+        picture: root.person.picture;
+    }
+    if root.folded && root.live: LiveChip { tiny: true; y: parent.height - self.height; }
+    if !root.folded: VerticalLayout {
+        x: (RoomSizes.face + Space.normal) * root.part;
+        width: parent.width - self.x - (root.live ? chip.width + Space.snug * root.part : 0px);
+        alignment: center;
+        Words { text: root.person.name; style: Type.sized(Type.subheading, root.part); horizontal-alignment: left; overflow: elide; }
+        Lines { lines: root.person.lines; nth: root.nth; }
+    }
+    chip := LiveChip { x: parent.width - self.width; visible: root.live && !root.folded; }
+    press := Press {
+        corner: root.border-radius;
+        done => {
+            if root.live {
+                Watching.pick(root.person.code + " screen");
+            } else {
+                menu.open-at(root.width / 2, root.height);
+            }
+        }
+        // How loud they are for me.
+        right(x, y) => { menu.open-at(x, y); }
+    }
+    menu := PersonMenu { person: root.person; }
+}
+
+// The room's picture, or its letters.
+component Tile inherits Rectangle {
+    in property <string> letters;
+    in property <image> picture;
+    in property <length> size;
+    in property <length> corner;
+    width: root.size * App.part;
+    height: self.width;
+    border-radius: root.corner * App.part;
+    background: Colours.face;
+    clip: true;
+    if root.picture.width > 0: Image { width: 100%; height: 100%; source: root.picture; image-fit: cover; }
+    if root.picture.width == 0: Words { text: root.letters; style: Type.sized(Type.subheading, App.part); }
+}
+
+component Named inherits HorizontalLayout {
+    in property <string> text;
+    in property <int> number;
+    height: 24px * App.part;
+    alignment: start;
+    spacing: Space.snug * App.part;
+    Label { name: root.text; style: Type.sized(Type.label, App.part); }
+    VerticalLayout { alignment: center; Count { number: root.number; } }
+}
+
+// The column's own colour. It's apart: the stage's light falls on it, and what's written is over the light.
+export component PeopleBack inherits Rectangle {
+    border-radius: Sizes.rail-corner * App.part;
+    border-width: Sizes.line;
+    border-color: Colours.line;
+    // With some of the cloth through it, when that's what is behind.
+    background: Colours.panel.brighter(10%).with-alpha(0.82);
+}
+
+export component PeopleColumn inherits Rectangle {
+    in property <string> name;
+    in property <string> letters;
+    in property <image> picture;
+    in property <[Entry]> entries;
+    in property <bool> may-invite;
+    callback chosen(id: string);
+    callback manage-invites();
+    private property <float> part: App.part;
+    private property <bool> folded: Watching.folded;
+    private property <length> side: (root.folded ? Space.snug : RoomSizes.column-side) * root.part;
+    private property <color> tone: UnderLight.tone(root.picture);
+
+    width: (root.folded ? RoomSizes.folded : RoomSizes.column) * root.part;
+    clip: true;
+    accessible-role: groupbox;
+    accessible-label: @tr("People in {}", root.name);
+
+    // The room's own colour, from the top edge down. Folded, there's too little of it to say anything.
+    Rectangle {
+        opacity: root.folded ? 0 : 1;
+        animate opacity { duration: Motion.arrive; easing: ease-out; }
+        x: Sizes.line;
+        y: Sizes.line;
+        width: parent.width - 2 * self.x;
+        height: RoomSizes.top * root.part;
+        border-top-left-radius: Sizes.rail-corner * root.part - Sizes.line;
+        border-top-right-radius: self.border-top-left-radius;
+        background: @linear-gradient(180deg, root.tone.with-alpha(0.22) 0%, root.tone.with-alpha(0) 100%);
+    }
+
+    VerticalLayout {
+        padding-left: root.side;
+        padding-right: root.side;
+        padding-top: (root.folded ? Sizes.rail-top : RoomSizes.column-side) * root.part;
+        padding-bottom: RoomSizes.column-side * root.part;
+
+        if !root.folded: Rectangle {
+            height: (RoomSizes.top - RoomSizes.column-side + Space.snug) * root.part;
+            RoundButton {
+                x: parent.width - self.width;
+                y: Space.small * root.part;
+                edge: true;
+                icon: Icons.side-panel;
+                name: @tr("Hide the names");
+                clicked => { Watching.set-folded(true); }
+            }
+            Tile {
+                letters: root.letters;
+                picture: root.picture;
+                x: 0;
+                y: parent.height - self.height - Space.wide * root.part;
+                size: RoomSizes.room;
+                corner: RoomSizes.room-corner;
+            }
+            VerticalLayout {
+                x: (RoomSizes.room + Space.normal) * root.part;
+                y: parent.height - self.height - Space.wide * root.part;
+                width: parent.width - self.x;
+                height: RoomSizes.room * root.part;
+                alignment: center;
+                spacing: Space.hair * root.part;
+                title := Rectangle {
+                    height: 24px * root.part;
+                    words := Words {
+                        x: 0;
+                        width: min(self.preferred-width + Sizes.line, parent.width - (Sizes.icon + Space.small) * root.part);
+                        text: root.name;
+                        style: Type.sized(Type.subheading, 1.07 * root.part);
+                        horizontal-alignment: left;
+                        overflow: elide;
+                    }
+                    Icon {
+                        x: words.width + Space.small * root.part;
+                        shape: Icons.chevron-down;
+                        size: Sizes.icon-small * root.part;
+                        color: name-press.pointed ? Colours.text : Colours.text-mid;
+                        transform-rotation: room-menu.is-open ? 180deg : 0deg;
+                        animate transform-rotation { duration: Motion.flip; easing: ease-in-out-quad; }
+                    }
+                    accessible-role: button;
+                    accessible-label: @tr("{}, room menu", root.name);
+                    accessible-expandable: true;
+                    accessible-expanded: room-menu.is-open;
+                    accessible-action-default => { name-press.act(); }
+                    name-press := Press { corner: Space.small; done => { room-menu.open(); } }
+                    room-menu := PopMenu {
+                        name: @tr("{}, room menu", root.name);
+                        entries: root.entries;
+                        chosen(id) => { root.chosen(id); }
+                    }
+                }
+                HorizontalLayout {
+                    alignment: start;
+                    Rectangle {
+                        height: 21px * root.part;
+                        border-radius: self.height / 2;
+                        border-width: Sizes.line;
+                        border-color: Colours.line;
+                        background: Colours.raised;
+                        accessible-role: text;
+                        accessible-label: @tr("{} of {} people", Watching.here, Watching.seats);
+                        HorizontalLayout {
+                            padding-left: Space.snug * root.part;
+                            padding-right: Space.snug * root.part;
+                            spacing: Space.small * root.part;
+                            VerticalLayout { alignment: center; Icon { shape: Icons.person; size: Sizes.icon-tag * root.part; } }
+                            Words { text: Watching.here; style: Type.sized(Type.field-strong, 0.92 * root.part); }
+                            if Watching.seats > 0: Words { text: "/ " + Watching.seats; style: Type.sized(Type.small, root.part); color: Colours.text-muted; }
+                        }
+                    }
+                }
+            }
+        }
+        if root.folded: VerticalLayout {
+            vertical-stretch: 0;
+            spacing: Space.small * root.part;
+            padding-bottom: Space.normal * root.part;
+            HorizontalLayout {
+                alignment: center;
+                open := Tile {
+                    letters: root.letters;
+                    picture: root.picture;
+                    size: RoomSizes.room-folded;
+                    corner: RoomSizes.room-folded-corner;
+                    accessible-role: button;
+                    accessible-label: @tr("Show the names");
+                    accessible-action-default => { open-press.act(); }
+                    open-press := Press { corner: parent.border-radius; done => { Watching.set-folded(false); } }
+                }
+            }
+            HorizontalLayout {
+                alignment: center;
+                Words { text: Watching.here; style: Type.sized(Type.code, root.part); }
+                if Watching.seats > 0: Words { text: "/" + Watching.seats; style: Type.sized(Type.code, root.part); color: Colours.text-muted; }
+            }
+        }
+        Rectangle { height: Sizes.line; background: Colours.line; }
+
+        Scrolls {
+            vertical-stretch: 1;
+            fades: Sizes.rail-list-fades * root.part;
+            behind: Colours.panel;
+            VerticalLayout {
+                alignment: start;
+                padding-top: Space.wide * root.part;
+                padding-bottom: Space.wide * root.part;
+                if Watching.live.length > 0 && !root.folded: Named { text: @tr("Live"); number: Watching.live.length; }
+                for person[index] in Watching.live: PersonRow { person: person; live: true; folded: root.folded; nth: index; }
+                if Watching.live.length > 0 && root.folded: VerticalLayout {
+                    padding-top: Space.snug * root.part;
+                    padding-bottom: Space.snug * root.part;
+                    Rectangle { height: Sizes.line; background: Colours.line; }
+                }
+                if !root.folded: Rectangle {
+                    height: 40px * root.part;
+                    Named { x: 0; y: Space.normal * root.part; text: @tr("In this room"); number: Watching.others.length + 1; }
+                    if root.may-invite: RoundButton {
+                        x: parent.width - self.width;
+                        y: Space.small * root.part;
+                        edge: true;
+                        icon: Icons.invite;
+                        name: @tr("Invite people");
+                        clicked => { root.chosen("invite"); }
+                    }
+                }
+                for person[index] in Watching.others: PersonRow { person: person; folded: root.folded; nth: index + Watching.live.length; }
+                if root.folded && root.may-invite: HorizontalLayout {
+                    alignment: center;
+                    padding-top: Space.tiny * root.part;
+                    RoundButton { size: RoomSizes.face; edge: true; icon: Icons.invite; name: @tr("Invite people"); clicked => { root.chosen("invite"); } }
+                }
+            }
+        }
+
+        Rectangle { height: Sizes.line; background: Colours.line; }
+        if !root.folded: VerticalLayout {
+            vertical-stretch: 0;
+            padding-top: Space.normal * root.part;
+            spacing: Space.normal * root.part;
+            HorizontalLayout {
+                spacing: Space.normal * root.part;
+                VerticalLayout { alignment: center; Initials { part: root.part; initials: Watching.me.initials; picture: Watching.me.picture; } }
+                VerticalLayout {
+                    horizontal-stretch: 1;
+                    HorizontalLayout {
+                        alignment: start;
+                        spacing: Space.tiny * root.part;
+                        Words { text: Watching.me.name; style: Type.sized(Type.subheading, root.part); overflow: elide; }
+                        Words { text: @tr("you"); style: Type.sized(Type.small, root.part); color: Colours.text-muted; }
+                    }
+                    Lines { lines: Watching.me.lines; }
+                }
+            }
+            // My controls: the microphone, what I hear, my camera and my screen come here, before the way out.
+            HorizontalLayout {
+                alignment: end;
+                RoundButton { size: RoomSizes.control; bad: true; icon: Icons.sign-out; name: @tr("Exit room"); clicked => { Watching.go-out(); } }
+            }
+        }
+        if root.folded: VerticalLayout {
+            vertical-stretch: 0;
+            padding-top: Space.normal * root.part;
+            spacing: Space.normal * root.part;
+            HorizontalLayout { alignment: center; Initials { part: root.part; initials: Watching.me.initials; picture: Watching.me.picture; } }
+            // And here, one over the other.
+            HorizontalLayout {
+                alignment: center;
+                RoundButton { size: RoomSizes.control; bad: true; icon: Icons.sign-out; name: @tr("Exit room"); clicked => { Watching.go-out(); } }
+            }
+        }
+    }
+}

@@ -1,0 +1,205 @@
+// What the room's screen shows, and what it asks for. The sizes are those of the drawings at 1280 by 720.
+export struct RoomPerson {
+    code: string,
+    // As people read it.
+    tag: string,
+    name: string,
+    initials: string,
+    picture: image,
+    // What they do now. More than one show in turns.
+    lines: [string],
+}
+
+// A stream that plays big: on the stage, or beside the others.
+export struct BigStream {
+    // Whose, and which of theirs.
+    id: string,
+    code: string,
+    name: string,
+    initials: string,
+    face: image,
+    camera: bool,
+    // Its place among them. One that leaves keeps the last it had.
+    place: int,
+    leaves: bool,
+    sound: bool,
+    volume: float,
+    live-for: string,
+    watching: int,
+}
+
+// What changes with each picture of it. It's apart, so that nothing else is worked out again for one.
+export struct Moving {
+    picture: image,
+    light: image,
+    // How wide it is for its height. 0: nothing came yet.
+    shape: float,
+}
+
+export struct SmallStream {
+    // The one in front, and the one behind it when they share two.
+    id: string,
+    behind: string,
+    code: string,
+    name: string,
+    initials: string,
+    face: image,
+    camera: bool,
+    on-stage: bool,
+    sound: bool,
+}
+
+// quiet: nobody shares.
+export enum RoomStand { out, waiting, offered, full, inside }
+
+// Where one taken off the stage goes in the row: before this one, or, when it `joins`, together with it.
+export struct RowPlace { at: int, joins: bool }
+
+export struct TileAt { x: length, y: length, width: length, height: length }
+
+export global Watching {
+    in property <RoomStand> stand;
+    in property <int> queue;
+    // Of the seat that's held for me: seconds left, and how many there were.
+    in property <int> held;
+    in property <int> held-of: 60;
+    in property <int> here;
+    in property <int> seats;
+    in property <[RoomPerson]> live;
+    in property <[RoomPerson]> others;
+    in property <RoomPerson> me;
+
+    in property <[BigStream]> big;
+    in property <[Moving]> big-moving;
+    // How many there are, without those that are leaving.
+    in property <int> count;
+    in property <bool> many;
+    in property <[SmallStream]> small;
+    in property <[Moving]> small-moving;
+    // The other thing that the one on the stage shares.
+    in property <string> corner;
+    in property <bool> corner-camera;
+    in property <Moving> corner-moving;
+    // It's folded, with only its button on the stage.
+    in property <bool> corner-folded;
+    // Where on the stage it is, of the way there is to the right and down.
+    in-out property <float> corner-across: 1;
+    in-out property <float> corner-down;
+    // How much of its width it takes. The person makes it bigger or smaller.
+    in-out property <float> corner-size: 0.24;
+    // Any stream at all.
+    in property <bool> any;
+
+    // auto, 1080 or 720.
+    in property <string> quality: "auto";
+    in property <string> quality-now;
+    in-out property <bool> glow: true;
+    // How strong it is, of the most it can be.
+    in-out property <float> glow-level: 0.5;
+    in-out property <bool> folded;
+    // The layout is changing, and everything glides to its place. At any other time it's there at once: a window that's
+    // being resized would lag behind its own edge.
+    in-out property <bool> glides;
+    in-out property <bool> filled;
+
+    callback pick(id: string);
+    callback add(id: string);
+    callback take-out(id: string);
+    pure callback row-place(id: string) -> RowPlace;
+    callback show-all(many: bool);
+    callback fold-corner(folded: bool);
+    callback set-sound(id: string, on: bool);
+    callback set-volume(id: string, volume: float);
+    // Of a person: their screen's sound and their voice.
+    callback set-person-volume(code: string, volume: float);
+    callback set-person-sound(code: string, on: bool);
+    pure callback person-volume(code: string, turn: int) -> float;
+    pure callback person-sound(code: string, turn: int) -> bool;
+    in property <int> sound-turn;
+    callback set-quality(quality: string);
+    callback set-glow(on: bool);
+    callback set-glow-level(level: float);
+    callback set-folded(folded: bool);
+    callback set-corner(across: float, down: float, size: float);
+    // How big the places of the streams are now.
+    callback sized(big-wide: length, big-tall: length, small-wide: length, small-tall: length, corner-wide: length, corner-tall: length);
+    pure callback tile(count: int, place: int, width: length, height: length, gap: length) -> TileAt;
+    // Something about how it looks was chosen, and is kept.
+    callback kept();
+    // Another page is open, or this one is again.
+    callback look();
+    // Why I didn't get in.
+    in property <string> refused;
+    // Why what shows may be out of date, or nothing.
+    in property <string> problem;
+    in property <bool> trying;
+    callback enter();
+    callback accept();
+    callback go-out();
+}
+
+export global RoomSizes {
+    out property <length> column: 240px;
+    out property <length> column-side: 15px;
+    out property <length> folded: 72px;
+    out property <length> gap: 10px;
+    out property <length> top: 120px;
+    out property <length> room: 48px;
+    out property <length> room-corner: 14px;
+    out property <length> room-folded: 40px;
+    out property <length> room-folded-corner: 12px;
+    out property <length> hide: 28px;
+    out property <length> person: 46px;
+    out property <length> person-line: 17px;
+    out property <length> face: 32px;
+    out property <length> control: 32px;
+    out property <length> pill: 34px;
+    out property <length> pill-in: 12px;
+    out property <length> pill-face: 26px;
+    out property <length> pill-small: 26px;
+    out property <length> volume: 90px;
+    out property <length> stage-corner: 16px;
+    out property <length> tile-corner: 12px;
+    out property <length> tiles-gap: 8px;
+    out property <length> small-wide: 160px;
+    out property <length> small-tall: 90px;
+    // The most that a stage with room to spare goes down, for its foot to be on the same line in every view.
+    out property <length> rests-lower: 24px;
+    out property <length> small-gap: 10px;
+    out property <length> small-row: 104px;
+    out property <length> small-label: 22px;
+    out property <length> small-behind: 5px;
+    out property <length> small-ring: 2px;
+    out property <length> small-tools: 40px;
+    // The small one over the stage: how much of the stage's width it takes at least, and each step of the keyboard.
+    out property <float> corner-least: 0.14;
+    out property <float> corner-step: 0.05;
+    // How far in from its edge it's pulled by, and its grip, with the light on the grip's lower edge.
+    out property <length> corner-edge: 10px;
+    out property <length> corner-grip: 11px;
+    out property <length> corner-grip-edge: 0.7px;
+    // Under the mouse: how much it grows on each side, and its shadow.
+    out property <length> corner-lift: 4px;
+    out property <length> corner-shadow: 30px;
+    out property <length> corner-shadow-down: 12px;
+    out property <length> corner-corner: 12px;
+    out property <length> view-wide: 34px;
+    out property <length> view-tall: 30px;
+    out property <length> view-side: 16px;
+    out property <length> menu: 260px;
+    out property <length> person-menu: 260px;
+    out property <length> card: 400px;
+    out property <length> ring: 72px;
+    out property <length> ring-line: 4px;
+    out property <length> asleep: 64px;
+    // As the light is made: how many of its parts the picture has across and down, and how many are around it.
+    out property <float> light-across: 128;
+    out property <float> light-down: 72;
+    out property <float> light-around: 38;
+    // At its strongest.
+    out property <float> light: 0.6;
+    out property <duration> glides: 350ms;
+    out property <duration> turns: 7s;
+    // The controls over a stream go this long after the mouse was still.
+    out property <duration> rests: 2.5s;
+}

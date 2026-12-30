@@ -22,6 +22,7 @@ mod pictures;
 mod place;
 mod placing;
 mod profile;
+mod room;
 mod room_picture;
 mod room_settings;
 mod rooms;
@@ -29,6 +30,7 @@ mod rows;
 mod saved;
 mod settings;
 mod signing;
+mod streams;
 mod trail;
 mod video;
 mod watch;
@@ -43,6 +45,7 @@ use std::{
     rc::Rc,
     time::Duration,
 };
+use streams::{Feeds, Screen, Wanted};
 use video::Pass;
 use watch::Stage;
 use window::Opens;
@@ -176,7 +179,7 @@ fn crash_screen(only: Option<First>, place: Option<PathBuf>, how: Opens) -> Resu
         let _ = slint::quit_event_loop();
     });
     watch::crash_on_purpose(Stage::CrashScreen);
-    show(&window, only, place, how)?;
+    show(&window, only, place, how, None)?;
     if again.get() {
         watch::reopen()?;
     }
@@ -189,8 +192,9 @@ fn show(
     mut only: Option<First>,
     place: Option<PathBuf>,
     how: Opens,
+    videos: Option<&Screen>,
 ) -> Result<(), Box<dyn Error>> {
-    window::open(window, place, how)?;
+    window::open(window, place, how, videos)?;
     let shown = window.as_weak();
     if let Some(only) = &mut only {
         only.listen(move || {
@@ -212,7 +216,6 @@ fn app(
 
     window::pick_drawing(how)?;
     let window = AppWindow::new()?;
-    window.set_video_status(status::video_line(&Video::NotInRoom).into());
     let asks = core.clone();
     window.on_try_now(move || asks.try_now());
 
@@ -224,7 +227,12 @@ fn app(
     work.spawn(signing);
     codes::connect(&window);
     join::connect(&window, work.handle(), &api, &core);
-    rooms::connect(&window, work.handle(), &api, &core);
+    let feeds = Feeds::default();
+    let screen = Screen::new(&feeds);
+    let (wants, wanted) = tokio::sync::watch::channel(Wanted::default());
+    let inside = room::connect(&window, work.handle(), &api, &core, &screen, wants);
+    let watching = video::Watching { wanted, feeds };
+    rooms::connect(&window, work.handle(), &api, &core, &inside);
     let toasts = signing::toasts(&window);
     room_settings::connect(&window, work.handle(), &api, &core, &toasts);
     asks::connect(&window, work.handle(), &api, &core, &toasts);
@@ -256,14 +264,15 @@ fn app(
             let tell = move |video, _| show(video);
             work.spawn(video::stay_connected(
                 Pass::Test { address, token },
+                watching,
                 closed(closing),
                 tell,
             ))
         }
-        None => work.spawn(video_with_seat(api, core, closing, window.as_weak())),
+        None => work.spawn(video_with_seat(api, core, watching, closing, window.as_weak())),
     };
 
-    show(&window, only, place, how)?;
+    show(&window, only, place, how, Some(&screen))?;
     watch::closed();
     // The video server is told we left, instead of finding out by itself.
     let _ = close.send(true);
@@ -307,6 +316,7 @@ async fn show_now(mut news: tokio::sync::watch::Receiver<Now>, window: Weak<AppW
 async fn video_with_seat(
     api: Api,
     core: Core,
+    watching: video::Watching,
     closing: tokio::sync::watch::Receiver<bool>,
     window: Weak<AppWindow>,
 ) {
@@ -334,7 +344,13 @@ async fn video_with_seat(
             last = video.clone();
             show(video);
         };
-        video::stay_connected(Pass::Seat(api.clone(), core.clone(), room.clone()), left, tell).await;
+        video::stay_connected(
+            Pass::Seat(api.clone(), core.clone(), room.clone()),
+            watching.clone(),
+            left,
+            tell,
+        )
+        .await;
         if last != Video::TakenOver {
             core.video(room.clone(), None);
             show(Video::NotInRoom);
@@ -352,7 +368,7 @@ fn show_video(window: Weak<AppWindow>) -> impl FnMut(Video) {
     move |video| {
         let line = status::video_line(&video);
         log("Video server", &line, &mut last);
-        let _ = window.upgrade_in_event_loop(move |w| w.set_video_status(line.into()));
+        let _ = window.upgrade_in_event_loop(move |window| room::say_video(&window, &video));
     }
 }
 

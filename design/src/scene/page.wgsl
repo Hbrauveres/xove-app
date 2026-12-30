@@ -20,9 +20,10 @@ struct Page {
     grows: vec4f,
     // How round the corners of what it's on are.
     corner: f32,
+    // How far from what's quiet the cloth is whole again.
+    fades: f32,
     spare_1: f32,
     spare_2: f32,
-    spare_3: f32,
     // The bar, which a wave between two pages leaves alone, as `quiet` is written, and the wave's two colours.
     bar: vec4f,
     one: vec4f,
@@ -74,7 +75,7 @@ fn paint_cloth(@builtin(position) place: vec4f) -> @location(0) vec4f {
     let top = smoothstep(0.0, 0.25, at.y * page.scale / page.size.y) * 0.55 + 0.45;
     let below = clear_of_title(at.y, page.bar.y);
     let past = length(max(max(page.quiet.xy - at, at - page.quiet.zw), vec2f(0.0)));
-    let calm = mix(1.0, smoothstep(6.0, 52.0, past), page.calm);
+    let calm = mix(1.0, smoothstep(6.0, page.fades, past), page.calm);
     let solid = clamp((0.1 + 0.9 * light) * square * top * below * calm * page.came * CLOTH, 0.0, 1.0);
     return vec4f(mix(GROUND, cloth_grey(folds.b), solid), 1.0);
 }

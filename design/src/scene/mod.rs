@@ -3,12 +3,14 @@
 //! drawn on the graphics card, by `card.rs` and `scene.wgsl`, the cloth itself by `cloth.wgsl`.
 mod banner;
 mod card;
+mod light;
 mod logo;
 mod moves;
 mod page;
 
 pub use banner::whole as whole_banner;
 pub use card::has_graphics_card;
+pub use light::{Lights, Lit, REACH as LIGHT_REACH, grid_around};
 pub use moves::{Look, Mood};
 pub use page::{Goes, PageDrawn, PageWanted};
 
@@ -16,7 +18,7 @@ use crate::ambilight::Picture;
 use card::{Card, Room};
 use moves::Moves;
 use page::{Page, PageCard, Wave};
-use slint::{Color, ComponentHandle, GraphicsAPI, Image, RenderingState, Timer, Window};
+use slint::{Color, ComponentHandle, GraphicsAPI, Image, RenderingState, Timer, Window, wgpu_30::wgpu};
 use std::{
     cell::{Cell, RefCell},
     hash::{BuildHasher, RandomState},
@@ -73,6 +75,8 @@ const CLOTH: Duration = Duration::from_millis(33);
 type WithWindow = Box<dyn Fn(&dyn Fn(&Window))>;
 /// Told before each frame how long the last one took to make.
 type OnFrame = Box<dyn FnMut(Duration)>;
+/// Given the graphics card that draws the window, and nothing when it's gone.
+type OnCard = Box<dyn FnMut(Option<(&wgpu::Device, &wgpu::Queue)>)>;
 
 #[derive(Clone)]
 pub struct Background(Rc<Inner>);
@@ -97,6 +101,7 @@ struct Inner {
     /// The logo as it was drawn: its square, its corners, its light and how much of it has come.
     mark: Cell<Option<(u32, u8, u8, u8)>>,
     on_frame: RefCell<Option<OnFrame>>,
+    on_card: RefCell<Option<OnCard>>,
     /// When this frame began, and how long the last one took to make.
     began: Cell<Option<Instant>>,
     took: Cell<Duration>,
@@ -129,6 +134,7 @@ impl Background {
             banner: RefCell::default(),
             mark: Cell::default(),
             on_frame: RefCell::default(),
+            on_card: RefCell::default(),
             began: Cell::default(),
             took: Cell::default(),
         }));
@@ -143,10 +149,18 @@ impl Background {
                     card = Some((Card::new(device, queue, ground), PageCard::new(device, queue)));
                     drawn.0.draws.set(true);
                     let by = device.adapter_info().device_type;
-                    drawn.0.plain.set(by == slint::wgpu_30::wgpu::DeviceType::Cpu);
+                    drawn.0.plain.set(by == wgpu::DeviceType::Cpu);
                     drawn.0.banner.take();
+                    if let Some(told) = drawn.0.on_card.borrow_mut().as_mut() {
+                        told((!drawn.0.plain.get()).then_some((device, queue)));
+                    }
                 }
-                (RenderingState::RenderingTeardown, _) => card = None,
+                (RenderingState::RenderingTeardown, _) => {
+                    card = None;
+                    if let Some(told) = drawn.0.on_card.borrow_mut().as_mut() {
+                        told(None);
+                    }
+                }
                 (RenderingState::BeforeRendering, _) => {
                     drawn.0.began.set(Some(Instant::now()));
                     if let Some(told) = drawn.0.on_frame.borrow_mut().as_mut() {
@@ -332,6 +346,12 @@ impl Background {
         *self.0.on_frame.borrow_mut() = Some(Box::new(told));
     }
 
+    /// Given the graphics card once the window has one, for whatever else is drawn on it. A window has only one place
+    /// for this, and it's here.
+    pub fn on_card(&self, told: impl FnMut(Option<(&wgpu::Device, &wgpu::Queue)>) + 'static) {
+        *self.0.on_card.borrow_mut() = Some(Box::new(told));
+    }
+
     /// Where the mouse is in the window, in Slint's pixels, or nothing when it left.
     pub fn point(&self, at: Option<[f32; 2]>) {
         let part = self.0.part.get();
@@ -364,7 +384,12 @@ macro_rules! background_of {
                 let scene = Scene::get(window);
                 let banner = scene.get_banner_of();
                 let squares = Squares::get(window);
-                let (quiet, goes) = (squares.get_quiet(), squares.get_goes());
+                let (away, goes) = (squares.get_away(), squares.get_goes());
+                let quiet = if away {
+                    squares.get_words()
+                } else {
+                    squares.get_quiet()
+                };
                 let (card, bar) = (squares.get_card(), squares.get_bar());
                 let page = $crate::PageWanted {
                     home: squares.get_home(),
@@ -372,8 +397,9 @@ macro_rules! background_of {
                     quiet: quiet
                         .on
                         .then_some([quiet.left, quiet.top, quiet.right, quiet.bottom]),
+                    fades: quiet.fades,
                     goes: goes.on.then(|| $crate::Goes {
-                        card: if squares.get_home() {
+                        card: if squares.get_home() && !away {
                             [card.width, card.height]
                         } else {
                             [0.0; 2]

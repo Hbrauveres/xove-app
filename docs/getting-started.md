@@ -49,7 +49,7 @@ A link to an invite or a room opens this app too, from the API's own address: `h
 
 Nothing opens at the end? The API has another link: check `XOVE_APP_LINK`. The app that opens is the last one you ran.
 
-The window then shows your rooms. Choosing one takes a seat, joins its video without sending or watching anything, and shows who is here. These rooms are the app's: the web app doesn't show them. One account is in one room once, so another Xovê of yours that enters takes this one's place. Use a second account to see someone else arrive.
+The window then shows your rooms. Choosing one takes a seat, joins its video, and shows who is here and what they share. These rooms are the app's: the web app doesn't show them. One account is in one room once, so another Xovê of yours that enters takes this one's place. Use a second account to see someone else arrive.
 
 ### A second account
 
@@ -121,6 +121,21 @@ To look at the sign-in screens without signing in, this saves a picture of each 
 ```bash
 export XOVE_PICTURES='C:\Users\you\Pictures\xove' WSLENV=XOVE_PICTURES
 ./run test -p xove pictures -- --ignored
+```
+
+The room has pictures of its own, with made-up people. The videos are `1.h264` to `6.h264` in a folder: 1920 × 1080, the last one 720 × 1280, with an access unit delimiter before each picture (`aud=1` in x264). The window stays under the others:
+
+```bash
+export XOVE_VIDEOS='C:\Users\you\Videos\xove' WSLENV=XOVE_PICTURES:XOVE_VIDEOS
+./run test -p xove pictures_of_the_room -- --ignored --nocapture
+```
+
+To see video come from a real server, share from it with [LiveKit's own tool](https://github.com/livekit/livekit-cli), `lk perf load-test --video-publishers 6 --video-codec h264 --identity-prefix cam`, and make a token that may watch in the same room. The test counts the pictures and says where they were decoded. It plays no sound:
+
+```bash
+export XOVE_LIVEKIT_URL=ws://127.0.0.1:7880 XOVE_LIVEKIT_TOKEN=… XOVE_CAMERAS=cam_pub_0,cam_pub_1
+export WSLENV=XOVE_LIVEKIT_URL:XOVE_LIVEKIT_TOKEN:XOVE_CAMERAS
+./run test -p xove cameras_come -- --ignored --nocapture
 ```
 
 To measure how evenly Home and a room's page move, this does everything a person does there, for half a minute, and says how long it took between two frames. After a change to either, compare it with `main`:

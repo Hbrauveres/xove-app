@@ -1,0 +1,256 @@
+// Under the stage: a small picture of every stream, to put on the stage, or beside what's there.
+import { App, Colours, Dashes, FadesIn, Icon, Icons, Initials, Motion, Press, Sizes, Space, Type, Words } from "@design";
+import { Moving, RoomSizes, RowPlace, SmallStream, Watching } from "watching.slint";
+import { Glass, RoundButton } from "controls.slint";
+import { Video } from "video.slint";
+
+component Small inherits Rectangle {
+    in property <SmallStream> stream;
+    in property <Moving> moving;
+    // The other thing they share is being taken here, and goes behind it.
+    in property <bool> joined;
+    in property <bool> joins-now;
+    // It's being taken to the stage: how far down this place in the window is over it.
+    in property <length> stage-foot;
+    out property <bool> over-stage: press.moving && self.absolute-position.y + press.moved-y + self.height / 2 < root.stage-foot;
+    out property <bool> moves: press.moving;
+    changed over-stage => { root.over(root.over-stage, root.stream.name); }
+    callback over(on: bool, name: string);
+    private property <float> part: App.part;
+    private property <string> their: root.stream.camera ? @tr("{}'s camera", root.stream.name) : @tr("{}'s screen", root.stream.name);
+    private property <length> behind: root.stream.behind != "" ? RoomSizes.small-behind * root.part : 0px;
+    private property <float> came: 0;
+    init => { root.came = 1; }
+    animate came { duration: Motion.arrive; easing: ease-out; }
+    width: RoomSizes.small-wide * root.part + root.behind;
+    height: RoomSizes.small-tall * root.part + root.behind;
+    opacity: root.came;
+    accessible-role: button;
+    accessible-label: root.stream.on-stage ? @tr("{}, on the stage", root.their) : Watching.many ? @tr("Add {}", root.their) : @tr("Watch {}", root.their);
+    accessible-action-default => { press.act(); }
+
+    if root.behind > 0: Rectangle {
+        x: root.behind;
+        y: 0;
+        width: parent.width - root.behind;
+        height: parent.height - root.behind;
+        border-radius: RoomSizes.tile-corner * root.part;
+        border-width: Sizes.line;
+        border-color: Colours.line;
+        background: Colours.high;
+    }
+    // What stays while it's taken away.
+    if press.moving: Dashes {
+        x: 0;
+        y: root.behind;
+        width: front.width;
+        height: front.height;
+        corner: RoomSizes.tile-corner * root.part;
+    }
+    front := Rectangle {
+        x: press.moving ? press.moved-x : 0px;
+        y: root.behind + (press.moving ? press.moved-y : 0px);
+        animate x, y { duration: press.moving ? 0ms : Motion.flip; easing: ease-out-quart; }
+        width: RoomSizes.small-wide * root.part;
+        height: RoomSizes.small-tall * root.part;
+        transform-rotation: press.moving ? -4deg : 0deg;
+        transform-scale: press.moving ? 1.06 : press.scale;
+        animate transform-rotation { duration: Motion.flip; easing: ease-out-quart; }
+        Video { moving: root.moving; corner: RoomSizes.tile-corner * root.part; }
+        Rectangle {
+            border-radius: RoomSizes.tile-corner * root.part;
+            border-width: root.stream.on-stage ? RoomSizes.small-ring : Sizes.line;
+            border-color: root.stream.on-stage ? Colours.white : press.pointed ? Colours.line-lit : Colours.line;
+            animate border-color { duration: Motion.touch; }
+        }
+        Rectangle {
+            x: Space.small * root.part;
+            y: parent.height - self.height - Space.small * root.part;
+            height: RoomSizes.small-label * root.part;
+            width: min(label.preferred-width, parent.width - 2 * self.x);
+            border-radius: self.height / 2;
+            background: Colours.over-picture;
+            clip: true;
+            label := HorizontalLayout {
+                padding-left: Space.hair * root.part;
+                padding-right: Space.snug * root.part;
+                spacing: Space.small * root.part;
+                VerticalLayout { alignment: center; Initials { part: root.part * Sizes.face-tiny / Sizes.face; initials: root.stream.initials; picture: root.stream.face; } }
+                Words { text: root.stream.name; style: Type.sized(Type.badge, root.part); overflow: elide; }
+                Words { text: root.stream.camera ? @tr("camera") : @tr("screen"); style: Type.sized(Type.badge, root.part); color: Colours.text-mid; }
+            }
+        }
+    }
+    if root.joined: Dashes {
+        x: 0;
+        y: root.behind;
+        width: front.width;
+        height: front.height;
+        corner: RoomSizes.tile-corner * root.part;
+        ink: root.joins-now ? Colours.text : Colours.text-muted;
+        animate ink { duration: Motion.touch; }
+    }
+    press := Press {
+        corner: RoomSizes.tile-corner * root.part;
+        moves: !root.stream.on-stage;
+        done => { Watching.pick(root.stream.id); }
+        let-go(x, y) => {
+            if self.absolute-position.y + y < root.stage-foot {
+                Watching.add(root.stream.id);
+            }
+            root.over(false, "");
+        }
+    }
+    // What can be done with it without putting it on the stage. It stays while the mouse is on its way there.
+    private property <bool> near: (press.pointed || press.ringed || bridge.has-hover || sound.near || swap.near || many.near) && !press.moving;
+    // Hidden, they'd still answer the mouse on its way over the stage.
+    private property <bool> open;
+    changed near => { root.open = root.near; }
+    bridge := TouchArea {
+        enabled: press.pointed || root.near;
+        x: 0;
+        y: -RoomSizes.small-tools * root.part;
+        width: front.width;
+        height: RoomSizes.small-tools * root.part + root.behind;
+    }
+    tools := HorizontalLayout {
+        visible: root.open || self.opacity > 0;
+        opacity: root.open ? 1 : 0;
+        animate opacity { duration: Motion.touch; }
+        x: (front.width - self.preferred-width) / 2;
+        y: -RoomSizes.small-tools * root.part;
+        width: self.preferred-width;
+        height: RoomSizes.small-tools * root.part;
+        padding-bottom: Space.small * root.part;
+        Glass {
+            HorizontalLayout {
+                padding: Space.tiny * root.part;
+                spacing: Space.tiny * root.part;
+                sound := RoundButton { size: RoomSizes.pill-face; icon: root.stream.sound ? Icons.sound : Icons.sound-muted; name: root.stream.sound ? @tr("Mute {}", root.stream.name) : @tr("Turn {}'s sound on", root.stream.name); clicked => { Watching.set-sound(root.stream.id, !root.stream.sound); } }
+                swap := RoundButton { visible: root.stream.behind != ""; width: root.stream.behind != "" ? RoomSizes.pill-face * root.part : 0px; size: RoomSizes.pill-face; icon: Icons.swap; name: root.stream.camera ? @tr("Watch {}'s screen", root.stream.name) : @tr("Watch {}'s camera", root.stream.name); clicked => { Watching.pick(root.stream.behind); } }
+                many := RoundButton { visible: !root.stream.on-stage; width: !root.stream.on-stage ? RoomSizes.pill-face * root.part : 0px; size: RoomSizes.pill-face; icon: Icons.tiles; name: @tr("Side by side with the stage"); clicked => { Watching.add(root.stream.id); } }
+            }
+        }
+    }
+}
+
+// Where one taken off the stage goes.
+component Awaits inherits Rectangle {
+    // It's over the row.
+    in property <bool> over;
+    private property <length> corner: RoomSizes.tile-corner * App.part;
+    width: RoomSizes.small-wide * App.part;
+    height: RoomSizes.small-tall * App.part;
+    border-radius: root.corner;
+    background: Colours.panel.with-alpha(root.over ? 1 : 0.5);
+    accessible-role: text;
+    accessible-label: @tr("Drop here");
+    animate background { duration: Motion.touch; }
+    Words { text: @tr("Drop here"); style: Type.sized(Type.badge, App.part); color: root.over ? Colours.text : Colours.text-mid; }
+    Dashes { corner: root.corner; ink: root.over ? Colours.text : Colours.text-muted; animate ink { duration: Motion.touch; } }
+}
+
+export component Previews inherits Rectangle {
+    in property <length> stage-foot;
+    // One is being taken off the stage: its place opens here, and the others move aside.
+    in property <bool> awaits;
+    in property <string> awaited;
+    in property <string> awaited-name;
+    in property <bool> over-place;
+    // It was let go here, so it's in its place already.
+    in property <bool> landed;
+    out property <bool> opens: root.awaits || root.open > 0;
+    private property <RowPlace> place;
+    private property <bool> wanted;
+    private property <float> open: root.wanted && !root.place.joins ? 1 : 0;
+    animate open { duration: !root.wanted && root.landed ? 0ms : Motion.flip; easing: ease-out-quart; }
+    changed awaits => {
+        if root.awaits {
+            root.place = Watching.row-place(root.awaited);
+        }
+        root.wanted = root.awaits;
+    }
+    private property <length> gap: RoomSizes.small-gap * root.part;
+    private property <length> one: RoomSizes.small-wide * root.part;
+    out property <bool> over-stage;
+    out property <string> over-name;
+    private property <float> part: App.part;
+    accessible-role: groupbox;
+    accessible-label: @tr("Streams");
+    row := HorizontalLayout {
+        x: max(0px, (parent.width - self.preferred-width) / 2);
+        width: self.preferred-width;
+        y: parent.height - self.height;
+        height: self.preferred-height;
+        for stream[index] in Watching.small: Rectangle {
+            private property <length> before: index > 0 ? root.gap : 0px;
+            private property <length> aside: index == root.place.at ? root.open * (root.one + root.gap) : 0px;
+            width: self.before + self.aside + small.width;
+            min-height: small.height;
+            if index == root.place.at && root.open > 0: Awaits {
+                x: parent.before;
+                y: parent.height - self.height;
+                opacity: root.open;
+                over: root.over-place;
+            }
+            small := Small {
+                x: parent.before + parent.aside;
+                y: parent.height - self.height;
+                joined: root.wanted && root.place.joins && index == root.place.at;
+                joins-now: root.over-place;
+                stream: stream;
+                moving: Watching.small-moving[index];
+                stage-foot: root.stage-foot;
+                over(on, name) => { root.over-stage = on; root.over-name = name; }
+            }
+        }
+        // After all of them.
+        if root.place.at >= Watching.small.length && root.open > 0: Rectangle {
+            private property <length> before: Watching.small.length > 0 ? root.gap : 0px;
+            width: root.open * (self.before + root.one);
+            min-height: RoomSizes.small-tall * root.part;
+            Awaits {
+                x: parent.before;
+                y: parent.height - self.height;
+                opacity: root.open;
+                over: root.over-place;
+            }
+        }
+    }
+    if root.awaits && root.over-place: Rectangle {
+        accessible-role: text;
+        accessible-label: @tr("Take {} back to the row", root.awaited-name);
+        accessible-live-region: polite;
+    }
+}
+
+component ViewButton inherits Rectangle {
+    in property <bool> many;
+    private property <bool> on: Watching.many == root.many;
+    width: RoomSizes.view-wide * App.part;
+    height: RoomSizes.view-tall * App.part;
+    border-radius: self.height / 2;
+    accessible-role: button;
+    accessible-label: root.many ? @tr("Multi-view: every stream") : @tr("One stream");
+    accessible-checkable: true;
+    accessible-checked: root.on;
+    accessible-action-default => { press.act(); }
+    Rectangle { border-radius: root.border-radius; background: Colours.shade(root.on ? Colours.veil-shades : Colours.clear-shades, press.pointed, press.pressed); animate background { duration: Motion.touch; } }
+    Icon { shape: root.many ? Icons.tiles : Icons.theatre; size: Sizes.icon * App.part; color: root.on ? Colours.text : Colours.text-muted; transform-scale: press.scale; }
+    press := Press { corner: root.border-radius; done => { Watching.show-all(root.many); } }
+}
+
+export component ViewSwitch inherits Rectangle {
+    width: (2 * RoomSizes.view-wide + 3 * Space.tiny) * App.part;
+    height: (RoomSizes.view-tall + 2 * Space.tiny) * App.part;
+    border-radius: self.height / 2;
+    border-width: Sizes.line;
+    border-color: Colours.line;
+    background: Colours.panel;
+    HorizontalLayout {
+        padding: Space.tiny * App.part;
+        spacing: Space.tiny * App.part;
+        ViewButton { }
+        ViewButton { many: true; }
+    }
+}

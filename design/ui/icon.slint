@@ -38,6 +38,7 @@ export component Drawing {
         stroke-line-cap: root.cap;
         stroke-line-join: root.join;
     }
+    @children
 }
 
 export component Icon inherits Drawing {
@@ -49,4 +50,20 @@ export component Icon inherits Drawing {
     thickness: root.shape.line > 0 ? root.shape.line : root.line;
     width: root.size;
     height: root.size;
+    if root.shape.near != "": Drawing {
+        width: 100%;
+        height: 100%;
+        lines: root.shape.near;
+        color: root.color;
+        thickness: root.thickness;
+        opacity: Sizes.icon-near;
+    }
+    if root.shape.far != "": Drawing {
+        width: 100%;
+        height: 100%;
+        lines: root.shape.far;
+        color: root.color;
+        thickness: root.thickness;
+        opacity: Sizes.icon-far;
+    }
 }

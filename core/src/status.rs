@@ -1,7 +1,7 @@
 //! What the window says about each service, in plain words.
 use crate::{
     now::{Access, Link, Now, Seat},
-    room::{Kind, Settings},
+    room::Settings,
 };
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -94,10 +94,7 @@ pub fn streams_line(now: &Now) -> String {
         .streams
         .iter()
         .map(|s| {
-            let kind = match s.kind {
-                Kind::Screen => "screen",
-                Kind::Camera => "camera",
-            };
+            let kind = s.kind.word();
             let watchers: Vec<_> = room
                 .watching
                 .iter()
