@@ -283,7 +283,7 @@ fn app(
     sharing::connect(&window, work.handle(), &api, &core, video, &toasts, folder);
     let form = profile::Form::new(api.clone());
     profile::connect(&window, work.handle(), &form, &core);
-    let desk_of_images = picture::connect(&window, work.handle(), &api, &core);
+    let desk_of_images = picture::connect(&window, work.handle(), &api, &core, &toasts);
     banner::connect(&window, &desk_of_images);
     let ready = signing::connect(&window, &work, &api, &core, &desk, to_do, mine, form, toasts);
     work.spawn(opening::follow(
@@ -1121,7 +1121,7 @@ pub mod tests {
         let (core, following) = live::start(api.clone());
         work.spawn(following);
         let window = AppWindow::new().unwrap();
-        let desk = picture::connect(&window, work.handle(), &api, &core);
+        let desk = picture::connect(&window, work.handle(), &api, &core, &signing::toasts(&window));
         banner::connect(&window, &desk);
         let shown = window.as_weak();
         let now = core.now();
@@ -1349,7 +1349,10 @@ pub mod tests {
         });
         let (core, following) = live::start(api.clone());
         work.spawn(following);
-        banner::connect(&window, &picture::connect(&window, work.handle(), &api, &core));
+        banner::connect(
+            &window,
+            &picture::connect(&window, work.handle(), &api, &core, &signing::toasts(&window)),
+        );
         let shown = window.as_weak();
         slint::spawn_local(async move {
             let window = shown.unwrap();

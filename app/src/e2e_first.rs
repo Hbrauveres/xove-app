@@ -1,6 +1,7 @@
 use crate::{
-    Account, AppWindow, BannerColour, BannerEditor, BannerTab, Joining, MyProfile, Person, PictureEditor,
-    Place, ProfileView, Scene, Showing, codes, join, made_up, person, picture, profile, settings,
+    Account, AppWindow, BannerColour, BannerEditor, BannerKind, BannerTab, Joining, MyProfile, Person,
+    PictureEditor, Place, ProfileView, Scene, Showing, Toasts, banner, codes, join, made_up, person, picture,
+    profile, settings, signing,
 };
 use i_slint_backend_testing::{
     ElementHandle, ElementQuery, MotionPreference, mock_elapsed_time, set_motion_preference,
@@ -16,6 +17,7 @@ use std::{
     sync::atomic::{AtomicBool, Ordering::SeqCst},
     time::Duration,
 };
+use xove_core::profile::Kind;
 
 fn someone() -> Person {
     Person {
@@ -532,7 +534,7 @@ fn a_whole_profile_is_set_up_without_the_mouse() {
     assert_eq!(went.get(), 1);
 }
 
-fn slow_removal(works: bool) -> Vec<String> {
+fn slow_removal(kind: Kind, works: bool, leaves: bool) -> Vec<String> {
     static WAITS: AtomicBool = AtomicBool::new(true);
     WAITS.store(true, SeqCst);
     let work = tokio::runtime::Runtime::new().unwrap();
@@ -541,8 +543,8 @@ fn slow_removal(works: bool) -> Vec<String> {
         "GET /api/me" => made_up::Answer::ok(
             r#"{"code":"CZ7ZYB3S","name":"Hugo","picture":"/api/p","status":"MEMBER","setUp":true}"#,
         ),
-        "GET /api/me/picture/recent" => made_up::Answer::ok("[]"),
-        "DELETE /api/me/picture" => {
+        "GET /api/me/picture/recent" | "GET /api/me/banner/recent" => made_up::Answer::ok("[]"),
+        "DELETE /api/me/picture" | "DELETE /api/me/banner" => {
             while WAITS.load(SeqCst) {
                 std::thread::sleep(Duration::from_millis(5));
             }
@@ -557,7 +559,9 @@ fn slow_removal(works: bool) -> Vec<String> {
     let (core, following) = xove_core::live::start(api.clone());
     work.spawn(following);
     let window = AppWindow::new().unwrap();
-    let _desk = picture::connect(&window, work.handle(), &api, &core);
+    let toasts = signing::toasts(&window);
+    let desk = picture::connect(&window, work.handle(), &api, &core, &toasts);
+    banner::connect(&window, &desk);
     let (now, wrong) = (core.now(), Rc::new(RefCell::new(Vec::new())));
     let (shown, found) = (window.as_weak(), wrong.clone());
     made_up::run(async move {
@@ -565,21 +569,35 @@ fn slow_removal(works: bool) -> Vec<String> {
         let (mine, images) = (MyProfile::get(&window), PictureEditor::get(&window));
         made_up::until("who I am", || now.borrow().me.is_some()).await;
         mine.set_has_photo(true);
-        mine.invoke_place_picture();
+        mine.set_banner_kind(BannerKind::Image);
+        match kind {
+            Kind::Picture => mine.invoke_place_picture(),
+            Kind::Banner => mine.invoke_change_banner(),
+        }
         made_up::until("the picture", || !images.get_busy()).await;
         images.invoke_remove();
         made_up::pause().await;
-        if works {
+        if leaves {
             images.invoke_cancel();
         }
         WAITS.store(false, SeqCst);
         made_up::until("it was asked", || !changes.lock().unwrap().is_empty()).await;
         made_up::pause().await;
         made_up::pause().await;
-        if works && mine.get_has_photo() {
+        let there = match kind {
+            Kind::Picture => mine.get_has_photo(),
+            Kind::Banner => mine.get_banner_kind() == BannerKind::Image,
+        };
+        if there == works {
             found
                 .borrow_mut()
-                .push("the profile still says there is a photo".into());
+                .push(format!("{kind:?}: the profile says it's there: {there}"));
+        }
+        let said = Toasts::get(&window).get_text();
+        if (said == "Couldn't remove the image. Try again.") != (leaves && !works) {
+            found
+                .borrow_mut()
+                .push(format!("{kind:?}: the toast says {said:?}"));
         }
         if !works && images.get_failed().contains("save") {
             found.borrow_mut().push(images.get_failed().into());
@@ -596,7 +614,43 @@ fn a_picture_removed_and_a_screen_left_at_once_is_gone_from_the_profile() {
         "e2e_first",
         "a_picture_removed_and_a_screen_left_at_once_is_gone_from_the_profile",
         || {
-            let wrong = slow_removal(true);
+            let wrong = slow_removal(Kind::Picture, true, true);
+            assert!(wrong.is_empty(), "{wrong:?}");
+        },
+    );
+}
+
+#[test]
+fn a_banner_removed_and_a_screen_left_at_once_is_gone_from_the_profile() {
+    crate::e2e_rooms::alone_in(
+        "e2e_first",
+        "a_banner_removed_and_a_screen_left_at_once_is_gone_from_the_profile",
+        || {
+            let wrong = slow_removal(Kind::Banner, true, true);
+            assert!(wrong.is_empty(), "{wrong:?}");
+        },
+    );
+}
+
+#[test]
+fn a_picture_that_couldnt_be_removed_is_said_after_its_screen_was_left() {
+    crate::e2e_rooms::alone_in(
+        "e2e_first",
+        "a_picture_that_couldnt_be_removed_is_said_after_its_screen_was_left",
+        || {
+            let wrong = slow_removal(Kind::Picture, false, true);
+            assert!(wrong.is_empty(), "{wrong:?}");
+        },
+    );
+}
+
+#[test]
+fn a_banner_that_couldnt_be_removed_is_said_after_its_screen_was_left() {
+    crate::e2e_rooms::alone_in(
+        "e2e_first",
+        "a_banner_that_couldnt_be_removed_is_said_after_its_screen_was_left",
+        || {
+            let wrong = slow_removal(Kind::Banner, false, true);
             assert!(wrong.is_empty(), "{wrong:?}");
         },
     );
@@ -608,7 +662,7 @@ fn a_picture_that_couldnt_be_removed_doesnt_speak_of_saving() {
         "e2e_first",
         "a_picture_that_couldnt_be_removed_doesnt_speak_of_saving",
         || {
-            let wrong = slow_removal(false);
+            let wrong = slow_removal(Kind::Picture, false, false);
             assert!(wrong.is_empty(), "{wrong:?}");
         },
     );

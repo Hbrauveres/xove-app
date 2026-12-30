@@ -192,8 +192,21 @@ fn dress(
     let save = Rc::new(save);
     let settled = Rc::new(Timer::default());
 
-    let mouse = Rc::new(Cell::new([0.0; 2]));
+    // Where it is in the window, while it's there.
+    let mouse = Rc::new(Cell::new(None));
     let mouse_at = mouse.clone();
+    let (shown, still) = (window.as_weak(), mouse.clone());
+    window.on_bar_settled(move || {
+        let (shown, still) = (shown.clone(), still.clone());
+        // Not from inside what Slint is doing now.
+        Timer::single_shot(Duration::ZERO, move || {
+            if let (Some(window), Some([x, y])) = (shown.upgrade(), still.get()) {
+                let position = slint::LogicalPosition::new(x, y);
+                let moved = slint::platform::WindowEvent::PointerMoved { position };
+                window.window().dispatch_event(moved);
+            }
+        });
+    });
     let (weak, later) = (window.as_weak(), save.clone());
     let timer = settled.clone();
     let (this, minimized) = (Frame::of(under)?, Cell::new(false));
@@ -207,9 +220,11 @@ fn dress(
             News::BarPressed => window.invoke_bar_was_pressed(),
             News::Goes { forward } => {
                 // The wave starts from the mouse, as with any press.
-                let (from, [x, y]) = (Pressed::get(&window), mouse.get());
-                from.set_x(x);
-                from.set_y(y);
+                if let Some([x, y]) = mouse.get() {
+                    let from = Pressed::get(&window);
+                    from.set_x(x);
+                    from.set_y(y);
+                }
                 window.invoke_mouse_goes(forward);
             }
             News::Moved => {
@@ -237,10 +252,13 @@ fn dress(
         match event {
             WindowEvent::CursorMoved { position, .. } => {
                 let at = position.to_logical::<f32>(under.scale_factor().into());
-                mouse_at.set([at.x, at.y]);
+                mouse_at.set(Some([at.x, at.y]));
                 background.point(Some([at.x, at.y]));
             }
-            WindowEvent::CursorLeft { .. } => background.point(None),
+            WindowEvent::CursorLeft { .. } => {
+                mouse_at.set(None);
+                background.point(None);
+            }
             WindowEvent::MouseInput {
                 state: ElementState::Pressed,
                 button: MouseButton::Left,

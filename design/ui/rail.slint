@@ -350,10 +350,24 @@ export component Rail inherits Rectangle {
     private property <int> asked;
     private property <int> many: root.rooms.length;
     changed many => { root.ask-again(); }
+    // And once they're all in their places: one that came under a mouse that's still isn't told so by Slint. Whoever
+    // knows where the mouse is says it again.
+    callback settled();
+    private property <bool> settles;
+    moves := Timer {
+        interval: Motion.home-moves;
+        running: root.settles;
+        triggered => {
+            root.settles = false;
+            root.settled();
+        }
+    }
     function ask-again() {
         if root.says-room {
             root.says.on = false;
             root.asked += 1;
+            root.settles = true;
+            moves.restart();
         }
     }
     function show(on: bool, of: string, name: string, soon: bool, middle: length) {

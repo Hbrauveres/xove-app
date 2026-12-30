@@ -20,10 +20,10 @@ use xove_core::{
     profile::{FileKind, Kind, Profile, Recent},
     room::Code,
 };
-use xove_design::Picture;
+use xove_design::{Picture, ToastLine};
 
-const NOT_REMOVED: &str = "Couldn't remove the image. Try again.";
 const NOT_SAVED: &str = "Couldn't save the image. Try again.";
+const NOT_REMOVED: &str = "Couldn't remove the image. Try again.";
 const NOT_LOADED: &str = "Couldn't load the image. Try again.";
 /// Where the photo came from, so it's sent only once.
 #[derive(Clone)]
@@ -64,10 +64,20 @@ struct Editor {
     turn: u32,
     /// Counts only the times it was opened and closed. The ones used before are for all of one.
     visit: u32,
-    /// Counts the faces I've had here: one that's newer than an answer stays.
+    /// Count the faces and the banners I've had here: one that's newer than an answer stays.
     faces: u32,
+    banners: u32,
     /// Who opened it: another person may have signed in before an answer comes.
     whose: Option<Code>,
+}
+
+impl Editor {
+    fn had(&self, kind: Kind) -> u32 {
+        match kind {
+            Kind::Picture => self.faces,
+            Kind::Banner => self.banners,
+        }
+    }
 }
 
 /// Everything here is on the window's thread. What takes time is done on `work`.
@@ -80,9 +90,10 @@ pub struct Desk {
     work: Handle,
     api: Api,
     core: Core,
+    toasts: ToastLine,
 }
 
-pub fn connect(window: &AppWindow, work: &Handle, api: &Api, core: &Core) -> Desk {
+pub fn connect(window: &AppWindow, work: &Handle, api: &Api, core: &Core, toasts: &ToastLine) -> Desk {
     let desk = Desk {
         window: window.as_weak(),
         rows: Rc::default(),
@@ -94,11 +105,13 @@ pub fn connect(window: &AppWindow, work: &Handle, api: &Api, core: &Core) -> Des
             turn: 0,
             visit: 0,
             faces: 0,
+            banners: 0,
             whose: None,
         })),
         work: work.clone(),
         api: api.clone(),
         core: core.clone(),
+        toasts: toasts.clone(),
     };
     let screen = PictureEditor::get(window);
     screen.set_recent(ModelRc::from(desk.rows.clone()));
@@ -167,6 +180,7 @@ impl Desk {
 
     /// Everything that shows me hears of it.
     pub fn my_banner(&self, whose: Code, banner: &Banner) {
+        self.editor.borrow_mut().banners += 1;
         self.core.my_banner(whose, banner.clone());
     }
 
@@ -471,21 +485,13 @@ impl Desk {
     async fn remove(self) {
         self.say("");
         self.screen(|_, screen| screen.set_busy(true));
-        let (turn, kind, faces) = {
+        let (turn, kind, had) = {
             let editor = self.editor.borrow();
-            (editor.turn, editor.kind, editor.faces)
+            (editor.turn, editor.kind, editor.had(editor.kind))
         };
         let answer = self.ask(async move |api| api.remove_image(kind).await).await;
         if !self.same(turn) {
-            // Its screen was left before the answer, and it's gone all the same.
-            let still = {
-                let editor = self.editor.borrow();
-                editor.faces == faces && editor.whose == self.me().map(|me| me.code)
-            };
-            if still && kind == Kind::Picture && answer.is_ok() {
-                self.has(None);
-            }
-            return;
+            return self.removed_after(kind, had, answer);
         }
         let answer = match answer {
             Ok(answer) => answer,
@@ -514,6 +520,51 @@ impl Desk {
         if self.same(turn) {
             self.screen(|_, screen| screen.set_busy(false));
         }
+    }
+
+    /// The answer to a removal whose screen was left before it came.
+    fn removed_after(&self, kind: Kind, had: u32, answer: Result<Profile, Problem>) {
+        let (mine, newer) = {
+            let editor = self.editor.borrow();
+            let mine = editor.whose == self.me().map(|me| me.code);
+            (mine, editor.had(kind) != had)
+        };
+        match answer {
+            _ if !mine => {}
+            Err(Problem::SignedOut) => self.core.session_ended(),
+            Err(problem) => self.toasts.bad(words(problem, NOT_REMOVED)),
+            Ok(_) if newer => {}
+            Ok(answer) => {
+                match kind {
+                    Kind::Picture => self.has(None),
+                    // Whichever of the two is open by now.
+                    Kind::Banner => {
+                        if let Some(tell) = self.news.get() {
+                            tell(News::Removed(&answer.banner));
+                        }
+                    }
+                }
+                self.not_in_use(kind);
+            }
+        }
+    }
+
+    /// Its screen may be open again by now, on the one that's gone: it's there to choose again.
+    fn not_in_use(&self, kind: Kind) {
+        let mut editor = self.editor.borrow_mut();
+        if editor.kind != kind {
+            return;
+        }
+        for (recent, _) in &mut editor.recent {
+            recent.in_use = false;
+        }
+        if let Some(open) = &mut editor.open {
+            open.was = None;
+        }
+        drop(editor);
+        self.screen(|_, screen| screen.set_in_use(false));
+        self.show_place();
+        self.told(News::Placed { by_hand: false });
     }
 
     /// My face from now on, on every screen of mine.
