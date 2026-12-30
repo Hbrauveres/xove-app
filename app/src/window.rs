@@ -193,7 +193,7 @@ fn dress(
     let settled = Rc::new(Timer::default());
 
     // Where it is in the window, while it's there.
-    let mouse = Rc::new(Cell::new(None));
+    let mouse = Rc::new(Cell::new(None::<[f32; 2]>));
     let mouse_at = mouse.clone();
     let (shown, still) = (window.as_weak(), mouse.clone());
     window.on_bar_settled(move || {
