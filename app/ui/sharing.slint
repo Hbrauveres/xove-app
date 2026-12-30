@@ -49,6 +49,8 @@ export global Sharing {
 component ShareCard inherits Rectangle {
     in property <Shareable> what;
     in property <bool> is-chosen;
+    // The one of its list that Tab comes to.
+    in property <bool> reached;
     callback clicked <=> press.done;
     callback key <=> press.key;
 
@@ -58,7 +60,8 @@ component ShareCard inherits Rectangle {
     accessible-item-selected: root.is-chosen;
     accessible-action-default => { press.act(); }
 
-    press := Press { corner: Sizes.share-card-corner; ring-gap: Sizes.ring-gap; }
+    forward-focus: press;
+    press := Press { alone: root.reached; corner: Sizes.share-card-corner; ring-gap: Sizes.ring-gap; }
     Body {
         border-radius: Sizes.share-card-corner;
         background: root.is-chosen ? Colours.high-shades.rest : Colours.shade(Colours.raised-shades, press.pointed, press.pressed);
@@ -121,6 +124,51 @@ component Cards inherits Rectangle {
     private property <length> tall: (root.card - 2 * Sizes.share-card-in) * 9 / 16 + Sizes.share-card-in + Sizes.share-card-foot;
     // The outline of what's chosen is outside its card.
     private property <length> out: Sizes.ring + Sizes.ring-gap;
+    // Where the chosen one is, once its card said so.
+    private property <int> at;
+    private property <int> reached: root.at < root.list.length && root.list[root.at].id == Sharing.chosen ? root.at : 0;
+    // The one an arrow goes to, until its card has the keyboard.
+    private property <int> goes: -1;
+
+    function go(to: int) {
+        if to >= 0 && to < root.list.length && root.list[to].id != Sharing.chosen {
+            root.goes = to;
+            Sharing.chosen = root.list[to].id;
+        }
+    }
+
+    function key(at: int, event: KeyEvent) -> EventResult {
+        let from = root.goes >= 0 ? root.goes : at;
+        let last = root.list.length - 1;
+        if event.text == Key.RightArrow {
+            root.go(from + 1);
+            return accept;
+        }
+        if event.text == Key.LeftArrow {
+            root.go(from - 1);
+            return accept;
+        }
+        if event.text == Key.DownArrow {
+            // The last row may have none right under it.
+            if floor(from / root.across) < floor(last / root.across) {
+                root.go(min(from + root.across, last));
+            }
+            return accept;
+        }
+        if event.text == Key.UpArrow {
+            root.go(from - root.across);
+            return accept;
+        }
+        if event.text == Key.Home {
+            root.go(0);
+            return accept;
+        }
+        if event.text == Key.End {
+            root.go(last);
+            return accept;
+        }
+        reject
+    }
 
     accessible-role: tab-list;
     accessible-label: @tr("What to share");
@@ -133,14 +181,34 @@ component Cards inherits Rectangle {
         behind: Colours.panel;
         Rectangle {
             height: 2 * root.out + ceil(root.list.length / root.across) * (root.tall + Space.normal) - Space.normal;
-            for what[at] in root.list: ShareCard {
+            for what[at] in root.list: card := ShareCard {
+                private property <int> place: at;
+                function mark() {
+                    if self.is-chosen {
+                        root.at = at;
+                        if root.goes == at {
+                            root.goes = -1;
+                            card.focus();
+                        }
+                    }
+                }
+                init => { self.mark(); }
+                changed is-chosen => { self.mark(); }
+                changed place => { self.mark(); }
                 x: root.out + mod(at, root.across) * (root.card + Space.normal);
                 y: root.out + floor(at / root.across) * (root.tall + Space.normal);
                 width: root.card;
                 height: root.tall;
                 what: what;
                 is-chosen: Sharing.chosen == what.id;
-                clicked => { Sharing.chosen = what.id; }
+                reached: root.reached == at;
+                key(event) => { root.key(at, event) }
+                clicked => {
+                    root.goes = -1;
+                    root.at = at;
+                    Sharing.chosen = what.id;
+                    card.focus();
+                }
             }
         }
     }
