@@ -199,7 +199,7 @@ export component Dialog inherits Rectangle {
                                 spacing: Space.hair;
                                 horizontal-stretch: 1;
                                 // The whole question, on as many lines as it takes.
-                                WrappedWords { text: root.title; style: Type.dialog-title; }
+                                question := WrappedWords { text: root.title; style: Type.dialog-title; }
                                 if root.effect != "": Text {
                                     text: root.effect;
                                     wrap: word-wrap;
