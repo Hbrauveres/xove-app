@@ -173,6 +173,7 @@ fn pictures_of_the_room() {
                 "mine-next",
                 "mine-all",
                 "mine-back",
+                "narrow",
                 "out",
                 "out-one",
                 "out-empty",
@@ -200,7 +201,11 @@ fn pictures_of_the_room() {
                     continue;
                 }
                 // Half a screen.
-                let across = if name == "pile" { wide / 2.0 } else { wide };
+                let across = if ["pile", "narrow"].contains(&name) {
+                    wide / 2.0
+                } else {
+                    wide
+                };
                 window
                     .window()
                     .set_size(slint::PhysicalSize::new(pixels(across), pixels(tall)));
