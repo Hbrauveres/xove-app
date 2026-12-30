@@ -1,4 +1,5 @@
 import { Colours, Motion, Shades, Sizes, TextStyle, Type } from "tokens.slint";
+import { Hint } from "hint.slint";
 import { Icon } from "icon.slint";
 import { Icons, Shape } from "icons.slint";
 import { Body, Pose, Press } from "press.slint";
@@ -137,6 +138,7 @@ export component IconButton inherits Rectangle {
         color: root.kind == IconButtonKind.live ? Colours.live : root.kind == IconButtonKind.bad ? Colours.bad-words : Colours.text;
     }
 
+    Hint { name: root.name; near: press.pointed || press.ringed; pressed: press.pressed; }
     press := Press {
         off: root.off;
         pose: root.pose;

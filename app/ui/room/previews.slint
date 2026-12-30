@@ -1,5 +1,5 @@
 // Under the stage: a small picture of every stream, to put on the stage, or beside what's there.
-import { App, Colours, Dashes, FadesIn, Icon, Icons, Initials, Keyboard, Motion, Press, Pressed, Sizes, Space, Type, Words } from "@design";
+import { App, Colours, Dashes, FadesIn, Hint, Icon, Icons, Initials, Keyboard, Motion, Press, Pressed, Sizes, Space, Type, Words } from "@design";
 import { Moving, PersonAt, RoomSizes, RowPlace, SmallStream, StageSpace, TileAt, Watching } from "watching.slint";
 import { MineMark } from "next.slint";
 import { FullMark, Glass, RoundButton, Sound, StreamSettings } from "controls.slint";
@@ -378,12 +378,14 @@ component ViewButton inherits Rectangle {
     height: RoomSizes.view-tall * App.part;
     border-radius: self.height / 2;
     accessible-role: button;
-    accessible-label: !root.many ? @tr("One stream") : Watching.next-is-all ? @tr("Multi-view: every stream") : @tr("Multi-view: my streams");
+    private property <string> name: !root.many ? @tr("One stream") : Watching.next-is-all ? @tr("Multi-view: every stream") : @tr("Multi-view: my streams");
+    accessible-label: root.name;
     accessible-checkable: true;
     accessible-checked: root.on;
     accessible-action-default => { press.act(); }
     Rectangle { border-radius: root.border-radius; background: Colours.shade(root.on ? Colours.veil-shades : Colours.clear-shades, press.pointed, press.pressed); animate background { duration: Motion.touch; } }
     Icon { shape: root.many ? Icons.tiles : Icons.theatre; size: Sizes.icon * App.part; color: root.on ? Colours.text : Colours.text-muted; transform-scale: press.scale; }
+    Hint { name: root.name; near: press.pointed || press.ringed; pressed: press.pressed; }
     press := Press { corner: root.border-radius; done => {
             // Two quick clicks are one: the second would forget which ones are mine.
             if Pressed.again {
@@ -433,6 +435,7 @@ component Beside inherits Rectangle {
     accessible-action-default => { press.act(); }
     background: Colours.shade(Colours.clear-shades, press.pointed || root.open, press.pressed);
     animate background { duration: Motion.touch; }
+    Hint { name: root.name; near: press.pointed || press.ringed; pressed: press.pressed; }
     press := Press { corner: root.border-radius; done => { root.clicked(); } }
     @children
 }

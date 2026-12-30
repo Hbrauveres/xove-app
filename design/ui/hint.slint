@@ -1,0 +1,91 @@
+import { Colours, Motion, Sizes, Space, Type } from "tokens.slint";
+import { Floating } from "floating-state.slint";
+import { Words } from "words.slint";
+
+// The name of the button that's pointed at, for the ones with only an icon.
+export global Hinting {
+    out property <string> name;
+    out property <bool> on;
+    // The middle of the button, and its two edges, in the window.
+    out property <length> middle;
+    out property <length> top;
+    out property <length> bottom;
+    // It goes up while the button is still there: one that's gone can't say that it left.
+    out property <int> beats;
+
+    public function say(name: string, x: length, y: length, width: length, height: length) {
+        root.name = name;
+        root.middle = x + width / 2;
+        root.top = y;
+        root.bottom = y + height;
+        root.beats += 1;
+        root.on = true;
+    }
+    public function stop() { root.on = false; }
+}
+
+// Inside a button with only an icon: after a short rest of the mouse, or with the keyboard on it, its name shows.
+export component Hint inherits Rectangle {
+    in property <string> name;
+    in property <bool> near;
+    in property <bool> pressed;
+    // A press says enough, until the mouse is back.
+    private property <bool> quiet;
+    private property <bool> says;
+    private property <bool> waits: root.near && !root.quiet && root.name != "";
+    width: 100%;
+    height: 100%;
+    changed pressed => {
+        if root.pressed {
+            root.quiet = true;
+        }
+    }
+    changed near => { if !root.near { root.quiet = false; } }
+    changed waits => {
+        if !root.waits {
+            if root.says {
+                Hinting.stop();
+            }
+            root.says = false;
+        }
+    }
+    Timer {
+        interval: root.says ? Motion.hint-beat : Motion.hint-waits;
+        running: root.waits;
+        triggered => {
+            root.says = true;
+            Hinting.say(root.name, root.absolute-position.x, root.absolute-position.y, root.width, root.height);
+        }
+    }
+}
+
+// Every window has one, and every dialog: over everything, above the button, or under it with no room there.
+export component HintView inherits Rectangle {
+    private property <bool> on: Hinting.on && Hinting.name != "" && !Floating.menu-open;
+    private property <int> seen;
+    private property <float> shown: root.on ? 1 : 0;
+    animate shown { duration: Motion.touch; }
+    private property <bool> above: Hinting.top - self.height - Space.small >= Sizes.title-bar;
+
+    x: max(Space.small, min(Floating.width - self.width - Space.small, Hinting.middle - self.width / 2));
+    y: (root.above ? Hinting.top - self.height - Space.small : Hinting.bottom + Space.small) + (1 - root.shown) * (root.above ? Space.tiny : -Space.tiny);
+    width: said.preferred-width + 2 * Space.normal;
+    height: Sizes.hint;
+    opacity: root.shown;
+    visible: root.shown > 0;
+    border-radius: Sizes.list-row-corner;
+    border-width: Sizes.line;
+    border-color: Colours.line;
+    background: Colours.raised;
+    said := Words { x: Space.normal; y: (parent.height - self.height) / 2; text: Hinting.name; style: Type.control; }
+    Timer {
+        interval: Motion.hint-gone;
+        running: Hinting.on;
+        triggered => {
+            if Hinting.beats == root.seen {
+                Hinting.stop();
+            }
+            root.seen = Hinting.beats;
+        }
+    }
+}

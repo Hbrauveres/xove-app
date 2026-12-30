@@ -1,5 +1,5 @@
 // Sharing my screen: the buttons in the room, and choosing what is shared and how.
-import { Body, Button, ButtonKind, Choice, Colours, Dialog, Entry, FadesIn, Icons, Motion, PopMenu, Press, Scrolls, Sizes, Space, Type, Words } from "@design";
+import { Body, Button, ButtonKind, Choice, Colours, Dialog, Entry, FadesIn, Icons, Motion, PopMenu, Press, Scrolls, Sizes, Stays, Space, Type, Words } from "@design";
 import { RoundButton } from "room/controls.slint";
 import { RoomSizes } from "room/watching.slint";
 
@@ -293,11 +293,13 @@ export component SharePicker inherits Rectangle {
         }
         Rectangle {
             height: Sizes.share-cards;
-            if Sharing.part == 0: FadesIn {
-                Cards { width: 100%; height: 100%; list: Sharing.windows; across: 3; nothing: @tr("No open windows"); }
+            windows := Stays {
+                on: Sharing.part == 0;
+                if windows.there: Cards { width: 100%; height: 100%; list: Sharing.windows; across: 3; nothing: @tr("No open windows"); }
             }
-            if Sharing.part == 1: FadesIn {
-                Cards { width: 100%; height: 100%; list: Sharing.screens; across: 2; nothing: @tr("No screens"); }
+            screens := Stays {
+                on: Sharing.part == 1;
+                if screens.there: Cards { width: 100%; height: 100%; list: Sharing.screens; across: 2; nothing: @tr("No screens"); }
             }
         }
         Rectangle { height: Sizes.line; background: Colours.line; }

@@ -584,6 +584,27 @@ fn signing_out_says_what_isnt_saved_too() {
 }
 
 #[test]
+fn closing_the_window_asks_only_when_something_isnt_saved() {
+    let xove = Xove::new(vec![mine("ONE", Role::Owner)]);
+    let closed = std::rc::Rc::new(std::cell::Cell::new(false));
+    let did = closed.clone();
+    xove.window.on_close_anyway(move || did.set(true));
+    xove.general("ONE");
+    assert!(xove.window.invoke_may_close());
+    RoomSettings::get(&xove.window).set_name("Films".into());
+    settle();
+    assert!(!xove.window.invoke_may_close());
+    settle();
+    assert!(xove.there("Close Xovê?") && xove.there(LOST));
+    xove.key(Key::Escape);
+    assert!(!xove.there("Close Xovê?") && !closed.get());
+    assert!(!xove.window.invoke_may_close());
+    settle();
+    xove.press("Close");
+    assert!(closed.get());
+}
+
+#[test]
 fn every_way_out_of_general_asks_about_what_isnt_saved() {
     let xove = Xove::new(vec![mine("ONE", Role::Owner), room("TWO")]);
     let settings = RoomSettings::get(&xove.window);

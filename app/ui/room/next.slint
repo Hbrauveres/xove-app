@@ -1,5 +1,5 @@
 // What the multi-view button is about to do: who goes to the stage, and where.
-import { App, Colours, Motion, Press, Space, Type, Words } from "@design";
+import { App, Colours, Hint, Motion, Press, Space, Type, Words } from "@design";
 import { RoomSizes, StageSpace, TileAt, Watching } from "watching.slint";
 
 // As wide as its place, and no wider.
@@ -76,5 +76,6 @@ export component MineMark inherits Rectangle {
             animate background { duration: Motion.touch; }
         }
     }
+    Hint { name: root.name; near: root.near; pressed: press.pressed; }
     press := Press { corner: RoomSizes.mark-corner * root.part; done => { root.clicked(); } }
 }
