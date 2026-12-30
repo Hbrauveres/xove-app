@@ -105,6 +105,20 @@ export component Corner inherits Rectangle {
         root.steps = false;
         Watching.set-corner(across, down, root.wide / root.whole);
     }
+    // While it's pulled the keyboard is here: Escape gives it its size back.
+    holds := FocusScope {
+        width: 0px;
+        height: 0px;
+        focus-on-click: false;
+        focus-on-tab-navigation: false;
+        key-pressed(event) => {
+            if event.text == Key.Escape && root.pulling {
+                root.pulling = false;
+                return accept;
+            }
+            reject
+        }
+    }
     function swaps() {
         // The other one is in its place after the first of two quick clicks.
         if !Pressed.again {
@@ -236,6 +250,7 @@ export component Corner inherits Rectangle {
                 root.pulled-x = 0px;
                 root.pulled-y = 0px;
                 root.pulling = true;
+                holds.focus();
             }
             pulled(x, y) => {
                 root.pulled-x = x;

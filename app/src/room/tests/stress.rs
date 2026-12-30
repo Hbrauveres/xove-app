@@ -96,8 +96,8 @@ fn right(room: &Watched, now: &Now, inside: bool) {
     );
     assert_eq!(ids.len(), state.view.big().len(), "the stage shows what's chosen");
     assert_eq!(watching.get_many(), state.view.is_many());
-    // The last one goes in squares first, wherever it is.
-    let goes = room.inside.0.models.big.row_count() > 0;
+    // The last one goes in squares first, wherever it is. Without animations there are none.
+    let goes = room.inside.0.models.big.row_count() > 0 && !Squares::get(&room.window).get_plain();
     if live.is_empty() && !goes {
         assert!(!watching.get_filled(), "nothing fills the screen");
     }
@@ -1021,6 +1021,8 @@ fn a_room_that_goes_leaves_no_menu_of_a_person_and_nothing_dragged() {
     let watching = Watching::get(&room.window);
     watching.set_brought("LEO camera".into());
     watching.set_taken("BIA screen".into());
+    watching.set_in_hand("BIA screen".into());
+    watching.set_handed(true);
     room.window.set_open("".into());
     pass(500);
     assert!(!PersonAt::get(&room.window).get_is_open());
@@ -1028,6 +1030,9 @@ fn a_room_that_goes_leaves_no_menu_of_a_person_and_nothing_dragged() {
         (watching.get_brought().as_str(), watching.get_taken().as_str()),
         ("", "")
     );
+    // Or its controls would never leave again.
+    assert_eq!(watching.get_in_hand(), "");
+    assert!(!watching.get_handed());
 }
 
 #[test]

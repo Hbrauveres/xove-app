@@ -339,9 +339,12 @@ export component Stage inherits Rectangle {
     // Which place on the stage takes the keyboard. -1: none.
     private property <int> hands-to: -1;
     function hand(place: int) {
-        // Here at first: my own, alone, has no sound to go to.
+        // Here at first: my own, alone, has no sound to go to. After a click it stays here, where Escape works: nothing
+        // would say which button has it, and Space would press it.
         keys.focus();
-        root.hands-to = min(place, Watching.count - 1);
+        if Keyboard.in-use {
+            root.hands-to = min(place, Watching.count - 1);
+        }
     }
     // What had it isn't there any more, and what it went to is the last one here.
     public function takes-the-keyboard() { root.hand(Watching.count - 1); }
