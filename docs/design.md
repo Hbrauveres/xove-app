@@ -118,7 +118,7 @@ A window that uses any of these ends with `Above { }`, its last piece. It tells 
 - **Behind Home, and a room with nothing on its stage, there's cloth in squares,** grey and slow, also behind the bar. It fades out around the live cards, so nothing competes with them. It's drawn 30 times a second, only while it shows and the window is in use.
 - **Home and the bar are drawn once, and kept as a picture** until something in them changes (`cache-rendering-hint`; not during a ring, which only the graphics card knows moves), or the cloth would have it all drawn again each time it moves. Home also stays behind a room's page: making its cards again would hold up the way back.
 - **The ring and the cloth are drawn on the graphics card** (`Squares`, `scene/page.rs`, `page.wgsl`), as what's behind the first screens is. When Windows shows no animations, or without a graphics card, everything is just there. Without a card the processor draws the window (`drawn_by` in `app/src/window.rs`), only where something changed, and there's no cloth.
-- **`Activity` is beside the cards:** who asks to join a room of mine, with the answer right there, then what happened. It keeps its place when there's nothing in it. A long name ends in "…", and the words between two names are always whole. While an answer is on its way its buttons are off; then that person fades out, the ones below move up, and the keyboard goes on to the next one.
+- **`Activity` is beside the cards:** who asks to join a room of mine, with the answer right there, then what happened. It keeps its place when there's nothing in it. A long name ends in "…", and the words between two names are always whole. While an answer is on its way its buttons are off; then that person fades out, the ones below move up, and the keyboard goes on to the next one: to the same answer after mine, and to that person's words when someone else answered, where Enter does nothing. With nobody left it waits on the title.
 - **The keyboard goes through the cards as they're seen,** from the top of the page (`HomeSpot.order`), and not in the bar's order.
 - **A room that moves in the bar glides to its new place,** slowly enough to be followed, while the others make room for it quickly. A new one fades in, on the bar and on Home. None moves because the window changes size.
 - **The room I'm in keeps its mark until another one lets me in.**
@@ -133,7 +133,7 @@ A window that uses any of these ends with `Above { }`, its last piece. It tells 
 - **`RoleChip` says a role with its colour.** The arrow is there only when it can be changed.
 - **A room's picture is square,** with round corners, and a person's is round. Without one there are the first two letters of its name.
 - **What can't be undone asks for the room's name,** written again.
-- **Going anywhere with something not saved asks first,** and signing out says that it's lost. What's already being saved isn't lost, so nothing asks: if it fails, a toast says so.
+- **Going anywhere with something not saved asks first,** and signing out says that it's lost. What's already being saved isn't lost, so nothing asks: if it fails, a toast says so. Closing the window doesn't ask yet, and what isn't saved is lost.
 - **What's copied says so in its button,** for two seconds. There's no toast for it.
 - **A list that needs an answer has its buttons at the end of the row,** the white one last.
 

@@ -513,7 +513,8 @@ fn asked_at(
     let toasts = signing::toasts(&window);
     crate::asks::listen(&window, work.handle(), &api, news, &toasts);
     made_up::run(async move {
-        then(Asked { window, asked }).await;
+        let news = tell.clone();
+        then(Asked { window, asked, news }).await;
         drop((tell, model, work));
         let _ = slint::quit_event_loop();
     });
@@ -522,6 +523,7 @@ fn asked_at(
 struct Asked {
     window: AppWindow,
     asked: Arc<std::sync::Mutex<Vec<made_up::Asked>>>,
+    news: watch::Sender<Now>,
 }
 
 const LEO: &str =
@@ -611,6 +613,96 @@ fn an_answer_on_its_way_is_seen_and_takes_no_second_one() {
                 },
             );
         },
+    );
+}
+
+/// The keyboard is on "Let in" of the first of two, and Enter is pressed again once that one is gone.
+fn enter_again_after(mine: bool) {
+    static GONE: AtomicBool = AtomicBool::new(false);
+    asked_at(
+        |what| {
+            GONE.fetch_or(what.starts_with("POST"), SeqCst);
+            let bia = LEO
+                .replace("LEO", "BIA")
+                .replace("Leo", "Bia")
+                .replace("T10", "T11");
+            Answer::ok(if GONE.load(SeqCst) {
+                bia
+            } else {
+                format!("{},{}", LEO.trim_end_matches(']'), bia.trim_start_matches('['))
+            })
+        },
+        async move |home| {
+            let (window, asked) = (&home.window, &home.asked);
+            let key = |key: Key| {
+                for event in [
+                    WindowEvent::KeyPressed { text: key.into() },
+                    WindowEvent::KeyReleased { text: key.into() },
+                ] {
+                    window.window().dispatch_event(event);
+                }
+            };
+            let sent = || asked.lock().unwrap().len();
+            until("both", || {
+                there(window, "Leo asks to join SOFA0000") && there(window, "Bia asks to join SOFA0000")
+            })
+            .await;
+            window
+                .window()
+                .dispatch_event(WindowEvent::WindowActiveChanged(true));
+            let enters = ElementHandle::find_by_accessible_label(window, "Enter a room code").next();
+            let (at, size) = enters
+                .map(|piece| (piece.absolute_position(), piece.size()))
+                .unwrap();
+            let position = LogicalPosition::new(at.x + size.width / 2.0, at.y + size.height / 2.0);
+            let button = PointerEventButton::Left;
+            for event in [
+                WindowEvent::PointerMoved { position },
+                WindowEvent::PointerPressed { position, button },
+                WindowEvent::PointerReleased { position, button },
+            ] {
+                window.window().dispatch_event(event);
+            }
+            until("its dialog", || there(window, "Room code")).await;
+            key(Key::Escape);
+            until("it closed", || !there(window, "Room code")).await;
+            made_up::pause().await;
+            key(Key::Tab);
+            if mine {
+                key(Key::Return);
+                until("my answer", || sent() == 1).await;
+            } else {
+                GONE.store(true, SeqCst);
+                home.news.send_modify(|now| now.members_news += 1);
+            }
+            until("Leo is gone", || !there(window, "Leo asks to join SOFA0000")).await;
+            made_up::pause().await;
+            key(Key::Return);
+            made_up::pause().await;
+            assert_eq!(sent(), if mine { 2 } else { 0 });
+            if mine {
+                let asked = asked.lock().unwrap();
+                assert!(asked[1].what.contains("BIA") && asked[0].body == asked[1].body);
+            }
+        },
+    );
+}
+
+#[test]
+fn after_my_answer_enter_gives_the_next_one_the_same() {
+    crate::e2e_rooms::alone_in(
+        "e2e_home",
+        "after_my_answer_enter_gives_the_next_one_the_same",
+        || enter_again_after(true),
+    );
+}
+
+#[test]
+fn after_someone_elses_answer_enter_lets_nobody_in() {
+    crate::e2e_rooms::alone_in(
+        "e2e_home",
+        "after_someone_elses_answer_enter_lets_nobody_in",
+        || enter_again_after(false),
     );
 }
 
