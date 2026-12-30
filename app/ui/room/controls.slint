@@ -52,6 +52,7 @@ export component RoundButton inherits Rectangle {
         transform-scale: press.scale;
     }
     opacity: root.off ? Sizes.off : 1;
+    animate opacity { duration: Motion.touch; }
     press := Press { corner: root.border-radius; off: root.off; done => { root.clicked(); } }
 }
 

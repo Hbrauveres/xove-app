@@ -83,7 +83,7 @@ export component Dropdown inherits Rectangle {
         color: press.pointed || root.open ? Colours.text : Colours.text-mid;
         // It turns towards the list while that's open.
         transform-rotation: root.open ? 180deg : 0deg;
-        animate transform-rotation { duration: Motion.arrive; easing: ease-out-quart; }
+        animate transform-rotation { duration: Motion.flip; easing: ease-in-out-quad; }
     }
 
     press := Press {

@@ -136,7 +136,7 @@ A window that uses any of these ends with `Above { }`, its last piece. It tells 
 - **What can't be undone asks for the room's name,** written again.
 - **Going anywhere with something not saved asks first,** and signing out says that it's lost. What's already being saved isn't lost, so nothing asks: if it fails, a toast says so. Closing the window doesn't ask yet, and what isn't saved is lost.
 - **The card of a room I'm not in grows and shrinks to what it says** (`GatePage`), with its buttons at its foot. What's wrong with a code or a message goes with the first change that isn't wrong.
-- **What's copied says so in its button,** for two seconds. There's no toast for it.
+- **What's copied says so in its button,** for two seconds, and the button keeps its width. There's no toast for it.
 - **A list that needs an answer has its buttons at the end of the row,** the white one last.
 
 ## Inside a room
@@ -144,7 +144,7 @@ A window that uses any of these ends with `Above { }`, its last piece. It tells 
 Its pieces are the app's own, in `app/ui/room/`. Their sizes are in `RoomSizes`.
 
 - **How loud each person is for me is mine alone.** It's forgotten when another account signs in, and isn't there when the first one comes back.
-- **The people column is beside the bar,** a closed box like it, with the room's own colour from its top edge down, but not when it's folded. Whoever shares comes first, me too, with "you" beside my name. I'm always at its foot, with my controls, and a press on me opens my menu, the same as my face's in the bar (`MyMenu`). It folds to faces, with LIVE hanging from them: the same sign, as big. Two arrows fold it, and go a little to the left under the mouse; folded, the room's picture opens it, and the keyboard goes from one to the other.
+- **The people column is beside the bar,** a closed box like it, with the room's own colour from its top edge down, but not when it's folded. Whoever shares comes first, me too, with "you" beside my name. My two rows show the same line at any moment. I'm always at its foot, with my controls, and a press on me opens my menu, the same as my face's in the bar (`MyMenu`). It folds to faces, with LIVE hanging from them: the same sign, as big. Two arrows fold it, and go a little to the left under the mouse; folded, the room's picture opens it, and the keyboard goes from one to the other.
 - **One stream has the stage in its own shape too,** as big as it fits, with the cloth and its light around it and no bars. Going to one of another shape, the first goes in squares while the other comes in squares in its place. From outside it's 16:9, as its cover is. What's under it (the small ones, and the switch between one and many with full screen beside it) shares one middle line and never moves. The row never goes under the switch: with less room it's beside the middle, and with too many for that all of them are smaller, on the same line.
 - **The stage's light is the stream's own** (`scene/light.rs`): its colours just inside each edge, moving a little after it. It comes through the glass of the people column and of the bar on the left (`Colours.bar-glass`), under what's written there, and stays off the window's bar. The top of the people column, with the room's own colour, is solid.
 - **The streams light the room, and the cloth goes quiet** (`Squares.streams`): a third of its light, half of that again at the foot, and the squares nearest the stream take a little of its colours. Its folds are only ever behind, never on a stream, and behind glass there's little of it. The stage's settings turn it off and set its strength. Without a graphics card there is none. Side by side, the cloth makes room for each one, follows it while it glides, and takes the colours of the nearest.
@@ -191,6 +191,7 @@ What's drawn on the graphics card is in `scene/arrive.rs` and `arrive.wgsl`; how
 ### A room from outside
 
 - **A click on a room opens it without joining.** Everything is where it is inside: who is there, who is live, the stage and the small ones. Only the squares and what the stage says are different, so joining moves nothing.
+- **The people can't be pressed** there, and don't light up.
 - **A stream is only its cover:** 32 × 18 colours, going softly into each other, made on its sharer's PC every 15 seconds when they changed. Never its picture, and no sound. The small ones can't be pressed.
 - **What the stage says has no panel** (`room/waiting.slint`). The squares get smaller and darker towards the words until there are none, in the words' own shape; with nobody sharing, the cloth goes calm instead. Its two lines change in place: the new one rises a little as the last one goes.
 - **A press is answered at once.** "Joining" comes on the press, leaving the queue shows the room without me before the API answers, and so does every other press, also while the API still answers the last one. Joining that takes over a second can be cancelled: "Cancel" opens its place beside the button, and does nothing for its first half second, as it opens where the mouse just was. A held seat can be declined while it's being taken.
