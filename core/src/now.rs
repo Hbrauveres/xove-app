@@ -1,7 +1,7 @@
 //! Everything the app knows right now, in one place.
 use crate::{
     event::{Event, Tell},
-    room::{Change, Code, Room},
+    room::{Change, Code, Room, if_known},
     rooms::MyRoom,
 };
 use serde::{Deserialize, Serialize};
@@ -49,7 +49,8 @@ pub struct Me {
 pub struct Banner {
     #[serde(default, rename = "banner")]
     pub picture: Option<String>,
-    #[serde(default, rename = "bannerColours")]
+    /// None too for what this app can't read: it's drawn from their code then.
+    #[serde(default, rename = "bannerColours", deserialize_with = "if_known")]
     pub colours: Option<Colours>,
     /// `colours`, when they show instead of a picture that's kept.
     #[serde(default, rename = "bannerShows")]
@@ -70,9 +71,11 @@ pub struct Colours {
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "lowercase")]
 pub enum ColoursKind {
-    #[default]
-    Spots,
     Bars,
+    /// Or a word from a newer API.
+    #[default]
+    #[serde(other)]
+    Spots,
 }
 
 /// One colour and its place, all out of 100.
