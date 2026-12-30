@@ -422,3 +422,44 @@ fn a_long_name_stays_in_its_place_before_the_button_is_pressed() {
     let least = wide.iter().copied().fold(f32::MAX, f32::min);
     assert!(least < 300.0, "{wide:?}");
 }
+
+#[test]
+fn the_box_for_one_taken_back_is_beside_the_small_ones_and_never_over_them() {
+    let all = [
+        "Bia's screen",
+        "Leo's screen",
+        "Rafa's screen",
+        "Gil's screen",
+        "Nina's camera",
+    ];
+    for size in [[1920.0, 1080.0], [1280.0, 720.0]] {
+        for taken in 1..all.len() {
+            let run = std::thread::spawn(move || {
+                let room = five();
+                room.window
+                    .window()
+                    .set_size(slint::LogicalSize::new(size[0], size[1]));
+                settle();
+                let what = all[taken];
+                let id = FIVE.split(',').nth(taken).unwrap();
+                Watching::get(&room.window).invoke_drop_on(id.into());
+                settle();
+                drag_and(&room.window, what, [size[0] * 0.6, size[1] - 150.0], || {
+                    settle();
+                    let [x, _, wide, _] = place(&room.window, "Drop here");
+                    let small: Vec<_> = (1..all.len())
+                        .filter(|at| *at != taken)
+                        .map(|at| place(&room.window, &format!("Watch {}", all[at])))
+                        .collect();
+                    for [left, _, across, _] in &small {
+                        assert!(
+                            left + across <= x + 0.5 || x + wide <= left + 0.5,
+                            "{what} at {size:?}: the box is at {x}, {wide} wide, over {small:?}"
+                        );
+                    }
+                });
+            });
+            run.join().unwrap();
+        }
+    }
+}

@@ -172,6 +172,7 @@ fn pictures_of_the_room() {
                 "mine-mark",
                 "mine-next",
                 "mine-all",
+                "mine-back",
                 "out",
                 "out-one",
                 "out-empty",
@@ -216,7 +217,7 @@ fn pictures_of_the_room() {
                     "loading" => "DAVI screen,LEO camera",
                     "row" => "BIA screen,LEO camera,RAFA screen,GIL screen,NINA screen,DAVI camera",
                     "cant-show" => "GIL camera,LEO camera",
-                    "mine" | "mine-mark" | "mine-next" | "mine-all" => {
+                    "mine" | "mine-mark" | "mine-next" | "mine-all" | "mine-back" => {
                         "BIA screen,LEO camera,RAFA screen,GIL screen,NINA screen"
                     }
                     _ => "BIA screen,LEO camera,RAFA screen",
@@ -302,6 +303,7 @@ fn pictures_of_the_room() {
                             watching.invoke_undo();
                         }
                     }
+                    "mine-back" => watching.invoke_add("NINA screen".into()),
                     "tall" => watching.invoke_pick("NINA screen".into()),
                     "filled" | "filled-lost" => watching.set_filled(true),
                     "lost-many" => watching.invoke_show_many(true),
@@ -389,8 +391,13 @@ fn pictures_of_the_room() {
                         }
                     }
                     // On its way back to the row, not let go yet.
-                    "back" | "lift" | "over" => {
-                        let [x, y, across, down] = place(&window, "Leo's camera");
+                    "back" | "lift" | "over" | "mine-back" => {
+                        let what = if name == "mine-back" {
+                            "Nina's screen"
+                        } else {
+                            "Leo's camera"
+                        };
+                        let [x, y, across, down] = place(&window, what);
                         let mut position = slint::LogicalPosition::new(x + across / 2.0, y + down / 2.0);
                         let button = slint::platform::PointerEventButton::Left;
                         let window = window.window();
