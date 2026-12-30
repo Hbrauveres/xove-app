@@ -23,7 +23,7 @@ use windows::{
         },
         UI::WindowsAndMessaging::*,
     },
-    core::{BOOL, HSTRING, PWSTR, w},
+    core::{BOOL, HSTRING, PWSTR},
 };
 
 /// A window, by the number Windows gives it. It may be gone by the time it's used.
@@ -223,35 +223,35 @@ fn program(process: u32) -> Option<String> {
 
 fn description(path: &str) -> Option<String> {
     let path = HSTRING::from(path);
-    // SAFETY: Windows says how much it writes, and what it points at is inside `about`, with its length.
-    unsafe {
-        let size = GetFileVersionInfoSizeW(&path, None);
-        if size == 0 {
-            return None;
-        }
-        let mut about = vec![0u8; size as usize];
-        GetFileVersionInfoW(&path, None, size, about.as_mut_ptr().cast()).ok()?;
-        let (mut at, mut length) = (std::ptr::null_mut(), 0);
-        let languages = w!("\\VarFileInfo\\Translation");
-        VerQueryValueW(about.as_ptr().cast(), languages, &mut at, &mut length)
-            .as_bool()
-            .then_some(())?;
-        if at.is_null() || length < 4 {
-            return None;
-        }
-        let [language, page] = at.cast::<[u16; 2]>().read_unaligned();
-        let name = HSTRING::from(format!(
-            "\\StringFileInfo\\{language:04x}{page:04x}\\FileDescription"
-        ));
-        VerQueryValueW(about.as_ptr().cast(), &name, &mut at, &mut length)
-            .as_bool()
-            .then_some(())?;
-        if at.is_null() || length == 0 {
-            return None;
-        }
-        let words = std::slice::from_raw_parts(at.cast::<u16>(), length as usize);
-        Some(String::from_utf16_lossy(words).trim_end_matches('\0').to_owned())
-    }
+    // SAFETY: only a question.
+    let size = unsafe { GetFileVersionInfoSizeW(&path, None) };
+    let mut about = vec![0u8; size as usize];
+    // SAFETY: Windows writes at most what it's told fits.
+    unsafe { GetFileVersionInfoW(&path, None, size, about.as_mut_ptr().cast()) }.ok()?;
+    let (at, _) = place_of(&about, "\\VarFileInfo\\Translation")?;
+    let [language, page] = words(&about, at, 2)?[..] else {
+        return None;
+    };
+    let name = format!("\\StringFileInfo\\{language:04x}{page:04x}\\FileDescription");
+    let (at, length) = place_of(&about, &name)?;
+    let words = words(&about, at, length)?;
+    Some(String::from_utf16_lossy(&words).trim_end_matches('\0').to_owned())
+}
+
+/// Where in `about` one of the things a file says about itself is, and how long the file says it is.
+fn place_of(about: &[u8], name: &str) -> Option<(usize, usize)> {
+    let (mut at, mut length) = (std::ptr::null_mut(), 0);
+    // SAFETY: `about` is as Windows filled it. It only says where, and nothing is read from there.
+    let there = unsafe { VerQueryValueW(about.as_ptr().cast(), &HSTRING::from(name), &mut at, &mut length) };
+    let at = at.addr().checked_sub(about.as_ptr().addr())?;
+    there.as_bool().then_some((at, length as usize))
+}
+
+/// Any program writes how long its words are, so only what's really there is read.
+fn words(about: &[u8], at: usize, count: usize) -> Option<Vec<u16>> {
+    let bytes = about.get(at..at.checked_add(count.checked_mul(2)?)?)?;
+    let pairs = bytes.as_chunks().0.iter();
+    Some(pairs.map(|pair| u16::from_le_bytes(*pair)).collect())
 }
 
 /// A small picture, 4 bytes a point: red, green, blue and how solid it is, which the three already count.
@@ -371,6 +371,19 @@ impl Photographer {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_file_says_its_name_and_a_wrong_length_is_nothing() {
+        let own = |file: &str| format!("{}\\System32\\{file}", std::env::var("SystemRoot").unwrap());
+        assert!(description(&own("kernel32.dll")).is_some_and(|name| !name.trim().is_empty()));
+        assert_eq!(description(&own("drivers\\etc\\hosts")), None);
+        assert_eq!(description("nowhere.exe"), None);
+
+        assert_eq!(words(b"\0\0a\0b\0", 2, 2), Some(vec![97, 98]));
+        for (at, count) in [(2, 3), (7, 0), (0, usize::MAX), (usize::MAX, 1)] {
+            assert_eq!(words(b"\0\0a\0b\0", at, count), None);
+        }
+    }
 
     #[test]
     fn a_window_is_on_every_screen_it_can_be_seen_on() {
