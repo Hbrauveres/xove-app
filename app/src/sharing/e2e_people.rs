@@ -284,7 +284,6 @@ fn my_shares_menu_goes_when_it_ends_by_itself() {
 }
 
 #[test]
-#[ignore = "to fix: PEOPLE-F15"]
 fn the_arrows_go_from_one_window_to_the_next() {
     let there = There::new();
     press(&there.window, "Share my screen");
@@ -294,4 +293,131 @@ fn the_arrows_go_from_one_window_to_the_next() {
     settle();
     there.key(Key::RightArrow);
     assert_eq!(there.chosen(), "w2");
+}
+
+#[test]
+fn the_arrows_reach_every_window_and_tab_leaves_them() {
+    let there = There::new();
+    press(&there.window, "Share my screen");
+    settle();
+    there.lists(50);
+    there.click("Window 1");
+    settle();
+    let goes = |key: Key, to: &str| {
+        there.key(key);
+        assert_eq!(there.chosen(), to);
+    };
+    goes(Key::LeftArrow, "w1");
+    goes(Key::UpArrow, "w1");
+    goes(Key::DownArrow, "w4");
+    goes(Key::RightArrow, "w5");
+    goes(Key::UpArrow, "w2");
+    goes(Key::End, "w50");
+    goes(Key::RightArrow, "w50");
+    // Three in a row, and only two in the last one.
+    goes(Key::UpArrow, "w47");
+    goes(Key::RightArrow, "w48");
+    goes(Key::DownArrow, "w50");
+    let (last, share) = (there.find("Window 50").unwrap(), there.find("Share").unwrap());
+    let foot = last.absolute_position().y + last.size().height;
+    assert!(foot < share.absolute_position().y, "it came into sight");
+    // One goes, further up: the arrows go on from where they are.
+    let without = |gone: isize| {
+        let mut all: Vec<_> = (1..=50).filter(|at| *at != gone).collect();
+        all.sort_unstable();
+        all
+    };
+    let one = |number| Window {
+        id: WindowId(number),
+        title: format!("Window {number}"),
+        program: String::new(),
+    };
+    let all = without(3).into_iter().map(one).collect();
+    there.desk.saw(&there.window, Seen::List(all, vec![]));
+    settle();
+    goes(Key::LeftArrow, "w49");
+    goes(Key::Home, "w1");
+
+    // What comes after the list is the quality.
+    there.key(Key::Tab);
+    there.key(Key::RightArrow);
+    assert_eq!(there.chosen(), "w1");
+    assert_eq!(Sharing::get(&there.window).get_quality(), 1);
+    // And back, to what's chosen and nothing else.
+    there.key(Key::Backtab);
+    there.key(Key::RightArrow);
+    assert_eq!(there.chosen(), "w2");
+}
+
+#[test]
+fn a_window_that_closes_gives_the_keyboard_to_the_one_now_at_its_place() {
+    let there = There::new();
+    let left = |numbers: &[isize]| {
+        let one = |number: &isize| Window {
+            id: WindowId(*number),
+            title: format!("Window {number}"),
+            program: String::new(),
+        };
+        let all = numbers.iter().map(one).collect();
+        there.desk.saw(&there.window, Seen::List(all, vec![]));
+        settle();
+    };
+    press(&there.window, "Share my screen");
+    settle();
+    there.lists(6);
+    there.click("Window 3");
+    settle();
+    // One before it, and it at once.
+    left(&[2, 4, 5, 6]);
+    assert_eq!(there.chosen(), "", "nothing is chosen for me");
+    there.key(Key::Space);
+    assert_eq!(there.chosen(), "w5", "the third one now");
+    // The last one goes, and another comes in the same moment.
+    there.key(Key::End);
+    left(&[2, 4, 5, 7]);
+    assert_eq!(there.chosen(), "");
+    there.key(Key::LeftArrow);
+    assert_eq!(there.chosen(), "w5");
+    // None is left: the keyboard is at Windows and Screens.
+    left(&[]);
+    there.key(Key::RightArrow);
+    assert_eq!(Sharing::get(&there.window).get_part(), 1);
+    there.key(Key::LeftArrow);
+    // One that closes without having the keyboard takes it from nobody.
+    left(&[2, 4]);
+    left(&[4]);
+    there.key(Key::RightArrow);
+    assert_eq!(Sharing::get(&there.window).get_part(), 1);
+    there.key(Key::LeftArrow);
+    there.click("Window 4");
+    left(&[2]);
+    there.key(Key::Escape);
+    assert!(!there.says("What to share"), "Escape still closes it");
+}
+
+#[test]
+fn the_keyboard_reaches_the_first_window_when_none_is_chosen() {
+    let there = There::new();
+    press(&there.window, "Share my screen");
+    settle();
+    there.lists(6);
+    press(&there.window, "Windows");
+    let choices = there.find("Windows").unwrap();
+    let (at, size) = (choices.absolute_position(), choices.size());
+    let position = LogicalPosition::new(at.x + size.width / 2.0, at.y + size.height / 2.0);
+    let button = PointerEventButton::Left;
+    there
+        .window
+        .window()
+        .dispatch_event(WindowEvent::PointerPressed { position, button });
+    there
+        .window
+        .window()
+        .dispatch_event(WindowEvent::PointerReleased { position, button });
+    there.key(Key::Tab);
+    assert_eq!(there.chosen(), "", "reaching it chooses nothing");
+    there.key(Key::Space);
+    assert_eq!(there.chosen(), "w1");
+    there.key(Key::DownArrow);
+    assert_eq!(there.chosen(), "w4");
 }

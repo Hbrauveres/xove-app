@@ -50,15 +50,14 @@ impl Share {
     /// The same, from a way of encoding on.
     pub async fn start_as(source: Source, choice: Choice, limits: Limits, making: Making) -> Result<Self> {
         let (main, low) = (Line::new(Which::Main, limits), Line::new(Which::Low, limits));
-        let (common, capture) = tokio::task::spawn_blocking(move || -> Result<_> {
-            let card = Arc::new(Card::open()?);
-            let capture = Arc::new(Capture::start(card.clone(), source)?);
-            Ok((card, capture))
-        })
-        .await??;
+        let capture =
+            tokio::task::spawn_blocking(move || Capture::start(Arc::new(Card::open()?), source)).await??;
         let common = Arc::new(Common {
-            card: common,
-            capture: Mutex::new(capture),
+            capture: Mutex::new(Arc::new(capture)),
+            comeback: Mutex::default(),
+            opening: Mutex::default(),
+            wanted: Mutex::default(),
+            moved: AtomicBool::new(false),
             asked: Mutex::new(Asked {
                 choice,
                 limits,
@@ -157,10 +156,13 @@ impl Share {
 
     /// Another window or screen, in the same tracks. When it can't be captured, the one before stays.
     pub async fn show(&self, source: Source) -> Result<()> {
-        let card = self.common.card.clone();
-        let capture = tokio::task::spawn_blocking(move || Capture::start(card, source)).await??;
-        *lock(&self.common.capture) = Arc::new(capture);
-        Ok(())
+        let common = self.common.clone();
+        tokio::task::spawn_blocking(move || common.show(source)).await?
+    }
+
+    /// What's captured. A screen's number can change by itself, when Windows resets the card.
+    pub fn source(&self) -> Source {
+        lock(&self.common.capture).source()
     }
 
     /// Gives my own window what's shared, small, where and while `wanted` asks for it. `show` hears each picture on a thread
@@ -182,21 +184,27 @@ impl Share {
         let common = self.common.clone();
         tokio::task::spawn_blocking(move || {
             let capture = lock(&common.capture).clone();
-            sources::small(&common.card, &capture, most)
+            sources::small(&capture, most)
         })
         .await?
     }
 
     /// The name of the graphics card, for the log.
-    pub fn card(&self) -> &str {
-        &self.common.card.name
+    pub fn card(&self) -> String {
+        lock(&self.common.capture).card().name.clone()
     }
 
     /// How it went since the last time. Asked once a second.
     pub fn report(&self) -> Report {
         let capture = lock(&self.common.capture).clone();
-        if capture.gone() {
+        let settles = capture.card().lost().is_some()
+            || lock(&self.common.comeback).settles(self.common.began.elapsed());
+        let (gone, moved) = capture.gone(settles);
+        if gone {
             lock(&self.common.ended).get_or_insert(Ended::Gone);
+        }
+        if moved {
+            self.common.moved.store(true, Ordering::Release);
         }
         let count = capture.count();
         let before = self.counted.swap(count, Ordering::Relaxed);

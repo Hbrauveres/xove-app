@@ -23,8 +23,12 @@ use windows::{
         },
         UI::WindowsAndMessaging::*,
     },
-    core::{BOOL, HSTRING, PWSTR},
+    core::{BOOL, HSTRING, PCWSTR, PWSTR},
 };
+use xove_core::sharing::Listed;
+
+/// EDD_GET_DEVICE_INTERFACE_NAME: the monitor's own name, with the plug it's on.
+const INTERFACE_NAME: u32 = 1;
 
 /// A window, by the number Windows gives it. It may be gone by the time it's used.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
@@ -123,6 +127,88 @@ pub fn screens() -> Vec<Screen> {
         .collect();
     screens.sort_by_key(|(at, _)| *at);
     screens.into_iter().map(|(_, screen)| screen).collect()
+}
+
+/// Which monitor it is, and on which plug. It outlives the screen's number and its `DISPLAY1`: after a reset of the card,
+/// Windows can give both to another monitor, and that one was never chosen. None when Windows knows no monitor there.
+pub(crate) fn screen_name(screen: ScreenId) -> Option<String> {
+    let mut about = MONITORINFOEXW::default();
+    about.monitorInfo.cbSize = size_of::<MONITORINFOEXW>() as u32;
+    // SAFETY: it says which of the two kinds it is by its size, and begins with the other one.
+    let known = unsafe { GetMonitorInfoW(screen.handle(), (&raw mut about).cast()) }.as_bool();
+    known.then_some(())?;
+    let mut names = Vec::new();
+    // Two that show the same are one screen.
+    for at in 0.. {
+        let mut monitor = DISPLAY_DEVICEW {
+            cb: size_of::<DISPLAY_DEVICEW>() as u32,
+            ..Default::default()
+        };
+        let place = PCWSTR(about.szDevice.as_ptr());
+        // SAFETY: the name ends with a zero, and `monitor` says its size and is ours to fill.
+        let there = unsafe { EnumDisplayDevicesW(place, at, &mut monitor, INTERFACE_NAME) };
+        if !there.as_bool() {
+            break;
+        }
+        let name = &monitor.DeviceID;
+        let end = name.iter().position(|letter| *letter == 0).unwrap_or(name.len());
+        if end > 0 && monitor.StateFlags.contains(DISPLAY_DEVICE_ACTIVE) {
+            names.push(String::from_utf16_lossy(&name[..end]));
+        }
+    }
+    names.sort();
+    (!names.is_empty()).then(|| names.join(" "))
+}
+
+fn screen_called(name: &str) -> Option<ScreenId> {
+    let ids = screens().into_iter().map(|screen| screen.id);
+    ids.into_iter()
+        .find(|id| screen_name(*id).as_deref() == Some(name))
+}
+
+/// What was chosen, whatever its number is now. A screen that isn't there, or that can't be told from another, is None:
+/// never the one that has its number now.
+#[derive(Clone, Debug, PartialEq)]
+pub(crate) struct Chosen {
+    pub source: Source,
+    screen: Option<String>,
+}
+
+impl Chosen {
+    pub fn new(source: Source) -> Self {
+        let screen = match source {
+            Source::Screen(screen) => screen_name(screen),
+            Source::Window(_) => None,
+        };
+        Self { source, screen }
+    }
+
+    #[cfg(test)]
+    pub fn called(source: Source, screen: &str) -> Self {
+        let screen = Some(screen.into());
+        Self { source, screen }
+    }
+
+    pub fn now(&self) -> Option<Source> {
+        match self.source {
+            Source::Window(_) => Some(self.source),
+            Source::Screen(_) => self.screen.as_deref().and_then(screen_called).map(Source::Screen),
+        }
+    }
+
+    pub fn listed(&self) -> Listed {
+        let there = match self.source {
+            // SAFETY: only a question.
+            Source::Window(window) => unsafe { IsWindow(Some(window.handle())) }.as_bool(),
+            // Nothing tells it from another: it's this number, or none.
+            Source::Screen(id) if self.screen.is_none() => screens().iter().any(|screen| screen.id == id),
+            Source::Screen(_) => match self.now() {
+                Some(now) if now != self.source => return Listed::Renumbered,
+                now => now.is_some(),
+            },
+        };
+        if there { Listed::There } else { Listed::Missing }
+    }
 }
 
 /// Whether a window of ours can be seen on this screen. A maximised one reaches a few points into the screen beside it,
@@ -347,12 +433,13 @@ impl Photographer {
             }
             std::thread::sleep(Duration::from_millis(2));
         }
-        small(&self.0, &capture, most)
+        small(&capture, most)
     }
 }
 
 /// What's captured now, in its own shape inside `most`.
-pub(crate) fn small(card: &Card, capture: &Capture, most: (u32, u32)) -> Result<Small> {
+pub(crate) fn small(capture: &Capture, most: (u32, u32)) -> Result<Small> {
+    let card = capture.card();
     let picture = capture.picture();
     let picture = picture.as_ref().context("it gave no picture")?;
     let (_, _, width, height) = xove_core::sharing::fit(picture.size, most);

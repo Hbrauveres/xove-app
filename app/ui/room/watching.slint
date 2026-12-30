@@ -1,5 +1,5 @@
 // What the room's screen shows, and what it asks for. The sizes are those of the drawings at 1280 by 720.
-import { Sizes, Space } from "@design";
+import { App, Sizes, Space } from "@design";
 
 export struct RoomPerson {
     code: string,
@@ -30,6 +30,8 @@ export struct BigStream {
     leaves: bool,
     // It ended, and goes in squares.
     ends: bool,
+    // It comes in a kind of video that this PC can't show.
+    cant-show: bool,
     // Where it stays while it leaves.
     stays: TileAt,
     // It grows from its small picture: which of the row's, and of how many. -1: it's just there.
@@ -126,10 +128,16 @@ export global Watching {
     in property <bool> many;
     in property <[SmallStream]> small;
     in property <[Moving]> small-moving;
+    // How many of them have another one behind.
+    in property <int> behinds;
     // The one being taken off the stage, and the small one being brought over it. It may end meanwhile: then it's no
     // longer here.
     in-out property <string> taken;
     in-out property <string> brought;
+    // The big one whose controls have the mouse. It may end meanwhile too.
+    in-out property <string> in-hand;
+    // One that left the stage had the keyboard, and gave it to what's there now.
+    in-out property <bool> handed;
     // The other thing that the one on the stage shares.
     in property <string> corner;
     in property <bool> corner-camera;
@@ -157,6 +165,15 @@ export global Watching {
     // They start this much later: one that ended goes first.
     in property <duration> glides-after;
     in-out property <bool> filled;
+
+    // How much smaller the row is than it would be, for this many to fit in this much. It keeps its shape.
+    public pure function row-part(count: float, behinds: int, space: length) -> float {
+        min(1, space / max(1px, (count * RoomSizes.small-wide + max(0, count - 1) * RoomSizes.small-gap + behinds * RoomSizes.small-behind) * App.part))
+    }
+    // Where it begins: in the middle of all there is, or as near to it as what's beside it leaves.
+    public pure function row-left(wide: length, space: length, all: length) -> length {
+        max(0px, min((all - wide) / 2, space - wide))
+    }
 
     callback pick(id: string);
     callback add(id: string);
@@ -332,6 +349,8 @@ export global RoomSizes {
     out property <duration> glides: 350ms;
     // A new one comes when the others are nearly in their places.
     out property <duration> comes-after: 200ms;
+    // One that's slow to come says so after this long.
+    out property <duration> loads: 1s;
     out property <duration> turns: 7s;
     // The controls over a stream go this long after the mouse was still.
     out property <duration> rests: 2.5s;

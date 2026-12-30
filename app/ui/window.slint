@@ -239,6 +239,9 @@ export component AppWindow inherits Window {
         // Nor can what was being dragged.
         Watching.taken = "";
         Watching.brought = "";
+        // Nor which controls had the mouse or the keyboard.
+        Watching.in-hand = "";
+        Watching.handed = false;
         Watching.look();
     }
     changed filled => {

@@ -2,7 +2,7 @@ use super::*;
 use crate::{
     made_up,
     rooms::tests::{press, room, window},
-    streams::Feeds,
+    streams::{Feeds, feed::tests::unknown},
 };
 use i_slint_backend_testing::{AccessibleRole, ElementHandle, mock_elapsed_time};
 use slint::platform::{PointerEventButton, WindowEvent};
@@ -59,6 +59,7 @@ fn name(code: &str) -> String {
 pub(crate) struct Watched {
     pub(crate) window: AppWindow,
     pub(crate) inside: Inside,
+    pub(crate) feeds: Feeds,
     wanted: watch::Receiver<Wanted>,
     /// What the API was told.
     told: Arc<Mutex<Vec<made_up::Asked>>>,
@@ -96,12 +97,14 @@ impl Watched {
         });
         let (core, _following) = live::start(api.clone());
         let (wants, wanted) = watch::channel(Wanted::default());
-        let screen = Screen::new(&Feeds::default());
+        let feeds = Feeds::default();
+        let screen = Screen::new(&feeds);
         let inside = connect(&window, work.handle(), &api, &core, &screen, wants);
         let answers = RefCell::new(inside.answers().unwrap());
         Self {
             window,
             inside,
+            feeds,
             wanted,
             told,
             look,
@@ -255,6 +258,76 @@ fn the_first_to_share_is_on_the_stage_and_only_what_shows_is_downloaded() {
     settle();
     assert!(room.seen().is_empty());
     assert_eq!(room.heard().len(), 2);
+}
+
+#[test]
+fn one_thats_slow_to_come_says_so_over_its_squares_after_a_moment() {
+    let room = Watched::new();
+    let bia = Spot {
+        which: Which::new("BIA", Kind::Screen),
+        big: true,
+    };
+    let image = || slint::Image::from_rgba8(slint::SharedPixelBuffer::new(16, 9));
+    let now = now("BIA screen,LEO camera", &["BIA", "LEO"]);
+    room.inside.show(&room.window, &now, &Pictures::default());
+    let squares = New {
+        squares: Some(image()),
+        ..New::default()
+    };
+    room.inside.picture(&bia, squares);
+    let pass = |millis| {
+        for _ in 0..millis / 50 {
+            mock_elapsed_time(Duration::from_millis(50));
+            slint::platform::update_timers_and_animations();
+        }
+    };
+    let says = "Loading Bia's screen";
+    pass(700);
+    assert!(!room.says(says), "the squares are enough");
+    pass(700);
+    assert!(room.says(says));
+    let picture = New {
+        picture: Some(image()),
+        size: [1920, 1080],
+        ..New::default()
+    };
+    room.inside.picture(&bia, picture);
+    pass(300);
+    assert!(!room.says(says));
+}
+
+#[test]
+fn one_that_was_pressed_before_any_of_it_came_is_loading_too() {
+    let room = Watched::new();
+    room.show(&now("BIA screen,LEO screen", &["BIA", "LEO"]));
+    Squares::get(&room.window).set_plain(false);
+    let bia = Spot {
+        which: Which::new("BIA", Kind::Screen),
+        big: true,
+    };
+    let picture = New {
+        picture: Some(slint::Image::from_rgba8(slint::SharedPixelBuffer::new(16, 9))),
+        size: [1920, 1080],
+        ..New::default()
+    };
+    room.inside.picture(&bia, picture);
+    settle();
+    press(&room.window, "Watch Leo's screen");
+    settle();
+    assert!(room.says("Loading Leo's screen"));
+}
+
+#[test]
+fn one_that_cant_be_shown_says_so() {
+    let room = Watched::new();
+    let now = now("BIA screen,LEO camera", &["BIA", "LEO"]);
+    room.show(&now);
+    assert!(room.says("Loading Bia's screen"));
+    unknown(&room.feeds, &Which::new("BIA", Kind::Screen));
+    // It's looked at each second.
+    settle();
+    settle();
+    assert!(room.says("Bia's screen can't be shown") && !room.says("Loading Bia's screen"));
 }
 
 #[test]
