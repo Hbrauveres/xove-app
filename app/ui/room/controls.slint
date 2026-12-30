@@ -4,7 +4,9 @@ import { RoomSizes, Watching } from "watching.slint";
 
 export component Glass inherits Rectangle {
     in property <length> tall: RoomSizes.pill;
-    height: root.tall * App.part;
+    // In a row with many small ones it's smaller, with all of theirs.
+    in property <float> part: App.part;
+    height: root.tall * root.part;
     border-radius: self.height / 2;
     border-width: Sizes.line;
     border-color: Colours.veil-line;
@@ -23,8 +25,10 @@ export component RoundButton inherits Rectangle {
     in property <bool> off;
     // The mouse or the keyboard is on it.
     out property <bool> near: press.pointed || press.ringed;
+    out property <bool> has-focus: press.has-focus;
+    in property <float> part: App.part;
     callback clicked();
-    width: root.size * App.part;
+    width: root.size * root.part;
     height: self.width;
     border-radius: self.width / 2;
     forward-focus: press;
@@ -43,7 +47,7 @@ export component RoundButton inherits Rectangle {
     }
     Icon {
         shape: root.icon;
-        size: root.icon-size * App.part;
+        size: root.icon-size * root.part;
         color: root.bad ? Colours.on-bad : Colours.text;
         transform-scale: press.scale;
     }
@@ -73,7 +77,8 @@ export component Sound inherits Glass {
     // How long the line is.
     in property <length> long: RoomSizes.volume;
     out property <bool> near: over.has-hover || button.near || loud.busy;
-    private property <float> part: App.part;
+    out property <bool> has-focus: button.has-focus || loud.has-focus;
+    forward-focus: button;
     private property <length> aside: (root.height - button.width) / 2;
     private property <float> open: root.near ? 1 : 0;
     animate open { duration: Motion.flip; easing: ease-out-quart; }
@@ -81,6 +86,7 @@ export component Sound inherits Glass {
     over := TouchArea {
         button := RoundButton {
             x: root.aside;
+            part: root.part;
             size: root.tall < RoomSizes.pill ? RoomSizes.pill-small-face : RoomSizes.pill-face;
             can-be-on: true;
             icon: root.on ? Icons.sound : Icons.sound-muted;
@@ -89,7 +95,8 @@ export component Sound inherits Glass {
         }
         Rectangle {
             x: root.aside + button.width;
-            width: parent.width - self.x;
+            // Closed, it reaches the line and no further: Tab only goes to what isn't all cut away, and it's opened by that.
+            width: max(parent.width - self.x, loud.x);
             // Open, the outline of the keyboard goes past it.
             clip: root.open < 1;
             opacity: root.open;

@@ -19,6 +19,11 @@ pub struct Card {
     pub context: ID3D11DeviceContext,
     pub luid: LUID,
     pub name: String,
+    /// It's none: Windows draws with the processor. It says this for a moment while a card's driver starts again.
+    pub software: bool,
+    /// A test says that it's gone. A real one can only go with every other program's.
+    #[cfg(test)]
+    pub taken: std::sync::atomic::AtomicBool,
 }
 
 // SAFETY: the device is told below to protect itself, so any thread may call it and its context.
@@ -56,8 +61,22 @@ impl Card {
                 name: String::from_utf16_lossy(&about.Description)
                     .trim_end_matches('\0')
                     .to_owned(),
+                software: about.Flags & DXGI_ADAPTER_FLAG_SOFTWARE.0 as u32 != 0,
+                #[cfg(test)]
+                taken: Default::default(),
             })
         }
+    }
+
+    /// Whether Windows took it away: it was reset, or its driver changed. Nothing made on it works any more.
+    pub fn lost(&self) -> Option<String> {
+        #[cfg(test)]
+        if self.taken.load(std::sync::atomic::Ordering::Relaxed) {
+            return Some("said by the test".into());
+        }
+        // SAFETY: only a question.
+        let why = unsafe { self.device.GetDeviceRemovedReason() };
+        why.err().map(|why| format!("{:#010x}", why.code().0))
     }
 
     pub fn texture(

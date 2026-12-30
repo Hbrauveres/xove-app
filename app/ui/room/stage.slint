@@ -40,6 +40,7 @@ component Placed inherits Rectangle {
     in property <length> clear-tall;
     // Where the small pictures are, from the stage's top.
     in property <length> row-y;
+    in property <length> row-space;
     private property <TileAt> at: root.stream.leaves ? root.stream.stays : Watching.tile(root.stream.place, root.room-wide, root.room-tall, RoomSizes.tiles-gap * root.part, root.clear-wide, root.clear-tall, Watching.tile-turn);
     private property <duration> way: Watching.glides ? RoomSizes.glides : 0ms;
     private property <length> to-x: root.at.x;
@@ -51,13 +52,16 @@ component Placed inherits Rectangle {
     private property <bool> grows: root.stream.from >= 0;
     private property <float> grown: root.grows ? 0 : 1;
     animate grown { duration: RoomSizes.glides; easing: ease-in-out-quad; }
-    private property <length> small-wide: RoomSizes.small-wide * root.part;
-    private property <length> next: root.small-wide + RoomSizes.small-gap * root.part;
-    private property <length> small-x: (root.room-wide - root.stream.from-of * root.next + RoomSizes.small-gap * root.part) / 2 + root.stream.from * root.next;
+    private property <float> row-part: root.part * Watching.row-part(root.stream.from-of, 0, root.row-space);
+    private property <length> small-wide: RoomSizes.small-wide * root.row-part;
+    private property <length> small-tall: RoomSizes.small-tall * root.row-part;
+    private property <length> next: root.small-wide + RoomSizes.small-gap * root.row-part;
+    private property <length> small-x: Watching.row-left(root.stream.from-of * root.next - RoomSizes.small-gap * root.row-part, root.row-space, root.room-wide) + root.stream.from * root.next;
+    private property <length> small-y: root.row-y + (RoomSizes.small-tall * root.part - root.small-tall) / 2;
     x: root.small-x + (root.to-x - root.small-x) * root.grown;
-    y: root.row-y + (root.to-y - root.row-y) * root.grown;
+    y: root.small-y + (root.to-y - root.small-y) * root.grown;
     width: root.small-wide + (root.to-wide - root.small-wide) * root.grown;
-    height: RoomSizes.small-tall * root.part + (root.to-tall - RoomSizes.small-tall * root.part) * root.grown;
+    height: root.small-tall + (root.to-tall - root.small-tall) * root.grown;
     private property <float> came: root.grows ? 1 : 0;
     init => {
         root.came = 1;
@@ -100,6 +104,7 @@ component Glow inherits Placed {
 }
 
 component Big inherits Placed {
+    init => { root.take-it(); }
     // Which row it is. Another one may go while this one is being taken.
     in property <int> nth;
     callback moved-to(nth: int);
@@ -112,14 +117,45 @@ component Big inherits Placed {
     // Something is being brought to it.
     in property <bool> waits;
     // The mouse is on one of its controls.
-    private property <bool> near: sound.near || (PersonAt.is-open && PersonAt.from == root.stream.id) || out-of-it.near;
-    changed near => { root.held(root.near); }
-    callback held(on: bool);
+    private property <string> holds: !root.stream.leaves && (sound.near || (PersonAt.is-open && PersonAt.from == root.stream.id) || out-of-it.near) ? root.stream.id : "";
+    private property <string> held;
+    changed holds => {
+        if root.holds != "" {
+            Watching.in-hand = root.holds;
+        } else if Watching.in-hand == root.held {
+            Watching.in-hand = "";
+        }
+        root.held = root.holds;
+    }
+    // It leaves with the keyboard on one of its controls. Another one goes on with it.
+    in property <bool> takes-the-keyboard;
+    callback gives-the-keyboard();
+    callback took-the-keyboard();
+    private property <bool> leaving: root.stream.leaves;
+    changed leaving => {
+        if root.leaving && (sound.has-focus || out-of-it.has-focus) {
+            root.gives-the-keyboard();
+        }
+    }
+    changed takes-the-keyboard => { root.take-it(); }
+    function take-it() {
+        if !root.takes-the-keyboard {
+            return;
+        }
+        if !root.alone {
+            out-of-it.focus();
+        } else if !root.mine {
+            sound.focus();
+        }
+        root.took-the-keyboard();
+    }
     // The mouse moved on it.
     callback stirs();
     // It's being taken back to the row: where the mouse is, in the window.
     callback takes(x: length, y: length);
     callback let-go(done: bool);
+    // Once for each press: one that Escape put back isn't taken again by the same one.
+    private property <bool> can-go;
     private property <bool> taken: Watching.taken == root.stream.id && !root.stream.leaves;
     private property <bool> alone: !Watching.many;
     // It comes from this PC: the video server sends nobody their own.
@@ -132,7 +168,7 @@ component Big inherits Placed {
     accessible-role: groupbox;
     accessible-label: Watching.looks ? @tr("{}, covered", root.their) : root.their;
 
-    Video { moving: root.mine && Sharing.covered ? { shape: 0 } : root.moving; corner: root.corner; loading: Watching.looks ? "" : root.mine && Sharing.covered ? @tr("You are sharing the screen this window is on") : root.mine ? @tr("You are sharing your screen") : @tr("Loading {}", root.their); rests: root.mine; }
+    Video { moving: root.mine && Sharing.covered ? { shape: 0 } : root.moving; corner: root.corner; loading: Watching.looks ? "" : root.mine && Sharing.covered ? @tr("You are sharing the screen this window is on") : root.mine ? @tr("You are sharing your screen") : root.stream.cant-show ? @tr("{} can't be shown", root.their) : @tr("Loading {}", root.their); rests: root.mine || root.stream.cant-show; }
 
     // Under the controls. What is left behind is dim.
     Rectangle { border-radius: root.corner; background: Colours.ground.with-alpha(root.taken ? 0.7 : 0); animate background { duration: Motion.touch; } }
@@ -143,7 +179,8 @@ component Big inherits Placed {
         changed mouse-x => { root.stirs(); }
         changed mouse-y => { root.stirs(); }
         moved => {
-            if !root.alone && !root.taken && self.pressed && (abs(self.mouse-x - self.pressed-x) > Sizes.drags || abs(self.mouse-y - self.pressed-y) > Sizes.drags) {
+            if !root.alone && root.can-go && self.pressed && (abs(self.mouse-x - self.pressed-x) > Sizes.drags || abs(self.mouse-y - self.pressed-y) > Sizes.drags) {
+                root.can-go = false;
                 Watching.taken = root.stream.id;
             }
             if root.taken {
@@ -151,12 +188,15 @@ component Big inherits Placed {
             }
         }
         pointer-event(event) => {
+            if event.kind == PointerEventKind.down && event.button == PointerEventButton.left {
+                root.can-go = true;
+            }
             // How loud they are for me, as in the list.
             if event.kind == PointerEventKind.down && event.button == PointerEventButton.right && !root.mine {
                 PersonAt.open({ code: root.stream.code, tag: root.stream.tag, name: root.stream.name, initials: root.stream.initials, picture: root.stream.face }, root.stream.id, self.at-x(), self.at-y());
             }
             if root.taken && (event.kind == PointerEventKind.up || event.kind == PointerEventKind.cancel) {
-                root.let-go(event.kind == PointerEventKind.up);
+                root.let-go(event.kind == PointerEventKind.up && event.button == PointerEventButton.left);
                 Watching.taken = "";
             }
         }
@@ -220,6 +260,8 @@ export component Stage inherits Rectangle {
     in property <length> clear-tall;
     // Where the small pictures are, or would be, from its top.
     in property <length> row-y;
+    // How wide they can be together.
+    in property <length> row-space;
     // One is taken out only over its box, in the middle, and not over all of the row.
     in property <bool> only-the-box;
     // A small stream is over it, on its way in.
@@ -240,10 +282,14 @@ export component Stage inherits Rectangle {
     private property <length> row-from: root.absolute-position.y + min(root.height, root.row-y);
     // The mouse moved a moment ago, or it's on a control, or the keyboard is in use.
     private property <bool> moved;
-    private property <bool> held;
     private property <bool> on-corner;
     private property <bool> on-exit;
-    private property <bool> awake: root.moved || root.held || root.on-corner || root.on-exit || Keyboard.in-use;
+    // Whatever of these goes with the mouse on it can't say that it left.
+    private property <bool> has-corner: Watching.corner-folded && !Watching.many;
+    private property <bool> has-exit: Watching.filled;
+    changed has-corner => { root.on-corner = false; }
+    changed has-exit => { root.on-exit = false; }
+    private property <bool> awake: root.moved || Watching.in-hand != "" || root.on-corner || root.on-exit || Keyboard.in-use;
     // The small one was opened from its button, or folded, with the keyboard.
     private property <bool> unfolds;
     private property <bool> by-keys;
@@ -263,6 +309,39 @@ export component Stage inherits Rectangle {
         }
     }
     rests := Timer { running: root.moved; interval: RoomSizes.rests; triggered => { root.moved = false; } }
+    // While one is being taken the keyboard is here: Escape puts it back.
+    keys := FocusScope {
+        width: 0px;
+        height: 0px;
+        focus-on-click: false;
+        focus-on-tab-navigation: false;
+        key-pressed(event) => {
+            if event.text == Key.Escape && Watching.taken != "" {
+                root.landed = false;
+                Watching.taken = "";
+                return accept;
+            }
+            reject
+        }
+    }
+    // Which place on the stage takes the keyboard. -1: none.
+    private property <int> hands-to: -1;
+    function hand(place: int) {
+        // Here at first: my own, alone, has no sound to go to. After a click it stays here, where Escape works: nothing
+        // would say which button has it, and Space would press it.
+        keys.focus();
+        if Keyboard.in-use {
+            root.hands-to = min(place, Watching.count - 1);
+        }
+    }
+    // What had it isn't there any more, and what it went to is the last one here.
+    public function takes-the-keyboard() { root.hand(Watching.count - 1); }
+    private property <bool> takes: root.taken >= 0;
+    changed takes => {
+        if root.takes {
+            keys.focus();
+        }
+    }
     // Every light is behind every picture.
     for stream[index] in Watching.big: Glow {
         nth: index;
@@ -273,6 +352,7 @@ export component Stage inherits Rectangle {
         clear-wide: root.clear-wide;
         clear-tall: root.clear-tall;
         row-y: root.row-y;
+        row-space: root.row-space;
     }
     for stream[index] in Watching.big: Big {
         stream: stream;
@@ -282,11 +362,17 @@ export component Stage inherits Rectangle {
         clear-wide: root.clear-wide;
         clear-tall: root.clear-tall;
         row-y: root.row-y;
+        row-space: root.row-space;
         nth: index;
         moved-to(nth) => { root.last-taken = nth; }
         awake: root.awake;
         waits: root.waits || (root.taken >= 0 && root.taken != index && !root.over-row && !stream.leaves && root.taken-x > self.absolute-position.x && root.taken-x < self.absolute-position.x + self.width && root.taken-y > self.absolute-position.y && root.taken-y < self.absolute-position.y + self.height);
-        held(on) => { root.held = on; }
+        takes-the-keyboard: root.hands-to >= 0 && root.hands-to == stream.place && !stream.leaves;
+        gives-the-keyboard => {
+            Watching.handed = true;
+            root.hand(stream.place);
+        }
+        took-the-keyboard => { root.hands-to = -1; }
         stirs => { root.wake(); }
         takes(x, y) => {
             root.taken-x = x;
@@ -313,6 +399,7 @@ export component Stage inherits Rectangle {
             stage-wide: parent.width;
             stage-tall: parent.height;
             unfolds: root.unfolds;
+            takes-the-keyboard: root.unfolds && root.by-keys;
             came => { root.unfolds = false; }
             folded => {
                 root.by-keys = Keyboard.in-use;
@@ -320,20 +407,21 @@ export component Stage inherits Rectangle {
             }
         }
     }
-    if Watching.corner-folded && !Watching.many: CornerButton {
+    if root.has-corner: CornerButton {
         x: root.one.x + root.one.width - self.width - Space.wide * App.part;
         y: root.one.y + Space.wide * App.part;
         awake: root.awake;
         takes-the-keyboard: root.by-keys;
+        came => { root.by-keys = false; }
         changed near => { root.on-corner = self.near; }
         clicked => {
-            root.on-corner = false;
+            root.by-keys = Keyboard.in-use;
             root.unfolds = true;
             Watching.fold-corner(false);
         }
     }
     // In full screen there's no switch: what it has beside the views is here.
-    if Watching.filled: Glass {
+    if root.has-exit: Glass {
         x: parent.width - self.width - Space.wide * App.part;
         y: parent.height - self.height - Space.wide * App.part;
         width: tools.preferred-width;
@@ -354,10 +442,7 @@ export component Stage inherits Rectangle {
                 menu := StreamSettings { }
             }
             exit := ExitFull {
-                clicked => {
-                    root.on-exit = false;
-                    Watching.filled = false;
-                }
+                clicked => { Watching.filled = false; }
             }
         }
     }

@@ -14,7 +14,7 @@ use livekit::{
     },
 };
 use std::{
-    collections::HashMap,
+    collections::{HashMap, HashSet},
     sync::{
         Arc, Mutex, MutexGuard, PoisonError,
         atomic::{AtomicBool, Ordering::Relaxed},
@@ -68,6 +68,8 @@ impl Nothing {
 struct Newest {
     /// The track it's from: one stream can come as two.
     track: String,
+    /// The big one of the two.
+    big: bool,
     picture: Option<Picture>,
     size: [u32; 2],
 }
@@ -93,6 +95,8 @@ const MINE_SMALL: (u32, u32) = (480, 270);
 struct Inside {
     newest: Mutex<HashMap<Which, Newest>>,
     freezes: Mutex<HashMap<Which, Freezes>>,
+    /// Those with a track that can't be decoded here.
+    cant: Mutex<HashSet<Which>>,
     card: Mutex<Option<Card>>,
     tell: Mutex<Option<Tell>>,
     /// Where streams are shown now.
@@ -137,6 +141,15 @@ impl Feeds {
         open(&self.0.newest).get(which).map(|newest| newest.size)
     }
 
+    fn cant(&self, which: &Which) {
+        open(&self.0.cant).insert(which.clone());
+    }
+
+    /// Another track of the same one may do, so it counts only while nothing of it came.
+    pub fn cant_show(&self, which: &Which) -> bool {
+        open(&self.0.cant).contains(which) && self.size(which).is_none()
+    }
+
     /// The tracks that have a picture already.
     pub fn plays(&self, track: &str) -> bool {
         open(&self.0.newest).values().any(|newest| newest.track == track)
@@ -147,15 +160,26 @@ impl Feeds {
     }
 
     pub fn is_behind(&self, which: &Which, now: Instant) -> bool {
-        let freezes = open(&self.0.freezes);
-        freezes
-            .get(which)
-            .is_some_and(|one| one.behind_until(now).is_some())
+        // Only the big one's own silence counts: with the small one playing, nothing more comes of it.
+        let plays_big = open(&self.0.newest).get(which).is_some_and(|newest| newest.big);
+        let mut freezes = open(&self.0.freezes);
+        freezes.get_mut(which).is_some_and(|one| {
+            if plays_big {
+                one.wait(now);
+            }
+            one.behind_until(now).is_some()
+        })
+    }
+
+    /// The connection is lost, and no stream is to blame for its silence.
+    pub fn cut(&self) {
+        open(&self.0.freezes).values_mut().for_each(Freezes::cut);
     }
 
     /// Only these are still there.
     pub fn keep(&self, still: impl Fn(&Which) -> bool) {
         let mine = open(&self.0.mine).which.clone();
+        open(&self.0.cant).retain(&still);
         open(&self.0.newest).retain(|which, _| still(which) || mine.as_ref() == Some(which));
         // A stream that didn't keep up is remembered while it's there.
         let there = open(&self.0.newest);
@@ -243,6 +267,7 @@ impl Feeds {
         }
         let new = Newest {
             track: track.into(),
+            big,
             size: picture.size,
             picture: Some(picture),
         };
@@ -316,7 +341,10 @@ pub(super) fn decode_as(
                 EncodedVideoCodec::H264 => Codec::H264,
                 EncodedVideoCodec::VP9 => Codec::Vp9,
                 EncodedVideoCodec::AV1 => Codec::Av1,
-                _ => continue,
+                _ => {
+                    feeds.cant(&which);
+                    continue;
+                }
             };
             let size = [frame.width, frame.height];
             let mut made = false;
@@ -342,6 +370,7 @@ pub(super) fn decode_as(
                     if fails <= FAILS {
                         eprintln!("A video can't be decoded ({codec:?}): {error}");
                     } else {
+                        feeds.cant(&which);
                         thread::sleep(RESTS);
                     }
                     decoder = None;
@@ -419,6 +448,23 @@ pub mod tests {
         feeds.came(which, "grey", true, Picture { size, what });
     }
 
+    /// Nothing here opens what's sent as this one.
+    pub fn unknown(feeds: &Feeds, which: &Which) {
+        feeds.cant(which);
+    }
+
+    #[test]
+    fn one_that_cant_be_decoded_is_said_until_something_of_it_shows_or_it_ends() {
+        let (feeds, bia) = (Feeds::default(), Which::new("BIA", Kind::Screen));
+        assert!(!feeds.cant_show(&bia));
+        feeds.cant(&bia);
+        assert!(feeds.cant_show(&bia));
+        feeds.came(&bia, "small", false, picture([1280, 720]));
+        assert!(!feeds.cant_show(&bia), "its other track does");
+        feeds.clear();
+        assert!(!feeds.cant_show(&bia));
+    }
+
     fn picture(size: [u32; 2]) -> Picture {
         Picture {
             size,
@@ -472,6 +518,25 @@ pub mod tests {
         let now = play(true, 1);
         assert!(feeds.is_behind(&screen, now), "three seconds with nothing");
         assert!(!feeds.is_behind(&camera, now));
+    }
+
+    #[test]
+    fn a_screen_that_never_comes_again_is_behind_and_one_that_went_to_the_row_isnt() {
+        let (feeds, start) = (Feeds::default(), Instant::now());
+        let (bia, leo) = (Which::new("BIA", Kind::Screen), Which::new("LEO", Kind::Screen));
+        let mut at = start;
+        for _ in 0..60 {
+            at += Duration::from_millis(33);
+            feeds.came_at(&bia, "big", true, picture([1920, 1080]), at);
+            feeds.came_at(&leo, "big", true, picture([1920, 1080]), at);
+        }
+        feeds.came_at(&leo, "small", false, picture([1280, 720]), at);
+        assert!(!feeds.is_behind(&bia, at + Duration::from_millis(500)));
+        let later = at + Duration::from_secs(5);
+        assert!(feeds.is_behind(&bia, later) && !feeds.is_behind(&leo, later));
+        // The connection was lost: that's why nothing came.
+        feeds.cut();
+        assert!(!feeds.is_behind(&bia, later + Duration::from_secs(5)));
     }
 
     #[test]

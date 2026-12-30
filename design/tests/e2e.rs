@@ -94,7 +94,6 @@ impl Open {
 }
 
 #[test]
-#[ignore = "to fix: DESIGN-F2"]
 fn only_the_mouses_main_button_moves_a_slider() {
     let open = Open::new();
     open.click_with(PointerEventButton::Right, open.at("Volume", 0.1, 0.5));
