@@ -859,6 +859,7 @@ impl<S: Server> Follower<S> {
         if self.asking() {
             self.may_be_moved(moved.at.as_ref());
             self.doubt = Some(moved);
+            self.change(|_| {});
             return;
         }
         let late = self.is_late(&moved);
@@ -942,6 +943,7 @@ impl<S: Server> Follower<S> {
                     self.step_back();
                     self.taken_over = Some(room);
                 }
+                self.change(|_| {});
             }
             Ask::SetUp(name) => self.change(|now| {
                 if let Some(me) = &mut now.me {
@@ -1044,6 +1046,7 @@ impl<S: Server> Follower<S> {
     /// Whoever looks hears of it only when something is different.
     fn change(&mut self, change: impl FnOnce(&mut Now)) {
         change(&mut self.now);
+        self.now.before = self.back.as_ref().map(|back| back.room.clone());
         self.now.unconfirmed = self.asking() && self.now.seated_in().is_some();
         self.tell.send_if_modified(|now| {
             let new = *now != self.now;
@@ -2782,6 +2785,28 @@ pub(crate) mod tests {
             let all = api.asked("");
             assert_eq!(all[all.len() - asked.len()..], asked, "{moment}");
             assert_eq!(api.asked("exit").len(), asked.len() - 1, "{moment}");
+        }
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn while_i_change_rooms_only_one_i_was_in_here_is_still_mine() {
+        // Here, or in another Xovê of mine.
+        for here in [true, false] {
+            let api = MadeUp::new();
+            let (core, _line) = on_the_sofa(&api).await;
+            if !here {
+                core.taken_over(SOFA.into());
+                pass(1).await;
+            }
+            api.takes(Duration::from_secs(5));
+            api.will_seat(Ok(Seat::In));
+            core.enter(GAMES.into());
+            pass(1).await;
+            let now = core.now().borrow().clone();
+            assert_eq!((now.at.as_deref(), now.seat), (Some(SOFA), Seat::In));
+            assert_eq!(now.mine().map(String::as_str), here.then_some(SOFA));
+            pass(10).await;
+            assert_eq!(core.now().borrow().mine().map(String::as_str), Some(GAMES));
         }
     }
 

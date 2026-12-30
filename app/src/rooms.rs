@@ -17,7 +17,7 @@ use tokio::{
 use xove_core::{
     api::Api,
     live::Core,
-    now::{Link, Now, Opening, Seat},
+    now::{Link, Now, Opening},
     room::{Code, Kind, Room},
     rooms::{Action, MyRoom, Role, in_order},
     status,
@@ -493,7 +493,7 @@ fn show_with(
         None if now.me.is_some() => go_home(window),
         None => window.set_open("".into()),
     }
-    let here = here(now);
+    let here = now.mine();
     let mine = here.or(now.wants.as_ref()).map_or("", String::as_str);
     window.set_in_room(mine.into());
     window.set_seated(here.is_some());
@@ -511,12 +511,6 @@ fn show_with(
         window.set_my_picture(pictures.get(me.picture.as_ref()));
         window.set_admin(me.admin);
     }
-}
-
-/// The room I have a seat in. While I change to another one it's still the last one, until the API lets me in.
-fn here(now: &Now) -> Option<&Code> {
-    let chosen = now.wants.is_some() && now.seat == Seat::In;
-    now.at.as_ref().filter(|_| chosen)
 }
 
 /// Each row with how far it moved from where it is now, for the bar to take it there.
@@ -573,7 +567,7 @@ fn show_place(window: &AppWindow, now: &Now) {
 
 fn row(room: &MyRoom, now: &Now, pictures: &Pictures) -> RailRoom {
     // The API says who's in the room I'm in, and only how many are in the others.
-    let inside = now.room.as_ref().filter(|_| here(now) == Some(&room.code));
+    let inside = now.room.as_ref().filter(|_| now.mine() == Some(&room.code));
     let (faces, streams) = inside.map_or_else(Default::default, |inside| there(inside, now, pictures));
     RailRoom {
         code: room.code.as_str().into(),
@@ -639,6 +633,7 @@ pub mod tests {
         ElementHandle, MotionPreference, mock_elapsed_time, set_motion_preference,
     };
     use std::cell::Cell;
+    use xove_core::now::Seat;
 
     pub fn room(code: &str) -> MyRoom {
         MyRoom {
@@ -1135,6 +1130,14 @@ pub mod tests {
         now.seat = Seat::In;
         show(&window, &model, &now, &Pictures::default());
         assert!(window.get_seated());
+        // While I go into another one, only a room I was in here is still marked. In this one another Xovê of mine is.
+        now.wants = Some("TWO".into());
+        for (before, seated) in [(None, false), (Some("ONE".into()), true)] {
+            now.before = before;
+            show(&window, &model, &now, &Pictures::default());
+            assert_eq!(window.get_seated(), seated);
+            assert_eq!(window.get_in_room(), if seated { "ONE" } else { "TWO" });
+        }
     }
 
     pub fn press(window: &AppWindow, name: &str) {

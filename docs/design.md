@@ -122,7 +122,7 @@ A window that uses any of these ends with `Above { }`, its last piece. It tells 
 - **`Activity` is beside the cards:** who asks to join a room of mine, with the answer right there, then what happened. It keeps its place when there's nothing in it. A long name ends in "…", and the words between two names are always whole. While an answer is on its way its buttons are off; then that person fades out, the ones below move up, and the keyboard goes on to the next one: to the same answer after mine, and to that person's words when someone else answered, where Enter does nothing. With nobody left it waits on the title. A screen reader hears whose each answer is: "Let in Leo".
 - **The keyboard goes through the cards as they're seen,** from the top of the page (`HomeSpot.order`), and not in the bar's order.
 - **A room that moves in the bar glides to its new place,** slowly enough to be followed, while the others make room for it quickly. A new one fades in, on the bar and on Home. None moves because the window changes size.
-- **The room I'm in keeps its mark until another one lets me in.**
+- **The room I'm in keeps its mark until another one lets me in.** One that another Xovê of mine is in has no mark here.
 - **Home's two buttons have marks that move** when they're pointed at: the logo's corners open around a plus, and a code's boxes fill one after the other.
 
 ## A room's name, and its settings
