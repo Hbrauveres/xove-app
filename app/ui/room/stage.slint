@@ -236,6 +236,7 @@ component Big inherits Placed {
         opacity: root.tools;
         id: root.stream.id;
         name: root.stream.name;
+        which: root.stream.both ? root.their : "";
         on: root.stream.sound;
         volume: root.stream.volume;
     }
@@ -309,6 +310,16 @@ export component Stage inherits Rectangle {
         }
     }
     rests := Timer { running: root.moved; interval: RoomSizes.rests; triggered => { root.moved = false; } }
+    // One that was let go nowhere, or put back, goes home from under the mouse, and grows into its place there.
+    private property <bool> returns;
+    private property <bool> can-return: root.returns && Watching.big[root.last-taken].id == root.taken-id && !Watching.big[root.last-taken].leaves;
+    private property <TileAt> its: Watching.tile(Watching.big[root.last-taken].place, root.width, root.height, RoomSizes.tiles-gap * App.part, root.clear-wide, root.clear-tall, Watching.tile-turn);
+    // The one that's under the mouse, or on its way home, and how much of that way it has gone.
+    out property <int> flies: root.taken >= 0 ? root.taken : root.can-return ? root.last-taken : -1;
+    out property <TileAt> home: { x: root.absolute-position.x + root.its.x, y: root.absolute-position.y + root.its.y, width: root.its.width, height: root.its.height };
+    out property <float> homeward: root.returns ? 1 : 0;
+    animate homeward { duration: root.returns ? Motion.flip : 0ms; easing: ease-out-quart; }
+    Timer { running: root.returns; interval: Motion.flip; triggered => { root.returns = false; } }
     // While one is being taken the keyboard is here: Escape puts it back.
     keys := FocusScope {
         width: 0px;
@@ -318,6 +329,7 @@ export component Stage inherits Rectangle {
         key-pressed(event) => {
             if event.text == Key.Escape && Watching.taken != "" {
                 root.landed = false;
+                root.returns = true;
                 Watching.taken = "";
                 return accept;
             }
@@ -372,6 +384,7 @@ export component Stage inherits Rectangle {
         took-the-keyboard => { root.hands-to = -1; }
         stirs => { root.wake(); }
         takes(x, y) => {
+            root.returns = false;
             root.taken-x = x;
             root.taken-y = y;
             root.taken-name = stream.name;
@@ -382,8 +395,8 @@ export component Stage inherits Rectangle {
             root.landed = done && root.over-row;
             if root.landed {
                 Watching.take-out(stream.id);
-            } else if done {
-                Watching.swap-at(stream.id, root.taken-x - root.absolute-position.x, root.taken-y - root.absolute-position.y);
+            } else if !done || !Watching.swap-at(stream.id, root.taken-x - root.absolute-position.x, root.taken-y - root.absolute-position.y) {
+                root.returns = true;
             }
         }
     }

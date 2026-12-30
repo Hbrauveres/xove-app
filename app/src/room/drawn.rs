@@ -292,7 +292,7 @@ fn pictures_of_the_room() {
                 match name {
                     "settings" | "settings-many" => press(&window, "Stream settings"),
                     "corner" => {
-                        let [x, y, across, down] = place(&window, "Their camera, over the stage");
+                        let [x, y, across, down] = place(&window, "Bia's camera, over the stage");
                         let position = slint::LogicalPosition::new(x + across / 2.0, y + down / 2.0);
                         window
                             .window()

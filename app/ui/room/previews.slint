@@ -162,6 +162,7 @@ component Small inherits Rectangle {
             long: RoomSizes.volume-small;
             id: root.stream.id;
             name: root.stream.name;
+            which: root.stream.both ? root.their : "";
             on: root.stream.sound;
             volume: root.stream.volume;
         }
