@@ -142,6 +142,8 @@ export XOVE_VIDEOS='C:\Users\you\Videos\xove' WSLENV=XOVE_PICTURES:XOVE_VIDEOS
 
 To try the room by hand with the same videos, run `demo_of_the_room` in place of `pictures_of_the_room`. A small window beside it has someone start or stop.
 
+After a change to how pictures get from the decoders to the window (`streams/card.rs`), run `streams_that_change_their_size` the same way, with the same videos. It works the graphics card for a minute, with eleven streams whose size changes all the time, and fails if the card stops.
+
 To see video come from a real server, share from it with [LiveKit's own tool](https://github.com/livekit/livekit-cli), `lk perf load-test --video-publishers 6 --video-codec h264 --identity-prefix cam`, and make a token that may watch in the same room. The test counts the pictures and says where they were decoded. It plays no sound:
 
 ```bash
