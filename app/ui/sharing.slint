@@ -271,11 +271,13 @@ component Setting inherits VerticalLayout {
     choice := Choice { name: root.name; options: root.options.length > 1 ? [{ text: root.options[0], about: root.about[0] }, { text: root.options[1], about: root.about[1] }] : [{ text: root.options[0], about: root.about[0] }]; }
 }
 
-component SoundOf inherits Stays {
+component SoundOf inherits Fades {
     in property <string> of;
     x: 0;
-    preferred-width: 100px;
-    if root.there: Setting { name: @tr("Sound"); options: [root.of, @tr("Off")]; chosen <=> Sharing.sound; }
+    width: self.preferred-width;
+    HorizontalLayout {
+        Setting { name: @tr("Sound"); options: [root.of, @tr("Off")]; chosen <=> Sharing.sound; }
+    }
 }
 
 // The keyboard starts on it.
@@ -374,8 +376,7 @@ export component SharePicker inherits Rectangle {
             mode := Setting { name: @tr("Mode"); options: [@tr("Smooth"), @tr("Sharp")]; about: [@tr("Keeps motion smooth on a slow connection"), @tr("Keeps text sharp on a slow connection")]; chosen <=> Sharing.mode; }
             // A window has its own program's, and a screen everyone's.
             if Sharing.has-sound: Rectangle {
-                horizontal-stretch: 0;
-                preferred-width: max(own.preferred-width, all.preferred-width);
+                width: max(own.width, all.width);
                 own := SoundOf { of: @tr("This app"); on: Sharing.part == 0; }
                 all := SoundOf { of: @tr("Computer"); on: Sharing.part == 1; }
             }

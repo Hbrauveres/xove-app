@@ -633,7 +633,8 @@ mod tests {
         // After the mode and before the button, and none is over another.
         let (mode, sound) = (there(&window, "Mode").unwrap(), there(&window, "Sound").unwrap());
         assert!(mode.absolute_position().x + mode.size().width < sound.absolute_position().x);
-        assert!(sound.absolute_position().x + sound.size().width < share.x);
+        let ends = sound.absolute_position().x + sound.size().width;
+        assert!(ends < share.x, "{ends} and {}", share.x);
         // What's chosen for a screen is chosen for a window too.
         press(&window, "Off");
         settle();
