@@ -3,12 +3,12 @@
 use crate::{
     App, AppWindow, BigStream, Cards, Floating, Moving, NextStream, PersonAt, Pressed, RoomPerson,
     RoomSettings, RoomSizes, RoomStand, RowAsk, RowPlace, Rows, Scene, SettingsPage, SmallStream, Squares,
-    StageSays, StreamAt, TileAt, Watcher, Watching,
+    StageSays, StreamAt, TileAt, Voice, Watcher, Watching,
     over::{Desk, Over},
     person::{initials, tag},
     pictures::Pictures,
     rows::arrange_by,
-    streams::{At, New, Screen, Seen, Shown, Spot, Swap, Wanted},
+    streams::{At, Feeds, New, Screen, Seen, Shown, Spot, Swap, Wanted},
 };
 use chosen::Chosen;
 use grid::Grid;
@@ -19,7 +19,7 @@ use slint::{
 };
 use std::{
     cell::{Cell, RefCell},
-    collections::HashMap,
+    collections::{HashMap, HashSet},
     path::PathBuf,
     rc::Rc,
     time::{Duration, Instant},
@@ -41,6 +41,7 @@ use xove_core::{
     status::{Video, video_line},
     tiles::{SHAPE, Space, Tile},
     view::{Next, View, Which},
+    voice::Voices,
 };
 
 /// The seat is held this long, unless the API says it's longer.
@@ -197,6 +198,8 @@ struct State {
     quiet: Option<Instant>,
     /// When the seat that's held for me is gone.
     held: Option<Instant>,
+    /// By their codes, as the video server says.
+    speaking: HashSet<Code>,
 }
 
 /// "BIA screen", as the window has it.
@@ -515,15 +518,11 @@ impl Inside {
         });
         watching.on_set_volume(move |id, loud| volume((id, loud)));
         let person = self.when(|state, (code, volume): (SharedString, f32)| {
-            for part in [Part::Screen, Part::Voice] {
-                state.hearing.set_volume(Sound::new(&code, part), volume);
-            }
+            state.hearing.set_person_volume(&code, volume);
         });
         watching.on_set_person_volume(move |code, loud| person((code, loud)));
         let person = self.when(|state, (code, on): (SharedString, bool)| {
-            for part in [Part::Screen, Part::Voice] {
-                state.hearing.set_muted(Sound::new(&code, part), !on);
-            }
+            state.hearing.set_person_muted(&code, !on);
         });
         watching.on_set_person_sound(move |code, on| person((code, on)));
         // Asked while the window draws: nothing here changes anything.
@@ -538,6 +537,14 @@ impl Inside {
         watching.on_person_volume(move |code, _| of(&this, &code).map_or(1.0, |heard| heard.volume));
         let this = self.clone();
         watching.on_person_sound(move |code, _| of(&this, &code).is_some_and(|heard| !heard.muted));
+        let shown = window.as_weak();
+        let silence = self.when(move |state, silent| {
+            state.hearing.off = silent;
+            if let Some(window) = shown.upgrade() {
+                Voice::get(&window).set_silent(silent);
+            }
+        });
+        Voice::get(window).on_silence(silence);
         let quality = self.when(|state, quality: SharedString| {
             state.quality = match quality.as_str() {
                 "1080" => Quality::P1080,
@@ -722,6 +729,7 @@ impl Inside {
                 // How loud each person is for me is mine, and not the next account's.
                 (state.whose, state.hearing) = (Some(me.code.clone()), Hearing::default());
                 Watching::get(window).set_problem("".into());
+                Voice::get(window).set_silent(false);
             }
             let room = now.seated_in().cloned();
             if let Some(left) = state.room.clone().filter(|_| state.room != room) {
@@ -752,6 +760,7 @@ impl Inside {
             }
             state.outside.follow_link(now.link);
             state.now = now.clone();
+            state.hearing.voices = Voices::of(now);
         }
         *self.0.pictures.borrow_mut() = pictures.clone();
         self.follow();
@@ -805,7 +814,7 @@ impl Inside {
         self.show_streams(&window, state, &streams, looks, ripples);
         // One that ended leaves in its own shape.
         self.0.shapes.borrow_mut().keep(|which| which.is_live(&mine));
-        self.ask(state, &mine);
+        self.ask(state);
         crate::awake::watching(self.watches_someone(state));
         let known = inside || state.outside.room.is_some();
         state.showed = Showed {
@@ -898,6 +907,43 @@ impl Inside {
         }
     }
 
+    /// Whoever speaks has a ring round their face, from now on.
+    pub fn shows_who_speaks(&self, feeds: &Feeds) {
+        let (this, mut speaking) = (self.clone(), feeds.speaking());
+        slint::spawn_local(async move {
+            while speaking.changed().await.is_ok() {
+                let who = speaking.borrow_and_update().clone();
+                this.speak(who);
+            }
+        })
+        .expect("the window's thread is this one");
+    }
+
+    /// Only the rings change: this comes a few times each second while people talk.
+    fn speak(&self, who: HashSet<Code>) {
+        let Some(window) = self.0.window.upgrade() else {
+            return;
+        };
+        let watching = Watching::get(&window);
+        let state = &mut *self.0.state.borrow_mut();
+        state.speaking = who;
+        let looks = watching.get_looks();
+        let ringed = |person: &RoomPerson| !looks && state.speaks(&person.code);
+        for rows in [&self.0.models.live, &self.0.models.others] {
+            for (at, person) in rows.iter().enumerate() {
+                let speaks = ringed(&person);
+                if person.speaks != speaks {
+                    rows.set_row_data(at, RoomPerson { speaks, ..person });
+                }
+            }
+        }
+        let me = watching.get_me();
+        let speaks = ringed(&me);
+        if me.speaks != speaks {
+            watching.set_me(RoomPerson { speaks, ..me });
+        }
+    }
+
     fn people(&self, window: &AppWindow, state: &State, looks: bool) {
         let (watching, now) = (Watching::get(window), &state.now);
         let pictures = self.0.pictures.borrow();
@@ -905,6 +951,7 @@ impl Inside {
             tag: tag(&row.code).into(),
             initials: initials(&row.name).into(),
             picture: pictures.get(row.picture.as_ref()),
+            speaks: !looks && state.speaks(&row.code),
             code: row.code.into(),
             name: row.name.into(),
             lines: lines(&row.lines),
@@ -1544,15 +1591,11 @@ impl Inside {
     }
 
     /// What I hear, and what the API is told.
-    fn ask(&self, state: &mut State, streams: &[Stream]) {
-        let mut people: Vec<&str> = streams.iter().map(|stream| stream.code.as_str()).collect();
-        people.sort_unstable();
-        people.dedup();
-        let sounds = people
-            .into_iter()
-            .filter(|code| *code != state.my_code())
-            .flat_map(|code| [Part::Screen, Part::Voice].map(|part| Sound::new(code, part)));
+    fn ask(&self, state: &mut State) {
+        let room = state.now.room.as_ref().filter(|_| state.room.is_some());
+        let sounds = room.map_or_else(Vec::new, |room| state.hearing.sounds(room, state.my_code()));
         let heard = sounds
+            .into_iter()
             .filter(|sound| state.hearing.needs(sound, state.heard()))
             .map(|sound| {
                 let loud = state.hearing.plays(&sound, state.heard());
@@ -1731,6 +1774,7 @@ impl State {
             told: None,
             quiet: None,
             held: None,
+            speaking: HashSet::new(),
         }
     }
 
@@ -1768,6 +1812,12 @@ impl State {
         self.now.me.as_ref().map_or("", |me| me.code.as_str())
     }
 
+    /// Someone whose voice no longer comes says nothing to me, and the video server doesn't tell when they stop.
+    fn speaks(&self, code: &str) -> bool {
+        let comes = || self.hearing.needs(&Sound::new(code, Part::Voice), self.heard());
+        self.speaking.contains(code) && (code == self.my_code() || comes())
+    }
+
     /// Whose sound comes by itself: whoever is on the stage, or first of those side by side, but me.
     fn heard(&self) -> Option<&str> {
         self.main().map(|which| which.code.as_str())
@@ -1782,7 +1832,9 @@ impl State {
     fn sounds_of(&self, id: &str) -> Vec<Sound> {
         let Some(which) = which(id) else { return vec![] };
         let mut sounds = vec![Sound::of(&which)];
-        if which.kind == Kind::Screen && !which.other().is_live(self.streams()) {
+        let has_the_voice = which.kind == Kind::Screen && !which.other().is_live(self.streams());
+        // Where everyone speaks, a voice is its person's and goes with no stream.
+        if has_the_voice && self.hearing.voices != Voices::Everyone {
             sounds.push(Sound::new(&which.code, Part::Voice));
         }
         sounds

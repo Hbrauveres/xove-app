@@ -299,6 +299,7 @@ fn app(
     let screen = Screen::new(&feeds);
     let (wants, wanted) = tokio::sync::watch::channel(Wanted::default());
     let inside = room::connect(&window, work.handle(), &api, &core, &screen, wants);
+    inside.shows_who_speaks(&feeds);
     inside.keeps(
         place
             .as_ref()
@@ -322,7 +323,11 @@ fn app(
     gate::connect(&window, work.handle(), &api, &core, &toasts);
     let (lend, joined) = tokio::sync::watch::channel(None);
     let folder = place.as_deref().and_then(Path::parent).map(Path::to_owned);
-    let video = sharing::Video { joined, feeds };
+    let video = sharing::Video {
+        joined,
+        feeds,
+        cameras: std::sync::Arc::new(xove_share::WindowsCameras),
+    };
     sharing::connect(&window, work.handle(), &api, &core, video, &toasts, folder);
     let form = profile::Form::new(api.clone());
     profile::connect(&window, work.handle(), &form, &core);

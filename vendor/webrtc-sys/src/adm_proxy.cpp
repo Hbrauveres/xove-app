@@ -1,3 +1,5 @@
+// Changed for xove-app in December 2026: vendor/README.md says what.
+
 /*
  * Copyright 2026 LiveKit, Inc.
  *
@@ -15,6 +17,8 @@
  */
 
 #include "livekit/adm_proxy.h"
+
+#include <cstring>
 
 #include "api/audio/audio_device.h"
 #include "api/audio/create_audio_device_module.h"
@@ -280,6 +284,30 @@ bool AdmProxy::playout_enabled() const {
 // Mode Switching Helpers (worker thread only)
 // =============================================================================
 
+void AdmProxy::ChoosePlayoutDevice() {
+#if defined(_WIN32)
+  if (selected_playout_device_.has_value() || !platform_adm_ ||
+      platform_adm_->PlayoutIsInitialized()) {
+    return;
+  }
+  char name[webrtc::kAdmMaxDeviceNameSize] = {0};
+  char wanted[webrtc::kAdmMaxGuidSize] = {0};
+  constexpr uint16_t kForConversations = static_cast<uint16_t>(-1);
+  if (platform_adm_->PlayoutDeviceName(kForConversations, name, wanted) != 0) {
+    return;
+  }
+  const int16_t count = platform_adm_->PlayoutDevices();
+  for (int16_t index = 0; index < count; ++index) {
+    char guid[webrtc::kAdmMaxGuidSize] = {0};
+    if (platform_adm_->PlayoutDeviceName(index, name, guid) == 0 &&
+        std::strcmp(guid, wanted) == 0) {
+      platform_adm_->SetPlayoutDevice(static_cast<uint16_t>(index));
+      return;
+    }
+  }
+#endif
+}
+
 void AdmProxy::SwitchPlayoutMode() {
   if (!playing_) return;
 
@@ -289,6 +317,7 @@ void AdmProxy::SwitchPlayoutMode() {
       synthetic_adm_->StopPlayout();
     }
     if (platform_adm_) {
+      ChoosePlayoutDevice();
       platform_adm_->InitPlayout();
       platform_adm_->StartPlayout();
     }
@@ -469,6 +498,7 @@ int32_t AdmProxy::InitPlayout() {
   return RunOnWorker([this] {
     RTC_DCHECK_RUN_ON(worker_thread_);
     if (IsPlatformPlayoutActive()) {
+      ChoosePlayoutDevice();
       return platform_adm_->InitPlayout();
     }
     // Synthetic mode
@@ -831,9 +861,14 @@ int32_t AdmProxy::PlayoutDelay(uint16_t* delayMS) const {
 }
 
 bool AdmProxy::BuiltInAECIsAvailable() const {
+#if defined(_WIN32)
+  // Xovê: always WebRTC's own. Windows' would record in its own way, and only while something plays.
+  return false;
+#else
   return WithPlatformAdm<bool>(false, [](webrtc::AudioDeviceModule& adm) {
     return adm.BuiltInAECIsAvailable();
   });
+#endif
 }
 
 bool AdmProxy::BuiltInAGCIsAvailable() const {

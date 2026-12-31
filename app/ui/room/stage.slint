@@ -221,7 +221,7 @@ component Big inherits Placed {
         }
         if !root.alone {
             out-of-it.focus();
-        } else if !root.mine {
+        } else if !root.own {
             sound.focus();
         }
         root.took-the-keyboard();
@@ -238,8 +238,10 @@ component Big inherits Placed {
     private property <bool> taken: Watching.taken == root.stream.id && !root.stream.leaves;
     private property <bool> alone: !Watching.many;
     // It comes from this PC: the video server sends nobody their own.
-    private property <bool> mine: !root.stream.camera && root.stream.code != "" && root.stream.code == Watching.me.code;
-    private property <string> their: root.mine ? @tr("Your screen") : root.stream.camera ? @tr("{}'s camera", root.stream.name) : @tr("{}'s screen", root.stream.name);
+    private property <bool> own: root.stream.code != "" && root.stream.code == Watching.me.code;
+    // My screen, which has buttons of its own here. My camera has the one among my controls.
+    private property <bool> mine: root.own && !root.stream.camera;
+    private property <string> their: root.mine ? @tr("Your screen") : root.own ? @tr("Your camera") : root.stream.camera ? @tr("{}'s camera", root.stream.name) : @tr("{}'s screen", root.stream.name);
     private property <length> corner: (Watching.filled && root.alone ? 0px : root.alone ? RoomSizes.stage-corner : RoomSizes.tile-corner) * root.part;
     private property <bool> on-name;
     // While one comes back from the small picture, that's drawn over the page, and nothing is written on it yet.
@@ -250,7 +252,7 @@ component Big inherits Placed {
     accessible-role: groupbox;
     accessible-label: Watching.looks ? @tr("{}, covered", root.their) : root.their;
 
-    Video { moving: root.mine && Sharing.covered ? { shape: 0 } : root.moving; corner: root.corner; loading: Watching.looks ? "" : root.mine && Sharing.covered ? @tr("You are sharing the screen this window is on") : root.mine ? @tr("You are sharing your screen") : root.stream.cant-show ? @tr("{} can't be shown", root.their) : @tr("Loading {}", root.their); rests: root.mine || root.stream.cant-show; }
+    Video { moving: root.mine && Sharing.covered ? { shape: 0 } : root.moving; corner: root.corner; loading: Watching.looks ? "" : root.mine && Sharing.covered ? @tr("You are sharing the screen this window is on") : root.mine ? @tr("You are sharing your screen") : root.own ? @tr("Your camera is on") : root.stream.cant-show ? @tr("{} can't be shown", root.their) : @tr("Loading {}", root.their); rests: root.own || root.stream.cant-show; }
 
     // Under the controls. What is left behind is dim.
     Rectangle { border-radius: root.corner; background: Colours.ground.with-alpha(root.taken ? 0.7 : 0); animate background { duration: Motion.touch; } }
@@ -295,7 +297,7 @@ component Big inherits Placed {
                 root.went = false;
             }
             // How loud they are for me, as in the list.
-            if event.kind == PointerEventKind.down && event.button == PointerEventButton.right && !root.mine {
+            if event.kind == PointerEventKind.down && event.button == PointerEventButton.right && !root.own {
                 PersonAt.open({ code: root.stream.code, tag: root.stream.tag, name: root.stream.name, initials: root.stream.initials, picture: root.stream.face }, root.stream.id, self.at-x(), self.at-y());
             }
             if root.taken && (event.kind == PointerEventKind.up || event.kind == PointerEventKind.cancel) {
@@ -374,7 +376,7 @@ component Big inherits Placed {
         }
     }
     sound := Sound {
-        visible: !root.mine && !Watching.looks;
+        visible: !root.own && !Watching.looks;
         // With room to open into its slider.
         private property <length> aside: root.from-left(self.y, self.height + (Space.tiny + self.long + RoomSizes.pill-in) * root.part, self.height);
         animate aside { duration: Motion.flip; easing: ease-out-quart; }
@@ -396,7 +398,7 @@ component Big inherits Placed {
         y: Space.wide * root.part;
         tall: RoomSizes.pill-small;
         width: self.height;
-        out-of-it := RoundButton { size: RoomSizes.pill-small-face; icon-size: Sizes.icon-small; icon: Icons.close; name: @tr("Take {} out of multiview", root.mine ? @tr("your screen") : root.their); clicked => { Watching.take-out(root.stream.id); } }
+        out-of-it := RoundButton { size: RoomSizes.pill-small-face; icon-size: Sizes.icon-small; icon: Icons.close; name: @tr("Take {} out of multiview", root.mine ? @tr("your screen") : root.own ? @tr("your camera") : root.their); clicked => { Watching.take-out(root.stream.id); } }
     }
     // Something from the row is over it.
     if root.waits: FadesIn {

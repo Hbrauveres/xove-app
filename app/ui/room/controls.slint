@@ -53,6 +53,8 @@ export component RoundButton inherits Rectangle {
     out property <bool> has-focus: press.has-focus;
     in property <float> part: App.part;
     callback clicked();
+    // The mouse's other button, or the keyboard's menu key.
+    callback right(x: length, y: length);
     width: root.size * root.part;
     height: self.width;
     border-radius: self.width / 2;
@@ -80,7 +82,7 @@ export component RoundButton inherits Rectangle {
     opacity: root.off ? Sizes.off : 1;
     animate opacity { duration: Motion.touch; }
     Hint { name: root.off && root.why != "" ? root.why : root.name; at: root.hint-at; near: press.near; pressed: press.pressed; }
-    press := Press { corner: root.border-radius; off: root.off; done => { root.clicked(); } }
+    press := Press { corner: root.border-radius; off: root.off; done => { root.clicked(); } right(x, y) => { root.right(x, y); } }
 }
 
 // Folds the names. Its two arrows go a little to the left under the mouse, the first one farther.

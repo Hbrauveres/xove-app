@@ -6,6 +6,7 @@
 pub mod addresses;
 pub mod again;
 pub mod api;
+pub mod camera;
 pub mod coming_in;
 pub mod cookies;
 pub mod crop;
@@ -32,5 +33,6 @@ pub mod sound;
 pub mod status;
 pub mod tiles;
 pub mod view;
+pub mod voice;
 
 pub use url::Url;
