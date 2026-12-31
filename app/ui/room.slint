@@ -110,7 +110,6 @@ export component RoomPage inherits Rectangle {
         };
         // The row is never under the switch, also where there's none: joining the room moves nothing.
         private property <length> row-space: max(0px, self.width - self.beside - (RoomSizes.views + Space.snug) * root.part);
-        private property <float> row-part: root.part * Watching.row-part(Watching.small.length, Watching.behinds, self.row-space);
         // Over the stage's light, which comes through it, and under what's written on it.
         PeopleBack {
             z: 1;
@@ -151,7 +150,6 @@ export component RoomPage inherits Rectangle {
             clear-tall: parent.clear-tall;
             // The box that opens for one that's taken out is over the streams there.
             only-the-box: parent.to-the-foot;
-            row-space: parent.row-space;
             row-y: previews.y + previews.height - RoomSizes.small-tall * root.part - self.y;
             waits: Watching.brought != "";
             waits-for: Watching.many ? @tr("Add {} to multiview", previews.over-name) : @tr("Watch side by side with {}", previews.over-name);
@@ -221,8 +219,8 @@ export component RoomPage inherits Rectangle {
         // Let go nowhere, it goes home.
         if stage.flies >= 0: flying := FadesIn {
             pure function between(here: length, home: length) -> length { here + (home - here) * stage.homeward }
-            private property <length> small-wide: RoomSizes.small-wide * previews.part;
-            private property <length> small-tall: RoomSizes.small-tall * previews.part;
+            private property <length> small-wide: previews.one;
+            private property <length> small-tall: previews.tall;
             x: self.between(stage.taken-x - self.small-wide / 2, stage.home.x) - root.absolute-position.x;
             y: self.between(stage.taken-y - self.small-tall / 2, stage.home.y) - root.absolute-position.y;
             z: 1;
@@ -246,9 +244,10 @@ export component RoomPage inherits Rectangle {
         private property <length> tall: stage.height;
         function measure() {
             let one = Watching.tile(0, stage.width, stage.height, 0px, 0px, 0px, Watching.tile-turn);
-            Watching.sized(stage.width, stage.height, self.clear-wide, self.clear-tall, RoomSizes.small-wide * self.row-part, RoomSizes.small-tall * self.row-part, max(one.width, one.height) * Watching.corner-size, max(one.width, one.height) * 9 / 16 * Watching.corner-size);
+            Watching.sized(stage.width, stage.height, self.clear-wide, self.clear-tall, self.asks-for, self.asks-for * 9 / 16, max(one.width, one.height) * Watching.corner-size, max(one.width, one.height) * 9 / 16 * Watching.corner-size);
         }
         private property <length> clear: self.clear-wide;
+        private property <length> asks-for: previews.asks-for;
         private property <float> corner-size: Watching.corner-size;
         // A window that goes to a screen with another scale is as big as before in this measure, and not in points.
         private property <float> scale: 1px / 1phx; // own value: how many of the screen's points one is
@@ -275,7 +274,7 @@ export component RoomPage inherits Rectangle {
         changed tall => { self.measure(); }
         changed clear => { self.measure(); }
         changed corner-size => { self.measure(); }
-        changed row-part => { self.measure(); }
+        changed asks-for => { self.measure(); }
         changed scale => {
             self.measure();
             self.measure-place();
