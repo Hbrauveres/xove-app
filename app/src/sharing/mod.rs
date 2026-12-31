@@ -329,7 +329,9 @@ impl Desk {
             let Some(window) = here.upgrade() else { return };
             let (choice, sound) = (chosen(&window), chosen_sound(&window));
             if let Some(source) = source(&Sharing::get(&window).get_chosen()) {
-                desk.keep(choice, sound);
+                // One that isn't offered was chosen by nobody.
+                let offered = Sharing::get(&window).get_has_sound();
+                desk.keep(choice, if offered { sound } else { desk.kept().sound });
                 let _ = desk.asks.send(Ask::Share(source, choice, sound));
             }
         });
@@ -652,7 +654,8 @@ mod tests {
     #[test]
     fn a_sound_that_isnt_offered_is_never_asked_for() {
         let window = in_a_room();
-        let (desk, mut asked) = desk(None);
+        let folder = tempfile::tempdir().unwrap();
+        let (desk, mut asked) = desk(Some(folder.path().to_owned()));
         desk.listen(&window);
         Sharing::get(&window).on_opened(|| {});
         press(&window, "Share my screen");
@@ -667,6 +670,7 @@ mod tests {
             asked.try_recv(),
             Ok(Ask::Share(_, _, Sound { on: false }))
         ));
+        assert!(desk.kept().sound.on, "nobody turned it off");
     }
 
     #[test]
