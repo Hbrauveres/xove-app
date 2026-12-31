@@ -240,7 +240,10 @@ fn changes(there: &There) {
 fn a_change_i_cancelled_isnt_there_the_next_time() {
     let there = There::new();
     let live = Choice::default();
-    show(&there.window, Stand::Live(Source::Window(WindowId(1)), live, Sound::default()));
+    show(
+        &there.window,
+        Stand::Live(Source::Window(WindowId(1)), live, Sound::default()),
+    );
     settle();
     changes(&there);
     there.lists(2);
