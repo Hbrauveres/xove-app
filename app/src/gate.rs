@@ -1157,7 +1157,7 @@ pub mod tests {
             window.invoke_go("OTHER".into(), SettingsPage::None);
             window.invoke_go("OTHER".into(), SettingsPage::Invites);
             assert_eq!((screen.get_asks().row_count(), screen.get_link()), (0, "".into()));
-            assert!(!there(window, "Nobody is waiting."), "it is not known yet");
+            assert!(!there(window, "No one is waiting."), "it is not known yet");
             until("it says so", || !screen.get_not_read().is_empty()).await;
             let _ = slint::quit_event_loop();
         };

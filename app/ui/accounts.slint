@@ -37,6 +37,7 @@ export component AddAccount inherits VerticalLayout {
             on: root.network == index;
             // One of each.
             off: !root.ready || MyProfile.taken[index];
+            why: MyProfile.taken[index] ? @tr("Already added") : "";
             clicked => {
                 root.network = index;
                 there.focus();

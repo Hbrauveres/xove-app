@@ -4,6 +4,7 @@ import { Colours, Motion, Sizes, Space, Type } from "tokens.slint";
 import { Initials } from "faces.slint";
 import { Icon } from "icon.slint";
 import { Icons, Shape } from "icons.slint";
+import { LongName } from "long-name.slint";
 import { Mark } from "motion.slint";
 import { OpensAt, Popover } from "popover.slint";
 import { Keyboard } from "press.slint";
@@ -221,7 +222,7 @@ component Rows inherits VerticalLayout {
             width: parent.width - self.x - Space.normal * App.part;
             height: Sizes.face * App.part;
             alignment: center;
-            Words { text: root.person; style: Type.sized(Type.field-strong, App.part); overflow: elide; }
+            LongName { text: root.person; style: Type.sized(Type.field-strong, App.part); alone: true; }
             if root.person-code != "": Words { text: root.person-code; style: Type.sized(Type.code, App.part); color: Colours.text-muted; }
         }
     }

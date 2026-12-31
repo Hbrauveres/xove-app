@@ -151,7 +151,7 @@ export component RoomPage inherits Rectangle {
             row-space: parent.row-space;
             row-y: previews.y + previews.height - RoomSizes.small-tall * root.part - self.y;
             waits: Watching.brought != "";
-            waits-for: Watching.many ? @tr("Add {} to multi-view", previews.over-name) : @tr("Watch side by side with {}", previews.over-name);
+            waits-for: Watching.many ? @tr("Add {} to multiview", previews.over-name) : @tr("Watch side by side with {}", previews.over-name);
         }
         NextPlaces {
             z: 1;

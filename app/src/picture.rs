@@ -22,9 +22,9 @@ use xove_core::{
 };
 use xove_design::{Picture, ToastLine};
 
-const NOT_SAVED: &str = "Couldn't save the image. Try again.";
-const NOT_REMOVED: &str = "Couldn't remove the image. Try again.";
-const NOT_LOADED: &str = "Couldn't load the image. Try again.";
+const NOT_SAVED: &str = "Couldn't save the picture. Try again.";
+const NOT_REMOVED: &str = "Couldn't remove the picture. Try again.";
+const NOT_LOADED: &str = "Couldn't load the picture. Try again.";
 /// Where the photo came from, so it's sent only once.
 #[derive(Clone)]
 enum From {

@@ -394,3 +394,92 @@ fn a_dialogs_icon_button_shows_its_name_over_the_dialog() {
     (0..8).for_each(|_| open.wait(250));
     assert!(hint(&open).is_none());
 }
+
+/// With the mouse at rest on it, what shows.
+fn rests(open: &Open, name: &str) -> String {
+    open.send(WindowEvent::PointerMoved {
+        position: LogicalPosition::new(1.0, 700.0),
+    });
+    open.send(WindowEvent::PointerMoved {
+        position: open.at(name, 0.5, 0.5),
+    });
+    open.wait(600);
+    open.window.get_hinted().into()
+}
+
+#[test]
+fn what_is_off_still_says_why_and_does_nothing() {
+    let open = Open::new();
+    for (name, on, off) in [
+        ("Save", "", "Waiting for the room"),
+        ("Steam", "", "Already added"),
+    ] {
+        open.window.set_off(false);
+        assert_eq!(rests(&open, name), on, "{name}");
+        assert_eq!(open.piece(name).accessible_description().unwrap_or_default(), "");
+        open.window.set_off(true);
+        assert_eq!(rests(&open, name), off, "{name}");
+        assert_eq!(open.piece(name).accessible_description().unwrap(), off);
+        open.did.take();
+        open.click(name);
+        assert!(open.did.borrow().is_empty(), "{name} did something");
+    }
+}
+
+#[test]
+fn a_name_is_about_20_characters_and_whole_in_a_hint_only_when_its_cut() {
+    let open = Open::new();
+    assert_eq!(rests(&open, "Name"), "");
+    let long = "Maximiliana Aparecida dos Santos Albuquerque";
+    open.window.set_person(long.into());
+    open.settle();
+    // On the words, and not on the empty rest of its place.
+    let words = LogicalPosition::new(60.0, 450.0);
+    open.send(WindowEvent::PointerMoved { position: words });
+    open.wait(600);
+    assert_eq!(open.window.get_hinted(), long);
+    let past = LogicalPosition::new(400.0, 450.0);
+    open.send(WindowEvent::PointerMoved { position: past });
+    open.wait(600);
+    assert_eq!(open.window.get_hinted(), "");
+    open.window.set_person("Rafael Souza".into());
+    open.settle();
+    assert_eq!(rests(&open, "Name"), "");
+    assert_eq!(rests(&open, "Name with less room"), "Rafael Souza");
+}
+
+#[test]
+fn a_choice_says_what_each_of_its_words_is_for() {
+    let open = Open::new();
+    for (word, about) in [("Smooth", "For motion"), ("Sharp", "For text")] {
+        assert_eq!(rests(&open, word), about);
+        assert_eq!(open.piece(word).accessible_description().unwrap(), about);
+    }
+}
+
+#[test]
+fn a_plus_among_pictures_says_what_it_adds() {
+    let open = Open::new();
+    assert_eq!(rests(&open, "Add a new picture"), "Add a new picture");
+}
+
+#[test]
+fn a_list_on_its_way_says_so_only_when_its_late() {
+    let open = Open::new();
+    let says = || {
+        ElementHandle::find_by_accessible_label(&open.window, "Loading")
+            .any(|words| words.size().height > 0.0 && words.computed_opacity() > 0.0)
+    };
+    open.window.set_waits(true);
+    open.wait(300);
+    assert!(!says(), "too soon");
+    (0..4).for_each(|_| open.wait(200));
+    assert!(says());
+    open.window.set_waits(false);
+    (0..4).for_each(|_| open.wait(200));
+    assert!(!says());
+    // The next time it waits again.
+    open.window.set_waits(true);
+    open.wait(300);
+    assert!(!says());
+}

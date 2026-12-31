@@ -1,15 +1,16 @@
 //! Bringing people into the open room: its invites, its link, and who asks to join.
 use crate::{
-    AppWindow, AskRow, InviteRow, Invites, RoomSettings, Scene, SettingsPage,
+    AppWindow, AskRow, InviteRow, Invites, RoomSettings, Scene, SettingsPage, clock,
     join::words,
     person::{initials, tag},
     pictures::{Pictures, Read},
     rows::{Row, and_who_leaves, arrange, made_here},
 };
-use slint::{ComponentHandle, Global, ModelRc, VecModel, Weak};
+use slint::{ComponentHandle, Global, ModelRc, Timer, TimerMode, VecModel, Weak};
 use std::{
     cell::{Cell, RefCell},
     rc::Rc,
+    time::Duration,
 };
 use tokio::{
     runtime::Handle,
@@ -28,6 +29,7 @@ use xove_design::ToastLine;
 const NOT_DONE: &str = "Couldn't reach Xovê. Try again.";
 const MADE: &str = "Invite created. Its link is in the room's settings.";
 const NOT_READ: &str = "Couldn't load the invites.";
+const MINUTE: Duration = Duration::from_secs(60);
 const LASTS: [Lasts; 3] = [Lasts::Hour, Lasts::Day, Lasts::Week];
 
 /// Everything here is on the window's thread. The API is asked on `work`.
@@ -96,7 +98,11 @@ fn ways(
     let here = ways.clone();
     screen.on_begin(move || here.begin());
     let here = ways.clone();
-    screen.on_read(move || here.later(Ways::read));
+    screen.on_read(move || {
+        // Now, and not when the asking starts: a second press comes sooner.
+        here.screen(|screen| screen.set_reading(true));
+        here.later(Ways::read);
+    });
     let here = ways.clone();
     screen.on_make(move |lasts| {
         let lasts = LASTS[usize::try_from(lasts).unwrap_or(1).min(2)];
@@ -178,7 +184,10 @@ impl Ways {
         self.lists.room.replace(Code::default());
         self.starts_empty();
         self.lets_go();
-        self.screen(|screen| screen.set_known(false));
+        self.screen(|screen| {
+            screen.set_known(false);
+            screen.set_reading(false);
+        });
     }
 
     /// For the open room, with nothing left from another or from before.
@@ -278,12 +287,17 @@ impl Ways {
     async fn read(self) {
         let turn = self.lists.turn.get() + 1;
         self.lists.turn.set(turn);
+        self.screen(|screen| screen.set_reading(true));
         let room = self.room();
         let asked = room.clone();
         let answer = self
             .ask(async move |api| tokio::try_join!(api.askers(&asked), api.invites(&asked)))
             .await;
-        if turn != self.lists.turn.get() || self.room() != room || !self.on_its_page() {
+        if turn != self.lists.turn.get() {
+            return;
+        }
+        self.screen(|screen| screen.set_reading(false));
+        if self.room() != room || !self.on_its_page() {
             return;
         }
         match answer {
@@ -335,6 +349,7 @@ impl Ways {
             .filter_map(|who| who.picture.as_ref());
         let shown = asks.iter().filter_map(|one| one.picture.as_ref()).chain(named);
         faces.read(shown, &self.work, &self.api, &self.lists.tell);
+        let ahead = clock::ahead();
         let ask = |one: &Asker| AskRow {
             code: one.code.as_str().into(),
             name: one.name.as_str().into(),
@@ -343,7 +358,7 @@ impl Ways {
             picture: faces.get(one.picture.as_ref()),
             // On the one line it has here.
             message: one_line(one.message.as_deref().unwrap_or_default()).into(),
-            since: since::until_now(one.at).into(),
+            since: since::until_now(one.at, ahead).into(),
             leaves: false,
         };
         let window = self.window.upgrade();
@@ -372,7 +387,7 @@ impl Ways {
                 by_picture: face(&one.by),
                 by: by.into(),
                 says: match (one.state, one.used_at) {
-                    (State::Used, Some(at)) => since::until_now(at),
+                    (State::Used, Some(at)) => since::until_now(at, ahead),
                     (State::Waiting, _) => "Waiting for an admin".into(),
                     _ => format!("Expires in {}", since::left_from_now(one.ends_at)),
                 }
@@ -393,6 +408,13 @@ impl Ways {
 
     async fn follow(self, mut news: watch::Receiver<Now>, mut read: mpsc::UnboundedReceiver<Read>) {
         let (mut link, mut seen, mut who) = (Link::Connecting, (0, 0), None);
+        // "5 minutes ago" is another number by then.
+        let (minutes, here) = (Timer::default(), self.clone());
+        minutes.start(TimerMode::Repeated, MINUTE, move || {
+            if here.on_its_page() {
+                here.show();
+            }
+        });
         loop {
             let now = news.borrow_and_update().clone();
             let me = now.me.as_ref().map(|me| me.code.clone());

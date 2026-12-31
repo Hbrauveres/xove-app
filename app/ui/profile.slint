@@ -92,7 +92,7 @@ export component ProfileForm inherits VerticalLayout {
             }
             banner := ColumnTile {
                 name: @tr("Banner");
-                says: MyProfile.banner-kind == BannerKind.image ? @tr("Your image")
+                says: MyProfile.banner-kind == BannerKind.image ? @tr("Your picture")
                     : MyProfile.banner-kind == BannerKind.colours ? @tr("Your colours") : @tr("From your code");
                 chosen: MyProfile.banner-kind != BannerKind.code;
                 picture: root.person.banner;

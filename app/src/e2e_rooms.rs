@@ -1,5 +1,5 @@
 use crate::{
-    AppWindow, AskRow, Gate, GateStep, InviteRow, Invites, Member, NewRoom, RailRoom, RoomPicture,
+    AppWindow, AskRow, Gate, GateStep, Hinting, InviteRow, Invites, Member, NewRoom, RailRoom, RoomPicture,
     RoomSettings, Scene, SettingsPage, Sharing, Showing, Squares, Toasts, codes, gate, invites,
     made_up::{self, Answer, pause, until},
     pictures::Pictures,
@@ -1291,4 +1291,150 @@ fn a_picture_that_fails_after_a_link_closed_its_dialog_is_still_said() {
             });
         },
     );
+}
+
+#[test]
+fn revoking_an_invite_asks_first() {
+    let xove = Xove::new(vec![mine("ONE", Role::Owner)]);
+    let screen = Invites::get(&xove.window);
+    let revoked = Rc::new(std::cell::RefCell::new(Vec::new()));
+    let said = revoked.clone();
+    screen.on_revoke(move |id| said.borrow_mut().push(id.to_string()));
+    let row = |id: &str, code: &str| InviteRow {
+        id: id.into(),
+        code: code.into(),
+        by: "Ana".into(),
+        ..Default::default()
+    };
+    screen.set_known(true);
+    let rows = vec![row("1", "K7Q2-PX9M"), row("2", "")];
+    screen.set_unused(ModelRc::new(VecModel::from(rows)));
+    xove.goes("ONE", SettingsPage::Invites);
+    for (button, title, id) in [
+        ("Revoke K7Q2-PX9M", "Revoke K7Q2-PX9M?", "1"),
+        ("Revoke an invite by Ana", "Revoke an invite by Ana?", "2"),
+    ] {
+        xove.press(button);
+        assert!(xove.there(title) && revoked.borrow().is_empty(), "{title}");
+        // The keyboard starts on what does nothing.
+        xove.key(Key::Return);
+        assert!(!xove.there(title) && revoked.borrow().is_empty(), "{title}");
+        xove.press(button);
+        xove.press("Revoke");
+        assert_eq!(revoked.take(), [id]);
+        assert!(!xove.there(title));
+    }
+}
+
+#[test]
+fn a_list_of_a_room_thats_on_its_way_isnt_an_empty_page() {
+    let xove = Xove::new(vec![mine("ONE", Role::Owner)]);
+    let (screen, settings) = (Invites::get(&xove.window), RoomSettings::get(&xove.window));
+    screen.set_known(false);
+    settings.set_members(ModelRc::default());
+    for page in [SettingsPage::Members, SettingsPage::Invites] {
+        xove.goes("ONE", page);
+        settle();
+        assert!(xove.there("Loading"), "{page:?}");
+    }
+    screen.set_known(true);
+    settle();
+    assert!(!xove.there("Loading"));
+    xove.members(&[("Ana", Role::Owner)]);
+    xove.goes("ONE", SettingsPage::Members);
+    assert!(!xove.there("Loading"));
+}
+
+#[test]
+fn trying_again_waits_for_its_answer() {
+    alone("trying_again_waits_for_its_answer", || {
+        static WAITS: AtomicBool = AtomicBool::new(false);
+        let work = tokio::runtime::Runtime::new().unwrap();
+        let (api, _changes) = made_up::api(|_| {
+            while WAITS.load(SeqCst) {
+                std::thread::sleep(Duration::from_millis(5));
+            }
+            Answer::no(500)
+        });
+        let xove = alive(vec![mine("ONE", Role::Owner)]);
+        let toasts = signing::toasts(&xove.window);
+        invites::tests::listen(&xove.window, work.handle(), &api, xove.now.subscribe(), &toasts);
+        room_settings::tests::listen(&xove.window, work.handle(), &api, xove.now.subscribe(), &toasts);
+        made_up::run(async move {
+            for page in [SettingsPage::Members, SettingsPage::Invites] {
+                xove.window.invoke_go("ONE".into(), SettingsPage::None);
+                xove.window.invoke_go("ONE".into(), page);
+                until("it wasn't read", || xove.there("Try again")).await;
+                WAITS.store(true, SeqCst);
+                room_settings::tests::press(&xove.window, "Try again").await;
+                until("it says so", || xove.there("Trying again")).await;
+                assert!(xove.off("Trying again"), "{page:?}");
+                WAITS.store(false, SeqCst);
+                until("it can be asked again", || {
+                    xove.there("Try again") && !xove.off("Try again")
+                })
+                .await;
+            }
+            let _ = slint::quit_event_loop();
+        });
+    });
+}
+
+#[test]
+fn a_screen_reader_hears_what_whoever_asks_wrote_and_what_each_row_says() {
+    let xove = Xove::new(vec![mine("ONE", Role::Owner)]);
+    let screen = Invites::get(&xove.window);
+    let ask = |name: &str, message: &str| AskRow {
+        code: name.into(),
+        name: name.into(),
+        tag: "9XWT-H3NB".into(),
+        message: message.into(),
+        since: "Yesterday".into(),
+        ..Default::default()
+    };
+    screen.set_known(true);
+    let asks = vec![ask("Caio", "Rafa's friend"), ask("Gil", "")];
+    screen.set_asks(ModelRc::new(VecModel::from(asks)));
+    let about = |name: &str| {
+        all(&xove.window, name)
+            .filter_map(|one| one.accessible_description())
+            .find(|says| !says.is_empty())
+    };
+    xove.goes("ONE", SettingsPage::Invites);
+    assert_eq!(about("Caio").unwrap(), "Rafa's friend. Yesterday");
+    assert_eq!(about("Gil").unwrap(), "9XWT-H3NB. Yesterday");
+    xove.members(&[("Ana", Role::Owner)]);
+    xove.goes("ONE", SettingsPage::Members);
+    assert!(about("Ana").unwrap().contains("Owner"));
+}
+
+#[test]
+fn a_long_name_on_the_pages_of_a_room_is_cut_and_says_itself_whole() {
+    let xove = Xove::new(vec![mine("ONE", Role::Owner)]);
+    let long = "Maximiliana Aparecida dos Santos";
+    xove.members(&[(long, Role::Owner)]);
+    xove.goes("ONE", SettingsPage::Members);
+    // In its row, and not the rest of the names.
+    let row = all(&xove.window, long).next().unwrap().absolute_position().y;
+    let names: Vec<_> = ElementHandle::find_by_element_type_name(&xove.window, "LongName").collect();
+    let name = names
+        .iter()
+        .find(|name| (0.0..80.0).contains(&(name.absolute_position().y - row)))
+        .unwrap_or_else(|| {
+            let places: Vec<_> = names
+                .iter()
+                .map(|one| (one.absolute_position(), one.size()))
+                .collect();
+            panic!("row at {row}, names at {places:?}")
+        });
+    let (at, size) = (name.absolute_position(), name.size());
+    let position = LogicalPosition::new(at.x + 20.0, at.y + size.height / 2.0);
+    xove.window
+        .window()
+        .dispatch_event(WindowEvent::PointerMoved { position });
+    settle();
+    settle();
+    let hint = Hinting::get(&xove.window);
+    assert!(hint.get_on());
+    assert_eq!(hint.get_name(), long);
 }

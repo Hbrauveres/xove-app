@@ -44,7 +44,7 @@ pub fn link_line(link: Link) -> &'static str {
 
 pub fn me_line(now: &Now) -> String {
     let Some(me) = &now.me else {
-        return "Nobody yet".into();
+        return "No one yet".into();
     };
     match me.access {
         Access::Member => me.name.clone(),
@@ -190,7 +190,7 @@ mod tests {
         now.room = None;
         assert_eq!(me_line(&now), "Ana, waiting to be let in");
         assert_eq!(people_line(&now), "Unknown");
-        assert_eq!(me_line(&Now::signed_out(true)), "Nobody yet");
+        assert_eq!(me_line(&Now::signed_out(true)), "No one yet");
     }
 
     #[test]

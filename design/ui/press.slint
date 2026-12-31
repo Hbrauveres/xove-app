@@ -87,8 +87,13 @@ export component Press inherits Rectangle {
     in property <bool> leaves-the-keyboard;
     out property <bool> pointed: root.pose == Pose.pointed || (!root.off && touch.has-hover);
     out property <bool> pressed: root.pose == Pose.pressed || (!root.off && (touch.pressed || root.held));
+    // Where on it the mouse is.
+    out property <length> mouse-x: touch.mouse-x;
+    out property <length> mouse-y: touch.mouse-y;
     out property <bool> has-focus: keys.has-focus;
     out property <bool> ringed: root.pose == Pose.keyboard || (keys.has-focus && Keyboard.in-use);
+    // For its hint: the mouse or the keyboard is on it, also while it's off.
+    out property <bool> near: root.pointed || root.ringed || (root.off && rests.has-hover);
     private property <bool> held;
     // It was just let go, or put back: the click that comes with it isn't one.
     private property <bool> moved;
@@ -127,6 +132,8 @@ export component Press inherits Rectangle {
 
     forward-focus: keys;
 
+    // Off, it does nothing, and its hint still says what it is or what it waits for.
+    rests := TouchArea { enabled: root.off; }
     touch := TouchArea {
         enabled: !root.off;
         mouse-cursor: root.cursor;

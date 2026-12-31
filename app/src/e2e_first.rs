@@ -590,7 +590,7 @@ fn slow_removal(kind: Kind, works: bool, leaves: bool) -> Vec<String> {
                 .push(format!("{kind:?}: the profile says it's there: {there}"));
         }
         let said = Toasts::get(&window).get_text();
-        if (said == "Couldn't remove the image. Try again.") != (leaves && !works) {
+        if (said == "Couldn't remove the picture. Try again.") != (leaves && !works) {
             found
                 .borrow_mut()
                 .push(format!("{kind:?}: the toast says {said:?}"));
@@ -758,4 +758,24 @@ fn an_invite_that_wasnt_taken_still_says_so_under_it() {
             assert_eq!(refused_with_an_invite("NONE"), (false, String::new(), words));
         },
     );
+}
+
+#[test]
+fn a_platform_already_added_says_so() {
+    let window = opened(Showing::Profile);
+    let mine = MyProfile::get(&window);
+    let count = mine.get_taken().row_count();
+    let taken: Vec<_> = (0..count.max(1)).map(|at| at == 0).collect();
+    mine.set_taken(slint::ModelRc::new(slint::VecModel::from(taken)));
+    mine.set_view(ProfileView::Account);
+    settle();
+    let added = pieces(&window)
+        .into_iter()
+        .filter(|piece| {
+            piece
+                .accessible_description()
+                .is_some_and(|why| why == "Already added")
+        })
+        .count();
+    assert_eq!(added, 1);
 }

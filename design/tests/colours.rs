@@ -206,3 +206,15 @@ fn a_tab_opens_its_part_and_closes_the_other() {
     assert_eq!(open.window.get_tab(), 0);
     assert_eq!(open.all("Keep colour 1").len(), 1);
 }
+
+#[test]
+fn a_colours_lock_says_its_name() {
+    let open = Open::new();
+    open.window.set_keeps(true);
+    open.press(Key::Tab);
+    let lock = "Keep colour 1's place";
+    let position = open.middle(lock);
+    open.send(WindowEvent::PointerMoved { position });
+    mock_elapsed_time(Duration::from_millis(600));
+    assert_eq!(open.window.get_hinted(), lock);
+}

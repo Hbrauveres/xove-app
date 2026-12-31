@@ -2,6 +2,7 @@ import { Colours, Motion, Shades, Sizes, Space, Type } from "tokens.slint";
 import { App } from "app.slint";
 import { FaceSize, Initials } from "faces.slint";
 import { Drawing } from "icon.slint";
+import { Hint } from "hint.slint";
 import { Icons } from "icons.slint";
 import { Entry, PopMenu } from "menu.slint";
 import { FadesIn } from "motion.slint";
@@ -122,6 +123,7 @@ component Cog inherits Rectangle {
         color: root.lit ? Colours.text : Colours.text-mid;
     }
 
+    Hint { name: @tr("Settings"); near: press.near; pressed: press.pressed; }
     press := Press {
         ring-gap: -2 * Sizes.ring;
         done => { menu.open(); }
@@ -165,6 +167,7 @@ component Arrow inherits Rectangle {
         animate opacity { duration: Motion.touch; }
     }
 
+    Hint { name: root.accessible-label; near: press.near; pressed: press.pressed; }
     press := Press {
         off: root.off;
         ring-gap: -2 * Sizes.ring;

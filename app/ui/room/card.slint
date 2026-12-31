@@ -369,7 +369,7 @@ component Card inherits Rectangle {
                                             background: Colours.shade(Colours.clear-shades, add-press.pointed || roles.on, add-press.pressed);
                                         }
                                         Icon { shape: Icons.plus; size: Sizes.role-light-mark * root.part; line: Sizes.neon-mark-line; color: add-press.pointed || roles.on ? Colours.text : Colours.text-mid; }
-                                        Hint { name: roles.on ? "" : @tr("Add role"); at: HintAt.right; near: add-press.pointed || add-press.ringed; pressed: add-press.pressed; }
+                                        Hint { name: roles.on ? "" : @tr("Add role"); at: HintAt.right; near: add-press.near; pressed: add-press.pressed; }
                                         add-press := Press {
                                             off: root.card.changing;
                                             alone: Cards.inside;

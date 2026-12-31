@@ -1,6 +1,7 @@
 import { App } from "app.slint";
 import { Colours, Motion, Sizes, Space, TextStyle, Type } from "tokens.slint";
 import { Drawing } from "icon.slint";
+import { Hint, HintAt } from "hint.slint";
 import { Mark } from "motion.slint";
 import { Body, Pose, Press } from "press.slint";
 import { Words } from "words.slint";
@@ -85,6 +86,8 @@ export struct ChoicePart {
     text: string,
     // Shown when it's more than zero.
     count: int,
+    // What it's for, when its word alone doesn't say. It shows under it: over it is what the whole choice is called.
+    about: string,
 }
 
 // One of a few, all in sight. The keyboard stops once on the whole, and the arrows choose.
@@ -186,7 +189,7 @@ export component Choice inherits Rectangle {
 
             accessible-role: tab;
             accessible-label: option.text;
-            accessible-description: option.count > 0 ? option.count : "";
+            accessible-description: option.about != "" ? option.about : option.count > 0 ? option.count : "";
             accessible-enabled: !root.off;
             accessible-item-index: index;
             accessible-item-selectable: true;
@@ -213,6 +216,7 @@ export component Choice inherits Rectangle {
                 }
             }
 
+            Hint { name: option.about; at: HintAt.below; near: touch.near || (press.ringed && part.is-chosen); pressed: touch.pressed; }
             touch := Press {
                 off: root.off;
                 alone: false;

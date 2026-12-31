@@ -1,5 +1,6 @@
 // A colour of a banner: its row, with its strength, and its dot on the banner itself. A lock keeps each part of it.
 import { ColourPicker } from "colour-picker.slint";
+import { Hint } from "hint.slint";
 import { Icon } from "icon.slint";
 import { Icons } from "icons.slint";
 import { Body, Keyboard, Press, Ring } from "press.slint";
@@ -36,6 +37,7 @@ export component LockButton inherits Rectangle {
         color: root.on ? Colours.ink : press.pointed ? Colours.text : Colours.text-mid;
         transform-scale: press.scale;
     }
+    Hint { name: root.name; near: press.near; pressed: press.pressed; }
     press := Press { off: root.off; corner: root.border-radius; done => { root.clicked(); } }
 }
 

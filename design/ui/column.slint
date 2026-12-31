@@ -7,6 +7,7 @@ import { FaceSize, Initials } from "faces.slint";
 import { GoogleMark } from "google.slint";
 import { Icon } from "icon.slint";
 import { Icons } from "icons.slint";
+import { LongName } from "long-name.slint";
 import { Wordmark } from "logo.slint";
 import { Press } from "press.slint";
 import { Backdrop, MarkMood, Place, Scene, SceneBanner, SceneMark } from "scene.slint";
@@ -143,14 +144,14 @@ export component ColumnPerson inherits VerticalLayout {
     alignment: start;
     padding-bottom: Sizes.column-tag-gap * root.part;
 
-    Words {
+    LongName {
         text: root.name;
         accessible-role: AccessibleRole.text;
         accessible-label: root.name;
         style: Type.sized(Type.column-name, root.part);
         height: self.style.size * Type.column-line;
         horizontal-alignment: center;
-        overflow: elide;
+        alone: true;
     }
     Words {
         text: root.tag;
@@ -349,12 +350,13 @@ export component ColumnSignedIn inherits VerticalLayout {
             style: Type.sized(Type.column-foot, Scene.part);
             color: Colours.text-mid;
         }
-        who := Words {
+        who := LongName {
             x: before.x + before.width + line.gap;
             width: min(self.preferred-width, parent.width - before.width - line.gap);
             text: root.email;
             style: Type.sized(Type.column-foot-strong, Scene.part);
-            overflow: elide;
+            whole-place: true;
+            alone: true;
         }
     }
     HorizontalLayout {

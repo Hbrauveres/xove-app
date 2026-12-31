@@ -1,7 +1,7 @@
 //! The people of a room and my place in it, as each person would try them: from outside, joining, the queue, the column,
 //! what I hear, and what happens when something goes away midway.
 use crate::{
-    AppWindow, RailRoom, RoomPerson, Scene, Watching, made_up,
+    AppWindow, Hinting, RailRoom, RoomPerson, Scene, Watching, made_up,
     pictures::Pictures,
     room::{self, Inside, tests::now},
     rooms::tests::{press, window},
@@ -137,6 +137,26 @@ impl There {
             .collect();
         all.sort_by(|one, other| one.0.cmp(&other.0));
         all
+    }
+
+    /// What shows with the mouse at rest on it.
+    fn hint(&self, name: &str) -> String {
+        let [x, y, wide, tall] = place(&self.window, name);
+        for position in [
+            LogicalPosition::new(1000.0, 400.0),
+            LogicalPosition::new(x + wide / 2.0, y + tall / 2.0),
+        ] {
+            self.window
+                .window()
+                .dispatch_event(WindowEvent::PointerMoved { position });
+            settle();
+        }
+        let hint = Hinting::get(&self.window);
+        if hint.get_on() {
+            hint.get_name().into()
+        } else {
+            String::new()
+        }
     }
 
     fn watching(&self) -> Watching<'_> {
@@ -1016,4 +1036,20 @@ fn nothing_opens_while_a_stream_is_being_moved_and_who_leaves_takes_their_card()
         "",
         "Rafa's row is gone"
     );
+}
+
+#[test]
+fn folded_a_face_says_whose_it_is() {
+    let room = There::new();
+    room.show(&now("", &["BIA", "LEO"]));
+    assert_eq!(room.hint("Hugo, your menu"), "", "its name is beside it");
+    room.watching().invoke_set_folded(true);
+    settle();
+    assert_eq!(room.hint("Hugo, your menu"), "Hugo");
+    // Inside, their card says it. From outside no card comes.
+    let mut outside = out();
+    room.look(&mut outside, "", &["BIA"], [1, 0]);
+    room.watching().invoke_set_folded(true);
+    settle();
+    assert_eq!(room.hint("Bia"), "Bia");
 }

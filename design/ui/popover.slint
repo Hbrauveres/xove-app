@@ -2,6 +2,7 @@ import { Colours, Motion, Sizes, Space } from "tokens.slint";
 import { App } from "app.slint";
 import { Keyboard } from "press.slint";
 import { Floating, Panel } from "floating.slint";
+import { HintView } from "hint.slint";
 
 // below: under what it's in, or over it when there's no room, from its left edge or, near the window's right, to its right. beside: at its right, or its left, with an arrow to its middle. point: at a point of it.
 export enum OpensAt { below, beside, point }
@@ -219,5 +220,6 @@ export component Popover inherits Rectangle {
                 @children
             }
         }
+        HintView { in-menu: true; }
     }
 }

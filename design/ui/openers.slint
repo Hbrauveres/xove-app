@@ -2,6 +2,7 @@ import { App } from "app.slint";
 // Words that open a menu under them: a room's name, and someone's role in it.
 import { Icon } from "icon.slint";
 import { Icons } from "icons.slint";
+import { LongName } from "long-name.slint";
 import { Entry, PopMenu } from "menu.slint";
 import { Body, Press } from "press.slint";
 import { Colours, Motion, Sizes, Space, TextStyle, Type } from "tokens.slint";
@@ -29,13 +30,13 @@ export component TitleMenu inherits Rectangle {
     accessible-expanded: menu.is-open;
     accessible-action-default => { press.act(); }
 
-    words := Words {
+    words := LongName {
         x: 0;
         width: min(self.preferred-width + Sizes.line, parent.width - Sizes.icon * root.part - root.beside);
         text: root.text;
         style: root.style;
-        horizontal-alignment: left;
-        overflow: elide;
+        near: press.near;
+        pressed: press.pressed;
     }
     Icon {
         x: words.width + root.beside;

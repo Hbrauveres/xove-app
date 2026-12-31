@@ -6,6 +6,7 @@ import { CodeMark, CreateMark, LiveSign } from "home-marks.slint";
 import { Icon } from "icon.slint";
 import { Icons } from "icons.slint";
 import { UnderLight } from "light.slint";
+import { LongName } from "long-name.slint";
 import { FadesIn } from "motion.slint";
 import { Body, Keyboard, Press, Ring } from "press.slint";
 import { RailRoom, RoomFace, RoomStream } from "rail.slint";
@@ -95,6 +96,8 @@ component Faces inherits HorizontalLayout {
 // One stream of a live room: a still of it, and whose it is.
 component StreamTile inherits Rectangle {
     in property <RoomStream> stream;
+    // The mouse is on it.
+    in property <bool> near;
     private property <float> part: App.part;
     background: Colours.ground;
     clip: true;
@@ -113,7 +116,7 @@ component StreamTile inherits Rectangle {
             padding-right: self.padding-left;
             spacing: Space.small * root.part;
             VerticalLayout { alignment: center; Icon { shape: root.stream.camera ? Icons.camera : Icons.monitor; size: Sizes.icon-small * root.part; } }
-            Words { text: root.stream.name; style: Type.sized(Type.control, root.part); overflow: elide; }
+            LongName { text: root.stream.name; style: Type.sized(Type.control, root.part); near: root.near; }
         }
     }
 }
@@ -200,7 +203,7 @@ component RoomCard inherits Rectangle {
 
     // How many are in it, and the others when I'm one of them.
     private property <int> others: root.room.people - 1;
-    private property <string> who: !root.in-it ? (root.room.people == 0 ? @tr("Nobody is here") : root.room.people == 1 ? @tr("1 person is here") : @tr("{} people are here", root.room.people))
+    private property <string> who: !root.in-it ? (root.room.people == 0 ? @tr("No one is here") : root.room.people == 1 ? @tr("1 person is here") : @tr("{} people are here", root.room.people))
         : root.others <= 0 ? @tr("Only you are here") : root.others == 1 ? @tr("You and 1 other are here") : @tr("You and {} others are here", root.others);
     // The faces say who's here. Without them, words do.
     private property <string> under: root.room.about != "" ? root.room.about : root.room.faces.length > 0 || root.offline ? "" : root.who;
@@ -226,6 +229,8 @@ component RoomCard inherits Rectangle {
         clip: true;
         for stream[index] in root.room.streams: StreamTile {
             stream: stream;
+            near: press.pointed && press.mouse-x >= root.across-of(index) && press.mouse-x < root.across-of(index) + root.wide-of()
+                && press.mouse-y >= root.down-of(index) && press.mouse-y < root.down-of(index) + root.tall-of(index);
             visible: index < Sizes.home-streams && !(root.waits && (root.new-one < 0 || root.new-one == index));
             x: root.across-of(index);
             y: root.down-of(index);
@@ -245,12 +250,12 @@ component RoomCard inherits Rectangle {
         VerticalLayout {
             horizontal-stretch: 1;
             alignment: center;
-            Words {
+            LongName {
                 text: root.room.name;
                 style: Type.sized(Type.home-name, root.part);
-                color: root.offline && !root.lit ? Colours.text-muted : Colours.text;
-                horizontal-alignment: left;
-                overflow: elide;
+                ink: root.offline && !root.lit ? Colours.text-muted : Colours.text;
+                // Over its streams, theirs are said.
+                near: press.ringed || (press.pointed && press.mouse-y >= root.height - root.line);
             }
             if root.under != "": Words {
                 text: root.under;
@@ -312,12 +317,12 @@ component Said inherits Rectangle {
     private property <float> part: App.part;
     private property <length> gap: Space.tiny * root.part;
     private property <length> for-names: max(0px, root.width - did.width - root.gap - (root.where != "" ? root.gap : 0px));
-    who := Words {
+    who := LongName {
         x: 0;
         width: min(self.preferred-width, root.where == "" ? root.for-names : max(root.for-names / 2, root.for-names - there.preferred-width));
         text: root.name;
         style: Type.sized(Type.field-strong, root.part);
-        overflow: elide;
+        alone: true;
     }
     did := Words {
         x: who.width + root.gap;
@@ -327,12 +332,12 @@ component Said inherits Rectangle {
         color: Colours.text-mid;
         overflow: elide;
     }
-    there := Words {
+    there := LongName {
         x: did.x + did.width + root.gap;
         width: min(self.preferred-width, max(0px, root.for-names - who.width));
         text: root.where;
         style: Type.sized(Type.field-strong, root.part);
-        overflow: elide;
+        alone: true;
     }
 }
 

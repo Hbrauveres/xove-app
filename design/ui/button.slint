@@ -27,12 +27,18 @@ export component Button inherits Rectangle {
     in property <bool> busy;
     private property <bool> does: root.busy && root.doing != "";
     in property <bool> off;
+    // What it waits for, while it's off and nothing else on the screen says it.
+    in property <string> why;
+    // Off, a main one is dark and lights up when it can be used, instead of being a faded white.
+    in property <bool> wakes;
+    private property <bool> asleep: root.wakes && root.off;
     in property <Pose> pose;
     out property <bool> has-focus: press.has-focus;
     out property <bool> near: press.pointed || press.ringed;
     callback clicked();
 
-    private property <Shades> shades: root.kind == ButtonKind.main ? Colours.white-shades
+    private property <Shades> shades: root.asleep ? Colours.asleep-shades
+        : root.kind == ButtonKind.main ? Colours.white-shades
         : root.kind == ButtonKind.bad ? Colours.bad-shades
         : root.kind == ButtonKind.clear ? Colours.clear-shades : Colours.raised-shades;
 
@@ -43,13 +49,14 @@ export component Button inherits Rectangle {
     min-width: root.cuts ? 0px : root.widest + 2 * root.side;
     preferred-width: root.widest + 2 * root.side;
     horizontal-stretch: 0;
-    opacity: root.off ? Sizes.off : 1;
+    opacity: root.off && !root.asleep ? Sizes.off : 1;
     border-radius: self.height / 2;
     animate opacity { duration: Motion.touch; }
     forward-focus: press;
 
     accessible-role: button;
     accessible-label: root.does ? root.doing : root.name;
+    accessible-description: root.off ? root.why : "";
     accessible-enabled: !root.off;
     accessible-action-default => { press.act(); }
 
@@ -70,12 +77,14 @@ export component Button inherits Rectangle {
         horizontal-alignment: center;
         text: root.does ? root.doing : root.text;
         style: root.style;
-        color: root.kind == ButtonKind.main ? Colours.ink
+        color: root.asleep ? Colours.text-muted : root.kind == ButtonKind.main ? Colours.ink
             : root.kind == ButtonKind.bad ? Colours.on-bad : Colours.text;
+        animate color { duration: Motion.touch; }
     }
     before := Words { visible: false; text: root.text; style: root.style; }
     during := Words { visible: false; text: root.doing; style: root.style; }
 
+    Hint { name: root.off ? root.why : ""; near: press.near; }
     press := Press {
         off: root.off;
         pose: root.pose;
@@ -136,7 +145,7 @@ export component IconButton inherits Rectangle {
         color: root.kind == IconButtonKind.bad ? Colours.bad-words : Colours.text;
     }
 
-    Hint { name: root.name; near: press.pointed || press.ringed; pressed: press.pressed; }
+    Hint { name: root.name; near: press.near; pressed: press.pressed; }
     press := Press {
         off: root.off;
         pose: root.pose;
@@ -211,6 +220,7 @@ export component Dismiss inherits Rectangle {
         scale: press.scale;
     }
 
+    Hint { name: root.name; near: press.near; pressed: press.pressed; }
     press := Press {
         off: root.off;
         leaves-the-keyboard: root.leaves-the-keyboard;
