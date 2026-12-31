@@ -38,12 +38,7 @@ pub fn connect(window: &AppWindow, work: &Handle, api: &Api, core: &Core, inside
             open(&window, &code, &now);
         }
     });
-    let (asks, shown) = (core.clone(), window.as_weak());
-    window.on_exit_mine(move || {
-        if let Some(window) = shown.upgrade() {
-            asks.go_out(window.get_in_room().into());
-        }
-    });
+    leaves_mine(window, core.clone());
     let trail = arrows(window, core.now());
     let following = follow(
         core.now(),
@@ -55,6 +50,16 @@ pub fn connect(window: &AppWindow, work: &Handle, api: &Api, core: &Core, inside
         api.clone(),
     );
     slint::spawn_local(following).expect("the window's thread is this one");
+}
+
+/// Out of the room I'm in, from its bar on any other page. The page that shows can be another room's.
+fn leaves_mine(window: &AppWindow, core: Core) {
+    let shown = window.as_weak();
+    window.on_exit_mine(move || {
+        if let Some(window) = shown.upgrade() {
+            core.go_out(window.get_in_room().into());
+        }
+    });
 }
 
 /// Somewhere to be: a room by its code, and Home by nothing. A page of the room's settings is a place of its own.
@@ -822,6 +827,64 @@ pub mod tests {
     /// Everything at once, with nothing played.
     pub fn show(window: &AppWindow, model: &VecModel<RailRoom>, now: &Now, pictures: &Pictures) {
         show_with(window, model, now, pictures, |rows| rows);
+    }
+
+    #[test]
+    fn the_bar_knows_the_room_im_in_whatever_page_shows_and_leaves_that_one() {
+        let window = window();
+        let model = VecModel::default();
+        let now = Now {
+            rooms: vec![
+                MyRoom {
+                    role: Role::Owner,
+                    ..room("SOFA")
+                },
+                room("RACE"),
+            ],
+            wants: Some("SOFA".into()),
+            at: Some("SOFA".into()),
+            seat: Seat::In,
+            ..Now::default()
+        };
+        window.set_open("RACE".into());
+        show(&window, &model, &now, &Pictures::default());
+        assert_eq!(window.get_mine().code, "SOFA");
+        assert!(window.get_mine_may_invite() && window.get_mine_may_settings());
+        assert!(!window.get_may_settings(), "the one that shows isn't mine");
+
+        let work = tokio::runtime::Runtime::new().unwrap();
+        let (api, _) = crate::made_up::api(|_| crate::made_up::Answer::no(404));
+        let (core, following) = xove_core::live::start(api);
+        work.spawn(following);
+        leaves_mine(&window, core.clone());
+        let mut news = core.now();
+        let mut wants = |room: Option<&str>| {
+            let there = news.wait_for(|now| now.wants.as_deref() == room);
+            work.block_on(async {
+                tokio::time::timeout(Duration::from_secs(10), there)
+                    .await
+                    .unwrap()
+                    .unwrap();
+            });
+        };
+        core.enter("SOFA".into());
+        wants(Some("SOFA"));
+        window.invoke_exit_mine();
+        wants(None);
+
+        show(
+            &window,
+            &model,
+            &Now {
+                at: None,
+                wants: None,
+                seat: Seat::Out,
+                ..now
+            },
+            &Pictures::default(),
+        );
+        assert_eq!(window.get_mine().code, "");
+        assert!(!window.get_mine_may_invite() && !window.get_mine_may_settings());
     }
 
     #[test]

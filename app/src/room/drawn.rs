@@ -174,9 +174,9 @@ fn pictures_of_the_room() {
                 "bar-many-3",
                 "bar-more",
                 "bar-mics",
-                "bar-glide-120",
-                "bar-glide-240",
-                "bar-glide-400",
+                "glide-120",
+                "glide-240",
+                "glide-400",
                 "bar-folded",
                 "bar-folded-menu",
                 "bar-home",
@@ -395,7 +395,7 @@ fn pictures_of_the_room() {
                     }
                     "bar-many-3" => "BIA screen,LEO camera,RAFA screen,GIL screen,DAVI camera",
                     "bar-home-toast" => "BIA screen,LEO camera,RAFA screen,GIL screen",
-                    _ if name.starts_with("bar") => "",
+                    _ if name.starts_with("bar") || name.starts_with("glide") => "",
                     "pip-mine" | "away-mine" | "away-screen" => "HUGO screen,LEO camera",
                     _ if away => "BIA screen,LEO camera,BIA camera,RAFA screen",
                     "pip-tall" => "NINA screen,LEO camera",
@@ -757,6 +757,11 @@ fn pictures_of_the_room() {
                             kind: ToastKind::Bad,
                             place: 0,
                         }])));
+                        let TileAt { x, y, width, height } = window.get_pip_at();
+                        let position = slint::LogicalPosition::new(x + width * 0.4, y + height * 0.6);
+                        window
+                            .window()
+                            .dispatch_event(WindowEvent::PointerMoved { position });
                     }
                     wait(900).await;
                 }
@@ -776,12 +781,6 @@ fn pictures_of_the_room() {
                         voice.set_listed(voice.get_listed() + 1);
                     }
                     "bar-folded-menu" => press(&window, "Share a screen or a camera"),
-                    _ if name.starts_with("bar-glide") => {
-                        let after = name.rsplit('-').next().unwrap().parse().unwrap();
-                        let more = self::now("BIA screen,LEO camera,RAFA screen", people);
-                        inside.show(&window, &more, &Pictures::default());
-                        wait(after).await;
-                    }
                     "ends-near" | "ends-next" | "ends-small" => {
                         let what = match name {
                             "ends-near" => "4 more streams",
@@ -993,6 +992,10 @@ fn pictures_of_the_room() {
                     && let Ok(after) = after.parse()
                 {
                     match what {
+                        "glide" => {
+                            let more = self::now("BIA screen,LEO camera,RAFA screen", people);
+                            inside.show(&window, &more, &Pictures::default());
+                        }
                         "leaves" => crate::rooms::go_home(&window),
                         "goes" => crate::Pip::get(&window).invoke_go_out(),
                         "exits" => press(&window, "Exit picture in picture"),

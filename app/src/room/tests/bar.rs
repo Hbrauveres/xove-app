@@ -36,7 +36,8 @@ fn bar(window: &AppWindow) -> [f32; 4] {
 }
 
 fn has(room: &Watched, name: &str) -> bool {
-    held(&room.window, BAR, name).is_some_and(|piece| piece.computed_opacity() > 0.5 && piece.size().width > 0.0)
+    held(&room.window, BAR, name)
+        .is_some_and(|piece| piece.computed_opacity() > 0.5 && piece.size().width > 0.0)
 }
 
 fn there(room: &Watched) -> bool {
@@ -146,7 +147,10 @@ fn over_the_one_thats_alone_it_hides_with_the_mouse_at_rest_and_never_while_its_
         assert!(there(&room), "the mouse moved");
         let at = bar(&room.window);
         assert!((middle(at)[0] - middle(stream)[0]).abs() < 1.0);
-        assert!((foot(stream) - foot(at) - 20.0 * part).abs() < 1.0, "{at:?} in {stream:?}");
+        assert!(
+            (foot(stream) - foot(at) - 20.0 * part).abs() < 1.0,
+            "{at:?} in {stream:?}"
+        );
         rests();
         assert!(!there(&room));
         for name in ["Exit room", "Mute the room", "Share my screen", "Options"] {
@@ -181,7 +185,10 @@ fn full_screen_has_it_over_the_stream_in_both_views() {
         settle();
         assert!(there(&room), "many: {many}");
         let at = bar(&room.window);
-        assert!((foot(at) - 700.0).abs() < 1.0 && (middle(at)[0] - 640.0).abs() < 1.0, "{at:?}");
+        assert!(
+            (foot(at) - 700.0).abs() < 1.0 && (middle(at)[0] - 640.0).abs() < 1.0,
+            "{at:?}"
+        );
         away(&room.window);
         rests();
         assert!(!there(&room), "many: {many}");
@@ -215,7 +222,10 @@ fn nothing_is_under_it_nor_cut_with_any_number_of_streams_folded_or_not() {
                     let line = wide[1] - 25.0 * part;
                     let at = bar(&room.window);
                     let column = among(&room.window, "RoomPage", "People in Sofá");
-                    assert!(at[0] >= column[0] + column[2] && at[0] + at[2] <= wide[0], "{what}");
+                    assert!(
+                        at[0] >= column[0] + column[2] && at[0] + at[2] <= wide[0],
+                        "{what}"
+                    );
                     let alone = count > 0 && !(many && count > 1);
                     if !alone {
                         assert!(there(&room), "always in sight: {what}");
@@ -245,7 +255,10 @@ fn nothing_is_under_it_nor_cut_with_any_number_of_streams_folded_or_not() {
                         };
                         let (there, size) = (found.absolute_position(), found.size());
                         let small = [there.x, there.y, size.width, size.height];
-                        assert!(apart(at, small) && apart(switch, small), "{small:?} {at:?} {what}");
+                        assert!(
+                            apart(at, small) && apart(switch, small),
+                            "{small:?} {at:?} {what}"
+                        );
                     }
                     if !alone {
                         assert!((at[3] - 41.67 * part).abs() < 1.0, "50 at 1920: {what}");
@@ -303,7 +316,10 @@ fn its_controls_are_the_columns_with_the_same_state_and_do_the_same() {
     }
     Sharing::get(&room.window).set_can(true);
     settle();
-    for (count, name) in ["Turn on microphone", "Turn on camera", "Share my screen"].iter().enumerate() {
+    for (count, name) in ["Turn on microphone", "Turn on camera", "Share my screen"]
+        .iter()
+        .enumerate()
+    {
         clicks(&room, name);
         settle();
         assert_eq!(times.get(), count as u32 + 1, "{name}");
@@ -324,7 +340,8 @@ fn an_arrow_opens_a_list_and_starts_nothing() {
         on,
         ..Default::default()
     };
-    let rows = |names: [&str; 2]| ModelRc::new(VecModel::from(vec![row(names[0], true), row(names[1], false)]));
+    let rows =
+        |names: [&str; 2]| ModelRc::new(VecModel::from(vec![row(names[0], true), row(names[1], false)]));
     let voice = Voice::get(&room.window);
     voice.set_microphones(rows(["Desk microphone", "Headset"]));
     let weak = room.window.as_weak();
@@ -414,7 +431,9 @@ fn moving(streams: &str) -> Watched {
 }
 
 fn flying(room: &Watched) -> Vec<[f32; 4]> {
-    let two = ElementQuery::from_root(&room.window).match_inherits("Flies").find_all();
+    let two = ElementQuery::from_root(&room.window)
+        .match_inherits("Flies")
+        .find_all();
     two.iter()
         .map(|one| {
             let (at, size) = (one.absolute_position(), one.size());
@@ -433,7 +452,10 @@ fn my_camera_and_my_share_glide_to_it_when_someone_shares_and_back_when_nobody_d
     passes(30);
     let start = flying(&room);
     assert_eq!(start.len(), 2);
-    assert!((start[0][1] - camera[1]).abs() < 60.0 && (start[1][1] - share[1]).abs() < 60.0, "{start:?}");
+    assert!(
+        (start[0][1] - camera[1]).abs() < 60.0 && (start[1][1] - share[1]).abs() < 60.0,
+        "{start:?}"
+    );
     passes(200);
     let half = flying(&room);
     assert!(half[0][1] > start[0][1] + 30.0 && there(&room), "{half:?}");
@@ -460,7 +482,12 @@ fn my_camera_and_my_share_glide_to_it_when_someone_shares_and_back_when_nobody_d
     assert!((back[0][1] - bar[1]).abs() < 60.0, "{back:?} from {bar:?}");
     passes(900);
     assert!(flying(&room).is_empty() && !has(&room, "Turn on camera"));
-    assert!(held(&room.window, "StageWords", "Turn on camera").unwrap().computed_opacity() > 0.9);
+    assert!(
+        held(&room.window, "StageWords", "Turn on camera")
+            .unwrap()
+            .computed_opacity()
+            > 0.9
+    );
     assert_eq!(times.get(), 1, "going there and back starts nothing");
 }
 
@@ -519,7 +546,10 @@ fn folded_i_am_among_the_others_and_one_button_has_my_screen_and_my_camera() {
             .collect();
         assert_eq!(found.len(), 1, "{name}");
         let (at, size) = (found[0].absolute_position(), found[0].size());
-        assert!(at.x > within(share)[0] && at.y + size.height <= 720.0, "beside it");
+        assert!(
+            at.x > within(share)[0] && at.y + size.height <= 720.0,
+            "beside it"
+        );
         found[0].invoke_accessible_default_action();
         settle();
     };
@@ -544,7 +574,10 @@ fn folded_i_am_among_the_others_and_one_button_has_my_screen_and_my_camera() {
     watching.invoke_set_folded(false);
     settle();
     let me = within("Hugo, your menu");
-    assert!(me[1] > 600.0 && held(&room.window, "PeopleColumn", share).is_none(), "unfolded it's as it was");
+    assert!(
+        me[1] > 600.0 && held(&room.window, "PeopleColumn", share).is_none(),
+        "unfolded it's as it was"
+    );
 }
 
 #[test]
@@ -554,7 +587,13 @@ fn it_follows_me_to_home_with_the_rooms_name_which_goes_back() {
     assert!(!room.says("Back to Sofá"), "not in the room itself");
     home(&room);
     // Nobody shares, and there's no middle of a stage here.
-    for name in ["Back to Sofá", "Turn on microphone", "Turn on camera", "Share my screen", "Options"] {
+    for name in [
+        "Back to Sofá",
+        "Turn on microphone",
+        "Turn on camera",
+        "Share my screen",
+        "Options",
+    ] {
         assert!(has(&room, name), "{name}");
     }
     rests();
@@ -604,7 +643,11 @@ fn what_it_opens_from_another_page_is_of_the_room_im_in() {
     option("Invite people");
     assert_eq!(room.window.get_open(), "SOFA");
     assert_eq!(RoomSettings::get(&room.window).get_page(), SettingsPage::None);
-    assert!(room.says("Invite people to Sofá") || held(&room.window, "InvitePanel", "Create an invite").is_some() || Floating::get(&room.window).get_menu_open());
+    assert!(
+        room.says("Invite people to Sofá")
+            || held(&room.window, "InvitePanel", "Create an invite").is_some()
+            || Floating::get(&room.window).get_menu_open()
+    );
     // A member who may do neither has nothing to open there.
     now.rooms[0].role = Role::Member;
     news(&room, &now);
@@ -640,7 +683,10 @@ fn list_ends(room: &Watched) -> f32 {
         .match_inherits("Scrolls")
         .find_all();
     let left = |one: &ElementHandle| one.absolute_position().x;
-    let list = lists.iter().min_by(|one, other| left(one).total_cmp(&left(other))).unwrap();
+    let list = lists
+        .iter()
+        .min_by(|one, other| left(one).total_cmp(&left(other)))
+        .unwrap();
     list.absolute_position().y + list.size().height
 }
 
@@ -654,11 +700,17 @@ fn on_home_every_room_is_seen_whole_over_it_and_its_clear_of_activity() {
             let part = size(&room, wide);
             let at = bar(&room.window);
             let activity = place(&room.window, "Activity");
-            assert!(at[0] >= 76.0 * part && at[0] + at[2] <= activity[0], "{at:?} {activity:?}");
+            assert!(
+                at[0] >= 76.0 * part && at[0] + at[2] <= activity[0],
+                "{at:?} {activity:?}"
+            );
             assert!(foot(activity) > at[1], "Activity is as tall as ever");
             assert!(foot(at) <= wide[1] - 20.0 * part);
             let ends = list_ends(&room);
-            assert!((at[1] - ends - 12.0 * part).abs() < 1.0, "{ends} and {at:?}: 14 at 1920");
+            assert!(
+                (at[1] - ends - 12.0 * part).abs() < 1.0,
+                "{ends} and {at:?}: 14 at 1920"
+            );
             let position = slint::LogicalPosition::new(400.0, 400.0);
             let scroll = |delta_y| {
                 let window = room.window.window();
@@ -670,9 +722,18 @@ fn on_home_every_room_is_seen_whole_over_it_and_its_clear_of_activity() {
                 settle();
             };
             scroll(-9000.0);
-            let last = (0..others).map(|at| place(&room.window, &format!("Open ROOM{at:02}")));
+            let shown = |at| {
+                ElementHandle::find_by_accessible_label(&room.window, &format!("Open ROOM{at:02}")).next()
+            };
+            let last = (0..others).filter_map(shown).map(|one| {
+                let (there, size) = (one.absolute_position(), one.size());
+                [there.x, there.y, size.width, size.height]
+            });
             let last = last.fold(0.0_f32, |far, one| far.max(foot(one)));
-            assert!(last <= ends + 0.5 && last > ends - 60.0 * part, "{last} in {ends}");
+            assert!(
+                last <= ends + 0.5 && last > ends - 60.0 * part,
+                "{last} in {ends}"
+            );
             scroll(9000.0);
         }
         press(&room.window, &format!("Back to {name}"));
@@ -709,8 +770,15 @@ fn toast(room: &Watched) {
 }
 
 fn toast_at(room: &Watched) -> [f32; 4] {
-    let view = ElementQuery::from_root(&room.window).match_inherits("ToastView").find_first().unwrap();
-    let card = view.query_descendants().match_inherits("Card").find_first().unwrap();
+    let view = ElementQuery::from_root(&room.window)
+        .match_inherits("ToastView")
+        .find_first()
+        .unwrap();
+    let card = view
+        .query_descendants()
+        .match_inherits("Card")
+        .find_first()
+        .unwrap();
     let (at, size) = (card.absolute_position(), card.size());
     [at.x, at.y, size.width, size.height]
 }
@@ -725,7 +793,10 @@ fn a_line_that_comes_stands_over_it_wherever_it_is() {
         let part = size(&room, wide);
         let over = |what: &str| {
             let (line, at) = (toast_at(&room), bar(&room.window));
-            assert!((at[1] - foot(line) - 12.0 * part).abs() < 1.0, "{what}: {line:?} over {at:?}");
+            assert!(
+                (at[1] - foot(line) - 12.0 * part).abs() < 1.0,
+                "{what}: {line:?} over {at:?}"
+            );
         };
         room.window.set_open("SOFA".into());
         settle();
@@ -753,7 +824,10 @@ fn a_line_that_comes_stands_over_it_wherever_it_is() {
         watching.invoke_show_many(false);
         points(&room, [700.0, 300.0]);
         settle();
-        assert!(apart(toast_at(&room), bar(&room.window)), "over the one that's alone");
+        assert!(
+            apart(toast_at(&room), bar(&room.window)),
+            "over the one that's alone"
+        );
         room.show(&now("", &PEOPLE));
     }
 }
@@ -768,7 +842,12 @@ fn with_no_bar_a_line_is_where_it_always_was() {
 #[test]
 fn the_small_picture_never_rests_on_it() {
     let room = there_in(&ALL[..4].join(","));
-    everywhere(&room, &ALL[..4].join(","), "Friday games and movies with everyone", 13);
+    everywhere(
+        &room,
+        &ALL[..4].join(","),
+        "Friday games and movies with everyone",
+        13,
+    );
     home(&room);
     let small = |window: &AppWindow| {
         let at = window.get_pip_at();
@@ -778,7 +857,10 @@ fn the_small_picture_never_rests_on_it() {
     assert!(small(&room.window)[2] > 100.0);
     for wide in SIZES {
         size(&room, wide);
-        assert!(apart(small(&room.window), bar(&room.window)), "where it first goes");
+        assert!(
+            apart(small(&room.window), bar(&room.window)),
+            "where it first goes"
+        );
         // Kept from before.
         for across in [0.0, 0.2, 0.4, 0.6, 0.8, 1.0] {
             for down in [0.0, 0.5, 0.9, 1.0] {
@@ -821,7 +903,13 @@ fn the_small_picture_never_rests_on_it() {
         button,
     });
     for part in [0.2, 0.5, 0.8, 1.0] {
-        points(&room, [grab[0] + (to[0] - grab[0]) * part, grab[1] + (to[1] - grab[1]) * part]);
+        points(
+            &room,
+            [
+                grab[0] + (to[0] - grab[0]) * part,
+                grab[1] + (to[1] - grab[1]) * part,
+            ],
+        );
         settle();
     }
     let held = small(&room.window);
@@ -833,9 +921,15 @@ fn the_small_picture_never_rests_on_it() {
     settle();
     let landed = small(&room.window);
     assert!(apart(landed, bar(&room.window)), "{landed:?}");
-    assert!((landed[0] - held[0]).abs() < 1.0 || (landed[1] - held[1]).abs() < 1.0, "one way");
+    assert!(
+        (landed[0] - held[0]).abs() < 1.0 || (landed[1] - held[1]).abs() < 1.0,
+        "one way"
+    );
     size(&room, SIZES[0]);
-    assert!(apart(small(&room.window), bar(&room.window)), "in a smaller window");
+    assert!(
+        apart(small(&room.window), bar(&room.window)),
+        "in a smaller window"
+    );
 }
 
 #[test]
@@ -854,7 +948,11 @@ fn nothing_of_a_rooms_settings_ends_under_it() {
         for name in ["Save", "Cancel", "Delete the room"] {
             assert!(apart(place(&room.window, name), at), "{name}");
         }
-        for page in [SettingsPage::General, SettingsPage::Members, SettingsPage::Invites] {
+        for page in [
+            SettingsPage::General,
+            SettingsPage::Members,
+            SettingsPage::Invites,
+        ] {
             settings.set_page(page);
             settle();
             let lists = ElementQuery::from_root(&room.window)
@@ -911,7 +1009,10 @@ fn a_long_name_goes_by_once_and_again_under_the_mouse_and_a_short_one_never() {
     crate::Scene::get(&room.window).set_still(true);
     points(&room, middle(button));
     assert_eq!(far(&room), 0.0);
-    assert_eq!(crate::Hinting::get(&room.window).get_name(), format!("Back to {name}"));
+    assert_eq!(
+        crate::Hinting::get(&room.window).get_name(),
+        format!("Back to {name}")
+    );
     crate::Scene::get(&room.window).set_still(false);
     away(&room.window);
     everywhere(&room, "", "Sofá", 3);
