@@ -52,6 +52,7 @@ mod saved;
 mod settings;
 mod sharing;
 mod signing;
+mod sleep;
 mod streams;
 mod trail;
 mod video;
@@ -278,6 +279,10 @@ fn app(
 
     let work = tokio::runtime::Runtime::new()?;
     work.spawn(following);
+    let sleeps = core.clone();
+    if let Err(error) = sleep::follow(move || sleeps.slept()) {
+        eprintln!("Windows won't say when the PC sleeps: {error}");
+    }
     work.spawn(show_now(core.now(), window.as_weak()));
     let shown = window.as_weak();
     let (desk, to_do, signing) = sign_in::start(api.clone(), core.clone(), mine.scheme.into());

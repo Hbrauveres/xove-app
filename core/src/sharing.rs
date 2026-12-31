@@ -2,13 +2,14 @@
 //! `share`; every rule is here, so it's tested without them.
 use crate::{
     api::{Api, PATIENCE, Problem, answered, read},
+    now::{Link, Now},
     recording::Heard,
-    room::Kind,
+    room::{Code, Kind},
 };
-use reqwest::Method;
+use reqwest::{Method, StatusCode};
 use serde::{Deserialize, Serialize};
 use serde_json::json;
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 /// The tracks a screen is sent as. Who watches it large takes the first, and previews the other one.
 pub const MAIN: &str = "screen";
@@ -423,6 +424,107 @@ pub const TRIES: [Duration; 6] = [
     Duration::from_secs(4),
 ];
 
+/// What a share is tied to: my seat in this room, a PC that stays awake, and someone who can receive it.
+#[derive(Clone, Debug)]
+pub struct Tie {
+    /// None with a test's token.
+    room: Option<Code>,
+    slept: u32,
+    /// Since when nothing of it leaves this PC.
+    cut: Option<Instant>,
+}
+
+/// Why a share is over with nobody pressing Stop.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Over {
+    /// I went out of the room, or another Xovê of mine is the one in use.
+    Left,
+    /// I still want to be in the room, and may think I'm still seen there: it's said.
+    Slept,
+    NoSeat,
+    Cut,
+}
+
+impl Over {
+    pub fn is_said(self) -> bool {
+        self != Self::Left
+    }
+
+    /// For the log.
+    pub fn why(self) -> &'static str {
+        match self {
+            Self::Left => "the room was left",
+            Self::Slept => "the PC slept",
+            Self::NoSeat => "there was no seat after a cut",
+            Self::Cut => "nobody could receive it for too long",
+        }
+    }
+}
+
+impl Tie {
+    /// A share goes on after a cut shorter than this. After a longer one the person may have forgotten it.
+    const LONGEST_CUT: Duration = Duration::from_secs(2 * 60);
+
+    /// As things are when the person presses Share.
+    pub fn new(room: Option<Code>, now: &Now) -> Self {
+        Self {
+            room,
+            slept: now.slept,
+            cut: None,
+        }
+    }
+
+    pub fn room(&self) -> Option<&Code> {
+        self.room.as_ref()
+    }
+
+    /// Whether the news end it. A cut doesn't: my seat shows as mine until the API says otherwise.
+    pub fn ends(&self, now: &Now) -> Option<Over> {
+        let room = self.room.as_ref()?;
+        if now.wants.as_ref() != Some(room) || now.leaving.as_ref() == Some(room) {
+            Some(Over::Left)
+        } else if now.slept != self.slept {
+            Some(Over::Slept)
+        } else {
+            (now.seated_in() != Some(room)).then_some(Over::NoSeat)
+        }
+    }
+
+    /// Looked at once a second: whether the video server receives it. The clock counts the time asleep too.
+    pub fn received(&mut self, yes: bool, at: Instant) -> Option<Over> {
+        if yes {
+            self.cut = None;
+            return None;
+        }
+        let since = *self.cut.get_or_insert(at);
+        (at.duration_since(since) >= Self::LONGEST_CUT).then_some(Over::Cut)
+    }
+
+    /// Whether the API can be told of it now. After it restarts it knows no seat of mine until I'm back in.
+    pub fn can_be_told(&self, now: &Now) -> bool {
+        self.room.is_none() || (now.link == Link::Live && !now.unconfirmed)
+    }
+}
+
+/// Why the API doesn't show a share.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum NotShown {
+    /// Every place is taken, in its words. Asking again doesn't help.
+    Full(String),
+    /// It has no seat of mine, as after it restarts: that comes first.
+    NoSeat(String),
+    Other(Problem),
+}
+
+impl From<NotShown> for Problem {
+    fn from(why: NotShown) -> Self {
+        match why {
+            NotShown::Full(words) | NotShown::NoSeat(words) => Self::Refused(words),
+            NotShown::Other(problem) => problem,
+        }
+    }
+}
+
 /// Having the graphics card again after Windows took it away. It gives it back at once, or after some tries. A card that
 /// goes again and again may be going because of what it's asked to do here, and each time the person's whole screen blinks.
 ///
@@ -651,16 +753,29 @@ impl Api {
     }
 
     /// The room sees my screen from now on. Said again for the same share, it changes nothing.
-    pub async fn start_sharing(&self, room: &str, from: &Connection, choice: Choice) -> Result<(), Problem> {
+    pub async fn start_sharing(&self, room: &str, from: &Connection, choice: Choice) -> Result<(), NotShown> {
+        #[derive(Deserialize)]
+        struct No {
+            detail: String,
+            reason: Option<String>,
+        }
         let body = json!({
             "kind": "screen", "participantSid": from.participant, "trackSid": from.track,
             "quality": choice.quality.name(), "mode": choice.mode.name(),
         });
-        self.change(Method::POST, &format!("/api/rooms/{room}/streams"), |call| {
-            call.json(&body)
-        })
-        .await
-        .map(drop)
+        let path = format!("/api/rooms/{room}/streams");
+        let answer = self.send(Method::POST, &path, |call| call.json(&body)).await;
+        match answer.map_err(NotShown::Other)? {
+            Ok(no) if no.status() == StatusCode::CONFLICT => {
+                let No { detail, reason } = read(no).await.map_err(NotShown::Other)?;
+                Err(if reason.as_deref() == Some("full") {
+                    NotShown::Full(detail)
+                } else {
+                    NotShown::NoSeat(detail)
+                })
+            }
+            answer => answered(answer).await.map(drop).map_err(NotShown::Other),
+        }
     }
 
     pub async fn change_sharing(&self, room: &str, choice: Choice) -> Result<(), Problem> {
@@ -677,7 +792,7 @@ impl Api {
     }
 }
 
-impl crate::now::Now {
+impl Now {
     /// Whether the room shows a screen of mine.
     pub fn shares_screen(&self) -> bool {
         let me = self.me.as_ref().map(|me| &me.code);
@@ -691,7 +806,7 @@ impl crate::now::Now {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::api::tests::api;
+    use crate::{api::tests::api, now::Seat};
 
     const YES: (&str, &str) = ("200 OK", "{}");
 
@@ -1072,6 +1187,108 @@ mod tests {
         assert!(asked[1].starts_with("post /api/rooms/k7q2px9m/streams/screen/settings "));
         assert!(asked[1].contains(r#""quality":"720p""#) && asked[1].contains(r#""mode":"sharp""#));
         assert!(asked[2].starts_with("post /api/rooms/k7q2px9m/streams/screen/stop "));
+    }
+
+    #[tokio::test]
+    async fn the_two_noes_to_a_share_are_told_apart() {
+        let from = Connection {
+            participant: "PA_1".into(),
+            track: "TR_1".into(),
+        };
+        let full = r#"{"detail":"The room already has 6 streams.","reason":"full"}"#;
+        let (api, _) = api(vec![
+            ("409 Conflict", full),
+            ("409 Conflict", r#"{"detail":"Enter the room first."}"#),
+            ("502 Bad Gateway", ""),
+            ("404 Not Found", r#"{"detail":"No room"}"#),
+        ])
+        .await;
+        for why in [
+            NotShown::Full("The room already has 6 streams.".into()),
+            NotShown::NoSeat("Enter the room first.".into()),
+            NotShown::Other(Problem::NotReached),
+            NotShown::Other(Problem::Refused("No room".into())),
+        ] {
+            let said = api.start_sharing("K7Q2PX9M", &from, Choice::default()).await;
+            assert_eq!(said, Err(why));
+        }
+    }
+
+    /// In this room, with a seat.
+    fn seated() -> Now {
+        Now {
+            link: Link::Live,
+            wants: Some("SOFA".into()),
+            at: Some("SOFA".into()),
+            seat: Seat::In,
+            ..Now::default()
+        }
+    }
+
+    #[test]
+    fn a_share_lasts_through_a_cut_and_never_through_sleep_or_the_queue() {
+        let tie = Tie::new(Some("SOFA".into()), &seated());
+        let ends = |change: &dyn Fn(&mut Now)| {
+            let mut now = seated();
+            change(&mut now);
+            tie.ends(&now)
+        };
+        assert_eq!(ends(&|_| {}), None);
+        assert_eq!(ends(&|now| now.link = Link::Cut), None);
+        // The API restarted, and hasn't answered yet.
+        assert_eq!(ends(&|now| now.unconfirmed = true), None);
+        assert_eq!(ends(&|now| now.slept = 1), Some(Over::Slept));
+        assert_eq!(
+            ends(&|now| now.seat = Seat::Waiting { place: 2 }),
+            Some(Over::NoSeat)
+        );
+        assert_eq!(ends(&|now| now.go_out()), Some(Over::NoSeat));
+        // By choice, or by another Xovê of mine: that's no news to the person, also right after sleep.
+        assert_eq!(ends(&|now| now.wants = None), Some(Over::Left));
+        assert_eq!(
+            ends(&|now| (now.wants, now.slept) = (Some("GAMES".into()), 1)),
+            Some(Over::Left)
+        );
+        assert_eq!(ends(&|now| *now = Now::signed_out(true)), Some(Over::Left));
+        assert!(!Over::Left.is_said() && Over::Slept.is_said() && Over::NoSeat.is_said());
+
+        // One that starts after the PC woke up is a new choice.
+        let mut woken = seated();
+        woken.slept = 1;
+        assert_eq!(Tie::new(Some("SOFA".into()), &woken).ends(&woken), None);
+        assert_eq!(
+            Tie::new(None, &seated()).ends(&Now::default()),
+            None,
+            "a test's token"
+        );
+    }
+
+    #[test]
+    fn a_share_that_nobody_can_receive_ends_after_two_minutes() {
+        let mut tie = Tie::new(Some("SOFA".into()), &seated());
+        let start = Instant::now();
+        let mut at = |yes, seconds| tie.received(yes, start + Duration::from_secs(seconds));
+        assert_eq!(at(false, 0), None);
+        assert_eq!(at(false, 60), None);
+        // Back in time, and cut again: each cut counts by itself.
+        assert_eq!(at(true, 100), None);
+        assert_eq!(at(false, 130), None);
+        assert_eq!(at(false, 249), None);
+        assert_eq!(at(false, 250), Some(Over::Cut));
+    }
+
+    #[test]
+    fn the_api_is_told_of_a_share_only_once_im_back_in_the_room() {
+        let tie = Tie::new(Some("SOFA".into()), &seated());
+        assert!(tie.can_be_told(&seated()));
+        for (link, unconfirmed) in [(Link::Cut, false), (Link::Live, true)] {
+            let now = Now {
+                link,
+                unconfirmed,
+                ..seated()
+            };
+            assert!(!tie.can_be_told(&now));
+        }
     }
 
     #[tokio::test]
