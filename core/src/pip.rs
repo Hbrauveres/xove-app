@@ -11,6 +11,16 @@ pub struct Pip {
     /// Something played on the stage when its page was last seen.
     watched: bool,
     shown: Option<Which>,
+    out: Option<Out>,
+}
+
+/// Why it's over the other programs, and not inside Xovê.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Out {
+    /// I put it there, and it stays until I take it back.
+    ByHand,
+    /// Another program is in use. It comes back with me.
+    Away,
 }
 
 /// What happens to it now.
@@ -35,16 +45,18 @@ impl Pip {
     /// be shown is worth taking along.
     pub fn follow(&mut self, on_page: bool, plays: Option<&Which>, can: bool) -> Turn {
         let before = self.shown.take();
-        if on_page {
-            self.watched = plays.is_some() && can;
+        let watched = std::mem::replace(&mut self.watched, on_page && plays.is_some() && can);
+        if on_page && self.out.is_none() {
             return match before {
                 Some(before) if plays == Some(&before) => Turn::Returns(before),
                 Some(before) => Turn::Ends(before),
                 None => Turn::Stays,
             };
         }
-        let watched = std::mem::take(&mut self.watched);
         self.shown = plays.filter(|_| watched || before.is_some()).cloned();
+        if self.shown.is_none() {
+            self.out = None;
+        }
         match (before, self.shown.clone()) {
             (None, Some(now)) => Turn::Leaves(now),
             (Some(before), None) => Turn::Ends(before),
@@ -64,7 +76,31 @@ impl Pip {
 
     /// Closed by hand. It doesn't come again until I've been back in the room.
     pub fn close(&mut self) -> Option<Which> {
+        self.out = None;
         self.shown.take()
+    }
+
+    pub fn out(&self) -> Option<Out> {
+        self.out
+    }
+
+    /// Over the other programs, with what I watch. Whether that changes anything.
+    pub fn go_out(&mut self, how: Out) -> bool {
+        let goes = self.out.is_none() && (self.watched || self.shown.is_some());
+        if goes {
+            self.out = Some(how);
+        }
+        goes
+    }
+
+    /// Xovê is in use again. What I put out by hand stays there.
+    pub fn is_back(&mut self) -> bool {
+        self.out.take_if(|out| *out == Out::Away).is_some()
+    }
+
+    /// Back inside, or to the stage, however it went out.
+    pub fn come_in(&mut self) -> bool {
+        self.out.take().is_some()
     }
 }
 
@@ -165,6 +201,11 @@ impl Area {
             wide,
             tall,
         ]
+    }
+
+    /// Its foot no lower than this: what's under the stage stays free.
+    pub fn over(&self, [x, y, wide, tall]: Tile, foot: f32) -> Tile {
+        self.inside([x, y.min(foot - tall), wide, tall])
     }
 
     pub fn moved(&self, [x, y, wide, tall]: Tile, by: [f32; 2]) -> Tile {
@@ -283,6 +324,88 @@ mod tests {
         assert_eq!(pip.follow(false, Some(&bia), true), Turn::Stays);
         assert_eq!(pip.follow(true, Some(&bia), true), Turn::Stays);
         assert_eq!(pip.follow(false, Some(&bia), true), Turn::Leaves(bia));
+    }
+
+    /// On the stage's page with Bia's screen, which I watch.
+    fn watching() -> (Pip, Which) {
+        let (mut pip, bia) = (Pip::default(), screen("BIA"));
+        pip.follow(true, Some(&bia), true);
+        (pip, bia)
+    }
+
+    #[test]
+    fn put_out_by_hand_it_stays_out_on_any_page_until_i_take_it_back() {
+        let (mut pip, bia) = watching();
+        assert!(pip.go_out(Out::ByHand));
+        assert_eq!(pip.follow(true, Some(&bia), true), Turn::Leaves(bia.clone()));
+        for on_page in [true, false, true] {
+            assert_eq!(pip.follow(on_page, Some(&bia), true), Turn::Stays);
+            assert_eq!(pip.shown(), Some(&bia));
+        }
+        assert!(
+            !pip.go_out(Out::Away) && !pip.is_back(),
+            "another program changes nothing"
+        );
+        assert_eq!(pip.out(), Some(Out::ByHand));
+        assert!(pip.come_in());
+        assert_eq!(pip.follow(true, Some(&bia), true), Turn::Returns(bia));
+    }
+
+    #[test]
+    fn with_another_program_it_goes_out_and_comes_back_with_me() {
+        let (mut pip, bia) = watching();
+        assert!(pip.go_out(Out::Away));
+        assert_eq!(pip.follow(true, Some(&bia), true), Turn::Leaves(bia.clone()));
+        assert!(pip.is_back());
+        assert_eq!(pip.follow(true, Some(&bia), true), Turn::Returns(bia.clone()));
+        // From another page it's the same one, and stays inside.
+        pip.follow(false, Some(&bia), true);
+        assert!(pip.go_out(Out::Away));
+        assert_eq!(pip.follow(false, Some(&bia), true), Turn::Stays);
+        assert!(pip.is_back());
+        assert_eq!(pip.follow(false, Some(&bia), true), Turn::Stays);
+        assert_eq!((pip.shown(), pip.out()), (Some(&bia), None));
+    }
+
+    #[test]
+    fn out_it_shows_what_the_room_chooses_and_ends_with_it() {
+        let (mut pip, bia) = watching();
+        let leo = screen("LEO");
+        pip.go_out(Out::ByHand);
+        pip.follow(true, Some(&bia), true);
+        let changes = Turn::Changes {
+            before: bia.clone(),
+            now: leo.clone(),
+        };
+        assert_eq!(pip.follow(true, Some(&leo), true), changes);
+        assert_eq!(pip.follow(true, None, true), Turn::Ends(leo));
+        assert_eq!(pip.out(), None);
+        assert_eq!(
+            pip.follow(true, Some(&bia), true),
+            Turn::Stays,
+            "that's for the stage"
+        );
+    }
+
+    #[test]
+    fn nothing_goes_out_when_i_watch_nothing_nor_again_once_its_closed() {
+        let mut nothing = Pip::default();
+        nothing.follow(true, None, true);
+        assert!(!nothing.go_out(Out::Away) && !nothing.go_out(Out::ByHand));
+        let (mut pip, bia) = watching();
+        pip.go_out(Out::Away);
+        pip.follow(true, Some(&bia), true);
+        assert_eq!(pip.close(), Some(bia.clone()));
+        assert_eq!(pip.follow(true, Some(&bia), true), Turn::Stays);
+        assert_eq!((pip.shown(), pip.out()), (None, None));
+    }
+
+    #[test]
+    fn its_foot_stays_over_what_is_under_the_stage() {
+        let there = [1466.0, 812.0, 432.0, 243.0];
+        assert_eq!(BIG.over(there, 929.0), [1466.0, 686.0, 432.0, 243.0]);
+        assert_eq!(BIG.over(there, 1070.0)[1], 812.0);
+        assert!(BIG.over(there, 100.0)[1] > BIG.top, "never over the edge");
     }
 
     const BIG: Area = Area {
