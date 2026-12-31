@@ -187,7 +187,7 @@ unsafe fn start(program: &Program, target: Target, handed: [HANDLE; 3]) -> Resul
                 None,
                 None,
                 true,
-                CREATE_UNICODE_ENVIRONMENT | CREATE_NO_WINDOW,
+                EXTENDED_STARTUPINFO_PRESENT | CREATE_UNICODE_ENVIRONMENT | CREATE_NO_WINDOW,
                 Some(around.as_ptr().cast()),
                 None,
                 &how.StartupInfo,

@@ -703,7 +703,7 @@ mod tests {
         press(&window, "Window 1");
         press(&window, "Share");
         settle();
-        let Ok(Ask::Share(_, choice)) = asked.try_recv() else {
+        let Ok(Ask::Share(_, choice, _)) = asked.try_recv() else {
             panic!("nothing was asked")
         };
         assert_eq!(choice, half);

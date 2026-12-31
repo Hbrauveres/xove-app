@@ -129,7 +129,7 @@ impl Job {
                 Ok(_) | Err(RecvTimeoutError::Timeout) => {}
                 Err(RecvTimeoutError::Disconnected) => return 0,
             }
-            if is_over(&self.stop) {
+            if is_over(&self.stop) || is_over(&self.xove) {
                 leaves.get_or_insert_with(Instant::now);
             }
             if let Some(since) = leaves {
