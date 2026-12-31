@@ -31,7 +31,8 @@ export component Video inherits Rectangle {
         height: self.width / root.shape;
         Image { width: 100%; height: 100%; source: root.moving.picture; image-fit: fill; }
     }
-    if root.squared: Image {
+    // Always there: its first squares come as a frame is being drawn, and one made then would miss that frame.
+    Image {
         // Point for point, or its squares would blur. Only while its place changes size does it stretch.
         private property <length> wide: self.source.width * 1phx;
         private property <length> tall: self.source.height * 1phx;

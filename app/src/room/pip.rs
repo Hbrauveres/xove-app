@@ -260,7 +260,7 @@ impl Inside {
         } else {
             Moving::default()
         });
-        state.way.corner = Some(which.other()).filter(|_| corner);
+        state.way.corner = corner.then(|| which.other());
         let still = Scene::get(window).get_still() || window.window().is_minimized();
         let from = self.stage_tile(window, state, which).filter(|_| !still);
         state.way.from = from.map(|(_, points)| points);

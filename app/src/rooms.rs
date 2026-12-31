@@ -809,7 +809,8 @@ pub mod tests {
         let window = window();
         window.set_in_room("ONE".into());
         let pressed = Pressed::get(&window);
-        (pressed.set_x(30.0), pressed.set_y(90.0));
+        pressed.set_x(30.0);
+        pressed.set_y(90.0);
         assert_eq!(starts_at(&window, "ONE"), ([30.0, 90.0], false), "nothing is out");
         Pip::get(&window).set_on(true);
         let at = window.get_pip_at();
