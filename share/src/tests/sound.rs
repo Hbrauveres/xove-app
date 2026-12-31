@@ -119,11 +119,18 @@ impl Drop for MadeUp {
     }
 }
 
+/// What this test program was started with, from the word that begins like this on.
+fn words_from(begins: &str) -> impl Iterator<Item = String> {
+    // Only a test's own words, to the copy of itself that it opened.
+    // nosemgrep: rust.lang.security.args.args
+    std::env::args().skip_while(move |word| !word.starts_with(begins))
+}
+
 /// Not a test: it's what records, for all the ones below.
 #[test]
 #[ignore = "it's the other program of the next ones"]
 fn made_up_recorder() {
-    let mut given = std::env::args().skip_while(|word| !word.starts_with("made-up:"));
+    let mut given = words_from("made-up:");
     let Some(how) = given.next() else { return };
     let how = how["made-up:".len()..].replace('_', " ");
     if how == "talks nonsense" {
@@ -376,7 +383,7 @@ fn opened_by(id: u32) -> Vec<u32> {
 #[test]
 #[ignore = "it's the other program of the next ones"]
 fn made_up_xove() {
-    let mut given = std::env::args().skip_while(|word| !word.starts_with("sharing:"));
+    let mut given = words_from("sharing:");
     let Some(how) = given.next() else { return };
     let tried = try_one(&how["sharing:".len()..].replace('_', " "));
     tried.goes();
