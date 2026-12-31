@@ -253,6 +253,8 @@ fn start_with<S: Server>(server: S, chance: Chance) -> (Core, impl Future<Output
 
 /// Why following stopped.
 enum End {
+    /// Also during a call, which isn't tried again over what was open.
+    Slept,
     /// Nobody is interested any more.
     Dropped,
     /// Someone signed in, maybe someone else.
@@ -355,11 +357,13 @@ impl<S: Server> Follower<S> {
         loop {
             let end = match self.follow().await {
                 End::Failed(Problem::TooMany(_)) => self.wait(Link::TooMany).await,
-                End::Failed(Problem::NotReached | Problem::Refused(_)) => self.wait(Link::Cut).await,
+                End::Slept | End::Failed(Problem::NotReached | Problem::Refused(_)) => {
+                    self.wait(Link::Cut).await
+                }
                 end => Some(end),
             };
             match end {
-                None => {}
+                None | Some(End::Slept) => {}
                 Some(End::Dropped) => return,
                 Some(End::SignedIn(tell)) => self.start_over(tell),
                 Some(End::SignedOut) => {
@@ -1131,7 +1135,7 @@ impl<S: Server> Follower<S> {
             Some(Ask::SignOut) => Err(End::SignedOut),
             Some(Ask::Slept) => {
                 self.slept();
-                Err(End::Failed(Problem::NotReached))
+                Err(End::Slept)
             }
             Some(ask) => {
                 self.keep(ask);
@@ -1217,8 +1221,9 @@ impl<S: Server> Follower<S> {
     fn choose(&mut self, room: Code) {
         // As its page shows it, whatever the news is about to say.
         let there = self.now.at.as_ref() == Some(&room) && self.now.leaving.as_ref() != Some(&room);
-        // During a cut another Xovê of mine may be going into it, and this is the newer choice.
-        let sure_there = there && self.now.link == Link::Live;
+        // Another Xovê of mine may be going into it, unheard of yet, and this is the newer choice. The API orders the two
+        // when it's asked, and only one that says when I moved does.
+        let sure_there = there && self.now.link == Link::Live && self.moved.is_none();
         self.heed();
         if self.now.wants.as_ref() == Some(&room) {
             if !sure_there && self.stands == Stands::Mine {
@@ -2836,6 +2841,21 @@ pub(crate) mod tests {
     }
 
     #[tokio::test(start_paused = true)]
+    async fn entered_again_where_i_am_the_api_hears_of_it() {
+        // My other Xovê can have gone in just before, and the connection that would say so can be dead.
+        let api = MadeUp::new();
+        let (core, _line) = on_the_sofa_at_20(&api).await;
+        api.will_say([Done::Yes((), Some(31))]);
+        api.will_seat(Ok(Seat::In));
+        core.enter(SOFA.into());
+        pass(1).await;
+        assert_eq!(api.asked("enter").len(), 2);
+        let now = core.now().borrow().clone();
+        assert_eq!(now.seated_in().map(String::as_str), Some(SOFA));
+        assert!(!now.unconfirmed);
+    }
+
+    #[tokio::test(start_paused = true)]
     async fn after_the_pc_slept_it_connects_again_at_once_and_asks_for_my_seat() {
         let api = MadeUp::new();
         let (core, line) = on_the_sofa_at_20(&api).await;
@@ -2862,6 +2882,26 @@ pub(crate) mod tests {
         assert_eq!((now.link, now.seat), (Link::Live, Seat::Waiting { place: 2 }));
         assert_eq!((now.wants.as_deref(), now.seated_in()), (Some(SOFA), None));
         drop(line);
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn asleep_during_a_call_it_leaves_that_connection_too() {
+        for pressed in [false, true] {
+            let api = MadeUp::new();
+            let (core, line) = on_the_sofa_at_20(&api).await;
+            api.takes(Duration::from_secs(5));
+            api.will_seat(Err(Problem::NotReached));
+            core.enter(GAMES.into());
+            pass(1).await;
+            if pressed {
+                core.enter(SOFA.into());
+            }
+            let _back = api.will_connect();
+            core.slept();
+            pass(2).await;
+            assert_eq!(api.asked("events").len(), 2, "pressed: {pressed}");
+            drop(line);
+        }
     }
 
     #[tokio::test(start_paused = true)]
