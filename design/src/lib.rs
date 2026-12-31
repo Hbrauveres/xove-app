@@ -13,8 +13,8 @@ pub use banner::{Hsv, Kept, MOST, Palette, Random, Spot, colour, drawn, from_cod
 pub use beside::{fitted, glow_around, tone_of, tones_of};
 pub use home::{MOVED, Part, Plan, Seen, Spot as RoomSpot, Taken, Turns, WENT_LIVE, plan, without_colour};
 pub use scene::{
-    Along, Arrivals, Arriving, Background, Drawn, Goes, LIGHT_REACH, Lights, Lit, Look, Mood, PageDrawn,
-    PageWanted, SeenStream, StreamPlace, Wanted, banner_across, banner_squares, grid_around,
+    Along, Arrivals, Arriving, Background, Drawn, Goes, LIGHT_REACH, Lights, Lit, Look, Mood, Nothing,
+    PageDrawn, PageWanted, SeenStream, StreamPlace, Wanted, banner_across, banner_squares, grid_around,
     has_graphics_card, whole_banner,
 };
 pub use toasts::{Card, ToastLine, follow};

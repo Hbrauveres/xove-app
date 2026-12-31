@@ -23,6 +23,8 @@ const STEP: f32 = 0.03;
 const FADES: f32 = 52.0;
 /// A wave from one page to the next.
 const WAVE: f32 = 1.05;
+/// One that goes before a stream on its way back to the stage: it's ahead of its squares all the way.
+const WAVE_ALONG: f32 = 0.36;
 /// How long the cloth takes to make room for a stage, and its light to come on it.
 const OPENS: f32 = 0.6;
 const LIGHTS: f32 = 0.8;
@@ -82,20 +84,39 @@ pub(super) struct Wave {
     pub from: [f32; 2],
     pub tones: [Color; 2],
     pub since: f32,
+    /// It goes before a stream.
+    along: bool,
 }
 
 impl Wave {
-    pub fn new(before: Picture, from: [f32; 2], tones: [Color; 2]) -> Self {
+    pub fn new(before: Picture, from: [f32; 2], tones: [Color; 2], along: bool) -> Self {
         Self {
             before: Some(before),
             from,
             tones,
             since: 0.0,
+            along,
         }
     }
 
+    fn lasts(&self) -> f32 {
+        if self.along { WAVE_ALONG } else { WAVE }
+    }
+
     pub fn is_over(&self) -> bool {
-        self.since >= WAVE
+        self.since >= self.lasts()
+    }
+
+    /// How much of its way it has gone. A stream's squares go evenly, and so does the one before them.
+    fn gone(&self) -> f32 {
+        let gone = (self.since / self.lasts()).min(1.0);
+        if self.along {
+            gone
+        } else if gone < 0.5 {
+            2.0 * gone * gone
+        } else {
+            1.0 - 2.0 * (1.0 - gone) * (1.0 - gone)
+        }
     }
 }
 
@@ -491,8 +512,8 @@ impl PageCard {
                 };
                 let values = Values {
                     size: size.map(|side| side as f32),
-                    lasts: WAVE,
-                    since: wave.since,
+                    lasts: 1.0,
+                    since: wave.gone(),
                     middle: wave.from.map(drawn),
                     cell: 10.0,
                     corner: drawn(wanted.bar_corner),
@@ -646,6 +667,47 @@ mod tests {
             matches!(kind, wgpu::naga::TypeInner::Struct { .. }).then(|| kind.size(program.to_ctx()))
         });
         assert_eq!(size, Some((VALUES * 4) as u32));
+    }
+
+    /// Nothing of the page before is left where the squares of a stream that comes back have been. The numbers are
+    /// `paint_wave`'s and `paint_swap`'s.
+    #[test]
+    fn the_wave_before_a_stream_is_ahead_of_it_until_both_have_been_everywhere() {
+        let black = Color::from_rgb_u8(0, 0, 0);
+        let mut wave = Wave::new(Picture::new(1, 1), [0.0; 2], [black; 2], true);
+        // The window, and the stage in it.
+        for [wide, tall] in [[1920.0_f32, 1080.0], [1280.0, 720.0], [2560.0, 1360.0]] {
+            let stage = [wide * 0.2, tall * 0.09, wide * 0.78, tall * 0.78];
+            for [x, y] in [[0.9, 0.86], [0.5, 0.5], [0.1, 0.1], [0.9, 0.1]] {
+                let from = [x * wide, y * tall];
+                let ends = |[left, top, wide, tall]: [f32; 4]| {
+                    [
+                        [left, top],
+                        [left + wide, top],
+                        [left, top + tall],
+                        [left + wide, top + tall],
+                    ]
+                    .map(|[x, y]| (x - from[0]).hypot(y - from[1]))
+                    .into_iter()
+                    .fold(0.0, f32::max)
+                };
+                let (all, far) = (ends([0.0, 0.0, wide, tall]), ends(stage));
+                for step in 0..=38 {
+                    wave.since = step as f32 / 100.0;
+                    let front = wave.gone() * (wide.hypot(tall) + 140.0) - 60.0 - 28.0;
+                    let reach = (1.08 / (far / stage[2] + 0.03)).min(1.2);
+                    let squares = ((wave.since / 0.38 * 1.5 - 0.21) / reach + 0.03) * stage[2];
+                    assert!(
+                        front >= squares.min(far),
+                        "{wide} {from:?} {step}: {front} {squares}"
+                    );
+                }
+                wave.since = WAVE_ALONG - 0.001;
+                assert!(wave.gone() * (wide.hypot(tall) + 140.0) - 88.0 >= all.min(wide.hypot(tall)) - 40.0);
+            }
+        }
+        wave.since = WAVE_ALONG;
+        assert!(wave.is_over());
     }
 
     #[test]

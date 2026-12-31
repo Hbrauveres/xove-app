@@ -28,6 +28,8 @@ struct Arrive {
     corner: f32,
     // How much of it has gone: it ended.
     gone: f32,
+    // 1: a swap comes out of nothing. 2: it goes into nothing.
+    none: f32,
     // How far behind the ripple is at the other end of the place.
     reach: f32,
 }
@@ -135,7 +137,7 @@ fn paint_squares(@builtin(position) place: vec4f) -> @location(0) vec4f {
     return vec4f(colour, square * smoothstep(0.0, 0.35, here) * (1.0 - smoothstep(0.8, 1.0, bye)) * within(place.xy));
 }
 
-// From one stream to another: one quick ripple from the one that was pressed.
+// From one stream to another, out of nothing or into nothing: one quick ripple from the one that was pressed.
 @fragment
 fn paint_swap(@builtin(position) place: vec4f) -> @location(0) vec4f {
     let middle = middle_of(floor((place.xy + about.off) / about.cell));
@@ -145,5 +147,7 @@ fn paint_swap(@builtin(position) place: vec4f) -> @location(0) vec4f {
     var colour = picture(old, about.old_at, place.xy);
     if along > 0.5 { colour = picture(now, about.now_at, place.xy); }
     let near = clamp(about.cell * dip * 0.5 - abs(place.xy - middle) + 0.5, vec2f(0.0), vec2f(1.0));
-    return vec4f(colour, select(near.x * near.y, 1.0, dip > 0.995) * within(place.xy));
+    let empty = (about.none == 1.0 && along <= 0.5) || (about.none == 2.0 && along > 0.5);
+    let square = select(near.x * near.y, 1.0, dip > 0.995);
+    return vec4f(colour, select(square, 0.0, empty) * within(place.xy));
 }

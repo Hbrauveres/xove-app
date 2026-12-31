@@ -77,6 +77,7 @@ fn pictures_of_the_room() {
     window.set_in_room("SOFA".into());
     crate::Sharing::get(&window).set_can(true);
     crate::rooms::lights(&window);
+    crate::rooms::drawn::activity(&window);
     let work = tokio::runtime::Runtime::new().unwrap();
     let look = Arc::new(Mutex::new(String::new()));
     let told = look.clone();
@@ -154,6 +155,9 @@ fn pictures_of_the_room() {
                 .window()
                 .set_size(slint::PhysicalSize::new(pixels(wide), pixels(tall)));
             for name in [
+                // Not for the picture: how evenly it goes away and back.
+                "leaves-900",
+                "comes-1200",
                 "one",
                 "stage",
                 "awake",
@@ -262,6 +266,38 @@ fn pictures_of_the_room() {
                 "card-roles",
                 "card-bare",
                 "card-menu",
+                "pip",
+                "pip-near",
+                "pip-crowd",
+                "pip-crowd-next",
+                "pip-crowd-least",
+                "pip-crowd-most",
+                "pip-crowd-under",
+                "pip-mine",
+                "pip-tall",
+                "pip-least",
+                "pip-most",
+                "pip-lost",
+                "pip-loading",
+                "pip-settings",
+                "leaves-60",
+                "leaves-120",
+                "leaves-200",
+                "leaves-400",
+                "invites-200",
+                "comes-1",
+                "invites-1",
+                "comes-60",
+                "comes-130",
+                "comes-200",
+                "comes-300",
+                "comes-390",
+                "comes-480",
+                "comes-800",
+                "turns-120",
+                "turns-220",
+                "gone-150",
+                "gone-300",
             ] {
                 // That one covers the whole screen, and shows only when it's asked for.
                 if !((only.is_empty() && !name.starts_with("filled"))
@@ -270,7 +306,7 @@ fn pictures_of_the_room() {
                     continue;
                 }
                 // Half a screen.
-                let people: &[&str] = if ["ends", "slide", "shut", "more", "watch"]
+                let people: &[&str] = if ["ends", "slide", "shut", "more", "watch", "pip-crowd"]
                     .iter()
                     .any(|one| name.starts_with(one))
                 {
@@ -287,16 +323,24 @@ fn pictures_of_the_room() {
                     .window()
                     .set_size(slint::PhysicalSize::new(pixels(across), pixels(tall)));
                 let watching = Watching::get(&window);
+                let goes_along = ["pip", "leaves", "comes", "invites", "turns", "gone"]
+                    .iter()
+                    .any(|one| name.starts_with(one));
                 let some = match name {
                     "ends-five" => first(5),
                     "ends-six" | "more-120" => first(6),
                     "ends-seven" => first(7),
+                    _ if name.starts_with("pip-crowd") => first(10) + ",BIA camera",
                     "ends-two" => first(10) + ",RAFA camera,BIA camera",
                     _ => first(10),
                 };
                 let streams = match name {
                     _ if people.len() == all.len() => some.as_str(),
                     "one" => "BIA screen",
+                    "pip-mine" => "HUGO screen,LEO camera",
+                    "pip-tall" => "NINA screen,LEO camera",
+                    "pip-loading" => "DAVI screen,LEO camera",
+                    _ if goes_along => "BIA screen,LEO camera,BIA camera,RAFA screen",
                     "face-150" | "face-300" | "corner" | "corner-free" | "corner-away" | "small-sound" => {
                         "BIA screen,LEO camera,BIA camera"
                     }
@@ -444,6 +488,54 @@ fn pictures_of_the_room() {
                     },
                 );
                 wait(900).await;
+                if goes_along {
+                    let pip = crate::Pip::get(&window);
+                    pip.set_size(match name {
+                        "pip-least" | "pip-crowd-least" => 100.0,
+                        "pip-most" | "pip-crowd-most" => 900.0,
+                        _ => 360.0,
+                    });
+                    pip.set_across(0.993);
+                    pip.set_down(if name == "pip-crowd-under" { 0.0 } else { 0.983 });
+                    let from = crate::Pressed::get(&window);
+                    from.set_x(30.0);
+                    from.set_y(90.0);
+                    crate::room::say_video(
+                        &window,
+                        Some("SOFA"),
+                        &if name == "pip-lost" {
+                            xove_core::status::Video::NotReached(String::new())
+                        } else {
+                            xove_core::status::Video::NotInRoom
+                        },
+                    );
+                    match name {
+                        _ if name.starts_with("leaves") => {}
+                        _ if name.starts_with("invites") => RoomSettings::get(&window).set_page(SettingsPage::Invites),
+                        "pip-settings" => RoomSettings::get(&window).set_page(SettingsPage::General),
+                        _ => crate::rooms::go_home(&window),
+                    }
+                    if !name.starts_with("leaves") {
+                        wait(1200).await;
+                    }
+                    if name.starts_with("pip-") {
+                        let TileAt { x, y, width, height } = window.get_pip_at();
+                        let position = slint::LogicalPosition::new(x + width * 0.4, y + height * 0.6);
+                        window
+                            .window()
+                            .dispatch_event(WindowEvent::PointerMoved { position });
+                        wait(300).await;
+                        if name == "pip-crowd-next" {
+                            press(&window, "6 more streams");
+                            wait(600).await;
+                            let [x, y, across, down] = place(&window, "3 more streams");
+                            let position = slint::LogicalPosition::new(x + across / 2.0, y + down / 2.0);
+                            let shown = window.window();
+                            shown.dispatch_event(WindowEvent::PointerMoved { position });
+                            wait(1200).await;
+                        }
+                    }
+                }
                 let notch = |by: f32| {
                     let [x, y, ..] = place(&window, "Streams");
                     let [_, _, across, down] = place(&window, "Streams");
@@ -457,7 +549,7 @@ fn pictures_of_the_room() {
                     });
                 };
                 // Back to the first ones, from wherever the picture before left the row.
-                if people.len() == all.len() {
+                if people.len() == all.len() && !goes_along {
                     (0..6).for_each(|_| notch(-1.0));
                     if ["ends-middle", "ends-small", "shut-60", "shut-120"].contains(&name) {
                         notch(1.0);
@@ -656,6 +748,13 @@ fn pictures_of_the_room() {
                     && let Ok(after) = after.parse()
                 {
                     match what {
+                        "leaves" => crate::rooms::go_home(&window),
+                        "comes" => {
+                            crate::rooms::open(&window, "SOFA", &now);
+                        }
+                        "invites" => RoomSettings::get(&window).set_page(SettingsPage::None),
+                        "turns" => press(&window, "Swap with the camera"),
+                        "gone" => inside.show(&window, &self::now("", people), &Pictures::default()),
                         "slide" => press(&window, "4 more streams"),
                         "shut" => notch(-1.0),
                         "more" => {
@@ -677,7 +776,7 @@ fn pictures_of_the_room() {
                             let fewer = self::now("BIA screen,RAFA screen", people);
                             inside.show(&window, &fewer, &Pictures::default());
                         }
-                        "swap" => press(&window, "Watch Rafa's screen"),
+                        "swap" => watching.invoke_pick("RAFA screen".into()),
                         _ => {
                             let nobody = self::now("", people);
                             inside.show(&window, &nobody, &Pictures::default());
@@ -689,16 +788,7 @@ fn pictures_of_the_room() {
                 } else {
                     wait(700).await;
                 }
-                {
-                    let made = made.borrow();
-                    let took: Vec<_> = made.iter().map(|one| one.1.as_secs_f64() * 1e3).collect();
-                    let most = took.iter().copied().fold(0.0, f64::max);
-                    let mean = took.iter().sum::<f64>() / took.len().max(1) as f64;
-                    println!(
-                        "{name} {size}: {} frames in 0.7 s, {mean:.2} ms each, {most:.2} the longest",
-                        took.len()
-                    );
-                }
+                crate::rooms::drawn::say(&format!("{name} {size}"), &made.borrow());
                 let picture = window.window().take_snapshot().unwrap();
                 image::RgbaImage::from_raw(picture.width(), picture.height(), picture.as_bytes().to_vec())
                     .unwrap()
@@ -707,6 +797,7 @@ fn pictures_of_the_room() {
                 if name.starts_with("picker") {
                     press(&window, "Close");
                 }
+                RoomSettings::get(&window).set_page(SettingsPage::None);
                 if ["back", "lift", "over", "ends-drop"].contains(&name) {
                     window.window().dispatch_event(WindowEvent::PointerReleased {
                         position: slint::LogicalPosition::new(0.0, 0.0),

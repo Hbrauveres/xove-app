@@ -7,7 +7,7 @@ use crate::{
     person::{initials, tag},
     pictures::Pictures,
     rows::arrange_by,
-    streams::{New, Screen, Seen, Shown, Spot, Swap, Wanted},
+    streams::{At, New, Screen, Seen, Shown, Spot, Swap, Wanted},
 };
 use chosen::Chosen;
 use grid::Grid;
@@ -33,6 +33,7 @@ use xove_core::{
     live::Core,
     now::{Link, Now, Seat},
     people::{self, People, Row, live_until_now},
+    pip::Pip as Carried,
     quality::Quality,
     room::{Code, Kind, Stream},
     shapes::{Shapes, are_near},
@@ -99,6 +100,7 @@ struct Inner {
     settles: Timer,
     /// The room I look into is asked about again when this ends.
     again: Timer,
+    pip: pip::Timers,
 }
 
 #[derive(Default)]
@@ -113,6 +115,9 @@ struct Models {
     small_moving: Rc<VecModel<Moving>>,
     /// The squares of what's on top of each pile, while it changes.
     piles: Rc<VecModel<Image>>,
+    /// Beside the small picture of the other pages.
+    pip_row: Rc<VecModel<SmallStream>>,
+    pip_row_moving: Rc<VecModel<Moving>>,
     next: Rc<VecModel<NextStream>>,
     /// Who watches each stream, by its name: the same list every time, so that a face stays where it is.
     watchers: RefCell<HashMap<SharedString, Rc<VecModel<Watcher>>>>,
@@ -175,6 +180,11 @@ struct State {
     quality: Quality,
     places: Places,
     next_places: Places,
+    /// They're of the page that shows now, and not of the last time it did.
+    measured: bool,
+    /// The small picture on the other pages, and how far it is on its way.
+    pip: Carried,
+    way: pip::Way,
     /// What the API was told, and on which connection.
     told: Option<Told>,
     /// Since when nothing of what it was told plays.
@@ -233,6 +243,7 @@ pub fn connect(
         chosen: RefCell::default(),
         settles: Timer::default(),
         again: Timer::default(),
+        pip: pip::Timers::default(),
     }));
     this.fill(window);
     this.listen(window, core);
@@ -343,11 +354,16 @@ impl Inside {
         rows.on_pile_shows(move |pile, id, wide, tall| {
             let Some(window) = shown.upgrade() else { return };
             let (scale, part) = (window.window().scale_factor(), App::get(&window).get_part());
-            let corner = RoomSizes::get(&window).get_tile_corner() * part;
+            let (sizes, small) = (RoomSizes::get(&window), pile >= 2);
+            let corner = if small {
+                sizes.get_pile_small_corner()
+            } else {
+                sizes.get_tile_corner()
+            } * part;
             let top = which(&id).map(|which| {
                 let shown = Shown {
                     room: [wide, tall].map(|side| (side * scale).round().max(0.0) as u32),
-                    covered: Watching::get(&window).get_looks(),
+                    covered: !small && Watching::get(&window).get_looks(),
                     cell: PILE_CELL * part * scale,
                     corner: corner * scale,
                     fills: true,
@@ -595,6 +611,7 @@ impl Inside {
 
         let look = self.when(|_, ()| {});
         watching.on_look(move || look(()));
+        self.listen_pip(window);
         // Each is about the room whose page it's pressed on, wherever the API has me by then.
         let of_this_page = |then: fn(&Core, String)| {
             let (asks, shown) = (core.clone(), window.as_weak());
@@ -615,12 +632,13 @@ impl Inside {
         let first = {
             let mut state = self.0.state.borrow_mut();
             state.next_places = places;
-            state.places.stage == [0; 2]
+            !state.measured
         };
         let this = self.clone();
         let take = move || {
             let changed = {
                 let mut state = this.0.state.borrow_mut();
+                state.measured = true;
                 let new = state.next_places;
                 std::mem::replace(&mut state.places, new) != new
             };
@@ -747,12 +765,16 @@ impl Inside {
         } else {
             mine.clone()
         };
+        let on_stage = Self::is_on_stage(&window, inside);
+        state.measured &= !page.is_empty() && window_shows_a_room(&window);
+        let turn = self.pip_leaves(&window, state, on_stage);
         self.start_again(&window, state, &page, inside);
         Watching::get(&window).set_looks(looks);
         self.stand(&window, state);
         self.people(&window, state, looks);
         self.streams(&window, state, &streams, looks);
-        self.show_streams(&window, state, &streams, looks);
+        let ripples = self.pip_goes_on(&window, state, &mine, turn);
+        self.show_streams(&window, state, &streams, looks, ripples);
         // One that ended leaves in its own shape.
         self.0.shapes.borrow_mut().keep(|which| which.is_live(&mine));
         self.ask(state, &mine);
@@ -784,7 +806,7 @@ impl Inside {
         watching.set_corner("".into());
         watching.set_corner_moving(Moving::default());
         watching.set_any(false);
-        self.0.screen.wants(&[], &[], &[]);
+        self.0.screen.starts_again();
     }
 
     pub fn answers(&self) -> Option<mpsc::UnboundedReceiver<Answer>> {
@@ -1370,24 +1392,28 @@ impl Inside {
         }
     }
 
-    /// Where each stream shows, and what's downloaded for it. Nothing is, from outside.
-    fn show_streams(&self, window: &AppWindow, state: &State, streams: &[Stream], looks: bool) {
+    /// Where each stream shows, and what's downloaded for it. From outside, nothing is but for the small picture of the
+    /// room I'm in.
+    fn show_streams(
+        &self,
+        window: &AppWindow,
+        state: &State,
+        streams: &[Stream],
+        looks: bool,
+        ripples: Vec<Swap>,
+    ) {
         let lit = Watching::get(window).get_glow();
         let (scale, part) = (window.window().scale_factor(), App::get(window).get_part());
         let (sizes, watching) = (RoomSizes::get(window), Watching::get(window));
         let (filled, many) = (watching.get_filled(), watching.get_many());
         let view = state.seen(looks);
         let gap = sizes.get_tiles_gap() * part * scale;
-        let mut seen = Vec::new();
-        let mut spots = Vec::new();
+        let (mut spots, mut seen) = self.pip_places(window, state);
         if state.shows(window) {
             let places = state.places;
             let opens = state.showed.empty && state.showed.code == window.get_open().as_str();
             let mut add = |which: Which, big: bool, room: [u32; 2], at: [f32; 2], lit: bool| {
-                let spot = Spot {
-                    which: which.clone(),
-                    big,
-                };
+                let spot = Spot::new(&which, if big { At::Stage } else { At::Small });
                 // The one in the corner is asked for at that size already.
                 if spots.iter().any(|(one, _)| *one == spot) {
                     return;
@@ -1442,7 +1468,6 @@ impl Inside {
                 add(theirs[0].clone(), false, places.small, [0.0; 2], false);
             }
         }
-        let place = |which: Which| Spot { which, big: true };
         let swap = state.showed.one.clone().zip(state.only_one(looks));
         let leaves = |one: &Which| (self.0.models.big.iter()).any(|row| row.leaves && row.id == id(one));
         let swap = swap.filter(|(before, now)| before != now && !leaves(before));
@@ -1456,14 +1481,18 @@ impl Inside {
                     (y * scale - state.places.at[1] - top) / tall,
                 ]
             });
-            swaps(before, now, from, view.corner(streams).as_ref())
+            let places = [At::Stage, At::Small];
+            swaps(before, now, from, view.corner(streams).as_ref(), places)
         });
-        let swaps = swap.unwrap_or_default();
+        let mut swaps = swap.unwrap_or_default();
+        swaps.extend(ripples);
         if !window.get_open().is_empty() {
             self.0.screen.covers(state.outside.covers());
         }
         let ended = self.0.models.big.iter().filter(|row| row.ends);
-        let ended: Vec<_> = ended.filter_map(|row| Some(place(which(&row.id)?))).collect();
+        let ended = ended.filter_map(|row| Some(Spot::new(&which(&row.id)?, At::Stage)));
+        let goes = state.way.goes.iter().map(|which| Spot::new(which, At::Pip));
+        let ended: Vec<_> = ended.chain(goes).collect();
         self.0.screen.wants(&spots, &swaps, &ended);
         self.0.wants.send_if_modified(|last| {
             let changed = last.seen != seen;
@@ -1576,11 +1605,15 @@ impl Inside {
             light: new.light.clone().unwrap_or(last.light),
             squares: new.squares.clone().unwrap_or(last.squares),
         };
-        if spot.big {
+        self.pip_picture(&window, spot, &moved);
+        if spot.at == At::Stage {
             if let Some(at) = models.big.iter().position(|row| row.id == name) {
                 let last = models.big_moving.row_data(at).unwrap_or_default();
                 models.big_moving.set_row_data(at, moved(last));
             }
+            return;
+        }
+        if spot.at != At::Small {
             return;
         }
         if let Some(at) = models.small.iter().position(|row| row.id == name) {
@@ -1592,6 +1625,11 @@ impl Inside {
             watching.set_corner_moving(moved(watching.get_corner_moving()));
         }
     }
+}
+
+/// The page of a room is open, and not its settings.
+fn window_shows_a_room(window: &AppWindow) -> bool {
+    !window.get_open().is_empty() && RoomSettings::get(window).get_page() == SettingsPage::None
 }
 
 fn tile_at([x, y, width, height]: Tile) -> TileAt {
@@ -1657,6 +1695,9 @@ impl State {
             quality: Quality::default(),
             places: Places::default(),
             next_places: Places::default(),
+            measured: false,
+            pip: Carried::default(),
+            way: pip::Way::default(),
             told: None,
             quiet: None,
             held: None,
@@ -1684,9 +1725,7 @@ impl State {
 
     /// A room's page is what's on the screen.
     fn shows(&self, window: &AppWindow) -> bool {
-        !window.get_open().is_empty()
-            && RoomSettings::get(window).get_page() == SettingsPage::None
-            && !window.window().is_minimized()
+        window_shows_a_room(window) && !window.window().is_minimized()
     }
 
     /// Of the room I'm in.
@@ -1729,6 +1768,7 @@ impl State {
 mod chosen;
 mod grid;
 mod outside;
+pub mod pip;
 mod row;
 
 #[cfg(test)]
@@ -1740,11 +1780,14 @@ pub mod tests;
 
 /// One takes another's place on the stage. When the other is what's small over it now, that place changes hands too, from
 /// where its button is.
-fn swaps(before: Which, now: Which, from: [f32; 2], corner: Option<&Which>) -> Vec<Swap> {
-    let of = |which: &Which, big: bool| Spot {
-        which: which.clone(),
-        big,
-    };
+fn swaps(
+    before: Which,
+    now: Which,
+    from: [f32; 2],
+    corner: Option<&Which>,
+    [big, small_over_it]: [At; 2],
+) -> Vec<Swap> {
+    let of = |which: &Which, is_big: bool| Spot::new(which, if is_big { big } else { small_over_it });
     let small = (corner == Some(&before)).then(|| Swap {
         before: of(&now, false),
         now: of(&before, false),

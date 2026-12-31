@@ -590,7 +590,7 @@ pub mod tests {
         Codec, Decoder, Picture,
         tests::{LEFT, RIGHT, is_near, sample},
     };
-    use super::super::{Feeds, Spot, feed::tests::play};
+    use super::super::{At, Feeds, Spot, feed::tests::play};
     use super::*;
     use std::{collections::VecDeque, sync::mpsc};
     use windows::{
@@ -1023,7 +1023,7 @@ pub mod tests {
 
         let spot = Spot {
             which: mine.clone(),
-            big: true,
+            at: At::Stage,
         };
         feeds.are_shown(vec![spot]);
         let next = async || {

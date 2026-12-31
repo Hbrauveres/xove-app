@@ -686,4 +686,50 @@ export global RoomSizes {
     out property <length> waits-for: 40px;
     // The controls over a stream go this long after the mouse was still.
     out property <duration> rests: 2.5s;
+    // The small picture that goes along to the other pages: its corners, its two shadows, how far in its controls are, and
+    // how big.
+    out property <length> pip-corner: 11.67px;
+    out property <length> pip-shadow: 16.67px;
+    out property <length> pip-shadow-down: 4.17px;
+    out property <length> pip-shadow-out: 2.5px;
+    out property <length> pip-shadow-near: 4.17px;
+    out property <length> pip-shadow-near-down: 0.83px;
+    out property <length> pip-in: 8.33px;
+    out property <length> pip-tall: 28.33px;
+    out property <length> pip-icon: 15px;
+    out property <length> pip-name-end: 10px;
+    out property <length> pip-name-gap: 6.67px;
+    out property <length> pip-volume: 75px;
+    out property <length> pip-stop-side: 11.67px;
+    // The shade ends this far down, and begins again this far from the foot.
+    out property <percent> pip-shade: 34%;
+    out property <percent> pip-shade-again: 66%;
+    // The camera over it: how much of its width it takes, its corners, its shadow and its button.
+    out property <float> pip-cam: 0.27;
+    out property <length> pip-cam-corner: 6.67px;
+    out property <length> pip-cam-shadow: 5px;
+    out property <length> pip-cam-button: 21.67px;
+    out property <length> pip-cam-button-in: 4.17px;
+    out property <length> pip-cam-icon: 12.5px;
+    // What it's pulled by, at each corner, and how far out that goes; and a step of the keyboard.
+    out property <length> pip-pull: 15px;
+    out property <length> pip-pull-out: 5px;
+    out property <length> pip-step: 20px;
+    // How wide it can get, as in the core.
+    out property <length> pip-least: 233.33px;
+    out property <length> pip-most: 800px;
+    out property <duration> pip-shows: 160ms;
+    // Its row of streams: one more for each of these of its width, from this many to that. It comes up by this much.
+    out property <length> pip-away: 10px;
+    out property <length> pip-row-each: 120px;
+    out property <int> pip-row-least: 2;
+    out property <int> pip-row-most: 5;
+    out property <length> pip-row-rise: 5px;
+    // The name on each: how far from the picture's corner, how tall, what's at its ends and between its icon and its words.
+    out property <length> pip-label-in: 5.83px;
+    out property <length> pip-label: 22.5px;
+    out property <length> pip-label-side: 8.33px;
+    out property <length> pip-label-gap: 5px;
+    out property <length> pip-label-icon: 12.5px;
+    out property <duration> pip-cam-comes: 250ms;
 }

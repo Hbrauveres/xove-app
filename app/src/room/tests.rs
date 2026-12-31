@@ -256,10 +256,10 @@ fn the_first_to_share_is_on_the_stage_and_only_what_shows_is_downloaded() {
         room.heard(),
         [("BIA Screen".to_owned(), 1.0), ("BIA Voice".to_owned(), 1.0)]
     );
-    // Home shows none of it, and the sound goes on.
+    // Home shows only what I was watching, small, and the sound goes on.
     room.window.set_open("".into());
     settle();
-    assert!(room.seen().is_empty());
+    assert_eq!(room.seen(), [("BIA screen".to_owned(), false)]);
     assert_eq!(room.heard().len(), 2);
 }
 
@@ -268,7 +268,7 @@ fn one_thats_slow_to_come_says_so_over_its_squares_after_a_moment() {
     let room = Watched::new();
     let bia = Spot {
         which: Which::new("BIA", Kind::Screen),
-        big: true,
+        at: At::Stage,
     };
     let image = || slint::Image::from_rgba8(slint::SharedPixelBuffer::new(16, 9));
     let now = now("BIA screen,LEO camera", &["BIA", "LEO"]);
@@ -306,7 +306,7 @@ fn one_that_was_pressed_before_any_of_it_came_is_loading_too() {
     Squares::get(&room.window).set_plain(false);
     let bia = Spot {
         which: Which::new("BIA", Kind::Screen),
-        big: true,
+        at: At::Stage,
     };
     let picture = New {
         picture: Some(slint::Image::from_rgba8(slint::SharedPixelBuffer::new(16, 9))),
@@ -695,13 +695,16 @@ fn the_display_is_kept_on_only_while_someones_video_plays_on_the_page() {
     let settings = RoomSettings::get(&room.window);
     settings.set_page(SettingsPage::General);
     room.inside.follow();
-    assert!(!watches(), "the settings are over it");
+    assert!(watches(), "it's small over the settings");
     settings.set_page(SettingsPage::None);
     room.inside.follow();
     assert!(watches());
     room.window.set_open("".into());
     room.inside.follow();
-    assert!(!watches(), "on Home it's only heard");
+    assert!(watches(), "and over Home");
+    crate::Pip::get(&room.window).invoke_close();
+    settle();
+    assert!(!watches(), "closed, it's only heard");
 }
 
 /// Where something is, and how big.
@@ -1281,12 +1284,15 @@ fn a_tall_one_alone_has_its_own_shape_and_takes_the_stage_in_squares() {
 fn the_small_one_over_the_stage_ripples_with_it() {
     let which = |code, kind| Which::new(code, kind);
     let (screen, camera) = (which("BIA", Kind::Screen), which("BIA", Kind::Camera));
-    let both = swaps(screen.clone(), camera.clone(), [0.5, 0.5], Some(&screen));
+    let both = swaps(
+        screen.clone(),
+        camera.clone(),
+        [0.5, 0.5],
+        Some(&screen),
+        [At::Stage, At::Small],
+    );
     let of = |one: &Swap| (one.before.clone(), one.now.clone());
-    let spot = |which: &Which, big| Spot {
-        which: which.clone(),
-        big,
-    };
+    let spot = |which: &Which, big| Spot::new(which, if big { At::Stage } else { At::Small });
     assert_eq!(
         both.iter().map(of).collect::<Vec<_>>(),
         [
@@ -1296,7 +1302,10 @@ fn the_small_one_over_the_stage_ripples_with_it() {
     );
     // From someone else's, what's small over it wasn't there before.
     let leo = which("LEO", Kind::Screen);
-    assert_eq!(swaps(leo, camera, [0.5, 0.5], Some(&screen)).len(), 1);
+    assert_eq!(
+        swaps(leo, camera, [0.5, 0.5], Some(&screen), [At::Stage, At::Small]).len(),
+        1
+    );
 }
 
 #[test]
