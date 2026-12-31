@@ -68,6 +68,11 @@ export global Colours {
     out property <color> next-line: #ffffffd1;
     out property <color> next-stays: #0a0a0c9e;
     out property <color> next-shadow: #00000033;
+    // The faces of who watches: one after the other, the dark around each, and how many the others are.
+    out property <[color]> watchers: [#3a3a43, #3d4653, #4a3d4f, #37484a, #4d433a];
+    out property <color> watcher-ring: #17171a;
+    out property <color> watchers-rest: #26262b;
+    out property <color> watchers-rest-ink: #d5d3d9;
     // Under a picture of a pile of streams, and under its arrow.
     out property <color> pile-shadow: #00000080;
     // Over the window while a dialog is open, the shadow under what floats, and the strip of a dialog's buttons.
@@ -221,6 +226,7 @@ export global Type {
     // How many streams wait in a pile, in the room's row and in the small picture's.
     out property <TextStyle> pile-count: { family: root.body, size: 13.33px, weight: 600 };
     out property <TextStyle> pile-count-small: { family: root.body, size: 10.83px, weight: 600 };
+    out property <TextStyle> watchers-rest: { family: root.body, size: 9.17px, weight: 600 };
     out property <TextStyle> badge: { family: root.body, size: 12px, weight: 600 };
     out property <TextStyle> face: { family: root.body, size: 12px, weight: 600 };
     // A room in the bar on the left without a picture, then on Home, with its name, its part's and LIVE.

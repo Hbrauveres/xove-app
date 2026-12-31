@@ -1,0 +1,228 @@
+// Who has the stream that's alone on the stage on theirs: their faces in its name, and a list of the names.
+import { App, Colours, Keyboard, LongName, Motion, Ring, Scrolls, Sizes, Space, TextStyle, Type, Words } from "@design";
+import { RoomSizes, TileAt, Watcher } from "watching.slint";
+
+// The list is over everything on the stage, and the faces are in the stream's name: this is what they tell each other.
+export global Crowd {
+    // Whose list shows: the mouse or the keyboard is on their faces, or the mouse on the list.
+    in-out property <string> open;
+    in-out property <string> on-list;
+    // Where the list goes, on the stage.
+    in-out property <TileAt> at;
+    // The keyboard goes down the list, or up. `turns` counts, and `way` is where to.
+    out property <int> turns;
+    out property <int> way;
+    public function goes(way: int) {
+        root.way = way;
+        root.turns += 1;
+    }
+    // Nobody's own colour: only so that faces over each other are told apart.
+    public pure function tint(place: int) -> color { Colours.watchers[mod(place, Colours.watchers.length)] }
+}
+
+component WatcherFace inherits Rectangle {
+    in property <Watcher> who;
+    in property <color> tint;
+    in property <TextStyle> style: Type.sized(Type.face-mark, App.part);
+    border-radius: self.width / 2;
+    background: root.tint;
+    if root.who.face.width > 0: Rectangle {
+        border-radius: root.border-radius;
+        clip: true;
+        Image { width: 100%; height: 100%; source: root.who.face; image-fit: cover; }
+    }
+    if root.who.face.width == 0: Words { text: root.who.initials; style: root.style; }
+}
+
+// The faces: five at most, and with more people four of them and how many the others are.
+export component Watchers inherits Rectangle {
+    in property <[Watcher]> watchers;
+    in property <string> names;
+    // Off: there's nobody to show, or this stream isn't alone.
+    in property <bool> on;
+    out property <bool> has-focus: keys.has-focus;
+    out property <bool> ringed: keys.has-focus && Keyboard.in-use;
+    // Escape closed the list, until the keyboard comes again.
+    out property <bool> put-away;
+    // Where the faces begin: before them is the space that's gone without them.
+    out property <length> begins: Space.normal * App.part;
+    // It had the keyboard, and there's nothing here any more.
+    callback gives-the-keyboard();
+    private property <int> count: root.on ? root.watchers.length : 0;
+    private property <bool> more: root.count > RoomSizes.watchers;
+    private property <int> shows: min(root.count, RoomSizes.watchers);
+    private property <length> face: RoomSizes.watcher * App.part;
+    private property <length> step: self.face - RoomSizes.watcher-over * App.part;
+    private property <length> wide: root.shows == 0 ? 0px : root.begins + root.face + (root.shows - 1) * root.step;
+    animate wide { duration: Motion.flip; easing: ease-out-quart; }
+    width: root.wide;
+    private property <bool> can: root.count > 0;
+    changed can => {
+        if !root.can && keys.has-focus {
+            root.gives-the-keyboard();
+        }
+    }
+    for place in RoomSizes.watchers: slot := Rectangle {
+        private property <bool> there: place < root.shows;
+        private property <bool> rest: root.more && place == RoomSizes.watchers - 1;
+        // Whoever leaves keeps their face until it's gone.
+        private property <Watcher> now: self.there ? root.watchers[place] : { };
+        private property <Watcher> last;
+        changed now => { if self.there { self.last = self.now; } }
+        init => { if self.there { self.last = self.now; } }
+        x: root.begins + place * root.step;
+        width: root.face;
+        height: root.face;
+        opacity: self.there ? 1 : 0;
+        animate opacity { duration: self.there ? Motion.arrive : Motion.leave; easing: ease-out; }
+        visible: self.opacity > 0;
+        Rectangle {
+            width: parent.width + 2 * RoomSizes.watcher-ring * App.part;
+            height: self.width;
+            border-radius: self.width / 2;
+            background: Colours.watcher-ring;
+        }
+        if !slot.rest: WatcherFace {
+            who: slot.there ? slot.now : slot.last;
+            tint: Crowd.tint(place);
+        }
+        if slot.rest: Rectangle {
+            border-radius: self.width / 2;
+            background: Colours.watchers-rest;
+            Words { text: "+" + (root.count - RoomSizes.watchers + 1); style: Type.sized(Type.watchers-rest, App.part); color: Colours.watchers-rest-ink; }
+        }
+    }
+    // Hidden with the keyboard on it, it would lose it before it could give it to another.
+    visible: root.can || root.wide > 0 || keys.has-focus;
+    accessible-role: text;
+    accessible-label: root.can ? @tr("{0} watching: {1}", root.count, root.names) : "";
+    // The mouse is the stage's, which is under all of it: this is only for the keyboard.
+    keys := FocusScope {
+        x: root.begins;
+        width: max(0px, root.width - self.x);
+        height: root.face;
+        enabled: root.can;
+        focus-on-click: false;
+        focus-gained(reason) => {
+            root.put-away = false;
+            if reason == FocusReason.tab-navigation {
+                Keyboard.in-use = true;
+            }
+        }
+        key-pressed(event) => {
+            if event.text == Key.Tab || event.text == Key.Backtab {
+                Keyboard.in-use = true;
+            }
+            if !root.can || root.put-away {
+                return reject;
+            }
+            if event.text == Key.Escape {
+                root.put-away = true;
+                return accept;
+            }
+            if event.text == Key.DownArrow || event.text == Key.UpArrow {
+                Keyboard.in-use = true;
+                Crowd.goes(event.text == Key.DownArrow ? 1 : -1);
+                return accept;
+            }
+            reject
+        }
+        if root.ringed: Ring { corner: root.face / 2; }
+    }
+}
+
+// Everyone's name, under the faces.
+export component WatchersList inherits Rectangle {
+    in property <string> id;
+    in property <[Watcher]> watchers;
+    in property <bool> on;
+    // How tall it can be.
+    in property <length> most;
+    private property <float> shown: root.on ? 1 : 0;
+    animate shown { duration: Motion.glide; easing: ease; }
+    private property <int> turns: Crowd.turns;
+    changed turns => {
+        if root.on {
+            scrolls.go(Crowd.way * RoomSizes.watcher-row * App.part);
+        }
+    }
+    private property <bool> pointed: over.has-hover && root.on;
+    changed pointed => {
+        if root.pointed {
+            Crowd.on-list = root.id;
+        } else if Crowd.on-list == root.id {
+            Crowd.on-list = "";
+        }
+    }
+    width: RoomSizes.watchers-wide * App.part;
+    height: min(root.most, min(RoomSizes.watchers-most * App.part, scrolls.whole + 2 * Sizes.line));
+    opacity: root.shown;
+    visible: root.shown > 0;
+    Rectangle {
+        y: (root.shown - 1) * RoomSizes.watchers-from * App.part;
+        width: 100%;
+        height: 100%;
+        for shadow in [
+            { blur: RoomSizes.card-shadow, down: RoomSizes.card-shadow-down },
+            { blur: RoomSizes.card-shadow-near, down: RoomSizes.card-shadow-near-down },
+        ]: Rectangle {
+            border-radius: RoomSizes.watchers-corner * App.part;
+            background: Colours.raised;
+            drop-shadow-color: Colours.shadow;
+            drop-shadow-blur: shadow.blur * App.part;
+            drop-shadow-offset-y: shadow.down * App.part;
+        }
+        Rectangle {
+            border-radius: RoomSizes.watchers-corner * App.part;
+            border-width: Sizes.line;
+            border-color: Colours.line;
+            background: Colours.raised;
+        }
+        over := TouchArea {
+            enabled: root.on;
+            // What fades at its foot stays inside its round corners.
+            Rectangle {
+                x: Sizes.line;
+                y: Sizes.line;
+                width: parent.width - 2 * self.x;
+                height: parent.height - 2 * self.y;
+                border-radius: RoomSizes.watchers-corner * App.part - Sizes.line;
+                clip: true;
+                scrolls := Scrolls {
+                    fades: Space.page * App.part;
+                    behind: Colours.raised;
+                    VerticalLayout {
+                        padding-top: Space.normal * App.part;
+                        padding-bottom: Space.small * App.part;
+                        padding-left: Space.small * App.part;
+                        padding-right: self.padding-left;
+                        HorizontalLayout {
+                            padding-left: Space.small * App.part;
+                            padding-bottom: Space.small * App.part;
+                            Words { text: @tr("{} watching", root.watchers.length); style: Type.sized(Type.badge, App.part); color: Colours.text-mid; horizontal-alignment: left; }
+                        }
+                        for watcher[place] in root.watchers: row := TouchArea {
+                            height: RoomSizes.watcher-row * App.part;
+                            accessible-role: text;
+                            accessible-label: watcher.name;
+                            face := WatcherFace {
+                                x: Space.small * App.part;
+                                width: RoomSizes.watcher-listed * App.part;
+                                height: self.width;
+                                who: watcher;
+                                tint: Crowd.tint(place);
+                            }
+                            LongName {
+                                x: face.x + face.width + RoomSizes.watcher-name * App.part;
+                                width: parent.width - self.x - Space.small * App.part;
+                                text: watcher.name;
+                                style: Type.sized(Type.field, App.part);
+                                near: row.has-hover;
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+}

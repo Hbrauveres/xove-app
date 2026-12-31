@@ -18,6 +18,10 @@ export component Scrolls inherits Rectangle {
     private property <float> dims: Keyboard.in-use ? 0 : 1;
     animate dims { duration: Motion.touch; }
     private property <bool> needed: root.whole > root.height;
+    // By so much, for what the keyboard can't go to.
+    public function go(by: length) {
+        page.content-y = clamp(page.content-y - by, page.height - page.content-height, 0px);
+    }
 
     page := Flickable {
         width: 100%;
