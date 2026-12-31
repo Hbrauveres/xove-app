@@ -832,6 +832,11 @@ fn a_line_that_comes_stands_over_it_wherever_it_is() {
                 (at[1] - foot(line) - 12.0 * part).abs() < 1.0,
                 "{what}: {line:?} over {at:?}"
             );
+            let middle = |one: [f32; 4]| one[0] + one[2] / 2.0;
+            assert!(
+                (middle(line) - middle(at)).abs() < 1.0,
+                "{what}: {line:?} in the middle of {at:?}"
+            );
         };
         room.window.set_open("SOFA".into());
         settle();

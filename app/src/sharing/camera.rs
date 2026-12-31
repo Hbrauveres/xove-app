@@ -43,14 +43,8 @@ pub(super) struct Desk {
     pub sends: watch::Sender<Sending>,
 }
 
-/// The button, and what its `Sharer` says back. My voice may go with it, so `sends` hears of it.
-pub(super) fn connect(
-    window: &AppWindow,
-    desk: Desk,
-    door: CameraDoor,
-    sends: watch::Sender<Sending>,
-    toasts: ToastLine,
-) {
+/// The button, and what its `Sharer` says back.
+pub(super) fn connect(window: &AppWindow, desk: Desk, door: CameraDoor, toasts: ToastLine) {
     let CameraDoor { stands, mut said } = door;
     let desk = Rc::new(desk);
     desk.listen(window);
@@ -59,9 +53,7 @@ pub(super) fn connect(
         if let Some(window) = here.upgrade() {
             desk.shows(&window, *stand);
         }
-        let live = matches!(stand, Stand::Live(..));
-        crate::awake::filming(live);
-        sends.send_modify(|sends| sends.camera = live);
+        crate::awake::filming(matches!(stand, Stand::Live(..)));
     });
     slint::spawn_local(async move {
         while let Some(say) = said.recv().await {

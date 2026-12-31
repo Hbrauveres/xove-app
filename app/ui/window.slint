@@ -105,6 +105,8 @@ export component AppWindow inherits Window {
     private property <bool> has-bar: root.follows || (root.showing == Showing.app && root.room-shows);
     private property <length> foot: root.has-bar && RoomBarAt.at.width > 0px && RoomBarAt.at.y + RoomBarAt.at.height > root.height - (Sizes.toast-above + Sizes.toast + Sizes.toast-over) * App.part ? root.height - RoomBarAt.at.y : 0px;
     changed foot => { Floating.foot = root.foot; }
+    private property <length> foot-aside: root.foot > 0px ? RoomBarAt.at.x + RoomBarAt.at.width / 2 - root.width / 2 : 0px;
+    changed foot-aside => { Floating.foot-aside = root.foot-aside; }
     callback choose-room(code: string);
     // What my role in the open one allows.
     in property <bool> may-invite;

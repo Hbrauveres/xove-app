@@ -156,13 +156,7 @@ pub fn connect(
         on: Cell::default(),
         sends: sends.clone(),
     };
-    camera::connect(
-        window,
-        camera,
-        CameraDoor { stands, said },
-        sends.clone(),
-        toasts.clone(),
-    );
+    camera::connect(window, camera, CameraDoor { stands, said }, toasts.clone());
     let (asks, stands, said) = shares(Kind::Screen, "sharing.txt");
     let desk = Rc::new(Desk {
         gate,
