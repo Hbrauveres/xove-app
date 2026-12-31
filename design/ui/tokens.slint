@@ -110,7 +110,6 @@ export global Colours {
     out property <Shades> face-shades: { rest: #3a3a43, pointed: #4a4a54, pressed: #303038 };
     out property <Shades> panel-shades: { rest: #151518, pointed: #1a1a1e, pressed: #111113 };
     out property <Shades> high-shades: { rest: #29292e, pointed: #404048, pressed: #1f1f23 };
-    out property <Shades> live-shades: { rest: #e5243b, pointed: #f0445a, pressed: #c01a30 };
     out property <Shades> clear-shades: { rest: transparent, pointed: #323239, pressed: #17171a };
     // The window's ×: red, as in every Windows program.
     out property <Shades> close-shades: { rest: #d9363a00, pointed: #d9363a, pressed: #ad272b };
@@ -318,7 +317,6 @@ export global Motion {
 
 export global Sizes {
     out property <length> line: 1px;
-    out property <length> round: 999px;
     out property <float> off: 0.4;
 
     // The top of the window, its buttons, their signs, and how much of it the name can take.
@@ -353,7 +351,7 @@ export global Sizes {
     out property <length> column-corner: 12px;
     out property <length> google: 22px;
     // A field: its height with one line, and the one a longer text starts with; the room around what's written; the gap
-    // under its name and over the next one, and the one before a button right under it.
+    // under its name and over the next one.
     out property <length> column-field: 54px;
     out property <length> column-field-tall: 104px;
     out property <length> column-field-most: 130px;
@@ -361,7 +359,6 @@ export global Sizes {
     out property <length> column-field-top: 14px;
     out property <length> column-label-gap: 8px;
     out property <length> column-field-gap: 22px;
-    out property <length> column-field-under: 20px;
     // Who is signed in, under everything else, and the gap to the line below it.
     out property <length> column-signed-gap: 28px;
     out property <length> column-signed-line: 10px;
@@ -625,6 +622,8 @@ export global Sizes {
     out property <length> rail-plus: 15px;
     out property <length> rail-face: 34px;
     out property <length> hint: 28px;
+    // A room's name, which opens its menu.
+    out property <length> title-menu: 24px;
     // Someone's role in a room.
     out property <length> role: 26px;
     out property <length> role-side: 10px;

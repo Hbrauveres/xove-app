@@ -11,7 +11,7 @@ Every colour, text style, icon and small piece of the app is made once, in `desi
 
 | In `design/ui/` | Holds |
 | --- | --- |
-| `tokens.slint` | The named values: `Colours`, `Type`, `Space`, `Sizes`, and `Motion`, how long everything that moves takes. The only file where a piece's colour, text style or size may be written |
+| `tokens.slint` | The named values: `Colours`, `Type`, `Space`, `Sizes`, and `Motion`, how long everything that moves takes. The only file where a piece's colour, text style, size or time may be written. The room's own sizes and times are in `RoomSizes`, in `app/ui/room/watching.slint` |
 | `words.slint` | Text in one of those styles, and the small label above a group |
 | `icons.slint`, `icon.slint` | Every icon as lines on a 24 × 24 grid, and what draws them |
 | `press.slint` | What anything pressable does with the mouse and the keyboard, a right-click and a drag too, and the shape that dips under a press |
@@ -135,7 +135,7 @@ A window that uses any of these ends with `Above { }`, its last piece. It tells 
 
 ## A room's name, and its settings
 
-- **`TitleMenu` is the room's name at the top of its page.** Its menu has only what my role allows, and what leaves the room is red and last.
+- **`TitleMenu` is the room's name at the top of its page.** Pointed at, its arrow lights up, and turns while its menu is open. The menu has only what my role allows, and what leaves the room is red and last.
 - **What's asked goes with the screen it's about.** When the session ends, or another screen comes, every dialog and menu closes.
 - **A menu that stays, on the left of a page, is made of `quiet` pills:** their words start at the left, and only the one that's open has a body. "Cancel" and "Save" show at the top right only when there's something to save.
 - **A setting is a row:** its name on the left, what changes it on the right, and a line under it.
@@ -291,9 +291,25 @@ Tab goes through the pieces in reading order. Space and Enter press; the menu ke
 
 Every piece says what it is, its name and its state. The words and icons inside it are silent, so it's heard once. An icon button has no words, so it takes a `name`. The name also shows beside it (`Hint`, `HintView`) after half a second of the mouse at rest, or with the keyboard on it. A press puts it away. One of a list says whose it is, starting with its own words: "Remove" is heard as "Remove Rafa". The window's own buttons say so too: "Close window". A toggle tells Windows it's a button that's on or off, as Windows' own do: Slint's `switch` says the keyboard can't reach it. A dialog's explanation and each toast are said out loud when they appear.
 
+## Pieces that wait for their screen
+
+Nothing in the app uses these yet. Each stays for a screen that's planned, and goes if that screen is built without it.
+
+| Piece | Waits for |
+| --- | --- |
+| `Typing` | A room's chat |
+| `Badge` | The bell: how much is new |
+| `NumberField` | Admin's rules: how many rooms, people and streams |
+| `Pick` | Admin's lists, and a room's bans and time-outs: which of them show |
+| `Chip`, `RoomTile` | Admin's rooms and people |
+| `Colours.ok`, `Colours.warning`, `Colours.away` | Someone's status, and who is talking |
+| `Tag`, `Suggestion` | A room's events, after the first release: their tags |
+| `Check` | Roles that a room makes for itself, after the first release |
+| `IconButton`, `square` | The chat's tools, after the first release |
+
 ## Adding a piece
 
-1. Its values go in `tokens.slint`, with a name. A test fails on a colour, text style or size written in a piece.
+1. Its values go in `tokens.slint`, with a name. A test fails on a colour, text style, size or time written in a piece or in a screen of the app; an exception has its reason beside it (`// own value: …`).
 2. If it can be pressed, it uses `Press`, which brings the states, the keys and the outline.
 3. It's exported from `design.slint` and shown on the page, in every state. The bar and Home need rooms around them: `design/tests/rail.rs` has them, and `pictures_of_rooms` in `app/src/rooms/drawn.rs` draws them.
 4. `design/tests/pieces.rs`, or `floats.rs` for what floats, `column.rs` for the first screens, `placing.rs` for placing a photo, `colours.rs` for a banner's colours and `code.rs` for a code, says what it does with the mouse and the keyboard, and what a screen reader hears. What only the real drawing can show is in `drawn.rs`: it needs a graphics card, so `./run test -- --ignored` runs it by hand.

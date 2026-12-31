@@ -119,10 +119,10 @@ export component Sound inherits Glass {
 
 // Something is on its way. It turns by itself, and stands still when Windows shows no animations.
 export component Spinner inherits Rectangle {
-    in property <length> size: 28px;
+    in property <length> size: RoomSizes.spinner;
     private property <float> way: 0;
     init => { root.way = 1; }
-    animate way { duration: 900ms; iteration-count: -1; }
+    animate way { duration: RoomSizes.spins; iteration-count: -1; }
     width: root.size * App.part;
     height: self.width;
     Path {
@@ -132,7 +132,7 @@ export component Spinner inherits Rectangle {
         viewbox-height: 24;
         commands: "M12 3a9 9 0 0 1 9 9";
         stroke: Colours.text;
-        stroke-width: 2px * App.part;
+        stroke-width: RoomSizes.spinner-line * App.part;
         stroke-line-cap: round;
         transform-rotation: root.way * 360deg;
     }

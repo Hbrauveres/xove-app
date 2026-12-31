@@ -348,6 +348,11 @@ impl Screen {
         }
     }
 
+    #[cfg(test)]
+    pub fn size_of_words(&self) -> Option<[f32; 2]> {
+        self.0.words.get()
+    }
+
     fn draw_again(&self) {
         let arrives = self
             .0
