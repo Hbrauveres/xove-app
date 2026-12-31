@@ -28,6 +28,8 @@ struct Arrive {
     corner: f32,
     // How much of it has gone: it ended.
     gone: f32,
+    // How far behind the ripple is at the other end of the place.
+    reach: f32,
 }
 
 @group(0) @binding(0) var<uniform> about: Arrive;
@@ -138,7 +140,7 @@ fn paint_squares(@builtin(position) place: vec4f) -> @location(0) vec4f {
 fn paint_swap(@builtin(position) place: vec4f) -> @location(0) vec4f {
     let middle = middle_of(floor((place.xy + about.off) / about.cell));
     let far = length((middle - about.from_ * about.size) / about.size.x) + (waves(middle / about.size.x * 14.0) - 0.5) * 0.06;
-    let along = clamp((about.swap * 1.5 - far * 1.2) / 0.42, 0.0, 1.0);
+    let along = clamp((about.swap * 1.5 - far * about.reach) / 0.42, 0.0, 1.0);
     let dip = 1.0 - 0.5 * sin(3.14159 * along);
     var colour = picture(old, about.old_at, place.xy);
     if along > 0.5 { colour = picture(now, about.now_at, place.xy); }

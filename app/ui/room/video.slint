@@ -10,9 +10,12 @@ export component Video inherits Rectangle {
     // Nothing is on its way: it only says what it is.
     in property <bool> rests;
     in property <length> wide: self.width;
+    // Its place is a little wider or taller than the usual shape, and a picture of that shape fills it.
+    in property <bool> fills;
     // What shows between its squares. Under the stage's own the cloth has gone, and under a small one it's still there.
     in property <color> between: Colours.none;
     private property <float> shape: root.moving.shape > 0 ? root.moving.shape : 16 / 9;
+    private property <bool> usual: root.fills && abs(root.shape * 9 / 16 - 1) < RoomSizes.usual-shape;
     // In squares, what's behind them shows between them, and the picture is in them once there's one.
     private property <bool> squared: root.moving.squares.width > 0;
     background: root.squared ? root.between : Colours.panel;
@@ -21,7 +24,7 @@ export component Video inherits Rectangle {
     clip: !root.squared;
     if root.moving.shape > 0: FadesIn {
         visible: !root.squared;
-        width: min(root.width, root.height * root.shape);
+        width: root.usual ? max(root.width, root.height * root.shape) : min(root.width, root.height * root.shape);
         height: self.width / root.shape;
         Image { width: 100%; height: 100%; source: root.moving.picture; image-fit: fill; }
     }

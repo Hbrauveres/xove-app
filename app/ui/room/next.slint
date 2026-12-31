@@ -48,6 +48,7 @@ export component MineMark inherits Rectangle {
     in property <string> name;
     in property <float> part;
     out property <bool> near: press.pointed || press.ringed;
+    out property <bool> has-focus: press.has-focus;
     callback clicked();
     private property <length> wide: RoomSizes.mark * root.part;
     private property <length> tall: clamp(root.wide * (root.space.height / max(1px, root.space.width)), RoomSizes.mark-least * root.part, root.wide);
