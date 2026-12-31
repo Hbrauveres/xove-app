@@ -19,6 +19,8 @@ mod e2e_home;
 #[cfg(test)]
 mod e2e_over;
 #[cfg(test)]
+mod e2e_over_mine;
+#[cfg(test)]
 mod e2e_people;
 #[cfg(test)]
 mod e2e_pip;
@@ -328,7 +330,8 @@ fn app(
         feeds,
         cameras: std::sync::Arc::new(xove_share::WindowsCameras),
     };
-    sharing::connect(&window, work.handle(), &api, &core, video, &toasts, folder);
+    let controls = sharing::connect(&window, work.handle(), &api, &core, video, &toasts, folder);
+    inside.has_controls(controls);
     let form = profile::Form::new(api.clone());
     profile::connect(&window, work.handle(), &form, &core);
     let desk_of_images = picture::connect(&window, work.handle(), &api, &core, &toasts);

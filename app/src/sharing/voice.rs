@@ -1,8 +1,9 @@
 //! My microphone, from the window: its button, and which one it is. The rest is in `speaker.rs`.
+pub use super::speaker::{Ask, Stand};
 use super::{
     Joined,
     log::Log,
-    speaker::{Ask, NONE_THERE, Say, Speaker, Stand, ThisPc},
+    speaker::{NONE_THERE, Say, Speaker, ThisPc},
 };
 use crate::{AppWindow, Entry, EntryKind, MicStand, Voice, place};
 use serde::{Deserialize, Serialize};
@@ -39,10 +40,33 @@ pub struct Follows {
 struct Desk {
     /// Only for what `listen` hears pressed.
     gate: Rc<Gate>,
-    /// The stay in a room that the button shows.
-    shown: RefCell<Stay>,
     asks: mpsc::UnboundedSender<Ask>,
     file: Option<PathBuf>,
+}
+
+/// The stay in a room that a window's button shows. Each window has its own: what's pressed is what was seen there.
+type Shown = Rc<RefCell<Stay>>;
+
+/// For the other window: the same desk, and what it follows.
+pub struct Buttons {
+    desk: Rc<Desk>,
+    work: Handle,
+    follows: Follows,
+    stands: watch::Receiver<Stand>,
+}
+
+impl Buttons {
+    /// They're in this window too, with the same behind them.
+    pub fn are_also_in<W>(&self, window: &W)
+    where
+        W: ComponentHandle + 'static,
+        for<'a> Voice<'a>: Global<'a, W>,
+    {
+        let shown = Shown::default();
+        self.desk.listen(window, &self.work, None, &shown);
+        let showing = show(window, self.follows.clone(), self.stands.clone(), shown);
+        slint::spawn_local(showing).expect("the window's thread is this one");
+    }
 }
 
 pub fn connect(
@@ -52,7 +76,7 @@ pub fn connect(
     gate: Rc<Gate>,
     toasts: &ToastLine,
     folder: Option<&PathBuf>,
-) {
+) -> Buttons {
     let (asks, asked) = mpsc::unbounded_channel();
     let (stand, stands) = watch::channel(Stand::default());
     let (say, said) = mpsc::unbounded_channel();
@@ -77,14 +101,20 @@ pub fn connect(
     );
     let desk = Rc::new(Desk {
         gate,
-        shown: RefCell::default(),
         asks,
         file: folder.map(|folder| folder.join("voice.json")),
     });
-    desk.listen(window, work, toasts);
-    let showing = desk.show(window, follows, stands);
+    let shown = Shown::default();
+    desk.listen(window, work, Some(toasts), &shown);
+    let showing = show(window, follows.clone(), stands.clone(), shown);
     slint::spawn_local(showing).expect("the window's thread is this one");
     slint::spawn_local(say_all(said, toasts.clone())).expect("the window's thread is this one");
+    Buttons {
+        desk,
+        work: work.clone(),
+        follows,
+        stands,
+    }
 }
 
 async fn say_all(mut said: mpsc::UnboundedReceiver<Say>, toasts: ToastLine) {
@@ -107,17 +137,22 @@ fn why_not(now: &Now, sending: Sending, is_joined: bool) -> &'static str {
 }
 
 impl Desk {
-    fn listen(self: &Rc<Self>, window: &AppWindow, work: &Handle, toasts: &ToastLine) {
+    /// What's pressed in one window. One without toasts says in its menu that there's no microphone.
+    fn listen<W>(self: &Rc<Self>, window: &W, work: &Handle, toasts: Option<&ToastLine>, shown: &Shown)
+    where
+        W: ComponentHandle + 'static,
+        for<'a> Voice<'a>: Global<'a, W>,
+    {
         let voice = Voice::get(window);
-        let desk = self.clone();
+        let (desk, stay) = (self.clone(), shown.clone());
         voice.on_speak(move |on| {
             if on {
-                desk.turn_on()
+                desk.turn_on(&stay.borrow())
             } else {
                 drop(desk.asks.send(Ask::Off))
             }
         });
-        let (desk, here) = (self.clone(), window.as_weak());
+        let (desk, here, stay) = (self.clone(), window.as_weak(), shown.clone());
         voice.on_use_microphone(move |id| {
             desk.keep(&id);
             // One that's off stays off.
@@ -125,65 +160,28 @@ impl Desk {
                 .upgrade()
                 .is_some_and(|window| Voice::get(&window).get_mic() != MicStand::Off)
             {
-                desk.turn_on();
+                desk.turn_on(&stay.borrow());
             }
         });
-        let (desk, here, work, toasts) = (self.clone(), window.as_weak(), work.clone(), toasts.clone());
+        let (desk, here, work, toasts) = (self.clone(), window.as_weak(), work.clone(), toasts.cloned());
         voice.on_list_microphones(move || {
             let (chosen, here, toasts) = (desk.kept().microphone, here.clone(), toasts.clone());
             let listing = work.spawn_blocking(move || microphones(chosen.as_deref()));
             let listed = async move {
                 let (all, now) = listing.await.unwrap_or_default();
                 if let Some(window) = here.upgrade() {
-                    list(&window, &all, now.as_deref(), &toasts);
+                    list(&window, &all, now.as_deref(), toasts.as_ref());
                 }
             };
             slint::spawn_local(listed).expect("the window's thread is this one");
         });
     }
 
-    fn turn_on(&self) {
+    fn turn_on(&self, shown: &Stay) {
         let speaks = Speaks {
             microphone: self.kept().microphone,
         };
-        let _ = self
-            .asks
-            .send(Ask::On(self.gate.press(speaks, &self.shown.borrow())));
-    }
-
-    /// The button says how it is now, and why not.
-    fn show(
-        self: &Rc<Self>,
-        window: &AppWindow,
-        mut follows: Follows,
-        mut stands: watch::Receiver<Stand>,
-    ) -> impl Future<Output = ()> + 'static {
-        let (desk, here) = (self.clone(), window.as_weak());
-        async move {
-            loop {
-                {
-                    let Some(window) = here.upgrade() else { return };
-                    let voice = Voice::get(&window);
-                    let now = follows.news.borrow_and_update();
-                    *desk.shown.borrow_mut() = now.stay.clone();
-                    let sending = *follows.sending.borrow_and_update();
-                    let is_joined = follows.joined.borrow_and_update().is_some();
-                    voice.set_why_not(why_not(&now, sending, is_joined).into());
-                    voice.set_mic(match *stands.borrow_and_update() {
-                        Stand::Off => MicStand::Off,
-                        Stand::Starting => MicStand::Starting,
-                        Stand::On => MicStand::On,
-                    });
-                }
-                tokio::select! {
-                    Ok(()) = follows.news.changed() => {}
-                    Ok(()) = follows.sending.changed() => {}
-                    Ok(()) = follows.joined.changed() => {}
-                    Ok(()) = stands.changed() => {}
-                    else => return,
-                }
-            }
-        }
+        let _ = self.asks.send(Ask::On(self.gate.press(speaks, shown)));
     }
 
     fn kept(&self) -> Kept {
@@ -204,9 +202,58 @@ impl Desk {
     }
 }
 
+/// The button says how it is now, and why not.
+fn show<W>(
+    window: &W,
+    mut follows: Follows,
+    mut stands: watch::Receiver<Stand>,
+    shown: Shown,
+) -> impl Future<Output = ()> + 'static
+where
+    W: ComponentHandle + 'static,
+    for<'a> Voice<'a>: Global<'a, W>,
+{
+    let here = window.as_weak();
+    async move {
+        loop {
+            {
+                let Some(window) = here.upgrade() else { return };
+                let voice = Voice::get(&window);
+                let now = follows.news.borrow_and_update();
+                *shown.borrow_mut() = now.stay.clone();
+                let sending = *follows.sending.borrow_and_update();
+                let is_joined = follows.joined.borrow_and_update().is_some();
+                voice.set_why_not(why_not(&now, sending, is_joined).into());
+                voice.set_mic(match *stands.borrow_and_update() {
+                    Stand::Off => MicStand::Off,
+                    Stand::Starting => MicStand::Starting,
+                    Stand::On => MicStand::On,
+                });
+            }
+            tokio::select! {
+                Ok(()) = follows.news.changed() => {}
+                Ok(()) = follows.sending.changed() => {}
+                Ok(()) = follows.joined.changed() => {}
+                Ok(()) = stands.changed() => {}
+                else => return,
+            }
+        }
+    }
+}
+
+/// Windows' "Microphone (USB Audio)", where it's already said that it's one.
+fn which_one(name: &str) -> &str {
+    let inside = name.strip_suffix(')').and_then(|name| name.split_once(" ("));
+    inside.map_or(name, |(_, one)| one)
+}
+
 /// Fills the menu, which opens then.
-fn list(window: &AppWindow, all: &[Listed], now: Option<&str>, toasts: &ToastLine) {
-    if all.is_empty() {
+fn list<W>(window: &W, all: &[Listed], now: Option<&str>, toasts: Option<&ToastLine>)
+where
+    W: ComponentHandle,
+    for<'a> Voice<'a>: Global<'a, W>,
+{
+    if let (true, Some(toasts)) = (all.is_empty(), toasts) {
         toasts.bad(NONE_THERE);
         return;
     }
@@ -218,7 +265,57 @@ fn list(window: &AppWindow, all: &[Listed], now: Option<&str>, toasts: &ToastLin
         on: now == Some(one.id.as_str()),
         ..Default::default()
     };
-    let rows: Vec<_> = all.iter().map(row).collect();
+    let mut rows: Vec<_> = all.iter().map(row).collect();
+    if rows.is_empty() {
+        rows.push(Entry {
+            text: "No microphone was found".into(),
+            off: true,
+            ..Default::default()
+        });
+    }
+    let used = all.iter().find(|one| now == Some(one.id.as_str()));
+    voice.set_used(used.map_or("", |one| which_one(&one.name)).into());
     voice.set_microphones(ModelRc::new(VecModel::from(rows)));
     voice.set_listed(voice.get_listed() + 1);
+}
+
+/// For the tests: a desk with nothing behind it, how it stands, and what was asked of it.
+#[cfg(test)]
+pub struct MadeUp {
+    pub buttons: Buttons,
+    pub stands: watch::Sender<Stand>,
+    pub asked: mpsc::UnboundedReceiver<Ask>,
+    /// What it follows ends without these.
+    pub kept: (watch::Sender<Now>, watch::Sender<Option<Joined>>),
+}
+
+#[cfg(test)]
+impl MadeUp {
+    pub fn new(work: &Handle, gate: Rc<Gate>) -> Self {
+        let (asks, asked) = mpsc::unbounded_channel();
+        let (stands, said) = watch::channel(Stand::Off);
+        let (news, heard) = watch::channel(Now::default());
+        let (joined, joins) = watch::channel(None);
+        let desk = Rc::new(Desk {
+            gate,
+            asks,
+            file: None,
+        });
+        let follows = Follows {
+            news: heard,
+            joined: joins,
+            sending: watch::channel(Sending::default()).1,
+        };
+        Self {
+            buttons: Buttons {
+                desk,
+                work: work.clone(),
+                follows,
+                stands: said,
+            },
+            stands,
+            asked,
+            kept: (news, joined),
+        }
+    }
 }

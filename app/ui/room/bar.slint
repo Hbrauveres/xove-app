@@ -34,14 +34,21 @@ component Arrow inherits RoundButton {
 }
 
 // Between two parts of the box.
-component Between inherits Rectangle {
+export component Between inherits Rectangle {
     in property <length> at;
     // Where the box begins in the window: this is on a whole point of the screen, or it would be on two, both dim.
     in property <length> left;
+    in property <length> tall: RoomSizes.box-line;
     x: Math.round((root.left + root.at) / 1phx) * 1phx - root.left;
     width: Sizes.line;
-    height: RoomSizes.box-line * App.part;
+    height: root.tall * App.part;
     background: Colours.line;
+}
+
+// The box itself: the line and the corners of the bar on the left.
+export component Box inherits Rectangle {
+    border-width: Sizes.line;
+    border-color: Colours.line;
 }
 
 // Back to the room, as I left it.
@@ -235,10 +242,8 @@ export component RoomBar inherits Rectangle {
         width: 100%;
         height: 100%;
         mouse-cursor: default;
-        if root.named: Rectangle {
+        if root.named: Box {
             border-radius: Sizes.rail-corner * root.part;
-            border-width: Sizes.line;
-            border-color: Colours.line;
             // As the bar on the left, but solid: there's always something behind it.
             background: Colours.bar-glass.with-alpha(1);
         }

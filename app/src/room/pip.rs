@@ -3,10 +3,11 @@
 use super::{CELL, ENDS, Inside, RESIZED, RESTS, State, found, id, swaps, tile_at};
 use crate::{
     App, AppWindow, Moving, Pip, PipSpace, Pressed, RoomSizes, Rows, Scene, SettingsPage, Sharing, Squares,
-    TileAt, Watching,
+    TileAt, Voice, Watching,
     frame::Frame,
     over::{Desk, Over, corner_of, kept},
     place::{Rect, Screen},
+    sharing::Controls,
     streams::{At, Seen, Shown, Spot, Swap},
 };
 use slint::{ComponentHandle, Global, Model, ModelRc, Timer, TimerMode, winit_030::WinitWindowAccessor};
@@ -287,22 +288,7 @@ impl Inside {
         pip.on_sized(move || this.pip_sized());
         let this = self.clone();
         pip.on_back(move || {
-            let Some(window) = this.0.window.upgrade() else {
-                return;
-            };
-            let mine = this.holder(&window, is_over);
-            if mine.is_over() && this.is_seen_with(&window, &mine) {
-                // The page that's there goes from where this one is, as from inside.
-                let inside = Holder::Inside(window.clone_strong());
-                Pip::get(&window).set_back_from(tile_at(mine.place_in(&inside, mine.at())));
-            }
-            // Its page first: from here it goes right to the stage.
-            window.invoke_back_to_the_room();
-            Pip::get(&window).set_back_from(TileAt::default());
-            if is_over {
-                this.pip_comes_in();
-                crate::window::come_forward(&window);
-            }
+            this.back_to_the_room(is_over);
         });
         let this = self.clone();
         pip.on_exit(move || this.pip_comes_in());
@@ -327,6 +313,52 @@ impl Inside {
             }
             Watching::get(&window).invoke_pick(id);
         });
+    }
+
+    /// From the small picture in one of the windows. Whether its page is there now: what isn't saved is asked about first.
+    fn back_to_the_room(&self, is_over: bool) -> bool {
+        let Some(window) = self.0.window.upgrade() else {
+            return false;
+        };
+        let mine = self.holder(&window, is_over);
+        if mine.is_over() && self.is_seen_with(&window, &mine) {
+            // The page that's there goes from where this one is, as from inside.
+            let inside = Holder::Inside(window.clone_strong());
+            Pip::get(&window).set_back_from(tile_at(mine.place_in(&inside, mine.at())));
+        }
+        // Its page first: from here it goes right to the stage.
+        window.invoke_back_to_the_room();
+        Pip::get(&window).set_back_from(TileAt::default());
+        if is_over {
+            self.pip_comes_in();
+            crate::window::come_forward(&window);
+        }
+        window.get_at_mine()
+    }
+
+    /// My microphone, my camera and my share are in the window over the other programs too, once there's one.
+    pub fn has_controls(&self, controls: Controls) {
+        if let Some(over) = self.over() {
+            self.gives_controls(&controls, &over);
+        }
+        *self.0.controls.borrow_mut() = Some(controls);
+    }
+
+    fn gives_controls(&self, controls: &Controls, over: &Over) {
+        let this = self.clone();
+        controls.are_also_in(&over.window, move || this.back_to_the_room(true));
+    }
+
+    /// What I hear, and what I may do in the room I'm in: the same in both windows.
+    pub(super) fn tells_over(&self, window: &AppWindow) {
+        if let Some(over) = self.over() {
+            self.tells_one(window, &over);
+        }
+    }
+
+    fn tells_one(&self, window: &AppWindow, over: &Over) {
+        Voice::get(&over.window).set_silent(Voice::get(window).get_silent());
+        over.window.set_may_invite(window.get_mine_may_invite());
     }
 
     fn over(&self) -> Option<Rc<Over>> {
@@ -424,6 +456,30 @@ impl Inside {
         theirs.on_set_volume(move |id, volume| {
             if let Some(window) = shown.upgrade() {
                 Watching::get(&window).invoke_set_volume(id, volume);
+            }
+        });
+        self.tells_one(window, over);
+        if let Some(controls) = &*self.0.controls.borrow() {
+            self.gives_controls(controls, over);
+        }
+        let shown = window.as_weak();
+        Voice::get(&over.window).on_silence(move |silent| {
+            if let Some(window) = shown.upgrade() {
+                Voice::get(&window).invoke_silence(silent);
+            }
+        });
+        let shown = window.as_weak();
+        over.window.on_exits_room(move || {
+            if let Some(window) = shown.upgrade() {
+                window.invoke_exit_mine();
+            }
+        });
+        let this = self.clone();
+        over.window.on_invites(move || {
+            if this.back_to_the_room(true)
+                && let Some(window) = this.0.window.upgrade()
+            {
+                window.invoke_invite_people();
             }
         });
         let this = self.clone();

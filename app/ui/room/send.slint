@@ -1,6 +1,6 @@
 // Among my controls when the people are folded: one button for my screen and my camera, with a list of what can be done
 // about each.
-import { App, HintAt, Icons, OpensAt, PopMenu } from "@design";
+import { App, HintAt, Icons, OpensAt, PopMenu, Space } from "@design";
 import { MyCamera } from "../camera.slint";
 import { Sharing } from "../sharing.slint";
 import { RoundButton } from "controls.slint";
@@ -14,12 +14,16 @@ export component SendControl inherits RoundButton {
     why: Sharing.off ? Sharing.why : MyCamera.why;
     name: @tr("Share a screen or a camera");
     hint-at: HintAt.right;
+    in property <OpensAt> opens-at: OpensAt.beside;
+    in property <length> menu-gap: Space.tiny * App.part;
+    out property <bool> open: menu.is-open;
     accessible-expandable: true;
     accessible-expanded: menu.is-open;
     clicked => { menu.open(); }
     menu := PopMenu {
         name: @tr("Share");
-        opens-at: OpensAt.beside;
+        opens-at: root.opens-at;
+        gap: root.menu-gap;
         wide: RoomSizes.send-menu * App.part;
         entries: Sharing.live ? [
             { id: "share", text: @tr("Change what you share…"), icon: Icons.share-screen },

@@ -8,6 +8,11 @@ export global Floating {
     // And how far that's from the window's own middle: they stand over the middle of it.
     in-out property <length> foot-aside;
     in-out property <bool> menu-open;
+    // Where its panel is. With no height there's none.
+    in-out property <length> menu-x;
+    in-out property <length> menu-y;
+    in-out property <length> menu-wide;
+    in-out property <length> menu-tall;
     in-out property <bool> dialog-open;
     // Counts up to ask the open menu to close.
     in-out property <int> close-menu;

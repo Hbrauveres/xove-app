@@ -27,6 +27,8 @@ export struct Entry {
     icon: Shape,
     // Quiet, at the right.
     note: string,
+    // It opens another menu: an arrow says so. A long note gives way to its words.
+    opens: bool,
     // In a small box at the right.
     value: string,
     // Under the text, on what a toggle does.
@@ -77,7 +79,10 @@ component Row inherits Rectangle {
     private property <length> text-x: Space.normal * App.part + (root.has-mark ? Sizes.icon * App.part + Space.normal * App.part : 0px);
     private property <length> end-wide: root.entry.kind == EntryKind.toggle ? Sizes.toggle * App.part
         : root.entry.value != "" ? value.preferred-width + 2 * Space.small * App.part
+        : root.entry.opens ? root.note-wide + root.arrow
         : root.entry.note != "" ? note.preferred-width : 0px;
+    private property <length> arrow: root.entry.opens ? (Sizes.menu-opens + Space.hair) * App.part : 0px;
+    private property <length> note-wide: root.entry.opens ? min(note.preferred-width, max(0px, root.width - root.text-x - label.preferred-width - root.arrow - 2 * Space.normal * App.part)) : note.preferred-width;
 
     height: root.entry.under != "" ? Sizes.menu-two-lines * App.part : root.entry.kind == EntryKind.option ? Sizes.menu-option * App.part : root.entry.kind == EntryKind.slider ? Sizes.menu-slider * App.part : Sizes.menu-row * App.part;
 
@@ -106,7 +111,7 @@ component Row inherits Rectangle {
         y: (parent.height - self.height) / 2;
         width: parent.width - root.text-x - Space.normal * App.part - (root.end-wide > 0 ? root.end-wide + Space.normal * App.part : 0px);
         height: self.preferred-height;
-        Words {
+        label := Words {
             text: root.entry.text;
             style: Type.sized(Type.menu, App.part);
             color: root.ink;
@@ -121,10 +126,18 @@ component Row inherits Rectangle {
     }
 
     note := Words {
-        x: parent.width - self.width - Space.normal * App.part;
+        x: parent.width - self.width - root.arrow - Space.normal * App.part;
+        width: root.note-wide;
+        overflow: root.entry.opens ? elide : clip;
         visible: root.entry.value == "" && root.entry.kind != EntryKind.toggle;
         text: root.entry.note;
         style: Type.sized(Type.small, App.part);
+        color: root.quiet;
+    }
+    if root.entry.opens: Icon {
+        x: parent.width - self.width - Space.normal * App.part;
+        shape: Icons.chevron-right;
+        size: Sizes.menu-opens * App.part;
         color: root.quiet;
     }
 

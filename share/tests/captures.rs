@@ -107,8 +107,12 @@ fn only_the_window_presses() {
         "Gate::only(",
     ];
     /// Where the window's one gate is, and the tests that press.
-    const HERE: [&str; 7] = [
+    const HERE: [&str; 11] = [
         "app/src/sharing/doors.rs: invoke_turn_on(",
+        "app/src/sharing/doors.rs: invoke_choose(",
+        "app/src/sharing/e2e_over.rs: invoke_turn_on(",
+        "app/src/sharing/e2e_over.rs: invoke_speak(",
+        "app/src/sharing/e2e_over.rs: invoke_choose(",
         "app/src/sharing/mod.rs: Gate::only(",
         "app/src/sharing/doors.rs: invoke_share(",
         "app/src/sharing/doors.rs: invoke_speak(",
@@ -185,6 +189,46 @@ fn only_a_button_or_a_row_starts_one_in_the_window() {
     });
     assert!(seen > 10, "it reads the window's files: {seen}");
     assert!(found.is_empty(), "{found:#?}");
+}
+
+/// The window over the other programs has buttons of its own and no way of its own: one gate for both, a picker that only
+/// a press in one of the two asks for, and one place that brings Xovê's.
+#[test]
+fn the_window_over_the_other_programs_has_no_way_of_its_own() {
+    let top = Path::new(env!("CARGO_MANIFEST_DIR")).parent().unwrap();
+    let names = |folder: &str, kind: &str, what: &str| {
+        let mut found = Vec::new();
+        look_for(&top.join(folder), kind, &mut |path, code| {
+            // A test's own hand isn't Xovê.
+            let name = path.file_name().unwrap().to_string_lossy().into_owned();
+            if !name.starts_with("e2e_") {
+                found.extend(code.matches(what).map(|_| name.clone()));
+            }
+        });
+        found.sort_unstable();
+        found
+    };
+    assert_eq!(names("app/src", "rs", "Gate::only("), ["mod.rs"]);
+    assert_eq!(names("app/src", "rs", "set_brought(sharing"), ["mod.rs"]);
+    assert_eq!(names("app/src", "rs", ".listen_over("), ["mod.rs"]);
+    assert_eq!(names("app/src", "rs", "are_also_in(&over.window"), ["pip.rs"]);
+    // The picker says it's open only for `choose`, which only a button or a row calls.
+    assert_eq!(
+        names("app/ui", "slint", "Sharing.opened("),
+        ["over.slint", "sharing.slint"]
+    );
+    assert_eq!(names("app/ui", "slint", "Sharing.asked +="), [""; 0]);
+    let sharing = fs::read_to_string(top.join("app/ui/sharing.slint")).unwrap();
+    assert!(sharing.contains("public function choose() { self.asked += 1; }"));
+    assert_eq!(sharing.matches("asked += 1").count(), 1);
+    for file in ["over.slint", "sharing.slint"] {
+        let code = fs::read_to_string(top.join("app/ui").join(file)).unwrap();
+        let before = &code[..code.find("Sharing.opened(").unwrap()];
+        let handler = before.rfind("changed ").unwrap();
+        assert!(before[handler..].starts_with("changed asked =>"), "{file}");
+    }
+    let bar = fs::read_to_string(top.join("app/ui/room/over-box.slint")).unwrap();
+    assert!(bar.contains("Sharing.choose(") && bar.contains("MyCamera.press-camera("));
 }
 
 /// Where each of these is, once, with its line.

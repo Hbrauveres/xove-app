@@ -546,6 +546,28 @@ export global RoomSizes {
     out property <length> box-name-least: 40px;
     out property <length> box-room-away: (self.box - self.box-room) / 2;
     out property <length> box-first-gap: 9.17px;
+    // The small one, in the picture over Windows: the same parts. Its last button has more room before it. What opens is this
+    // far from its button, and the box this far from what's at the picture's foot already.
+    out property <length> over-box: 36.67px;
+    out property <length> over-box-corner: 10.83px;
+    out property <length> over-button: 28.33px;
+    out property <length> over-corner: 7.5px;
+    out property <length> over-icon: 15.83px;
+    out property <length> over-end: 4.17px;
+    out property <length> over-next: 1.67px;
+    out property <length> over-line: 16.67px;
+    out property <length> over-line-gap: 5px;
+    out property <length> over-exit: 31.67px;
+    out property <length> over-exit-gap: 5px;
+    out property <length> over-exit-icon: 16.67px;
+    out property <length> over-menu-gap: 10px;
+    out property <length> over-menu: 225px;
+    out property <length> over-clear: 6.67px;
+    // How wide the picture is for every button, and for one that shares both. It goes back to fewer only this much under
+    // that, so a hand that holds a corner there doesn't turn them on and off. A hair under 620 and 400 at 1920.
+    out property <length> over-every: 516.6px;
+    out property <length> over-some: 333.3px;
+    out property <length> over-back: 10px;
     // How far it is from the foot of the stream it's over, from what's over it on its own line, and from the window's: on
     // the line of the buttons at the foot of the people.
     out property <length> bar-inside: 20px;

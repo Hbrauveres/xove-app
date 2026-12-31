@@ -342,6 +342,19 @@ fn pictures_of_the_room() {
                 "away-crowd",
                 "away-mine",
                 "away-screen",
+                "over-280-rest",
+                "over-280-on",
+                "over-280-menu",
+                "over-432-rest",
+                "over-432-on",
+                "over-432-menu",
+                "over-700-rest",
+                "over-700-on",
+                "over-700-menu",
+                "over-432-camera",
+                "over-700-camera",
+                "over-280-live",
+                "over-432-share",
                 "goes-60",
                 "goes-150",
                 "goes-250",
@@ -377,7 +390,7 @@ fn pictures_of_the_room() {
                     .set_size(slint::PhysicalSize::new(pixels(across), pixels(tall)));
                 let watching = Watching::get(&window);
                 // Over the other programs, on a made-up screen that's this window: nothing of it is on the real one.
-                let away = ["away", "goes", "exits"].iter().any(|one| name.starts_with(one));
+                let away = ["away", "goes", "exits", "over-"].iter().any(|one| name.starts_with(one));
                 let goes_along = ["pip", "leaves", "comes", "invites", "turns", "gone"]
                     .iter()
                     .any(|one| name.starts_with(one));
@@ -400,6 +413,8 @@ fn pictures_of_the_room() {
                     "bar-home-toast" => "BIA screen,LEO camera,RAFA screen,GIL screen",
                     _ if name.starts_with("bar") || name.starts_with("glide") => "",
                     "pip-mine" | "away-mine" | "away-screen" => "HUGO screen,LEO camera",
+                    "over-432-camera" | "over-700-camera" => "BIA screen,LEO camera,BIA camera,RAFA screen",
+                    _ if name.starts_with("over-") => "BIA screen,LEO camera,RAFA screen",
                     _ if away => "BIA screen,LEO camera,BIA camera,RAFA screen",
                     "pip-tall" => "NINA screen,LEO camera",
                     "pip-loading" => "DAVI screen,LEO camera",
@@ -660,7 +675,8 @@ fn pictures_of_the_room() {
                         assert_eq!(under.is_visible(), Some(false));
                     }
                     let pip = crate::Pip::get(&window);
-                    pip.set_size(360.0);
+                    let across = name.strip_prefix("over-").and_then(|rest| rest[..3].parse::<f32>().ok());
+                    pip.set_size(across.map_or(360.0, |across| across / 1.2));
                     pip.set_across(0.993);
                     pip.set_down(0.983);
                     watching.invoke_show_many(false);
@@ -887,6 +903,42 @@ fn pictures_of_the_room() {
                         if name == "away-hint" {
                             point(Some(&over.window), "Exit picture in picture");
                             wait(900).await;
+                        }
+                    }
+                    name if name.starts_with("over-") => {
+                        window.invoke_elsewhere(true);
+                        wait(400).await;
+                        let over = inside.its_window().unwrap();
+                        crate::Sharing::get(&over.window).set_can(true);
+                        over.window.set_may_invite(true);
+                        crate::Voice::get(&over.window).set_mic(crate::MicStand::On);
+                        crate::Voice::get(&over.window).set_used("USB Audio".into());
+                        let camera = crate::MyCamera::get(&over.window);
+                        camera.set_used("Door camera".into());
+                        camera.set_stand(if name.ends_with("live") {
+                            crate::SharingStand::Live
+                        } else {
+                            crate::SharingStand::None
+                        });
+                        let shown = over.window.window();
+                        shown.dispatch_event(WindowEvent::PointerExited);
+                        if !name.ends_with("rest") {
+                            let [x, y, across, down] = over.at();
+                            let position = slint::LogicalPosition::new(x + across * 0.4, y + down * 0.4);
+                            shown.dispatch_event(WindowEvent::PointerMoved { position });
+                        }
+                        wait(600).await;
+                        let opens = match name {
+                            _ if name.ends_with("menu") || name.ends_with("live") => Some("Options"),
+                            "over-432-share" => Some("Share a screen or a camera"),
+                            _ => None,
+                        };
+                        if let Some(opens) = opens {
+                            i_slint_backend_testing::ElementHandle::find_by_accessible_label(&over.window, opens)
+                                .next()
+                                .unwrap()
+                                .invoke_accessible_default_action();
+                            wait(600).await;
                         }
                     }
                     "person" => press(&window, "Davi"),

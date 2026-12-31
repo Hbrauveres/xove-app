@@ -3,7 +3,9 @@
 // Xovê, by the same piece.
 import { Colours, Floating, HintView } from "@design";
 import { PictureInPicture } from "pip.slint";
+import { OverBox } from "room/over-box.slint";
 import { TileAt } from "room/watching.slint";
+import { Sharing } from "sharing.slint";
 
 export component OverWindow inherits Window {
     title: @tr("Xovê, picture in picture");
@@ -14,9 +16,21 @@ export component OverWindow inherits Window {
     out property <bool> dragged: pip.dragged;
     out property <length> taken-x: pip.taken-x;
     out property <length> taken-y: pip.taken-y;
-    public pure function takes(x: length, y: length) -> bool { pip.takes(x, y) }
+    // The mouse has something here: the picture and its row, my controls, and what they open or say.
+    public pure function takes(x: length, y: length) -> bool {
+        pip.takes(x, y) || mine.takes(x, y)
+            || (Floating.menu-open && x >= Floating.menu-x && x < Floating.menu-x + Floating.menu-wide && y >= Floating.menu-y && y < Floating.menu-y + Floating.menu-tall)
+            || (hint.visible && x >= hint.x && x < hint.x + hint.width && y >= hint.y && y < hint.y + hint.height)
+    }
     // I share what it shows, and stop.
     callback stops();
+    // In the room I'm in.
+    in property <bool> may-invite;
+    callback invites();
+    callback exits-room();
+    // A press asked for the picker. It's in Xovê's own window, and whoever hears this brings that one to the front with it.
+    private property <int> asked: Sharing.asked;
+    changed asked => { Sharing.opened(); }
 
     function measure() {
         Floating.width = root.width;
@@ -31,7 +45,22 @@ export component OverWindow inherits Window {
         y: 0;
         width: 100%;
         height: 100%;
+        has-mine: true;
+        mine-in-hand: mine.in-hand;
         stops => { root.stops(); }
     }
-    HintView { }
+    mine := OverBox {
+        picture: pip.at;
+        on: pip.shows;
+        shown: pip.shown;
+        left-now: pip.left-now;
+        left-least: pip.left-least;
+        has-camera: pip.has-corner;
+        camera-from: pip.camera-from;
+        camera-tall: pip.camera-tall;
+        may-invite: root.may-invite;
+        invites => { root.invites(); }
+        goes-out => { root.exits-room(); }
+    }
+    hint := HintView { }
 }

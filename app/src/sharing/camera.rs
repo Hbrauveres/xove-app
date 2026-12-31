@@ -44,14 +44,14 @@ pub(super) struct Desk {
 }
 
 /// The button, and what its `Sharer` says back.
-pub(super) fn connect(window: &AppWindow, desk: Desk, door: CameraDoor, toasts: ToastLine) {
+pub(super) fn connect(window: &AppWindow, desk: Desk, door: CameraDoor, toasts: ToastLine) -> Rc<Desk> {
     let CameraDoor { stands, mut said } = door;
     let desk = Rc::new(desk);
     desk.listen(window);
-    let here = window.as_weak();
+    let (here, its) = (window.as_weak(), desk.clone());
     follow(stands, move |stand| {
         if let Some(window) = here.upgrade() {
-            desk.shows(&window, *stand);
+            its.shows(&window, *stand);
         }
         crate::awake::filming(matches!(stand, Stand::Live(..)));
     });
@@ -65,10 +65,29 @@ pub(super) fn connect(window: &AppWindow, desk: Desk, door: CameraDoor, toasts: 
         }
     })
     .expect("the window's thread is this one");
+    desk
+}
+
+/// The button of one window. Both have the same.
+pub(super) fn says<W>(window: &W, stand: Stand)
+where
+    W: ComponentHandle,
+    for<'a> MyCamera<'a>: Global<'a, W>,
+{
+    MyCamera::get(window).set_stand(match stand {
+        Stand::Not => SharingStand::None,
+        Stand::Starting => SharingStand::Starting,
+        Stand::Live(..) => SharingStand::Live,
+    });
 }
 
 impl Desk {
-    pub fn listen(self: &Rc<Self>, window: &AppWindow) {
+    /// What's pressed in this window, or in the one over the other programs.
+    pub fn listen<W>(self: &Rc<Self>, window: &W)
+    where
+        W: ComponentHandle + 'static,
+        for<'a> MyCamera<'a>: Global<'a, W>,
+    {
         let mine = MyCamera::get(window);
         let desk = self.clone();
         mine.on_turn_on(move || desk.asks_for(CameraId(desk.kept().camera), Else::First));
@@ -114,15 +133,15 @@ impl Desk {
         });
         let live = matches!(stand, Stand::Live(..));
         self.sends.send_modify(|sends| sends.camera = live);
-        MyCamera::get(window).set_stand(match stand {
-            Stand::Not => SharingStand::None,
-            Stand::Starting => SharingStand::Starting,
-            Stand::Live(..) => SharingStand::Live,
-        });
+        says(window, stand);
     }
 
     /// The cameras there are now, for the menu that opens with them. None is opened for it.
-    fn look(self: &Rc<Self>, here: Weak<AppWindow>) {
+    fn look<W>(self: &Rc<Self>, here: Weak<W>)
+    where
+        W: ComponentHandle + 'static,
+        for<'a> MyCamera<'a>: Global<'a, W>,
+    {
         let cameras = self.cameras.clone();
         let list = self.work.spawn_blocking(move || cameras.list());
         let desk = self.clone();
@@ -135,7 +154,11 @@ impl Desk {
         .expect("the window's thread is this one");
     }
 
-    fn lists(&self, window: &AppWindow, list: &[Camera]) {
+    pub fn lists<W>(&self, window: &W, list: &[Camera])
+    where
+        W: ComponentHandle,
+        for<'a> MyCamera<'a>: Global<'a, W>,
+    {
         let wanted = self.on.get().unwrap_or(CameraId(self.kept().camera));
         // As when it's turned on: the first one, when that one isn't there.
         let used = list.iter().find(|one| one.id == wanted).or(list.first());
@@ -158,6 +181,7 @@ impl Desk {
         }
         rows[0].title = "Camera".into();
         let mine = MyCamera::get(window);
+        mine.set_used(used.map(|one| one.name.as_str()).unwrap_or_default().into());
         mine.set_cameras(ModelRc::new(VecModel::from(rows)));
         mine.set_listed(mine.get_listed() + 1);
     }

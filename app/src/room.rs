@@ -8,6 +8,7 @@ use crate::{
     person::{initials, tag},
     pictures::Pictures,
     rows::arrange_by,
+    sharing::Controls,
     streams::{At, Feeds, New, Screen, Seen, Shown, Spot, Swap, Wanted},
 };
 use chosen::Chosen;
@@ -106,6 +107,7 @@ struct Inner {
     /// Where the small picture may go over the other programs, until its window is made.
     desk: RefCell<Option<Desk>>,
     over: RefCell<Option<Rc<Over>>>,
+    controls: RefCell<Option<Controls>>,
     /// That window has it now, or what's left of it.
     is_over: Cell<bool>,
 }
@@ -253,6 +255,7 @@ pub fn connect(
         pip: pip::Timers::default(),
         desk: RefCell::default(),
         over: RefCell::default(),
+        controls: RefCell::default(),
         is_over: Cell::default(),
     }));
     this.fill(window);
@@ -542,10 +545,12 @@ impl Inside {
         let this = self.clone();
         watching.on_person_sound(move |code, _| of(&this, &code).is_some_and(|heard| !heard.muted));
         let shown = window.as_weak();
+        let its = self.clone();
         let silence = self.when(move |state, silent| {
             state.hearing.off = silent;
             if let Some(window) = shown.upgrade() {
                 Voice::get(&window).set_silent(silent);
+                its.tells_over(&window);
             }
         });
         Voice::get(window).on_silence(silence);
@@ -766,6 +771,7 @@ impl Inside {
             state.hearing.voices = Voices::of(now);
         }
         *self.0.pictures.borrow_mut() = pictures.clone();
+        self.tells_over(window);
         self.follow();
     }
 
