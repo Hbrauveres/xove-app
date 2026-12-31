@@ -3,10 +3,12 @@
 //! window, has too.
 use slint::wgpu_30::wgpu;
 use std::{
+    cell::{Cell, RefCell},
     collections::HashMap,
     mem::ManuallyDrop,
     os::windows::io::{AsRawHandle, FromRawHandle, OwnedHandle},
     ptr::null,
+    rc::Rc,
     sync::{
         Arc,
         atomic::{AtomicBool, Ordering::SeqCst},
@@ -194,11 +196,37 @@ pub struct Round {
     size: [u32; 2],
     all: Vec<Shared>,
     next: usize,
+    old: Rc<Old>,
 }
 
 impl Round {
     fn after(&self) -> usize {
         (self.next + 1) % ROUND
+    }
+}
+
+impl Drop for Round {
+    fn drop(&mut self) {
+        self.old.keeps(std::mem::take(&mut self.all));
+    }
+}
+
+/// Textures nobody shows any more, until the card is done writing them. Let go of sooner, as when a stream changes its
+/// size, they can stop the card, and Windows takes it away.
+#[derive(Default)]
+struct Old {
+    /// What the counter says once everything asked so far is made.
+    made_at: Cell<u64>,
+    all: RefCell<Vec<(u64, Vec<Shared>)>>,
+}
+
+impl Old {
+    fn keeps(&self, these: Vec<Shared>) {
+        self.all.borrow_mut().push((self.made_at.get(), these));
+    }
+
+    fn let_go(&self, made: u64) {
+        self.all.borrow_mut().retain(|(at, _)| *at > made);
     }
 }
 
@@ -237,6 +265,7 @@ pub struct Bridge {
     returned: u64,
     /// By the size of what comes, and whether it's of a screen.
     converters: HashMap<([u32; 2], bool), Converter>,
+    old: Rc<Old>,
 }
 
 impl Bridge {
@@ -259,6 +288,7 @@ impl Bridge {
             given,
             returned: 0,
             converters: HashMap::new(),
+            old: Rc::default(),
         })
     }
 
@@ -273,6 +303,8 @@ impl Bridge {
         drawing: &wgpu::Queue,
         rounds: impl Iterator<Item = &'a Round>,
     ) -> Result<()> {
+        // SAFETY: only a question. Of a card that's gone the answer is the biggest number.
+        self.old.let_go(unsafe { self.awaited.GetCompletedValue() });
         let mut back = rounds.map(|round| &round.all[round.after()].read).peekable();
         if back.peek().is_none() {
             return Ok(());
@@ -305,12 +337,15 @@ impl Bridge {
         to: [u32; 2],
         round: &mut Option<Round>,
     ) -> Result<wgpu::Texture> {
+        // This one is made only once the counter goes up again, in `hand_over`.
+        self.old.made_at.set(self.count + 1);
         if round.as_ref().is_none_or(|round| round.size != to) {
             let all = (0..ROUND).map(|_| self.share(to)).collect::<Result<_>>()?;
             *round = Some(Round {
                 size: to,
                 all,
                 next: 0,
+                old: self.old.clone(),
             });
         }
         let (enumerator, processor) = self.converter(from, picture.of_screen)?;
@@ -406,6 +441,7 @@ impl Bridge {
             awaited: self.awaited.clone(),
             given: self.given.clone(),
             last: self.returned,
+            old: self.old.all.take(),
         })
     }
 
@@ -527,9 +563,10 @@ struct Counters {
     awaited: ID3D12Fence,
     given: ID3D12Fence,
     last: u64,
+    old: Vec<(u64, Vec<Shared>)>,
 }
 
-// SAFETY: a counter of Direct3D 12 may be used from any thread.
+// SAFETY: a counter of Direct3D 12 may be used from any thread, and so may a texture of either: here it's only let go of.
 unsafe impl Send for Counters {}
 
 impl Counters {
@@ -539,7 +576,7 @@ impl Counters {
         while unsafe { self.given.GetCompletedValue() } < self.last {
             if Instant::now() > until {
                 // The card has stopped with them in its hands: they stay.
-                std::mem::forget((self.awaited, self.given));
+                std::mem::forget((self.awaited, self.given, self.old));
                 return;
             }
             thread::sleep(Duration::from_millis(5));
@@ -550,12 +587,12 @@ impl Counters {
 #[cfg(test)]
 pub mod tests {
     use super::super::decoder::{
-        Codec, Decoder,
+        Codec, Decoder, Picture,
         tests::{LEFT, RIGHT, is_near, sample},
     };
-    use super::super::{Feeds, Spot};
+    use super::super::{Feeds, Spot, feed::tests::play};
     use super::*;
-    use std::sync::mpsc;
+    use std::{collections::VecDeque, sync::mpsc};
     use windows::{
         Win32::Graphics::{
             Direct3D11on12::D3D11On12CreateDevice,
@@ -686,6 +723,136 @@ pub mod tests {
         }
         bridge.keep(&[]);
         assert!(bridge.converters.is_empty());
+    }
+
+    /// Brings a stream's pictures at each of these sizes, one after the other.
+    fn brings(bridge: &mut Bridge, queue: &wgpu::Queue, sizes: &[[u32; 2]], round: &mut Option<Round>) {
+        let mut decoder = Decoder::new(Some(&bridge.card().clone()), Codec::H264, [320, 180]).unwrap();
+        let mut last = None;
+        for part in sample(Codec::H264) {
+            decoder.decode(&part, [320, 180], |one| last = Some(one)).unwrap();
+        }
+        let last = last.expect("a picture");
+        bridge.take_back(queue, round.iter()).unwrap();
+        for to in sizes {
+            let piece = last.what.piece().expect("it left the card");
+            bridge.bring(piece, last.size, *to, round).unwrap();
+        }
+    }
+
+    fn all_is_made(bridge: &Bridge) {
+        let until = Instant::now() + FINISHES;
+        // SAFETY: only a question.
+        while unsafe { bridge.awaited.GetCompletedValue() } < bridge.count {
+            assert!(Instant::now() < until, "the card stopped");
+            thread::sleep(Duration::from_millis(1));
+        }
+    }
+
+    #[test]
+    fn textures_nobody_shows_any_more_stay_until_the_card_is_done_with_them() {
+        let Some((device, queue)) = drawing() else {
+            println!("no graphics card here");
+            return;
+        };
+        let mut bridge = Bridge::new(Card::of(&device).unwrap(), &device).unwrap();
+        let kept = |bridge: &Bridge| bridge.old.all.borrow().len();
+        let mut round = None;
+        // Another size, before the first was made.
+        brings(&mut bridge, &queue, &[[96, 54], [160, 90]], &mut round);
+        assert_eq!(kept(&bridge), 1, "of the first size");
+        bridge.take_back(&queue, std::iter::empty()).unwrap();
+        assert_eq!(kept(&bridge), 1, "the card wasn't told to make it yet");
+        // Its stream goes.
+        round = None;
+        assert_eq!(kept(&bridge), 2, "and of the second");
+        bridge.hand_over().unwrap();
+        all_is_made(&bridge);
+        bridge.take_back(&queue, round.iter()).unwrap();
+        assert_eq!(kept(&bridge), 0, "it's done with all of them");
+    }
+
+    /// Without the wait above, a Radeon RX 9070 XT stopped here within seconds. It wants the videos of the window's
+    /// pictures, and a minute of a real card.
+    #[test]
+    #[ignore = "works the graphics card for a minute, with a folder of videos"]
+    fn streams_that_change_their_size_all_the_time_dont_stop_the_card() {
+        const STREAMS: usize = 11;
+        const SIZES: [[u32; 2]; 7] = [
+            [360, 203],
+            [97, 55],
+            [155, 87],
+            [1502, 845],
+            [133, 75],
+            [111, 63],
+            [932, 524],
+        ];
+        let videos = std::path::PathBuf::from(crate::setting("XOVE_VIDEOS").expect("XOVE_VIDEOS"));
+        let (device, queue) = drawing().expect("a graphics card");
+        let card = Card::of(&device).unwrap();
+        let mut bridge = Bridge::new(card.clone(), &device).unwrap();
+        let feeds = Feeds::default();
+        feeds.draw_on(Some(card.clone()));
+        let streams: Vec<_> = (0..STREAMS)
+            .map(|at| Which::new(&format!("P{at}"), Kind::Screen))
+            .collect();
+        for (at, which) in streams.iter().enumerate() {
+            let whole = std::fs::read(videos.join(format!("{}.h264", at % 5 + 1))).unwrap();
+            play(&feeds, which.clone(), true, [1920, 1080], whole);
+        }
+        let read = device.create_texture(&wgpu::TextureDescriptor {
+            label: None,
+            size: wgpu::Extent3d {
+                width: 1920,
+                height: 1080,
+                depth_or_array_layers: 1,
+            },
+            mip_level_count: 1,
+            sample_count: 1,
+            dimension: wgpu::TextureDimension::D2,
+            format: wgpu::TextureFormat::Rgba8Unorm,
+            usage: wgpu::TextureUsages::COPY_DST,
+            view_formats: &[],
+        });
+        let mut rounds: Vec<Option<Round>> = (0..STREAMS).map(|_| None).collect();
+        let mut held: Vec<Option<Picture>> = (0..STREAMS).map(|_| None).collect();
+        let mut behind = VecDeque::new();
+        let (began, mut turn) = (Instant::now(), 0);
+        while began.elapsed() < Duration::from_secs(60) {
+            let mut new = Vec::new();
+            for (at, which) in streams.iter().enumerate() {
+                if let Some(picture) = feeds.take(which) {
+                    held[at] = Some(picture);
+                    new.push(at);
+                }
+            }
+            let taken = new.iter().filter_map(|at| rounds[*at].as_ref());
+            bridge.take_back(&queue, taken).unwrap();
+            let mut work = device.create_command_encoder(&wgpu::CommandEncoderDescriptor::default());
+            for at in new {
+                let picture = held[at].as_ref().unwrap();
+                let (piece, to) = (
+                    picture.what.piece().unwrap(),
+                    SIZES[(at + turn / 3) % SIZES.len()],
+                );
+                let made = bridge.bring(piece, picture.size, to, &mut rounds[at]).unwrap();
+                work.copy_texture_to_texture(made.as_image_copy(), read.as_image_copy(), made.size());
+            }
+            bridge.hand_over().unwrap();
+            turn += 1;
+            // As the window does: a few frames are on their way at once.
+            behind.push_back(queue.submit([work.finish()]));
+            if behind.len() > 3 {
+                let submission_index = behind.pop_front();
+                let wait = wgpu::PollType::Wait {
+                    submission_index,
+                    timeout: None,
+                };
+                device.poll(wait).unwrap();
+            }
+            assert_eq!(card.lost(), None, "after {:?}", began.elapsed());
+            thread::sleep(Duration::from_millis(7));
+        }
     }
 
     /// In a program of its own: all of a program's Direct3D 12 is one device, and this takes it away.
