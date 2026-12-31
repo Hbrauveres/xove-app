@@ -1,6 +1,6 @@
 //! Where the streams on the stage are. The window asks for it while it draws, and the videos come at that size.
 use std::cell::{Cell, RefCell};
-use xove_core::tiles::{SHAPE, Space, Tile, arrange, fit};
+use xove_core::tiles::{SHAPE, Space, Tile, Way, arrange, arrange_as, fit, way};
 
 #[derive(Default)]
 pub struct Grid {
@@ -9,6 +9,9 @@ pub struct Grid {
     /// The last answer: everything on the stage asks the same.
     last: RefCell<Option<(Space, Vec<Tile>)>>,
     turn: Cell<i32>,
+    /// While the window's edge is held they stay in the rows they're in, only bigger or smaller.
+    kept: RefCell<Option<Way>>,
+    held: Cell<bool>,
 }
 
 impl Grid {
@@ -18,9 +21,30 @@ impl Grid {
             return None;
         }
         *self.shapes.borrow_mut() = shapes;
+        *self.kept.borrow_mut() = None;
+        Some(self.again())
+    }
+
+    fn again(&self) -> i32 {
         *self.last.borrow_mut() = None;
         self.turn.set(self.turn.get().wrapping_add(1));
-        Some(self.turn.get())
+        self.turn.get()
+    }
+
+    /// The new turn, when they were let go and take the best places again.
+    pub fn hold(&self, held: bool) -> Option<i32> {
+        if held == self.held.replace(held) {
+            return None;
+        }
+        *self.kept.borrow_mut() = None;
+        if !held {
+            return Some(self.again());
+        }
+        // As they are now.
+        if let (Some((space, _)), Some(shapes)) = (&*self.last.borrow(), &*self.shapes.borrow()) {
+            *self.kept.borrow_mut() = way(shapes, *space);
+        }
+        None
     }
 
     pub fn tile(&self, place: usize, space: Space) -> Tile {
@@ -38,7 +62,9 @@ impl Grid {
     /// All of them, in another measure than the window's.
     pub fn lay(&self, space: Space) -> Vec<Tile> {
         if let Some(shapes) = &*self.shapes.borrow() {
-            return arrange(shapes, space);
+            let kept = self.kept.borrow();
+            let as_they_are = kept.as_ref().and_then(|way| arrange_as(way, shapes, space));
+            return as_they_are.unwrap_or_else(|| arrange(shapes, space));
         }
         let [wide, tall] = fit(space.size, SHAPE);
         let [left, top] = [space.size[0] - wide, space.size[1] - tall].map(|free| free / 2.0);
@@ -62,5 +88,24 @@ mod tests {
         assert_eq!(grid.set(Some(vec![1.0])), Some(1));
         assert_eq!(grid.tile(0, space), [300.0, 0.0, 1000.0, 1000.0]);
         assert_eq!(grid.set(Some(vec![1.0])), None, "nothing is new");
+    }
+
+    #[test]
+    fn they_keep_their_rows_until_the_edge_is_let_go() {
+        let grid = Grid::default();
+        grid.set(Some(vec![SHAPE; 3]));
+        let space = |size| Space {
+            size,
+            gap: 8.0,
+            ..Space::default()
+        };
+        let (wide, tall) = (space([1600.0, 500.0]), space([700.0, 900.0]));
+        let tops = |space| [0, 1, 2].map(|place| grid.tile(place, space)[1].round());
+        let one_row = |tops: [f32; 3]| tops.iter().all(|top| *top == tops[0]);
+        assert!(one_row(tops(wide)));
+        assert_eq!(grid.hold(true), None);
+        assert!(one_row(tops(tall)));
+        assert_eq!(grid.hold(false), Some(2));
+        assert!(!one_row(tops(tall)));
     }
 }
