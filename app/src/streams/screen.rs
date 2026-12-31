@@ -55,6 +55,8 @@ pub struct Shown {
     pub above: f32,
     /// It comes where nothing was.
     pub opens: bool,
+    /// The picture fills its place, and what doesn't fit in it is cut away.
+    pub fills: bool,
 }
 
 /// One takes another's place, from where it was pressed: a part of the place's width and height.
@@ -113,6 +115,87 @@ impl Arrives {
             fresh: true,
         }
     }
+
+    /// Its squares as they are now. The picture comes only when it's another one. `before` is for a place that keeps
+    /// none itself.
+    fn draw(
+        &mut self,
+        arrivals: &Arrivals,
+        shown: &Shown,
+        waits: f32,
+        cover: Option<&wgpu::Texture>,
+        seen: Option<&SeenStream>,
+        before: Option<&SeenStream>,
+    ) -> Option<Image> {
+        let arrival = &self.arrival;
+        let along = Along {
+            size: shown.room,
+            at: shown.at,
+            cell: shown.cell.max(2.0),
+            far: arrival.far,
+            live: arrival.live,
+            open: arrival.open,
+            hole: arrival.hole,
+            waits,
+            swap: arrival.swap,
+            words: arrival.words,
+            from: self.from,
+            corner: shown.corner,
+            gone: arrival.gone.unwrap_or_default(),
+            plays: arrival.plays,
+            fills: shown.fills,
+        };
+        // Covered, or with no picture yet, it stands still, and isn't drawn again.
+        if self.drawn == Some(along) && !std::mem::take(&mut self.fresh) {
+            return None;
+        }
+        self.drawn = Some(along);
+        self.fresh = false;
+        arrivals.draw(
+            &mut self.made,
+            &along,
+            cover,
+            seen,
+            before.or(self.before.as_ref()),
+        )
+    }
+}
+
+/// The small one of this stream.
+fn small<'a>(places: &'a HashMap<Spot, Place>, which: &Which) -> Option<&'a Place> {
+    let spot = Spot {
+        which: which.clone(),
+        big: false,
+    };
+    places.get(&spot)
+}
+
+/// What's known of a stream I don't see, as the card has it.
+fn cover_of<'a>(
+    arrivals: &Arrivals,
+    made: &'a mut HashMap<Which, wgpu::Texture>,
+    covers: &HashMap<Which, Cover>,
+    which: &Which,
+) -> Option<&'a wgpu::Texture> {
+    let cover = covers.get(which)?;
+    let size = [Cover::WIDE as u32, Cover::TALL as u32];
+    let made = made.entry(which.clone());
+    Some(made.or_insert_with(|| arrivals.cover(cover.colours(), size)))
+}
+
+/// What's on top of a pile of small ones. Its picture is the small one's own: only its squares are made here.
+struct Top {
+    which: Which,
+    shown: Shown,
+    /// The last picture of it on the card, once the small one is gone.
+    kept: Option<SeenStream>,
+    before: Option<Before>,
+    arrives: Option<Arrives>,
+}
+
+struct Before {
+    which: Which,
+    kept: Option<SeenStream>,
 }
 
 /// How big a waiting square is, of the most it can be: on the stage, and in the small ones.
@@ -130,6 +213,7 @@ struct Drawing {
 
 type Show = Box<dyn Fn(&Spot, New)>;
 type Again = Box<dyn Fn()>;
+type ShowPile = Box<dyn Fn(i32, Image)>;
 
 #[derive(Clone)]
 pub struct Screen(Rc<Inner>);
@@ -138,6 +222,7 @@ struct Inner {
     feeds: Feeds,
     drawing: RefCell<Option<Drawing>>,
     places: RefCell<HashMap<Spot, Place>>,
+    piles: RefCell<HashMap<i32, Top>>,
     /// The picture each stream shows now: a place that changes its size needs it again.
     now: RefCell<HashMap<Which, Picture>>,
     covers: RefCell<HashMap<Which, Cover>>,
@@ -146,6 +231,7 @@ struct Inner {
     stepped: Cell<Option<Instant>>,
     show: RefCell<Option<Show>>,
     again: RefCell<Option<Again>>,
+    show_pile: RefCell<Option<ShowPile>>,
     settles: Timer,
     /// Someone has said that there are new pictures, and nobody has looked yet.
     asked: Arc<AtomicBool>,
@@ -165,12 +251,14 @@ impl Screen {
             feeds: feeds.clone(),
             drawing: RefCell::default(),
             places: RefCell::default(),
+            piles: RefCell::default(),
             now: RefCell::default(),
             covers: RefCell::default(),
             words: Cell::default(),
             stepped: Cell::default(),
             show: RefCell::default(),
             again: RefCell::default(),
+            show_pile: RefCell::default(),
             settles: Timer::default(),
             asked: Arc::default(),
             drew: Cell::default(),
@@ -198,6 +286,76 @@ impl Screen {
         *self.0.again.borrow_mut() = Some(Box::new(again));
     }
 
+    /// The squares of what's on top of a pile, or an empty picture once they're gone.
+    pub fn on_pile(&self, show: impl Fn(i32, Image) + 'static) {
+        *self.0.show_pile.borrow_mut() = Some(Box::new(show));
+    }
+
+    /// What's on top of this pile now, and its place. The last one becomes it in squares. None: there's no pile.
+    pub fn pile(&self, pile: i32, top: Option<(Which, Shown)>) {
+        let clears = {
+            let mut piles = self.0.piles.borrow_mut();
+            let Some((which, shown)) = top else {
+                let last = piles.remove(&pile);
+                drop(piles);
+                if last.is_some_and(|last| last.arrives.is_some()) {
+                    self.show_pile(pile, Image::default());
+                }
+                return;
+            };
+            let last = piles.remove(&pile);
+            let places = self.0.places.borrow();
+            let seen = small(&places, &which).and_then(|place| place.came.as_ref());
+            let same = last.as_ref().is_some_and(|last| last.which == which);
+            if same && let Some(last) = last {
+                piles.insert(pile, Top { shown, ..last });
+                return;
+            }
+            let was = last.as_ref().is_some_and(|last| last.arrives.is_some());
+            let before = last.and_then(|last| {
+                let there = small(&places, &last.which).is_some_and(|place| place.came.is_some());
+                (there || last.kept.is_some()).then_some(Before {
+                    which: last.which,
+                    kept: last.kept,
+                })
+            });
+            let on_card = self.0.drawing.borrow().is_some();
+            let waits = small(&places, &which).is_some_and(|place| place.arrives.is_some());
+            let arrival = if !on_card {
+                None
+            } else if seen.is_some() && !shown.covered && before.is_some() {
+                Some(Arrival::swapping())
+            } else if waits && seen.is_none() {
+                // Nothing of it came yet, or I only look: it's in squares as the small one is.
+                let has_cover = self.0.covers.borrow().contains_key(&which);
+                Some(Arrival::waiting(has_cover, false))
+            } else {
+                None
+            };
+            let clears = was && arrival.is_none();
+            let swaps = arrival.as_ref().is_some_and(|arrival| arrival.swap.is_some());
+            let top = Top {
+                which,
+                shown,
+                kept: None,
+                before: before.filter(|_| swaps),
+                arrives: arrival.map(Arrives::new),
+            };
+            piles.insert(pile, top);
+            clears
+        };
+        if clears {
+            self.show_pile(pile, Image::default());
+        }
+        self.draw_again();
+    }
+
+    fn show_pile(&self, pile: i32, squares: Image) {
+        if let Some(show) = &*self.0.show_pile.borrow() {
+            show(pile, squares);
+        }
+    }
+
     /// The card that draws the window. The decoders use the same one.
     pub fn draw_on(&self, card: Option<(&wgpu::Device, &wgpu::Queue)>) {
         let made = card.and_then(|(device, queue)| {
@@ -221,6 +379,19 @@ impl Screen {
             place.arrives = made
                 .as_ref()
                 .map(|_| Arrives::new(Arrival::waiting(false, false)));
+        }
+        let piles: Vec<i32> = {
+            let mut piles = self.0.piles.borrow_mut();
+            for top in piles.values_mut() {
+                (top.kept, top.before) = (None, None);
+                top.arrives = made
+                    .as_ref()
+                    .map(|_| Arrives::new(Arrival::waiting(false, false)));
+            }
+            piles.keys().copied().collect()
+        };
+        for pile in piles {
+            self.show_pile(pile, Image::default());
         }
         self.0.now.borrow_mut().clear();
         *self.0.drawing.borrow_mut() = made;
@@ -247,6 +418,18 @@ impl Screen {
         let covers = self.0.covers.borrow();
         let changed: Vec<Spot> = {
             let mut places = self.0.places.borrow_mut();
+            // A small one that goes from the row leaves its last picture to the pile it was in.
+            for top in self.0.piles.borrow_mut().values_mut() {
+                let keep = |which: &Which, kept: &mut Option<SeenStream>| {
+                    if let Some(place) = small(&places, which) {
+                        kept.clone_from(&place.came);
+                    }
+                };
+                keep(&top.which, &mut top.kept);
+                if let Some(before) = &mut top.before {
+                    keep(&before.which, &mut before.kept);
+                }
+            }
             let mut before: Vec<_> = swaps
                 .iter()
                 .filter_map(|swap| Some((swap, places.remove(&swap.before)?)))
@@ -337,6 +520,12 @@ impl Screen {
                 arrives.fresh = true;
             }
         }
+        for top in self.0.piles.borrow_mut().values_mut() {
+            if let Some(arrives) = &mut top.arrives {
+                arrives.arrival.has_cover(covers.contains_key(&top.which));
+                arrives.fresh = true;
+            }
+        }
         *self.0.covers.borrow_mut() = covers;
         self.draw_again();
     }
@@ -359,7 +548,8 @@ impl Screen {
             .places
             .borrow()
             .values()
-            .any(|place| place.arrives.is_some());
+            .any(|place| place.arrives.is_some())
+            || self.0.piles.borrow().values().any(|top| top.arrives.is_some());
         if arrives && let Some(again) = &*self.0.again.borrow() {
             again();
         }
@@ -372,6 +562,7 @@ impl Screen {
         let mut new = Vec::new();
         let mut goes_on = false;
         let mut gone = Vec::new();
+        let mut new_piles = Vec::new();
         {
             let mut drawing = this.drawing.borrow_mut();
             let Some(Drawing { arrivals, covers, .. }) = &mut *drawing else {
@@ -406,47 +597,52 @@ impl Screen {
                     new.push((spot.clone(), Image::default()));
                     continue;
                 }
-                let arrival = &arrives.arrival;
-                let along = Along {
-                    size: shown.room,
-                    at: shown.at,
-                    cell: shown.cell.max(2.0),
-                    far: arrival.far,
-                    live: arrival.live,
-                    open: arrival.open,
-                    hole: arrival.hole,
-                    waits: if spot.big { WAITS } else { WAITS_SMALL },
-                    swap: arrival.swap,
-                    words: arrival.words,
-                    from: arrives.from,
-                    corner: shown.corner,
-                    gone: arrival.gone.unwrap_or_default(),
-                    plays: arrival.plays,
-                };
-                // Covered, or with no picture yet, it stands still, and isn't drawn again.
-                if arrives.drawn == Some(along) && !std::mem::take(&mut arrives.fresh) {
-                    continue;
-                }
-                arrives.drawn = Some(along);
-                arrives.fresh = false;
-                if let Some(cover) = this.covers.borrow().get(&spot.which) {
-                    let size = [Cover::WIDE as u32, Cover::TALL as u32];
-                    covers
-                        .entry(spot.which.clone())
-                        .or_insert_with(|| arrivals.cover(cover.colours(), size));
-                }
+                let waits = if spot.big { WAITS } else { WAITS_SMALL };
                 let seen = place.came.as_ref().filter(|_| !shown.covered);
-                let made = arrivals.draw(
-                    &mut arrives.made,
-                    &along,
-                    covers.get(&spot.which),
-                    seen,
-                    arrives.before.as_ref(),
-                );
-                if let Some(made) = made {
+                let cover = this.covers.borrow();
+                let cover = cover_of(arrivals, covers, &cover, &spot.which);
+                if let Some(made) = arrives.draw(arrivals, &shown, waits, cover, seen, None) {
                     new.push((spot.clone(), made));
                 }
             }
+            for (pile, top) in &mut *this.piles.borrow_mut() {
+                let Some(arrives) = &mut top.arrives else { continue };
+                let shown = top.shown;
+                if shown.room.contains(&0) {
+                    continue;
+                }
+                let there = small(&places, &top.which).map(|place| place.came.as_ref());
+                let seen = there.unwrap_or(top.kept.as_ref());
+                let around = Around {
+                    covered: shown.covered,
+                    words: None,
+                    seen: seen.is_some(),
+                    still: this.still.get(),
+                };
+                goes_on |= arrives
+                    .arrival
+                    .advance(by.min(Duration::from_millis(100)), around);
+                if arrives.arrival.is_whole() {
+                    (top.arrives, top.before) = (None, None);
+                    new_piles.push((*pile, Image::default()));
+                    continue;
+                }
+                let before = top.before.as_ref().and_then(|before| {
+                    let there = small(&places, &before.which).map(|place| place.came.as_ref());
+                    there.flatten().or(before.kept.as_ref())
+                });
+                // Theirs go on by themselves.
+                arrives.fresh |= seen.is_some();
+                let seen = seen.filter(|_| !shown.covered);
+                let cover = this.covers.borrow();
+                let cover = cover_of(arrivals, covers, &cover, &top.which);
+                if let Some(made) = arrives.draw(arrivals, &shown, WAITS_SMALL, cover, seen, before) {
+                    new_piles.push((*pile, made));
+                }
+            }
+        }
+        for (pile, squares) in new_piles {
+            self.show_pile(pile, squares);
         }
         // Its row goes in a moment, and keeps its last squares until then.
         this.places.borrow_mut().retain(|spot, _| !gone.contains(spot));
@@ -560,6 +756,7 @@ impl Screen {
         let at = Instant::now();
         let mut new = Vec::new();
         let mut fresh = false;
+        let mut cleared = Vec::new();
         for (spot, size, one) in made {
             let Some(place) = places.get_mut(spot) else {
                 continue;
@@ -569,6 +766,7 @@ impl Screen {
                 Made::InMemory(picture) => {
                     // The card can't draw squares out of it: it's there at once.
                     squares = place.arrives.take().map(|_| Image::default());
+                    cleared.extend(self.clear_piles(&spot.which));
                     (Ok(picture), None)
                 }
                 Made::OnCard(texture) => {
@@ -577,6 +775,7 @@ impl Screen {
                         size,
                     };
                     let is_first = place.came.replace(seen).is_none();
+                    fresh |= !spot.big && self.is_on_top(&spot.which);
                     if let Some(arrives) = &mut place.arrives {
                         arrives.fresh = true;
                         fresh = true;
@@ -622,6 +821,9 @@ impl Screen {
             .any(|place| place.shown.lit && place.last.is_some());
         // The window can ask for something while it's being told.
         drop((drawing, places));
+        for pile in cleared {
+            self.show_pile(pile, Image::default());
+        }
         if lit && !this.settles.running() {
             let after = self.clone();
             let settle = move || after.settle();
@@ -635,6 +837,23 @@ impl Screen {
         if fresh && let Some(again) = &*this.again.borrow() {
             again();
         }
+    }
+
+    /// It's on top of a pile, in squares.
+    fn is_on_top(&self, which: &Which) -> bool {
+        let piles = self.0.piles.borrow();
+        piles
+            .values()
+            .any(|top| top.which == *which && top.arrives.is_some())
+    }
+
+    /// The piles that had squares over this one, which don't any more.
+    fn clear_piles(&self, which: &Which) -> Vec<i32> {
+        let mut piles = self.0.piles.borrow_mut();
+        let theirs = piles.iter_mut().filter(|(_, top)| top.which == *which);
+        theirs
+            .filter_map(|(pile, top)| top.arrives.take().map(|_| *pile))
+            .collect()
     }
 
     /// The light of a picture that stands still, until it's all there.
@@ -779,6 +998,139 @@ mod tests {
         assert!(!screen.step());
         screen.wants(&[], &[], &[]);
         assert!(screen.0.places.borrow().is_empty());
+    }
+
+    type Told = Rc<RefCell<Vec<(i32, bool)>>>;
+
+    /// The small ones of these, in squares or with a picture on the card, and what the piles were told.
+    fn piled(came: &[(&str, bool)]) -> Option<(Screen, Told)> {
+        let Some((device, queue)) = drawing() else {
+            println!("no graphics card here");
+            return None;
+        };
+        let screen = Screen::new(&Feeds::default());
+        OPEN.set(None);
+        screen.draw_on(Some((&device, &queue)));
+        let told = Told::default();
+        let tell = told.clone();
+        screen.on_pile(move |pile, squares| tell.borrow_mut().push((pile, squares.size().width > 0)));
+        let wanted: Vec<_> = came.iter().map(|(code, _)| (small_one(code), SHOWN)).collect();
+        screen.wants(&wanted, &[], &[]);
+        for (code, _) in came.iter().filter(|(_, came)| *came) {
+            let texture = device.create_texture(&wgpu::TextureDescriptor {
+                label: None,
+                size: wgpu::Extent3d {
+                    width: 16,
+                    height: 9,
+                    depth_or_array_layers: 1,
+                },
+                mip_level_count: 1,
+                sample_count: 1,
+                dimension: wgpu::TextureDimension::D2,
+                format: wgpu::TextureFormat::Rgba8Unorm,
+                usage: wgpu::TextureUsages::TEXTURE_BINDING,
+                view_formats: &[],
+            });
+            let mut places = screen.0.places.borrow_mut();
+            let place = places.get_mut(&small_one(code)).unwrap();
+            (place.came, place.arrives) = (
+                Some(SeenStream {
+                    picture: texture,
+                    size: [16, 9],
+                }),
+                None,
+            );
+        }
+        Some((screen, told))
+    }
+
+    const SHOWN: Shown = Shown {
+        room: [46, 88],
+        lit: false,
+        covered: false,
+        at: [0.0; 2],
+        cell: 4.0,
+        corner: 10.0,
+        above: 0.0,
+        opens: false,
+        fills: true,
+    };
+
+    fn small_one(code: &str) -> Spot {
+        Spot {
+            which: Which::new(code, xove_core::room::Kind::Screen),
+            big: false,
+        }
+    }
+
+    fn swaps(screen: &Screen, pile: i32) -> bool {
+        let piles = screen.0.piles.borrow();
+        let arrives = piles.get(&pile).and_then(|top| top.arrives.as_ref());
+        arrives.is_some_and(|arrives| arrives.arrival.swap.is_some())
+    }
+
+    fn goes_on(screen: &Screen, times: usize) {
+        for _ in 0..times {
+            screen.step();
+            std::thread::sleep(Duration::from_millis(20));
+        }
+    }
+
+    #[test]
+    fn what_comes_on_top_of_a_pile_takes_the_last_ones_place_in_squares() {
+        let Some((screen, told)) = piled(&[("BIA", true), ("LEO", true)]) else {
+            return;
+        };
+        let top = |code: &str| Some((small_one(code).which, SHOWN));
+        screen.pile(1, top("BIA"));
+        assert!(!swaps(&screen, 1), "a pile that comes has its picture");
+        screen.pile(1, top("BIA"));
+        assert!(!swaps(&screen, 1) && told.borrow().is_empty());
+        screen.pile(1, top("LEO"));
+        assert!(swaps(&screen, 1));
+        screen.step();
+        assert_eq!(told.borrow().last(), Some(&(1, true)));
+        goes_on(&screen, 30);
+        assert_eq!(
+            told.borrow().last(),
+            Some(&(1, false)),
+            "and then its own picture"
+        );
+        // One that went to the stage, or ended, leaves its last picture to its pile.
+        screen.wants(&[(small_one("BIA"), SHOWN)], &[], &[]);
+        screen.pile(1, top("BIA"));
+        assert!(swaps(&screen, 1));
+        screen.pile(1, None);
+        assert_eq!(
+            told.borrow().last(),
+            Some(&(1, false)),
+            "a pile that goes has none"
+        );
+        assert!(screen.0.piles.borrow().is_empty());
+    }
+
+    #[test]
+    fn without_animations_a_pile_changes_at_once() {
+        let Some((screen, told)) = piled(&[("BIA", true), ("LEO", true)]) else {
+            return;
+        };
+        screen.keep_still(true);
+        for code in ["BIA", "LEO"] {
+            screen.pile(0, Some((small_one(code).which, SHOWN)));
+        }
+        screen.step();
+        assert_eq!(*told.borrow(), [(0, false)]);
+    }
+
+    #[test]
+    fn one_that_never_came_waits_in_squares_on_top_of_a_pile_as_in_the_row() {
+        let Some((screen, told)) = piled(&[("BIA", false)]) else {
+            return;
+        };
+        screen.pile(0, Some((small_one("BIA").which, SHOWN)));
+        screen.step();
+        assert_eq!(*told.borrow(), [(0, true)]);
+        assert!(!screen.step(), "it stands still while it waits");
     }
 
     #[test]
