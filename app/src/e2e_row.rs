@@ -450,6 +450,10 @@ fn a_pile_knows_when_the_multiview_button_takes_some_of_it() {
             .after_goes
     };
     assert!(laid(&room), "it takes them all");
+    goes(&room, of(&room, "Multiview"));
+    settle();
+    settle();
+    assert!(Watching::get(&room.window).get_next_shows());
     let watching = Watching::get(&room.window);
     watching.invoke_add("LEO screen".into());
     settle();
