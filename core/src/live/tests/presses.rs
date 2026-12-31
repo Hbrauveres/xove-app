@@ -664,6 +664,7 @@ impl Server for Seats {
                 // Out by my other one, and not because the API started again.
                 api.person.hears(None, true);
             }
+            let unread = api.order.is_some() && api.moves > api.read;
             api.read = api.moves;
             // The same when this says it.
             api.person.unsure |= room.is_none() && api.person.in_doubt();
@@ -671,7 +672,12 @@ impl Server for Seats {
             // What wasn't read before the cut never is: a no says it, or this picture.
             api.unheard.clear();
             if let Some(room) = room {
-                if api.person.wants.as_deref() == Some(room) {
+                let theirs = unread && api.theirs.as_deref() == Some(room);
+                if theirs && api.person.confirmed && api.person.wants.as_deref() == Some(room) {
+                    // My other one went into this very room during the cut, and nobody asked for it here since.
+                    api.steps_back(Some(room));
+                    api.person.is_elsewhere();
+                } else if api.person.wants.as_deref() == Some(room) {
                     api.is_explained(room);
                     api.person.is_let_in(room);
                 } else if api.theirs.as_deref() == Some(room) {
@@ -817,7 +823,9 @@ impl Evening {
                     api.person.enters(page);
                     // Its page shows me in it already.
                     api.person.mine |= there;
+                    // During a cut the page can be wrong, so it's asked for again.
                     api.person.confirmed |= there;
+                    api.person.confirmed &= api.order.is_none() || api.line.is_some();
                     if moves_on {
                         api.goes_back_by_asking();
                     }
@@ -983,6 +991,10 @@ impl Evening {
                     api.goes_as(Some((&room, seat)), "");
                 }
             }),
+            7 if api.with(|api| api.order.is_some()) => {
+                self.core.slept();
+                api.cut();
+            }
             _ => return false,
         }
         true

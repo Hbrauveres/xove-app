@@ -9,14 +9,13 @@ use std::{
     time::{Duration, Instant},
 };
 use tokio::sync::{mpsc, watch};
-use windows_sys::Win32::System::SystemInformation::GetTickCount64;
 use xove_core::{
     api::{Api, Problem},
     look::Cover,
-    now::{Link, Now},
+    now::Now,
     press::Press,
     room::{Code, Kind},
-    sharing::{Choice, Connection, Ended, Note, Offer, Report, Way},
+    sharing::{Choice, Connection, Ended, NotShown, Note, Offer, Over, Report, Tie, Way},
     sound::Sound,
     view::Which,
 };
@@ -43,9 +42,8 @@ const GOODBYE: Duration = Duration::from_secs(1);
 /// How often a share that goes well is written in the log.
 const WELL: u32 = 30;
 
-/// A cut that lasts longer than this ends the share, and so does a PC that slept for longer: by then the person may be
-/// elsewhere, and what's sent again would come as a surprise.
-const SHORT: Duration = Duration::from_mins(1);
+/// For the log.
+const ELSEWHERE: &str = "it was pressed in another room, before I was in this one, or before the PC slept";
 
 /// Whoever looks into the room from outside sees this much of it, so often.
 const COVERS: Duration = Duration::from_secs(15);
@@ -79,6 +77,8 @@ pub enum Stand {
 pub enum Say {
     Note(String),
     Bad(String),
+    /// My share in this room ended, and I may think it goes on. It never starts again by itself.
+    Ended(Code),
 }
 
 pub struct Sharer {
@@ -98,13 +98,11 @@ pub struct Sharer {
 /// What's being shared, and with whom.
 struct Live {
     share: Share,
-    /// What it was begun or last changed with. Nothing is sent once this doesn't hold.
-    press: Press<Shown>,
-    /// When its connection was last seen to be good.
-    well: Moment,
     offer: Offer,
     choice: Choice,
     code: Option<Code>,
+    /// What it was begun or last changed with, and when that's over with nobody pressing Stop.
+    tie: Tie<Shown>,
     /// None during a cut.
     joined: Option<Joined>,
     /// It's in that room.
@@ -128,44 +126,11 @@ struct Told {
     at: Instant,
 }
 
-/// By Windows' clock that goes on while the PC sleeps.
-#[derive(Clone, Copy, PartialEq, Debug)]
-struct Moment(u64);
-
-impl Moment {
-    fn now() -> Self {
-        // SAFETY: a question with nothing to keep alive.
-        Self(unsafe { GetTickCount64() })
-    }
-
-    fn is_long_ago(self, now: Self) -> bool {
-        u128::from(now.0.saturating_sub(self.0)) > SHORT.as_millis()
-    }
-}
-
-/// Why what was pressed can't go on.
-#[derive(Clone, Copy, PartialEq, Eq, Debug)]
-enum Over {
-    /// I'm out of the room, or was, or I'm somebody else.
-    Left,
-    /// It was cut, or the PC slept, for too long.
-    Cut,
-}
-
-impl Over {
-    fn of(press: &Press<Shown>, well: Moment, news: &Now, now: Moment) -> Option<Self> {
-        if !press.holds(&news.stay) {
-            return Some(Self::Left);
-        }
-        well.is_long_ago(now).then_some(Self::Cut)
-    }
-}
-
 /// Why it isn't in the room.
 enum Not {
     Sent,
-    Let(Problem),
-    /// Stop was pressed meanwhile, or I'm out of the room. It's the next thing done.
+    Let(NotShown),
+    /// Stop was pressed meanwhile, or it's over. It's the next thing done.
     Wanted,
 }
 
@@ -227,20 +192,30 @@ impl Sharer {
     /// The same share, if it may go on. To be asked before anything of it is sent again.
     async fn unless_over(&mut self, live: Option<Live>) -> Option<Live> {
         let live = live?;
-        let over = Over::of(&live.press, live.well, &self.news.borrow(), Moment::now());
+        let over = live.tie.ends(&self.news.borrow());
         match over {
             None => Some(live),
-            Some(Over::Left) => self.stop(Some(live), "the room was left").await,
-            Some(Over::Cut) => {
-                let _ = self.say.send(Say::Bad(NO_LONGER.into()));
-                self.stop(Some(live), "it was cut for too long").await
-            }
+            Some(over) => self.end(live, over).await,
+        }
+    }
+
+    /// Nobody pressed Stop.
+    async fn end(&mut self, live: Live, over: Over) -> Option<Live> {
+        let room = live.tie.press().room().cloned();
+        let live = self.stop(Some(live), over.why()).await;
+        self.say_over(room, over);
+        live
+    }
+
+    fn say_over(&self, room: Option<Code>, over: Over) {
+        if let Some(room) = room.filter(|_| over.is_said()) {
+            let _ = self.say.send(Say::Ended(room));
         }
     }
 
     /// Whether this can still start or change something, in this video.
-    fn counts(&self, press: &Press<Shown>, joined: &Joined) -> bool {
-        press.holds(&self.news.borrow().stay) && press.is_for(joined.code.as_ref())
+    fn counts(&self, press: &Press<Shown>, room: Option<&Code>) -> bool {
+        press.holds(&self.news.borrow().stay) && press.is_for(room)
     }
 
     async fn share(&mut self, live: Option<Live>, press: Press<Shown>, choice: Choice) -> Option<Live> {
@@ -265,39 +240,43 @@ impl Sharer {
         }
     }
 
+    /// What to say of one that isn't in the room.
+    fn not_started(&mut self, why: &str) -> Option<String> {
+        self.log.line(&format!("not started: {why}"));
+        Some(NOT_STARTED.to_owned())
+    }
+
+    /// What the site lets me share. By the time it answers the press may count no more.
+    async fn offer(&mut self, press: &Press<Shown>, room: Option<&Code>) -> Result<Offer, Option<String>> {
+        let api = self.api.clone();
+        let offer = self.unless_stopped(async move { api.share_offer().await }).await;
+        let offer = offer.ok_or(None)?;
+        if !self.counts(press, room) {
+            return Err(self.not_started(ELSEWHERE));
+        }
+        Ok(offer.unwrap_or_default())
+    }
+
     /// Otherwise why not, when there's something to say.
     async fn start(&mut self, press: Press<Shown>, choice: Choice) -> Result<Live, Option<String>> {
-        let not = |log: &mut Log, why: String| {
-            log.line(&format!("not started: {why}"));
-            Some(NOT_STARTED.to_owned())
-        };
-        let elsewhere = "it was pressed in another room, or before I was in this one";
         if !press.holds(&self.news.borrow().stay) {
-            return Err(not(&mut self.log, elsewhere.into()));
+            return Err(self.not_started(ELSEWHERE));
         }
         // This is the news too: there's nothing to send again.
         let joined = self.joined.borrow_and_update().clone();
         let Some(joined) = joined else {
-            return Err(not(&mut self.log, "no connection to the video server".into()));
+            return Err(self.not_started("no connection to the video server"));
         };
-        let api = self.api.clone();
-        let Some(offer) = self.unless_stopped(async move { api.share_offer().await }).await else {
-            return Err(None);
-        };
-        // The answer took a while.
-        if !self.counts(&press, &joined) {
-            return Err(not(&mut self.log, elsewhere.into()));
-        }
+        let offer = self.offer(&press, joined.code.as_ref()).await?;
         let Shown { source, sound } = *press.what();
-        let offer = offer.unwrap_or_default();
         let (choice, limits) = (choice.within(offer), offer.limits);
         let share = match Share::start(&press, choice, limits).await {
             Ok(share) => share,
-            Err(e) => return Err(not(&mut self.log, format!("{e:#}"))),
+            Err(e) => return Err(self.not_started(&format!("{e:#}"))),
         };
-        // So did the card. What's let go of here was seen by nobody.
-        if !self.counts(&press, &joined) {
-            return Err(not(&mut self.log, elsewhere.into()));
+        // The card took a while too. What's let go of here was seen by nobody.
+        if !self.counts(&press, joined.code.as_ref()) {
+            return Err(self.not_started(ELSEWHERE));
         }
         // This and `change` are the only two that record.
         share.hear(&press);
@@ -312,11 +291,10 @@ impl Sharer {
         ));
         let mut live = Live {
             share,
-            press,
-            well: Moment::now(),
             offer,
             choice,
             code: joined.code.clone(),
+            tie: Tie::new(press),
             joined: Some(joined),
             sent: false,
             asked: false,
@@ -334,9 +312,14 @@ impl Sharer {
             }
             Err(why) => {
                 self.take_away(&live).await;
+                let over = live.tie.ends(&self.news.borrow());
+                if let Some(over) = over {
+                    self.say_over(live.tie.press().room().cloned(), over);
+                    return Err(None);
+                }
                 Err(match why {
                     Not::Sent => Some(NOT_STARTED.into()),
-                    Not::Let(problem) => Some(words(problem, NOT_STARTED)),
+                    Not::Let(why) => Some(words(why.into(), NOT_STARTED)),
                     Not::Wanted => None,
                 })
             }
@@ -371,7 +354,7 @@ impl Sharer {
     async fn send(&mut self, live: &mut Live) -> Result<(), Not> {
         let joined = live.joined.clone().ok_or(Not::Sent)?;
         // Something waited since this was asked. The news that ends it is the next thing read.
-        if !self.counts(&live.press, &joined) {
+        if !self.counts(live.tie.press(), joined.code.as_ref()) {
             return Err(Not::Wanted);
         }
         if !live.sent {
@@ -389,9 +372,9 @@ impl Sharer {
             live.asked = true;
             let (api, from) = (self.api.clone(), connection.clone());
             let answer = self.unless_stopped(async move { api.start_sharing(&code, &from, choice).await });
-            answer.await.ok_or(Not::Wanted)?.map_err(|problem| {
-                self.log.line(&format!("the API said no: {problem:?}"));
-                Not::Let(problem)
+            answer.await.ok_or(Not::Wanted)?.map_err(|why| {
+                self.log.line(&format!("the API said no: {why:?}"));
+                Not::Let(why)
             })?;
         }
         live.told = Some(Told {
@@ -411,8 +394,12 @@ impl Sharer {
         let why = match self.send(&mut live).await {
             Ok(()) | Err(Not::Wanted) => return Some(live),
             Err(Not::Sent) => Some(NO_LONGER.to_owned()),
-            Err(Not::Let(Problem::Refused(why))) => Some(why),
-            // It isn't there now. The others go on seeing what's sent.
+            Err(Not::Let(NotShown::Full(why))) => {
+                let _ = self.say.send(Say::Bad(why));
+                return self.stop(Some(live), "every place was taken").await;
+            }
+            Err(Not::Let(NotShown::Other(Problem::Refused(why)))) => Some(why),
+            // It isn't there now, or I'm on my way back in. The others go on seeing what's sent.
             Err(Not::Let(_)) => None,
         };
         live.again = Some(Instant::now() + AGAIN);
@@ -464,7 +451,7 @@ impl Sharer {
         live.share.change(choice);
         if shown == source {
             live.share.hear(&press);
-            live.press = press;
+            live.tie.is_now(press);
         } else {
             // What was asked is another one's sound, not this one's.
             sound = had;
@@ -497,19 +484,22 @@ impl Sharer {
     async fn follow_the_room(&mut self, live: Option<Live>) -> Option<Live> {
         let mut live = live?;
         let joined = self.joined.borrow_and_update().clone();
+        let press = live.tie.press();
         if joined
             .as_ref()
-            .is_some_and(|joined| !live.press.is_for(joined.code.as_ref()))
+            .is_some_and(|joined| !press.is_for(joined.code.as_ref()))
         {
-            return self.stop(Some(live), "the room was left").await;
+            return self.end(live, Over::Left).await;
         }
         live = self.unless_over(Some(live)).await?;
         live.joined = joined;
         if live.joined.is_none() {
             return Some(live);
         }
-        // Not after it's sent: the PC may sleep during that.
-        live.well = Moment::now();
+        // The look of each second may have waited for something else.
+        if let Some(over) = live.tie.received(false, Instant::now()) {
+            return self.end(live, over).await;
+        }
         self.log.line("sent again, after a cut");
         (live.sent, live.told, live.noes, live.again) = (false, None, 0, None);
         self.send_again(live).await
@@ -518,10 +508,6 @@ impl Sharer {
     /// Once a second.
     async fn look(&mut self, live: Option<Live>) -> Option<Live> {
         let mut live = self.unless_over(live).await?;
-        let good = |joined: &Joined| joined.room.connection_state() == ConnectionState::Connected;
-        if live.joined.as_ref().is_some_and(good) {
-            live.well = Moment::now();
-        }
         let report = live.share.report();
         live.seconds += 1;
         self.write(&report, live.seconds);
@@ -545,6 +531,11 @@ impl Sharer {
                 Ended::Failed(_) => Say::Bad(NO_LONGER.into()),
             });
             return self.stop(Some(live), &format!("{ended:?}")).await;
+        }
+        let joined = live.joined.as_ref();
+        let connected = joined.is_some_and(|it| it.room.connection_state() == ConnectionState::Connected);
+        if let Some(over) = live.tie.received(connected && live.sent, Instant::now()) {
+            return self.end(live, over).await;
         }
         if live.again.is_none_or(|at| at <= Instant::now()) && self.is_behind(&live) {
             return self.send_again(live).await;
@@ -599,14 +590,15 @@ impl Sharer {
     fn is_behind(&self, live: &Live) -> bool {
         let Some(joined) = &live.joined else { return false };
         let (true, Some(told)) = (live.sent, &live.told) else {
-            return true;
+            // In the room it's sent at once; the API hears of it when it has my seat.
+            return !live.sent || live.tie.can_be_told(&self.news.borrow());
         };
         let Some(connection) = live.share.connection(&joined.room) else {
             return false;
         };
         let now = self.news.borrow();
         let forgotten = live.code.is_some()
-            && now.link == Link::Live
+            && live.tie.can_be_told(&now)
             && now.room.is_some()
             && !now.shares_screen()
             && told.at.elapsed() > FORGOTTEN;
@@ -673,7 +665,7 @@ mod tests {
     use super::*;
     use crate::made_up::{self, Answer};
     use xove_core::{
-        now::Seat,
+        now::{Link, Seat},
         press::{Gate, Stay},
         sharing::{MAIN, Quality},
     };
@@ -896,7 +888,7 @@ mod tests {
     /// The same, with an API that's slow, away, or says no.
     #[tokio::test(flavor = "multi_thread")]
     #[ignore = "needs a graphics card, a desk and a video server"]
-    async fn stop_never_waits_and_only_a_no_said_again_and_again_ends_a_share() {
+    async fn stop_never_waits_and_a_room_with_no_place_left_ends_a_share() {
         #[derive(Clone, Copy, PartialEq)]
         enum Is {
             Well,
@@ -915,7 +907,7 @@ mod tests {
                 Is::Away => Answer::no(503),
                 Is::Full => Answer {
                     status: 409,
-                    body: format!(r#"{{"detail":"{FULL}"}}"#).into(),
+                    body: format!(r#"{{"detail":"{FULL}","reason":"full"}}"#).into(),
                 },
                 Is::Slow => {
                     std::thread::sleep(Duration::from_secs(6));
@@ -1000,8 +992,6 @@ mod tests {
         soon("it's live", is_live).await;
         set(Is::Full);
         cut(&second).await;
-        tokio::time::sleep(Duration::from_secs(1)).await;
-        assert!(is_live(), "one no is nothing yet");
         let says = tokio::time::timeout(Duration::from_secs(15), made.said.recv()).await;
         assert_eq!(says.unwrap(), Some(Say::Bad(FULL.into())));
         soon("it stopped", || *made.stands.borrow() == Stand::Not).await;
@@ -1036,37 +1026,31 @@ mod tests {
         assert!(heard.lock().unwrap().is_empty());
     }
 
-    #[test]
-    fn only_a_short_cut_in_the_same_stay_brings_a_share_back() {
-        let sound = Sound { on: false };
-        let source = Source::Window(xove_share::WindowId(1));
-        let mut now = in_the_room();
-        let press = Gate::of_a_test().press(Shown { source, sound }, &now.stay);
-        let (well, after) = (Moment(1000), |seconds: u64| Moment(1000 + seconds * 1000));
-        let is = |now: &Now, at| Over::of(&press, well, now, at);
-        assert_eq!(is(&now, after(5)), None);
-        now.link = Link::Cut;
-        now.follow_stay();
-        assert_eq!(is(&now, after(60)), None, "a cut is no other stay");
-        assert_eq!(is(&now, after(61)), Some(Over::Cut), "or the PC slept");
-        let me = now.me.clone();
-        for (what, change) in [
-            ("nobody", None),
-            (
-                "somebody else",
-                me.clone().map(|me| xove_core::now::Me {
-                    code: "OTHER000".into(),
-                    ..me
-                }),
-            ),
-        ] {
-            let mut now = now.clone();
-            now.me = change;
-            now.follow_stay();
-            assert_eq!(is(&now, after(1)), Some(Over::Left), "{what}");
-            now.me = me.clone();
-            now.follow_stay();
-            assert_eq!(is(&now, after(1)), Some(Over::Left), "{what}, and me again");
+    #[tokio::test]
+    async fn what_was_pressed_is_looked_at_again_once_the_site_answers() {
+        type Change = fn(&mut Now);
+        let changes: [(&str, Change, bool); 4] = [
+            ("nothing", |_| {}, true),
+            ("a cut", |now| now.link = Link::Cut, true),
+            ("out", |now| now.seat = Seat::Out, false),
+            ("sleep", |now| now.slept += 1, false),
+        ];
+        for (what, change, counts) in changes {
+            let (now, news) = watch::channel(in_the_room());
+            // While it's asked.
+            let (api, _) = made_up::api(move |_| {
+                now.send_modify(|now| {
+                    change(now);
+                    now.follow_stay();
+                });
+                Answer::ok("{}")
+            });
+            let sound = Sound { on: false };
+            let source = Source::Window(xove_share::WindowId(1));
+            let press = Gate::of_a_test().press(Shown { source, sound }, &news.borrow().stay);
+            let (mut sharer, _made) = sharer(api, news, Log::new(None));
+            let offer = sharer.offer(&press, Some(&ROOM.to_owned())).await;
+            assert_eq!(offer.is_ok(), counts, "{what}");
         }
     }
 

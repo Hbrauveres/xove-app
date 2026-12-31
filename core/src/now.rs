@@ -181,11 +181,13 @@ pub struct Now {
     pub unconfirmed: bool,
     /// When the next try to connect is. None during a try, and while connected.
     pub again: Option<Instant>,
+    /// Goes up when the PC goes to sleep and when it wakes up: no connection from before is worth anything.
+    pub slept: u32,
     /// It connected once, so there's something to show, whatever happens to the connection later.
     pub loaded: bool,
     /// Signed out because the API no longer takes the session, not because the person asked.
     pub session_ended: bool,
-    /// Who I am and the room I'm seated in, and whether that's still since the same moment. What I capture belongs to it.
+    /// Who I am and the room I'm seated in, and whether that's still since the same moment. A share belongs to it.
     pub stay: Stay,
 }
 
@@ -368,7 +370,7 @@ impl Now {
     /// To be called after any change to who I am or where.
     pub fn follow_stay(&mut self) {
         let before = std::mem::take(&mut self.stay);
-        self.stay = before.then(self.me.as_ref().map(|me| &me.code), self.seated_in());
+        self.stay = before.then(self);
     }
 
     /// The room I have a seat in here. While I change to another one it's still the last one, until the API lets me in.

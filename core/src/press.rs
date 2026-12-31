@@ -15,28 +15,54 @@
 //! ```compile_fail,E0599
 //! fn again(press: &xove_core::press::Press<u8>) -> xove_core::press::Press<u8> { press.clone() }
 //! ```
-use crate::room::Code;
+use crate::{now::Now, room::Code, sharing::Over};
 use std::sync::atomic::{AtomicBool, Ordering};
 
-/// One stay in one room, of one person. Going out of it and back in is another one, and so is signing in again. A
-/// connection that comes back to the same seat is still the same one.
+/// One stay in one room, of one person, with the PC awake. Going out of it and back in is another one, and so is a seat
+/// that was lost and given back, and signing in again. A cut isn't, nor an API that restarted and gives the seat back.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct Stay {
+    /// News can be missed in between, and this still tells.
     number: u64,
+    /// How many of them ended because I left or signed out.
+    left: u64,
+    slept: u32,
     me: Option<Code>,
     room: Option<Code>,
 }
 
 impl Stay {
-    /// The one after this, unless nothing changed. News can be missed in between, and the number still tells.
-    pub(crate) fn then(self, me: Option<&Code>, room: Option<&Code>) -> Self {
-        if (self.me.as_ref(), self.room.as_ref()) == (me, room) {
+    /// The one there is now, after this.
+    pub(crate) fn then(mut self, now: &Now) -> Self {
+        let (me, room) = (now.me.as_ref().map(|me| &me.code), now.seated_in());
+        self.slept = now.slept;
+        let same_person = self.me.as_ref() == me;
+        if same_person && self.room.as_ref() == room {
             return self;
         }
-        Self {
-            number: self.number + 1,
-            me: me.cloned(),
-            room: room.cloned(),
+        self.number += 1;
+        if !same_person || (self.room.is_some() && now.wants != self.room) {
+            self.left += 1;
+        }
+        (self.me, self.room) = (me.cloned(), room.cloned());
+        self
+    }
+
+    /// The API took my seat, though it shows as mine until it answers whether I can have it again.
+    pub(crate) fn is_lost(&mut self) {
+        self.number += 1;
+    }
+
+    /// Why what was pressed in this one is over.
+    pub(crate) fn ended(&self, now: &Now) -> Option<Over> {
+        if *self == now.stay {
+            None
+        } else if self.left != now.stay.left || self.room != now.wants {
+            Some(Over::Left)
+        } else if self.slept != now.stay.slept {
+            Some(Over::Slept)
+        } else {
+            Some(Over::NoSeat)
         }
     }
 }
@@ -78,9 +104,18 @@ impl<T> Press<T> {
         &self.what
     }
 
-    /// Whether it still counts: I'm the same person, and haven't been out of that room since.
+    /// Whether it still counts: I'm the same person, I haven't been out of that room since, and the PC hasn't slept.
     pub fn holds(&self, now: &Stay) -> bool {
         self.stay == *now
+    }
+
+    pub(crate) fn ended(&self, now: &Now) -> Option<Over> {
+        self.stay.ended(now)
+    }
+
+    /// Where it was pressed.
+    pub fn room(&self) -> Option<&Code> {
+        self.stay.room.as_ref()
     }
 
     /// Whether this video is of the room it was pressed in. A test token's has no code.
@@ -92,24 +127,61 @@ impl<T> Press<T> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::now::Seat;
+
+    fn there(me: &str, room: &str) -> Now {
+        let me = serde_json::json!({ "code": me, "name": me, "status": "MEMBER" });
+        let mut now = Now {
+            me: Some(serde_json::from_value(me).unwrap()),
+            ..Now::default()
+        };
+        now.goes(room);
+        now
+    }
+
+    impl Now {
+        fn goes(&mut self, room: &str) {
+            (self.wants, self.at, self.seat) = (Some(room.into()), Some(room.into()), Seat::In);
+            self.follow_stay();
+        }
+    }
 
     #[test]
     fn a_press_counts_for_one_person_in_one_stay_in_one_room() {
-        let code = |name: &str| Some(name.to_owned());
-        let (ana, bia, sofa, games) = (code("ANA"), code("BIA"), code("SOFA"), code("GAMES"));
-        let there = Stay::default().then(ana.as_ref(), sofa.as_ref());
-        let press = Gate::of_a_test().press("my screen", &there);
+        let first = there("ANA", "SOFA");
+        let press = Gate::of_a_test().press("my screen", &first.stay);
         assert_eq!(*press.what(), "my screen");
-        let then = |me: &Option<Code>, room: &Option<Code>| there.clone().then(me.as_ref(), room.as_ref());
-        assert!(press.holds(&then(&ana, &sofa)), "nothing changed");
-        assert!(!press.holds(&then(&ana, &games)), "another room");
-        assert!(!press.holds(&then(&bia, &sofa)), "another person");
-        for (me, room) in [(&ana, &None), (&None, &None), (&ana, &games), (&bia, &sofa)] {
-            let back = then(me, room).then(ana.as_ref(), sofa.as_ref());
-            assert!(!press.holds(&back), "{me:?} {room:?}, and back");
+        let bia = there("BIA", "SOFA").me;
+        type Change<'a> = &'a dyn Fn(&mut Now);
+        let changes: [(&str, Change, Over); 6] = [
+            ("another room", &|now| now.goes("GAMES"), Over::Left),
+            ("another person", &|now| now.me = bia.clone(), Over::Left),
+            ("nobody", &|now| now.me = None, Over::Left),
+            ("out", &|now| now.wants = None, Over::Left),
+            (
+                "the queue",
+                &|now| now.seat = Seat::Waiting { place: 2 },
+                Over::NoSeat,
+            ),
+            ("sleep", &|now| now.slept += 1, Over::Slept),
+        ];
+        for (what, change, over) in changes {
+            let mut now = first.clone();
+            now.follow_stay();
+            assert!(press.holds(&now.stay), "nothing changed");
+            change(&mut now);
+            now.follow_stay();
+            assert!(!press.holds(&now.stay), "{what}");
+            assert_eq!(press.ended(&now), Some(over), "{what}");
+            // Nobody looked in between.
+            now.me = first.me.clone();
+            now.goes("SOFA");
+            assert!(!press.holds(&now.stay), "{what}, and back");
+            assert_eq!(press.ended(&now), Some(over), "{what}, and back");
         }
-        assert!(press.is_for(sofa.as_ref()) && press.is_for(None));
-        assert!(!press.is_for(games.as_ref()));
+        let (sofa, games) = ("SOFA".to_owned(), "GAMES".to_owned());
+        assert!(press.is_for(Some(&sofa)) && press.is_for(None));
+        assert!(!press.is_for(Some(&games)));
     }
 
     #[test]

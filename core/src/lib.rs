@@ -4,6 +4,7 @@
 //! connection is good. [`sign_in::start`] signs in through the browser. Screens read it and hear when it changes; nothing is asked on a timer.
 #![forbid(unsafe_code)]
 pub mod addresses;
+pub mod again;
 pub mod api;
 pub mod coming_in;
 pub mod cookies;
