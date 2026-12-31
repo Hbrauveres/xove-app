@@ -68,6 +68,28 @@ impl Pip {
     }
 }
 
+/// The people in the row beside it, each in a place of their own.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct Beside(Vec<String>);
+
+impl Beside {
+    /// Who is in it, of those who share now, in the order they began. When another one is chosen the row stays where it
+    /// is: the two change places.
+    pub fn follow(&mut self, live: &[&str], before: Option<&str>, shown: &str) -> Vec<String> {
+        self.0.retain(|code| live.contains(&code.as_str()));
+        for code in live {
+            if !self.0.iter().any(|one| one == code) {
+                self.0.push((*code).to_owned());
+            }
+        }
+        let place = |code: &str| self.0.iter().position(|one| one == code);
+        if let Some((one, other)) = before.and_then(place).zip(place(shown)) {
+            self.0.swap(one, other);
+        }
+        self.0.iter().filter(|code| *code != shown).cloned().collect()
+    }
+}
+
 /// What's kept of its box: how wide it would be with the usual shape, in the measure of a small window, and where, as
 /// parts of the way there is to the right and down.
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -206,6 +228,21 @@ mod tests {
         assert_eq!(pip.shown(), Some(&bia));
         assert_eq!(pip.follow(true, Some(&bia), true), Turn::Returns(bia));
         assert_eq!(pip.shown(), None);
+    }
+
+    #[test]
+    fn choosing_one_in_the_row_changes_the_two_and_nobody_else() {
+        let mut row = Beside::default();
+        let all = ["BIA", "LEO", "RAFA", "NINA"];
+        assert_eq!(row.follow(&all, None, "BIA"), ["LEO", "RAFA", "NINA"]);
+        assert_eq!(row.follow(&all, Some("BIA"), "RAFA"), ["LEO", "BIA", "NINA"]);
+        assert_eq!(row.follow(&all, None, "RAFA"), ["LEO", "BIA", "NINA"]);
+        // One goes, and one comes.
+        let all = ["BIA", "RAFA", "NINA", "GIL"];
+        assert_eq!(row.follow(&all, None, "RAFA"), ["BIA", "NINA", "GIL"]);
+        // The one it showed is over.
+        let all = ["BIA", "NINA", "GIL"];
+        assert_eq!(row.follow(&all, Some("RAFA"), "BIA"), ["NINA", "GIL"]);
     }
 
     #[test]

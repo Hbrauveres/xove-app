@@ -125,17 +125,27 @@ fn pictures_of_the_room() {
             "BIA camera",
             "NINA screen",
             "DAVI camera",
+            "ANA screen",
+            "CAIO screen",
+            "LIA screen",
+            "THEO camera",
         ]
         .iter()
         .enumerate()
         {
-            // There are six videos: the last one plays Bia's camera too.
-            let video = if at == 6 { 5 } else { at + 1 };
+            // There are six videos: from the seventh on, each plays another one's.
+            let video = [1, 2, 3, 4, 5, 6, 5, 3, 4, 1, 2][at];
             let whole = std::fs::read(videos.join(format!("{video}.h264"))).unwrap();
             let size = if at == 5 { [720, 1280] } else { [1920, 1080] };
             play(&feeds, super::which(which).unwrap(), true, size, whole);
         }
-        let people = ["BIA", "LEO", "RAFA", "GIL", "NINA", "DAVI"];
+        let few = ["BIA", "LEO", "RAFA", "GIL", "NINA", "DAVI"];
+        let all = [
+            "BIA", "LEO", "RAFA", "GIL", "NINA", "DAVI", "ANA", "CAIO", "LIA", "THEO",
+        ];
+        // Ten live, and as many of them as a picture has.
+        let ten = "BIA screen,LEO camera,RAFA screen,GIL screen,DAVI camera,ANA screen,CAIO screen,LIA screen,THEO camera,NINA screen";
+        let first = |count: usize| ten.split(',').take(count).collect::<Vec<_>>().join(",");
         let mut version = 0;
         for (size, wide, tall) in [("full-hd", 1920.0, 1080.0), ("smallest", 1280.0, 720.0)] {
             let scale = window.window().scale_factor();
@@ -144,6 +154,9 @@ fn pictures_of_the_room() {
                 .window()
                 .set_size(slint::PhysicalSize::new(pixels(wide), pixels(tall)));
             for name in [
+                // Not for the picture: how evenly it goes away and back.
+                "leaves-900",
+                "comes-1200",
                 "one",
                 "stage",
                 "awake",
@@ -179,6 +192,25 @@ fn pictures_of_the_room() {
                 "empty-folded",
                 "loading",
                 "row",
+                "ends-five",
+                "ends-six",
+                "ends-seven",
+                "ends-ten",
+                "ends-near",
+                "ends-middle",
+                "ends-last",
+                "ends-two",
+                "ends-small",
+                "ends-next",
+                "ends-drop",
+                "ends-narrow",
+                "ends-out",
+                "slide-60",
+                "slide-120",
+                "slide-200",
+                "shut-60",
+                "shut-120",
+                "more-120",
                 "cant-show",
                 "settings",
                 "person",
@@ -231,6 +263,11 @@ fn pictures_of_the_room() {
                 "card-menu",
                 "pip",
                 "pip-near",
+                "pip-crowd",
+                "pip-crowd-next",
+                "pip-crowd-least",
+                "pip-crowd-most",
+                "pip-crowd-under",
                 "pip-mine",
                 "pip-tall",
                 "pip-least",
@@ -261,7 +298,12 @@ fn pictures_of_the_room() {
                     continue;
                 }
                 // Half a screen.
-                let across = if ["pile", "narrow"].contains(&name) {
+                let people: &[&str] = if name.starts_with("ends") || ["slide", "shut", "more", "pip-crowd"].iter().any(|one| name.starts_with(one)) {
+                    &all
+                } else {
+                    &few
+                };
+                let across = if ["pile", "narrow", "ends-narrow"].contains(&name) {
                     wide / 2.0
                 } else {
                     wide
@@ -273,7 +315,16 @@ fn pictures_of_the_room() {
                 let goes_along = ["pip", "leaves", "comes", "turns", "gone"]
                     .iter()
                     .any(|one| name.starts_with(one));
+                let some = match name {
+                    "ends-five" => first(5),
+                    "ends-six" | "more-120" => first(6),
+                    "ends-seven" => first(7),
+                    _ if name.starts_with("pip-crowd") => first(10) + ",BIA camera",
+                    "ends-two" => first(10) + ",RAFA camera,BIA camera",
+                    _ => first(10),
+                };
                 let streams = match name {
+                    _ if people.len() == all.len() => some.as_str(),
                     "one" => "BIA screen",
                     "pip-mine" => "HUGO screen,LEO camera",
                     "pip-tall" => "NINA screen,LEO camera",
@@ -294,7 +345,7 @@ fn pictures_of_the_room() {
                     }
                     _ => "BIA screen,LEO camera,RAFA screen",
                 };
-                let mut now = now(streams, &people);
+                let mut now = now(streams, people);
                 let bia = Which::new("BIA", Kind::Screen);
                 if let Some(room) = now.room.as_mut().filter(|room| !room.streams.is_empty()) {
                     for code in ["LEO", "RAFA", "GIL", "DAVI"] {
@@ -307,6 +358,7 @@ fn pictures_of_the_room() {
                 }
                 let whole = now.clone();
                 let from_outside = ["out", "full", "arrive"].iter().any(|one| name.starts_with(one))
+                    || name == "ends-out"
                     || ["waiting", "offered"].contains(&name);
                 if from_outside {
                     *look.lock().unwrap() = from_there(now.room.as_ref().unwrap(), &videos, name);
@@ -342,7 +394,7 @@ fn pictures_of_the_room() {
                 watching.set_filled(false);
                 watching.invoke_show_many(false);
                 // Nobody was chosen by the picture before.
-                for code in people {
+                for code in all {
                     watching.invoke_forget(format!("{code} screen").into());
                     watching.invoke_forget(format!("{code} camera").into());
                 }
@@ -376,6 +428,7 @@ fn pictures_of_the_room() {
                     | "end-300" => {
                         watching.invoke_show_many(true);
                     }
+                    "ends-drop" => watching.invoke_add("THEO camera".into()),
                     "two" | "lift" | "back-150" | "alone-150" | "alone-300" => {
                         watching.invoke_add("LEO camera".into())
                     }
@@ -421,11 +474,11 @@ fn pictures_of_the_room() {
                 if goes_along {
                     let pip = crate::Pip::get(&window);
                     pip.set_size(match name {
-                        "pip-least" => 100.0,
-                        "pip-most" => 900.0,
+                        "pip-least" | "pip-crowd-least" => 100.0,
+                        "pip-most" | "pip-crowd-most" => 900.0,
                         _ => 360.0,
                     });
-                    (pip.set_across(0.993), pip.set_down(0.983));
+                    (pip.set_across(0.993), pip.set_down(if name == "pip-crowd-under" { 0.0 } else { 0.983 }));
                     let from = crate::Pressed::get(&window);
                     (from.set_x(30.0), from.set_y(90.0));
                     crate::room::say_video(
@@ -452,9 +505,53 @@ fn pictures_of_the_room() {
                             .window()
                             .dispatch_event(WindowEvent::PointerMoved { position });
                         wait(300).await;
+                        if name == "pip-crowd-next" {
+                            press(&window, "6 more streams");
+                            wait(600).await;
+                            let [x, y, across, down] = place(&window, "3 more streams");
+                            let position = slint::LogicalPosition::new(x + across / 2.0, y + down / 2.0);
+                            let shown = window.window();
+                            shown.dispatch_event(WindowEvent::PointerMoved { position });
+                            wait(1200).await;
+                        }
                     }
                 }
+                let notch = |by: f32| {
+                    let [x, y, ..] = place(&window, "Streams");
+                    let [_, _, across, down] = place(&window, "Streams");
+                    let position = slint::LogicalPosition::new(x + across / 2.0, y + down * 0.6);
+                    let (delta_x, delta_y) = (0.0, -60.0 * by);
+                    let shown = window.window();
+                    shown.dispatch_event(WindowEvent::PointerScrolled {
+                        position,
+                        delta_x,
+                        delta_y,
+                    });
+                };
+                // Back to the first ones, from wherever the picture before left the row.
+                if people.len() == all.len() && !goes_along {
+                    (0..6).for_each(|_| notch(-1.0));
+                    if ["ends-middle", "ends-small", "shut-60", "shut-120"].contains(&name) {
+                        notch(1.0);
+                    }
+                    if name == "ends-last" {
+                        (0..6).for_each(|_| notch(1.0));
+                    }
+                    wait(600).await;
+                }
                 match name {
+                    "ends-near" | "ends-next" | "ends-small" => {
+                        let what = match name {
+                            "ends-near" => "4 more streams",
+                            "ends-next" => "Multiview",
+                            _ => "Watch Gil's screen",
+                        };
+                        let [x, y, across, down] = place(&window, what);
+                        let position = slint::LogicalPosition::new(x + across / 2.0, y + down / 2.0);
+                        window
+                            .window()
+                            .dispatch_event(WindowEvent::PointerMoved { position });
+                    }
                     "settings" | "settings-many" => press(&window, "Stream settings"),
                     "corner" => {
                         let [x, y, across, down] = place(&window, "Bia's camera, over the stage");
@@ -578,8 +675,10 @@ fn pictures_of_the_room() {
                         }
                     }
                     // On its way back to the row, not let go yet.
-                    "back" | "lift" | "over" | "mine-back" => {
-                        let what = if name == "mine-back" {
+                    "back" | "lift" | "over" | "mine-back" | "ends-drop" => {
+                        let what = if name == "ends-drop" {
+                            "Theo's camera"
+                        } else if name == "mine-back" {
                             "Nina's screen"
                         } else {
                             "Leo's camera"
@@ -615,6 +714,12 @@ fn pictures_of_the_room() {
                         }
                         "turns" => press(&window, "Swap with the camera"),
                         "gone" => inside.show(&window, &self::now("", &people), &Pictures::default()),
+                        "slide" => press(&window, "4 more streams"),
+                        "shut" => notch(-1.0),
+                        "more" => {
+                            let more = self::now(&first(7), people);
+                            inside.show(&window, &more, &Pictures::default());
+                        }
                         "arrive" => inside.show(&window, &whole, &Pictures::default()),
                         "add" => watching.invoke_add("LEO camera".into()),
                         "alone" => press(&window, "Watch Rafa's screen"),
@@ -623,16 +728,16 @@ fn pictures_of_the_room() {
                         "face" => watching.invoke_pick("BIA camera".into()),
                         "grow" => watching.invoke_show_many(true),
                         "start" => {
-                            let more = self::now("BIA screen,LEO camera,RAFA screen,GIL screen", &people);
+                            let more = self::now("BIA screen,LEO camera,RAFA screen,GIL screen", people);
                             inside.show(&window, &more, &Pictures::default());
                         }
                         "end" => {
-                            let fewer = self::now("BIA screen,RAFA screen", &people);
+                            let fewer = self::now("BIA screen,RAFA screen", people);
                             inside.show(&window, &fewer, &Pictures::default());
                         }
                         "swap" => press(&window, "Watch Rafa's screen"),
                         _ => {
-                            let nobody = self::now("", &people);
+                            let nobody = self::now("", people);
                             inside.show(&window, &nobody, &Pictures::default());
                             wait(900).await;
                             inside.show(&window, &whole, &Pictures::default());
@@ -642,16 +747,7 @@ fn pictures_of_the_room() {
                 } else {
                     wait(700).await;
                 }
-                {
-                    let made = made.borrow();
-                    let took: Vec<_> = made.iter().map(|one| one.1.as_secs_f64() * 1e3).collect();
-                    let most = took.iter().copied().fold(0.0, f64::max);
-                    let mean = took.iter().sum::<f64>() / took.len().max(1) as f64;
-                    println!(
-                        "{name} {size}: {} frames in 0.7 s, {mean:.2} ms each, {most:.2} the longest",
-                        took.len()
-                    );
-                }
+                crate::rooms::drawn::say(&format!("{name} {size}"), &made.borrow());
                 let picture = window.window().take_snapshot().unwrap();
                 image::RgbaImage::from_raw(picture.width(), picture.height(), picture.as_bytes().to_vec())
                     .unwrap()
@@ -661,7 +757,7 @@ fn pictures_of_the_room() {
                     press(&window, "Close");
                 }
                 RoomSettings::get(&window).set_page(SettingsPage::None);
-                if ["back", "lift", "over"].contains(&name) {
+                if ["back", "lift", "over", "ends-drop"].contains(&name) {
                     window.window().dispatch_event(WindowEvent::PointerReleased {
                         position: slint::LogicalPosition::new(0.0, 0.0),
                         button: slint::platform::PointerEventButton::Left,

@@ -22,6 +22,8 @@ mod e2e_pip;
 #[cfg(test)]
 mod e2e_rooms;
 #[cfg(test)]
+mod e2e_row;
+#[cfg(test)]
 mod e2e_stage;
 mod frame;
 mod gate;

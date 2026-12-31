@@ -171,7 +171,7 @@ Its pieces are the app's own, in `app/ui/room/`. Their sizes are in `RoomSizes`.
   - It opens with what the room knows. What they say of themselves comes softly, and is there at once the next time. What changes shows in place, and whoever leaves takes their card with them.
   - One line, exactly one point thick, goes round the card and its arrow, in the banner's own colours from left to right, a little lighter. The arrow has the banner's colour beside it.
 - **What someone is in a room is a small light:** a gold crown for its owner, a purple shield for a moderator, a grey person for a member. Everyone has one. Only the owner has the + that gives a role and the × that takes it, and the light changes once the API said yes.
-- **One stream has the stage in its own shape too,** as big as it fits, with the cloth and its light around it and no bars. Going to one of another shape, the first goes in squares while the other comes in squares in its place. From outside it's 16:9, as its cover is. What's under it (the small ones, and the switch between one and many with full screen beside it) shares one middle line and never moves. The row never goes under the switch: with less room it's beside the middle, and with too many for that all of them are smaller, on the same line.
+- **One stream has the stage in its own shape too,** as big as it fits, with the cloth and its light around it and no bars. Going to one of another shape, the first goes in squares while the other comes in squares in its place. From outside it's 16:9, as its cover is. What's under it (the small ones, and the switch between one and many with full screen beside it) shares one middle line and never moves. The row never goes under the switch: with less room it's beside the middle, and with too little for that all of them are smaller, on the same line.
 - **The stage's light is the stream's own** (`scene/light.rs`): its colours just inside each edge, moving a little after it. It comes through the glass of the people column and of the bar on the left (`Colours.bar-glass`), under what's written there, and stays off the window's bar. The top of the people column, with the room's own colour, is solid.
 - **The streams light the room, and the cloth goes quiet** (`Squares.streams`): a third of its light, half of that again at the foot, and the squares nearest the stream take a little of its colours. Its folds are only ever behind, never on a stream, and behind glass there's little of it. The stage's settings turn it off and set its strength. Without a graphics card there is none. Side by side, the cloth makes room for each one, follows it while it glides, and takes the colours of the nearest.
 - **What's over a video sits on dark glass** (`Glass`), and leaves soon after the mouse rests. It stays while the keyboard is in use.
@@ -187,6 +187,10 @@ Its pieces are the app's own, in `app/ui/room/`. Their sizes are in `RoomSizes`.
 - **What I do on the stage can be taken back,** with Ctrl+Z, and done again with Ctrl+Shift+Z or Ctrl+Y: the last 20 steps in this room. Streams that start or end are no step.
 - **One dropped on another changes places with it.** Only that: I still hear the same one, and the people stay in their order.
 - **Whoever is on the stage isn't in the row.** A click on a small one watches it alone, and two quick ones do the same as one. Dropped on one that's alone, those two are my multiview from then on; dropped on many, it's one more. Its button adds it to mine, or begins a new one beside a stream that isn't in it.
+- **The row is one line of five whole small ones, and the others wait in a pile at each end that needs one** (`room/row.slint`, its arithmetic in `room/row.rs`). A pile is the next stream's own picture, darker, with up to two more behind it, and says how many wait there over an arrow. The row is always as wide: a pile takes its room from the small ones beside it, which stay as tall, so what's a little out of 16:9 is cut at its edges there.
+  - A press on a pile moves a page, and the mouse's wheel one stream. The row slides in 0.35 s, a pile that comes or goes fades while the others give it their room or take it, and what's on top of a pile changes in squares from its middle. Under the mouse or the keyboard a pile is brighter, opens a little, and its arrow moves.
+  - It never moves by itself: watching one of them leaves the rest where it was. Only a place that opens for a stream on its way back to the row brings itself into sight, and the row goes back if nothing is let go in it.
+  - One that goes into a pile with the keyboard on it leaves the keyboard on the pile, and a pile that goes leaves it on the small one beside it. Tab goes only through what shows. A stream that waits in a pile grows to the stage from that pile, and with the mouse on the multiview button a pile has the white line when some of its streams go there.
 - **A stream doesn't say it's LIVE:** it's on the stage, so it is. The neon sign is for the people and Home.
 - **Whatever goes to another place comes there in squares,** on the stage and in the row, however it got there: pressed, dragged, added, taken out, or from one to all. One that already played is quick (0.45 s, `Arrival::quick`), and one that takes another's place is a swap: when the stage and what's small over it change places, both ripple together.
 - **How loud a stream is, is a round button** (`Sound`). Under the mouse or the keyboard it opens into its line, and closes after.
@@ -202,13 +206,29 @@ Its pieces are the app's own, in `app/ui/room/`. Their sizes are in `RoomSizes`.
 - **A small one can be dragged to the stage,** and a tile back to the row. Only the stage takes it, wherever the mouse is on it, and Escape puts back what's being dragged. So it does with the size of the one over the stage. What takes it says so before it's let go: in the row a place in dashes opens where it will be, the others move aside, and it lights up when the tile is over the row. When the streams are there too, only the place itself takes it.
 - **With nobody sharing** there's the logo asleep, over the same cloth as Home's. It's calm around the words or the card (`CalmAround`), and fades when a stream takes the stage.
 
+### Picture in picture
+
+What I was watching goes along, small, when I leave the room's page (`app/ui/pip.slint`). It comes only when I was watching already, and I stay in the room.
+
+- **Of several, the one I last watched or listened to goes along,** and the rest of my multiview is there when I'm back.
+- **It goes anywhere in the window and never past its edges,** 10 px from them. A drag moves it, and any corner pulls it: the opposite one stays, and its shape never changes. It's 360 px wide at first, between 233 and 800, and a tall one covers as much. Its place and size are kept, as parts of the window, so a smaller window keeps it inside. Escape puts back what's being dragged or pulled.
+- **A click on the picture does nothing,** so nobody leaves by accident.
+- **With the mouse or the keyboard on it, its controls show:** who it is, "Back to the room" in the middle, "Close" at the right, and the stage's own sound. My own share has "Stop sharing" there. "Close" only takes the picture away. It comes again the next time I leave the room's page.
+- **Their camera, or their screen, is over its corner,** with a button that swaps the two.
+- **Its row has everybody else who's live, one small one for each person,** as wide as the picture, above it, or under it when only there's room. Two to five of them fit, and the others wait in the room's own piles. The one that's chosen and the one it showed change places, so the row stays where it was. Its videos come only while it's looked at, and for 3 seconds more: until then each has its last picture.
+- **On its way from the stage only the picture travels,** in 0.35 s. The stage's buttons, small ones and camera are gone at once, also from the copy the page's wave takes away, and the picture's own come when it lands.
+- **Back on the stage nothing grows across the room.** The small one goes in squares, and the stream comes in squares where the stage is, from where the small one was. Then come its name, its buttons and its camera. What's left of the page's wave goes around the stage (`PageWave`'s hole).
+- **When what it shows ends, the next one takes its place** in the ripple, and the last one goes in squares.
+- **Its keyboard:** Tab reaches it, Space and Enter go back to the room, the arrows move it, and + and - change its size. A screen reader has its size as a slider.
+- When Windows shows no animations all of it changes at once.
+
 ### A stream in squares
 
 What's drawn on the graphics card is in `scene/arrive.rs` and `arrive.wgsl`; how far along it is, in `streams/arrival.rs`.
 
 - **While it waits, a stream is still, even squares,** on the same lines as the cloth's. They never move by themselves. Without any colours of it yet they're nearly as dark as the room, and never grey.
 - **Once it runs, the squares grow into the picture,** in 0.9 s. Hidden waves decide which ones go first: they're only a map, and never seen.
-- **From one stream to another there's one ripple,** 0.38 s, from the small one that was pressed. There's always a picture: the small one, bigger, if the sharp one is late. Nobody waits for a flourish.
+- **From one stream to another there's one ripple,** 0.38 s, from the small one that was pressed. It can also come out of nothing, or go into it (`Nothing`), as the small picture does on its way back. There's always a picture: the small one, bigger, if the sharp one is late. Nobody waits for a flourish.
 - **One that's slow to come says so after a second,** over its squares, on dark glass: "Loading Bia's screen". One in a kind of video that this PC can't show says that instead: "Bia's screen can't be shown".
 - **The last one goes in squares too,** and only then come the words of an empty stage. In full screen, that's when it ends.
 - **When someone starts with nobody sharing, the cloth opens** where the stream will be, in the same waves.

@@ -654,7 +654,7 @@ fn same(one: &RailRoom, other: &RailRoom) -> bool {
 }
 
 #[cfg(test)]
-mod drawn;
+pub(crate) mod drawn;
 
 #[cfg(test)]
 pub mod tests {

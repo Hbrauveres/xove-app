@@ -64,6 +64,8 @@ pub struct Along {
     pub gone: f32,
     /// It played already: with no cover either, its squares have its own colours from the start.
     pub plays: bool,
+    /// The picture fills the place, and what doesn't fit in it is cut away.
+    pub fills: bool,
 }
 
 impl Arrivals {
@@ -200,28 +202,26 @@ fn texture(device: &wgpu::Device, size: [u32; 2]) -> wgpu::Texture {
     device.create_texture(&described(size, FORMAT, usage))
 }
 
-/// Where a picture of this shape is in its place, whole: left, top, width and height, as parts of the place.
-fn where_in(place: [u32; 2], seen: Option<&Seen>) -> [f32; 4] {
-    let Some(size) = seen.map(|seen| seen.size) else {
+/// Where a picture of this shape is in its place, whole, or as small as it can be to fill it: left, top, width and height, as parts of the place.
+fn where_in(place: [u32; 2], size: Option<[u32; 2]>, fills: bool) -> [f32; 4] {
+    let Some(size) = size else {
         return [0.0, 0.0, 1.0, 1.0];
     };
     let shape = |[wide, tall]: [u32; 2]| wide.max(1) as f32 / tall.max(1) as f32;
     let part = shape(size) / shape(place);
-    let [wide, tall] = [part.min(1.0), (1.0 / part).min(1.0)];
+    let sides = [part, 1.0 / part];
+    let [wide, tall] = sides.map(|side| if fills { side.max(1.0) } else { side.min(1.0) });
     [(1.0 - wide) / 2.0, (1.0 - tall) / 2.0, wide, tall]
 }
 
 impl Along {
-    /// The ripple has to be over at the corner that's farthest from where it starts when its time is. Near, it's no faster
-    /// than it would be across.
+    /// How far the ripple is behind at the other end of the place: so that it has been everywhere when its time is up,
+    /// also from a corner, and in one that's taller than it's wide.
     fn reach(&self) -> f32 {
-        let [wide, tall] = self.size.map(|side| side.max(1) as f32);
-        let [x, y] = self.from;
-        let far = |across: f32, down: f32| (across - x).hypot((down - y) * tall / wide);
-        let most = [(0.0, 0.0), (1.0, 0.0), (0.0, 1.0), (1.0, 1.0)].map(|(across, down)| far(across, down));
-        // Its edge is uneven by this much.
-        let most = most.into_iter().fold(0.0, f32::max) + 0.03;
-        (1.08 / most).min(1.2)
+        let tall = self.size[1] as f32 / self.size[0].max(1) as f32;
+        let ends = [[0.0, 0.0], [1.0, 0.0], [0.0, 1.0], [1.0, 1.0]];
+        let far = ends.map(|[x, y]: [f32; 2]| (x - self.from[0]).hypot((y - self.from[1]) * tall));
+        (1.08 / (far.into_iter().fold(0.0, f32::max) + 0.03)).min(1.2)
     }
 
     fn values(&self, off: [f32; 2], covered: bool, now: Option<&Seen>, old: Option<&Seen>) -> [f32; VALUES] {
@@ -243,8 +243,8 @@ impl Along {
             ],
             &[self.open, self.hole, self.waits, self.swap.unwrap_or_default()],
             &[self.words, self.from].concat(),
-            &where_in(self.size, now),
-            &where_in(self.size, old),
+            &where_in(self.size, now.map(|now| now.size), self.fills),
+            &where_in(self.size, old.map(|old| old.size), self.fills),
             &[self.corner, self.gone, none, self.reach()],
         ];
         let parts = parts.concat();
@@ -269,31 +269,34 @@ mod tests {
     }
 
     #[test]
-    fn a_ripple_is_over_everywhere_when_its_time_is() {
-        // As `paint_swap` has it.
-        let along = |swap: f32, far: f32, reach: f32| ((swap * 1.5 - far * reach) / 0.42).clamp(0.0, 1.0);
-        for from in [[0.5, 0.5], [0.0, 1.0], [1.0, 0.0], [0.93, 1.1]] {
-            let one = Along {
-                size: [1600, 900],
-                from,
-                ..Along::default()
-            };
-            let [x, y] = from;
-            let tall = 9.0 / 16.0;
-            let corners = [[0.0, 0.0], [1.0, 0.0], [0.0, 1.0], [1.0, 1.0]];
-            for [across, down] in corners {
-                let far = (across - x).hypot((down - y) * tall) + 0.03;
-                assert!(
-                    along(1.0, far, one.reach()) >= 0.999,
-                    "from {from:?} to {across}, {down}"
-                );
+    fn a_ripple_has_been_everywhere_when_its_time_is_up() {
+        for size in [[1502, 845], [46, 88], [320, 1080]] {
+            for from in [[0.5, 0.5], [0.0, 0.0], [1.0, 0.3], [0.5, 1.0]] {
+                let along = Along {
+                    size,
+                    from,
+                    ..Along::default()
+                };
+                let tall = size[1] as f32 / size[0] as f32;
+                for [x, y] in [[0.0, 0.0], [1.0, 0.0], [0.0, 1.0], [1.0, 1.0_f32]] {
+                    // The furthest one, with the most the waves hold it back, as the program has it at the end.
+                    let far = (x - from[0]).hypot((y - from[1]) * tall) + 0.03;
+                    assert!(
+                        (1.5 - far * along.reach()) / 0.42 >= 0.999,
+                        "{size:?} from {from:?}"
+                    );
+                }
+                assert!(along.reach() <= 1.2);
             }
         }
-        let middle = Along {
-            size: [1600, 900],
-            from: [0.5, 0.5],
-            ..Along::default()
-        };
-        assert_eq!(middle.reach(), 1.2, "from the middle it's no faster than it was");
+    }
+
+    #[test]
+    fn a_picture_is_whole_in_its_place_or_fills_it() {
+        let wide = Some([1920, 1080]);
+        assert_eq!(where_in([90, 90], wide, false), [0.0, 0.21875, 1.0, 0.5625]);
+        let [left, top, across, down] = where_in([90, 90], wide, true);
+        assert_eq!((top, down), (0.0, 1.0));
+        assert!((across - 16.0 / 9.0).abs() < 1e-5 && (left + (across - 1.0) / 2.0).abs() < 1e-5);
     }
 }

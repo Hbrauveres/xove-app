@@ -69,7 +69,8 @@ Choosing a room shows its page without going in; "Join room" there does. Home, o
 
 What is shown and heard is decided in `core/`, as plain functions: who is where (`people.rs`), what is on the stage or side by side (`view.rs`), how big each tile is (`tiles.rs`), which of a screen's two tracks to ask for (`quality.rs`) and how loud each sound is (`hearing.rs`). `app/src/room.rs` takes the news and the presses there, and fills the window.
 
-- **Only what shows is downloaded,** at the size it shows. The window says how big each place is; `app/src/streams/orders.rs` compares what is wanted with what was asked for. On Home, or minimized, no video comes, and the sound goes on.
+- **Only what shows is downloaded,** at the size it shows. The window says how big each place is; `app/src/streams/orders.rs` compares what is wanted with what was asked for. On any page but the room's, only the small picture's video comes, at its own size, and its row's while the mouse or the keyboard is on it. Minimized, none does. The sound goes on.
+- **What I was watching goes along to the other pages,** in a small picture. Whether there's one, of whom, who is in its row and where its box goes are in `core/src/pip.rs`, which knows nothing of windows; `app/src/room/pip.rs` brings it to the window and takes it back. It's the same choice as on the stage: what's chosen in it is on the stage when I'm back.
 - **The others see that I watch someone only once their video plays here,** and no longer when nothing has played for a second.
 - **The display stays on while someone's video plays here,** and the PC stays awake while I watch or share (`app/src/awake.rs`). Both end with it. `powercfg /requests` shows what is asked.
 - **The sound goes where Windows' does** (`app/src/streams/ears.rs`): once a second it's looked at which output Windows has for conversations, and another one, such as headphones that were plugged in, opens the sound again there.
@@ -77,7 +78,7 @@ What is shown and heard is decided in `core/`, as plain functions: who is where 
 - **The graphics card decodes the video,** and it never passes through the processor's memory. LiveKit's library hands it over still encoded (`vendor/`), Windows' own decoder opens it on a thread of its own (`decoder.rs`), and `card.rs` brings each picture to the card's device that draws the window. Without a graphics card the processor does both.
 - **A broken video never closes the app:** its decoder starts again and asks for a whole picture. A size over 8192 isn't opened.
 - **Too much freezing,** or no picture at all for four seconds, moves the big one to the small track for 30 seconds, when the quality is "Auto". A page where nothing moves isn't frozen: a browser sends it again each second, and Xovê 8 times. Nor is a lost connection.
-- **Whoever is on the stage is heard,** and side by side the first one that isn't me. A small one is silent, and its sound isn't downloaded, until it's turned on. These choices last until Xovê closes; the stage's light and the folded column are kept in `settings.json`, and each room's multi-view in `multi-view.json` (`room/chosen.rs`).
+- **Whoever is on the stage is heard,** and side by side the first one that isn't me. A small one is silent, and its sound isn't downloaded, until it's turned on. These choices last until Xovê closes; the stage's light, the folded column, and the small picture's place and size are kept in `settings.json`, and each room's multi-view in `multi-view.json` (`room/chosen.rs`).
 
 ### A link to a room
 

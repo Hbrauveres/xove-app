@@ -167,7 +167,7 @@ fn staged() -> Staged {
 }
 
 /// How even these frames were. On a screen of 144 a second there's one each 7 ms, and one that takes 14 is a frame lost.
-fn say(what: &str, made: &[(Instant, Duration)]) {
+pub(crate) fn say(what: &str, made: &[(Instant, Duration)]) {
     let millis = |of: Duration| of.as_secs_f64() * 1e3;
     let mut gaps: Vec<_> = made.windows(2).map(|two| millis(two[1].0 - two[0].0)).collect();
     let mut took: Vec<_> = made.iter().skip(1).map(|one| millis(one.1)).collect();

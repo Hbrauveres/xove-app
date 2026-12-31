@@ -19,7 +19,7 @@ const PEOPLE: [&str; 3] = ["BIA", "LEO", "RAFA"];
 const LEFT: PointerEventButton = PointerEventButton::Left;
 const RIGHT: PointerEventButton = PointerEventButton::Right;
 
-pub fn room(streams: &str, people: &[&str]) -> Watched {
+pub(crate) fn room(streams: &str, people: &[&str]) -> Watched {
     let room = Watched::new();
     room.show(&now(streams, people));
     room
@@ -32,33 +32,33 @@ pub fn many(streams: &str, people: &[&str]) -> Watched {
     room
 }
 
-fn at([x, y]: [f32; 2]) -> LogicalPosition {
+pub(crate) fn at([x, y]: [f32; 2]) -> LogicalPosition {
     LogicalPosition::new(x, y)
 }
 
-fn middle([x, y, wide, tall]: [f32; 4]) -> [f32; 2] {
+pub(crate) fn middle([x, y, wide, tall]: [f32; 4]) -> [f32; 2] {
     [x + wide / 2.0, y + tall / 2.0]
 }
 
-pub fn of(room: &Watched, what: &str) -> [f32; 2] {
+pub(crate) fn of(room: &Watched, what: &str) -> [f32; 2] {
     middle(place(&room.window, what))
 }
 
-pub fn goes(room: &Watched, to: [f32; 2]) {
+pub(crate) fn goes(room: &Watched, to: [f32; 2]) {
     let position = at(to);
     room.window
         .window()
         .dispatch_event(WindowEvent::PointerMoved { position });
 }
 
-pub fn down(room: &Watched, there: [f32; 2], button: PointerEventButton) {
+pub(crate) fn down(room: &Watched, there: [f32; 2], button: PointerEventButton) {
     let position = at(there);
     room.window
         .window()
         .dispatch_event(WindowEvent::PointerPressed { position, button });
 }
 
-pub fn up(room: &Watched, there: [f32; 2], button: PointerEventButton) {
+pub(crate) fn up(room: &Watched, there: [f32; 2], button: PointerEventButton) {
     let position = at(there);
     room.window
         .window()
@@ -66,14 +66,14 @@ pub fn up(room: &Watched, there: [f32; 2], button: PointerEventButton) {
 }
 
 /// With the mouse, as a person does.
-pub fn click(room: &Watched, there: [f32; 2]) {
+pub(crate) fn click(room: &Watched, there: [f32; 2]) {
     goes(room, there);
     settle();
     down(room, there, LEFT);
     up(room, there, LEFT);
 }
 
-pub fn takes(room: &Watched, from: [f32; 2], to: [f32; 2], button: PointerEventButton) {
+pub(crate) fn takes(room: &Watched, from: [f32; 2], to: [f32; 2], button: PointerEventButton) {
     goes(room, from);
     settle();
     down(room, from, button);
@@ -87,7 +87,7 @@ pub fn takes(room: &Watched, from: [f32; 2], to: [f32; 2], button: PointerEventB
     settle();
 }
 
-pub fn key(room: &Watched, key: Key) {
+pub(crate) fn key(room: &Watched, key: Key) {
     let text: SharedString = key.into();
     let window = room.window.window();
     window.dispatch_event(WindowEvent::KeyPressed { text: text.clone() });
@@ -95,27 +95,27 @@ pub fn key(room: &Watched, key: Key) {
     settle();
 }
 
-pub fn shows(room: &Watched, what: &str) -> bool {
+pub(crate) fn shows(room: &Watched, what: &str) -> bool {
     let piece = ElementHandle::find_by_accessible_label(&room.window, what).next();
     piece.is_some_and(|piece| piece.computed_opacity() > 0.5)
 }
 
 /// Longer than the controls stay.
-pub fn rests() {
+pub(crate) fn rests() {
     (0..5).for_each(|_| settle());
 }
 
-fn count(room: &Watched, what: &str) -> usize {
+pub(crate) fn count(room: &Watched, what: &str) -> usize {
     ElementHandle::find_by_accessible_label(&room.window, what).count()
 }
 
-pub fn big(room: &Watched) -> Vec<String> {
+pub(crate) fn big(room: &Watched) -> Vec<String> {
     let seen = room.seen().into_iter().filter(|(_, big)| *big);
     seen.map(|(which, _)| which).collect()
 }
 
 /// The middle of the outline that says where the keyboard is.
-pub fn ring(window: &AppWindow) -> Option<[f32; 2]> {
+pub(crate) fn ring(window: &AppWindow) -> Option<[f32; 2]> {
     let ring = ElementQuery::from_root(window)
         .match_inherits("Ring")
         .find_first()?;
@@ -124,14 +124,14 @@ pub fn ring(window: &AppWindow) -> Option<[f32; 2]> {
 }
 
 /// The keyboard goes on until it's on this.
-pub fn tab_to(room: &Watched, what: &str) -> bool {
+pub(crate) fn tab_to(room: &Watched, what: &str) -> bool {
     (0..60).any(|_| {
         key(room, Key::Tab);
         is_on(room, what)
     })
 }
 
-pub fn is_on(room: &Watched, what: &str) -> bool {
+pub(crate) fn is_on(room: &Watched, what: &str) -> bool {
     let Some([x, y]) = ring(&room.window) else {
         return false;
     };

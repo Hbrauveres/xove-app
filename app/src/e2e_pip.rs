@@ -30,6 +30,9 @@ const ALL: &str = "BIA screen,BIA camera,LEO camera,RAFA screen";
 const PEOPLE: [&str; 3] = ["BIA", "LEO", "RAFA"];
 const LEFT: PointerEventButton = PointerEventButton::Left;
 const BIA: &str = "BIA screen";
+const ALONE: &str = "BIA screen,BIA camera";
+const CROWD: &str = "BIA screen,LEO camera,RAFA screen,GIL screen,NINA screen,DAVI camera";
+const MANY: [&str; 6] = ["BIA", "LEO", "RAFA", "GIL", "NINA", "DAVI"];
 /// Its controls, but for the camera's.
 const CONTROLS: [&str; 3] = ["Back to the room", "Close", "Mute Bia's screen"];
 
@@ -136,6 +139,21 @@ fn what_i_was_watching_goes_along_and_only_that_is_downloaded() {
     to(&room, "SOFA");
     assert_eq!(pip::of(&room.window), "");
     assert_eq!(room.seen()[0], (BIA.to_owned(), true));
+}
+
+#[test]
+fn on_a_screen_with_very_small_points_a_wide_one_comes_as_sharp_as_the_stages() {
+    let room = away();
+    Pip::get(&room.window).set_size(800.0);
+    settle();
+    assert!(!room.sizes()[0].1);
+    let window = room.window.window();
+    window.dispatch_event(WindowEvent::ScaleFactorChanged { scale_factor: 2.0 });
+    window.set_size(LogicalSize::new(1920.0, 1080.0));
+    room.inside.follow();
+    settle();
+    let (_, big, [wide, _]) = room.sizes()[0].clone();
+    assert!(big && wide > 1280, "{wide}");
 }
 
 #[test]
@@ -764,4 +782,170 @@ fn the_copy_of_a_page_has_neither_the_small_picture_nor_the_stage_it_leaves() {
     room.show(&now("", &PEOPLE));
     pip.set_copies(true);
     assert!(room.says("No one is sharing"));
+}
+
+/// The names in its row that show, from left to right.
+fn row(room: &Watched) -> Vec<String> {
+    let mut all: Vec<_> = MANY
+        .iter()
+        .map(|code| code[..1].to_owned() + &code[1..].to_lowercase())
+        .filter_map(|name| {
+            let label = format!("Watch {name}");
+            let piece = ElementHandle::find_by_accessible_label(&room.window, &label).next()?;
+            (piece.computed_opacity() > 0.5).then(|| (piece.absolute_position().x, name))
+        })
+        .collect();
+    all.sort_by(|one, other| one.0.total_cmp(&other.0));
+    all.into_iter().map(|(_, name)| name).collect()
+}
+
+fn crowd() -> Watched {
+    let room = room(CROWD, &MANY);
+    home(&room);
+    goes(&room, inside(&room));
+    settle();
+    room
+}
+
+#[test]
+fn everybody_else_is_in_a_row_above_it_while_the_mouse_is_on_it() {
+    let room = crowd();
+    assert_eq!(row(&room), ["Leo", "Rafa", "Gil"], "as many as fit");
+    assert!(shows(&room, "2 more streams"));
+    let [left, top, wide, _] = at(&room);
+    let [x, y, _, tall] = place(&room.window, "Watch Leo");
+    assert!((x - left).abs() < 1.0 && y + tall < top && top - y - tall < 8.0);
+    let [x, .., last, _] = place(&room.window, "2 more streams");
+    assert!((x + last - left - wide).abs() < 1.0, "as wide as the picture");
+    // On the row, and on its way to it, it stays.
+    goes(&room, [left + 40.0, top - 3.0]);
+    settle();
+    assert_eq!(row(&room).len(), 3);
+    goes(&room, of(&room, "Watch Rafa"));
+    settle();
+    assert_eq!(row(&room).len(), 3);
+    assert!(shows(&room, "Close"));
+    goes(&room, [300.0, 300.0]);
+    settle();
+    assert!(row(&room).is_empty());
+}
+
+#[test]
+fn its_row_is_under_it_with_no_room_above() {
+    let room = crowd();
+    let from = inside(&room);
+    takes(&room, from, [from[0], 0.0], LEFT);
+    assert!(row(&room).is_empty(), "not while it's dragged");
+    up(&room, [from[0], 0.0], LEFT);
+    settle();
+    let [_, top, _, tall] = at(&room);
+    goes(&room, inside(&room));
+    settle();
+    let [_, y, ..] = place(&room.window, "Watch Leo");
+    assert!(y > top + tall && y < top + tall + 8.0);
+}
+
+#[test]
+fn a_wider_one_has_more_in_its_row_and_the_smallest_has_two() {
+    let room = crowd();
+    let pip = Pip::get(&room.window);
+    for (size, many) in [(233.0, 2), (360.0, 3), (500.0, 4), (600.0, 5), (800.0, 5)] {
+        pip.set_size(size);
+        settle();
+        goes(&room, inside(&room));
+        settle();
+        // With nobody left over there's no pile.
+        assert_eq!(row(&room).len(), many, "{size}");
+        assert_eq!(
+            shows(&room, &format!("{} more streams", 5 - many)),
+            many < 4,
+            "{size}"
+        );
+    }
+}
+
+#[test]
+fn choosing_one_keeps_the_row_where_it_is_and_the_two_change_places() {
+    let room = crowd();
+    click(&room, of(&room, "2 more streams"));
+    settle();
+    assert_eq!(row(&room), ["Gil", "Nina", "Davi"]);
+    click(&room, of(&room, "Watch Nina"));
+    settle();
+    assert_eq!(pip::of(&room.window), "NINA screen");
+    assert_eq!(row(&room), ["Gil", "Bia", "Davi"]);
+    click(&room, of(&room, "2 more streams"));
+    settle();
+    assert_eq!(row(&room), ["Leo", "Rafa", "Gil"]);
+    to(&room, "SOFA");
+    assert_eq!(
+        room.seen()[0],
+        ("NINA screen".to_owned(), true),
+        "it's the stage's now"
+    );
+}
+
+#[test]
+fn the_row_downloads_only_while_its_looked_at_and_a_moment_more() {
+    let room = room(CROWD, &MANY);
+    home(&room);
+    assert_eq!(room.seen(), [(BIA.to_owned(), false)]);
+    goes(&room, inside(&room));
+    settle();
+    assert_eq!(room.seen().len(), 6);
+    let [.., wide, _] = place(&room.window, "Watch Leo");
+    assert!(
+        room.sizes()[1].2[0].abs_diff(wide as u32) < 12,
+        "{:?} {wide}",
+        room.sizes()
+    );
+    goes(&room, [300.0, 300.0]);
+    passes(2000);
+    assert_eq!(room.seen().len(), 6, "the mouse often comes back");
+    passes(1500);
+    assert_eq!(room.seen().len(), 1);
+}
+
+#[test]
+fn the_keyboard_goes_along_the_row_and_into_its_pile() {
+    let room = room(CROWD, &MANY);
+    home(&room);
+    assert!(tab_to(&room, "Close"));
+    assert!(tab_to(&room, "Watch Rafa"));
+    assert_eq!(row(&room).len(), 3);
+    key(&room, Key::Return);
+    assert_eq!(pip::of(&room.window), "RAFA screen");
+    assert!(is_on(&room, "Watch Bia"), "it's on who took the place");
+    assert!(tab_to(&room, "2 more streams"));
+    key(&room, Key::Return);
+    assert_eq!(row(&room), ["Gil", "Nina", "Davi"]);
+    assert!(
+        crate::e2e_stage::ring(&room.window).is_some(),
+        "the pile is gone, and somebody has it"
+    );
+}
+
+#[test]
+fn a_tall_one_has_its_controls_and_its_row_too() {
+    let room = room(CROWD, &MANY);
+    home(&room);
+    room.has_shape(BIA, [720, 1280]);
+    goes(&room, inside(&room));
+    settle();
+    assert!(shows(&room, "Close") && shows(&room, "Back to the room"));
+    assert_eq!(row(&room).len(), 2);
+}
+
+#[test]
+fn someone_who_comes_or_goes_changes_the_row() {
+    let room = crowd();
+    room.show(&now("BIA screen,LEO camera,GIL screen", &MANY));
+    settle();
+    assert_eq!(row(&room), ["Leo", "Gil"]);
+    room.show(&now("BIA screen,LEO camera,GIL screen,NINA screen", &MANY));
+    settle();
+    assert_eq!(row(&room), ["Leo", "Gil", "Nina"]);
+    room.show(&now(ALONE, &MANY));
+    settle();
+    assert!(row(&room).is_empty() && !room.says("Streams"));
 }

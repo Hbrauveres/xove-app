@@ -2,8 +2,8 @@
 //! `view`, `hearing`, `quality` and `people`; here it goes to the window, to the video server and to the API.
 use crate::{
     App, AppWindow, BigStream, Cards, Floating, Moving, NextStream, PersonAt, Pressed, RoomPerson,
-    RoomSettings, RoomSizes, RoomStand, RowPlace, Scene, SettingsPage, SmallStream, Squares, StageSays,
-    StreamAt, TileAt, Watching,
+    RoomSettings, RoomSizes, RoomStand, RowAsk, RowPlace, Rows, Scene, SettingsPage, SmallStream, Squares,
+    StageSays, StreamAt, TileAt, Watching,
     person::{initials, tag},
     pictures::Pictures,
     rows::arrange_by,
@@ -13,7 +13,7 @@ use chosen::Chosen;
 use grid::Grid;
 use outside::{Answer, Outside};
 use slint::{
-    ComponentHandle, Global, Model, ModelRc, SharedString, Timer, TimerMode, VecModel, Weak,
+    ComponentHandle, Global, Image, Model, ModelRc, SharedString, Timer, TimerMode, VecModel, Weak,
     winit_030::WinitWindowAccessor,
 };
 use std::{
@@ -47,6 +47,7 @@ const HELD: u32 = 60;
 const RESIZED: Duration = Duration::from_millis(150);
 /// A little longer than each takes.
 const GLIDES: Duration = Duration::from_millis(420);
+const ROW_GLIDES: Duration = Duration::from_millis(370);
 /// One that ended goes in squares, and the others start for its place a little before it's gone.
 const ENDS: Duration = Duration::from_millis(400);
 const ENDS_FIRST: Duration = Duration::from_millis(200);
@@ -56,6 +57,9 @@ const RESTS: Duration = Duration::from_millis(400);
 /// How big a square of the cloth and of a stream is, and how much smaller than the words the dark behind them is.
 const CELL: f32 = 8.0 / 1.2;
 const WORDS: [f32; 2] = [70.0 / 1.2, 50.0 / 1.2];
+/// The piles of every row of the window, and a square of what's on top of one.
+const PILES: usize = 4;
+const PILE_CELL: f32 = 4.0 / 1.2;
 /// A new shape is looked at this often until it counts.
 const SETTLES: Duration = Duration::from_millis(50);
 const SECOND: Duration = Duration::from_secs(1);
@@ -78,6 +82,9 @@ struct Inner {
     pictures: RefCell<Pictures>,
     resized: Timer,
     glides: Timer,
+    row_glides: Timer,
+    /// How the row is laid out now, and where it is: from the stage's left, and from the top of a small one there.
+    row: RefCell<(RowAsk, [f32; 2])>,
     leaves: Timer,
     ticks: Timer,
     grid: Rc<Grid>,
@@ -103,6 +110,11 @@ struct Models {
     on_cloth: Rc<VecModel<StreamAt>>,
     small: Rc<VecModel<SmallStream>>,
     small_moving: Rc<VecModel<Moving>>,
+    /// The squares of what's on top of each pile, while it changes.
+    piles: Rc<VecModel<Image>>,
+    /// Beside the small picture of the other pages.
+    pip_row: Rc<VecModel<SmallStream>>,
+    pip_row_moving: Rc<VecModel<Moving>>,
     next: Rc<VecModel<NextStream>>,
 }
 
@@ -215,6 +227,8 @@ pub fn connect(
         pictures: RefCell::default(),
         resized: Timer::default(),
         glides: Timer::default(),
+        row_glides: Timer::default(),
+        row: RefCell::default(),
         leaves: Timer::default(),
         ticks: Timer::default(),
         grid: Rc::default(),
@@ -227,6 +241,7 @@ pub fn connect(
     }));
     this.fill(window);
     this.listen(window, core);
+    this.lay_rows(window);
     let (shown, again) = (this.clone(), window.as_weak());
     screen.on_show(
         move |spot, new| shown.picture(spot, new),
@@ -289,6 +304,8 @@ impl Inside {
         watching.set_small(ModelRc::from(models.small.clone()));
         watching.set_small_moving(ModelRc::from(models.small_moving.clone()));
         watching.set_next(ModelRc::from(models.next.clone()));
+        models.piles.set_vec(vec![Image::default(); PILES]);
+        Rows::get(window).set_squares(ModelRc::from(models.piles.clone()));
         let tile = |grid: &Rc<Grid>| {
             let grid = grid.clone();
             move |place, width, height, gap, clear_wide, clear_tall, _| {
@@ -302,6 +319,45 @@ impl Inside {
         };
         watching.on_tile(tile(&self.0.grid));
         watching.on_next_tile(tile(&self.0.next_grid));
+    }
+
+    /// The rows of small ones ask where everything in them goes, and say what's on top of each pile.
+    fn lay_rows(&self, window: &AppWindow) {
+        let rows = Rows::get(window);
+        rows.on_lay(|ask| row::lay(&ask));
+        let this = self.clone();
+        rows.on_room_is(move |ask, x, y| {
+            *this.0.row.borrow_mut() = (ask, [x, y]);
+        });
+        let (screen, shown) = (self.0.screen.clone(), window.as_weak());
+        rows.on_pile_shows(move |pile, id, wide, tall| {
+            let Some(window) = shown.upgrade() else { return };
+            let (scale, part) = (window.window().scale_factor(), App::get(&window).get_part());
+            let (sizes, small) = (RoomSizes::get(&window), pile >= 2);
+            let corner = if small {
+                sizes.get_pile_small_corner()
+            } else {
+                sizes.get_tile_corner()
+            } * part;
+            let top = which(&id).map(|which| {
+                let shown = Shown {
+                    room: [wide, tall].map(|side| (side * scale).round().max(0.0) as u32),
+                    covered: !small && Watching::get(&window).get_looks(),
+                    cell: PILE_CELL * part * scale,
+                    corner: corner * scale,
+                    fills: true,
+                    ..Shown::default()
+                };
+                (which, shown)
+            });
+            screen.pile(pile, top);
+        });
+        let piles = self.0.models.piles.clone();
+        self.0.screen.on_pile(move |pile, squares| {
+            if let Some(at) = usize::try_from(pile).ok().filter(|at| *at < piles.row_count()) {
+                piles.set_row_data(at, squares);
+            }
+        });
     }
 
     /// `then` changes what I see or hear, and the window follows.
@@ -584,6 +640,19 @@ impl Inside {
             .start(TimerMode::SingleShot, GLIDES + after, move || {
                 if let Some(window) = shown.upgrade() {
                     Watching::get(&window).set_glides(false);
+                }
+            });
+    }
+
+    /// The row gets a pile, or loses one, and the others give it their room, or take it.
+    fn glide_row(&self, window: &AppWindow) {
+        Watching::get(window).set_row_glides(true);
+        let shown = window.as_weak();
+        self.0
+            .row_glides
+            .start(TimerMode::SingleShot, ROW_GLIDES, move || {
+                if let Some(window) = shown.upgrade() {
+                    Watching::get(&window).set_row_glides(false);
                 }
             });
     }
@@ -910,7 +979,21 @@ impl Inside {
         if !small.iter().any(|row| row.id == brought) {
             watching.set_brought("".into());
         }
+        if !small.iter().any(|row| row.id == watching.get_dragged()) {
+            watching.set_dragged("".into());
+        }
+        let ids = |rows: &[SmallStream]| rows.iter().map(|row| row.id.clone()).collect::<Vec<_>>();
+        let most = RoomSizes::get(window).get_row_most();
+        let before: Vec<_> = models.small.iter().collect();
+        // Up to this many everything is there at once, as it was before there were piles.
+        if small.len().max(before.len()) as i32 > most && ids(&before) != ids(&small) && watching.get_any() {
+            self.glide_row(window);
+        }
         watching.set_behinds(small.iter().filter(|row| !row.behind.is_empty()).count() as i32);
+        watching.set_doubles(row::mask(small.iter().map(|row| !row.behind.is_empty())));
+        watching.set_small_goes(row::mask(
+            small.iter().map(|row| row.next >= 0 || row.next_behind >= 0),
+        ));
         side_by_side(&models.small, &models.small_moving, small);
 
         // From outside there's only what they say over the stage.
@@ -1104,9 +1187,14 @@ impl Inside {
         let from = small
             .iter()
             .position(|one| one.id == row.id || one.behind == row.id);
+        let grows_from = from.map_or_else(TileAt::default, |at| {
+            let (ask, [left, top]) = &*self.0.row.borrow();
+            let [x, y, wide, tall] = row::place(ask, at);
+            tile_at([left + x, top + y, wide, tall])
+        });
         BigStream {
-            from: from.map_or(-1, |at| at as i32),
-            from_of: small.row_count() as i32,
+            grows: from.is_some(),
+            grows_from,
             waits: from.is_none() && others,
             ..row
         }
@@ -1170,8 +1258,8 @@ impl Inside {
                     let Some(last) = rows.row_data(at) else { continue };
                     // It may still be on its way from where it was.
                     let row = BigStream {
-                        from: last.from,
-                        from_of: last.from_of,
+                        grows: last.grows,
+                        grows_from: last.grows_from.clone(),
                         waits: last.waits,
                         ..row
                     };
@@ -1252,8 +1340,8 @@ impl Inside {
             ends: false,
             cant_show: self.0.screen.cant_show(&which),
             stays: TileAt::default(),
-            from: -1,
-            from_of: 0,
+            grows: false,
+            grows_from: TileAt::default(),
             waits: false,
             sound: state.hears(&which),
             volume: state.hearing.of(&sound, state.heard()).volume,
@@ -1278,7 +1366,7 @@ impl Inside {
         let (filled, many) = (watching.get_filled(), watching.get_many());
         let view = state.seen(looks);
         let gap = sizes.get_tiles_gap() * part * scale;
-        let (mut spots, mut seen): (Vec<_>, Vec<_>) = self.pip_places(window, state).into_iter().unzip();
+        let (mut spots, mut seen) = self.pip_places(window, state);
         if state.shows(window) {
             let places = state.places;
             let opens = state.showed.empty && state.showed.code == window.get_open().as_str();
@@ -1307,6 +1395,7 @@ impl Inside {
                     corner: corner * part * scale,
                     above: places.under,
                     opens: big && (opens || many),
+                    fills: false,
                 };
                 spots.push((spot, shown));
                 if looks {
@@ -1638,6 +1727,7 @@ mod chosen;
 mod grid;
 mod outside;
 pub mod pip;
+mod row;
 
 #[cfg(test)]
 mod demo;

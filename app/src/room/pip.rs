@@ -6,10 +6,10 @@ use crate::{
     Watching,
     streams::{At, Seen, Shown, Spot, Swap},
 };
-use slint::{ComponentHandle, Global, Model, Timer, TimerMode};
+use slint::{ComponentHandle, Global, Model, ModelRc, Timer, TimerMode};
 use std::{rc::Rc, time::Duration};
 use xove_core::{
-    pip::{Area, Kept, Turn},
+    pip::{Area, Beside, Kept, Turn},
     room::{Kind, Stream},
     shapes::are_near,
     tiles::{SHAPE, Tile},
@@ -20,8 +20,14 @@ use xove_core::{
 const LANDS: Duration = Duration::from_millis(360);
 const RETURNS: Duration = Duration::from_millis(400);
 const CLOSES: Duration = Duration::from_millis(200);
+/// Wider than this on the screen, the small one of a screen's two tracks would be blurred.
+const SMALL_TRACK: u32 = 1280;
+/// After the mouse leaves, its row's videos are still asked for this long: it often comes back.
+const FORGETS: Duration = Duration::from_secs(3);
 /// How big a square of the camera over it is.
 const CELL_CORNER: f32 = 5.0 / 1.2;
+/// How many squares one of its row has from side to side.
+const CELLS_ACROSS: f32 = 32.0;
 
 /// Where it is on its way.
 #[derive(Default)]
@@ -34,6 +40,10 @@ pub struct Way {
     pub returns: Option<Which>,
     /// The camera over it, or the screen.
     corner: Option<Which>,
+    /// Who else is live, in the row beside it.
+    beside: Beside,
+    /// The row shows, or did a moment ago: only then are its videos asked for.
+    near: bool,
 }
 
 /// Each is for one part of the way, and another part takes its place.
@@ -44,6 +54,8 @@ pub struct Timers {
     returns: Timer,
     closes: Timer,
     sized: Timer,
+    far: Timer,
+    glides: Timer,
 }
 
 fn tile_of(at: &TileAt) -> Tile {
@@ -117,6 +129,21 @@ impl Inside {
                     Watching::get(&window).invoke_kept();
                 }
             });
+        });
+        let models = &self.0.models;
+        pip.set_row(ModelRc::from(models.pip_row.clone()));
+        pip.set_row_moving(ModelRc::from(models.pip_row_moving.clone()));
+        let this = self.clone();
+        pip.on_nears(move |near| {
+            let then = this.clone();
+            let turn = move || {
+                let was = std::mem::replace(&mut then.0.state.borrow_mut().way.near, near);
+                if was != near {
+                    then.follow();
+                }
+            };
+            let wait = if near { Duration::ZERO } else { FORGETS };
+            this.0.pip.far.start(TimerMode::SingleShot, wait, turn);
         });
         let this = self.clone();
         pip.on_sized(move || this.pip_sized());
@@ -197,6 +224,35 @@ impl Inside {
             Spot::new(&which.other(), At::PipCorner),
         );
         let models = &self.0.models;
+        state.way.beside = Beside::default();
+        // Those of the row go on in this one's, with the picture they had.
+        models.pip_row.set_vec(vec![]);
+        models.pip_row_moving.set_vec(vec![]);
+        for (row, moving) in models.small.iter().zip(models.small_moving.iter()) {
+            if let Some(one) = super::which(&row.id) {
+                screen.carries(&Spot::new(&one, At::Small), Spot::new(&one, At::PipRow));
+                models.pip_row.push(row);
+                let squares = Default::default();
+                models.pip_row_moving.push(Moving { squares, ..moving });
+            }
+        }
+        // And so do those that were beside it on the stage.
+        for (row, moving) in models.big.iter().zip(models.big_moving.iter()) {
+            let one = super::which(&row.id).filter(|one| one.code != which.code && !row.leaves);
+            if let Some(one) = one {
+                screen.carries(&Spot::new(&one, At::Stage), Spot::new(&one, At::PipRow));
+                models.pip_row.push(crate::SmallStream {
+                    id: row.id,
+                    ..Default::default()
+                });
+                let (light, squares) = Default::default();
+                models.pip_row_moving.push(Moving {
+                    light,
+                    squares,
+                    ..moving
+                });
+            }
+        }
         let at = models.big.iter().position(|row| row.id == id(which));
         let moving = at.and_then(|at| models.big_moving.row_data(at));
         pip.set_moving(moving.unwrap_or_default());
@@ -259,6 +315,10 @@ impl Inside {
     ) -> Vec<Swap> {
         let pip = Pip::get(window);
         let mut ripples = Vec::new();
+        let before = match &turn {
+            Turn::Changes { before, .. } => Some(before.clone()),
+            _ => None,
+        };
         match turn {
             Turn::Stays | Turn::Leaves(_) => {}
             Turn::Returns(which) => self.pip_returns(window, state, which),
@@ -296,6 +356,7 @@ impl Inside {
             }
         }
         self.pip_shows(window, state, streams);
+        ripples.extend(self.pip_row(window, state, streams, before));
         ripples
     }
 
@@ -308,6 +369,18 @@ impl Inside {
             &Spot::new(&which.other(), At::PipCorner),
             Spot::new(&which.other(), At::Small),
         );
+        let models = &self.0.models;
+        for (row, moving) in models.pip_row.iter().zip(models.pip_row_moving.iter()) {
+            let Some(one) = super::which(&row.id) else {
+                continue;
+            };
+            if let Some(at) = models.small.iter().position(|small| small.id == row.id) {
+                self.0
+                    .screen
+                    .carries(&Spot::new(&one, At::PipRow), Spot::new(&one, At::Small));
+                models.small_moving.set_row_data(at, moving);
+            }
+        }
         let stage = self.stage_tile(window, state, &which);
         let plays = !Squares::get(window).get_plain() && !Scene::get(window).get_still();
         let (small, big) = (Spot::new(&which, At::Pip), Spot::new(&which, At::Stage));
@@ -425,11 +498,74 @@ impl Inside {
         pip.set_on(true);
     }
 
-    /// The places of it and of what's over it, and what's downloaded for them. On its way it keeps what it had on the
-    /// stage.
-    pub(super) fn pip_places(&self, window: &AppWindow, state: &State) -> Vec<((Spot, Shown), Seen)> {
+    /// Everybody else who's live, one for each: their screen, if they share both. The one chosen here gives its place to
+    /// the one that was in the picture, in a ripple.
+    fn pip_row(
+        &self,
+        window: &AppWindow,
+        state: &mut State,
+        streams: &[Stream],
+        before: Option<Which>,
+    ) -> Option<Swap> {
+        let shown = state.pip.shown().cloned()?;
+        let mut live: Vec<&str> = Vec::new();
+        for stream in streams {
+            if !live.contains(&stream.code.as_str()) {
+                live.push(&stream.code);
+            }
+        }
+        let before = before.filter(|before| before.code != shown.code);
+        let last = before.as_ref().map(|before| before.code.as_str());
+        let codes = state.way.beside.follow(&live, last, &shown.code);
+        let first = |code: &str| {
+            let theirs = streams.iter().filter(|stream| stream.code == code);
+            theirs.min_by_key(|stream| stream.kind)
+        };
+        let rows: Vec<_> = codes
+            .iter()
+            .filter_map(|code| first(code))
+            .map(|stream| self.small_row(state, &state.view, None, &[Which::from(stream)], stream))
+            .collect();
+        let (model, moving) = (&self.0.models.pip_row, &self.0.models.pip_row_moving);
+        if model.row_count() == rows.len() {
+            // Each place stays what it was, with the keyboard on it.
+            let had: Vec<_> = model.iter().map(|row| row.id).zip(moving.iter()).collect();
+            for (at, row) in rows.into_iter().enumerate() {
+                if had[at].0 != row.id {
+                    let its = had.iter().find(|(id, _)| *id == row.id);
+                    moving.set_row_data(at, its.map(|(_, moving)| moving.clone()).unwrap_or_default());
+                }
+                if model.row_data(at).as_ref() != Some(&row) {
+                    model.set_row_data(at, row);
+                }
+            }
+        } else if !state.way.near {
+            super::side_by_side(model, moving, rows);
+        } else {
+            let pip = Pip::get(window);
+            pip.set_row_glides(true);
+            let shown = window.as_weak();
+            let glides = &self.0.pip.glides;
+            glides.start(TimerMode::SingleShot, super::ROW_GLIDES, move || {
+                if let Some(window) = shown.upgrade() {
+                    Pip::get(&window).set_row_glides(false);
+                }
+            });
+            super::side_by_side(model, moving, rows);
+        }
+        let [now, before] = [&shown, &before?].map(|which| first(&which.code).map(Which::from));
+        Some(Swap {
+            before: Spot::new(&now?, At::PipRow),
+            now: Spot::new(&before?, At::PipRow),
+            from: [0.5; 2],
+        })
+    }
+
+    /// The places of it, of what's over it and of its row, and what's downloaded for them. On its way it keeps what it had
+    /// on the stage.
+    pub(super) fn pip_places(&self, window: &AppWindow, state: &State) -> (Vec<(Spot, Shown)>, Vec<Seen>) {
         let Some(which) = state.pip.shown().filter(|_| !window.window().is_minimized()) else {
-            return vec![];
+            return Default::default();
         };
         let (scale, part) = (window.window().scale_factor(), App::get(window).get_part());
         let (sizes, pip) = (RoomSizes::get(window), Pip::get(window));
@@ -455,18 +591,35 @@ impl Inside {
             None => shown(room, [x * scale, y * scale], CELL, corner),
         };
         let first = Spot::new(which, At::Pip);
-        let mut all = vec![((first, its), seen(which, travels.is_some(), its.room))];
+        let mut places = vec![(first, its)];
+        let big = travels.is_some() || its.room[0] > SMALL_TRACK;
+        let mut all = vec![seen(which, big, its.room)];
         if let Some(other) = &state.way.corner {
             let wide = wide * sizes.get_pip_cam();
             let room = [wide, wide / SHAPE].map(|side| (side * scale).round() as u32);
             let corner = sizes.get_pip_cam_corner() * part * scale;
             let spot = Spot::new(other, At::PipCorner);
-            all.push((
-                (spot, shown(room, [0.0; 2], CELL_CORNER, corner)),
-                seen(other, false, room),
-            ));
+            places.push((spot, shown(room, [0.0; 2], CELL_CORNER, corner)));
+            all.push(seen(other, false, room));
         }
-        all
+        // They keep the last picture they had until the row shows again.
+        let room = [pip.get_row_wide(), pip.get_row_tall()].map(|side| (side * scale).round() as u32);
+        let corner = sizes.get_pile_small_corner() * part * scale;
+        for row in self.0.models.pip_row.iter() {
+            let Some(one) = super::which(&row.id) else {
+                continue;
+            };
+            let one_of_them = Shown {
+                fills: true,
+                cell: room[0] as f32 / CELLS_ACROSS,
+                ..shown(room, [0.0; 2], 0.0, corner)
+            };
+            places.push((Spot::new(&one, At::PipRow), one_of_them));
+            if state.way.near {
+                all.push(seen(&one, false, room));
+            }
+        }
+        (places, all)
     }
 
     /// Something new of what's on its way back, or in it. Whether it was for one of these places.
@@ -479,6 +632,13 @@ impl Inside {
             At::Pip if pip.get_goes() => pip.set_goes_moving(moved(pip.get_goes_moving())),
             At::PipCorner if pip.get_corner() == name => {
                 pip.set_corner_moving(moved(pip.get_corner_moving()));
+            }
+            At::PipRow => {
+                let models = &self.0.models;
+                if let Some(at) = models.pip_row.iter().position(|row| row.id == name) {
+                    let last = models.pip_row_moving.row_data(at).unwrap_or_default();
+                    models.pip_row_moving.set_row_data(at, moved(last));
+                }
             }
             At::Stage if pip.get_returns() == name => {
                 pip.set_returns_moving(moved(pip.get_returns_moving()));

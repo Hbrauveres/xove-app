@@ -239,7 +239,7 @@ impl Feeds {
             let most = places.map(|spot| match spot.at {
                 At::Stage => MINE_BIG,
                 At::Pip => MINE_IN_PIP,
-                At::Small | At::PipCorner => MINE_SMALL,
+                At::Small | At::PipCorner | At::PipRow => MINE_SMALL,
             });
             most.max()?
         };

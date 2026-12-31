@@ -36,9 +36,9 @@ export struct BigStream {
     cant-show: bool,
     // Where it stays while it leaves.
     stays: TileAt,
-    // It grows from its small picture: which of the row's, and of how many. -1: it's just there.
-    from: int,
-    from-of: int,
+    // It grows from its small picture, or from the pile it waited in: where that was, from the row's own corner.
+    grows: bool,
+    grows-from: TileAt,
     // The others make room for it first.
     waits: bool,
     sound: bool,
@@ -282,12 +282,19 @@ export global Watching {
     in-out property <bool> next-cut;
     // A small one that's added goes with those I chose before, and not only beside the one on the stage.
     in property <bool> adds-to-mine;
-    // How many of them have another one behind.
+    // How many of them have another one behind, which ones, and which ones the multi-view button takes to the stage: the
+    // first is 1, the next is 2, then 4.
     in property <int> behinds;
+    in property <int> doubles;
+    in property <int> small-goes;
+    // Who is in a row with piles changed, and everything in it glides.
+    in property <bool> row-glides;
     // The one being taken off the stage, and the small one being brought over it. It may end meanwhile: then it's no
     // longer here.
     in-out property <string> taken;
     in-out property <string> brought;
+    // The small one that's being dragged, wherever it is.
+    in-out property <string> dragged;
     // The big one whose controls have the mouse. It may end meanwhile too.
     in-out property <string> in-hand;
     // One that left the stage had the keyboard, and gave it to what's there now.
@@ -499,6 +506,35 @@ export global RoomSizes {
     out property <length> small-label: 22px;
     out property <length> small-behind: 5px;
     out property <length> small-ring: 2px;
+    // The row shows this many small ones at most. Those that wait in a pile at its end: the picture on top, how far each
+    // of the other two comes out from behind it and how much shorter they are, and how dark each is, also under the
+    // mouse, when the pile opens this much and its arrow goes this far. How much bigger than its number the arrow is.
+    out property <int> row-most: 5;
+    out property <length> pile: 38.33px;
+    out property <length> pile-peek: 5px;
+    out property <length> pile-shadow: 4.17px;
+    out property <length> pile-gap: 2.5px;
+    out property <float> pile-second: 0.88;
+    out property <float> pile-third: 0.76;
+    out property <float> pile-dark: 0.5;
+    out property <float> pile-second-dark: 0.58;
+    out property <float> pile-third-dark: 0.73;
+    out property <float> pile-dark-near: 0.28;
+    out property <float> pile-second-dark-near: 0.3;
+    out property <float> pile-third-dark-near: 0.5;
+    out property <float> pile-opens: 1.5;
+    out property <length> pile-steps: 2.5px;
+    out property <float> pile-arrow: 1.5;
+    out property <float> pile-arrow-line: 2.2;
+    // The same in the row of the small picture.
+    out property <length> pile-small: 26.67px;
+    out property <length> pile-small-peek: 4.17px;
+    out property <length> pile-small-corner: 9.17px;
+    out property <length> row-small-gap: 6.67px;
+    // A picture is of the usual shape, 16 by 9, when it's this near to it.
+    out property <float> usual-shape: 0.02;
+    // One notch of the mouse's wheel.
+    out property <length> row-notch: 60px;
     // The small one over the stage: how much of the stage's width it takes at least, and each step of the keyboard.
     out property <float> corner-least: 0.14;
     out property <float> corner-step: 0.05;
@@ -655,5 +691,17 @@ export global RoomSizes {
     out property <length> pip-least: 233.33px;
     out property <length> pip-most: 800px;
     out property <duration> pip-shows: 160ms;
+    // Its row of streams: one more for each of these of its width, from this many to that. It comes up by this much.
+    out property <length> pip-away: 10px;
+    out property <length> pip-row-each: 120px;
+    out property <int> pip-row-least: 2;
+    out property <int> pip-row-most: 5;
+    out property <length> pip-row-rise: 5px;
+    // The name on each: how far from the picture's corner, how tall, what's at its ends and between its icon and its words.
+    out property <length> pip-label-in: 5.83px;
+    out property <length> pip-label: 22.5px;
+    out property <length> pip-label-side: 8.33px;
+    out property <length> pip-label-gap: 5px;
+    out property <length> pip-label-icon: 12.5px;
     out property <duration> pip-cam-comes: 250ms;
 }

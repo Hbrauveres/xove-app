@@ -2,7 +2,9 @@
 // come from outside, so any window can have one.
 import { App, Button, ButtonKind, Colours, Icon, Icons, Keyboard, LongName, Motion, Press, Sizes, Type } from "@design";
 import { Glass, RoundButton, Sound, Trouble } from "room/controls.slint";
-import { BigStream, Moving, RoomSizes, TileAt } from "room/watching.slint";
+import { BigStream, Moving, RoomSizes, SmallStream, TileAt, Watching } from "room/watching.slint";
+import { StreamRow } from "room/row.slint";
+import { Sharing } from "sharing.slint";
 import { Video } from "room/video.slint";
 
 // Where it can be: the size of its window, how much of its top is taken, and how much bigger everything is.
@@ -26,6 +28,16 @@ export global Pip {
     in property <Moving> corner-moving;
     // Why the picture may stand still, or nothing.
     in property <string> trouble;
+
+    // Who else is live, above it. They glide while someone comes or goes.
+    in property <[SmallStream]> row;
+    in property <[Moving]> row-moving;
+    in property <bool> row-glides;
+    // How big one is.
+    in-out property <length> row-wide;
+    in-out property <length> row-tall;
+    // They show, and may be looked at.
+    callback nears(near: bool);
 
     // On its way from the stage, where it was.
     in property <bool> travels;
@@ -73,6 +85,54 @@ export global Pip {
     callback back();
     callback close();
     callback choose(id: string);
+}
+
+// One of the row. A press puts it in the picture.
+component Beside inherits Rectangle {
+    in property <SmallStream> stream;
+    in property <Moving> moving;
+    in property <float> part;
+    in property <bool> takes-the-keyboard;
+    callback took-the-keyboard();
+    changed takes-the-keyboard => {
+        if root.takes-the-keyboard {
+            press.focus();
+            root.took-the-keyboard();
+        }
+    }
+    out property <bool> has-focus: press.has-focus;
+    private property <bool> mine: root.stream.code == Watching.me.code;
+    private property <length> corner: RoomSizes.pile-small-corner * root.part;
+    accessible-role: button;
+    accessible-label: root.mine ? (root.stream.camera ? @tr("Watch your camera") : @tr("Watch your screen")) : @tr("Watch {}", root.stream.name);
+    accessible-action-default => { press.act(); }
+    Video { moving: root.mine && !root.stream.camera && Sharing.covered ? { shape: 0 } : root.moving; fills: true; corner: root.corner; between: Colours.panel; }
+    Rectangle {
+        border-radius: root.corner;
+        border-width: Sizes.line;
+        border-color: press.pointed ? Colours.line-lit : Colours.none;
+        animate border-color { duration: Motion.touch; }
+    }
+    Rectangle {
+        x: RoomSizes.pip-label-in * root.part;
+        y: parent.height - self.height - RoomSizes.pip-label-in * root.part;
+        height: RoomSizes.pip-label * root.part;
+        width: min(label.preferred-width, parent.width - 2 * self.x);
+        border-radius: self.height / 2;
+        background: Colours.over-picture;
+        clip: true;
+        label := HorizontalLayout {
+            padding-left: RoomSizes.pip-label-side * root.part;
+            padding-right: RoomSizes.pip-label-side * root.part;
+            spacing: RoomSizes.pip-label-gap * root.part;
+            VerticalLayout { alignment: center; horizontal-stretch: 0; Icon { shape: root.stream.camera ? Icons.camera : Icons.monitor; size: RoomSizes.pip-label-icon * root.part; color: Colours.text-mid; } }
+            LongName { text: root.stream.name; style: Type.sized(Type.pile-count-small, root.part); near: press.near; pressed: press.pressed; }
+        }
+    }
+    press := Press {
+        corner: root.corner;
+        done => { Pip.choose(root.stream.id); }
+    }
 }
 
 component Pull inherits TouchArea {
@@ -141,11 +201,12 @@ export component PictureInPicture inherits Rectangle {
     private property <length> pulled-y;
     private property <bool> held: press.moving || root.pulling;
 
-    private property <bool> has-keyboard: press.has-focus || holds.has-focus || back.has-focus || close.has-focus || sound.has-focus || stop.has-focus || swap.has-focus;
+    private property <bool> has-keyboard: press.has-focus || holds.has-focus || back.has-focus || close.has-focus || sound.has-focus || stop.has-focus || swap.has-focus || root.row-keyed;
     private property <bool> on: Pip.on && !Pip.closes;
     changed on => {
         root.pulling = false;
         root.steps = false;
+        row.at = 0;
         if !root.on && root.has-keyboard {
             root.gives-the-keyboard();
         }
@@ -164,7 +225,43 @@ export component PictureInPicture inherits Rectangle {
         }
     }
 
-    private property <bool> near: over.has-hover || press.ringed || back.near || close.near || sound.near || sound.has-focus || stop.near || swap.near || corners.near;
+    private property <bool> near-now: over.has-hover || press.ringed || back.near || close.near || sound.near || sound.has-focus || stop.near || swap.near || corners.near || beside.has-hover || row.near || (root.keyed >= 0 && Keyboard.in-use);
+    // The keyboard leaves one before it's on the next, and finds only what shows: until then nothing goes.
+    private property <bool> stays-near;
+    changed near-now => {
+        if root.near-now {
+            root.stays-near = true;
+        }
+    }
+    Timer { running: root.stays-near && !root.near-now; interval: Keyboard.in-use ? Motion.touch : Motion.at-once; triggered => { root.stays-near = false; } }
+    private property <bool> near: root.near-now || root.stays-near;
+    // Which one of its row has the keyboard, or one of its piles.
+    private property <int> keyed: -1;
+    private property <int> hands-to: -1;
+    private property <bool> row-keyed: root.keyed >= 0 || row.has-focus;
+    private property <bool> row-on: root.near && !root.held && root.on && !Pip.travels && Pip.row.length > 0;
+    changed row-on => {
+        Pip.nears(root.row-on);
+        root.lets-go = !root.row-on;
+    }
+    // The row went, and the keyboard doesn't stay on what nobody sees.
+    private property <bool> lets-go;
+    Timer {
+        running: root.lets-go;
+        interval: Motion.at-once;
+        triggered => {
+            root.lets-go = false;
+            if !root.row-on && root.row-keyed {
+                if Keyboard.in-use && root.on && !Pip.travels {
+                    press.focus();
+                } else {
+                    root.gives-the-keyboard();
+                }
+            }
+        }
+    }
+    private property <float> row-shown: root.row-on ? 1 : 0;
+    animate row-shown { duration: Pip.travels || !root.on ? 0ms : RoomSizes.pip-shows; easing: ease; }
     // On its way there's only the picture.
     private property <float> shown: (root.near || root.held) && !Pip.travels ? 1 : 0;
     animate shown { duration: Pip.travels ? 0ms : RoomSizes.pip-shows; easing: ease; }
@@ -177,7 +274,7 @@ export component PictureInPicture inherits Rectangle {
     function grow(by: length) {
         // From its middle, as nobody holds a side of it.
         let shape = root.stays.width / root.stays.height;
-        let wide = clamp(root.stays.width + by * root.part, 1px, root.width);
+        let wide = clamp(root.stays.width + by * root.part, Sizes.line, root.width);
         let bigger = Pip.pulled(root.space, root.stays, 1, 1, wide - root.stays.width, (wide - root.stays.width) / shape);
         let grown = bigger.width - root.stays.width;
         root.steps = true;
@@ -337,7 +434,7 @@ export component PictureInPicture inherits Rectangle {
                     padding-left: RoomSizes.pip-in * root.part;
                     padding-right: RoomSizes.pip-name-end * root.part;
                     spacing: RoomSizes.pip-name-gap * root.part;
-                    VerticalLayout { alignment: center; horizontal-stretch: 0; Icon { shape: Pip.stream.camera ? Icons.camera : Icons.screen; size: RoomSizes.pip-icon * root.part; color: Colours.text-mid; } }
+                    VerticalLayout { alignment: center; horizontal-stretch: 0; Icon { shape: Pip.stream.camera ? Icons.camera : Icons.monitor; size: RoomSizes.pip-icon * root.part; color: Colours.text-mid; } }
                     LongName { text: Pip.stream.name; style: Type.sized(Type.pip-name, root.part); alone: true; }
                 }
             }
@@ -402,37 +499,126 @@ export component PictureInPicture inherits Rectangle {
             accessible-action-increment => { root.grow(RoomSizes.pip-step); }
             accessible-action-decrement => { root.grow(-RoomSizes.pip-step); }
         }
-        corners := Rectangle {
-            out property <bool> near: top-left.has-hover || top-right.has-hover || foot-left.has-hover || foot-right.has-hover;
-            private property <length> out: RoomSizes.pip-pull-out * root.part;
-            private property <bool> can: root.on && !Pip.travels;
-            function take(across: int, down: int) {
-                root.steps = false;
-                root.by-across = across;
-                root.by-down = down;
-                root.start = root.rest;
-                root.pulled-x = 0px;
-                root.pulled-y = 0px;
-                root.pulling = true;
-                holds.focus();
-            }
-            function pull(x: length, y: length) {
-                root.pulled-x = x;
-                root.pulled-y = y;
-            }
-            function let-go(done: bool) {
-                if root.pulling {
-                    if done {
-                        Pip.keep(root.space, root.at);
+    }
+    // Above it, or under it when only there's room there.
+    beside := TouchArea {
+        private property <length> gap: RoomSizes.row-small-gap * root.part;
+        private property <length> away: RoomSizes.pip-away * root.part;
+        private property <length> wide: Pip.travels ? root.rest.width : root.at.width;
+        private property <int> most: clamp(round(self.wide / (RoomSizes.pip-row-each * root.part)), RoomSizes.pip-row-least, RoomSizes.pip-row-most);
+        private property <length> up: root.at.y - root.top - self.away - self.gap;
+        private property <length> down: root.height - self.away - root.at.y - root.at.height - self.gap;
+        private property <bool> under: self.up < row.tall && self.down > self.up;
+        private property <length> rises: (1 - root.row-shown) * RoomSizes.pip-row-rise * root.part;
+        x: root.at.x;
+        y: self.under ? root.at.y + root.at.height - self.rises : root.at.y - self.height + self.rises;
+        width: self.wide;
+        height: row.tall + self.gap;
+        visible: root.row-shown > 0 && !Pip.copies;
+        opacity: root.row-shown;
+        accessible-role: groupbox;
+        accessible-label: @tr("Streams");
+        private property <length> asks-wide: row.laid.picture;
+        private property <length> asks-tall: row.laid.tall;
+        changed asks-wide => { self.tell(); }
+        changed asks-tall => { self.tell(); }
+        init => { self.tell(); }
+        function tell() {
+            Pip.row-wide = self.asks-wide;
+            Pip.row-tall = self.asks-tall;
+        }
+        row := StreamRow {
+            x: 0;
+            y: beside.under ? beside.gap : 0px;
+            height: self.tall;
+            part: root.part;
+            piles: 2;
+            asked: {
+                count: Pip.row.length,
+                most: beside.most,
+                one: (beside.wide - (beside.most - 1) * beside.gap) / beside.most,
+                wide: beside.wide,
+                gap: beside.gap,
+                pile: RoomSizes.pile-small * root.part,
+                peek: RoomSizes.pile-small-peek * root.part,
+                behind: 0px,
+                doubles: 0,
+                goes: 0,
+            };
+            corner: RoomSizes.pile-small-corner * root.part;
+            style: Type.sized(Type.pile-count-small, root.part);
+            streams: Pip.row;
+            moving: Pip.row-moving;
+            glides: Pip.row-glides;
+            gives-the-keyboard(index) => { root.hands-to = index; }
+            for stream[index] in Pip.row: Rectangle {
+                private property <length> before: index > 0 ? beside.gap : 0px;
+                width: self.before + row.one;
+                height: row.tall;
+                // It went into a pile with the keyboard on it: the pile has it now.
+                private property <bool> lost: one.has-focus && !row.is-in(index);
+                changed lost => {
+                    if self.lost {
+                        row.take-the-keyboard(index);
                     }
-                    root.pulling = false;
+                }
+                one := Beside {
+                    visible: row.is-shown(index);
+                    x: parent.before;
+                    width: row.one;
+                    height: row.tall;
+                    part: root.part;
+                    stream: stream;
+                    moving: index < Pip.row-moving.length ? Pip.row-moving[index] : { };
+                    takes-the-keyboard: root.hands-to == index;
+                    took-the-keyboard => { root.hands-to = -1; }
+                    changed has-focus => {
+                        if self.has-focus {
+                            root.keyed = index;
+                        } else if root.keyed == index {
+                            root.keyed = -1;
+                        }
+                    }
                 }
             }
-            top-left := Pull { enabled: corners.can; across: -1; down: -1; x: -corners.out; y: -corners.out; taken => { corners.take(-1, -1); } pulled(x, y) => { corners.pull(x, y); } let-go(done) => { corners.let-go(done); } }
-            top-right := Pull { enabled: corners.can; across: 1; down: -1; x: parent.width - self.width + corners.out; y: -corners.out; taken => { corners.take(1, -1); } pulled(x, y) => { corners.pull(x, y); } let-go(done) => { corners.let-go(done); } }
-            foot-left := Pull { enabled: corners.can; across: -1; down: 1; x: -corners.out; y: parent.height - self.height + corners.out; taken => { corners.take(-1, 1); } pulled(x, y) => { corners.pull(x, y); } let-go(done) => { corners.let-go(done); } }
-            foot-right := Pull { enabled: corners.can; across: 1; down: 1; x: parent.width - self.width + corners.out; y: parent.height - self.height + corners.out; taken => { corners.take(1, 1); } pulled(x, y) => { corners.pull(x, y); } let-go(done) => { corners.let-go(done); } }
         }
+    }
+    // Over the row: a corner is pulled from a little outside.
+    corners := Rectangle {
+        x: root.at.x;
+        y: root.at.y;
+        width: root.at.width;
+        height: root.at.height;
+        visible: Pip.on && !Pip.copies;
+        out property <bool> near: top-left.has-hover || top-right.has-hover || foot-left.has-hover || foot-right.has-hover;
+        private property <length> out: RoomSizes.pip-pull-out * root.part;
+        private property <bool> can: root.on && !Pip.travels;
+        function take(across: int, down: int) {
+            root.steps = false;
+            root.by-across = across;
+            root.by-down = down;
+            root.start = root.rest;
+            root.pulled-x = 0px;
+            root.pulled-y = 0px;
+            root.pulling = true;
+            holds.focus();
+        }
+        function pull(x: length, y: length) {
+            root.pulled-x = x;
+            root.pulled-y = y;
+        }
+        function let-go(done: bool) {
+            if root.pulling {
+                if done {
+                    Pip.keep(root.space, root.at);
+                }
+                root.pulling = false;
+            }
+        }
+        top-left := Pull { enabled: corners.can; across: -1; down: -1; x: -corners.out; y: -corners.out; taken => { corners.take(-1, -1); } pulled(x, y) => { corners.pull(x, y); } let-go(done) => { corners.let-go(done); } }
+        top-right := Pull { enabled: corners.can; across: 1; down: -1; x: parent.width - self.width + corners.out; y: -corners.out; taken => { corners.take(1, -1); } pulled(x, y) => { corners.pull(x, y); } let-go(done) => { corners.let-go(done); } }
+        foot-left := Pull { enabled: corners.can; across: -1; down: 1; x: -corners.out; y: parent.height - self.height + corners.out; taken => { corners.take(-1, 1); } pulled(x, y) => { corners.pull(x, y); } let-go(done) => { corners.let-go(done); } }
+        foot-right := Pull { enabled: corners.can; across: 1; down: 1; x: parent.width - self.width + corners.out; y: parent.height - self.height + corners.out; taken => { corners.take(1, 1); } pulled(x, y) => { corners.pull(x, y); } let-go(done) => { corners.let-go(done); } }
     }
     // I share this, and stop.
     callback stops();

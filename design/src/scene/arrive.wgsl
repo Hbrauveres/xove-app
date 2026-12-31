@@ -30,7 +30,7 @@ struct Arrive {
     gone: f32,
     // 1: a swap comes out of nothing. 2: it goes into nothing.
     none: f32,
-    // How fast a ripple goes, for it to end at the farthest corner.
+    // How far behind the ripple is at the other end of the place.
     reach: f32,
 }
 
