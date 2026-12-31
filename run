@@ -39,6 +39,8 @@ case "${1:-open}" in
   test)
     shift
     "$cargo" test --workspace "$@"
+    # The one that needs the program too, and is asked for by its name.
+    [ $# -gt 0 ] || "$cargo" test --workspace --test name
     keep_lock
     ;;
   test-share)
