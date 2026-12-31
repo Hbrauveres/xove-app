@@ -478,13 +478,12 @@ export global RoomSizes {
     out property <length> card-role-between: 6.67px;
     out property <length> column: 240px;
     out property <length> column-side: 15px;
-    out property <length> folded: 72px;
+    // As wide as the bar beside it, so the two are a pair.
+    out property <length> folded: Sizes.rail;
     out property <length> gap: 10px;
     out property <length> top: 120px;
     out property <length> room: 48px;
     out property <length> room-corner: 14px;
-    out property <length> room-folded: 40px;
-    out property <length> room-folded-corner: 12px;
     out property <length> hide: 30px;
     // The name of a part of the list, and that name with a button beside it. How many are here, in its pill.
     out property <length> part-name: 24px;
@@ -493,7 +492,7 @@ export global RoomSizes {
     out property <length> person: 46px;
     // Folded, a face, and one with LIVE hanging from it.
     out property <length> person-folded: 40px;
-    out property <length> live-folded: 52px;
+    out property <length> live-folded: 43.33px;
     out property <length> person-line: 17px;
     out property <length> face: 32px;
     // The ring of who speaks: how far out of the face it is, and how slowly it goes.
@@ -543,7 +542,7 @@ export global RoomSizes {
     out property <float> bar-melts: 0.3;
     out property <float> bar-lands: 0.85;
     // My controls when the people are folded, and the list of the one that shares.
-    out property <length> short-wide: 36.67px;
+    out property <length> short-wide: 33.33px;
     out property <length> short-tall: 30px;
     out property <length> short-corner: 8.33px;
     out property <length> short-exit: 5px;

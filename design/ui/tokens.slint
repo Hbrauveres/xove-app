@@ -663,8 +663,8 @@ export global Sizes {
     out property <length> rail-gap: 8px;
     out property <length> rail-line: 28px;
     // A room in it, the gap between two, and its live dot.
-    out property <length> rail-room: 30px;
-    out property <length> rail-room-gap: 15px;
+    out property <length> rail-room: 34px;
+    out property <length> rail-room-gap: 11px;
     out property <length> rail-room-corner: 4px;
     // How far the glow of the one I'm in goes past it: `beside.rs` draws it.
     out property <length> rail-glow: 12px;
@@ -809,6 +809,9 @@ export global Sizes {
     out property <length> live-sign-width: 51.67px;
     out property <length> live-sign-height: 30.83px;
     out property <length> live-sign-light: 7.5px;
+    // Of that size, over a face in a narrow column, and how far it hangs from the face.
+    out property <float> live-sign-small: 0.68;
+    out property <length> live-sign-hangs: 4.2px;
     // Home's two buttons, and their marks.
     out property <length> home-button: 32px;
     out property <length> home-button-side: 10px;

@@ -280,7 +280,9 @@ component PersonRow inherits Rectangle {
     }
     if root.folded && root.live: LiveSign {
         x: Math.round((parent.width - self.width) / 2 / 1phx) * 1phx;
-        y: Math.round((parent.height - self.height + (Sizes.live-sign-light - Space.hair) * root.part) / 1phx) * 1phx;
+        // Over the foot of the face, clear of the letters.
+        size: Sizes.live-sign-small;
+        y: Math.round(((Space.hair + RoomSizes.face + Sizes.live-sign-hangs + Sizes.live-sign-light * self.size) * root.part - self.height) / 1phx) * 1phx;
         strikes: true;
         takes: Motion.strikes-small;
     }
@@ -387,10 +389,11 @@ export component Tile inherits Rectangle {
     in property <length> size;
     in property <length> corner;
     in property <TextStyle> style: Type.subheading;
+    in property <color> fill: Colours.face;
     width: root.size * App.part;
     height: self.width;
     border-radius: root.corner * App.part;
-    background: Colours.face;
+    background: root.fill;
     clip: true;
     if root.picture.width > 0: Image { width: 100%; height: 100%; source: root.picture; image-fit: cover; }
     if root.picture.width == 0: Words { text: root.letters; style: Type.sized(root.style, App.part); }
@@ -587,8 +590,11 @@ export component PeopleColumn inherits Rectangle {
                     }
                     letters: root.letters;
                     picture: root.picture;
-                    size: RoomSizes.room-folded;
-                    corner: RoomSizes.room-folded-corner;
+                    // The same square as in the bar beside it.
+                    size: Sizes.rail-room;
+                    corner: Sizes.rail-room-corner;
+                    fill: Colours.raised-shades.rest;
+                    style: Type.rail-room;
                     accessible-role: button;
                     accessible-label: @tr("Show the names");
                     accessible-action-default => { open-press.act(); }

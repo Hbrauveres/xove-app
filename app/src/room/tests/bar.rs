@@ -20,6 +20,8 @@ const ALL: [&str; 6] = [
 ];
 const PEOPLE: [&str; 6] = ["BIA", "LEO", "RAFA", "GIL", "NINA", "DAVI"];
 const BAR: &str = "RoomBar";
+/// How much of LIVE's picture is its light, over the sign and under it: `live-sign-light` of `live-sign-height`.
+const LIGHT: f32 = 7.5 / 30.83;
 
 fn size(room: &Watched, [wide, tall]: [f32; 2]) -> f32 {
     room.window.window().set_size(slint::LogicalSize::new(wide, tall));
@@ -613,6 +615,86 @@ fn folded_i_am_among_the_others_and_one_button_has_my_screen_and_my_camera() {
         me[1] > 600.0 && held(&room.window, "PeopleColumn", share).is_none(),
         "unfolded it's as it was"
     );
+}
+
+#[test]
+fn folded_the_people_are_as_wide_as_the_rail_and_nothing_in_it_is_cut() {
+    let room = there_in("BIA screen,LEO camera");
+    everywhere(&room, "BIA screen,LEO camera", "Sofá", 3);
+    Watching::get(&room.window).invoke_set_folded(true);
+    for wide in SIZES {
+        size(&room, wide);
+        settle();
+        let of = |name: &str| {
+            ElementQuery::from_root(&room.window)
+                .match_inherits(name)
+                .find_first()
+                .unwrap()
+        };
+        let (rail, column) = (of("Rail"), of("PeopleColumn"));
+        assert!((rail.size().width - column.size().width).abs() < 0.5);
+        let (left, right) = (
+            column.absolute_position().x,
+            column.absolute_position().x + column.size().width,
+        );
+        let signs = column.query_descendants().match_inherits("LiveSign").find_all();
+        assert_eq!(signs.len(), 2);
+        let places = signs
+            .iter()
+            .map(|one| (one.absolute_position().x, one.size().width));
+        let buttons = [
+            "Show the names",
+            "Davi",
+            "Hugo, your menu",
+            "Turn on microphone",
+            "Exit room",
+        ]
+        .map(|name| {
+            let at = among(&room.window, "PeopleColumn", name);
+            (at[0], at[2])
+        });
+        for (x, width) in places.chain(buttons) {
+            assert!(
+                x >= left + 2.0 && x + width <= right - 2.0,
+                "{x} {width} in {left} {right}"
+            );
+            assert!(
+                (x + width / 2.0 - (left + right) / 2.0).abs() < 1.0,
+                "in its middle"
+            );
+        }
+        // The room's square is the bar's.
+        let square = among(&room.window, "PeopleColumn", "Show the names");
+        let spot = rail
+            .query_descendants()
+            .match_inherits("RoomSpot")
+            .find_first()
+            .unwrap();
+        assert!((square[2] - spot.size().width).abs() < 0.5 && square[2] == square[3]);
+        // LIVE is over the foot of each face, clear of its letters, and hangs a little under it.
+        let part = crate::App::get(&room.window).get_part();
+        let faces = column
+            .query_descendants()
+            .match_inherits("SpeakingInitials")
+            .find_all();
+        for (sign, face) in signs.iter().zip(&faces) {
+            let letters = face
+                .query_descendants()
+                .match_inherits("Words")
+                .find_first()
+                .unwrap();
+            let ends = |piece: &ElementHandle| {
+                let top = piece.absolute_position().y;
+                [top, top + piece.size().height]
+            };
+            // Its picture has room for its light, which isn't the sign.
+            let light = sign.size().height * LIGHT;
+            let [top, foot] = [ends(sign)[0] + light, ends(sign)[1] - light];
+            assert!(top >= ends(&letters)[1], "{top} on {:?}", ends(&letters));
+            let hangs = (foot - ends(face)[1]) / part;
+            assert!((2.0..6.0).contains(&hangs), "{hangs}");
+        }
+    }
 }
 
 #[test]

@@ -18,7 +18,7 @@ const BRIGHT: f32 = 0.88;
 const CLEAR: f32 = 0.55;
 
 /// The room in the glow's picture, and how far the glow goes past it. `rail.slint` has the same shape.
-const ROOM: usize = 30;
+const ROOM: usize = 34;
 const PAST: usize = 12;
 /// The light starts a little outside the room, and is blurred by this much.
 const OUT: usize = 2;
