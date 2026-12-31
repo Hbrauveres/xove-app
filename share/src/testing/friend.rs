@@ -4,7 +4,7 @@ use futures_util::StreamExt;
 use livekit::{
     Room, RoomEvent, RoomOptions,
     track::{RemoteTrack, RemoteVideoTrack},
-    webrtc::video_stream::native::NativeEncodedVideoStream,
+    webrtc::{audio_stream::native::NativeAudioStream, video_stream::native::NativeEncodedVideoStream},
 };
 use std::{
     collections::VecDeque,
@@ -37,6 +37,21 @@ impl Friend {
 
     /// Asks for one of the tracks, however long it takes to be there.
     pub async fn take(&mut self, name: &str) -> RemoteVideoTrack {
+        match self.track(name).await {
+            RemoteTrack::Video(video) => video,
+            RemoteTrack::Audio(_) => panic!("{name} is a sound"),
+        }
+    }
+
+    /// Its samples come here, and nothing plays them: that takes the library's `PlatformAudio`, which no test opens.
+    pub async fn listen(&mut self, name: &str) -> NativeAudioStream {
+        match self.track(name).await {
+            RemoteTrack::Audio(sound) => NativeAudioStream::new(sound.rtc_track(), 48_000, 2),
+            RemoteTrack::Video(_) => panic!("{name} is a picture"),
+        }
+    }
+
+    async fn track(&mut self, name: &str) -> RemoteTrack {
         let find = async {
             loop {
                 let people = self.room.remote_participants();
@@ -45,8 +60,8 @@ impl Friend {
                     .flat_map(|one| one.track_publications().into_values());
                 if let Some(track) = tracks.find(|track| track.name() == name) {
                     track.set_subscribed(true);
-                    if let Some(RemoteTrack::Video(video)) = track.track() {
-                        return video;
+                    if let Some(track) = track.track() {
+                        return track;
                     }
                 }
                 tokio::time::sleep(Duration::from_millis(20)).await;

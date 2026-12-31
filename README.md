@@ -104,7 +104,23 @@ Windows captures the picture (`share/src/capture.rs`), the graphics card makes i
 - **The picker** shows the open windows, never Xovê's own, and the screens. Their pictures are taken again every second and a half, only while it's open, and stay on this PC. Before a window's picture, or without one, its program's icon is there. A window that is closed, minimised or on another desktop leaves the list, unless it's the one that's shared.
 - **What it did is in `sharing.txt`,** beside `crash.txt`: the card, which way it's encoded, the pictures and bits of a second now and then, and why something changed. It has no names, is never sent, and stays under 256 KB. How the person shared the last time is in `sharing.json`.
 
-The sound of what's shared isn't sent yet.
+### Its sound
+
+**It's built and not offered yet** (`OFFERED` in `core/src/sound.rs`): the first version, on the one PC where it was tried, left Windows without an answer, and for some minutes no program there could open a sound. This one is built so that it can't hold Xovê, and it was never tried with a real sound. Until it's offered the picker doesn't show it, and nothing can be recorded.
+
+A window sends its own program's sound, with that of the programs it opened. A screen sends the PC's, without Xovê's own. It's one recording of Windows' (from build 20348 on), in stereo, sent as a third track, `screen-sound`, that goes and ends with the picture.
+
+**Another program records it: Xovê again, opened with `--record`** (`share/src/sound/recorder.rs`), because a call that asks Windows for a sound may never come back.
+
+- **There, one thread asks Windows** (`listen.rs`): it waits for Windows' signal, at most 200 ms at a time, and holds nothing that anyone else needs. The other thread never asks, so it always sees when it's time to end, and ends both.
+- **In Xovê, a thread hears it without ever waiting** (`mod.rs`, `opened.rs`). It has 5 seconds to be ready, and then 2 to say anything: it does so 5 times a second, however quiet it is. One that's late, that dies or that says something else is ended, the picture goes on, the sound's track is taken away, and the person is told. `sharing.txt` says why.
+- **Only a press on Share begins to record.** After a failure nothing is tried again until the next one, and a cut or the site never starts it.
+- **It ends with Xovê, however Xovê ends:** it was given Xovê itself to watch. It has a second to let go of the sound, and then it ends itself. Xovê never waits for that.
+- **What's late is left out.** What waits between the two programs has a limit, less than half a second, and so does what waits to be sent, a tenth: after that only the newest goes. So the sound stays with the picture.
+- **Nobody else can come in.** The way between the two has no name; the new program gets its end of it, and nothing else that Xovê has open, nor its settings. It refuses when it wasn't opened by the same program as itself.
+- **It never records Xovê,** nor a program that opened it, such as a terminal. A folder's window has no sound for the same reason: it's the desktop's, which opened nearly everything.
+- **A program that Xovê opened counts as Xovê's own.** A browser that wasn't open before Xovê opened it to sign in may be missing from a screen's sound.
+- **Its tests record nothing and play nothing** (`share/src/tests/sound.rs`): what records is the test program itself, with made-up ears that behave, hang, die, flood or start late.
 
 ## The window
 

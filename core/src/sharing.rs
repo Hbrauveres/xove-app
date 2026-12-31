@@ -2,6 +2,7 @@
 //! `share`; every rule is here, so it's tested without them.
 use crate::{
     api::{Api, PATIENCE, Problem, answered, read},
+    recording::Heard,
     room::Kind,
 };
 use reqwest::Method;
@@ -549,6 +550,10 @@ pub enum Note {
     Reset {
         why: String,
     },
+    /// Its sound can't be recorded, or not any more. The picture goes on.
+    NoSound {
+        why: String,
+    },
 }
 
 /// Why a share ended by itself.
@@ -584,6 +589,8 @@ pub struct Report {
     pub picture: (u32, u32),
     pub main: Sent,
     pub low: Sent,
+    /// How recording its sound goes.
+    pub sound: Heard,
     pub notes: Vec<Note>,
     pub ended: Option<Ended>,
 }
@@ -608,61 +615,15 @@ impl Report {
         };
         let (width, height) = self.picture;
         format!(
-            "{}{}: {} captured at {width}x{height}; {}; {}",
+            "{}{}: {} captured at {width}x{height}; {}; {}; {}",
             self.making.way.name(),
             if self.making.halved { ", halved" } else { "" },
             self.captured,
             copy(MAIN, &self.main),
-            copy(LOW, &self.low)
+            copy(LOW, &self.low),
+            self.sound.name()
         )
     }
-}
-
-/// A program that plays sound now.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub struct Process {
-    pub id: u32,
-    /// The one that opened it. It may be gone, and its number another's.
-    pub parent: u32,
-}
-
-/// Whose sound to record for a whole screen: every program's that plays, but the ones left out. Windows records a program
-/// with all the ones it opened, or everything but one, and there's more than one to leave out.
-///
-/// `playing` are the ones with sound; `all` is every program that runs, to know who opened whom. One that opened a program
-/// left out can't be recorded without it, so it's left out too; one opened by another that's recorded is already heard.
-pub fn heard(playing: &[u32], left_out: &[u32], all: &[Process]) -> Vec<u32> {
-    let above = |id: u32| {
-        let mut chain = Vec::new();
-        let mut at = id;
-        while let Some(parent) = all.iter().find(|one| one.id == at).map(|one| one.parent) {
-            // A number that was used again can close a circle.
-            if parent == 0 || parent == id || chain.contains(&parent) {
-                break;
-            }
-            chain.push(parent);
-            at = parent;
-        }
-        chain
-    };
-    let out_and_above: Vec<u32> = left_out
-        .iter()
-        .flat_map(|out| std::iter::once(*out).chain(above(*out)))
-        .collect();
-    let kept: Vec<u32> = playing
-        .iter()
-        .copied()
-        .filter(|id| *id != 0 && !out_and_above.contains(id))
-        .filter(|id| !above(*id).iter().any(|up| left_out.contains(up)))
-        .collect();
-    let mut roots: Vec<u32> = kept
-        .iter()
-        .copied()
-        .filter(|id| !above(*id).iter().any(|up| kept.contains(up)))
-        .collect();
-    roots.sort_unstable();
-    roots.dedup();
-    roots
 }
 
 /// My connection to a room's video and the track my screen is there: what the API knows it by.
@@ -1066,46 +1027,15 @@ mod tests {
             picture: (2560, 1440),
             main,
             low: Sent::default(),
+            sound: Heard::Goes,
             notes: Vec::new(),
             ended: None,
         };
         assert_eq!(
             report.line(),
             "AMD's interface: 144 captured at 2560x1440; screen 1920x1080 59/60 fps, 11.8 of 12.0 Mbit/s, 6 ms; \
-             screen-low not watched"
+             screen-low not watched; its sound goes"
         );
-    }
-
-    fn process(id: u32, parent: u32) -> Process {
-        Process { id, parent }
-    }
-
-    #[test]
-    fn everything_is_heard_but_the_ones_left_out() {
-        // The desktop (1) opened a browser (10), whose helper (11) plays; Discord (20), whose helper (21) plays; Xovê (30)
-        // and a game (40).
-        let all = [
-            process(1, 0),
-            process(10, 1),
-            process(11, 10),
-            process(20, 1),
-            process(21, 20),
-            process(30, 1),
-            process(40, 1),
-        ];
-        assert_eq!(heard(&[11, 21, 30, 40], &[20, 30], &all), [11, 40]);
-        // The desktop has sound of its own, and Discord with it: it can't be recorded without Discord.
-        assert_eq!(heard(&[1, 11, 21, 40], &[20, 30], &all), [11, 40]);
-        // Nobody to leave out: once each, from the one above.
-        assert_eq!(heard(&[1, 11, 21, 40], &[], &all), [1]);
-        assert_eq!(heard(&[10, 11, 11], &[30], &all), [10]);
-        assert_eq!(heard(&[0, 21], &[20], &all), [0; 0]);
-    }
-
-    #[test]
-    fn numbers_used_again_dont_go_round_for_ever() {
-        let all = [process(5, 6), process(6, 5), process(7, 7)];
-        assert_eq!(heard(&[5, 6, 7], &[8], &all), [7]);
     }
 
     #[tokio::test]
