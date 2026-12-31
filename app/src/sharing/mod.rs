@@ -170,8 +170,10 @@ pub fn connect(
 fn cover(window: &AppWindow, feeds: &Feeds, screen: ScreenId) {
     let frame = window.window().with_winit_window(Frame::of).flatten();
     let covered = frame.is_none_or(|frame| is_seen_on(frame.address(), screen));
-    feeds.cover_mine(Source::Screen(screen), covered);
-    Sharing::get(window).set_covered(covered);
+    let sharing = Sharing::get(window);
+    // The small picture over the other programs isn't in what's shared, so mine can be in it.
+    feeds.cover_mine(Source::Screen(screen), covered && !sharing.get_left_out());
+    sharing.set_covered(covered);
 }
 
 /// I shared in this room when Xovê crashed, the PC slept or I lost my seat, and I'm on my way back into it. The window says it once I can share again.
@@ -247,6 +249,7 @@ fn show(window: &AppWindow, stand: Stand) {
     });
     if let Stand::Live(source, choice, sound) = stand {
         sharing.set_shared(id(source).into());
+        sharing.set_is_screen(matches!(source, Source::Screen(_)));
         if matches!(source, Source::Window(_)) {
             sharing.set_covered(false);
         }
@@ -259,6 +262,7 @@ fn show(window: &AppWindow, stand: Stand) {
         });
     } else {
         sharing.set_shared(Default::default());
+        sharing.set_is_screen(false);
         sharing.set_covered(false);
     }
 }

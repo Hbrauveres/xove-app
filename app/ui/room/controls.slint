@@ -1,5 +1,5 @@
 // The small pieces over a stream: dark glass with an edge, and round buttons in it.
-import { App, Body, Colours, Drawing, EntryKind, Hint, Icon, Icons, Motion, PopMenu, Press, Shape, Sizes, Slider, Space, Type, Words } from "@design";
+import { App, Body, Colours, Drawing, EntryKind, Hint, HintAt, Icon, Icons, Motion, PopMenu, Press, Shape, Sizes, Slider, Space, Type, Words } from "@design";
 import { RoomSizes, Watching } from "watching.slint";
 
 export component Glass inherits Rectangle {
@@ -46,6 +46,8 @@ export component RoundButton inherits Rectangle {
     in property <bool> off;
     // What it waits for, while it's off.
     in property <string> why;
+    // Where its name shows.
+    in property <HintAt> hint-at;
     // The mouse or the keyboard is on it.
     out property <bool> near: press.pointed || press.ringed;
     out property <bool> has-focus: press.has-focus;
@@ -77,7 +79,7 @@ export component RoundButton inherits Rectangle {
     }
     opacity: root.off ? Sizes.off : 1;
     animate opacity { duration: Motion.touch; }
-    Hint { name: root.off && root.why != "" ? root.why : root.name; near: press.near; pressed: press.pressed; }
+    Hint { name: root.off && root.why != "" ? root.why : root.name; at: root.hint-at; near: press.near; pressed: press.pressed; }
     press := Press { corner: root.border-radius; off: root.off; done => { root.clicked(); } }
 }
 
