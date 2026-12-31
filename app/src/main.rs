@@ -9,6 +9,7 @@ mod choose_file;
 mod clock;
 mod codes;
 mod crash;
+mod drawing;
 #[cfg(test)]
 mod e2e_design;
 #[cfg(test)]

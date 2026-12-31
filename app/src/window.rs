@@ -1,6 +1,6 @@
 //! The window on the screen: Windows' frame with Xovê's bar, its place, full screen, and coming forward.
 use crate::{
-    App, AppWindow, MarkMood, Place, Pressed, Scene, Showing, Squares, WindowButton,
+    App, AppWindow, MarkMood, Place, Pressed, Scene, Showing, Squares, WindowButton, drawing,
     frame::{Bar, Button, Frame, News, screens},
     place::{self, Rect, Saved},
     settings,
@@ -38,7 +38,10 @@ pub fn pick_drawing(how: Opens) -> Result<(), slint::PlatformError> {
 pub fn drawn_by(card: bool) -> BackendSelector {
     let selector = BackendSelector::new();
     if card {
-        selector.require_d3d()
+        match drawing::shared() {
+            Some(shared) => selector.require_wgpu_30(shared),
+            None => selector.require_d3d(),
+        }
     } else {
         selector.renderer_name("software".into())
     }
