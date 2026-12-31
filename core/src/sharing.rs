@@ -3,8 +3,9 @@
 use crate::{
     api::{Api, PATIENCE, Problem, answered, read},
     now::{Link, Now},
+    press::Press,
     recording::Heard,
-    room::{Code, Kind},
+    room::Kind,
 };
 use reqwest::{Method, StatusCode};
 use serde::{Deserialize, Serialize};
@@ -424,12 +425,11 @@ pub const TRIES: [Duration; 6] = [
     Duration::from_secs(4),
 ];
 
-/// What a share is tied to: my seat in this room, a PC that stays awake, and someone who can receive it.
-#[derive(Clone, Debug)]
-pub struct Tie {
-    /// None with a test's token.
-    room: Option<Code>,
-    slept: u32,
+/// What a share is tied to: the press that began it, with its room, its person and a PC that stays awake, and someone who
+/// can receive it. It's the one place that says when a share is over with nobody pressing Stop.
+#[derive(Debug)]
+pub struct Tie<T> {
+    press: Press<T>,
     /// Since when nothing of it leaves this PC.
     cut: Option<Instant>,
 }
@@ -437,7 +437,7 @@ pub struct Tie {
 /// Why a share is over with nobody pressing Stop.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Over {
-    /// I went out of the room, or another Xovê of mine is the one in use.
+    /// I went out of the room, signed out, or another Xovê of mine is the one in use.
     Left,
     /// I still want to be in the room, and may think I'm still seen there: it's said.
     Slept,
@@ -455,42 +455,36 @@ impl Over {
         match self {
             Self::Left => "the room was left",
             Self::Slept => "the PC slept",
-            Self::NoSeat => "there was no seat after a cut",
+            Self::NoSeat => "the seat was lost",
             Self::Cut => "nobody could receive it for too long",
         }
     }
 }
 
-impl Tie {
-    /// A share goes on after a cut shorter than this. After a longer one the person may have forgotten it.
-    const LONGEST_CUT: Duration = Duration::from_secs(2 * 60);
+impl<T> Tie<T> {
+    /// A share goes on after a cut shorter than this. The API keeps the seat of someone it can't see for as long: after
+    /// that the person is out of the room for everyone.
+    const LONGEST_CUT: Duration = Duration::from_secs(60);
 
-    /// As things are when the person presses Share.
-    pub fn new(room: Option<Code>, now: &Now) -> Self {
-        Self {
-            room,
-            slept: now.slept,
-            cut: None,
-        }
+    pub fn new(press: Press<T>) -> Self {
+        Self { press, cut: None }
     }
 
-    pub fn room(&self) -> Option<&Code> {
-        self.room.as_ref()
+    pub fn press(&self) -> &Press<T> {
+        &self.press
+    }
+
+    /// It was changed with this one.
+    pub fn is_now(&mut self, press: Press<T>) {
+        self.press = press;
     }
 
     /// Whether the news end it. A cut doesn't: my seat shows as mine until the API says otherwise.
     pub fn ends(&self, now: &Now) -> Option<Over> {
-        let room = self.room.as_ref()?;
-        if now.wants.as_ref() != Some(room) || now.leaving.as_ref() == Some(room) {
-            Some(Over::Left)
-        } else if now.slept != self.slept {
-            Some(Over::Slept)
-        } else {
-            (now.seated_in() != Some(room)).then_some(Over::NoSeat)
-        }
+        self.press.ended(now)
     }
 
-    /// Looked at once a second: whether the video server receives it. The clock counts the time asleep too.
+    /// Looked at once a second: whether the video server receives it.
     pub fn received(&mut self, yes: bool, at: Instant) -> Option<Over> {
         if yes {
             self.cut = None;
@@ -502,7 +496,7 @@ impl Tie {
 
     /// Whether the API can be told of it now. After it restarts it knows no seat of mine until I'm back in.
     pub fn can_be_told(&self, now: &Now) -> bool {
-        self.room.is_none() || (now.link == Link::Live && !now.unconfirmed)
+        self.press.room().is_none() || (now.link == Link::Live && !now.unconfirmed)
     }
 }
 
@@ -806,7 +800,7 @@ impl Now {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::{api::tests::api, now::Seat};
+    use crate::{api::tests::api, now::Seat, press::Gate};
 
     const YES: (&str, &str) = ("200 OK", "{}");
 
@@ -1216,21 +1210,28 @@ mod tests {
 
     /// In this room, with a seat.
     fn seated() -> Now {
-        Now {
+        let mut now = Now {
             link: Link::Live,
             wants: Some("SOFA".into()),
             at: Some("SOFA".into()),
             seat: Seat::In,
             ..Now::default()
-        }
+        };
+        now.follow_stay();
+        now
+    }
+
+    fn tied(now: &Now) -> Tie<()> {
+        Tie::new(Gate::of_a_test().press((), &now.stay))
     }
 
     #[test]
     fn a_share_lasts_through_a_cut_and_never_through_sleep_or_the_queue() {
-        let tie = Tie::new(Some("SOFA".into()), &seated());
+        let tie = tied(&seated());
         let ends = |change: &dyn Fn(&mut Now)| {
             let mut now = seated();
             change(&mut now);
+            now.follow_stay();
             tie.ends(&now)
         };
         assert_eq!(ends(&|_| {}), None);
@@ -1249,37 +1250,42 @@ mod tests {
             ends(&|now| (now.wants, now.slept) = (Some("GAMES".into()), 1)),
             Some(Over::Left)
         );
-        assert_eq!(ends(&|now| *now = Now::signed_out(true)), Some(Over::Left));
-        assert!(!Over::Left.is_said() && Over::Slept.is_said() && Over::NoSeat.is_said());
+        assert!(!Over::Left.is_said());
+        assert!(
+            [Over::Slept, Over::NoSeat, Over::Cut]
+                .into_iter()
+                .all(Over::is_said)
+        );
 
         // One that starts after the PC woke up is a new choice.
         let mut woken = seated();
         woken.slept = 1;
-        assert_eq!(Tie::new(Some("SOFA".into()), &woken).ends(&woken), None);
+        woken.follow_stay();
+        assert_eq!(tied(&woken).ends(&woken), None);
         assert_eq!(
-            Tie::new(None, &seated()).ends(&Now::default()),
+            tied(&Now::default()).ends(&Now::default()),
             None,
             "a test's token"
         );
     }
 
     #[test]
-    fn a_share_that_nobody_can_receive_ends_after_two_minutes() {
-        let mut tie = Tie::new(Some("SOFA".into()), &seated());
+    fn a_share_that_nobody_can_receive_ends_after_a_minute() {
+        let mut tie = tied(&seated());
         let start = Instant::now();
         let mut at = |yes, seconds| tie.received(yes, start + Duration::from_secs(seconds));
         assert_eq!(at(false, 0), None);
-        assert_eq!(at(false, 60), None);
+        assert_eq!(at(false, 59), None);
         // Back in time, and cut again: each cut counts by itself.
-        assert_eq!(at(true, 100), None);
-        assert_eq!(at(false, 130), None);
-        assert_eq!(at(false, 249), None);
-        assert_eq!(at(false, 250), Some(Over::Cut));
+        assert_eq!(at(true, 59), None);
+        assert_eq!(at(false, 70), None);
+        assert_eq!(at(false, 129), None);
+        assert_eq!(at(false, 130), Some(Over::Cut));
     }
 
     #[test]
     fn the_api_is_told_of_a_share_only_once_im_back_in_the_room() {
-        let tie = Tie::new(Some("SOFA".into()), &seated());
+        let tie = tied(&seated());
         assert!(tie.can_be_told(&seated()));
         for (link, unconfirmed) in [(Link::Cut, false), (Link::Live, true)] {
             let now = Now {

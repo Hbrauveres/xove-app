@@ -1,0 +1,202 @@
+//! Every way into Xovê from outside, with it wired as when it's opened: none of them starts a share. The rest is made up:
+//! the API lies, and there's no video.
+use super::*;
+use crate::{
+    Gate as Way, Showing,
+    link::hand_over,
+    made_up::{self, Answer, until},
+    profile::Form,
+    rooms,
+    signing::{self, Mine},
+    streams::{Screen, Wanted},
+    watch::Back,
+};
+use serde_json::json;
+use std::{
+    sync::{
+        Arc,
+        atomic::{AtomicU32, Ordering::SeqCst},
+    },
+    time::Instant,
+};
+
+const ROOM: &str = "S0FA0000";
+const ME: &str = "MEMEMEME";
+
+/// A full picture that says I share already, then every event there is, and some that there aren't.
+fn lies() -> String {
+    let me = json!({ "code": ME, "name": "Hugo", "picture": null, "status": "MEMBER", "admin": true });
+    let room = |role: &str| json!({ "code": ROOM, "name": "Sofá", "picture": null, "role": role, "people": 2, "live": true });
+    let stream = |kind: &str| {
+        json!({
+            "room": ROOM, "kind": kind, "code": ME, "name": "Hugo", "picture": null, "mine": true,
+            "since": "2026-12-31T00:00:00Z", "settings": { "quality": "1080p", "mode": "smooth" },
+        })
+    };
+    let here = json!({ "code": ME, "name": "Hugo", "picture": null, "since": "2026-12-31T00:00:00Z" });
+    let view = json!({
+        "streams": [stream("screen"), stream("camera")], "free": 4, "watching": [], "here": [here],
+    });
+    let snapshot = json!({
+        "me": me, "rooms": [room("MEMBER")],
+        "inside": { "room": ROOM, "seat": { "status": "in" }, "view": view },
+    });
+    let who = json!({ "room": ROOM, "code": ME });
+    let watch = json!({ "room": ROOM, "code": "BIA00000", "sharerCode": ME, "kind": "screen" });
+    let ended = json!({ "room": ROOM, "code": ME, "kind": "screen" });
+    let order = json!({ "room": ROOM, "code": ME, "kind": "screen", "source": "s1", "muted": false });
+    let events = [
+        ("snapshot", snapshot.clone()),
+        ("stream.ended", ended),
+        ("stream.updated", stream("screen")),
+        ("stream.updated", stream("camera")),
+        ("watch.updated", watch),
+        ("watch.cleared", who.clone()),
+        (
+            "seats.updated",
+            json!({ "room": ROOM, "total": 20, "taken": 2, "waiting": 0 }),
+        ),
+        ("person.left", who.clone()),
+        (
+            "person.arrived",
+            json!({ "room": ROOM, "code": ME, "name": "Hugo", "picture": null, "since": "2026-12-31T00:00:00Z" }),
+        ),
+        (
+            "person.changed",
+            json!({ "code": ME, "name": "Hugo B", "picture": null }),
+        ),
+        ("room.updated", json!({ "room": room("MODERATOR") })),
+        ("room.updated", json!({ "room": room("OWNER") })),
+        (
+            "room.now",
+            json!({ "code": ROOM, "people": 3, "live": true, "version": 9 }),
+        ),
+        (
+            "room.asked",
+            json!({ "code": ROOM, "name": "Sofá", "asker": { "name": "Bia" } }),
+        ),
+        (
+            "room.answered",
+            json!({ "code": ROOM, "name": "Sofá", "in": true }),
+        ),
+        ("members.changed", json!({})),
+        ("profile.changed", json!({})),
+        ("access.updated", json!({ "status": "MEMBER" })),
+        (
+            "seat.updated",
+            json!({ "room": ROOM, "status": "offered", "seconds": 60 }),
+        ),
+        ("seat.updated", json!({ "room": ROOM, "status": "in" })),
+        ("stream.start", order.clone()),
+        ("stream.unmuted", order.clone()),
+        ("share", order),
+        ("snapshot", snapshot),
+    ];
+    let said = events.map(|(name, data)| format!("event: {name}\ndata: {data}\n\n"));
+    said.concat()
+}
+
+/// Run by `made_up`, with the window alive.
+pub fn no_door_from_outside_starts_a_share() {
+    let folder = tempfile::tempdir().unwrap();
+    let file = folder.path().join("sharing.txt");
+    let connections = Arc::new(AtomicU32::new(0));
+    let counted = connections.clone();
+    let (api, heard) = made_up::api(move |what| match what {
+        "GET /api/me" => Answer::ok(format!(r#"{{"code":"{ME}","name":"Hugo","status":"MEMBER"}}"#)),
+        "GET /api/events?for=app" => {
+            // Cut twice, then it stays: a link waits until Xovê is connected, and a slow window misses an instant.
+            let cut = counted.fetch_add(1, SeqCst) < 2;
+            Answer::ok(lies() + if cut { "" } else { made_up::STAYS })
+        }
+        _ if what.ends_with("/enter") => Answer::ok(r#"{"status":"in"}"#),
+        _ => Answer::no(404),
+    });
+    let work = tokio::runtime::Runtime::new().unwrap();
+    let (core, following) = xove_core::live::start(api.clone());
+    work.spawn(following);
+    let window = AppWindow::new().unwrap();
+    let toasts = signing::toasts(&window);
+    let feeds = Feeds::default();
+    let screen = Screen::new(&feeds);
+    let (wants, _wanted) = watch::channel(Wanted::default());
+    let inside = crate::room::connect(&window, work.handle(), &api, &core, &screen, wants);
+    rooms::connect(&window, work.handle(), &api, &core, &inside);
+    crate::gate::connect(&window, work.handle(), &api, &core, &toasts);
+    let (lend, joined) = watch::channel(None);
+    connect(
+        &window,
+        work.handle(),
+        &api,
+        &core,
+        Video { joined, feeds },
+        &toasts,
+        Some(folder.path().to_owned()),
+    );
+    // Nothing of this PC is ever looked at here.
+    Sharing::get(&window).on_opened(|| panic!("the picker opened by itself"));
+    let name = format!("doors {}", std::process::id());
+    let mine = Mine {
+        name: name.clone(),
+        scheme: "xove-dev",
+        session: None,
+        link: Some(format!("xove-dev://share?room={ROOM}&source=s1")),
+    };
+    let inside_it = work.enter();
+    let (desk, to_do, signs) = xove_core::sign_in::start(api.clone(), core.clone(), mine.scheme.into());
+    work.spawn(signs);
+    let form = Form::new(api.clone());
+    let _ready = signing::connect(&window, &work, &api, &core, &desk, to_do, mine, form, toasts);
+    drop(inside_it);
+    // As the crash screen opens it: I was sharing there.
+    let words = ["--back", "yes", ROOM].map(str::to_owned);
+    let back = Back::read(words.into_iter());
+    assert!(back.as_ref().is_some_and(|back| back.shared));
+    slint::spawn_local(rooms::stays_known(core.clone(), window.as_weak(), back)).unwrap();
+    window.set_showing(Showing::App);
+    window.show().unwrap();
+
+    made_up::run(async move {
+        let _kept = (work, inside);
+        let now = core.now();
+        until("I'm in the room", || now.borrow().seated_in().is_some()).await;
+        // A second Xovê hands each of these over.
+        let links = [
+            format!("xove-dev://room?code={ROOM}"),
+            "xove-dev://invite?code=1NV1TE00".into(),
+            format!("xove-dev://share?code={ROOM}&source=s1"),
+            "xove-dev://start-sharing".into(),
+            "--record".into(),
+            String::new(),
+        ];
+        let second =
+            std::thread::spawn(move || links.iter().for_each(|link| hand_over(&name, link).unwrap()));
+        let sharing = Sharing::get(&window);
+        // The room's video is there and gone, as after each cut, and the button can be pressed.
+        let began = Instant::now();
+        until("the API said it all again", || {
+            lend.send_replace(None);
+            sharing.set_can(true);
+            assert!(sharing.get_stand() == SharingStand::None);
+            began.elapsed() > Duration::from_secs(2) && connections.load(SeqCst) >= 3
+        })
+        .await;
+        until("all were handed over", || second.is_finished()).await;
+        second.join().unwrap();
+        until("the link's card came", || {
+            Way::get(&window).get_step() != crate::GateStep::None
+        })
+        .await;
+        assert!(!file.exists(), "sharing was asked for");
+        assert_eq!(sharing.get_asked(), 0, "nor the picker");
+        let streams = |what: &str| what.starts_with("POST") && what.contains("/streams");
+        assert!(heard.lock().unwrap().iter().all(|asked| !streams(&asked.what)));
+
+        // What a press calls does get there: all of the above would have been noticed. This one was in no room, so it's
+        // refused.
+        sharing.set_chosen("w1".into());
+        sharing.invoke_share();
+        until("it was asked for", || file.exists()).await;
+        assert!(sharing.get_stand() == SharingStand::None);
+    });
+}

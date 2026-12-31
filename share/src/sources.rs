@@ -1,5 +1,6 @@
 //! What can be shared: the open windows and the screens, with a small picture of each.
 use crate::{
+    Looking,
     capture::Capture,
     card::{Card, For, Scaler},
 };
@@ -25,7 +26,7 @@ use windows::{
     },
     core::{BOOL, HSTRING, PCWSTR, PWSTR},
 };
-use xove_core::sharing::Listed;
+use xove_core::{press::Press, sharing::Listed};
 
 /// EDD_GET_DEVICE_INTERFACE_NAME: the monitor's own name, with the plug it's on.
 const INTERFACE_NAME: u32 = 1;
@@ -415,11 +416,11 @@ pub fn icon(id: WindowId) -> Option<Small> {
     }
 }
 
-/// Takes small pictures of windows and screens, on the card.
+/// Takes small pictures of windows and screens, on the card, for the picker that a press opened.
 pub struct Photographer(Arc<Card>);
 
 impl Photographer {
-    pub fn new() -> Result<Self> {
+    pub fn new(_: &Press<Looking>) -> Result<Self> {
         Ok(Self(Arc::new(Card::open()?)))
     }
 

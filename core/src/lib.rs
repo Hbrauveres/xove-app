@@ -16,6 +16,7 @@ pub mod look;
 pub mod networks;
 pub mod now;
 pub mod people;
+pub mod press;
 pub mod profile;
 pub mod quality;
 pub mod recording;

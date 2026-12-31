@@ -317,7 +317,7 @@ impl Back {
         Self::read(env::args().skip(1))
     }
 
-    fn read(mut given: impl Iterator<Item = String>) -> Option<Self> {
+    pub(crate) fn read(mut given: impl Iterator<Item = String>) -> Option<Self> {
         (given.next()? == BACK)
             .then(|| Self::said(&given.next()?, &given.next()?))
             .flatten()

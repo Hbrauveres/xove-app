@@ -10,7 +10,7 @@ workspace = true
 
 [features]
 # What the app's tests borrow from this part's.
-testing = ["dep:futures-util"]
+testing = ["dep:futures-util", "xove-core/testing"]
 
 [dependencies]
 anyhow = "1"
@@ -49,6 +49,7 @@ xove-core = { path = "../core" }
 [dev-dependencies]
 futures-util = { version = "0.3", default-features = false }
 tokio = { version = "1", features = ["macros", "rt-multi-thread"] }
+xove-core = { path = "../core", features = ["testing"] }
 windows = { version = "0.62", features = ["Win32_Graphics_Direct3D11on12", "Win32_Graphics_Direct3D12"] }
 
 [build-dependencies]

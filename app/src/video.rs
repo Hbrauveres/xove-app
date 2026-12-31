@@ -90,6 +90,7 @@ pub async fn stay_connected(
         match over {
             Ends::Closed => {}
             Ends::TakenOver => core.taken_over(room.clone()),
+            Ends::Elsewhere => core.go_out(room.clone()),
             Ends::SignedOut => core.session_ended(),
         }
     }
@@ -100,7 +101,16 @@ pub async fn stay_connected(
 enum Ends {
     Closed,
     TakenOver,
+    Elsewhere,
     SignedOut,
+}
+
+/// Why a connection is no longer followed.
+#[derive(Debug)]
+enum Gone {
+    Ended(DisconnectReason),
+    /// The video server has me in another room, or as somebody else. What I share was for this one.
+    Elsewhere,
 }
 
 /// A way into the video. The tests have one of their own.
@@ -114,7 +124,7 @@ trait Way {
 /// Being in the video.
 trait Call {
     /// Until it ends for good, and why it did.
-    async fn follow(&mut self, tell: &mut impl FnMut(Video, Option<String>)) -> DisconnectReason;
+    async fn follow(&mut self, tell: &mut impl FnMut(Video, Option<String>)) -> Gone;
     async fn close(self);
 }
 
@@ -171,13 +181,20 @@ async fn stay<W: Way>(
             Ok(mut call) => {
                 let since = Instant::now();
                 tokio::select! {
-                    ended = call.follow(&mut tell) => {
-                        if ended == DisconnectReason::DuplicateIdentity {
+                    ended = call.follow(&mut tell) => match ended {
+                        Gone::Elsewhere => {
+                            // Nothing more goes there, and it takes a press to be in this room again.
+                            let _ = timeout(GOODBYE, call.close()).await;
+                            tell(Video::NotInRoom, None);
+                            return Ends::Elsewhere;
+                        }
+                        Gone::Ended(DisconnectReason::DuplicateIdentity) => {
                             // Joining again would push the other one out, and it would do the same.
                             tell(Video::TakenOver, None);
                             return Ends::TakenOver;
                         }
-                    }
+                        Gone::Ended(_) => {}
+                    },
                     () = &mut slept => {
                         // It can look alive for a while yet, and nobody hears it.
                         let _ = timeout(GOODBYE, call.close()).await;
@@ -258,7 +275,7 @@ impl<'a> Way for LiveKit<'a> {
 }
 
 impl Call for InRoom<'_> {
-    async fn follow(&mut self, tell: &mut impl FnMut(Video, Option<String>)) -> DisconnectReason {
+    async fn follow(&mut self, tell: &mut impl FnMut(Video, Option<String>)) -> Gone {
         tokio::select! {
             ended = follow(&self.room, &mut self.events, self.watching.clone(), tell) => ended,
             never = self.ears.stay_where_windows_plays() => match never {},
@@ -270,13 +287,24 @@ impl Call for InRoom<'_> {
     }
 }
 
-/// Until the connection ends for good, and why it did.
+/// Which room this is and who I am in it, as the video server says now.
+#[derive(PartialEq)]
+struct Whose(String, String);
+
+impl Whose {
+    fn of(room: &Room) -> Self {
+        Self(room.name(), room.local_participant().identity().0)
+    }
+}
+
+/// Until the connection ends for good, or is no longer what it was.
 async fn follow(
     room: &Room,
     events: &mut UnboundedReceiver<RoomEvent>,
     mut watching: Watching,
     tell: &mut impl FnMut(Video, Option<String>),
-) -> DisconnectReason {
+) -> Gone {
+    let whose = Whose::of(room);
     let mut last = None;
     // Kept while it reconnects: it often comes back as the same connection, with no news of a join.
     let id = || Some(room.local_participant().sid().to_string());
@@ -285,11 +313,13 @@ async fn follow(
     loop {
         tokio::select! {
             event = events.recv() => match event {
-                Some(RoomEvent::Disconnected { reason }) => return reason,
+                Some(RoomEvent::Disconnected { reason }) => return Gone::Ended(reason),
+                // It can be said by more than one message, and by a new token after a cut.
+                Some(_) if Whose::of(room) != whose => return Gone::Elsewhere,
                 Some(event) => if tracks.hear(&event) {
                     tracks.follow(room, &watching.wanted.borrow_and_update());
                 },
-                None => return DisconnectReason::UnknownReason,
+                None => return Gone::Ended(DisconnectReason::UnknownReason),
             },
             Ok(()) = watching.wanted.changed() => {
                 tracks.follow(room, &watching.wanted.borrow_and_update());
@@ -442,7 +472,7 @@ mod tests {
     #[derive(Default)]
     struct MadeUp {
         passes: RefCell<VecDeque<Result<(), Problem>>>,
-        joins: RefCell<VecDeque<Result<oneshot::Receiver<DisconnectReason>, String>>>,
+        joins: RefCell<VecDeque<Result<oneshot::Receiver<Gone>, String>>>,
         heard: Rc<RefCell<Vec<(u64, &'static str)>>>,
         given: Cell<u32>,
         began: Option<Instant>,
@@ -451,7 +481,7 @@ mod tests {
     }
 
     struct MadeUpCall {
-        ends: oneshot::Receiver<DisconnectReason>,
+        ends: oneshot::Receiver<Gone>,
         heard: Rc<RefCell<Vec<(u64, &'static str)>>>,
         at: Instant,
         open: Rc<Cell<(u32, u32)>>,
@@ -478,7 +508,7 @@ mod tests {
         }
 
         /// The next connection works, until this says why it ended.
-        fn will_join(&self) -> oneshot::Sender<DisconnectReason> {
+        fn will_join(&self) -> oneshot::Sender<Gone> {
             let (end, ends) = oneshot::channel();
             self.joins.borrow_mut().push_back(Ok(ends));
             end
@@ -522,7 +552,7 @@ mod tests {
     }
 
     impl Call for MadeUpCall {
-        async fn follow(&mut self, tell: &mut impl FnMut(Video, Option<String>)) -> DisconnectReason {
+        async fn follow(&mut self, tell: &mut impl FnMut(Video, Option<String>)) -> Gone {
             tell(Video::Connected(None), Some("PA_1".into()));
             match (&mut self.ends).await {
                 Ok(why) => why,
@@ -580,7 +610,7 @@ mod tests {
             // It lasted for a while, so the next cut is tried again soon.
             pass(60).await;
             let _still = server.will_join();
-            end.send(DisconnectReason::ServerShutdown).unwrap();
+            end.send(Gone::Ended(DisconnectReason::ServerShutdown)).unwrap();
             pass(1).await;
             assert_eq!(server.open.get().0, 1);
         })
@@ -601,7 +631,10 @@ mod tests {
         let server = MadeUp::new();
         let (_tell, news) = watch::channel(seated());
         for _ in 0..20 {
-            server.will_join().send(DisconnectReason::ServerShutdown).unwrap();
+            server
+                .will_join()
+                .send(Gone::Ended(DisconnectReason::ServerShutdown))
+                .unwrap();
         }
         staying(&server, &news, pass(60)).await;
         let joins = server.heard().iter().filter(|(_, what)| *what == "join").count();
@@ -677,12 +710,24 @@ mod tests {
         let (_tell, news) = watch::channel(seated());
         server
             .will_join()
-            .send(DisconnectReason::DuplicateIdentity)
+            .send(Gone::Ended(DisconnectReason::DuplicateIdentity))
             .unwrap();
         let (over, said) = staying(&server, &news, pass(300)).await;
         assert_eq!(over, Ends::TakenOver);
         assert_eq!(server.heard().len(), 2);
         assert_eq!(said.last(), Some(&Video::TakenOver));
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn taken_to_another_room_it_closes_and_never_joins_again() {
+        let server = MadeUp::new();
+        let (_tell, news) = watch::channel(seated());
+        server.will_join().send(Gone::Elsewhere).unwrap();
+        let _another = server.will_join();
+        let (over, said) = staying(&server, &news, pass(300)).await;
+        assert_eq!(over, Ends::Elsewhere);
+        assert_eq!(server.heard(), [(0, "pass"), (0, "join"), (0, "close")]);
+        assert_eq!(said.last(), Some(&Video::NotInRoom));
     }
 
     /// What every encrypted connection starts with.
