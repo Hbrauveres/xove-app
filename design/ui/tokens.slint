@@ -282,6 +282,9 @@ export global Motion {
     // How long the mouse rests on a button before its name shows; how often the button says it's still there; and when
     // one that no longer does is gone.
     out property <duration> hint-waits: 500ms;
+    // A list that opens under the mouse: before it opens, and after the mouse has left it and what it's under.
+    out property <duration> list-waits: 120ms;
+    out property <duration> list-stays: 200ms;
     out property <duration> hint-beat: 250ms;
     out property <duration> at-once: 1ms;
     out property <duration> hint-gone: 700ms;

@@ -1,7 +1,7 @@
 // What the stage says while nothing plays on it: who is live before I go in, the queue, the seat that's held for me, and
 // that nobody shares. It has no panel: the squares of the stream, or the cloth, make room for it.
 import { App, Button, ButtonKind, CalmAround, Colours, FadesIn, Hint, HintAt, Icon, Icons, Logo, Motion, Problem, Sizes, Space, Type, Words } from "@design";
-import { CameraButton } from "../camera.slint";
+import { CameraButton, CameraList } from "../camera.slint";
 import { ShareButton } from "../sharing.slint";
 import { HeldRing, LiveFaces, QueueLine } from "marks.slint";
 import { RoomSizes, StageSays, Watching } from "watching.slint";
@@ -137,6 +137,8 @@ component Begins inherits Rectangle {
         x: root.over ? (root.width - self.width) / 2 : (root.width - root.beside) / 2;
         y: 0;
         width: self.preferred-width;
+        listing: list.is-open;
+        key(event) => { list.key(event) }
     }
     share := ShareButton {
         x: root.over ? (root.width - self.width) / 2 : camera.x + camera.width + root.gap;
@@ -148,6 +150,13 @@ component Begins inherits Rectangle {
         kind: ButtonKind.main;
         mark-space: (RoomSizes.says-icon + Space.small) * App.part;
         Icon { x: parent.mark-x; shape: Icons.share-screen; size: RoomSizes.says-icon * App.part; color: Colours.ink; }
+    }
+    list := CameraList {
+        x: camera.x;
+        y: camera.y;
+        width: camera.width;
+        height: camera.height;
+        near: camera.pointed;
     }
 }
 

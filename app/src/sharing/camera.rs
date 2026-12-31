@@ -15,7 +15,7 @@ use xove_core::{now::Now, press::Gate, sound::Sound};
 use xove_design::ToastLine;
 use xove_share::{
     CameraId, Shown, Source,
-    camera::{Camera, Cameras},
+    camera::{Camera, Cameras, Else},
 };
 
 /// With nobody pressing, as after the PC slept.
@@ -69,7 +69,7 @@ impl Desk {
     pub fn listen(self: &Rc<Self>, window: &AppWindow) {
         let mine = MyCamera::get(window);
         let desk = self.clone();
-        mine.on_turn_on(move || desk.asks_for(CameraId(desk.kept().camera)));
+        mine.on_turn_on(move || desk.asks_for(CameraId(desk.kept().camera), Else::First));
         let desk = self.clone();
         mine.on_turn_off(move || {
             let _ = desk.asks.send(Ask::Stop);
@@ -82,19 +82,27 @@ impl Desk {
             desk.keep(id);
             // Off, it's only for the next time: choosing one turns nothing on.
             if desk.on.get().is_some_and(|on| on != CameraId(id)) {
-                desk.asks_for(CameraId(id));
+                desk.asks_for(CameraId(id), Else::No);
+            }
+        });
+        let desk = self.clone();
+        mine.on_start_with(move |id| {
+            let Ok(id) = id.parse() else { return };
+            desk.keep(id);
+            if desk.on.get() != Some(CameraId(id)) {
+                desk.asks_for(CameraId(id), Else::No);
             }
         });
     }
 
-    /// It was pressed just now, in the room I'm in.
-    fn asks_for(&self, camera: CameraId) {
+    /// It was pressed just now, in the room I'm in. One that was pointed out is that one or none.
+    fn asks_for(&self, camera: CameraId, or: Else) {
         let shown = Shown {
             source: Source::Camera(camera),
             sound: Sound { on: false },
         };
         let press = self.gate.press(shown, &self.news.borrow().stay);
-        let _ = self.asks.send(Ask::Share(press, xove_core::camera::SENT));
+        let _ = self.asks.send(Ask::Film(press, or));
     }
 
     pub fn shows(&self, window: &AppWindow, stand: Stand) {
@@ -172,11 +180,12 @@ mod tests {
         Sharing,
         sharing::tests::{in_a_room, settle, there},
     };
-    use i_slint_backend_testing::ElementHandle;
+    use i_slint_backend_testing::{ElementHandle, mock_elapsed_time};
     use slint::{
         LogicalPosition, Model, SharedString,
         platform::{Key, PointerEventButton, WindowEvent},
     };
+    use std::time::Duration;
     use xove_core::sharing::Choice;
     use xove_share::testing::camera::MadeUp;
 
@@ -274,14 +283,11 @@ mod tests {
         /// Which camera was asked for.
         fn asked(&mut self) -> Option<CameraId> {
             match self.asked.try_recv() {
-                Ok(Ask::Share(press, choice)) => {
-                    assert_eq!(choice, xove_core::camera::SENT);
-                    match press.what().source {
-                        Source::Camera(id) => Some(id),
-                        other => panic!("{other:?}"),
-                    }
-                }
-                Ok(Ask::Stop) => panic!("it was turned off"),
+                Ok(Ask::Film(press, _)) => match press.what().source {
+                    Source::Camera(id) => Some(id),
+                    other => panic!("{other:?}"),
+                },
+                Ok(other) => panic!("{other:?}"),
                 Err(_) => None,
             }
         }
@@ -322,9 +328,10 @@ mod tests {
     #[test]
     fn the_empty_stages_button_does_the_same_beside_share() {
         let mut made = made();
+        MyCamera::get(&made.window).on_look(|| {});
         let stage = |name: &str| places(&made.window, name).pop().expect(name);
         made.press_on(&stage(ON), PointerEventButton::Left);
-        assert!(matches!(made.asked.try_recv(), Ok(Ask::Share(press, _))
+        assert!(matches!(made.asked.try_recv(), Ok(Ask::Film(press, Else::First))
             if press.what().source == Source::Camera(CameraId(0))));
 
         // It says that it starts in its own place, and Share stays where it was.
@@ -391,53 +398,209 @@ mod tests {
         }
     }
 
+    /// The empty stage's button and its list, with a mouse that only moves until it's told to press.
+    struct Stage {
+        made: Made,
+        looks: Rc<Cell<u32>>,
+    }
+
+    impl Stage {
+        fn new() -> Self {
+            let made = made();
+            let size = slint::LogicalSize::new(1280.0, 720.0);
+            let window = made.window.window();
+            window.set_size(size);
+            window.dispatch_event(WindowEvent::Resized { size });
+            settle();
+            let looks = Rc::new(Cell::new(0));
+            let (counted, desk) = (looks.clone(), made.desk.clone());
+            let (cameras, here) = (made.cameras.clone(), made.window.as_weak());
+            // A test's window has no loop for the thread's answer.
+            MyCamera::get(&made.window).on_look(move || {
+                counted.set(counted.get() + 1);
+                desk.lists(&here.unwrap(), &cameras.list().unwrap());
+            });
+            Self { made, looks }
+        }
+
+        /// Left, top, right and bottom.
+        fn button(&self) -> [f32; 4] {
+            edges(&places(&self.made.window, ON).pop().unwrap())
+        }
+
+        fn moves(&self, x: f32, y: f32) {
+            let position = LogicalPosition::new(x, y);
+            let window = self.made.window.window();
+            window.dispatch_event(WindowEvent::PointerMoved { position });
+            waits(20);
+        }
+
+        fn rests_on_it(&self) {
+            let [left, top, right, bottom] = self.button();
+            self.moves((left + right) / 2.0, (top + bottom) / 2.0);
+        }
+
+        fn key(&self, key: Key) {
+            let text: SharedString = key.into();
+            let window = self.made.window.window();
+            window.dispatch_event(WindowEvent::KeyPressed { text: text.clone() });
+            window.dispatch_event(WindowEvent::KeyReleased { text });
+            settle();
+        }
+
+        fn is_open(&self) -> bool {
+            there(&self.made.window, "Cameras").is_some()
+        }
+    }
+
+    fn edges(piece: &ElementHandle) -> [f32; 4] {
+        let (at, size) = (piece.absolute_position(), piece.size());
+        [at.x, at.y, at.x + size.width, at.y + size.height]
+    }
+
+    fn waits(ms: u64) {
+        (0..ms / 10).for_each(|_| mock_elapsed_time(Duration::from_millis(10)));
+    }
+
+    /// Security: what the mouse does without a press never gets a camera (#465).
     #[test]
-    fn the_arrow_in_the_empty_stages_button_chooses_a_camera_and_turns_none_on() {
-        let mut made = made();
-        const ARROW: &str = "Choose the camera";
-        let looks = Rc::new(Cell::new(0));
-        let counted = looks.clone();
-        MyCamera::get(&made.window).on_look(move || counted.set(counted.get() + 1));
-        let edges = |piece: ElementHandle| {
-            let (at, size) = (piece.absolute_position(), piece.size());
-            [at.x, at.y, at.x + size.width, at.y + size.height]
-        };
-        let arrow = edges(there(&made.window, ARROW).unwrap());
-        let button = edges(places(&made.window, ON).pop().unwrap());
-        assert!(button[0] < arrow[0] && arrow[2] < button[2] && button[1] < arrow[1] && arrow[3] < button[3]);
+    fn hovering_and_listing_never_ask_for_a_camera() {
+        let mut stage = Stage::new();
+        for _ in 0..3 {
+            stage.rests_on_it();
+            settle();
+            assert!(stage.is_open());
+            // Over each of them, and away.
+            for name in ["Desk camera", "Door camera"] {
+                let [left, top, right, bottom] = edges(&there(&stage.made.window, name).unwrap());
+                stage.moves((left + right) / 2.0, (top + bottom) / 2.0);
+                settle();
+            }
+            stage.moves(5.0, 5.0);
+            settle();
+            assert!(!stage.is_open());
+        }
+        assert_eq!(stage.looks.get(), 3);
+        assert!(stage.made.asked.try_recv().is_err(), "nothing was pressed");
+        assert_eq!(stage.made.cameras.opened(), 0);
+        assert_eq!(stage.made.desk.kept(), Kept::default(), "nor chosen");
+    }
 
-        made.click(ARROW);
-        assert_eq!(looks.get(), 1);
-        assert!(
-            made.asked.try_recv().is_err(),
-            "it's not a press on the button around it"
-        );
-        made.desk.lists(&made.window, &made.cameras.list().unwrap());
+    #[test]
+    fn the_list_waits_a_moment_and_stays_while_the_mouse_goes_to_it() {
+        let stage = Stage::new();
+        let [left, _, _, bottom] = stage.button();
+        stage.rests_on_it();
+        waits(60);
+        assert!(!stage.is_open(), "the mouse may only be passing");
+        waits(100);
+        assert!(stage.is_open());
         settle();
-        assert_eq!(made.checked(), ["Desk camera"]);
-        assert_eq!(
-            places(&made.window, "Cameras").len(),
-            1,
-            "only where it was asked for"
-        );
-        let door = edges(there(&made.window, "Door camera").unwrap());
-        assert!(
-            door[1] > button[3] && door[0] >= button[0] - 1.0,
-            "under the button"
-        );
-        made.click("Door camera");
-        assert!(made.asked.try_recv().is_err(), "choosing turns nothing on");
-        assert_eq!(made.desk.kept().camera, 2);
-        assert!(there(&made.window, "Door camera").is_none(), "it closed");
+        let door = edges(&there(&stage.made.window, "Door camera").unwrap());
+        assert!(door[1] > bottom, "under the button");
+        let list = edges(&there(&stage.made.window, "Cameras").unwrap());
+        assert!((list[0] - left).abs() < 1.0, "from its left edge");
 
-        made.is(Stand::Starting);
-        assert_eq!(
-            there(&made.window, ARROW).unwrap().accessible_enabled(),
-            Some(false)
+        // The space between them is part of the way.
+        stage.moves(left + 40.0, bottom + 3.0);
+        settle();
+        assert!(stage.is_open());
+        stage.moves(left + 40.0, door[1] + 5.0);
+        settle();
+        assert!(stage.is_open());
+        // Off it for less than it waits, and back.
+        stage.moves(5.0, 5.0);
+        waits(120);
+        stage.rests_on_it();
+        settle();
+        assert!(stage.is_open());
+        stage.moves(5.0, 5.0);
+        waits(120);
+        assert!(stage.is_open());
+        waits(400);
+        assert!(!stage.is_open());
+    }
+
+    #[test]
+    fn a_press_on_one_turns_that_one_on_and_the_button_keeps_to_it() {
+        let mut stage = Stage::new();
+        stage.rests_on_it();
+        settle();
+        assert_eq!(stage.made.checked(), ["Desk camera"]);
+        stage.made.click("Door camera");
+        // Pointed out, so it's that one or none.
+        assert!(
+            matches!(stage.made.asked.try_recv(), Ok(Ask::Film(press, Else::No))
+            if press.what().source == Source::Camera(CameraId(2)))
         );
-        made.is(Stand::Not);
-        made.press_on(&places(&made.window, ON)[1], PointerEventButton::Left);
-        assert_eq!(made.asked(), Some(CameraId(2)));
+        assert!(stage.made.asked.try_recv().is_err(), "once");
+        assert_eq!(stage.made.desk.kept().camera, 2);
+        stage.made.is(Stand::Starting);
+        assert!(!stage.is_open());
+
+        // It couldn't be had. The list has the check on it, and the button starts with it.
+        stage.moves(5.0, 5.0);
+        stage.made.is(Stand::Not);
+        stage.rests_on_it();
+        settle();
+        assert_eq!(stage.made.checked(), ["Door camera"]);
+        let button = places(&stage.made.window, ON).pop().unwrap();
+        stage.made.press_on(&button, PointerEventButton::Left);
+        assert_eq!(
+            stage.made.asked(),
+            Some(CameraId(2)),
+            "also while the list is open"
+        );
+    }
+
+    #[test]
+    fn the_down_arrow_opens_the_list_and_escape_closes_it() {
+        let mut stage = Stage::new();
+        let button = places(&stage.made.window, ON).pop().unwrap();
+        stage.made.press_on(&button, PointerEventButton::Left);
+        assert_eq!(stage.made.asked(), Some(CameraId(0)));
+        // The mouse opened it.
+        assert!(stage.is_open());
+        stage.key(Key::Escape);
+        assert!(!stage.is_open());
+        settle();
+        assert!(!stage.is_open(), "not again until the mouse has left");
+        stage.moves(5.0, 5.0);
+        settle();
+
+        stage.key(Key::DownArrow);
+        assert!(stage.is_open());
+        assert_eq!(places(&stage.made.window, "Cameras").len(), 1);
+        stage.key(Key::Escape);
+        assert!(!stage.is_open());
+        assert!(stage.made.asked.try_recv().is_err());
+        stage.key(Key::DownArrow);
+        stage.key(Key::DownArrow);
+        stage.key(Key::Return);
+        assert_eq!(stage.made.asked(), Some(CameraId(2)));
+        assert!(!stage.is_open());
+    }
+
+    #[test]
+    fn off_the_mouse_opens_nothing_and_with_no_camera_the_list_says_so() {
+        let mut stage = Stage::new();
+        let sharing = Sharing::get(&stage.made.window);
+        sharing.set_can(false);
+        settle();
+        stage.rests_on_it();
+        settle();
+        assert!(!stage.is_open() && stage.looks.get() == 0);
+        sharing.set_can(true);
+        stage.made.cameras.has(&[]);
+        stage.moves(5.0, 5.0);
+        stage.rests_on_it();
+        settle();
+        stage.made.click("No camera was found");
+        assert!(stage.made.asked.try_recv().is_err());
+        // Pressing beside it isn't kept from anything else.
+        let share = places(&stage.made.window, "Share my screen").pop().unwrap();
+        stage.made.press_on(&share, PointerEventButton::Left);
+        assert_eq!(Sharing::get(&stage.made.window).get_asked(), 1);
     }
 
     #[test]

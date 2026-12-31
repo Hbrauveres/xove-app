@@ -1,6 +1,6 @@
 // My camera: a button turns it on and off, among my controls and on an empty stage. The other press of the one among my
-// controls, or the arrow in the other one, opens the ones there are.
-import { App, Button, Colours, Entry, Icon, Icons, PopMenu, Space, Type } from "@design";
+// controls, or the mouse resting on the other one, opens the ones there are.
+import { App, Button, Colours, Entry, Icon, Icons, HoverMenu, Motion, PopMenu, Space, Type } from "@design";
 import { RoundButton } from "room/controls.slint";
 import { RoomSizes } from "room/watching.slint";
 import { Sharing, SharingStand } from "sharing.slint";
@@ -13,7 +13,10 @@ export global MyCamera {
     callback turn-on();
     callback turn-off();
     callback look();
+    // For the next time, and for the one that's on.
     callback choose-camera(id: string);
+    // It's the chosen one from now on, and it's turned on.
+    callback start-with(id: string);
     // What each of its buttons says and does.
     out property <bool> live: self.stand == SharingStand.live;
     out property <bool> starting: self.stand == SharingStand.starting;
@@ -28,7 +31,7 @@ export global MyCamera {
     }
 }
 
-// The cameras there are. Choosing one never turns it on.
+// The cameras there are, for a press or the keyboard.
 component CameraMenu inherits PopMenu {
     // It was asked for here, and not on another one of these.
     private property <bool> asked;
@@ -45,43 +48,71 @@ component CameraMenu inherits PopMenu {
     }
     name: @tr("Cameras");
     entries: MyCamera.cameras;
-    chosen(id) => { MyCamera.choose-camera(id); }
 }
 
-// Beside Share, where nobody shares yet: one whole button, with an arrow inside it for which camera.
-export component CameraButton inherits Rectangle {
+// Beside Share, where nobody shares yet: one whole button. Its arrow is only a sign of the cameras under it, which are
+// `CameraList`'s.
+export component CameraButton inherits Button {
+    // The list is there.
+    in property <bool> listing;
     private property <float> part: App.part;
-    preferred-width: button.preferred-width;
     height: RoomSizes.says-button * root.part;
-    horizontal-stretch: 0;
-    forward-focus: button;
-    button := Button {
+    text: MyCamera.name;
+    doing: @tr("Starting");
+    busy: MyCamera.starting;
+    off: MyCamera.off;
+    // Starting is said by its own words.
+    why: MyCamera.starting ? "" : Sharing.why-not;
+    style: Type.sized(Type.button-big, root.part);
+    side: RoomSizes.says-button-side * root.part + self.mark-space / 2;
+    mark-space: (RoomSizes.says-icon + Space.small) * root.part;
+    tail: (RoomSizes.says-arrow-before + RoomSizes.says-arrow + RoomSizes.says-arrow-after - RoomSizes.says-button-side) * root.part;
+    clicked => { MyCamera.press-camera(); }
+    Icon { x: parent.mark-x; shape: Icons.camera; size: RoomSizes.says-icon * root.part; color: Colours.text; }
+    Icon {
+        x: root.width - self.width - RoomSizes.says-arrow-after * root.part;
+        shape: Icons.chevron-down;
+        size: RoomSizes.says-arrow * root.part;
+        color: Colours.text;
+        transform-rotation: root.listing ? 180deg : 0deg;
+        animate transform-rotation { duration: Motion.arrive; easing: ease; }
+    }
+}
+
+// Goes over a `CameraButton`, as big as it, after everything beside it. The cameras open under it while the mouse is on
+// it, or with the down arrow. A press on one turns that one on. Opening it turns nothing on.
+export component CameraList inherits Rectangle {
+    in property <bool> near;
+    out property <bool> is-open: hovered.is-open || menu.is-open;
+    private property <length> gap: RoomSizes.says-gap * App.part;
+    public function key(event: KeyEvent) -> EventResult {
+        if event.text == Key.DownArrow {
+            hovered.close();
+            menu.ask();
+            return accept;
+        }
+        if event.text == Key.Escape && hovered.is-open {
+            hovered.close();
+            return accept;
+        }
+        reject
+    }
+    hovered := HoverMenu {
         width: 100%;
         height: 100%;
-        text: MyCamera.name;
-        doing: @tr("Starting");
-        busy: MyCamera.starting;
-        off: MyCamera.off;
-        // Starting is said by its own words.
-        why: MyCamera.starting ? "" : Sharing.why-not;
-        style: Type.sized(Type.button-big, root.part);
-        side: RoomSizes.says-button-side * root.part + self.mark-space / 2;
-        mark-space: (RoomSizes.says-icon + Space.small) * root.part;
-        tail: (RoomSizes.says-arrow + 2 * RoomSizes.says-arrow-in - RoomSizes.says-button-side) * root.part;
-        clicked => { MyCamera.press-camera(); }
-        Icon { x: parent.mark-x; shape: Icons.camera; size: RoomSizes.says-icon * root.part; color: Colours.text; }
+        name: @tr("Cameras");
+        gap: root.gap;
+        near: root.near;
+        off: MyCamera.off || menu.is-open;
+        entries: MyCamera.cameras;
+        listed: MyCamera.listed;
+        look => { MyCamera.look(); }
+        chosen(id) => { MyCamera.start-with(id); }
     }
-    RoundButton {
-        x: root.width - self.width - RoomSizes.says-arrow-in * root.part;
-        size: RoomSizes.says-arrow;
-        icon: Icons.chevron-down;
-        icon-size: RoomSizes.says-arrow-icon;
-        name: @tr("Choose the camera");
-        off: MyCamera.off;
-        why: MyCamera.starting ? @tr("Starting") : Sharing.why-not;
-        clicked => { menu.ask(); }
+    menu := CameraMenu {
+        gap: root.gap;
+        chosen(id) => { MyCamera.start-with(id); }
     }
-    menu := CameraMenu { gap: RoomSizes.says-gap * root.part; }
 }
 
 export component CameraControl inherits RoundButton {
@@ -95,5 +126,6 @@ export component CameraControl inherits RoundButton {
     name: MyCamera.name;
     clicked => { MyCamera.press-camera(); }
     right => { menu.ask(); }
-    menu := CameraMenu { }
+    // Choosing one here never turns it on.
+    menu := CameraMenu { chosen(id) => { MyCamera.choose-camera(id); } }
 }

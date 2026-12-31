@@ -48,7 +48,11 @@ use xove_core::{
     sound::{OFFERED, Sound},
 };
 use xove_design::ToastLine;
-use xove_share::{CameraId, Looking, ScreenId, Shown, Source, WindowId, camera::Cameras, is_seen_on};
+use xove_share::{
+    CameraId, Looking, ScreenId, Shown, Source, WindowId,
+    camera::{Cameras, Else},
+    is_seen_on,
+};
 
 /// How often it's asked whether this window is on the screen that's shared.
 const LOOKS: Duration = Duration::from_millis(200);
@@ -117,6 +121,7 @@ pub fn connect(
         let sharer = Sharer {
             kind,
             cameras: cameras.clone(),
+            or: Else::No,
             api: api.clone(),
             news: core.now(),
             joined: joined.clone(),
