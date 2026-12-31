@@ -114,8 +114,8 @@ component Big inherits Placed {
     }
     // Who watches: only for the one that's alone.
     private property <bool> on-faces;
-    private property <bool> has-faces: root.alone && !root.stream.leaves && !Watching.looks && root.stream.watchers.length > 0;
-    private property <bool> crowd: root.has-faces && root.tools > 0 && (root.on-faces || Crowd.on-list == root.stream.id || (faces.ringed && !faces.put-away));
+    private property <bool> has-faces: root.alone && !Watching.looks && root.stream.watchers.length > 0;
+    private property <bool> crowd: root.has-faces && !root.stream.leaves && root.tools > 0 && (root.on-faces || Crowd.on-list == root.stream.id || (faces.ringed && !faces.put-away));
     // Under the faces. They glide aside for what's over the stream, and the list goes with them.
     private property <TileAt> list-at: {
         x: root.x + top.x + faces.x + faces.begins - RoomSizes.watchers-aside * root.part + live.x,
