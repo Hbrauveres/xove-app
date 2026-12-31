@@ -30,6 +30,17 @@ pub struct Seen {
     pub size: [u32; 2],
 }
 
+/// Whether a ripple has a stream on both of its sides.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum Nothing {
+    #[default]
+    Never,
+    /// It comes where nothing was.
+    Before,
+    /// It goes, and leaves nothing.
+    After,
+}
+
 /// Everything is in the screen's points.
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
 pub struct Along {
@@ -44,6 +55,7 @@ pub struct Along {
     pub waits: f32,
     /// None: it isn't coming in another one's place.
     pub swap: Option<f32>,
+    pub nothing: Nothing,
     pub words: [f32; 2],
     pub from: [f32; 2],
     /// How round the place's corners are: what clips it in the window would keep an old picture of it.
@@ -214,6 +226,11 @@ impl Along {
 
     fn values(&self, off: [f32; 2], covered: bool, now: Option<&Seen>, old: Option<&Seen>) -> [f32; VALUES] {
         let mut all = [0.0; VALUES];
+        let none = match self.nothing {
+            Nothing::Never => 0.0,
+            Nothing::Before => 1.0,
+            Nothing::After => 2.0,
+        };
         let parts: [&[f32]; 8] = [
             &self.size.map(|side| side as f32),
             &off,
@@ -228,7 +245,7 @@ impl Along {
             &[self.words, self.from].concat(),
             &where_in(self.size, now.map(|now| now.size), self.fills),
             &where_in(self.size, old.map(|old| old.size), self.fills),
-            &[self.corner, self.gone, self.reach()],
+            &[self.corner, self.gone, none, self.reach()],
         ];
         let parts = parts.concat();
         all[..parts.len()].copy_from_slice(&parts);

@@ -3,6 +3,7 @@ import { BannerColour, BannerEditor, BannerKind, BannerTab } from "banner-editor
 import { Entrance, Step } from "entrance.slint";
 import { Joining } from "join.slint";
 import { Person } from "person.slint";
+import { PictureInPicture, Pip, PipSpace } from "pip.slint";
 import { PictureEditor, RecentPhoto } from "picture-editor.slint";
 import { Account, MyProfile, ProfileView } from "profile.slint";
 import { EnterCode, Gate, GatePage, GateStep } from "gate.slint";
@@ -21,6 +22,7 @@ import { Above, App, BarAt, Brands, ButtonKind, CardAt, Cloth, Colours, Dialog, 
 export enum Showing { opening, no-connection, too-many, crashed, sign-in, browser, finishing, is-this-you, ask, declined, pending, profile, app }
 
 export { CodeEdit, Codes, RoomRole } from "@design";
+export { Pip, PipSpace }
 export { ShareHow, Shareable, Sharing, SharingStand }
 export { BigStream, CardAccount, CardList, Cards, Moving, PersonCard, NextStream, PersonAt, RoomPerson, RoomSizes, RoomStand, RowAsk, RowLaid, RowPlace, Rows, SmallStream, StageSays, TileAt, Watcher, Watching }
 export { AskRow, Gate, GateStep, InviteRow, Invites, Account, App, BannerColour, BannerEditor, BannerKind, BannerTab, BarAt, Brands, CardAt, Floating, GoesLive, Hinting, HomeAsk, HomeEvent, HomePart, HomePlan, HomeSpot, Joining, MarkMood, Member, MyProfile, NewRoom, OnStage, Person, PictureEditor, Place, Pressed, ProfileView, QuietAt, RailRoom, RecentPhoto, RoomFace, RoomPicture, RoomSettings, RoomStream, Scene, SettingsPage, Squares, ToastCard, ToastKind, Toasts, UnderLight }
@@ -239,6 +241,8 @@ export component AppWindow inherits Window {
     private property <bool> room-shows: root.open != "" && RoomSettings.page == SettingsPage.none;
     private property <bool> pointer-hides: root.room-shows && Watching.filled && Watching.resting && !Floating.menu-open && !Floating.dialog-open;
     changed pointer-hides => { Watching.hide-pointer(root.pointer-hides); }
+    // From the small picture to its room.
+    public function back-to-the-room() { root.go(root.in-room, SettingsPage.none); }
     private property <string> room-page: root.room-shows ? root.open : "";
     init => { Squares.in-room = root.room-page != ""; }
     changed room-page => {
@@ -276,6 +280,8 @@ export component AppWindow inherits Window {
     in property <WindowButton> bar-pointed;
     in property <bool> bar-pressed;
     out property <length> bar-height: Sizes.title-bar;
+    // Where the small picture is, in the window.
+    out property <TileAt> pip-at: pip.at;
     out property <length> bar-button: Sizes.window-button;
     // As far as its arrows go, in a window as big as they grow in.
     out property <length> bar-arrows: (Sizes.rail-away + Sizes.rail) * Sizes.app-most;
@@ -492,6 +498,17 @@ export component AppWindow inherits Window {
                 PageWave { z: 2; }
                 RailHint { z: 2; says: rail.says; bar: rail.x + rail.width; }
             }
+        }
+        pip := PictureInPicture {
+            width: 100%;
+            height: 100%;
+            visible: root.showing == Showing.app;
+            top: root.full-screen ? 0px : bar.height;
+            stops => {
+                Pip.close();
+                Sharing.stop();
+            }
+            gives-the-keyboard => { root.takes-the-keyboard(); }
         }
         Entrance {
             private property <bool> crashed: root.reason == Showing.crashed;

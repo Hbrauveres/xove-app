@@ -128,7 +128,7 @@ A window that uses any of these ends with `Above { }`, its last piece. It tells 
 - **LIVE is a neon sign** (`LiveSign`, `live-sign.svg`): red glass tubes on dark glass, each letter one line with a light middle, and a frame with a small gap. It's a picture and not text, so it's made for the size it's shown at. It springs up from nothing in a room that wasn't live, and flickers twice before it stays (`Motion.strike`, 0.9 s), as all the neon does.
 - **Someone goes live in two steps:** first the room goes to its place, with nothing else moving, and then a ring of squares leaves LIVE and crosses the card, the picture grows out of squares right behind it, and a ring leaves the room's dot in the bar at the same moment. One more stream in a live room is the same, and the others make room for it first. The ring is like an LED screen: five reds, brighter in its middle, no glow and no white.
 - **Rooms go live one at a time** (`Turns`): a second one waits, as it was, until the first is done. Two streams that arrive together in one room have one ring. After a while with no news from the API, everything is shown at once instead.
-- **Going to another page is a wave of squares** from where the press was, in the room's own colours, or the logo's red going Home. The new page is behind it. It takes away a copy of the page that was there, made once at the press, before anything moves: Slint can't cut a page in any shape. Another press during a wave starts the next one at once, over what was there. The bar and the title bar show the new page at once.
+- **Going to another page is a wave of squares** from where the press was, or from the small picture on its way back to the room, in the room's own colours, or the logo's red going Home. The new page is behind it. It takes away a copy of the page that was there, made once at the press, before anything moves: Slint can't cut a page in any shape. Another press during a wave starts the next one at once, over what was there. The bar and the title bar show the new page at once.
 - **Behind Home, and a room with nothing on its stage, there's cloth in squares,** grey and slow, also behind the bar. It fades out around the live cards, so nothing competes with them. It's drawn 30 times a second, only while it shows and the window is in use.
 - **Home and the bar are drawn once, and kept as a picture** until something in them changes (`cache-rendering-hint`; not during a ring, which only the graphics card knows moves), or the cloth would have it all drawn again each time it moves. Home also stays behind a room's page: making its cards again would hold up the way back.
 - **The ring and the cloth are drawn on the graphics card** (`Squares`, `scene/page.rs`, `page.wgsl`), as what's behind the first screens is. When Windows shows no animations, or without a graphics card, everything is just there. Without a card the processor draws the window (`drawn_by` in `app/src/window.rs`), only where something changed, and there's no cloth.
@@ -209,13 +209,29 @@ Its pieces are the app's own, in `app/ui/room/`. Their sizes are in `RoomSizes`.
 - **A small one can be dragged to the stage,** and a tile back to the row. Only the stage takes it, wherever the mouse is on it, and Escape puts back what's being dragged. So it does with the size of the one over the stage. What takes it says so before it's let go: in the row a place in dashes opens where it will be, the others move aside, and it lights up when the tile is over the row. When the streams are there too, only the place itself takes it.
 - **With nobody sharing** there's the logo asleep, over the same cloth as Home's. It's calm around the words or the card (`CalmAround`), and fades when a stream takes the stage.
 
+### Picture in picture
+
+What I was watching goes along, small, when I leave the room's page (`app/ui/pip.slint`). It comes only when I was watching already, and I stay in the room.
+
+- **Of several, the one I last watched or listened to goes along,** and the rest of my multiview is there when I'm back.
+- **It goes anywhere in the window and never past its edges,** 10 px from them. A drag moves it, and any corner pulls it: the opposite one stays, and its shape never changes. It's 360 px wide at first, between 233 and 800, and a tall one covers as much. Its place and size are kept, as parts of the window, so a smaller window keeps it inside. Escape puts back what's being dragged or pulled.
+- **A click on the picture does nothing,** so nobody leaves by accident.
+- **With the mouse or the keyboard on it, its controls show:** who it is, "Back to the room" in the middle, "Close" at the right, and the stage's own sound. My own share has "Stop sharing" there. "Close" only takes the picture away. It comes again the next time I leave the room's page.
+- **Their camera, or their screen, is over its corner,** with a button that swaps the two.
+- **Its row has everybody else who's live, one small one for each person,** as wide as the picture, above it, or under it when only there's room. Two to five of them fit, and the others wait in the room's own piles. The one that's chosen and the one it showed change places, so the row stays where it was. Those that don't fill it are on the picture's middle. When someone comes or goes they all glide to their new places by one clock, and while the picture changes its size they're on its middle in every frame. Its videos come only while it's looked at, and for 3 seconds more: until then each has its last picture.
+- **On its way from the stage only the picture travels,** in 0.35 s. The stage's buttons, small ones and camera are gone at once, also from the copy the page's wave takes away, and the picture's own come when it lands.
+- **Back on the stage nothing grows across the room.** The small one goes in squares, and the stream comes in squares where the stage is, from where the small one was. Then come its name, its buttons and its camera. The page's wave starts from the small one too, and stays ahead of the stream's squares (`along` in `scene/page.rs`), so nothing of the page before is left where they have been.
+- **When what it shows ends, the next one takes its place** in the ripple, and the last one goes in squares.
+- **Its keyboard:** Tab reaches it, Space and Enter go back to the room, the arrows move it, and + and - change its size. A screen reader has its size as a slider.
+- When Windows shows no animations all of it changes at once.
+
 ### A stream in squares
 
 What's drawn on the graphics card is in `scene/arrive.rs` and `arrive.wgsl`; how far along it is, in `streams/arrival.rs`.
 
 - **While it waits, a stream is still, even squares,** on the same lines as the cloth's. They never move by themselves. Without any colours of it yet they're nearly as dark as the room, and never grey.
 - **Once it runs, the squares grow into the picture,** in 0.9 s. Hidden waves decide which ones go first: they're only a map, and never seen.
-- **From one stream to another there's one ripple,** 0.38 s, from the small one that was pressed. There's always a picture: the small one, bigger, if the sharp one is late. Nobody waits for a flourish.
+- **From one stream to another there's one ripple,** 0.38 s, from the small one that was pressed. It can also come out of nothing, or go into it (`Nothing`), as the small picture does on its way back. There's always a picture: the small one, bigger, if the sharp one is late. Nobody waits for a flourish.
 - **One that's slow to come says so after a second,** over its squares, on dark glass: "Loading Bia's screen". One in a kind of video that this PC can't show says that instead: "Bia's screen can't be shown".
 - **The last one goes in squares too,** and only then come the words of an empty stage. In full screen, that's when it ends.
 - **When someone starts with nobody sharing, the cloth opens** where the stream will be, in the same waves.

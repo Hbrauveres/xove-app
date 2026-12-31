@@ -12,23 +12,41 @@ export component Video inherits Rectangle {
     in property <length> wide: self.width;
     // Its place is a little wider or taller than the usual shape, and a picture of that shape fills it.
     in property <bool> fills;
+    // It goes on from another piece that had this picture.
+    in property <bool> goes-on;
     // What shows between its squares. Under the stage's own the cloth has gone, and under a small one it's still there.
     in property <color> between: Colours.none;
     private property <float> shape: root.moving.shape > 0 ? root.moving.shape : 16 / 9;
     private property <bool> usual: root.fills && abs(root.shape * 9 / 16 - 1) < RoomSizes.usual-shape;
     // In squares, what's behind them shows between them, and the picture is in them once there's one.
     private property <bool> squared: root.moving.squares.width > 0;
+    // The first squares come as a frame is being drawn, and what draws them is made for the next one. A picture that was
+    // there already stays whole until then, or that frame would have nothing.
+    private property <bool> made;
+    private property <bool> in-squares: root.squared && (root.made || !root.goes-on);
+    changed squared => {
+        if !root.squared {
+            root.made = false;
+        }
+    }
     background: root.squared ? root.between : Colours.panel;
     border-radius: root.corner;
     // Its squares are drawn with round corners already. Clipped, the window would keep an old picture of them.
-    clip: !root.squared;
+    clip: !root.in-squares;
     if root.moving.shape > 0: FadesIn {
-        visible: !root.squared;
+        at-once: root.goes-on;
         width: root.usual ? max(root.width, root.height * root.shape) : min(root.width, root.height * root.shape);
         height: self.width / root.shape;
-        Image { width: 100%; height: 100%; source: root.moving.picture; image-fit: fill; }
+        Image {
+            width: 100%;
+            height: 100%;
+            opacity: root.in-squares ? 0 : 1;
+            source: root.moving.picture;
+            image-fit: fill;
+        }
     }
     if root.squared: Image {
+        init => { root.made = true; }
         // Point for point, or its squares would blur. Only while its place changes size does it stretch.
         private property <length> wide: self.source.width * 1phx;
         private property <length> tall: self.source.height * 1phx;
