@@ -736,7 +736,7 @@ pub mod tests {
             let (mut device, mut context) = (None, None);
             D3D11On12CreateDevice(
                 hal.raw_device(),
-                D3D11_CREATE_DEVICE_BGRA_SUPPORT.0 as u32,
+                D3D11_CREATE_DEVICE_BGRA_SUPPORT.0,
                 None,
                 Some(&[Some(hal.raw_queue().cast().unwrap())]),
                 0,
