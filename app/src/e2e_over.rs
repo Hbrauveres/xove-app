@@ -695,6 +695,32 @@ fn the_rooms_small_ones_stay_as_they_are_while_it_goes_and_comes() {
 }
 
 #[test]
+fn back_to_the_room_from_outside_the_page_before_goes_from_where_it_was() {
+    let Some((room, over, _)) = moving() else { return };
+    room.window.set_open("".into());
+    draws(&room, 1000);
+    room.window.invoke_elsewhere(true);
+    draws(&room, 1000);
+    let from = Rc::new(RefCell::new([0.0; 4]));
+    let (told, weak) = (from.clone(), room.window.as_weak());
+    room.window.on_choose_room(move |code| {
+        let window = weak.unwrap();
+        let TileAt { x, y, width, height } = Pip::get(&window).get_back_from();
+        *told.borrow_mut() = [x, y, width, height];
+        window.set_open(code);
+    });
+    let there = over.at();
+    over.pip().invoke_back();
+    assert!(near(*from.borrow(), there), "{from:?} {there:?}");
+    let inside = Pip::get(&room.window);
+    assert_eq!(inside.get_back_from().width, 0.0);
+    draws(&room, 60);
+    assert_eq!(inside.get_returns(), "BIA screen");
+    draws(&room, 1000);
+    assert!(!over.is_shown() && big(&room) == ["BIA screen"]);
+}
+
+#[test]
 fn choosing_another_while_its_out_is_the_ripple() {
     let Some((room, over, _)) = moving() else { return };
     press(&room.window, POPS);

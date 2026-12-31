@@ -348,10 +348,10 @@ impl Background {
     }
 
     /// Goes from the page that was `before` to the one that's there now, with a wave from this place in the window. False
-    /// without a graphics card.
-    pub fn wave(&self, before: Picture, from: [f32; 2], tones: [Color; 2]) -> bool {
+    /// without a graphics card. `along`: it goes before a stream on its way to the stage.
+    pub fn wave(&self, before: Picture, from: [f32; 2], tones: [Color; 2], along: bool) -> bool {
         if self.0.draws.get() {
-            *self.0.wave.borrow_mut() = Some(Wave::new(before, from, tones));
+            *self.0.wave.borrow_mut() = Some(Wave::new(before, from, tones, along));
             self.again();
         }
         self.0.draws.get()
@@ -516,9 +516,9 @@ macro_rules! background_of {
             },
         );
         let (waves, window) = (background.clone(), slint::ComponentHandle::as_weak($window));
-        Squares::get($window).on_start_wave(move |before, x, y, one, other| {
+        Squares::get($window).on_start_wave(move |before, x, y, one, other, along| {
             let Some(picture) = before.to_rgba8() else { return };
-            if waves.wave(picture, [x, y], [one, other])
+            if waves.wave(picture, [x, y], [one, other], along)
                 && let Some(window) = window.upgrade()
             {
                 // Its first picture comes in the same frame, before anything is drawn.

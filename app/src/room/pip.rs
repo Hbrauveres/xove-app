@@ -282,8 +282,15 @@ impl Inside {
             let Some(window) = this.0.window.upgrade() else {
                 return;
             };
+            let mine = this.holder(&window, is_over);
+            if mine.is_over() && this.is_seen_with(&window, &mine) {
+                // The page that's there goes from where this one is, as from inside.
+                let inside = Holder::Inside(window.clone_strong());
+                Pip::get(&window).set_back_from(tile_at(mine.place_in(&inside, mine.at())));
+            }
             // Its page first: from here it goes right to the stage.
             window.invoke_back_to_the_room();
+            Pip::get(&window).set_back_from(TileAt::default());
             if is_over {
                 this.pip_comes_in();
                 crate::window::come_forward(&window);
@@ -573,9 +580,7 @@ impl Inside {
         let (inside, out) = (Pip::get(window), state.pip.out());
         inside.set_comes_along(state.pip.comes_along());
         inside.set_out(out.is_some());
-        if !page_shows {
-            inside.set_returned(false);
-        } else if state.pip.comes_along() {
+        if page_shows && state.pip.comes_along() {
             self.makes_over();
         }
         let exits = page_shows && out == Some(Out::ByHand) && !state.way.elsewhere;
@@ -798,7 +803,6 @@ impl Inside {
                 if let Some(window) = this.0.window.upgrade() {
                     let state = &mut *this.0.state.borrow_mut();
                     this.stop_returning(&window, state);
-                    Pip::get(&window).set_returned(true);
                 }
             };
             self.0.pip.returns.start(TimerMode::SingleShot, RETURNS, ends);

@@ -500,14 +500,7 @@ export component AppWindow inherits Window {
                     width: 2 * Sizes.drags;
                     height: self.width;
                 }
-                // What's back on the stage is there already: the page before goes around it.
-                PageWave {
-                    z: 2;
-                    hole-x: Pip.stage.x;
-                    hole-y: Pip.stage.y;
-                    hole-wide: Pip.returned ? Pip.stage.width : 0px;
-                    hole-tall: Pip.returned ? Pip.stage.height : 0px;
-                }
+                PageWave { z: 2; }
                 RailHint { z: 2; says: rail.says; bar: rail.x + rail.width; }
             }
         }

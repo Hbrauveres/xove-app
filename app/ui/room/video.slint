@@ -12,6 +12,8 @@ export component Video inherits Rectangle {
     in property <length> wide: self.width;
     // Its place is a little wider or taller than the usual shape, and a picture of that shape fills it.
     in property <bool> fills;
+    // It goes on from another piece that had this picture.
+    in property <bool> goes-on;
     // What shows between its squares. Under the stage's own the cloth has gone, and under a small one it's still there.
     in property <color> between: Colours.none;
     private property <float> shape: root.moving.shape > 0 ? root.moving.shape : 16 / 9;
@@ -23,6 +25,7 @@ export component Video inherits Rectangle {
     // Its squares are drawn with round corners already. Clipped, the window would keep an old picture of them.
     clip: !root.squared;
     if root.moving.shape > 0: FadesIn {
+        at-once: root.goes-on;
         visible: !root.squared;
         width: root.usual ? max(root.width, root.height * root.shape) : min(root.width, root.height * root.shape);
         height: self.width / root.shape;
