@@ -156,7 +156,7 @@ impl Inside {
         let this = self.clone();
         pip.on_close(move || this.close_pip());
         let shown = window.as_weak();
-        pip.on_choose(move |id| {
+        pip.on_watch(move |id| {
             if let Some(window) = shown.upgrade() {
                 Watching::get(&window).invoke_pick(id);
             }

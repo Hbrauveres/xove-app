@@ -974,7 +974,7 @@ fn the_one_it_showed_comes_to_the_row_in_the_ripple() {
     let pip = Pip::get(&room.window);
     let squares = || pip.get_row_moving().row_data(0).unwrap().squares.size().width;
     assert_eq!((pip.get_row().row_count(), squares()), (1, 0));
-    pip.invoke_choose("LEO screen".into());
+    pip.invoke_watch("LEO screen".into());
     draws(&room, 120);
     assert_eq!(pip.get_row().row_data(0).unwrap().id, BIA);
     assert!(squares() > 0, "she's coming to his place");

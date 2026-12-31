@@ -82,7 +82,7 @@ export global Pip {
     callback sized();
     callback back();
     callback close();
-    callback choose(id: string);
+    callback watch(id: string);
 }
 
 // One of the row. A press puts it in the picture.
@@ -129,7 +129,7 @@ component Beside inherits Rectangle {
     }
     press := Press {
         corner: root.corner;
-        done => { Pip.choose(root.stream.id); }
+        done => { Pip.watch(root.stream.id); }
     }
 }
 
@@ -417,7 +417,7 @@ export component PictureInPicture inherits Rectangle {
                         icon-size: RoomSizes.pip-cam-icon;
                         icon: Icons.swap;
                         name: Pip.corner-camera ? @tr("Swap with the camera") : @tr("Swap with the screen");
-                        clicked => { Pip.choose(Pip.corner); }
+                        clicked => { Pip.watch(Pip.corner); }
                     }
                 }
             }
