@@ -76,6 +76,6 @@ export component MineMark inherits Rectangle {
             animate background { duration: Motion.touch; }
         }
     }
-    Hint { name: root.name; near: root.near; pressed: press.pressed; }
+    Hint { name: root.name; near: press.near; pressed: press.pressed; }
     press := Press { corner: RoomSizes.mark-corner * root.part; done => { root.clicked(); } }
 }

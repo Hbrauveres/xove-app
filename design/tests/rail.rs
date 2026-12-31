@@ -276,7 +276,7 @@ fn home_puts_each_room_in_the_part_that_says_what_happens_in_it() {
     assert!(open.top("Offline") < open.top("Open Sofa"));
     let who = |name| open.piece(name).accessible_description().unwrap();
     assert_eq!(who("Open Games"), "Someone is live. 3 people are here");
-    assert_eq!(who("Open Sofa"), "Nobody is here");
+    assert_eq!(who("Open Sofa"), "No one is here");
 
     // The stream ends, and then everyone leaves.
     open.window.get_rooms().set_row_data(1, games(3, false));

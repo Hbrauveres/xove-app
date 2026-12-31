@@ -1,6 +1,6 @@
 // A room's settings: their menu on the left, and General or Members.
-import { InvitesPage, NotRead } from "invites.slint";
-import { App, Body, Button, ButtonKind, Colours, Count, Entry, EntryKind, Face, Fades, Field, IconButton, IconButtonKind, Icons, Icon, ListRow, ListRows, Pill, Press, Problem, RailRoom, RoleChip, Scrolls, Sizes, Space, Stays, Toggle, Type, Words } from "@design";
+import { InviteRow, InvitesPage, NotRead } from "invites.slint";
+import { App, Body, Button, ButtonKind, Colours, Count, Entry, EntryKind, Face, Fades, Field, IconButton, IconButtonKind, Icons, Icon, ListRow, ListRows, Loading, LongName, Pill, Press, Problem, RailRoom, RoleChip, Scrolls, Sizes, Space, Stays, Toggle, Type, Words } from "@design";
 
 export enum SettingsPage { none, general, members, invites }
 
@@ -35,6 +35,8 @@ export global RoomSettings {
     in-out property <string> leaving;
     // Why they couldn't be read.
     in-out property <string> members-failed;
+    // They're being read.
+    in-out property <bool> reading;
     callback read-members();
     // Something about one of them is on its way.
     in-out property <string> busy-with;
@@ -86,7 +88,7 @@ component Side inherits Rectangle {
             VerticalLayout { alignment: center; IconButton { icon: Icons.chevron-left; name: @tr("Back to the room"); kind: IconButtonKind.plain; clicked => { root.back(); } } }
             VerticalLayout {
                 alignment: center;
-                Words { text: root.name; style: Type.sized(Type.field-strong, App.part); horizontal-alignment: left; overflow: elide; }
+                LongName { text: root.name; style: Type.sized(Type.field-strong, App.part); alone: true; }
                 Words { text: @tr("Room settings"); style: Type.sized(Type.small, App.part); color: Colours.text-muted; horizontal-alignment: left; }
             }
         }
@@ -186,7 +188,9 @@ component Members inherits VerticalLayout {
         Rectangle { width: Sizes.member-remove * App.part; }
     }
     Rectangle { height: Sizes.line; background: Colours.line; }
-    NotRead { text: RoomSettings.members-failed; above: Space.normal; again => { RoomSettings.read-members(); } }
+    NotRead { text: RoomSettings.members-failed; above: Space.normal; busy: RoomSettings.reading; again => { RoomSettings.read-members(); } }
+    // A room always has its owner.
+    Loading { waits: RoomSettings.members.length == 0 && RoomSettings.members-failed == ""; above: Space.normal; }
     list := ListRows {
         many: RoomSettings.members.length;
         tall: Sizes.member-row * App.part + Sizes.line;
@@ -196,6 +200,7 @@ component Members inherits VerticalLayout {
             leaves: one.leaves;
             accessible-role: groupbox;
             accessible-label: one.name;
+            accessible-description: one.tag + ". " + (one.owner ? @tr("Owner") : one.moderator ? @tr("Moderator") : @tr("Member")) + ". " + one.joined;
             HorizontalLayout {
                 height: Sizes.member-row * App.part;
                 HorizontalLayout {
@@ -204,7 +209,7 @@ component Members inherits VerticalLayout {
                     VerticalLayout { alignment: center; Face { name: one.name; initials: one.initials; picture: one.picture; part: App.part; } }
                     VerticalLayout {
                         alignment: center;
-                        Words { text: one.name; style: Type.sized(Type.field-strong, App.part); horizontal-alignment: left; overflow: elide; }
+                        LongName { text: one.name; style: Type.sized(Type.field-strong, App.part); alone: true; }
                         Words { text: one.tag; style: Type.sized(Type.code, App.part); color: Colours.text-muted; horizontal-alignment: left; }
                     }
                 }
@@ -293,6 +298,7 @@ export component RoomSettingsPage inherits Rectangle {
     callback goes(page: SettingsPage);
     callback back();
     callback asks(what: Asks, who: Member);
+    callback asks-to-revoke(invite: InviteRow);
     private property <Member> nobody;
     in property <bool> owner;
     // It keeps its page while it fades.
@@ -361,7 +367,7 @@ export component RoomSettingsPage inherits Rectangle {
             on: root.page == SettingsPage.invites;
             title: @tr("Invites");
             wide: beside.width;
-            if invites-page.there: InvitesPage { room: root.room; }
+            if invites-page.there: InvitesPage { room: root.room; asks-to-revoke(invite) => { root.asks-to-revoke(invite); } }
         }
     }
 }

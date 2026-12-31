@@ -27,6 +27,8 @@ export component Button inherits Rectangle {
     in property <bool> busy;
     private property <bool> does: root.busy && root.doing != "";
     in property <bool> off;
+    // What it waits for, while it's off and nothing else on the screen says it.
+    in property <string> why;
     in property <Pose> pose;
     out property <bool> has-focus: press.has-focus;
     out property <bool> near: press.pointed || press.ringed;
@@ -50,6 +52,7 @@ export component Button inherits Rectangle {
 
     accessible-role: button;
     accessible-label: root.does ? root.doing : root.name;
+    accessible-description: root.off ? root.why : "";
     accessible-enabled: !root.off;
     accessible-action-default => { press.act(); }
 
@@ -76,6 +79,7 @@ export component Button inherits Rectangle {
     before := Words { visible: false; text: root.text; style: root.style; }
     during := Words { visible: false; text: root.doing; style: root.style; }
 
+    Hint { name: root.off ? root.why : ""; near: press.near; }
     press := Press {
         off: root.off;
         pose: root.pose;
@@ -136,7 +140,7 @@ export component IconButton inherits Rectangle {
         color: root.kind == IconButtonKind.bad ? Colours.bad-words : Colours.text;
     }
 
-    Hint { name: root.name; near: press.pointed || press.ringed; pressed: press.pressed; }
+    Hint { name: root.name; near: press.near; pressed: press.pressed; }
     press := Press {
         off: root.off;
         pose: root.pose;
@@ -211,6 +215,7 @@ export component Dismiss inherits Rectangle {
         scale: press.scale;
     }
 
+    Hint { name: root.name; near: press.near; pressed: press.pressed; }
     press := Press {
         off: root.off;
         leaves-the-keyboard: root.leaves-the-keyboard;

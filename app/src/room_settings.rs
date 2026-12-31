@@ -1,6 +1,6 @@
 //! Making a room, and what its Owner changes in it: its name and picture, who can ask to join, and its people.
 use crate::{
-    AppWindow, Member as Row, NewRoom, RoomPicture, RoomSettings, Scene, SettingsPage,
+    AppWindow, Member as Row, NewRoom, RoomPicture, RoomSettings, Scene, SettingsPage, clock,
     join::{said, words},
     person::{initials, tag},
     pictures::{Pictures, Read},
@@ -8,10 +8,11 @@ use crate::{
     rooms,
     rows::{and_who_leaves, arrange, made_here},
 };
-use slint::{ComponentHandle, Global, ModelRc, SharedString, VecModel, Weak};
+use slint::{ComponentHandle, Global, ModelRc, SharedString, Timer, TimerMode, VecModel, Weak};
 use std::{
     cell::{Cell, RefCell},
     rc::Rc,
+    time::Duration,
 };
 use tokio::{
     runtime::Handle,
@@ -28,6 +29,7 @@ use xove_core::{
 use xove_design::ToastLine;
 
 const NOT_DONE: &str = "Couldn't reach Xovê. Try again.";
+const MINUTE: Duration = Duration::from_secs(60);
 const NO_MEMBERS: &str = "Couldn't load the members.";
 
 /// Everything here is on the window's thread. The API is asked on `work`.
@@ -101,7 +103,11 @@ fn settings(
         here.later(Settings::save);
     });
     let here = settings.clone();
-    screen.on_read_members(move || here.later(Settings::read_members));
+    screen.on_read_members(move || {
+        // Now, as above.
+        here.screen(|_, screen| screen.set_reading(true));
+        here.later(Settings::read_members);
+    });
     let here = settings.clone();
     screen.on_give(move |who, moderator| {
         let role = if moderator { Role::Moderator } else { Role::Member };
@@ -389,6 +395,7 @@ impl Settings {
 
     async fn read_members(self) {
         let (turn, room) = (self.next_turn(), self.room());
+        self.screen(|_, screen| screen.set_reading(true));
         let answer = self.ask(async move |api| api.members(&room).await).await;
         self.read(turn, answer);
     }
@@ -397,6 +404,7 @@ impl Settings {
         if turn != self.people.turn.get() {
             return;
         }
+        self.screen(|_, screen| screen.set_reading(false));
         match answer {
             Ok(all) => self.has_all(all),
             // Those that were read before stay.
@@ -410,7 +418,11 @@ impl Settings {
         F: Future<Output = Result<Option<Vec<Member>>, Problem>> + Send + 'static,
     {
         let (turn, room, opening) = (self.next_turn(), self.room(), self.openings.get());
-        self.screen(|_, screen| screen.set_busy_with(who.clone()));
+        self.screen(|_, screen| {
+            // An answer to whoever was reading them is dropped.
+            screen.set_reading(false);
+            screen.set_busy_with(who.clone());
+        });
         self.later(|here| async move {
             let asked = room.clone();
             let answer = here.ask(|api| what(api, asked, who.into())).await;
@@ -452,6 +464,7 @@ impl Settings {
         let mut faces = self.people.faces.borrow_mut();
         let shown = all.iter().filter_map(|one| one.picture.as_ref());
         faces.read(shown, &self.work, &self.api, &self.people.tell);
+        let ahead = clock::ahead();
         let row = |one: &Member| Row {
             code: one.code.as_str().into(),
             name: one.name.as_str().into(),
@@ -460,7 +473,7 @@ impl Settings {
             picture: faces.get(one.picture.as_ref()),
             owner: one.role == Role::Owner,
             moderator: one.role == Role::Moderator,
-            joined: since::until_now(one.since).into(),
+            joined: since::until_now(one.since, ahead).into(),
             leaves: false,
         };
         let window = self.window.upgrade();
@@ -472,6 +485,13 @@ impl Settings {
     async fn follow(self, mut read: mpsc::UnboundedReceiver<Read>) {
         let mut news = self.news.clone();
         let (mut link, mut members_news) = (Link::Connecting, 0);
+        // "5 minutes ago" is another number by then.
+        let (minutes, here) = (Timer::default(), self.clone());
+        minutes.start(TimerMode::Repeated, MINUTE, move || {
+            if here.open_room().is_some() {
+                here.show_all();
+            }
+        });
         loop {
             let now = news.borrow_and_update().clone();
             if now.link == Link::Live && link != Link::Live {

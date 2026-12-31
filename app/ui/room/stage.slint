@@ -1,6 +1,6 @@
 // The streams that play big: one on the stage, or all of them side by side. It's the same picture in both: going from
 // one to the other it glides to its new place.
-import { App, Colours, FadesIn, Icons, Initials, Keyboard, Motion, Press, Pressed, Sizes, Space, Squares, Stays, StreamAt, Type, Words } from "@design";
+import { App, Colours, FadesIn, Icons, Initials, Keyboard, LongName, Motion, Press, Pressed, Sizes, Space, Squares, Stays, StreamAt, Type, Words } from "@design";
 import { ShareTools, Sharing } from "../sharing.slint";
 import { BigStream, Moving, PersonAt, RoomSizes, TileAt, Watching } from "watching.slint";
 import { ExitFull, Glass, RoundButton, Sound, StreamSettings } from "controls.slint";
@@ -193,6 +193,7 @@ component Big inherits Placed {
     private property <bool> mine: !root.stream.camera && root.stream.code != "" && root.stream.code == Watching.me.code;
     private property <string> their: root.mine ? @tr("Your screen") : root.stream.camera ? @tr("{}'s camera", root.stream.name) : @tr("{}'s screen", root.stream.name);
     private property <length> corner: (Watching.filled && root.alone ? 0px : root.alone ? RoomSizes.stage-corner : RoomSizes.tile-corner) * root.part;
+    private property <bool> on-name;
     private property <float> tools: !Watching.looks && !root.stream.leaves && (root.awake || root.taken) ? 1 : 0;
     animate tools { duration: Motion.touch; }
 
@@ -216,8 +217,15 @@ component Big inherits Placed {
             }
         }
         double-clicked => { Watching.filled = !Watching.filled; }
-        changed mouse-x => { root.stirs(); }
-        changed mouse-y => { root.stirs(); }
+        changed mouse-x => { root.stirs(); self.look(); }
+        changed mouse-y => { root.stirs(); self.look(); }
+        changed has-hover => { self.look(); }
+        // The name is over it, and leaves the mouse to it.
+        function look() {
+            let x = self.at-x() - name.absolute-position.x;
+            let y = self.at-y() - top.absolute-position.y;
+            root.on-name = self.has-hover && x >= 0 && x < name.width && y >= 0 && y < top.height;
+        }
         moved => {
             if !root.alone && root.can-go && self.pressed && (abs(self.mouse-x - self.pressed-x) > Sizes.drags || abs(self.mouse-y - self.pressed-y) > Sizes.drags) {
                 root.can-go = false;
@@ -260,7 +268,7 @@ component Big inherits Placed {
             padding-right: RoomSizes.pill-in * root.part;
             spacing: Space.snug * root.part;
             if root.alone: VerticalLayout { alignment: center; Initials { part: root.part * RoomSizes.pill-face / RoomSizes.face; initials: root.stream.initials; picture: root.stream.face; } }
-            Words { text: root.stream.name; style: Type.sized(Type.field-strong, root.part); overflow: elide; }
+            name := LongName { text: root.stream.name; style: Type.sized(Type.field-strong, root.part); near: root.on-name && root.tools > 0; }
             if root.alone: Words { text: root.stream.live-for; style: Type.sized(Type.number, root.part); }
             if root.alone && root.stream.watching > 0: Words { text: @tr("{} watching", root.stream.watching); style: Type.sized(Type.field, root.part); color: Colours.text-mid; }
         }

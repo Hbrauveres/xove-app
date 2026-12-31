@@ -26,7 +26,8 @@ Every colour, text style, icon and small piece of the app is made once, in `desi
 | `colours.slint`, `colour-picker.slint` | A banner's colours: the row of each, its dot on the banner, their locks, and the picker |
 | `brands.slint` | The marks of the other networks, in the order of `Network::ALL` in `core/` |
 | `neon.slint` | Small neon signs: where else someone is (`NeonAccount`), and what they are in a room (`RoleLight`, `RoleSign`). Their drawings are in `ui/neon/`, each with its light in it |
-| `long-name.slint` | Someone's name, cut at about 20 characters or at its place (`LongName`). A cut one says itself whole over it |
+| `long-name.slint` | Someone's name, cut at about 20 characters or at its place (`LongName`), or only at its place for an email or a window's title (`whole-place`). A cut one says itself whole over it, with the mouse or the keyboard on what it's in, or with the mouse on it when it's in nothing (`alone`) |
+| `loading.slint` | What a list says while it's on its way, once half a second has passed (`Loading`) |
 | `scroll.slint` | What scrolls inside its own piece |
 | `marks.slint`, `faces.slint`, `typing.slint`, `logo.slint` | Chips, counts, badges and tags; people and rooms; "is typing"; the logo, its sign alone, and Xovê's name |
 | `copy.slint` | A button that copies some words, and says it did (`CopyButton`) |
@@ -55,7 +56,7 @@ The fonts are in `design/fonts/`, with their licences, and go inside the program
   | Pressed | Darker. A button, a check or a tag also dips and springs back, and a toggle's knob stretches. Words stay still: Slint cuts letters while they change size |
   | Reached with the keyboard | A 2 px white outline. **Only the keyboard brings it:** a click never does, not even in a field, and it goes when the mouse gets to a piece |
   | Being written in | A field stays lit |
-  | Off | Faded, and it doesn't react. In a menu only its colour is quieter, so it and its "Soon" are still read |
+  | Off | Faded, and it doesn't react. Its hint still shows, with what it waits for when nothing else on the screen says it (`why`): "Already added". In a menu only its colour is quieter, so it and its "Soon" are still read |
 
 - **Red means live,** and only that. The keyboard's outline is never red. Errors, a button that takes something away or stops it, the badge that counts what's waiting, and the window's × when pointed at have their own red, `bad`: dark enough for white words on it. Words and thin lines in red are `bad-words`, lighter, because `bad` is too dim to read over the dark.
 - **Nothing lags or stretches.** What's on screen keeps its size and its place while the window is resized. A window that falls behind has something to fix, not to hide.
@@ -299,7 +300,7 @@ The same grey cloth as behind Home (`cloth.wgsl`), in squares of 8 px. It moves 
 
 Tab goes through the pieces in reading order. Space and Enter press; the menu key and Shift + F10 do what the mouse's other button does; the arrows, Home and End move inside a choice or a list; Escape closes a list, a menu or a dialog, and the keyboard goes back to what opened it. Tab closes a menu, and stays inside a dialog. In what holds pieces of its own, as the colour picker, Tab goes through them (`free`), and only Escape or a click outside closes it.
 
-Every piece says what it is, its name and its state. The words and icons inside it are silent, so it's heard once. An icon button has no words, so it takes a `name`. The name also shows beside it (`Hint`, `HintView`) after half a second of the mouse at rest, or with the keyboard on it. A press puts it away. One of a list says whose it is, starting with its own words: "Remove" is heard as "Remove Rafa". The window's own buttons say so too: "Close window". A toggle tells Windows it's a button that's on or off, as Windows' own do: Slint's `switch` says the keyboard can't reach it. A dialog's explanation and each toast are said out loud when they appear.
+Every piece says what it is, its name and its state. The words and icons inside it are silent, so it's heard once. An icon button has no words, so it takes a `name`. The name also shows beside it (`Hint`, `HintView`) after half a second of the mouse at rest, or with the keyboard on it. A press puts it away. An option whose word alone doesn't explain it has a line about it, shown the same way but under it, so the label over the options is still read (`about`). In the folded people column, a face shows its name, unless their card opens there. A row says all that's written on it: whoever asks to join is heard with their message. One of a list says whose it is, starting with its own words: "Remove" is heard as "Remove Rafa". The window's own buttons say so too: "Close window". A toggle tells Windows it's a button that's on or off, as Windows' own do: Slint's `switch` says the keyboard can't reach it. A dialog's explanation and each toast are said out loud when they appear.
 
 ## Pieces that wait for their screen
 

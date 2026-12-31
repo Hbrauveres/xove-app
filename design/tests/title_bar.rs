@@ -228,3 +228,15 @@ fn its_arrows_are_at_the_left_and_only_answer_when_theres_somewhere_to_go() {
     assert_eq!(open.did(), ["back"]);
     assert_eq!(open.piece("Forward").accessible_enabled(), Some(false));
 }
+
+#[test]
+fn its_buttons_with_only_a_picture_say_their_names() {
+    let open = Open::new();
+    for name in ["Back", "Forward", "Settings"] {
+        let (at, size) = (open.piece(name).absolute_position(), open.piece(name).size());
+        let position = LogicalPosition::new(at.x + size.width / 2.0, at.y + size.height / 2.0);
+        open.send(WindowEvent::PointerMoved { position });
+        mock_elapsed_time(Duration::from_millis(600));
+        assert_eq!(open.window.get_hinted(), name);
+    }
+}

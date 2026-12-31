@@ -12,9 +12,9 @@ use xove_core::{
 };
 use xove_design::Picture;
 
-pub const TOO_BIG: &str = "An image can be up to 5 MB.";
-pub const NOT_A_PICTURE: &str = "That isn't a PNG, JPEG or WebP image.";
-pub const TOO_LARGE: &str = "That image is too large.";
+pub const TOO_BIG: &str = "A picture can be up to 5 MB.";
+pub const NOT_A_PICTURE: &str = "That isn't a PNG, JPEG or WebP picture.";
+pub const TOO_LARGE: &str = "That picture is too large.";
 pub const NOT_READ: &str = "That file can't be read.";
 /// A photo's short side, as it's shown: enough for the largest circle at the most zoom.
 const SHOWN: u32 = 1024;

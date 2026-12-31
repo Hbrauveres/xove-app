@@ -23,6 +23,8 @@ use std::{
     sync::{Arc, Mutex},
 };
 
+const LONG_TITLE: &str = "A window with a very long name that never fits in its card";
+
 async fn wait(millis: u64) {
     let (tell, told) = tokio::sync::oneshot::channel();
     Timer::single_shot(Duration::from_millis(millis), move || {
@@ -149,6 +151,12 @@ fn pictures_of_the_room() {
                 "corner-free",
                 "corner-away",
                 "folded",
+                "folded-me",
+                "share-off",
+                "picker",
+                "picker-title",
+                "picker-sharp",
+                "picker-loading",
                 "many",
                 "two",
                 "back",
@@ -194,6 +202,7 @@ fn pictures_of_the_room() {
                 "narrow",
                 "out",
                 "out-one",
+                "out-folded",
                 "out-empty",
                 "full",
                 "waiting",
@@ -304,7 +313,19 @@ fn pictures_of_the_room() {
                     watching.invoke_forget(format!("{code} screen").into());
                     watching.invoke_forget(format!("{code} camera").into());
                 }
-                watching.invoke_set_folded(name.ends_with("folded"));
+                watching.invoke_set_folded(name.contains("folded"));
+                let sharing = crate::Sharing::get(&window);
+                sharing.set_can(name != "share-off");
+                sharing.set_looked(name != "picker-loading");
+                let titles = [LONG_TITLE, "Elden Ring", "Spotify"];
+                let known = if name == "picker-loading" { 0 } else { 3 };
+                sharing.set_windows(ModelRc::new(VecModel::from_iter(
+                    titles.into_iter().take(known).map(|title| crate::Shareable {
+                        id: title.into(),
+                        name: title.into(),
+                        ..Default::default()
+                    }),
+                )));
                 watching.invoke_pick("BIA screen".into());
                 inside.show(&window, &now, &Pictures::default());
                 if from_outside {
@@ -430,6 +451,27 @@ fn pictures_of_the_room() {
                         }
                     }
                     "sharing" => press(&window, "Your share, menu"),
+                    "folded-me" | "out-folded" | "share-off" | "picker" | "picker-title" | "picker-sharp"
+                    | "picker-loading" => {
+                        if name.starts_with("picker") {
+                            crate::Sharing::get(&window).invoke_choose();
+                            wait(900).await;
+                        }
+                        let what = match name {
+                            "folded-me" => "Hugo, your menu",
+                            "out-folded" => "Davi",
+                            "share-off" => "Share my screen",
+                            "picker-title" => LONG_TITLE,
+                            "picker-sharp" => "Sharp",
+                            // Nothing is chosen, so it's off.
+                            _ => "Share",
+                        };
+                        let [x, y, across, down] = place(&window, what);
+                        let position = slint::LogicalPosition::new(x + across / 2.0, y + down / 2.0);
+                        window
+                            .window()
+                            .dispatch_event(WindowEvent::PointerMoved { position });
+                    }
                     "sound" | "small" | "small-sound" | "small-menu" => {
                         // Its buttons are only there once the mouse is on it.
                         if name == "small-sound" {
@@ -534,6 +576,9 @@ fn pictures_of_the_room() {
                     .unwrap()
                     .save(folder.join(format!("room-{name}-{size}.png")))
                     .unwrap();
+                if name.starts_with("picker") {
+                    press(&window, "Cancel");
+                }
                 if ["back", "lift", "over"].contains(&name) {
                     window.window().dispatch_event(WindowEvent::PointerReleased {
                         position: slint::LogicalPosition::new(0.0, 0.0),

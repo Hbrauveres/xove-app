@@ -689,3 +689,97 @@ fn my_shares_buttons_fade_out_when_my_screen_is_one_of_many() {
     let seen = leaves(&there, "Stop sharing");
     assert!(fades(&seen), "{seen:?}");
 }
+
+impl There {
+    /// What shows with the mouse at rest on it.
+    fn hint(&self, name: &str) -> String {
+        let piece = self.find(name).expect(name);
+        let (at, size) = (piece.absolute_position(), piece.size());
+        for position in [
+            LogicalPosition::new(2.0, 718.0),
+            LogicalPosition::new(at.x + size.width / 2.0, at.y + size.height / 2.0),
+        ] {
+            self.window
+                .window()
+                .dispatch_event(WindowEvent::PointerMoved { position });
+            settle();
+        }
+        let hint = crate::Hinting::get(&self.window);
+        if hint.get_on() {
+            hint.get_name().into()
+        } else {
+            String::new()
+        }
+    }
+}
+
+#[test]
+fn sharing_that_cant_start_says_why() {
+    let there = There::new();
+    let sharing = Sharing::get(&there.window);
+    sharing.set_can(false);
+    settle();
+    assert_eq!(there.hint("Share my screen"), "Waiting for the room's video");
+    sharing.set_can(true);
+    settle();
+    press(&there.window, "Share my screen");
+    settle();
+    assert!(there.says("Loading"), "nothing is known yet");
+    there.lists(0);
+    assert!(!there.says("Loading"));
+}
+
+#[test]
+fn the_picker_says_a_long_title_whole_and_what_smooth_and_sharp_are_for() {
+    let there = There::new();
+    press(&there.window, "Share my screen");
+    settle();
+    let long = "A window with a very long name that never fits in its card, however wide";
+    let one = Window {
+        id: WindowId(1),
+        title: long.into(),
+        program: String::new(),
+    };
+    there.desk.saw(&there.window, Seen::List(vec![one], vec![]));
+    settle();
+    assert_eq!(there.hint(long), long);
+    there.lists(1);
+    assert_eq!(there.hint("Window 1"), "", "it's whole already");
+    for word in ["Smooth", "Sharp"] {
+        let about = there.find(word).unwrap().accessible_description().unwrap();
+        assert!(!about.is_empty());
+        assert_eq!(there.hint(word), about.as_str());
+    }
+}
+
+#[test]
+fn what_smooth_and_sharp_are_for_hides_nothing_of_the_dialog() {
+    let there = There::new();
+    press(&there.window, "Share my screen");
+    settle();
+    there.lists(1);
+    for (width, height) in [(1280.0, 720.0), (1920.0, 1080.0)] {
+        there
+            .window
+            .window()
+            .set_size(slint::LogicalSize::new(width, height));
+        settle();
+        for word in ["Smooth", "Sharp"] {
+            assert_ne!(there.hint(word), "");
+            let hint = ElementHandle::find_by_element_type_name(&there.window, "HintView")
+                .find(|view| view.computed_opacity() > 0.0)
+                .unwrap();
+            let (at, size) = (hint.absolute_position(), hint.size());
+            // Their label is over them.
+            for name in ["Smooth", "Sharp", "Cancel", "Share"] {
+                let piece = there.find(name).unwrap();
+                let (its, side) = (piece.absolute_position(), piece.size());
+                let beside = at.x + size.width <= its.x || at.x >= its.x + side.width;
+                let under = at.y >= its.y + side.height;
+                let foot = ["Cancel", "Share"].contains(&name);
+                let over = at.y + size.height <= its.y;
+                assert!(under || (foot && (beside || over)), "{word}'s is over {name}");
+            }
+        }
+    }
+}

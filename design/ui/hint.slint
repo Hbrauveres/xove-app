@@ -4,8 +4,9 @@ import { Floating } from "floating-state.slint";
 import { Keyboard } from "press.slint";
 import { Words } from "words.slint";
 
-// Where it shows. `right`: beside it, for what has something over it. `whole`: over a name that's cut, with an arrow to it.
-export enum HintAt { above, right, whole }
+// Where it shows. `right`: beside it, for what has something over it. `below`: for what has its label over it.
+// `whole`: over a name that's cut, with an arrow to it.
+export enum HintAt { above, below, right, whole }
 
 // The name of the button that's pointed at, for the ones with only an icon.
 export global Hinting {
@@ -69,16 +70,19 @@ export component Hint inherits Rectangle {
     }
 }
 
-// Every window has one, and every dialog: over everything, above the button, or under it with no room there.
+// Every window has one, every dialog and every menu: over everything, above the button, or under it with no room there.
 export component HintView inherits Rectangle {
-    private property <bool> on: Hinting.on && Hinting.name != "" && !Floating.menu-open;
+    // It's in what's open, and not under it.
+    in property <bool> in-menu;
+    private property <bool> on: Hinting.on && Hinting.name != "" && (root.in-menu || !Floating.menu-open);
     private property <int> seen;
     private property <float> shown: root.on ? 1 : 0;
     animate shown { duration: Motion.touch; }
     private property <bool> right: Hinting.at == HintAt.right;
     private property <bool> whole: Hinting.at == HintAt.whole;
     private property <length> away: (root.whole ? Space.small + Space.hair : Space.small) * App.part;
-    private property <bool> above: Hinting.top - self.height - root.away >= Sizes.title-bar;
+    private property <bool> fits-below: Hinting.bottom + root.away + self.height <= Floating.height;
+    private property <bool> above: Hinting.top - self.height - root.away >= Sizes.title-bar && !(Hinting.at == HintAt.below && root.fits-below);
     // It comes up out of what it says.
     private property <float> popped: root.on ? 1 : Sizes.pops-from;
     animate popped { duration: Motion.arrive; easing: Motion.pops-way; }

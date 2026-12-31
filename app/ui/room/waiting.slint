@@ -1,6 +1,6 @@
 // What the stage says while nothing plays on it: who is live before I go in, the queue, the seat that's held for me, and
 // that nobody shares. It has no panel: the squares of the stream, or the cloth, make room for it.
-import { App, Button, ButtonKind, CalmAround, Colours, FadesIn, Icon, Icons, Logo, Motion, Problem, Sizes, Space, Type, Words } from "@design";
+import { App, Button, ButtonKind, CalmAround, Colours, FadesIn, Hint, HintAt, Icon, Icons, Logo, Motion, Problem, Sizes, Space, Type, Words } from "@design";
 import { ShareButton, Sharing, SharingStand } from "../sharing.slint";
 import { HeldRing, LiveFaces, QueueLine } from "marks.slint";
 import { RoomSizes, StageSays, Watching } from "watching.slint";
@@ -53,6 +53,10 @@ component Changes inherits Rectangle {
         text: root.other;
         style: Type.sized(root.title ? Type.stage-title : Type.stage-line, root.part);
     }
+    // One that's cut says itself whole, as a long name does.
+    private property <bool> cut: (root.on-other ? second.preferred-width : first.preferred-width) > root.most;
+    over := TouchArea { enabled: root.cut; }
+    Hint { name: root.cut ? root.text : ""; at: HintAt.whole; near: over.has-hover; }
 }
 
 component StageButton inherits Button {

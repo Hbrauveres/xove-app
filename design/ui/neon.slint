@@ -61,7 +61,7 @@ export component NeonAccount inherits Rectangle {
         opacity: press.pressed ? Colours.neon-pressed : press.pointed || press.ringed ? Colours.neon-pointed : 0;
         animate opacity { duration: Motion.glide; easing: ease-out; }
     }
-    Hint { name: root.handle; near: press.pointed || press.ringed; pressed: press.pressed; }
+    Hint { name: root.handle; near: press.near; pressed: press.pressed; }
     press := Press { corner: Sizes.neon-corner * App.part; alone: root.alone; done => { root.clicked(); } }
 }
 
@@ -154,7 +154,7 @@ export component RoleLight inherits Rectangle {
         accessible-action-default => { press.act(); }
         Body { border-radius: Space.tiny * root.part; background: Colours.shade(Colours.clear-shades, press.pointed, press.pressed); }
         Icon { shape: Icons.close; size: Sizes.role-light-mark * root.part; line: Sizes.neon-mark-line; color: press.pointed ? Colours.text : Colours.text-mid; }
-        Hint { name: @tr("Remove role"); at: HintAt.right; near: press.pointed || press.ringed; pressed: press.pressed; }
+        Hint { name: @tr("Remove role"); at: HintAt.right; near: press.near; pressed: press.pressed; }
         press := Press { off: root.off; alone: root.alone; corner: Space.tiny * root.part; done => { root.taken(); } }
     }
 }

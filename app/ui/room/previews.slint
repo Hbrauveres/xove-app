@@ -1,5 +1,5 @@
 // Under the stage: a small picture of every stream, to put on the stage, or beside what's there.
-import { App, Colours, Dashes, FadesIn, Hint, Icon, Icons, Initials, Keyboard, Motion, Press, Pressed, Sizes, Space, Type, Words } from "@design";
+import { App, Colours, Dashes, FadesIn, Hint, Icon, Icons, Initials, Keyboard, LongName, Motion, Press, Pressed, Sizes, Space, Type, Words } from "@design";
 import { Moving, PersonAt, RoomSizes, RowPlace, SmallStream, StageSpace, TileAt, Watching } from "watching.slint";
 import { MineMark } from "next.slint";
 import { FullMark, Glass, RoundButton, Sound, StreamSettings } from "controls.slint";
@@ -114,7 +114,7 @@ component Small inherits Rectangle {
                 padding-right: Space.snug * root.part;
                 spacing: Space.small * root.part;
                 VerticalLayout { alignment: center; Initials { part: root.part * Sizes.face-tiny / Sizes.face; initials: root.stream.initials; picture: root.stream.face; } }
-                Words { text: root.stream.name; style: Type.sized(Type.badge, root.part); overflow: elide; }
+                LongName { text: root.stream.name; style: Type.sized(Type.badge, root.part); near: press.near && !press.moving; pressed: press.pressed; }
                 Words { text: root.stream.camera ? @tr("camera") : @tr("screen"); style: Type.sized(Type.badge, root.part); color: Colours.text-mid; }
             }
         }
@@ -385,7 +385,7 @@ component ViewButton inherits Rectangle {
     accessible-action-default => { press.act(); }
     Rectangle { border-radius: root.border-radius; background: Colours.shade(root.on ? Colours.veil-shades : Colours.clear-shades, press.pointed, press.pressed); animate background { duration: Motion.touch; } }
     Icon { shape: root.many ? Icons.tiles : Icons.theatre; size: Sizes.icon * App.part; color: root.on ? Colours.text : Colours.text-muted; transform-scale: press.scale; }
-    Hint { name: root.name; near: press.pointed || press.ringed; pressed: press.pressed; }
+    Hint { name: root.name; near: press.near; pressed: press.pressed; }
     press := Press { corner: root.border-radius; done => {
             // Two quick clicks are one: the second would forget which ones are mine.
             if Pressed.again {
@@ -435,7 +435,7 @@ component Beside inherits Rectangle {
     accessible-action-default => { press.act(); }
     background: Colours.shade(Colours.clear-shades, press.pointed || root.open, press.pressed);
     animate background { duration: Motion.touch; }
-    Hint { name: root.name; near: press.pointed || press.ringed; pressed: press.pressed; }
+    Hint { name: root.name; near: press.near; pressed: press.pressed; }
     press := Press { corner: root.border-radius; done => { root.clicked(); } }
     @children
 }
