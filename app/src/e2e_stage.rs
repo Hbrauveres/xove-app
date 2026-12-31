@@ -27,7 +27,7 @@ fn room(streams: &str, people: &[&str]) -> Watched {
 
 fn many(streams: &str, people: &[&str]) -> Watched {
     let room = room(streams, people);
-    press(&room.window, "Multi-view: every stream");
+    press(&room.window, "Multiview");
     settle();
     room
 }
@@ -350,7 +350,7 @@ fn the_mouse_leaving_the_window_mid_drag_changes_nothing() {
 #[test]
 fn the_controls_still_leave_after_one_was_taken_out_with_its_button() {
     let room = many(ALL, &PEOPLE);
-    click(&room, of(&room, "Take Leo's camera out of multi-view"));
+    click(&room, of(&room, "Take Leo's camera out of multiview"));
     settle();
     assert_eq!(big(&room).len(), 2);
     goes(&room, of(&room, "Bia's screen"));
@@ -653,7 +653,7 @@ fn the_keyboard_isnt_lost_when_it_fills_the_screen_and_comes_back() {
 #[test]
 fn the_keyboard_isnt_lost_when_it_takes_one_out() {
     let room = many(ALL, &PEOPLE);
-    let out = "Take Leo's camera out of multi-view";
+    let out = "Take Leo's camera out of multiview";
     assert!(tab_to(&room, out));
     key(&room, Key::Return);
     assert_eq!(big(&room).len(), 2);
@@ -674,16 +674,16 @@ fn the_keyboard_goes_on_from_the_stream_that_took_the_place() {
         let add = if big(&room).len() == 1 {
             format!("Watch {left} side by side with the stage")
         } else {
-            format!("Add {left} to multi-view")
+            format!("Add {left} to multiview")
         };
         assert!(tab_to(&room, &add));
         key(&room, Key::Return);
     }
     assert_eq!(big(&room).len(), 3);
-    assert!(is_on(&room, "Take Rafa's screen out of multi-view"));
+    assert!(is_on(&room, "Take Rafa's screen out of multiview"));
     // Also when it ends by itself.
     room.show(&now("LEO camera,BIA screen", &PEOPLE));
-    assert!(is_on(&room, "Take Bia's screen out of multi-view"));
+    assert!(is_on(&room, "Take Bia's screen out of multiview"));
 }
 
 #[test]
@@ -707,7 +707,7 @@ fn space_after_a_click_that_took_one_out_does_nothing_to_another() {
     settle();
     goes(&room, of(&room, "Leo's camera"));
     settle();
-    click(&room, of(&room, "Take Leo's camera out of multi-view"));
+    click(&room, of(&room, "Take Leo's camera out of multiview"));
     settle();
     assert_eq!(big(&room), ["BIA screen", "RAFA screen"]);
     assert_eq!(ring(&room.window), None);
@@ -749,10 +749,10 @@ fn escape_leaves_full_screen_after_the_keyboard_took_one_out_there() {
     let room = many(ALL, &PEOPLE);
     press(&room.window, "Full screen");
     settle();
-    let out = "Take Leo's camera out of multi-view";
+    let out = "Take Leo's camera out of multiview";
     assert!(tab_to(&room, out));
     key(&room, Key::Return);
-    assert!(is_on(&room, "Take Rafa's screen out of multi-view"));
+    assert!(is_on(&room, "Take Rafa's screen out of multiview"));
     key(&room, Key::Escape);
     assert!(!room.window.get_filled());
 }
@@ -771,7 +771,7 @@ fn the_keyboard_reaches_every_control_of_the_stage_and_the_row() {
         "Turn Leo's sound on",
         "Watch Leo's camera side by side with the stage",
         "One stream",
-        "Multi-view: every stream",
+        "Multiview",
         "Stream settings",
         "Full screen",
     ];
@@ -972,7 +972,7 @@ fn one_that_stops_and_starts_at_once_is_there_once() {
 fn someone_impatient_who_changes_view_again_and_again_ends_where_they_pressed_last() {
     let room = room(ALL, &PEOPLE);
     Squares::get(&room.window).set_plain(false);
-    let (one, all) = ("One stream", "Multi-view: every stream");
+    let (one, all) = ("One stream", "Multiview");
     for view in [all, one, all, one, all, one] {
         press(&room.window, view);
         mock_elapsed_time(Duration::from_millis(40));
@@ -999,7 +999,7 @@ fn multi_view_pressed_again_changes_nothing_i_hear() {
     up(&room, to, LEFT);
     settle();
     let heard = room.heard();
-    press(&room.window, "Multi-view: every stream");
+    press(&room.window, "Multiview");
     settle();
     assert_eq!(room.heard(), heard);
 }
@@ -1087,7 +1087,7 @@ fn what_is_downloaded_is_as_big_as_it_shows_in_each_layout() {
     press(&room.window, "Minimize");
     settle();
     assert_eq!(room.sizes().len(), 2, "folded, nobody downloads it");
-    press(&room.window, "Multi-view: every stream");
+    press(&room.window, "Multiview");
     settle();
     let sizes = room.sizes();
     assert!(sizes.len() == 4 && sizes.iter().all(|(_, big, _)| *big));
@@ -1305,7 +1305,7 @@ fn the_quality_is_chosen_in_the_settings_and_goes_with_every_stream() {
         "Watch Leo's camera"
             .replace("Watch ", "Take ")
             .as_str()
-            .replace("camera", "camera out of multi-view")
+            .replace("camera", "camera out of multiview")
             .as_str(),
     );
     settle();
@@ -1329,7 +1329,7 @@ fn with_animations_on_the_controls_and_the_places_end_right() {
     set_motion_preference(MotionPreference::NoPreference);
     let watching = Watching::get(&room.window);
     let before = place(&room.window, "Watch Leo's camera");
-    press(&room.window, "Multi-view: every stream");
+    press(&room.window, "Multiview");
     for _ in 0..10 {
         mock_elapsed_time(Duration::from_millis(16));
         slint::platform::update_timers_and_animations();
@@ -1526,13 +1526,13 @@ fn ctrl_and_an_arrow_change_the_places_of_two_streams() {
     let room = many(ALL, &PEOPLE);
     let across = |who: &str| place(&room.window, who)[..2].to_vec();
     let (bia, leo) = (across("Bia's screen"), across("Leo's camera"));
-    assert!(tab_to(&room, "Take Bia's screen out of multi-view"));
+    assert!(tab_to(&room, "Take Bia's screen out of multiview"));
     with_ctrl(&room, Key::LeftArrow);
     assert_eq!(across("Bia's screen"), bia, "it's the first already");
     with_ctrl(&room, Key::RightArrow);
     assert_eq!((across("Leo's camera"), across("Bia's screen")), (bia, leo));
     assert!(
-        is_on(&room, "Take Bia's screen out of multi-view"),
+        is_on(&room, "Take Bia's screen out of multiview"),
         "it goes along"
     );
     with_ctrl(&room, Key::LeftArrow);

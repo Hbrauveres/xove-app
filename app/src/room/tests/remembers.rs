@@ -3,8 +3,10 @@ use super::*;
 
 const PEOPLE: [&str; 5] = ["BIA", "LEO", "RAFA", "GIL", "NINA"];
 const FIVE: &str = "BIA screen,LEO screen,RAFA screen,GIL screen,NINA camera";
-const MANY: &str = "Multi-view: every stream";
-const MINE: &str = "Multi-view: my streams";
+/// From one stream: mine, or everyone's when I chose none.
+const MANY: &str = "Multiview";
+/// Pressed again, with some left in the row.
+const ALL: &str = "Show all streams";
 
 fn five() -> Watched {
     let room = Watched::new();
@@ -29,6 +31,10 @@ fn chosen() -> Watched {
 fn drop_on_stage(room: &Watched, what: &str) {
     drag(&room.window, what, [700.0, 300.0]);
     settle();
+}
+
+fn brings_all(room: &Watched) -> bool {
+    Watching::get(&room.window).get_next_is_all()
 }
 
 fn presses(room: &Watched, what: &str) {
@@ -85,15 +91,15 @@ fn click(room: &Watched, what: &str) {
 #[test]
 fn a_click_on_one_of_many_watches_it_alone_and_the_button_brings_mine_back() {
     let room = chosen();
-    presses(&room, MINE);
+    presses(&room, MANY);
     assert_eq!(stage(&room), ["BIA screen", "RAFA screen", "NINA camera"]);
     click(&room, "Rafa's screen");
     assert_eq!(stage(&room), ["RAFA screen"]);
     press(&room.window, "Watch Gil's screen");
     settle();
-    presses(&room, MINE);
-    assert_eq!(stage(&room), ["BIA screen", "RAFA screen", "NINA camera"]);
     presses(&room, MANY);
+    assert_eq!(stage(&room), ["BIA screen", "RAFA screen", "NINA camera"]);
+    presses(&room, ALL);
     assert_eq!(stage(&room).len(), 5, "pressed again, everyone");
 }
 
@@ -110,7 +116,7 @@ fn dropped_on_one_thats_alone_its_those_two_and_both_ways_of_undoing_work() {
     keys(&room, &[slint::platform::Key::Control], "y");
     assert_eq!(stage(&room), ["BIA screen", "NINA camera"]);
     undo(&room);
-    presses(&room, MINE);
+    presses(&room, MANY);
     assert_eq!(
         stage(&room),
         ["BIA screen", "RAFA screen", "NINA camera"],
@@ -152,22 +158,22 @@ fn the_mark_is_on_mine_and_takes_one_out() {
     let room = chosen();
     let marks = |room: &Watched| {
         ["Rafa's screen", "Nina's camera", "Leo's screen", "Gil's screen"]
-            .map(|one| room.says(&format!("Take {one} out of multi-view")))
+            .map(|one| room.says(&format!("Take {one} out of multiview")))
     };
     away(&room.window);
     assert_eq!(marks(&room), [true, true, false, false]);
-    presses(&room, "Take Rafa's screen out of multi-view");
+    presses(&room, "Take Rafa's screen out of multiview");
     assert_eq!(
         (stage(&room), marks(&room)),
         (vec!["BIA screen".into()], [false, true, false, false])
     );
-    presses(&room, "Take Nina's camera out of multi-view");
+    presses(&room, "Take Nina's camera out of multiview");
     assert_eq!(marks(&room), [false; 4]);
-    assert!(room.says(MANY), "there's nothing of mine");
+    assert!(brings_all(&room), "there's nothing of mine");
     undo(&room);
     assert_eq!(marks(&room), [false, true, false, false]);
     // Side by side, what's in the row isn't in it.
-    presses(&room, MINE);
+    presses(&room, MANY);
     let small = Watching::get(&room.window).get_small();
     assert!(small.iter().all(|row| row.marked.is_empty()));
 }
@@ -185,7 +191,7 @@ fn the_button_of_a_small_one_begins_a_new_one_beside_a_stranger() {
 fn beside_one_of_mine_all_of_mine_shows_with_it() {
     let room = chosen();
     point_at(&room.window, "Watch Gil's screen");
-    presses(&room, "Add Gil's screen to multi-view");
+    presses(&room, "Add Gil's screen to multiview");
     assert_eq!(
         stage(&room),
         ["BIA screen", "RAFA screen", "NINA camera", "GIL screen"]
@@ -200,13 +206,13 @@ fn the_mouse_on_the_button_shows_who_goes_where_and_they_go_there() {
         piece.is_some_and(|piece| piece.computed_opacity() > 0.9)
     };
     let names = ["Bia", "Rafa", "Nina"].map(|name| format!("{name} goes here"));
-    for button in [MINE, MANY] {
+    for button in [MANY, ALL] {
         assert!(!shows(&names[0]));
         point_at(&room.window, button);
         settle();
         settle();
         assert!(names.iter().all(|name| shows(name)), "{button}");
-        assert_eq!(shows("Gil goes here"), button == MANY);
+        assert_eq!(shows("Gil goes here"), button == ALL);
         let said = names.clone().map(|name| place(&room.window, &name));
         press(&room.window, button);
         settle();
@@ -227,7 +233,7 @@ fn the_mouse_on_the_button_shows_who_goes_where_and_they_go_there() {
 #[test]
 fn it_only_passes_over_the_button_and_nothing_shows() {
     let room = chosen();
-    let [x, y, wide, tall] = place(&room.window, MINE);
+    let [x, y, wide, tall] = place(&room.window, MANY);
     let position = slint::LogicalPosition::new(x + wide / 2.0, y + tall / 2.0);
     room.window
         .window()
@@ -267,11 +273,11 @@ fn mine_is_there_when_xove_opens_again_and_only_in_that_room() {
         assert_eq!(stage(&room), ["BIA screen"], "it begins with one");
         undo(&room);
         assert_eq!(stage(&room), ["BIA screen"], "that was another time");
-        presses(&room, MINE);
-        assert_eq!(stage(&room), ["NINA camera", "RAFA screen", "BIA screen"]);
         presses(&room, MANY);
+        assert_eq!(stage(&room), ["NINA camera", "RAFA screen", "BIA screen"]);
+        presses(&room, ALL);
     });
-    opens(|room| assert!(room.says(MANY), "everyone from now on"));
+    opens(|room| assert!(brings_all(&room), "everyone from now on"));
 }
 
 #[test]
@@ -283,7 +289,7 @@ fn mine_waits_while_im_out_of_the_room_and_what_i_did_there_cant_be_undone() {
     room.show(&now(FIVE, &PEOPLE));
     undo(&room);
     assert_eq!(stage(&room), ["BIA screen"]);
-    presses(&room, MINE);
+    presses(&room, MANY);
     assert_eq!(stage(&room), ["BIA screen", "RAFA screen", "NINA camera"]);
 }
 
@@ -295,7 +301,7 @@ fn undo_leaves_the_keyboard_on_the_stage() {
         keys(&room, &[], &SharedString::from(slint::platform::Key::Tab));
     }
     drop_on_stage(&room, "Watch Gil's screen");
-    press(&room.window, "Take Gil's screen out of multi-view");
+    press(&room.window, "Take Gil's screen out of multiview");
     settle();
     undo(&room);
     undo(&room);
@@ -354,7 +360,7 @@ fn two_quick_clicks_at_the_foot_of_one_fill_the_screen_with_it_and_not_with_a_sm
 #[test]
 fn a_click_alone_leaves_nothing_over_the_page() {
     let room = chosen();
-    presses(&room, MINE);
+    presses(&room, MANY);
     click(&room, "Rafa's screen");
     settle();
     assert!(!Watching::get(&room.window).get_clicked() && !room.window.get_filled());
@@ -363,7 +369,7 @@ fn a_click_alone_leaves_nothing_over_the_page() {
 #[test]
 fn two_quick_clicks_on_the_button_bring_mine_and_forget_nothing() {
     let room = chosen();
-    twice(&room, middle(&room, MINE));
+    twice(&room, middle(&room, MANY));
     assert_eq!(stage(&room), ["BIA screen", "RAFA screen", "NINA camera"]);
 }
 
@@ -398,8 +404,8 @@ fn someone_with_one_of_two_in_mine_can_have_the_other_added() {
         ("LEO screen", "LEO camera")
     );
     point_at(&room.window, "Watch Leo's screen");
-    assert!(room.says("Take Leo's screen out of multi-view"));
-    presses(&room, "Add Leo's camera to multi-view");
+    assert!(room.says("Take Leo's screen out of multiview"));
+    presses(&room, "Add Leo's camera to multiview");
     assert_eq!(stage(&room), ["BIA screen", "LEO screen", "LEO camera"]);
 }
 
@@ -462,4 +468,35 @@ fn the_box_for_one_taken_back_is_beside_the_small_ones_and_never_over_them() {
             run.join().unwrap();
         }
     }
+}
+
+#[test]
+fn the_multiview_button_says_what_its_press_brings() {
+    let hint = |room: &Watched, name: &str| {
+        point_at(&room.window, "One stream");
+        settle();
+        point_at(&room.window, name);
+        settle();
+        settle();
+        crate::Hinting::get(&room.window).get_name().to_string()
+    };
+    // From one stream, to mine.
+    let room = chosen();
+    assert!(!brings_all(&room));
+    assert_eq!(hint(&room, MANY), MANY);
+    assert!(!room.says(ALL));
+    // Mine, with others left in the row.
+    presses(&room, MANY);
+    assert_eq!(hint(&room, ALL), ALL);
+    assert!(!room.says(MANY));
+    // Nobody is left out.
+    presses(&room, ALL);
+    assert_eq!(hint(&room, MANY), MANY);
+    assert!(!room.says(ALL));
+}
+
+#[test]
+fn from_one_stream_to_everyones_the_button_says_multiview_too() {
+    let room = five();
+    assert!(brings_all(&room) && room.says(MANY) && !room.says(ALL));
 }

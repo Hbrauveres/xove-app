@@ -23,6 +23,8 @@ export component RoundButton inherits Rectangle {
     in property <bool> bad;
     in property <bool> edge;
     in property <bool> off;
+    // What it waits for, while it's off.
+    in property <string> why;
     // The mouse or the keyboard is on it.
     out property <bool> near: press.pointed || press.ringed;
     out property <bool> has-focus: press.has-focus;
@@ -34,6 +36,7 @@ export component RoundButton inherits Rectangle {
     forward-focus: press;
     accessible-role: button;
     accessible-label: root.name;
+    accessible-description: root.off ? root.why : "";
     accessible-enabled: !root.off;
     accessible-checkable: root.can-be-on;
     accessible-checked: root.on;
@@ -53,7 +56,7 @@ export component RoundButton inherits Rectangle {
     }
     opacity: root.off ? Sizes.off : 1;
     animate opacity { duration: Motion.touch; }
-    Hint { name: root.name; near: root.near; pressed: press.pressed; }
+    Hint { name: root.off && root.why != "" ? root.why : root.name; near: press.near; pressed: press.pressed; }
     press := Press { corner: root.border-radius; off: root.off; done => { root.clicked(); } }
 }
 

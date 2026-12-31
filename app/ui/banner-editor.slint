@@ -109,7 +109,7 @@ export component PlaceBanner inherits VerticalLayout {
                     opacity: placer.dragging ? 0 : 1;
                     animate opacity { duration: Motion.touch; }
                     hint := Words {
-                        text: root.filled ? @tr("Click and drag to adjust") : PictureEditor.busy ? @tr("Loading") : @tr("No image yet");
+                        text: root.filled ? @tr("Click and drag to adjust") : PictureEditor.busy ? @tr("Loading") : @tr("No picture yet");
                         style: Type.sized(Type.column-note, root.part);
                         accessible-role: AccessibleRole.text;
                         accessible-label: self.text;
@@ -129,7 +129,7 @@ export component PlaceBanner inherits VerticalLayout {
     Rectangle { height: Sizes.column-banner-gap * root.part; }
     Tabs {
         name: @tr("What the banner shows");
-        options: [@tr("Colours"), @tr("Image")];
+        options: [@tr("Colours"), @tr("Picture")];
         chosen: root.on-image ? 1 : 0;
         off: !root.free;
         asks(index) => { BannerEditor.show-tab(index == 0 ? BannerTab.colours : BannerTab.image); }

@@ -2,23 +2,49 @@ import { Hint, HintAt } from "hint.slint";
 import { Colours, TextStyle, Type } from "tokens.slint";
 import { Words } from "words.slint";
 
-// Someone's name, never wider than about 20 characters or than its place. One that's cut says itself whole, over it.
+// The name of someone or of a room, never wider than about 20 characters or than its place. One that's cut says itself
+// whole, over it.
 export component LongName inherits Rectangle {
     in property <string> text;
     in property <TextStyle> style: Type.text;
     in property <color> ink: Colours.text;
+    in property <TextHorizontalAlignment> horizontal-alignment: left;
+    // As long as its place, for what isn't a name: an email, or a window's title.
+    in property <bool> whole-place;
     // The mouse or the keyboard is on it, or on what it's in.
     in property <bool> near;
     in property <bool> pressed;
-    out property <bool> cut: words.preferred-width > root.width + 0.5px; // own value: less than one is rounding
-    private property <length> most: twenty.preferred-width;
-    preferred-width: min(words.preferred-width, root.most);
-    max-width: min(words.preferred-width, root.most);
+    // It's in nothing that can be pressed: it knows by itself when the mouse is on it.
+    in property <bool> alone;
+    out property <bool> cut: words.preferred-width > words.width + 0.5px; // own value: less than one is rounding
+    private property <length> most: root.whole-place ? words.preferred-width : min(words.preferred-width, twenty.preferred-width);
+    preferred-width: root.most;
     min-width: 0px;
     preferred-height: words.preferred-height;
     min-height: words.preferred-height;
     horizontal-stretch: 0;
-    words := Words { width: 100%; height: 100%; text: root.text; style: root.style; color: root.ink; horizontal-alignment: left; overflow: elide; }
+    words := Words {
+        x: root.horizontal-alignment == TextHorizontalAlignment.center ? (root.width - self.width) / 2 : 0px;
+        width: min(root.width, root.most);
+        height: 100%;
+        text: root.text;
+        style: root.style;
+        color: root.ink;
+        horizontal-alignment: left;
+        overflow: elide;
+    }
     twenty := Words { visible: false; text: "00000000000000000000"; style: root.style; }
-    Hint { name: root.cut ? root.text : ""; at: HintAt.whole; near: root.near; pressed: root.pressed; }
+    over := TouchArea {
+        x: words.x;
+        width: words.width;
+        enabled: root.alone && root.cut;
+    }
+    Hint {
+        x: words.x;
+        width: words.width;
+        name: root.cut ? root.text : "";
+        at: HintAt.whole;
+        near: root.near || over.has-hover;
+        pressed: root.pressed;
+    }
 }

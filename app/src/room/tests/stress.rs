@@ -722,7 +722,7 @@ const WITH_A_MENU_OPEN: &[Case] = &[
         true
     }),
     ("the menu on one side by side, and it ends", |room| {
-        left(room, "Multi-view: every stream");
+        left(room, "Multiview");
         other(room, "Leo's camera");
         room.show(&now("BIA screen,RAFA screen", &["BIA", "LEO", "RAFA", "DAVI"]));
         true
@@ -816,9 +816,9 @@ const ESCAPE: &[Case] = &[
         })
     }),
     ("Escape after the menu's stream ended", |room| {
-        left(room, "Multi-view: every stream");
+        left(room, "Multiview");
         fills_and(room, |room| {
-            left(room, "Take Leo's camera out of multi-view");
+            left(room, "Take Leo's camera out of multiview");
         })
     }),
     ("Escape after the connection was cut", |room| {

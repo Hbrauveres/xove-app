@@ -1,5 +1,5 @@
 // The people of the room, on the left: who is live, everyone else, and me with my controls. Folded, only their faces.
-import { App, Body, Button, ButtonKind, Colours, Count, Entry, Icon, Icons, Initials, LongName, Keyboard, Label, LiveSign, Motion, MyMenu, OpensAt, Popover, Press, Pressed, Scene, Scrolls, Sizes, Slider, Space, TitleMenu, Toggle, Type, UnderLight, Words } from "@design";
+import { App, Body, Button, ButtonKind, Colours, Count, Entry, Hint, HintAt, Icon, Icons, Initials, LongName, Keyboard, Label, LiveSign, Motion, MyMenu, OpensAt, Popover, Press, Pressed, Scene, Scrolls, Sizes, Slider, Space, TitleMenu, Toggle, Type, UnderLight, Words } from "@design";
 import { InvitePanel } from "../invites.slint";
 import { ShareControl } from "../sharing.slint";
 import { Cards, PersonAt, RoomPerson, RoomSizes, RoomStand, Watching } from "watching.slint";
@@ -90,7 +90,7 @@ component PersonInside inherits VerticalLayout {
         Initials { part: root.part; initials: root.person.initials; picture: root.person.picture; }
         VerticalLayout {
             alignment: center;
-            Words { text: root.person.name; style: Type.sized(Type.field-strong, root.part); horizontal-alignment: left; overflow: elide; }
+            LongName { text: root.person.name; style: Type.sized(Type.field-strong, root.part); alone: true; }
             Words { text: root.person.tag; style: Type.sized(Type.code, root.part); color: Colours.text-muted; horizontal-alignment: left; }
         }
     }
@@ -269,7 +269,7 @@ component PersonRow inherits Rectangle {
         HorizontalLayout {
             alignment: start;
             spacing: Space.tiny * root.part;
-            LongName { text: root.person.name; style: Type.sized(Type.subheading, root.part); near: press.pointed || press.ringed; pressed: press.pressed; }
+            LongName { text: root.person.name; style: Type.sized(Type.subheading, root.part); near: press.near; pressed: press.pressed; }
             if root.mine: Words { text: @tr("you"); style: Type.sized(Type.small, root.part); color: Colours.text-muted; }
         }
         if root.person.lines.length > 0: Lines { lines: root.person.lines; nth: root.nth; mine: root.mine; turns: !root.mine; }
@@ -280,6 +280,8 @@ component PersonRow inherits Rectangle {
         strikes: true;
         takes: Motion.strikes-small;
     }
+    // Folded, a face has no name beside it. Their card says it, where one comes.
+    if root.folded: Hint { name: root.card-open || root.menu-open ? "" : root.person.name; at: HintAt.right; near: press.near; pressed: press.pressed; }
     press := Press {
         corner: root.border-radius;
         off: Watching.looks;
@@ -331,6 +333,7 @@ component Me inherits Rectangle {
             border-radius: Sizes.field-corner * root.part;
             background: Colours.shade(Colours.clear-shades, press.pointed || menu.is-open, press.pressed).with-alpha(press.pointed || menu.is-open ? 0.6 : 0);
         }
+        if root.folded: Hint { name: Watching.me.name; at: HintAt.right; near: press.near; pressed: press.pressed; }
         press := Press { corner: Sizes.field-corner * root.part; done => { menu.open(); } }
         menu := MyMenu {
             name: Watching.me.name;
@@ -349,7 +352,7 @@ component Me inherits Rectangle {
         if !root.folded: VerticalLayout {
             horizontal-stretch: 1;
             alignment: center;
-            Words { text: Watching.me.name; style: Type.sized(Type.subheading, root.part); color: root.dim ? Colours.text-mid : Colours.text; horizontal-alignment: left; overflow: elide; }
+            LongName { text: Watching.me.name; style: Type.sized(Type.subheading, root.part); ink: root.dim ? Colours.text-mid : Colours.text; near: press.near; pressed: press.pressed; }
             Lines { lines: Watching.me.lines; mine: true; }
         }
     }
@@ -552,6 +555,7 @@ export component PeopleColumn inherits Rectangle {
                     accessible-role: button;
                     accessible-label: @tr("Show the names");
                     accessible-action-default => { open-press.act(); }
+                    Hint { name: @tr("Show the names"); at: HintAt.right; near: open-press.near; pressed: open-press.pressed; }
                     open-press := Press { corner: parent.border-radius; done => { root.fold(false); } }
                 }
             }

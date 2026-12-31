@@ -6,6 +6,7 @@ mod banner;
 mod browser;
 mod card;
 mod choose_file;
+mod clock;
 mod codes;
 mod crash;
 #[cfg(test)]
@@ -1263,7 +1264,7 @@ pub mod tests {
         assert_eq!(scene.get_squares(), 1.0);
         editor.set_tab(BannerTab::Image);
         settle();
-        assert!(says(&window, "No image yet") && says(&window, "Choose"));
+        assert!(says(&window, "No picture yet") && says(&window, "Choose"));
         assert!(!says(&window, "Keep colour 2") && !says(&window, "Colour 2's place"));
         PictureEditor::get(&window).set_in_use(true);
         PictureEditor::get(&window).set_for_banner(true);
@@ -1503,6 +1504,13 @@ pub mod tests {
                     editor.set_changed_it(filled);
                     editor.set_in_use(filled);
                     mine.set_accounts(slint::ModelRc::default());
+                    if name == "account" {
+                        mine.invoke_add(Account {
+                            network: 10,
+                            handle: "hugo.b".into(),
+                            url: "".into(),
+                        });
+                    }
                     if name == "profile-filled" {
                         mine.set_about("Mostly racing games, sometimes a film.".into());
                         for (network, handle) in [(10, "hugo.b"), (5, "hugob"), (6, "Hugo B")] {
@@ -1546,6 +1554,23 @@ pub mod tests {
                     if name == "settings" {
                         let _ = wait(900).await;
                         press(&window, "Settings");
+                    }
+                    if name == "account" {
+                        let _ = wait(600).await;
+                        let all = i_slint_backend_testing::ElementQuery::from_root(&window)
+                            .match_descendants()
+                            .find_all();
+                        let added = |one: &i_slint_backend_testing::ElementHandle| {
+                            one.accessible_description()
+                                .is_some_and(|why| why == "Already added")
+                        };
+                        let one = all.into_iter().find(added).unwrap();
+                        let (at, side) = (one.absolute_position(), one.size());
+                        let position =
+                            slint::LogicalPosition::new(at.x + side.width / 2.0, at.y + side.height / 2.0);
+                        window
+                            .window()
+                            .dispatch_event(slint::platform::WindowEvent::PointerMoved { position });
                     }
                     let _ = wait(match name {
                         "browser" => 3800,

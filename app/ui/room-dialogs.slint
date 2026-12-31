@@ -1,5 +1,6 @@
 // Everything about a room that's asked in a dialog: making one, its picture, and what can't be undone.
 import { App, Button, ButtonKind, Colours, Dialog, Field, IconButton, IconButtonKind, Icons, Problem, RailRoom, Space, Toggle, Type, Words, WrappedWords } from "@design";
+import { InviteRow, Invites } from "invites.slint";
 import { PlaceRoomPicture, RoomPicture } from "room-picture.slint";
 import { Asks, Member, RoomSettings } from "room-settings.slint";
 
@@ -24,6 +25,7 @@ export component RoomDialogs inherits Rectangle {
     // Something being changed is let go.
     callback lets-go();
     private property <Member> who;
+    private property <InviteRow> invite;
     // The room's name, typed again before what can't be undone.
     private property <string> typed;
 
@@ -51,6 +53,11 @@ export component RoomDialogs inherits Rectangle {
         no-picture.close();
         leave.close();
         unsaved.close();
+        revoke.close();
+    }
+    public function ask-to-revoke(invite: InviteRow) {
+        root.invite = invite;
+        revoke.open();
     }
     public function ask(what: Asks, who: Member) {
         root.who = who;
@@ -167,6 +174,12 @@ export component RoomDialogs inherits Rectangle {
         face: root.who.initials;
         picture: root.who.picture;
         confirmed => { RoomSettings.remove(root.who.code); }
+    }
+    revoke := Dialog {
+        title: root.invite.code != "" ? @tr("Revoke {}?", root.invite.code) : @tr("Revoke an invite by {}?", root.invite.by);
+        effect: @tr("Its link stops working. This can't be undone.");
+        action: @tr("Revoke");
+        confirmed => { Invites.revoke(root.invite.id); }
     }
     hand-over := Dialog {
         title: @tr("Transfer {} to {}?", root.room.name, root.who.name);

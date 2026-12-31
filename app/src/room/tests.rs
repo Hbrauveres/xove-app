@@ -356,7 +356,7 @@ fn every_stream_is_side_by_side_and_one_that_ends_leaves() {
     let room = Watched::new();
     let streams = "BIA screen,LEO camera,RAFA screen";
     room.show(&now(streams, &["BIA", "LEO", "RAFA"]));
-    press(&room.window, "Multi-view: every stream");
+    press(&room.window, "Multiview");
     settle();
     let big = |room: &Watched| {
         room.seen()
@@ -370,7 +370,7 @@ fn every_stream_is_side_by_side_and_one_that_ends_leaves() {
     assert_eq!(rows(&room), 3);
     // Only the first is heard.
     assert!(room.heard().iter().all(|(sound, _)| sound.starts_with("BIA")));
-    press(&room.window, "Take Leo's camera out of multi-view");
+    press(&room.window, "Take Leo's camera out of multiview");
     settle();
     assert_eq!(big(&room), ["BIA screen", "RAFA screen"]);
     assert_eq!(rows(&room), 2, "it's gone once it faded");
@@ -419,9 +419,9 @@ fn i_am_live_as_anyone_else_and_my_screen_is_among_the_others() {
     );
     assert_eq!(watching.get_big().row_data(0).unwrap().watching, 2);
     assert!(room.seen().contains(&("HUGO screen".to_owned(), true)) && room.heard().is_empty());
-    press(&room.window, "Multi-view: every stream");
+    press(&room.window, "Multiview");
     settle();
-    assert!(room.says("Take your screen out of multi-view"));
+    assert!(room.says("Take your screen out of multiview"));
     // Folded I still have the mark, and it goes when I stop.
     press(&room.window, "Hide the names");
     settle();
@@ -717,7 +717,7 @@ pub(crate) fn place(window: &AppWindow, what: &str) -> [f32; 4] {
 fn a_big_one_dragged_to_the_row_leaves_the_others_and_anywhere_else_it_stays() {
     let room = Watched::new();
     room.show(&now("BIA screen,LEO camera,RAFA screen", &["BIA", "LEO", "RAFA"]));
-    press(&room.window, "Multi-view: every stream");
+    press(&room.window, "Multiview");
     settle();
     let [x, y, ..] = place(&room.window, "Leo's camera");
     drag(&room.window, "Leo's camera", [x + 20.0, y + 20.0]);
@@ -772,7 +772,7 @@ fn a_click_on_a_small_one_watches_it_alone_and_its_button_adds_it() {
 fn one_dropped_on_another_changes_places_with_it_and_nothing_else_does() {
     let room = Watched::new();
     room.show(&now("BIA screen,LEO camera,RAFA screen", &["BIA", "LEO", "RAFA"]));
-    press(&room.window, "Multi-view: every stream");
+    press(&room.window, "Multiview");
     settle();
     let names = ["Bia's screen", "Leo's camera", "Rafa's screen"];
     let places = || names.map(|name| place(&room.window, name));
@@ -1023,7 +1023,7 @@ fn full_screen_is_the_stage_alone_and_escape_or_the_last_stream_ends_it() {
     };
     assert!(twice("Bia's screen"), "on");
     assert!(!twice("Bia's screen"), "and off");
-    press(&room.window, "Multi-view: every stream");
+    press(&room.window, "Multiview");
     settle();
     assert!(twice("Leo's camera"), "a tile, on");
     assert!(!twice("Leo's camera"), "a tile, off");
@@ -1039,7 +1039,7 @@ fn full_screen_has_one_way_in_and_a_way_out_in_both_views() {
     let room = Watched::new();
     room.show(&now("BIA screen,LEO camera", &["BIA", "LEO"]));
     let how_many = |what: &str| ElementHandle::find_by_accessible_label(&room.window, what).count();
-    for view in ["One stream", "Multi-view: every stream"] {
+    for view in ["One stream", "Multiview"] {
         press(&room.window, view);
         settle();
         assert_eq!(
@@ -1078,10 +1078,10 @@ fn whats_over_the_stage_comes_with_the_mouse_and_leaves_when_it_rests() {
     assert!(shows("Mute Bia"));
     rests();
     assert!(!shows("Mute Bia"));
-    press(&room.window, "Multi-view: every stream");
+    press(&room.window, "Multiview");
     settle();
     rests();
-    let out = "Take Leo's camera out of multi-view";
+    let out = "Take Leo's camera out of multiview";
     assert!(!shows("Mute Bia") && !shows(out));
     point_at(&room.window, "Bia's screen");
     assert!(shows("Mute Bia") && shows(out), "side by side too");
@@ -1222,7 +1222,7 @@ fn the_mouses_other_button_on_a_big_one_opens_its_persons_menu_in_both_views() {
         opened
     };
     assert!(right("Bia's screen"), "alone");
-    press(&room.window, "Multi-view: every stream");
+    press(&room.window, "Multiview");
     settle();
     assert!(right("Bia's screen"), "side by side");
     assert!(!right("Your screen"), "mine has none");
