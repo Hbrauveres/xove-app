@@ -674,7 +674,7 @@ mod tests {
         let folder = tempfile::tempdir().unwrap();
         let (desk, mut asked) = desk(Some(folder.path().to_owned()));
         // From another time, when there were two.
-        desk.keep(Choice::default());
+        desk.keep(Choice::default(), Sound::default());
         let half = Choice {
             quality: Quality::Half,
             ..Choice::default()

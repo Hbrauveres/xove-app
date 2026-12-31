@@ -15,6 +15,7 @@ use xove_core::{
     now::{Link, Now},
     room::{Code, Kind},
     sharing::{Choice, Connection, Ended, Note, Offer, Report, Way},
+    sound::Sound,
     view::Which,
 };
 use xove_share::{Share, Source};
