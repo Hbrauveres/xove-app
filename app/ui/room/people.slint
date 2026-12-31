@@ -1,5 +1,5 @@
 // The people of the room, on the left: who is live, everyone else, and me with my controls. Folded, only their faces.
-import { App, Body, Button, ButtonKind, Colours, Count, Entry, Hint, HintAt, Icon, Icons, Initials, LongName, Keyboard, Label, LiveSign, Motion, MyMenu, OpensAt, Popover, Press, Pressed, Scene, Scrolls, Sizes, Slider, Space, TitleMenu, Toggle, Type, UnderLight, Words } from "@design";
+import { App, Body, Button, ButtonKind, Colours, Count, Entry, Hint, HintAt, Icon, Icons, Initials, LongName, Keyboard, Label, LiveSign, Motion, MyMenu, OpensAt, Popover, Press, Pressed, Scene, Scrolls, Sizes, Slider, Space, TitleMenu, Toggle, Type, UnderLight, Words, TextStyle } from "@design";
 import { InvitePanel } from "../invites.slint";
 import { CameraControl } from "../camera.slint";
 import { ShareControl } from "../sharing.slint";
@@ -386,13 +386,14 @@ export component Tile inherits Rectangle {
     in property <image> picture;
     in property <length> size;
     in property <length> corner;
+    in property <TextStyle> style: Type.subheading;
     width: root.size * App.part;
     height: self.width;
     border-radius: root.corner * App.part;
     background: Colours.face;
     clip: true;
     if root.picture.width > 0: Image { width: 100%; height: 100%; source: root.picture; image-fit: cover; }
-    if root.picture.width == 0: Words { text: root.letters; style: Type.sized(Type.subheading, App.part); }
+    if root.picture.width == 0: Words { text: root.letters; style: Type.sized(root.style, App.part); }
 }
 
 component Named inherits HorizontalLayout {

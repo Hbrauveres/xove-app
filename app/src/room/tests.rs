@@ -136,6 +136,12 @@ impl Watched {
         settle();
     }
 
+    /// The same, and no time passes.
+    pub(crate) fn show_now(&self, now: &Now) {
+        self.inside.show(&self.window, now, &Pictures::default());
+        slint::platform::update_timers_and_animations();
+    }
+
     /// From outside: these share and those are there, of so many seats, with so many waiting. It's asked, and told.
     pub(crate) fn look(&self, now: &mut Now, streams: &str, people: &[&str], seats: [usize; 2]) {
         let there = self::now(streams, people).room.unwrap();
@@ -1748,6 +1754,7 @@ fn nobody_sharing_keeps_its_place_when_i_join() {
     assert_eq!(place(&room.window, "No one is sharing"), title);
 }
 
+mod bar;
 mod remembers;
 mod stress;
 

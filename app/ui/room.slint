@@ -204,7 +204,8 @@ export component RoomPage inherits Rectangle {
             sends: root.elsewhere || !parent.begins;
             sent: !parent.glides-now ? 1 : parent.glides-up ? 0 : parent.landed-part;
             waits: parent.glides-now || parent.just-landed;
-            rests: parent.over && !stage.awake;
+            // Over a stream too, it's there while they come to it.
+            rests: parent.over && !stage.awake && !parent.glides-now && !parent.just-landed;
             named: root.elsewhere;
             name: root.elsewhere ? root.mine.name : root.name;
             letters: root.mine.letters;
@@ -213,9 +214,11 @@ export component RoomPage inherits Rectangle {
             may-settings: root.elsewhere ? root.mine-may-settings : root.may-settings;
             asks: root.elsewhere ? root.mine.asks : root.asks;
             glides: Watching.glides;
-            middle: (parent.beside-then + parent.width) / 2;
+            // In the middle, but where the switch on the same line has no room beside it.
+            private property <length> center: (parent.beside-then + parent.width) / 2;
+            middle: self.low ? clamp(parent.width - RoomSizes.views * root.part - Space.snug * root.part - self.width / 2, min(self.center, parent.beside-then + self.width / 2), self.center) : self.center;
             room: parent.width - parent.beside-then;
-            lies: parent.over ? parent.top + parent.lower + parent.alone.y + parent.alone.height - RoomSizes.bar-inside * root.part : parent.height - RoomSizes.bar-foot * root.part;
+            lies: root.filled ? parent.height - RoomSizes.bar-inside * root.part : parent.over ? parent.top + parent.lower + parent.alone.y + parent.alone.height - RoomSizes.bar-inside * root.part : parent.height - RoomSizes.bar-foot * root.part;
             chosen(id) => {
                 if root.elsewhere {
                     root.of-mine(id);
@@ -247,9 +250,10 @@ export component RoomPage inherits Rectangle {
             }
         }
         // They glide only in a room I've been in for a moment, and not when another one opens or I come in.
-        private property <string> inside: Watching.looks || (!Watching.any && !self.begins) ? "" : root.code;
+        private property <string> inside: Watching.looks ? "" : root.code;
         private property <string> settled;
-        Timer { running: parent.settled != parent.inside; interval: RoomSizes.glides; triggered => { parent.settled = parent.inside; } }
+        changed inside => { self.settled = ""; }
+        Timer { running: parent.settled != parent.inside && (Watching.any || parent.begins); interval: RoomSizes.glides; triggered => { parent.settled = parent.inside; } }
         private property <bool> glides-now;
         private property <bool> glides-up;
         private property <float> glided;
@@ -257,7 +261,7 @@ export component RoomPage inherits Rectangle {
         private property <bool> just-landed;
         changed begins => {
             self.just-landed = false;
-            if self.settled != root.code || self.inside != root.code || root.filled {
+            if self.settled != root.code || Watching.looks || root.filled {
                 self.glides-now = false;
                 return;
             }

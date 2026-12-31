@@ -59,6 +59,7 @@ component Name inherits Rectangle {
         picture: root.picture;
         size: RoomSizes.bar-face;
         corner: RoomSizes.bar-face-corner;
+        style: Type.face;
     }
     words := PassingName {
         x: (RoomSizes.bar-name-in + RoomSizes.bar-face + RoomSizes.bar-name-gap) * root.part;
@@ -176,101 +177,107 @@ export component RoomBar inherits Rectangle {
         }
     }
 
-    over := TouchArea { mouse-cursor: default; }
-    if root.named: Group { x: 0; width: root.name-wide; }
-    named := Name {
-        visible: root.named;
-        x: RoomSizes.bar-in * root.part;
-        height: root.size;
-        name: root.name;
-        letters: root.letters;
-        picture: root.picture;
-        most: root.name-most;
-        clicked => { root.back(); }
-    }
-    first := Group {
-        x: root.named ? root.name-wide + root.gap : 0px;
-        width: root.pair-at(root.lower);
-        mic := MicControl { x: root.side; size: root.size / root.part; icon-size: root.icon / root.part; edge: false; }
-        mics-at := Arrow {
-            x: root.side + root.to-arrow;
-            tall: root.size;
-            size: RoomSizes.bar-arrow;
-            icon-size: RoomSizes.bar-chevron;
-            name: @tr("Choose the microphone");
-            clicked => { mics.ask(); }
-            mics := MicMenu { opens-at: OpensAt.above; gap: Space.wide * root.part; }
-        }
-        headphones := HeadphonesControl { x: root.side + root.to-second; size: root.size / root.part; icon-size: root.icon / root.part; edge: false; }
-    }
-    second := Rectangle {
-        x: first.x + first.width + root.gap * root.open;
-        width: root.pair-at(root.lower) * root.open;
-        visible: root.open > 0;
-        clip: root.open < 1;
-        opacity: root.open;
-        Group {
-            width: 100%;
-            height: 100%;
-        }
-        camera := CameraControl { x: root.side; opacity: root.sent * (self.off ? Sizes.off : 1); waits: root.waits; size: root.size / root.part; icon-size: root.icon / root.part; edge: false; }
-        cameras-at := Arrow {
-            x: root.side + root.to-arrow;
-            tall: root.size;
-            size: RoomSizes.bar-arrow;
-            icon-size: RoomSizes.bar-chevron;
-            waits: root.waits;
-            name: @tr("Choose the camera");
-            off: MyCamera.off;
-            why: MyCamera.why;
-            clicked => { cameras.ask(); }
-            cameras := CameraMenu { opens-at: OpensAt.above; gap: Space.wide * root.part; chosen(id) => { MyCamera.choose-camera(id); } }
-        }
-        share := ShareControl { x: root.side + root.to-second; opacity: root.sent * (self.off ? Sizes.off : 1); waits: root.waits; size: root.size / root.part; icon-size: root.icon / root.part; edge: false; }
-    }
     // About what plays: from another room's page there's nothing to choose.
     private property <bool> settings: Watching.count > 0 && !Watching.looks;
-    third := Group {
-        visible: root.has-more;
-        x: first.x + first.width + root.gap + (second.width + root.gap * root.open);
-        width: root.has-more ? self.height : 0px;
-        more := RoundButton {
-            x: root.side;
-            size: root.size / root.part;
-            icon-size: root.icon / root.part;
-            icon: Icons.more-small;
-            name: @tr("Options");
-            on: menu.is-open || settings.is-open || inviting.open-now;
-            accessible-expandable: true;
-            accessible-expanded: self.on;
-            clicked => { menu.open(); }
-            menu := PopMenu {
+
+    // Around all of it, so the mouse is in it wherever it is in the bar.
+    over := TouchArea {
+        width: 100%;
+        height: 100%;
+        mouse-cursor: default;
+        if root.named: Group { x: 0; width: root.name-wide; }
+        named := Name {
+            visible: root.named;
+            x: RoomSizes.bar-in * root.part;
+            height: root.size;
+            name: root.name;
+            letters: root.letters;
+            picture: root.picture;
+            most: root.name-most;
+            clicked => { root.back(); }
+        }
+        first := Group {
+            x: root.named ? root.name-wide + root.gap : 0px;
+            width: root.pair-at(root.lower);
+            mic := MicControl { x: root.side; size: root.size / root.part; icon-size: root.icon / root.part; edge: false; }
+            mics-at := Arrow {
+                x: root.side + root.to-arrow;
+                tall: root.size;
+                size: RoomSizes.bar-arrow;
+                icon-size: RoomSizes.bar-chevron;
+                name: @tr("Choose the microphone");
+                clicked => { mics.ask(); }
+                mics := MicMenu { opens-at: OpensAt.above; gap: Space.wide * root.part; }
+            }
+            headphones := HeadphonesControl { x: root.side + root.to-second; size: root.size / root.part; icon-size: root.icon / root.part; edge: false; }
+        }
+        second := Rectangle {
+            x: first.x + first.width + root.gap * root.open;
+            width: root.pair-at(root.lower) * root.open;
+            visible: root.open > 0;
+            clip: root.open < 1;
+            opacity: root.open;
+            Group {
+                width: 100%;
+                height: 100%;
+            }
+            camera := CameraControl { x: root.side; opacity: root.sent * (self.off ? Sizes.off : 1); waits: root.waits; size: root.size / root.part; icon-size: root.icon / root.part; edge: false; }
+            cameras-at := Arrow {
+                x: root.side + root.to-arrow;
+                tall: root.size;
+                size: RoomSizes.bar-arrow;
+                icon-size: RoomSizes.bar-chevron;
+                waits: root.waits;
+                name: @tr("Choose the camera");
+                off: MyCamera.off;
+                why: MyCamera.why;
+                clicked => { cameras.ask(); }
+                cameras := CameraMenu { opens-at: OpensAt.above; gap: Space.wide * root.part; chosen(id) => { MyCamera.choose-camera(id); } }
+            }
+            share := ShareControl { x: root.side + root.to-second; opacity: root.sent * (self.off ? Sizes.off : 1); waits: root.waits; size: root.size / root.part; icon-size: root.icon / root.part; edge: false; }
+        }
+        third := Group {
+            visible: root.has-more;
+            x: first.x + first.width + root.gap + (second.width + root.gap * root.open);
+            width: root.has-more ? self.height : 0px;
+            more := RoundButton {
+                x: root.side;
+                size: root.size / root.part;
+                icon-size: root.icon / root.part;
+                icon: Icons.more-small;
                 name: @tr("Options");
-                opens-at: OpensAt.above;
-                gap: Space.wide * root.part;
-                entries: !root.looks-after ? [root.of-streams] : root.settings ? [root.of-streams, root.of-people, root.of-room] : [root.of-people, root.of-room];
-                chosen(id) => {
-                    if id == "streams" {
-                        settings.open();
-                    } else {
-                        root.chosen(id);
+                on: menu.is-open || settings.is-open || inviting.open-now;
+                accessible-expandable: true;
+                accessible-expanded: self.on;
+                clicked => { menu.open(); }
+                menu := PopMenu {
+                    name: @tr("Options");
+                    opens-at: OpensAt.above;
+                    gap: Space.wide * root.part;
+                    entries: !root.looks-after ? [root.of-streams] : root.settings ? [root.of-streams, root.of-people, root.of-room] : [root.of-people, root.of-room];
+                    chosen(id) => {
+                        if id == "streams" {
+                            settings.open();
+                        } else {
+                            root.chosen(id);
+                        }
                     }
                 }
+                settings := StreamSettings { opens-at: OpensAt.above; gap: Space.wide * root.part; }
+                inviting := InvitePanel { width: 100%; height: 100%; room: root.name; opens-at: OpensAt.above; manage => { root.manage-invites(); } }
             }
-            settings := StreamSettings { opens-at: OpensAt.above; gap: Space.wide * root.part; }
-            inviting := InvitePanel { width: 100%; height: 100%; room: root.name; opens-at: OpensAt.above; manage => { root.manage-invites(); } }
         }
-    }
-    exit := RoundButton {
-        x: root.width - self.width;
-        width: root.between(RoomSizes.bar-exit, RoomSizes.bar-exit-low, root.lower);
-        height: root.height;
-        border-radius: self.height / 2;
-        bad: true;
-        icon: Icons.exit;
-        icon-size: root.between(RoomSizes.bar-exit-icon, RoomSizes.bar-exit-icon-low, root.lower) / root.part;
-        name: @tr("Exit room");
-        clicked => { root.goes-out(); }
+        exit := RoundButton {
+            x: root.width - self.width;
+            width: root.between(RoomSizes.bar-exit, RoomSizes.bar-exit-low, root.lower);
+            height: root.height;
+            border-radius: self.height / 2;
+            bad: true;
+            icon: Icons.exit;
+            icon-size: root.between(RoomSizes.bar-exit-icon, RoomSizes.bar-exit-icon-low, root.lower) / root.part;
+            name: @tr("Exit room");
+            clicked => { root.goes-out(); }
+        }
     }
 }
 

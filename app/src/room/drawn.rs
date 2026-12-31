@@ -705,6 +705,15 @@ fn pictures_of_the_room() {
                     }
                     wait(600).await;
                 }
+                let paint = || {
+                    if videos.is_some() || !name.starts_with("bar") {
+                        return;
+                    }
+                    for one in streams.split(',').filter(|one| !one.is_empty()) {
+                        coloured(&feeds, &super::which(one).unwrap());
+                    }
+                };
+                paint();
                 let elsewhere = name.starts_with("bar-home") || name.starts_with("bar-settings");
                 if elsewhere {
                     let mut mine = window.get_open_room();
@@ -733,6 +742,7 @@ fn pictures_of_the_room() {
                         RoomSettings::get(&window).set_saved_name("Sofá".into());
                     }
                     wait(1200).await;
+                    paint();
                     if name.ends_with("-end") {
                         window.window().dispatch_event(WindowEvent::PointerScrolled {
                             position: slint::LogicalPosition::new(wide * 0.5, tall * 0.5),

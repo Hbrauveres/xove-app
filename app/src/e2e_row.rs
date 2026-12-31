@@ -280,7 +280,8 @@ fn with_fewer_streams_it_goes_back_only_as_far_as_it_has_to_and_stays_there() {
 #[test]
 fn a_big_one_whose_place_is_in_a_pile_brings_its_place_into_sight_and_the_row_goes_back() {
     let room = with(11);
-    // Bia with Theo, whose place in the row is the last but one.
+    // Bia with Ana and Theo, whose place in the row is the last but one. Two stay there, so the row has as much room.
+    Watching::get(&room.window).invoke_add("ANA screen".into());
     Watching::get(&room.window).invoke_add("THEO screen".into());
     settle();
     let before = row(&room);

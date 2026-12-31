@@ -727,7 +727,7 @@ mod tests {
                 (gaps[0] - gaps[1]).abs() < 1.5 && (gaps[1] - gaps[2]).abs() < 1.5,
                 "{gaps:?}"
             );
-            assert!(row[0].0.x > place("People in Sofá").0.x);
+            assert!(row[0].0.x > places(&made.window, "People in Sofá")[0].absolute_position().x);
 
             crate::Watching::get(&made.window).set_folded(true);
             settle();
@@ -747,7 +747,7 @@ mod tests {
             }
             let last = column.last().unwrap();
             assert!(last.0.y + last.1.height <= height);
-            let me = place("Hugo, your menu");
+            let me = place(", your menu");
             assert!(me.0.y < height / 2.0, "{} in a window of {height}", me.0.y);
         }
     }
