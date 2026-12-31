@@ -5,6 +5,7 @@ use crate::{
     profile::FileKind,
     room::Code,
     rules,
+    voice::Voices,
 };
 use bytes::Bytes;
 use jiff::Timestamp;
@@ -70,6 +71,9 @@ pub struct Change {
     pub name: Option<String>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub asking: Option<bool>,
+    /// An API that doesn't know it leaves it as it is.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub voice: Option<Voices>,
 }
 
 /// A room I'm a member of, seen from outside it.
@@ -86,6 +90,9 @@ pub struct MyRoom {
     /// People can ask to join it.
     #[serde(default)]
     pub asking: bool,
+    /// Who may speak in it.
+    #[serde(default)]
+    pub voice: Voices,
     /// How many are in it now, and whether one of them is live.
     #[serde(default)]
     pub people: u32,
@@ -262,6 +269,7 @@ mod tests {
         assert_eq!(api.create_room("Sofa", true).await.unwrap().role, Role::Owner);
         let change = Change {
             asking: Some(false),
+            voice: Some(Voices::Everyone),
             ..Change::default()
         };
         api.change_room("SOFA", &change).await.unwrap();
@@ -280,7 +288,7 @@ mod tests {
         let asked = asked.await.unwrap();
         let expected = [
             ["post /api/rooms ", r#"{"asking":true,"name":"sofa"}"#],
-            ["put /api/rooms/sofa ", r#"{"asking":false}"#],
+            ["put /api/rooms/sofa ", r#"{"asking":false,"voice":"everyone"}"#],
             ["put /api/rooms/sofa/favorite ", r#"{"on":true}"#],
             ["put /api/rooms/sofa/picture ", "multipart/form-data"],
             ["delete /api/rooms/sofa/picture ", ""],

@@ -28,7 +28,7 @@ use tokio::{
     time::Instant,
 };
 use windows::Win32::System::Com::{COINIT_MULTITHREADED, CoInitializeEx};
-use xove_core::{quality::Freezes, view::Which};
+use xove_core::{quality::Freezes, room::Code, view::Which};
 use xove_share::{Mirrored, Place, Source};
 
 /// After this many failures in a row it waits a little before each new try.
@@ -105,6 +105,8 @@ struct Inside {
     mine: Mutex<Mine>,
     /// A track has its first picture: another one can go.
     plays: Notify,
+    /// Who speaks now, by their codes.
+    speaking: watch::Sender<HashSet<Code>>,
 }
 
 /// What the room's connection and the window share.
@@ -189,6 +191,20 @@ impl Feeds {
 
     pub fn clear(&self) {
         self.keep(|_| false);
+        self.speak(HashSet::new());
+    }
+
+    /// As the video server says it: only of those whose voice comes here, and of me.
+    pub fn speak(&self, who: HashSet<Code>) {
+        self.0.speaking.send_if_modified(|last| {
+            let changed = *last != who;
+            *last = who;
+            changed
+        });
+    }
+
+    pub fn speaking(&self) -> watch::Receiver<HashSet<Code>> {
+        self.0.speaking.subscribe()
     }
 
     pub fn are_shown(&self, spots: Vec<Spot>) {

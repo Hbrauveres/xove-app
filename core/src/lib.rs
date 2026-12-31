@@ -32,5 +32,6 @@ pub mod sound;
 pub mod status;
 pub mod tiles;
 pub mod view;
+pub mod voice;
 
 pub use url::Url;

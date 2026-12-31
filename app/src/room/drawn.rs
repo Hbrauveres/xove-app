@@ -37,7 +37,8 @@ async fn wait(millis: u64) {
 #[ignore = "needs a screen, and folders for the pictures and the videos"]
 fn pictures_of_the_room() {
     let folder = PathBuf::from(crate::setting("XOVE_PICTURES").expect("XOVE_PICTURES"));
-    let videos = PathBuf::from(crate::setting("XOVE_VIDEOS").expect("XOVE_VIDEOS"));
+    // Those of who speaks need none.
+    let videos = crate::setting("XOVE_VIDEOS").map(PathBuf::from);
     let only = crate::setting("XOVE_ONLY").unwrap_or_default();
     let mut events = slint::winit_030::winit::event_loop::EventLoop::with_user_event();
     events.with_any_thread(true);
@@ -96,6 +97,7 @@ fn pictures_of_the_room() {
     let feeds = Feeds::default();
     let screen = Screen::new(&feeds);
     let inside = connect(&window, work.handle(), &api, &core, &screen, wants);
+    inside.shows_who_speaks(&feeds);
     let mut known = now("", &[]);
     known.rooms[0].role = xove_core::rooms::Role::Owner;
     let (_news, heard) = watch::channel(known);
@@ -135,6 +137,7 @@ fn pictures_of_the_room() {
         .iter()
         .enumerate()
         {
+            let Some(videos) = &videos else { break };
             // There are six videos: from the seventh on, each plays another one's.
             let video = [1, 2, 3, 4, 5, 6, 5, 3, 4, 1, 2][at];
             let whole = std::fs::read(videos.join(format!("{video}.h264"))).unwrap();
@@ -168,6 +171,11 @@ fn pictures_of_the_room() {
                 "folded",
                 "folded-me",
                 "share-off",
+                "voice",
+                "voice-off",
+                "voice-unavailable",
+                "voice-menu",
+                "voice-folded",
                 "picker",
                 "picker-chosen",
                 "picker-change",
@@ -368,6 +376,7 @@ fn pictures_of_the_room() {
                     "many" | "back" => "BIA screen,LEO camera,RAFA screen,GIL screen,BIA camera,NINA screen",
                     "mixed" | "tall" | "tall-150" | "tall-300" => "BIA screen,NINA screen",
                     "empty" | "empty-folded" | "out-empty" => "",
+                    _ if name.starts_with("voice") => "",
                     "out-one" => "BIA screen",
                     "loading" => "DAVI screen,LEO camera",
                     "row" => "BIA screen,LEO camera,RAFA screen,GIL screen,NINA screen,DAVI camera",
@@ -394,12 +403,29 @@ fn pictures_of_the_room() {
                         });
                     }
                 }
+                if name.starts_with("voice") {
+                    now.rooms[0].voice = Voices::Everyone;
+                }
+                let speaking = if name == "voice" || name == "voice-folded" {
+                    &["LEO", "HUGO"][..]
+                } else {
+                    &[]
+                };
+                let voice = Voice::get(&window);
+                voice.set_mic(if speaking.is_empty() {
+                    crate::MicStand::Off
+                } else {
+                    crate::MicStand::On
+                });
+                voice.set_why_not(if name == "voice-unavailable" { "This room has no voice" } else { "" }.into());
+                voice.set_silent(name == "voice-off");
+                feeds.speak(speaking.iter().map(|code| (*code).to_owned()).collect());
                 let whole = now.clone();
                 let from_outside = ["out", "full", "arrive"].iter().any(|one| name.starts_with(one))
                     || name == "ends-out"
                     || ["waiting", "offered"].contains(&name);
                 if from_outside {
-                    *look.lock().unwrap() = from_there(now.room.as_ref().unwrap(), &videos, name);
+                    *look.lock().unwrap() = from_there(now.room.as_ref().unwrap(), videos.as_ref().expect("XOVE_VIDEOS"), name);
                     version += 1;
                     now.rooms[0].version = version;
                     now.room = None;
@@ -460,6 +486,18 @@ fn pictures_of_the_room() {
                     watching.invoke_set_corner(0.3, 0.7, 0.38);
                 } else {
                     watching.invoke_set_corner(1.0, 0.0, 0.24);
+                }
+                if name == "voice-menu" {
+                    let row = |name: &str, on| crate::Entry {
+                        kind: crate::EntryKind::Option,
+                        id: name.into(),
+                        text: name.into(),
+                        on,
+                        ..Default::default()
+                    };
+                    let rows = vec![row("Microphone (HyperX QuadCast S)", true), row("Headset (Bluetooth)", false)];
+                    voice.set_microphones(ModelRc::new(VecModel::from(rows)));
+                    voice.set_listed(voice.get_listed() + 1);
                 }
                 match name {
                     "many" | "back" | "pile" | "mixed" | "over" | "start-450" | "start-900" | "end-150"
@@ -884,6 +922,13 @@ fn pictures_of_the_room() {
                     wait(after).await;
                 } else {
                     wait(700).await;
+                }
+                if name == "voice-unavailable" {
+                    // Why it can't be used shows under the mouse.
+                    let [x, y, wide, tall] = place(&window, "Turn on microphone");
+                    let position = slint::LogicalPosition::new(x + wide / 2.0, y + tall / 2.0);
+                    window.window().dispatch_event(WindowEvent::PointerMoved { position });
+                    wait(1200).await;
                 }
                 crate::rooms::drawn::say(&format!("{name} {size}"), &made.borrow());
                 let picture = window.window().take_snapshot().unwrap();

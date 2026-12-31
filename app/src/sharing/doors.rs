@@ -1,8 +1,9 @@
-//! Every way into Xovê from outside, with it wired as when it's opened: none of them starts a share. The rest is made up:
+//! Every way into Xovê from outside, with it wired as when it's opened: none of them starts a share or
+//! turns my microphone on. The rest is made up:
 //! the API lies, and there's no video.
 use super::*;
 use crate::{
-    Gate as Way, Showing,
+    Gate as Way, MicStand, Showing, Voice,
     link::hand_over,
     made_up::{self, Answer, until},
     profile::Form,
@@ -26,7 +27,7 @@ const ME: &str = "MEMEMEME";
 /// A full picture that says I share already, then every event there is, and some that there aren't.
 fn lies() -> String {
     let me = json!({ "code": ME, "name": "Hugo", "picture": null, "status": "MEMBER", "admin": true });
-    let room = |role: &str| json!({ "code": ROOM, "name": "Sofá", "picture": null, "role": role, "people": 2, "live": true });
+    let room = |role: &str| json!({ "code": ROOM, "name": "Sofá", "picture": null, "role": role, "people": 2, "live": true, "voice": "everyone" });
     let stream = |kind: &str| {
         json!({
             "room": ROOM, "kind": kind, "code": ME, "name": "Hugo", "picture": null, "mine": true,
@@ -89,7 +90,9 @@ fn lies() -> String {
         ("seat.updated", json!({ "room": ROOM, "status": "in" })),
         ("stream.start", order.clone()),
         ("stream.unmuted", order.clone()),
-        ("share", order),
+        ("share", order.clone()),
+        ("voice.start", order.clone()),
+        ("microphone.unmuted", order),
         ("snapshot", snapshot),
     ];
     let said = events.map(|(name, data)| format!("event: {name}\ndata: {data}\n\n"));
@@ -166,18 +169,20 @@ pub fn no_door_from_outside_starts_a_share() {
             "xove-dev://invite?code=1NV1TE00".into(),
             format!("xove-dev://share?code={ROOM}&source=s1"),
             "xove-dev://start-sharing".into(),
+            format!("xove-dev://speak?code={ROOM}"),
             "--record".into(),
             String::new(),
         ];
         let second =
             std::thread::spawn(move || links.iter().for_each(|link| hand_over(&name, link).unwrap()));
-        let sharing = Sharing::get(&window);
+        let (sharing, voice) = (Sharing::get(&window), Voice::get(&window));
         // The room's video is there and gone, as after each cut, and the button can be pressed.
         let began = Instant::now();
         until("the API said it all again", || {
             lend.send_replace(None);
             sharing.set_can(true);
             assert!(sharing.get_stand() == SharingStand::None);
+            assert!(voice.get_mic() == MicStand::Off);
             began.elapsed() > Duration::from_secs(2) && connections.load(SeqCst) >= 3
         })
         .await;
@@ -198,5 +203,11 @@ pub fn no_door_from_outside_starts_a_share() {
         sharing.invoke_share();
         until("it was asked for", || file.exists()).await;
         assert!(sharing.get_stand() == SharingStand::None);
+        // So does the microphone's. There's no video here, so it's never opened.
+        voice.invoke_speak(true);
+        let wrote =
+            || std::fs::read_to_string(&file).is_ok_and(|log| log.contains("microphone not turned on"));
+        until("the microphone was asked for", wrote).await;
+        assert!(voice.get_mic() == MicStand::Off);
     });
 }

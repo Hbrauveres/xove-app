@@ -701,6 +701,7 @@ pub mod tests {
             live: false,
             version: 0,
             asks: 0,
+            voice: Default::default(),
         }
     }
 

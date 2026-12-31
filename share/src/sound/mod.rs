@@ -166,9 +166,16 @@ pub struct Hearing {
 impl Hearing {
     /// It records nothing yet.
     pub fn new(common: &Arc<Common>) -> Self {
+        // WebRTC has one set of these for everything that's sent, the last one it's told. They're my voice's: what's pushed
+        // here never goes through them.
+        let options = AudioSourceOptions {
+            echo_cancellation: true,
+            noise_suppression: true,
+            auto_gain_control: true,
+        };
         Self {
             common: common.clone(),
-            out: NativeAudioSource::new(AudioSourceOptions::default(), RATE, 2, 0),
+            out: NativeAudioSource::new(options, RATE, 2, 0),
             goes: Arc::default(),
             now: None,
         }

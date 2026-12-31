@@ -2,6 +2,7 @@
 import { App, Body, Button, ButtonKind, Colours, Count, Entry, Hint, HintAt, Icon, Icons, Initials, LongName, Keyboard, Label, LiveSign, Motion, MyMenu, OpensAt, Popover, Press, Pressed, Scene, Scrolls, Sizes, Slider, Space, TitleMenu, Toggle, Type, UnderLight, Words } from "@design";
 import { InvitePanel } from "../invites.slint";
 import { ShareControl } from "../sharing.slint";
+import { HeadphonesControl, MicControl } from "../voice.slint";
 import { Cards, PersonAt, RoomPerson, RoomSizes, RoomStand, Watching } from "watching.slint";
 import { FoldButton, RoundButton } from "controls.slint";
 
@@ -48,6 +49,24 @@ component Lines inherits Rectangle {
                 root.own += 1;
             }
         }
+    }
+}
+
+// Someone's face, with a green ring while they speak. It comes at once and goes slowly: between two words it only dims.
+component SpeakingFace inherits Initials {
+    in property <bool> speaks;
+    Rectangle {
+        private property <length> out: RoomSizes.speaks-out * root.part;
+        x: -self.out;
+        y: -self.out;
+        width: parent.width + 2 * self.out;
+        height: self.width;
+        border-radius: self.width / 2;
+        border-width: Sizes.ring * root.part;
+        border-color: Colours.speaking;
+        opacity: root.speaks ? 1 : 0;
+        animate opacity { duration: root.speaks ? Motion.arrive : RoomSizes.speaks-fades; easing: ease-out; }
+        visible: self.opacity > 0;
     }
 }
 
@@ -249,7 +268,8 @@ component PersonRow inherits Rectangle {
         // It goes out as the card leaves.
         animate background { duration: root.lit ? Motion.touch : RoomSizes.card-leaves; }
     }
-    Initials {
+    SpeakingFace {
+        speaks: root.person.speaks;
         x: root.folded ? (parent.width - self.width) / 2 : 0px;
         y: root.folded ? Space.hair * root.part : (parent.height - self.height) / 2;
         part: root.part;
@@ -348,7 +368,7 @@ component Me inherits Rectangle {
         alignment: root.folded ? center : stretch;
         spacing: Space.normal * root.part;
         // Only my face fades: faded words are thin, and hard to read.
-        VerticalLayout { alignment: center; opacity: root.dim ? RoomSizes.snoops : 1; animate opacity { duration: Motion.arrive; } Initials { part: root.part; initials: Watching.me.initials; picture: Watching.me.picture; } }
+        VerticalLayout { alignment: center; opacity: root.dim ? RoomSizes.snoops : 1; animate opacity { duration: Motion.arrive; } SpeakingFace { speaks: Watching.me.speaks; part: root.part; initials: Watching.me.initials; picture: Watching.me.picture; } }
         if !root.folded: VerticalLayout {
             horizontal-stretch: 1;
             alignment: center;
@@ -621,12 +641,23 @@ export component PeopleColumn inherits Rectangle {
             padding-top: Space.normal * root.part;
             spacing: Space.normal * root.part;
             Me { dim: root.snoops; sign-out => { root.sign-out(); } }
-            // My controls. The microphone, what I hear and my camera come here too, before the way out.
+            // My controls.
             if Watching.looks: WayIn { }
             if !Watching.looks: HorizontalLayout {
-                alignment: end;
-                spacing: Space.snug * root.part;
-                ShareControl { }
+                HorizontalLayout {
+                    horizontal-stretch: 1;
+                    alignment: space-between;
+                    MicControl { }
+                    HeadphonesControl { }
+                    ShareControl { }
+                }
+                // Out is apart from them.
+                VerticalLayout {
+                    padding-left: RoomSizes.out-gap * root.part;
+                    padding-right: RoomSizes.out-gap * root.part;
+                    alignment: center;
+                    Rectangle { width: Sizes.line; height: RoomSizes.out-line * root.part; background: Colours.line; }
+                }
                 RoundButton { size: RoomSizes.control; bad: true; icon: Icons.sign-out; name: @tr("Exit room"); clicked => { Watching.go-out(); } }
             }
         }
@@ -640,6 +671,8 @@ export component PeopleColumn inherits Rectangle {
                 RoundButton { size: RoomSizes.control; edge: true; icon: root.snoops ? Icons.join : Watching.stand == RoomStand.offered ? Icons.check : Icons.close; name: root.way-in; off: Watching.trying; clicked => { root.go-in(); } }
             }
             // One over the other.
+            if !Watching.looks: HorizontalLayout { alignment: center; MicControl { } }
+            if !Watching.looks: HorizontalLayout { alignment: center; HeadphonesControl { } }
             if !Watching.looks: HorizontalLayout { alignment: center; ShareControl { } }
             if !Watching.looks: HorizontalLayout {
                 alignment: center;

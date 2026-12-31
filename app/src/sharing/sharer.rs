@@ -51,10 +51,18 @@ const COVERS: Duration = Duration::from_secs(15);
 const COVERED: (u32, u32) = (320, 180);
 
 /// A room whose video I'm in. The code is the API's, and a test's token has none.
-#[derive(Clone)]
-pub struct Joined {
-    pub room: Arc<Room>,
+pub struct Joined<R = Room> {
+    pub room: Arc<R>,
     pub code: Option<Code>,
+}
+
+impl<R> Clone for Joined<R> {
+    fn clone(&self) -> Self {
+        Self {
+            room: self.room.clone(),
+            code: self.code.clone(),
+        }
+    }
 }
 
 #[derive(Debug)]

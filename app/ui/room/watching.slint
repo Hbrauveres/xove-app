@@ -10,6 +10,8 @@ export struct RoomPerson {
     picture: image,
     // What they do now. More than one show in turns.
     lines: [string],
+    // Right now, and their voice comes here.
+    speaks: bool,
 }
 
 export struct TileAt { x: length, y: length, width: length, height: length }
@@ -493,7 +495,15 @@ export global RoomSizes {
     out property <length> live-folded: 52px;
     out property <length> person-line: 17px;
     out property <length> face: 32px;
+    // The ring of who speaks: how far out of the face it is, and how slowly it goes.
+    out property <length> speaks-out: 3px;
+    out property <duration> speaks-fades: 450ms;
     out property <length> control: 32px;
+    // The line between my controls and the way out: how tall, and how far from both.
+    out property <length> out-line: 20px;
+    out property <length> out-gap: 10px;
+    // The menu of the microphones: Windows' names for them are long.
+    out property <length> microphones: 320px;
     out property <length> full-steps: 1.5px;
     out property <length> pill: 34px;
     out property <length> pill-in: 12px;

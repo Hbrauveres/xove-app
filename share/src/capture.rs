@@ -1,10 +1,12 @@
-//! The newest picture of a window or a screen, from Windows itself, kept on the card.
+//! The newest picture of a window or a screen, from Windows itself, kept on the card. And my microphone, while it's open.
 use crate::{
     card::{Card, For},
+    microphone::{self, NotOpen},
     send::lock,
     sources::{Chosen, Source},
 };
 use anyhow::{Result, ensure};
+use livekit::{PlatformAudio, RecordingDeviceId, track::LocalAudioTrack};
 use std::{
     sync::{
         Arc, Mutex, MutexGuard, PoisonError,
@@ -31,7 +33,11 @@ use windows::{
     },
     core::{IInspectable, Interface, factory},
 };
-use xove_core::sharing::{Listed, Unplugged};
+use xove_core::{
+    press::Press,
+    sharing::{Listed, Unplugged},
+    voice::Speaks,
+};
 
 /// A window is hidden when its program closes it and stays by the clock. For a moment, it can also be on its way elsewhere.
 const HIDDEN: u32 = 3;
@@ -297,5 +303,55 @@ impl Source {
             Self::Window(window) => unsafe { IsIconic(window.handle()) }.as_bool(),
             Self::Screen(_) => false,
         }
+    }
+}
+
+/// My microphone, open. Letting go of it closes it, and Windows shows it in use no more.
+///
+/// The program has one at a time. Its sound goes through WebRTC, which takes out the echo and the noise and evens how loud
+/// it is, in our copy alone: how loud the microphone is in Windows is never touched, and other programs can have it too.
+pub struct Microphone {
+    audio: PlatformAudio,
+    now: RecordingDeviceId,
+}
+
+impl Microphone {
+    /// It takes as long as Windows takes, so it's never asked on the window's thread.
+    pub fn open(press: &Press<Speaks>) -> Result<Self, NotOpen> {
+        if microphone::is_blocked() {
+            return Err(NotOpen::Blocked);
+        }
+        let audio = PlatformAudio::new().map_err(|e| NotOpen::Failed(e.to_string()))?;
+        let now = microphone::wanted(&audio, press.what()).ok_or(NotOpen::NoneThere)?;
+        // From here on it's closed again whatever fails.
+        let open = Self { audio, now };
+        let failed = |e: livekit::AudioError| NotOpen::Failed(e.to_string());
+        open.audio.set_recording_device(&open.now).map_err(failed)?;
+        open.audio.allow_recording(true);
+        open.audio.start_recording().map_err(failed)?;
+        Ok(open)
+    }
+
+    /// Goes on with the one this press is for, or that Windows has now: one can be unplugged. Whether it's another one.
+    pub fn follow(&mut self, press: &Press<Speaks>) -> Result<bool, NotOpen> {
+        let wanted = microphone::wanted(&self.audio, press.what()).ok_or(NotOpen::NoneThere)?;
+        if wanted == self.now {
+            return Ok(false);
+        }
+        let moved = self.audio.switch_recording_device(&wanted);
+        moved.map_err(|e| NotOpen::Failed(e.to_string()))?;
+        self.now = wanted;
+        Ok(true)
+    }
+
+    pub fn track(&self) -> LocalAudioTrack {
+        LocalAudioTrack::create_audio_track(microphone::VOICE, self.audio.rtc_source())
+    }
+}
+
+impl Drop for Microphone {
+    fn drop(&mut self) {
+        let _ = self.audio.stop_recording();
+        self.audio.allow_recording(false);
     }
 }

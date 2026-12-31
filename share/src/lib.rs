@@ -1,8 +1,9 @@
 //! Xovê's screen: capturing a window or a whole screen, encoding it and sending it to a room, as two tracks. The rules of
-//! how much and how often are in `core`, in `sharing`.
+//! how much and how often are in `core`, in `sharing`. My microphone is opened here too.
 mod capture;
 mod card;
 mod encode;
+mod microphone;
 mod mirror;
 mod send;
 mod sound;
@@ -12,6 +13,8 @@ pub mod testing;
 #[cfg(test)]
 mod tests;
 
+pub use capture::Microphone;
+pub use microphone::{Listed, NotOpen, microphones, options as voice_options};
 pub use mirror::{Mirrored, Place};
 pub use sound::recorder::record_if_asked;
 pub use sources::{

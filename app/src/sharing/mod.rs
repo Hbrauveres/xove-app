@@ -1,4 +1,5 @@
-//! Sharing my screen, from the window: choosing what, how, and changing it. The sharing itself is in `sharer.rs`.
+//! Sharing my screen, from the window: choosing what, how, and changing it. The sharing itself is in `sharer.rs`, and my
+//! voice, which goes behind the same gate, in `voice.rs` and `speaker.rs`.
 #[cfg(test)]
 pub mod doors;
 #[cfg(test)]
@@ -8,6 +9,8 @@ mod e2e_people;
 mod log;
 mod pictures;
 mod sharer;
+mod speaker;
+mod voice;
 
 pub use sharer::Joined;
 
@@ -43,6 +46,7 @@ use xove_core::{
     room::Code,
     sharing::{Choice, Mode, Offer, Quality},
     sound::{OFFERED, Sound},
+    voice::Sending,
 };
 use xove_design::ToastLine;
 use xove_share::{Looking, ScreenId, Shown, Source, WindowId, is_seen_on};
@@ -61,7 +65,7 @@ struct Kept {
 /// The window's side of it.
 struct Desk {
     /// Only for what `listen` hears pressed.
-    gate: Gate,
+    gate: Rc<Gate>,
     news: watch::Receiver<Now>,
     /// The stay in a room that the picker was opened in. What's chosen in it is for that one.
     opened_in: RefCell<Stay>,
@@ -109,8 +113,16 @@ pub fn connect(
         }
         .run(),
     );
+    let gate = Rc::new(Gate::only().expect("one window shares"));
+    let (sends, sending) = watch::channel(Sending::default());
+    let follows = voice::Follows {
+        news: core.now(),
+        joined: joined.clone(),
+        sending,
+    };
+    voice::connect(window, work, follows, gate.clone(), toasts, folder.as_ref());
     let desk = Rc::new(Desk {
-        gate: Gate::only().expect("one window shares"),
+        gate,
         news: core.now(),
         opened_in: RefCell::default(),
         asks,
@@ -149,6 +161,7 @@ pub fn connect(
         let live = matches!(stand, Stand::Live(..));
         crate::watch::sharing(live);
         crate::awake::sharing(live);
+        sends.send_modify(|sends| sends.screen = live);
         let Stand::Live(Source::Screen(screen), ..) = *stand else {
             looks.stop();
             return;
@@ -525,7 +538,7 @@ mod tests {
     fn desk(folder: Option<PathBuf>) -> (Rc<Desk>, mpsc::UnboundedReceiver<Ask>) {
         let (asks, asked) = mpsc::unbounded_channel();
         let desk = Desk {
-            gate: Gate::of_a_test(),
+            gate: Rc::new(Gate::of_a_test()),
             news: watch::channel(Now::default()).1,
             opened_in: RefCell::default(),
             asks,

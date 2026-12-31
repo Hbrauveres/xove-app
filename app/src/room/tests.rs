@@ -578,6 +578,150 @@ fn how_loud_someone_is_and_the_quality_are_only_mine() {
 }
 
 #[test]
+fn the_headphones_silence_everyone_for_me_and_bring_them_back_as_they_were() {
+    let room = Watched::new();
+    let mut there = now("BIA screen,LEO camera", &["BIA", "LEO"]);
+    room.show(&there);
+    let watching = Watching::get(&room.window);
+    watching.invoke_set_person_volume("BIA".into(), 0.25);
+    watching.invoke_set_person_sound("LEO".into(), true);
+    settle();
+    let before = room.heard();
+    assert_eq!(before.iter().filter(|(_, loud)| *loud > 0.0).count(), 4);
+    press(&room.window, "Mute the room");
+    settle();
+    assert!(room.says("Hear the room") && !room.says("Mute the room"));
+    let silent = room.heard();
+    assert!(silent.iter().all(|(_, loud)| *loud == 0.0));
+    assert_eq!(silent.len(), before.len(), "ready to be heard again");
+    // Someone who starts meanwhile, and another room, are silent too.
+    (there.room, there.at) = (now("ANA screen", &["ANA"]).room, Some("GAMES".into()));
+    there.wants = there.at.clone();
+    room.show(&there);
+    assert!(room.heard().iter().all(|(_, loud)| *loud == 0.0));
+    room.window.set_open("GAMES".into());
+    room.show(&there);
+    press(&room.window, "Hear the room");
+    settle();
+    assert!(room.heard().contains(&("ANA Screen".to_owned(), 0.25)));
+    // Someone else who signs in here hears.
+    press(&room.window, "Mute the room");
+    settle();
+    let theirs = serde_json::json!({ "code": "RAFA", "name": "Rafa", "picture": null, "status": "MEMBER" });
+    there.me = serde_json::from_value(theirs).unwrap();
+    room.show(&there);
+    assert!(room.says("Mute the room"));
+    assert!(room.heard().iter().any(|(_, loud)| *loud > 0.0));
+}
+
+#[test]
+fn who_i_hear_is_what_the_rooms_owner_chose() {
+    let room = Watched::new();
+    let mut there = now("BIA screen", &["BIA", "LEO", "RAFA"]);
+    let sounds = |there: &Now| {
+        room.show(there);
+        let mut heard = room.heard();
+        heard.retain(|(_, loud)| *loud > 0.0);
+        let mut names: Vec<_> = heard.into_iter().map(|(name, _)| name).collect();
+        names.sort();
+        names
+    };
+    assert_eq!(sounds(&there), ["BIA Screen", "BIA Voice"]);
+    there.rooms[0].voice = Voices::Everyone;
+    assert_eq!(
+        sounds(&there),
+        ["BIA Screen", "BIA Voice", "LEO Voice", "RAFA Voice"]
+    );
+    // Someone who streams nothing is turned down as anyone else.
+    let watching = Watching::get(&room.window);
+    watching.invoke_set_person_sound("LEO".into(), false);
+    settle();
+    assert_eq!(sounds(&there), ["BIA Screen", "BIA Voice", "RAFA Voice"]);
+    assert!(!watching.invoke_person_sound("LEO".into(), 0));
+    there.rooms[0].voice = Voices::Nobody;
+    assert_eq!(sounds(&there), ["BIA Screen"]);
+    // Nobody on the stage, and everyone still talks.
+    let mut quiet = now("", &["BIA", "LEO", "RAFA"]);
+    quiet.rooms[0].voice = Voices::Everyone;
+    assert_eq!(sounds(&quiet), ["BIA Voice", "RAFA Voice"]);
+    press(&room.window, "Mute the room");
+    settle();
+    assert!(sounds(&quiet).is_empty());
+}
+
+#[test]
+fn whoever_speaks_has_a_ring_and_only_where_their_voice_comes() {
+    let room = Watched::new();
+    let mut there = now("BIA screen", &["BIA", "LEO", "RAFA"]);
+    there.rooms[0].voice = Voices::Everyone;
+    room.show(&there);
+    let rings = |who: &[&str]| {
+        room.inside
+            .speak(who.iter().map(|code| (*code).to_owned()).collect());
+        ringed(&room)
+    };
+    assert!(rings(&[]).is_empty());
+    assert_eq!(rings(&["BIA", "RAFA", "HUGO"]), ["BIA", "RAFA", "HUGO"]);
+    room.show(&there);
+    assert_eq!(ringed(&room), ["BIA", "RAFA", "HUGO"], "whatever else changes");
+    let watching = Watching::get(&room.window);
+    watching.invoke_set_person_sound("RAFA".into(), false);
+    settle();
+    assert_eq!(rings(&["BIA", "RAFA"]), ["BIA"], "I don't hear him");
+    there.rooms[0].voice = Voices::Streams;
+    room.show(&there);
+    assert_eq!(rings(&["BIA", "LEO"]), ["BIA"]);
+    assert!(rings(&[]).is_empty());
+}
+
+fn ringed(room: &Watched) -> Vec<String> {
+    let models = &room.inside.0.models;
+    let people = models.live.iter().chain(models.others.iter());
+    let me = Watching::get(&room.window).get_me();
+    let ringed = people.chain([me]).filter(|person| person.speaks);
+    ringed.map(|person| person.code.into()).collect()
+}
+
+#[test]
+fn the_five_controls_fit_at_the_foot_and_the_microphone_says_why_its_off() {
+    let room = Watched::new();
+    room.show(&now("BIA screen", &["BIA"]));
+    let voice = Voice::get(&room.window);
+    voice.set_why_not("This room has no voice".into());
+    for size in [[1280.0, 720.0], [1920.0, 1080.0]] {
+        room.window
+            .window()
+            .set_size(slint::LogicalSize::new(size[0], size[1]));
+        settle();
+        let row = ["Turn on microphone", "Mute the room", "Exit room"].map(|name| place(&room.window, name));
+        let level = |one: &[f32; 4]| (one[1] + one[3] / 2.0 - row[0][1] - row[0][3] / 2.0).abs() < 1.0;
+        assert!(row.iter().all(level), "{row:?}");
+        assert!(
+            row.windows(2).all(|two| two[0][0] + two[0][2] < two[1][0]),
+            "{row:?}"
+        );
+        // They're spread over what's left before the way out, and a camera has room among them.
+        let share = place(&room.window, "Share my screen");
+        let gap = |one: &[f32; 4], next: &[f32; 4]| next[0] - one[0] - one[2];
+        let apart = [gap(&row[0], &row[1]), gap(&row[1], &share)];
+        assert!((apart[0] - apart[1]).abs() < 1.5, "{apart:?}");
+        assert!(apart[0] + apart[1] > row[0][2] + 12.0, "{apart:?}");
+    }
+    let pressed = Rc::new(Cell::new(0));
+    let counts = pressed.clone();
+    voice.on_speak(move |_| counts.set(counts.get() + 1));
+    let mic = || ElementHandle::find_by_accessible_label(&room.window, "Turn on microphone").next();
+    assert_eq!(mic().unwrap().accessible_enabled(), Some(false));
+    voice.set_why_not("".into());
+    settle();
+    press(&room.window, "Turn on microphone");
+    assert_eq!(pressed.get(), 1);
+    voice.set_mic(crate::MicStand::On);
+    settle();
+    assert!(room.says("Turn off microphone"));
+}
+
+#[test]
 fn a_small_one_dragged_to_the_stage_is_beside_whats_there() {
     let room = Watched::new();
     let watching = Watching::get(&room.window);

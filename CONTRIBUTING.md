@@ -14,7 +14,7 @@
 - Tests are independent: each makes its own data and passes alone and in any order.
 - Colours, text styles, icons and controls come from `design/`, never written in a window ([How it looks](docs/design.md)).
 - The app shows and prints no token, cookie or key.
-- What captures, a screen or a sound today, takes a `Press` (`core/src/press.rs`), and only what the window hears pressed makes one. `share/tests/captures.rs` and `app/src/sharing/doors.rs` check it: a new way in from outside goes in the second.
+- What captures, a screen, a sound or a microphone today, takes a `Press` (`core/src/press.rs`), and only what the window hears pressed makes one. `share/tests/captures.rs` and `app/src/sharing/doors.rs` check it: a new way in from outside goes in the second.
 - What a person sees or hears is tried on a real PC; everything else has a test, in `core` when it's a rule.
 - An ignored finding (a lint, a vulnerability, a scan's rule) has its reason written next to it.
 - No secrets, server details or personal data in code, config or docs.
