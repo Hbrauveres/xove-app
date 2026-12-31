@@ -34,7 +34,7 @@ use xove_core::{
     now::{Link, Now, Seat},
     people::{self, People, Row, live_until_now},
     quality::Quality,
-    room::{Code, Kind, Room, Stream},
+    room::{Code, Kind, Stream},
     shapes::{Shapes, are_near},
     status::{Video, video_line},
     tiles::{SHAPE, Space, Tile},
