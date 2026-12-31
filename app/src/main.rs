@@ -27,7 +27,11 @@ mod e2e_rooms;
 #[cfg(test)]
 mod e2e_row;
 #[cfg(test)]
+mod e2e_smooth;
+#[cfg(test)]
 mod e2e_stage;
+#[cfg(test)]
+mod e2e_watchers;
 mod frame;
 mod gate;
 mod invites;

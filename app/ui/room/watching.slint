@@ -14,6 +14,14 @@ export struct RoomPerson {
 
 export struct TileAt { x: length, y: length, width: length, height: length }
 
+// Someone who has a stream on their stage.
+export struct Watcher {
+    code: string,
+    name: string,
+    initials: string,
+    face: image,
+}
+
 // A stream that plays big: on the stage, or beside the others.
 export struct BigStream {
     // Whose, and which of theirs.
@@ -44,7 +52,9 @@ export struct BigStream {
     sound: bool,
     volume: float,
     live-for: string,
-    watching: int,
+    // Who has it on their stage, and their names for a screen reader.
+    watchers: [Watcher],
+    watched-by: string,
 }
 
 // What changes with each picture of it. It's apart, so that nothing else is worked out again for one.
@@ -390,6 +400,8 @@ export global Watching {
     callback placed(x: length, y: length, under: length);
     // How big what the stage says is, or nothing.
     callback said(wide: length, tall: length);
+    // The window's edge was taken, or let go.
+    callback edge-held(held: bool);
     // Where one of them goes on the stage. The right foot of it can be taken: nothing goes over that. `turn` changes with
     // their shapes and how many there are.
     pure callback tile(place: int, width: length, height: length, gap: length, clear-wide: length, clear-tall: length, turn: int) -> TileAt;
@@ -495,6 +507,22 @@ export global RoomSizes {
     out property <length> stage-corner: 16px;
     out property <length> tile-corner: 12px;
     out property <length> tiles-gap: 8px;
+    // The faces of who watches: how many show, how much of one the next covers, the dark around each, and in the list of
+    // their names, which comes from a little higher.
+    out property <int> watchers: 5;
+    out property <length> watcher: 22.5px;
+    out property <length> watcher-over: 10.83px;
+    out property <length> watcher-ring: 1.25px;
+    out property <length> watchers-wide: 175px;
+    out property <length> watchers-most: 354px;
+    out property <length> watchers-corner: 11.67px;
+    out property <length> watchers-away: 6.67px;
+    out property <length> watchers-aside: 11.67px;
+    out property <length> watchers-from: 4.17px;
+    out property <length> watchers-in: 8.33px;
+    out property <length> watcher-row: 35px;
+    out property <length> watcher-listed: 25px;
+    out property <length> watcher-name: 9.17px;
     out property <length> small-wide: 160px;
     out property <length> small-tall: 90px;
     // The most that a stage with room to spare goes down, for its foot to be on the same line in every view.

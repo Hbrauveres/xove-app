@@ -3,7 +3,7 @@
 use crate::{
     App, AppWindow, BigStream, Cards, Floating, Moving, NextStream, PersonAt, Pressed, RoomPerson,
     RoomSettings, RoomSizes, RoomStand, RowAsk, RowPlace, Rows, Scene, SettingsPage, SmallStream, Squares,
-    StageSays, StreamAt, TileAt, Watching,
+    StageSays, StreamAt, TileAt, Watcher, Watching,
     over::{Desk, Over},
     person::{initials, tag},
     pictures::Pictures,
@@ -19,6 +19,7 @@ use slint::{
 };
 use std::{
     cell::{Cell, RefCell},
+    collections::HashMap,
     path::PathBuf,
     rc::Rc,
     time::{Duration, Instant},
@@ -32,10 +33,10 @@ use xove_core::{
     hearing::{Hearing, Part, Sound},
     live::Core,
     now::{Link, Now, Seat},
-    people::{People, Row, live_until_now, watching},
+    people::{self, People, Row, live_until_now},
     pip::Pip as Carried,
     quality::Quality,
-    room::{Code, Kind, Room, Stream},
+    room::{Code, Kind, Stream},
     shapes::{Shapes, are_near},
     status::{Video, video_line},
     tiles::{SHAPE, Space, Tile},
@@ -89,6 +90,8 @@ struct Inner {
     leaves: Timer,
     ticks: Timer,
     grid: Rc<Grid>,
+    /// The window's edge is in the person's hand.
+    held: Cell<bool>,
     /// Of what the multi-view button would show.
     next_grid: Rc<Grid>,
     shapes: RefCell<Shapes>,
@@ -122,6 +125,8 @@ struct Models {
     pip_row: Rc<VecModel<SmallStream>>,
     pip_row_moving: Rc<VecModel<Moving>>,
     next: Rc<VecModel<NextStream>>,
+    /// Who watches each stream, by its name: the same list every time, so that a face stays where it is.
+    watchers: RefCell<HashMap<SharedString, Rc<VecModel<Watcher>>>>,
 }
 
 /// What the API is told: the room I'm in, and what's on my stage there.
@@ -238,6 +243,7 @@ pub fn connect(
         leaves: Timer::default(),
         ticks: Timer::default(),
         grid: Rc::default(),
+        held: Cell::default(),
         next_grid: Rc::default(),
         shapes: RefCell::default(),
         chosen: RefCell::default(),
@@ -323,6 +329,21 @@ impl Inside {
             }
         };
         watching.on_tile(tile(&self.0.grid));
+        let (this, shown) = (self.clone(), window.as_weak());
+        watching.on_edge_held(move |held| {
+            let Some(window) = shown.upgrade() else { return };
+            if held {
+                // What was gliding goes with the edge from now on.
+                this.0.glides.stop();
+                Watching::get(&window).set_glides(false);
+            }
+            let turn = this.0.grid.hold(held);
+            this.0.held.set(held);
+            if let Some(turn) = turn {
+                this.glide(&window, Duration::ZERO);
+                Watching::get(&window).set_tile_turn(turn);
+            }
+        });
         watching.on_next_tile(tile(&self.0.next_grid));
     }
 
@@ -659,6 +680,10 @@ impl Inside {
 
     /// Everything goes to its new place, instead of being there at once.
     fn glide(&self, window: &AppWindow, after: Duration) {
+        if self.0.held.get() {
+            // It would run after an edge that moves, and come late.
+            return;
+        }
         let watching = Watching::get(window);
         watching.set_glides_after(after.as_millis() as i64);
         watching.set_glides(true);
@@ -1344,16 +1369,32 @@ impl Inside {
         }
     }
 
+    /// Who has this one on their stage, with their names in one line.
+    fn watchers_of(&self, state: &State, which: &Which, mine: bool) -> (ModelRc<Watcher>, SharedString) {
+        let me = state.now.me.as_ref();
+        let all = state.now.room.as_ref();
+        let all = all.map_or_else(Vec::new, |room| people::watchers(room, which, me, mine));
+        let names: Vec<_> = all.iter().map(|one| one.name.as_str()).collect();
+        let names = names.join(", ");
+        let pictures = self.0.pictures.borrow();
+        let rows = all.iter().map(|one| Watcher {
+            code: one.code.as_str().into(),
+            name: one.name.as_str().into(),
+            initials: initials(&one.name).into(),
+            face: pictures.get(one.picture.as_ref()),
+        });
+        let mut lists = self.0.models.watchers.borrow_mut();
+        lists.retain(|id, _| self::which(id).is_some_and(|which| which.is_live(state.streams())));
+        let list = lists.entry(id(which)).or_default();
+        arrange_by(list, rows.collect(), |one| &one.code, Watcher::eq);
+        (ModelRc::from(list.clone()), names.into())
+    }
+
     fn big_row(&self, state: &State, stream: &Stream, place: usize) -> BigStream {
         let which = Which::from(stream);
         let sound = state.sounds_of(&id(&which)).remove(0);
         let mine = state.main() == Some(&which);
-        let my_code = state.my_code();
-        let watching = state
-            .now
-            .room
-            .as_ref()
-            .map_or(0, |room: &Room| watching(room, &which, my_code, mine));
+        let (watchers, watched_by) = self.watchers_of(state, &which, mine);
         BigStream {
             id: id(&which),
             code: stream.code.as_str().into(),
@@ -1374,7 +1415,8 @@ impl Inside {
             sound: state.hears(&which),
             volume: state.hearing.of(&sound, state.heard()).volume,
             live_for: live_until_now(stream.since).into(),
-            watching: watching as i32,
+            watchers,
+            watched_by,
         }
     }
 

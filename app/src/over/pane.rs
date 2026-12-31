@@ -196,6 +196,61 @@ unsafe extern "system" fn hear(
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::OverWindow;
+    use slint::{
+        ComponentHandle,
+        winit_030::{WinitWindowAccessor, winit},
+    };
+    use windows_sys::Win32::UI::WindowsAndMessaging::{GetWindowDisplayAffinity, IsWindowVisible};
+
+    #[test]
+    #[ignore = "makes a real window, and never shows it"]
+    fn windows_takes_all_of_it_on_the_real_window() {
+        let mut events = winit::event_loop::EventLoop::with_user_event();
+        winit::platform::windows::EventLoopBuilderExtWindows::with_any_thread(&mut events, true);
+        crate::window::drawn_by(xove_design::has_graphics_card())
+            .with_winit_event_loop_builder(events)
+            .select()
+            .unwrap();
+        let over = OverWindow::new().unwrap();
+        let shown = over.as_weak();
+        slint::spawn_local(async move {
+            let over = shown.upgrade().unwrap();
+            let under = over.window().winit_window().await.unwrap();
+            let pane = Pane::take(&under).unwrap();
+            let hwnd = pane.hwnd;
+            // SAFETY: questions about our own window, with room for the answers.
+            let has = || unsafe {
+                assert_eq!(IsWindowVisible(hwnd), 0);
+                GetWindowLongPtrW(hwnd, GWL_EXSTYLE) as u32
+            };
+            assert_eq!(has() & (ALWAYS | WS_EX_TRANSPARENT), ALWAYS | WS_EX_TRANSPARENT);
+            pane.put(Rect {
+                x: 0,
+                y: 0,
+                width: 1280,
+                height: 700,
+            });
+            assert_eq!(under.inner_size(), winit::dpi::PhysicalSize::new(1280, 700));
+            pane.lets_the_mouse_past(false);
+            assert_eq!(has() & (ALWAYS | WS_EX_TRANSPARENT), ALWAYS);
+            // The library writes its own styles, and these stay.
+            under.set_resizable(false);
+            under.set_enabled_buttons(winit::window::WindowButtons::empty());
+            assert_eq!(has() & (ALWAYS | WS_EX_APPWINDOW), ALWAYS);
+            for out in [true, false] {
+                assert_eq!(pane.leave_out(out), out);
+                let mut how = 0;
+                // SAFETY: as above.
+                assert_ne!(unsafe { GetWindowDisplayAffinity(hwnd, &mut how) }, 0);
+                assert_eq!(how, if out { WDA_EXCLUDEFROMCAPTURE } else { WDA_NONE });
+            }
+            has();
+            let _ = slint::quit_event_loop();
+        })
+        .unwrap();
+        slint::run_event_loop_until_quit().unwrap();
+    }
 
     #[test]
     fn it_never_takes_the_keyboard_nor_a_place_in_the_taskbar_whatever_else_changes() {

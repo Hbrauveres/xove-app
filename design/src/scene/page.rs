@@ -374,6 +374,7 @@ impl PageCard {
             corner: drawn(wanted.bar_corner),
             people: sides(wanted.people),
             many: page.streams.len().min(STREAMS) as f32,
+            side: cloth_side(scale),
             streams: of_each(&|stream| sides(stream.at.place)),
             lights: of_each(&|stream| stream.at.light_place.map(drawn)),
             ways: of_each(&|stream| [drawn(stream.at.corner), stream.open, stream.lit, 0.0]),
@@ -407,8 +408,7 @@ impl PageCard {
         };
         let last = self.folded.as_ref().map(|(_, _, last)| last);
         if wanted.home && last.is_none_or(|last| folded.differs(last)) {
-            let side = (CELL * first.scale).round().max(2.0);
-            let cells = size.map(|along| (along as f32 / side).ceil() as u32);
+            let cells = size.map(|along| (along as f32 / first.side).ceil() as u32);
             let is_new = on(&mut orders, &mut self.folds, cells, first).is_some();
             let (pipeline, buffer, drawing) = &mut self.cloth;
             let of = |at: usize| page.streams.get(at).and_then(|stream| stream.at.light.clone());
@@ -512,6 +512,11 @@ impl PageCard {
     }
 }
 
+/// It goes with the screen and never with the window: while one is resized all of the squares would jump to another size.
+fn cloth_side(scale: f32) -> f32 {
+    (CELL * scale).round().max(2.0)
+}
+
 /// What the wave reads: its values, and the page before this one.
 fn group_of(
     device: &wgpu::Device,
@@ -584,6 +589,8 @@ struct Values {
     bar: [f32; 4],
     tones: [[f32; 4]; 2],
     many: f32,
+    /// A square of the cloth, in the screen's points.
+    side: f32,
     people: [f32; 4],
     streams: [[f32; 4]; STREAMS],
     lights: [[f32; 4]; STREAMS],
@@ -606,7 +613,7 @@ impl Values {
             &[self.reach, self.cell],
             &self.grows,
             // The bar after it starts on a whole four.
-            &[self.corner, self.fades, self.many, 0.0],
+            &[self.corner, self.fades, self.many, self.side],
             &self.bar,
         ];
         let first = parts.concat();

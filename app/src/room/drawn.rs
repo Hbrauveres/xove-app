@@ -206,6 +206,10 @@ fn pictures_of_the_room() {
                 "ends-drop",
                 "ends-narrow",
                 "ends-out",
+                "watch-few",
+                "watch-many",
+                "watch-list",
+                "watch-scrolls",
                 "slide-60",
                 "slide-120",
                 "slide-200",
@@ -316,7 +320,10 @@ fn pictures_of_the_room() {
                     continue;
                 }
                 // Half a screen.
-                let people: &[&str] = if name.starts_with("ends") || ["slide", "shut", "more", "pip-crowd", "away-crowd"].iter().any(|one| name.starts_with(one)) {
+                let people: &[&str] = if ["ends", "slide", "shut", "more", "watch", "pip-crowd", "away-crowd"]
+                    .iter()
+                    .any(|one| name.starts_with(one))
+                {
                     &all
                 } else {
                     &few
@@ -369,7 +376,13 @@ fn pictures_of_the_room() {
                 let mut now = now(streams, people);
                 let bia = Which::new("BIA", Kind::Screen);
                 if let Some(room) = now.room.as_mut().filter(|room| !room.streams.is_empty()) {
-                    for code in ["LEO", "RAFA", "GIL", "DAVI"] {
+                    let some: &[&str] = match name {
+                        "watch-few" => &["LEO"],
+                        "watch-many" | "watch-list" => &all[1..9],
+                        "watch-scrolls" => &all[1..],
+                        _ => &["LEO", "RAFA", "GIL", "DAVI"],
+                    };
+                    for code in some.iter().copied() {
                         room.watching.push(xove_core::room::Watch {
                             code: code.into(),
                             sharer_code: bia.code.clone(),
@@ -616,6 +629,26 @@ fn pictures_of_the_room() {
                             .window()
                             .dispatch_event(WindowEvent::PointerMoved { position });
                     }
+                    "watch-few" | "watch-many" | "watch-list" | "watch-scrolls" => {
+                        let faces = i_slint_backend_testing::ElementQuery::from_root(&window)
+                            .match_inherits("Watchers")
+                            .find_first()
+                            .unwrap();
+                        let (there, size) = (faces.absolute_position(), faces.size());
+                        // Beside them, or on them.
+                        let across = match name {
+                            "watch-list" => 0.7,
+                            "watch-scrolls" => 0.5,
+                            _ => 4.0,
+                        };
+                        let position = slint::LogicalPosition::new(
+                            there.x + size.width * across,
+                            there.y + size.height / 2.0,
+                        );
+                        window
+                            .window()
+                            .dispatch_event(WindowEvent::PointerMoved { position });
+                    }
                     "settings" | "settings-many" => press(&window, "Stream settings"),
                     "corner" => {
                         let [x, y, across, down] = place(&window, "Bia's camera, over the stage");
@@ -824,7 +857,7 @@ fn pictures_of_the_room() {
                             let fewer = self::now("BIA screen,RAFA screen", people);
                             inside.show(&window, &fewer, &Pictures::default());
                         }
-                        "swap" => press(&window, "Watch Rafa's screen"),
+                        "swap" => watching.invoke_pick("RAFA screen".into()),
                         _ => {
                             let nobody = self::now("", people);
                             inside.show(&window, &nobody, &Pictures::default());
@@ -889,7 +922,7 @@ fn live(api: &Api) -> (Core, impl Future<Output = ()> + use<>) {
 }
 
 /// What the API would tell of this room from outside, with the covers in the folder of the videos.
-fn from_there(room: &Room, videos: &std::path::Path, name: &str) -> String {
+fn from_there(room: &xove_core::room::Room, videos: &std::path::Path, name: &str) -> String {
     let covers = room.streams.iter().enumerate().map(|(at, stream)| {
         let cover = std::fs::read_to_string(videos.join(format!("{}.cover.txt", at + 1))).ok();
         serde_json::json!({

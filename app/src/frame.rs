@@ -38,7 +38,7 @@ use windows_sys::Win32::{
             ShowWindow, WINDOWPLACEMENT, WINDOWPOS, WM_DPICHANGED, WM_ENTERSIZEMOVE, WM_ERASEBKGND,
             WM_EXITSIZEMOVE, WM_GETMINMAXINFO, WM_NCCALCSIZE, WM_NCDESTROY, WM_NCHITTEST, WM_NCLBUTTONDBLCLK,
             WM_NCLBUTTONDOWN, WM_NCLBUTTONUP, WM_NCMOUSELEAVE, WM_NCMOUSEMOVE, WM_NCXBUTTONDBLCLK,
-            WM_NCXBUTTONDOWN, WM_NCXBUTTONUP, WM_SIZE, WM_SYSCOMMAND, WM_WINDOWPOSCHANGED,
+            WM_NCXBUTTONDOWN, WM_NCXBUTTONUP, WM_SIZE, WM_SIZING, WM_SYSCOMMAND, WM_WINDOWPOSCHANGED,
             WM_WINDOWPOSCHANGING, WM_XBUTTONDBLCLK, WM_XBUTTONDOWN, WM_XBUTTONUP, WS_CAPTION, WS_EX_TOPMOST,
             XBUTTON1,
         },
@@ -62,6 +62,8 @@ pub enum News {
     BarPressed,
     /// The mouse's own button for going back, or forward.
     Goes { forward: bool },
+    /// Its edge was taken, by the mouse or the keyboard, or let go.
+    Held(bool),
     /// It moved, changed size, or was maximized or restored.
     Moved,
 }
@@ -84,6 +86,8 @@ struct State {
     held: Cell<Option<Button>>,
     /// The person is moving or resizing it right now.
     dragged: Cell<bool>,
+    /// By its edge.
+    pulled: Cell<bool>,
     /// The size it was drawn at before having it.
     ready: Cell<Option<LPARAM>>,
     has_cog: Rc<Cell<bool>>,
@@ -125,6 +129,7 @@ impl Frame {
             on: Cell::default(),
             held: Cell::default(),
             dragged: Cell::default(),
+            pulled: Cell::default(),
             ready: Cell::default(),
             has_cog,
             news: Box::new(news),
@@ -532,6 +537,16 @@ unsafe extern "system" fn hear(
         }
         WM_ENTERSIZEMOVE | WM_EXITSIZEMOVE => {
             state.dragged.set(message == WM_ENTERSIZEMOVE);
+            if message == WM_EXITSIZEMOVE && state.pulled.take() {
+                (state.news)(News::Held(false));
+            }
+            pass()
+        }
+        // Only by its edge: moved by its bar, it may come out of a maximized one, and takes its new sizes at once.
+        WM_SIZING => {
+            if !state.pulled.replace(true) {
+                (state.news)(News::Held(true));
+            }
             pass()
         }
         WM_NCCALCSIZE if wparam != 0 && framed(hwnd) => {
