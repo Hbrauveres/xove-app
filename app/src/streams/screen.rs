@@ -1000,8 +1000,10 @@ mod tests {
         assert!(screen.0.places.borrow().is_empty());
     }
 
+    type Told = Rc<RefCell<Vec<(i32, bool)>>>;
+
     /// The small ones of these, in squares or with a picture on the card, and what the piles were told.
-    fn piled(came: &[(&str, bool)]) -> Option<(Screen, Rc<RefCell<Vec<(i32, bool)>>>)> {
+    fn piled(came: &[(&str, bool)]) -> Option<(Screen, Told)> {
         let Some((device, queue)) = drawing() else {
             println!("no graphics card here");
             return None;
@@ -1009,7 +1011,7 @@ mod tests {
         let screen = Screen::new(&Feeds::default());
         OPEN.set(None);
         screen.draw_on(Some((&device, &queue)));
-        let told: Rc<RefCell<Vec<_>>> = Rc::default();
+        let told = Told::default();
         let tell = told.clone();
         screen.on_pile(move |pile, squares| tell.borrow_mut().push((pile, squares.size().width > 0)));
         let wanted: Vec<_> = came.iter().map(|(code, _)| (small_one(code), SHOWN)).collect();
