@@ -132,6 +132,13 @@ fn one_line(text: &str) -> String {
     text.split_whitespace().collect::<Vec<_>>().join(" ")
 }
 
+/// What was written, with its lines, and never more than one empty line between two.
+fn whole(text: &str) -> String {
+    let mut lines: Vec<&str> = text.trim().lines().map(str::trim_end).collect();
+    lines.dedup_by(|line, before| line.is_empty() && before.is_empty());
+    lines.join("\n")
+}
+
 impl Ways {
     fn screen(&self, change: impl FnOnce(&Invites)) {
         if let Some(window) = self.window.upgrade() {
@@ -356,8 +363,9 @@ impl Ways {
             tag: tag(&one.code).into(),
             initials: initials(&one.name).into(),
             picture: faces.get(one.picture.as_ref()),
-            // On the one line it has here.
+            // On the one line it has here, and whole for when that's cut.
             message: one_line(one.message.as_deref().unwrap_or_default()).into(),
+            whole: whole(one.message.as_deref().unwrap_or_default()).into(),
             since: since::until_now(one.at, ahead).into(),
             leaves: false,
         };
@@ -465,6 +473,17 @@ pub mod tests {
     }
 
     #[test]
+    fn a_message_keeps_its_lines_and_loses_the_empty_ones_past_the_first() {
+        for (written, shown) in [
+            ("  Hi!  \r\n\r\n\n \nIt's Caio.\n", "Hi!\n\nIt's Caio."),
+            ("One line", "One line"),
+            ("\n \n", ""),
+        ] {
+            assert_eq!(whole(written), shown);
+        }
+    }
+
+    #[test]
     fn whoever_is_answered_and_an_invite_thats_revoked_leave_little_by_little() {
         let window = crate::rooms::tests::window();
         let work = tokio::runtime::Runtime::new().unwrap();
@@ -496,7 +515,7 @@ pub mod tests {
     }
 
     /// For the pictures of the page: with a new invite just made, or without.
-    pub fn sample(window: &AppWindow, made: bool) {
+    pub fn sample(window: &AppWindow, made: bool, long: Option<&str>) {
         let screen = Invites::get(window);
         let link = "https://xove.app/i/K7Q2-PX9M";
         screen.set_link(if made { link.into() } else { "".into() });
@@ -508,7 +527,8 @@ pub mod tests {
             name: name.into(),
             tag: "9XWT-H3NB".into(),
             initials: letters.into(),
-            message: message.into(),
+            message: one_line(message).into(),
+            whole: message.into(),
             since: since.into(),
             ..Default::default()
         };
@@ -517,7 +537,7 @@ pub mod tests {
             ask(
                 "Caio",
                 "C",
-                "Rafa's friend, from the Friday group",
+                long.unwrap_or("Rafa's friend, from the Friday group"),
                 "5 minutes ago",
             ),
             ask("Lia Moura", "LM", "", "Yesterday"),
