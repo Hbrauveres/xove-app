@@ -249,8 +249,15 @@ fn quieter_words_can_be_read_on_what_they_sit_on() {
 }
 
 /// Thin or tiny letters look jagged on a dark background, most of all on a small screen. These are the few that are
-/// letters in a face, or a number in a dot, and never words.
-const NOT_WORDS: [&str; 5] = ["count", "face-tiny", "face-mark", "rail-room", "code-box"];
+/// letters in a face, or a number in a dot or on a picture, and never words.
+const NOT_WORDS: [&str; 6] = [
+    "count",
+    "pile-count-small",
+    "face-tiny",
+    "face-mark",
+    "rail-room",
+    "code-box",
+];
 
 /// What's pressed, and what names something, has this weight or more.
 const NAMES_AND_ACTIONS: [&str; 16] = [

@@ -1,0 +1,442 @@
+// One row of small streams, never more than fit: the others wait in a pile at each end that needs one. What's in the row is
+// whoever uses it: the room has its previews here, and any other row can have its own, with other sizes.
+import { App, Colours, Hint, Icon, Icons, Keyboard, Motion, Press, Shape, Sizes, TextStyle, Type, Words } from "@design";
+import { Moving, RoomSizes, SmallStream } from "watching.slint";
+
+// What a row has to fit. The sizes are those on the screen, already with the window's part.
+export struct RowAsk {
+    // How many streams, and how many of them show at once.
+    count: int,
+    most: int,
+    // The first one that shows. It's moved to where there's something to show.
+    at: int,
+    // How wide one is while all of them fit, and how wide the row is once they don't.
+    one: length,
+    wide: length,
+    gap: length,
+    // The picture of a pile, how far each one behind it comes out, and how far a stream's other one comes out from
+    // behind it.
+    pile: length,
+    peek: length,
+    behind: length,
+    // Which of them have another one behind, and which go to the stage with the multi-view button: the first is 1, the
+    // next is 2, then 4.
+    doubles: int,
+    goes: int,
+    // This place shows, wherever the row is. -1: none. `adds`: it's a new one, that opens between those that are there.
+    shows: int,
+    adds: bool,
+}
+
+export struct RowLaid {
+    fits: bool,
+    at: int,
+    // How many wait at the left, and at the right, and the one on top of the right pile. The left's is the one before `at`.
+    before: int,
+    after: int,
+    next: int,
+    before-goes: bool,
+    after-goes: bool,
+    // One stream. `least`: how wide it is between two piles.
+    one: length,
+    least: length,
+    tall: length,
+    wide: length,
+    // The part of the row where they show, and how far those are to the left in it.
+    see-x: length,
+    see: length,
+    goes: length,
+    // How wide a picture is asked for: moving the row asks for no other.
+    picture: length,
+}
+
+export global Rows {
+    pure callback lay(asked: RowAsk) -> RowLaid;
+    // What's on top of a pile changed. Nothing: the pile is gone. Each pile of the window has its own number.
+    callback pile-shows(pile: int, id: string, wide: length, tall: length);
+    // How the room's row is, and where its corner is: across the stage, and under the top of a full small one. Whoever goes
+    // from it to the stage grows from its place there.
+    callback room-is(asked: RowAsk, x: length, y: length);
+    // While it changes, its squares.
+    in property <[image]> squares;
+}
+
+// A picture of a pile, darkened.
+component Card inherits Rectangle {
+    in property <Moving> moving;
+    in property <image> squares;
+    in property <length> corner;
+    in property <float> dark;
+    private property <float> dims: root.dark;
+    animate dims { duration: Motion.glide; }
+    private property <bool> squared: root.squares.width > 0;
+    Rectangle {
+        x: -Sizes.line * App.part;
+        y: self.x;
+        width: parent.width - 2 * self.x;
+        height: parent.height - 2 * self.y;
+        border-radius: root.corner + Sizes.line * App.part;
+        background: Colours.ground;
+        drop-shadow-color: Colours.pile-shadow;
+        drop-shadow-blur: RoomSizes.pile-shadow * App.part;
+        drop-shadow-offset-y: Sizes.line * App.part;
+    }
+    Rectangle {
+        visible: !root.squared;
+        border-radius: root.corner;
+        clip: true;
+        background: Colours.panel;
+        Image { width: 100%; height: 100%; source: root.moving.squares.width > 0 ? root.moving.squares : root.moving.picture; image-fit: cover; }
+    }
+    // Its squares have round corners already. Clipped, the window would keep an old picture of them.
+    if root.squared: Image { width: 100%; height: 100%; source: root.squares; image-fit: fill; }
+    Rectangle { border-radius: root.corner; background: Colours.pure-black.with-alpha(root.dims); }
+}
+
+// What's pressed of a pile. It's apart from what's drawn, which is over the streams that slide: the keyboard comes to the
+// left one before them, and to the right one after.
+component PileButton inherits Rectangle {
+    in property <int> way;
+    in property <int> count;
+    in property <length> corner;
+    out property <bool> near: press.pointed || press.ringed;
+    callback clicked();
+    callback leaves-the-keyboard();
+    public function take-the-keyboard() { press.focus(); }
+    private property <bool> on: root.count > 0;
+    changed on => {
+        if !root.on && press.has-focus {
+            root.leaves-the-keyboard();
+        }
+    }
+    // Hidden with the keyboard on it, it would lose it before it could give it to another.
+    visible: root.on || press.has-focus;
+    private property <string> says: @tr("{n} more stream" | "{n} more streams" % root.count);
+    accessible-role: button;
+    accessible-enabled: root.on;
+    accessible-label: root.says;
+    accessible-description: root.way < 0 ? @tr("At the left") : @tr("At the right");
+    accessible-action-default => { press.act(); }
+    Hint {
+        name: root.says;
+        near: press.near;
+        pressed: press.pressed;
+    }
+    press := Press {
+        off: !root.on;
+        corner: root.corner;
+        done => { root.clicked(); }
+    }
+}
+
+component Pile inherits Rectangle {
+    // -1: at the left, and it goes back. 1: at the right, and it goes on.
+    in property <int> way: 1;
+    in property <int> count;
+    // Which one is on top.
+    in property <int> top;
+    in property <int> number;
+    in property <[SmallStream]> streams;
+    in property <[Moving]> moving;
+    in property <length> wide;
+    in property <length> peek;
+    in property <length> corner;
+    in property <TextStyle> style;
+    in property <float> part;
+    // The multi-view button is about to be pressed, and takes some of these to the stage.
+    in property <bool> tells;
+    in property <bool> tells-at-once;
+    in property <bool> goes;
+    // The mouse or the keyboard is on it.
+    in property <bool> near;
+
+    private property <image> nothing;
+    private property <bool> on: root.count > 0;
+    // It keeps what it had while it leaves.
+    private property <int> last-count;
+    private property <int> last-top;
+    function keep() {
+        if root.count > 0 {
+            root.last-count = root.count;
+            root.last-top = root.top;
+        }
+    }
+    changed count => { root.keep(); }
+    changed top => { root.keep(); }
+    private property <int> shown-count: root.on ? root.count : root.last-count;
+    private property <int> shown-top: root.on ? root.top : root.last-top;
+    private property <string> id: root.on && root.top >= 0 && root.top < root.streams.length ? root.streams[root.top].id : "";
+    private property <length> tall: root.height;
+    function tell() { Rows.pile-shows(root.number, root.id, root.wide, root.tall); }
+    changed id => { root.tell(); }
+    changed wide => { root.tell(); }
+    changed tall => { root.tell(); }
+    init => {
+        root.keep();
+        root.tell();
+    }
+    opacity: root.on ? 1 : 0;
+    animate opacity { duration: Motion.arrive; easing: ease; }
+    visible: root.on || self.opacity > 0;
+    // The one behind the others is drawn first.
+    for place in [2, 1, 0]: Card {
+        private property <float> out: root.near && place > 0 ? RoomSizes.pile-opens : 1;
+        private property <length> aside: place * self.out * root.peek;
+        animate aside { duration: Motion.arrive; easing: ease-out-quart; }
+        private property <int> at: root.shown-top + place * root.way;
+        width: root.wide;
+        height: root.height * (place == 0 ? 1 : place == 1 ? RoomSizes.pile-second : RoomSizes.pile-third);
+        x: root.way > 0 ? self.aside : root.width - self.width - self.aside;
+        opacity: place < root.shown-count ? 1 : 0;
+        animate opacity { duration: Motion.glide; }
+        visible: self.opacity > 0;
+        corner: root.corner - Sizes.line * App.part;
+        moving: self.at >= 0 && self.at < root.moving.length ? root.moving[self.at] : { };
+        squares: place == 0 && root.number < Rows.squares.length ? Rows.squares[root.number] : root.nothing;
+        dark: root.near ? (place == 0 ? RoomSizes.pile-dark-near : place == 1 ? RoomSizes.pile-second-dark-near : RoomSizes.pile-third-dark-near)
+            : place == 0 ? RoomSizes.pile-dark : place == 1 ? RoomSizes.pile-second-dark : RoomSizes.pile-third-dark;
+    }
+    front := Rectangle {
+        x: root.way > 0 ? 0px : parent.width - self.width;
+        width: root.wide;
+        VerticalLayout {
+            alignment: center;
+            spacing: RoomSizes.pile-gap * root.part;
+            Rectangle {
+                height: number.preferred-height;
+                // Its soft shadow, for a bright picture under it: Slint has none for words.
+                for by in [{ x: 0, y: -1 }, { x: 1, y: 0 }, { x: -1, y: 0 }, { x: 0, y: 1 }, { x: 1.4, y: 1.4 }, { x: -1.4, y: 1.4 }, { x: 0, y: 2.4 }]: Words {
+                    x: (parent.width - self.width) / 2 + by.x * 1px * App.part;
+                    y: by.y * Sizes.line * App.part;
+                    text: number.text;
+                    style: root.style;
+                    color: Colours.next-shadow;
+                }
+                number := Words { text: "+" + root.shown-count; style: root.style; color: Colours.white; }
+            }
+            Rectangle {
+                height: root.style.size * RoomSizes.pile-arrow;
+                private property <length> steps: root.near ? root.way * RoomSizes.pile-steps * App.part : 0px;
+                animate steps { duration: Motion.arrive; easing: ease-out-quart; }
+                private property <Shape> arrow: root.way > 0 ? Icons.chevron-right : Icons.chevron-left;
+                Icon { x: (parent.width - self.width) / 2 + parent.steps; y: Sizes.line * App.part; shape: parent.arrow; size: parent.height; line: RoomSizes.pile-arrow-line; color: Colours.pile-shadow; }
+                Icon { x: (parent.width - self.width) / 2 + parent.steps; shape: parent.arrow; size: parent.height; line: RoomSizes.pile-arrow-line; color: Colours.white; }
+            }
+        }
+        // With the mouse on the multi-view button: whether some of these go to the stage.
+        Rectangle {
+            opacity: root.tells ? 1 : 0;
+            animate opacity { duration: root.tells ? RoomSizes.next-takes : root.tells-at-once ? 0ms : Motion.leave; easing: ease-out; }
+            visible: self.opacity > 0;
+            border-radius: root.corner;
+            border-width: root.goes ? RoomSizes.small-ring * root.part : 0px;
+            border-color: Colours.white;
+            background: root.goes ? Colours.none : Colours.next-stays;
+        }
+    }
+}
+
+// The row itself. Its streams are the children: each as wide as `one` (and a gap before all but the first), hidden while
+// `is-shown` says so.
+export component StreamRow inherits Rectangle {
+    in property <RowAsk> asked;
+    in property <[SmallStream]> streams;
+    in property <[Moving]> moving;
+    // The number of its left pile. The right one has the next.
+    in property <int> piles;
+    in property <float> part: App.part;
+    in property <length> corner: RoomSizes.tile-corner * root.part;
+    in property <TextStyle> style: Type.sized(Type.pile-count, root.part);
+    // It changes because of something else, and everything in it glides.
+    in property <bool> glides;
+    // One of them is under the mouse, on its way out of the row: nothing is cut away.
+    in property <bool> held;
+    // One is opening between the others, or closing.
+    in property <bool> opens;
+    in property <bool> tells;
+    in property <bool> tells-at-once;
+    // The first one that shows, as it was left.
+    in-out property <int> at;
+    // One that has to show, for now.
+    private property <int> shows: -1;
+    private property <bool> adds;
+    private property <bool> turns;
+    out property <bool> moves: root.glides || root.turns;
+    out property <RowLaid> laid: Rows.lay(root.ask);
+    out property <RowAsk> ask: {
+        count: root.asked.count,
+        most: root.asked.most,
+        at: root.at,
+        one: root.asked.one,
+        wide: root.asked.wide,
+        gap: root.asked.gap,
+        pile: root.asked.pile,
+        peek: root.asked.peek,
+        behind: root.asked.behind,
+        doubles: root.asked.doubles,
+        goes: root.asked.goes,
+        shows: root.shows,
+        adds: root.adds,
+    };
+    // One stream, as it is right now.
+    out property <length> one: root.laid.one;
+    out property <length> tall: root.laid.tall;
+    private property <duration> way: root.moves ? RoomSizes.glides : 0ms;
+    animate one, tall { duration: root.way; easing: ease-out-quart; }
+    // The keyboard was on a pile that's gone, and goes to this one.
+    callback gives-the-keyboard(index: int);
+
+    // Whether the one in this place shows. While the row moves all of them do, and it cuts them at its ends.
+    public pure function is-shown(index: int) -> bool { (!root.held && (root.moves || root.opens)) || root.is-in(index) }
+    // Whether it's in the row, and not in a pile.
+    public pure function is-in(index: int) -> bool {
+        let place = index + (root.adds && root.shows >= 0 && index >= root.shows ? 1 : 0);
+        root.laid.fits || (place >= root.laid.at && place < root.laid.at + root.asked.most)
+    }
+    // By so many streams.
+    public function go(by: int) {
+        if root.laid.fits {
+            return;
+        }
+        root.turn();
+        root.at = root.laid.at + by;
+        root.at = root.laid.at;
+    }
+    // This place shows until `forget-place`, which puts the row back, or leaves it there.
+    public function show-place(place: int, adds: bool) {
+        root.shows = place;
+        root.adds = adds;
+        if !root.laid.fits {
+            root.turn();
+        }
+    }
+    public function forget-place(stays: bool) {
+        if stays {
+            root.at = root.laid.at;
+        } else if !root.laid.fits {
+            root.turn();
+        }
+        root.shows = -1;
+        root.adds = false;
+    }
+    public function take-the-keyboard(index: int) {
+        if index < root.laid.at {
+            to-before.take-the-keyboard();
+        } else {
+            to-after.take-the-keyboard();
+        }
+    }
+    function turn() {
+        root.turns = true;
+        turning.restart();
+    }
+    turning := Timer { running: root.turns; interval: RoomSizes.glides; triggered => { root.turns = false; } }
+    // With fewer streams it goes back as far as it has to, and stays there when others come.
+    private property <int> most-at: root.laid.at;
+    changed most-at => {
+        if root.shows < 0 && root.at != root.laid.at {
+            root.at = root.laid.at;
+        }
+    }
+    private property <int> count: root.asked.count;
+    changed count => {
+        if root.shows < 0 && root.at != root.laid.at {
+            root.at = root.laid.at;
+        }
+    }
+
+    width: root.laid.fits && !root.moves ? track.preferred-width : root.laid.wide;
+    // The mouse's wheel goes by one.
+    private property <length> turned;
+    TouchArea {
+        scroll-event(event) => {
+            if root.laid.fits || root.held || root.opens {
+                return reject;
+            }
+            root.turned -= event.delta-y != 0px ? event.delta-y : event.delta-x;
+            if abs(root.turned) >= RoomSizes.row-notch {
+                let notches = (root.turned > 0px ? 1 : -1) * floor(abs(root.turned) / RoomSizes.row-notch);
+                root.turned -= notches * RoomSizes.row-notch;
+                root.go(notches);
+            }
+            accept
+        }
+    }
+    to-before := PileButton {
+        x: before.x;
+        y: before.y;
+        width: before.width;
+        height: before.height;
+        way: -1;
+        count: root.laid.before;
+        corner: root.corner;
+        clicked => { root.go(-root.asked.most); }
+        leaves-the-keyboard => { root.gives-the-keyboard(root.laid.at); }
+    }
+    see := Rectangle {
+        x: root.laid.see-x;
+        width: root.laid.fits && !root.moves ? track.preferred-width : root.laid.see;
+        animate x, width { duration: root.way; easing: ease-out-quart; }
+        border-radius: root.corner;
+        clip: (root.moves || root.opens) && !root.held;
+        track := HorizontalLayout {
+            x: -root.laid.goes;
+            animate x { duration: root.way; easing: ease-out-quart; }
+            width: self.preferred-width;
+            @children
+        }
+    }
+    to-after := PileButton {
+        x: after.x;
+        y: after.y;
+        width: after.width;
+        height: after.height;
+        way: 1;
+        count: root.laid.after;
+        corner: root.corner;
+        clicked => { root.go(root.asked.most); }
+        leaves-the-keyboard => { root.gives-the-keyboard(root.laid.next - 1); }
+    }
+    before := Pile {
+        x: 0;
+        way: -1;
+        count: root.laid.before;
+        top: root.laid.at - 1;
+        number: root.piles;
+        goes: root.laid.before-goes;
+        near: to-before.near;
+        y: parent.height - self.height;
+        width: root.asked.pile + 2 * root.asked.peek;
+        height: root.tall;
+        wide: root.asked.pile;
+        peek: root.asked.peek;
+        corner: root.corner;
+        style: root.style;
+        part: root.part;
+        streams: root.streams;
+        moving: root.moving;
+        tells: root.tells;
+        tells-at-once: root.tells-at-once;
+    }
+    after := Pile {
+        x: parent.width - self.width;
+        way: 1;
+        count: root.laid.after;
+        top: root.laid.next;
+        number: root.piles + 1;
+        goes: root.laid.after-goes;
+        near: to-after.near;
+        y: parent.height - self.height;
+        width: root.asked.pile + 2 * root.asked.peek;
+        height: root.tall;
+        wide: root.asked.pile;
+        peek: root.asked.peek;
+        corner: root.corner;
+        style: root.style;
+        part: root.part;
+        streams: root.streams;
+        moving: root.moving;
+        tells: root.tells;
+        tells-at-once: root.tells-at-once;
+    }
+}
