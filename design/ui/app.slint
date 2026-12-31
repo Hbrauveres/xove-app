@@ -1,4 +1,4 @@
-import { Sizes } from "tokens.slint";
+import { Motion, Sizes } from "tokens.slint";
 
 // The size of everything once Xovê is open. It goes up in steps with the window: 1 at 1280 by 720, and 1.2 from
 // 1920 by 1080 on. The first screens have their own, `Scene.part`.
@@ -11,5 +11,31 @@ export global App {
     // Set only when it's another step. As a formula of the window's size it would count as new at every size, and each
     // word would be measured again for it.
     out property <float> part: root.step;
-    changed step => { root.part = root.step; }
+    // The window's edge is in someone's hand: a step now would make everything jump under it. When they let go everything
+    // goes to its new size together.
+    private property <bool> held;
+    // It's on its way from one size to the next. The window moves it along with `zoom`: a global has no animations.
+    out property <bool> zooms;
+    private property <float> from;
+    // How long it then takes. 0: there's no step to take.
+    public function hold(held: bool) -> duration {
+        root.held = held;
+        root.from = root.part;
+        root.zooms = !held && root.part != root.step;
+        // It's no longer what the window's size says.
+        root.part = root.from;
+        root.zooms ? Motion.flip : 0ms
+    }
+    public function zoom(along: float) {
+        if root.zooms {
+            root.part = along >= 1 ? root.step : root.from + (root.step - root.from) * along;
+            root.zooms = along < 1;
+        }
+    }
+    changed step => {
+        if !root.held {
+            root.zooms = false;
+            root.part = root.step;
+        }
+    }
 }

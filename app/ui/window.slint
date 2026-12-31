@@ -269,6 +269,10 @@ export component AppWindow inherits Window {
             Watching.filled = false;
         }
     }
+    // Its edge was let go, and everything goes to its new size.
+    private property <float> zoomed: App.zooms ? 1 : 0;
+    animate zoomed { duration: App.zooms ? Motion.flip : 0ms; easing: ease-in-out-quad; }
+    changed zoomed => { App.zoom(self.zoomed); }
     in property <WindowButton> bar-pointed;
     in property <bool> bar-pressed;
     out property <length> bar-height: Sizes.title-bar;

@@ -87,6 +87,9 @@ export component RoomPage inherits Rectangle {
     FadesIn {
         clip: false;
         private property <length> beside: root.filled ? 0px : column.x + column.width + RoomSizes.gap * root.part;
+        // Where that ends once the people have folded or opened. The streams go straight there, at the same pace: following
+        // the edge on its way they'd start again in every frame, and come late.
+        private property <length> beside-then: root.filled ? 0px : column.x + column.goes-to + RoomSizes.gap * root.part;
         private property <bool> has-row: !root.filled && Watching.small.length > 0;
         private property <bool> switch: !root.filled && Watching.count > 0 && !Watching.looks;
         // With no small ones, those side by side have their row's place too, but for the switch.
@@ -100,7 +103,7 @@ export component RoomPage inherits Rectangle {
         private property <length> clear-tall: self.clears ? self.switch-tall : 0px;
         // The same stage once the multi-view button is pressed.
         private property <StageSpace> next-space: {
-            width: self.width - self.beside,
+            width: self.width - self.beside-then,
             height: self.height - self.top - self.foot-of(Watching.next-is-all),
             clear-wide: Watching.next-is-all ? self.switch-wide : 0px,
             clear-tall: Watching.next-is-all ? self.switch-tall : 0px,
@@ -118,7 +121,7 @@ export component RoomPage inherits Rectangle {
         }
         // A stage as wide as it can be has height to spare. It rests on its foot, at one distance from what's under it.
         private property <length> top: root.filled ? 0px : Space.snug * root.part;
-        private property <length> spare: self.height - self.top - self.foot - (self.width - self.beside) * 9 / 16;
+        private property <length> spare: self.height - self.top - self.foot - (self.width - self.beside-then) * 9 / 16;
         private property <length> lower: root.filled || Watching.many ? 0px : clamp(self.spare, 0px, 2 * RoomSizes.rests-lower * root.part);
         column := PeopleColumn {
             x: root.filled ? -self.width - Sizes.page-side * root.part : 0px;
@@ -138,7 +141,7 @@ export component RoomPage inherits Rectangle {
         stage := Stage {
             x: parent.beside;
             y: parent.top + parent.lower;
-            width: parent.width - self.x;
+            width: parent.width - parent.beside-then;
             height: parent.height - parent.top - parent.lower - parent.foot;
             // As its streams do, or they'd jump before they glide.
             animate y { duration: Watching.glides ? RoomSizes.glides : 0ms; delay: Watching.glides-after; easing: ease-in-out-quad; }
@@ -162,7 +165,7 @@ export component RoomPage inherits Rectangle {
         StageWords {
             x: stage.x;
             y: stage.y;
-            width: stage.width;
+            width: parent.width - self.x;
             height: stage.height;
             name: root.name;
             people: root.count;
@@ -170,7 +173,7 @@ export component RoomPage inherits Rectangle {
         }
         previews := Previews {
             x: stage.x;
-            width: stage.width;
+            width: parent.width - self.x;
             y: parent.height - self.height - Sizes.rail-away * root.part;
             height: RoomSizes.small-row * root.part;
             space: parent.row-space;
