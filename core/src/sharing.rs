@@ -2,12 +2,15 @@
 //! `share`; every rule is here, so it's tested without them.
 use crate::{
     api::{Api, PATIENCE, Problem, answered, read},
+    now::{Link, Now},
+    press::Press,
+    recording::Heard,
     room::Kind,
 };
-use reqwest::Method;
+use reqwest::{Method, StatusCode};
 use serde::{Deserialize, Serialize};
 use serde_json::json;
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 /// The tracks a screen is sent as. Who watches it large takes the first, and previews the other one.
 pub const MAIN: &str = "screen";
@@ -422,6 +425,100 @@ pub const TRIES: [Duration; 6] = [
     Duration::from_secs(4),
 ];
 
+/// What a share is tied to: the press that began it, with its room, its person and a PC that stays awake, and someone who
+/// can receive it. It's the one place that says when a share is over with nobody pressing Stop.
+#[derive(Debug)]
+pub struct Tie<T> {
+    press: Press<T>,
+    /// Since when nothing of it leaves this PC.
+    cut: Option<Instant>,
+}
+
+/// Why a share is over with nobody pressing Stop.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Over {
+    /// I went out of the room, signed out, or another Xovê of mine is the one in use.
+    Left,
+    /// I still want to be in the room, and may think I'm still seen there: it's said.
+    Slept,
+    NoSeat,
+    Cut,
+}
+
+impl Over {
+    pub fn is_said(self) -> bool {
+        self != Self::Left
+    }
+
+    /// For the log.
+    pub fn why(self) -> &'static str {
+        match self {
+            Self::Left => "the room was left",
+            Self::Slept => "the PC slept",
+            Self::NoSeat => "the seat was lost",
+            Self::Cut => "nobody could receive it for too long",
+        }
+    }
+}
+
+impl<T> Tie<T> {
+    /// A share goes on after a cut shorter than this. The API keeps the seat of someone it can't see for as long: after
+    /// that the person is out of the room for everyone.
+    const LONGEST_CUT: Duration = Duration::from_secs(60);
+
+    pub fn new(press: Press<T>) -> Self {
+        Self { press, cut: None }
+    }
+
+    pub fn press(&self) -> &Press<T> {
+        &self.press
+    }
+
+    /// It was changed with this one.
+    pub fn is_now(&mut self, press: Press<T>) {
+        self.press = press;
+    }
+
+    /// Whether the news end it. A cut doesn't: my seat shows as mine until the API says otherwise.
+    pub fn ends(&self, now: &Now) -> Option<Over> {
+        self.press.ended(now)
+    }
+
+    /// Looked at once a second: whether the video server receives it.
+    pub fn received(&mut self, yes: bool, at: Instant) -> Option<Over> {
+        if yes {
+            self.cut = None;
+            return None;
+        }
+        let since = *self.cut.get_or_insert(at);
+        (at.duration_since(since) >= Self::LONGEST_CUT).then_some(Over::Cut)
+    }
+
+    /// Whether the API can be told of it now. After it restarts it knows no seat of mine until I'm back in.
+    pub fn can_be_told(&self, now: &Now) -> bool {
+        self.press.room().is_none() || (now.link == Link::Live && !now.unconfirmed)
+    }
+}
+
+/// Why the API doesn't show a share.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum NotShown {
+    /// Every place is taken, in its words. Asking again doesn't help.
+    Full(String),
+    /// It has no seat of mine, as after it restarts: that comes first.
+    NoSeat(String),
+    Other(Problem),
+}
+
+impl From<NotShown> for Problem {
+    fn from(why: NotShown) -> Self {
+        match why {
+            NotShown::Full(words) | NotShown::NoSeat(words) => Self::Refused(words),
+            NotShown::Other(problem) => problem,
+        }
+    }
+}
+
 /// Having the graphics card again after Windows took it away. It gives it back at once, or after some tries. A card that
 /// goes again and again may be going because of what it's asked to do here, and each time the person's whole screen blinks.
 ///
@@ -549,6 +646,10 @@ pub enum Note {
     Reset {
         why: String,
     },
+    /// Its sound can't be recorded, or not any more. The picture goes on.
+    NoSound {
+        why: String,
+    },
 }
 
 /// Why a share ended by itself.
@@ -584,6 +685,8 @@ pub struct Report {
     pub picture: (u32, u32),
     pub main: Sent,
     pub low: Sent,
+    /// How recording its sound goes.
+    pub sound: Heard,
     pub notes: Vec<Note>,
     pub ended: Option<Ended>,
 }
@@ -608,61 +711,15 @@ impl Report {
         };
         let (width, height) = self.picture;
         format!(
-            "{}{}: {} captured at {width}x{height}; {}; {}",
+            "{}{}: {} captured at {width}x{height}; {}; {}; {}",
             self.making.way.name(),
             if self.making.halved { ", halved" } else { "" },
             self.captured,
             copy(MAIN, &self.main),
-            copy(LOW, &self.low)
+            copy(LOW, &self.low),
+            self.sound.name()
         )
     }
-}
-
-/// A program that plays sound now.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub struct Process {
-    pub id: u32,
-    /// The one that opened it. It may be gone, and its number another's.
-    pub parent: u32,
-}
-
-/// Whose sound to record for a whole screen: every program's that plays, but the ones left out. Windows records a program
-/// with all the ones it opened, or everything but one, and there's more than one to leave out.
-///
-/// `playing` are the ones with sound; `all` is every program that runs, to know who opened whom. One that opened a program
-/// left out can't be recorded without it, so it's left out too; one opened by another that's recorded is already heard.
-pub fn heard(playing: &[u32], left_out: &[u32], all: &[Process]) -> Vec<u32> {
-    let above = |id: u32| {
-        let mut chain = Vec::new();
-        let mut at = id;
-        while let Some(parent) = all.iter().find(|one| one.id == at).map(|one| one.parent) {
-            // A number that was used again can close a circle.
-            if parent == 0 || parent == id || chain.contains(&parent) {
-                break;
-            }
-            chain.push(parent);
-            at = parent;
-        }
-        chain
-    };
-    let out_and_above: Vec<u32> = left_out
-        .iter()
-        .flat_map(|out| std::iter::once(*out).chain(above(*out)))
-        .collect();
-    let kept: Vec<u32> = playing
-        .iter()
-        .copied()
-        .filter(|id| *id != 0 && !out_and_above.contains(id))
-        .filter(|id| !above(*id).iter().any(|up| left_out.contains(up)))
-        .collect();
-    let mut roots: Vec<u32> = kept
-        .iter()
-        .copied()
-        .filter(|id| !above(*id).iter().any(|up| kept.contains(up)))
-        .collect();
-    roots.sort_unstable();
-    roots.dedup();
-    roots
 }
 
 /// My connection to a room's video and the track my screen is there: what the API knows it by.
@@ -690,16 +747,29 @@ impl Api {
     }
 
     /// The room sees my screen from now on. Said again for the same share, it changes nothing.
-    pub async fn start_sharing(&self, room: &str, from: &Connection, choice: Choice) -> Result<(), Problem> {
+    pub async fn start_sharing(&self, room: &str, from: &Connection, choice: Choice) -> Result<(), NotShown> {
+        #[derive(Deserialize)]
+        struct No {
+            detail: String,
+            reason: Option<String>,
+        }
         let body = json!({
             "kind": "screen", "participantSid": from.participant, "trackSid": from.track,
             "quality": choice.quality.name(), "mode": choice.mode.name(),
         });
-        self.change(Method::POST, &format!("/api/rooms/{room}/streams"), |call| {
-            call.json(&body)
-        })
-        .await
-        .map(drop)
+        let path = format!("/api/rooms/{room}/streams");
+        let answer = self.send(Method::POST, &path, |call| call.json(&body)).await;
+        match answer.map_err(NotShown::Other)? {
+            Ok(no) if no.status() == StatusCode::CONFLICT => {
+                let No { detail, reason } = read(no).await.map_err(NotShown::Other)?;
+                Err(if reason.as_deref() == Some("full") {
+                    NotShown::Full(detail)
+                } else {
+                    NotShown::NoSeat(detail)
+                })
+            }
+            answer => answered(answer).await.map(drop).map_err(NotShown::Other),
+        }
     }
 
     pub async fn change_sharing(&self, room: &str, choice: Choice) -> Result<(), Problem> {
@@ -716,7 +786,7 @@ impl Api {
     }
 }
 
-impl crate::now::Now {
+impl Now {
     /// Whether the room shows a screen of mine.
     pub fn shares_screen(&self) -> bool {
         let me = self.me.as_ref().map(|me| &me.code);
@@ -730,7 +800,7 @@ impl crate::now::Now {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::api::tests::api;
+    use crate::{api::tests::api, now::Seat, press::Gate};
 
     const YES: (&str, &str) = ("200 OK", "{}");
 
@@ -1066,46 +1136,15 @@ mod tests {
             picture: (2560, 1440),
             main,
             low: Sent::default(),
+            sound: Heard::Goes,
             notes: Vec::new(),
             ended: None,
         };
         assert_eq!(
             report.line(),
             "AMD's interface: 144 captured at 2560x1440; screen 1920x1080 59/60 fps, 11.8 of 12.0 Mbit/s, 6 ms; \
-             screen-low not watched"
+             screen-low not watched; its sound goes"
         );
-    }
-
-    fn process(id: u32, parent: u32) -> Process {
-        Process { id, parent }
-    }
-
-    #[test]
-    fn everything_is_heard_but_the_ones_left_out() {
-        // The desktop (1) opened a browser (10), whose helper (11) plays; Discord (20), whose helper (21) plays; Xovê (30)
-        // and a game (40).
-        let all = [
-            process(1, 0),
-            process(10, 1),
-            process(11, 10),
-            process(20, 1),
-            process(21, 20),
-            process(30, 1),
-            process(40, 1),
-        ];
-        assert_eq!(heard(&[11, 21, 30, 40], &[20, 30], &all), [11, 40]);
-        // The desktop has sound of its own, and Discord with it: it can't be recorded without Discord.
-        assert_eq!(heard(&[1, 11, 21, 40], &[20, 30], &all), [11, 40]);
-        // Nobody to leave out: once each, from the one above.
-        assert_eq!(heard(&[1, 11, 21, 40], &[], &all), [1]);
-        assert_eq!(heard(&[10, 11, 11], &[30], &all), [10]);
-        assert_eq!(heard(&[0, 21], &[20], &all), [0; 0]);
-    }
-
-    #[test]
-    fn numbers_used_again_dont_go_round_for_ever() {
-        let all = [process(5, 6), process(6, 5), process(7, 7)];
-        assert_eq!(heard(&[5, 6, 7], &[8], &all), [7]);
     }
 
     #[tokio::test]
@@ -1142,6 +1181,120 @@ mod tests {
         assert!(asked[1].starts_with("post /api/rooms/k7q2px9m/streams/screen/settings "));
         assert!(asked[1].contains(r#""quality":"720p""#) && asked[1].contains(r#""mode":"sharp""#));
         assert!(asked[2].starts_with("post /api/rooms/k7q2px9m/streams/screen/stop "));
+    }
+
+    #[tokio::test]
+    async fn the_two_noes_to_a_share_are_told_apart() {
+        let from = Connection {
+            participant: "PA_1".into(),
+            track: "TR_1".into(),
+        };
+        let full = r#"{"detail":"The room already has 6 streams.","reason":"full"}"#;
+        let (api, _) = api(vec![
+            ("409 Conflict", full),
+            ("409 Conflict", r#"{"detail":"Enter the room first."}"#),
+            ("502 Bad Gateway", ""),
+            ("404 Not Found", r#"{"detail":"No room"}"#),
+        ])
+        .await;
+        for why in [
+            NotShown::Full("The room already has 6 streams.".into()),
+            NotShown::NoSeat("Enter the room first.".into()),
+            NotShown::Other(Problem::NotReached),
+            NotShown::Other(Problem::Refused("No room".into())),
+        ] {
+            let said = api.start_sharing("K7Q2PX9M", &from, Choice::default()).await;
+            assert_eq!(said, Err(why));
+        }
+    }
+
+    /// In this room, with a seat.
+    fn seated() -> Now {
+        let mut now = Now {
+            link: Link::Live,
+            wants: Some("SOFA".into()),
+            at: Some("SOFA".into()),
+            seat: Seat::In,
+            ..Now::default()
+        };
+        now.follow_stay();
+        now
+    }
+
+    fn tied(now: &Now) -> Tie<()> {
+        Tie::new(Gate::of_a_test().press((), &now.stay))
+    }
+
+    #[test]
+    fn a_share_lasts_through_a_cut_and_never_through_sleep_or_the_queue() {
+        let tie = tied(&seated());
+        let ends = |change: &dyn Fn(&mut Now)| {
+            let mut now = seated();
+            change(&mut now);
+            now.follow_stay();
+            tie.ends(&now)
+        };
+        assert_eq!(ends(&|_| {}), None);
+        assert_eq!(ends(&|now| now.link = Link::Cut), None);
+        // The API restarted, and hasn't answered yet.
+        assert_eq!(ends(&|now| now.unconfirmed = true), None);
+        assert_eq!(ends(&|now| now.slept = 1), Some(Over::Slept));
+        assert_eq!(
+            ends(&|now| now.seat = Seat::Waiting { place: 2 }),
+            Some(Over::NoSeat)
+        );
+        assert_eq!(ends(&|now| now.go_out()), Some(Over::NoSeat));
+        // By choice, or by another Xovê of mine: that's no news to the person, also right after sleep.
+        assert_eq!(ends(&|now| now.wants = None), Some(Over::Left));
+        assert_eq!(
+            ends(&|now| (now.wants, now.slept) = (Some("GAMES".into()), 1)),
+            Some(Over::Left)
+        );
+        assert!(!Over::Left.is_said());
+        assert!(
+            [Over::Slept, Over::NoSeat, Over::Cut]
+                .into_iter()
+                .all(Over::is_said)
+        );
+
+        // One that starts after the PC woke up is a new choice.
+        let mut woken = seated();
+        woken.slept = 1;
+        woken.follow_stay();
+        assert_eq!(tied(&woken).ends(&woken), None);
+        assert_eq!(
+            tied(&Now::default()).ends(&Now::default()),
+            None,
+            "a test's token"
+        );
+    }
+
+    #[test]
+    fn a_share_that_nobody_can_receive_ends_after_a_minute() {
+        let mut tie = tied(&seated());
+        let start = Instant::now();
+        let mut at = |yes, seconds| tie.received(yes, start + Duration::from_secs(seconds));
+        assert_eq!(at(false, 0), None);
+        assert_eq!(at(false, 59), None);
+        // Back in time, and cut again: each cut counts by itself.
+        assert_eq!(at(true, 59), None);
+        assert_eq!(at(false, 70), None);
+        assert_eq!(at(false, 129), None);
+        assert_eq!(at(false, 130), Some(Over::Cut));
+    }
+
+    #[test]
+    fn the_api_is_told_of_a_share_only_once_im_back_in_the_room() {
+        let tie = tied(&seated());
+        assert!(tie.can_be_told(&seated()));
+        for (link, unconfirmed) in [(Link::Cut, false), (Link::Live, true)] {
+            let now = Now {
+                link,
+                unconfirmed,
+                ..seated()
+            };
+            assert!(!tie.can_be_told(&now));
+        }
     }
 
     #[tokio::test]

@@ -1,0 +1,369 @@
+//! The sound of what I share: whose is recorded, and sending it at an even pace. Windows' part is in `share`, and every rule
+//! is here, so it's tested with made-up samples. `recording` has what's said between Xovê and what records.
+use serde::{Deserialize, Serialize};
+use std::{collections::VecDeque, time::Duration};
+
+/// Whether the picker offers it, and whether anything may be recorded at all. Not yet: on the one PC where recording was
+/// tried, Windows stopped answering, and for some minutes no program there could open a sound. It has been built anew since,
+/// and that one was never tried.
+pub const OFFERED: bool = false;
+
+/// What's chosen in the picker. It can change while it's live.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct Sound {
+    pub on: bool,
+}
+
+impl Default for Sound {
+    fn default() -> Self {
+        Self { on: true }
+    }
+}
+
+/// A program that runs.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Process {
+    pub id: u32,
+    /// The one that opened it. It may be gone, and its number another's.
+    pub parent: u32,
+    /// Its file's name.
+    pub file: String,
+}
+
+/// What Windows is asked to record. It takes one program with all the ones it opened, or everything but one and those.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Target {
+    Program(u32),
+    /// Which program is Xovê isn't said: what records knows who opened it.
+    AllButXove,
+}
+
+/// Whose sound a window of this program has: the program's, or nobody's when it can't be told from Xovê's. `desktop` opened
+/// nearly everything, and Windows would record all of that with it.
+pub fn of_window(id: u32, xove: u32, desktop: Option<u32>, all: &[Process]) -> Option<Target> {
+    let program = first_of(id, all);
+    let not = Some(program) == desktop || brings(program, xove, all);
+    (!not).then_some(Target::Program(program))
+}
+
+/// Whether recording `program` would record `xove` too: it's the same one, or it opened it.
+pub fn brings(program: u32, xove: u32, all: &[Process]) -> bool {
+    program == 0 || program == xove || above(xove, all).contains(&program)
+}
+
+/// Who opened this one, and who opened that, as far up as is known.
+fn above(id: u32, all: &[Process]) -> Vec<u32> {
+    let mut chain = Vec::new();
+    let mut at = id;
+    while let Some(parent) = all.iter().find(|one| one.id == at).map(|one| one.parent) {
+        // A number that was used again can close a circle.
+        if parent == 0 || parent == id || chain.contains(&parent) {
+            break;
+        }
+        chain.push(parent);
+        at = parent;
+    }
+    chain
+}
+
+/// A program can be many processes of one file, as browsers are, and its window belongs to any of them.
+fn first_of(id: u32, all: &[Process]) -> u32 {
+    let find = |id: u32| all.iter().find(|one| one.id == id);
+    let Some(of) = find(id) else { return id };
+    let same = above(id, all)
+        .into_iter()
+        .take_while(|up| find(*up).is_some_and(|up| up.file.eq_ignore_ascii_case(&of.file)));
+    same.last().unwrap_or(id)
+}
+
+/// Moments a second, each with one sample for the left and one for the right.
+pub const RATE: u32 = 48_000;
+/// What goes at once: a hundredth of a second.
+pub const PART: usize = 480;
+pub const PART_TIME: Duration = Duration::from_millis(10);
+/// It begins to go once it has this much, so that what comes a little late leaves no hole.
+const START: usize = 2 * PART;
+/// More than this waiting would be heard late for ever, behind the picture: the oldest is left out.
+const MOST: usize = 10 * PART;
+/// What should be left waiting at the quietest moment of a second.
+const SPARE: usize = PART;
+/// How often it's looked at whether its clock is faster than ours.
+const LOOKS: u32 = 100;
+
+/// The sound on its way from what records to whoever watches.
+#[derive(Debug, Default)]
+pub struct Voice {
+    waiting: VecDeque<[f32; 2]>,
+    goes: bool,
+    /// The fewest that waited since it was last looked at, and how many parts ago that was.
+    least: Option<usize>,
+    parts: u32,
+    /// One moment more or fewer in each part, while its clock isn't ours. Nobody hears that.
+    more: isize,
+}
+
+impl Voice {
+    pub fn came(&mut self, samples: impl IntoIterator<Item = [f32; 2]>) {
+        self.waiting.extend(samples);
+        if self.waiting.len() > MOST {
+            self.waiting.drain(..self.waiting.len() - START);
+        }
+    }
+
+    /// How many moments wait to go.
+    pub fn waits(&self) -> usize {
+        self.waiting.len()
+    }
+
+    /// The next hundredth of a second: left, right, left… There's always one, silent when nothing came.
+    pub fn part(&mut self) -> Vec<i16> {
+        let mut part = [[0.0; 2]; PART];
+        self.fill(&mut part);
+        let whole = |one: f32| (one.clamp(-1.0, 1.0) * f32::from(i16::MAX)) as i16;
+        part.as_flattened().iter().map(|one| whole(*one)).collect()
+    }
+
+    fn fill(&mut self, part: &mut [[f32; 2]; PART]) {
+        if !self.goes {
+            if self.waiting.len() < START {
+                return;
+            }
+            self.goes = true;
+            (self.least, self.parts, self.more) = (None, 0, 0);
+        }
+        let takes = PART.saturating_add_signed(self.more);
+        if self.waiting.len() < takes {
+            // It stopped, or it's late. What there is still goes.
+            for (into, one) in part.iter_mut().zip(self.waiting.drain(..)) {
+                *into = one;
+            }
+            self.goes = false;
+            return;
+        }
+        let last = (takes - 1) as f32;
+        for (at, into) in part.iter_mut().enumerate() {
+            // Exactly the same ones, when it takes as many as go.
+            let from = at as f32 * last / (PART - 1) as f32;
+            let (low, rest) = (from.floor() as usize, from.fract());
+            let (one, next) = (self.waiting[low], self.waiting[(low + 1).min(takes - 1)]);
+            for side in 0..2 {
+                into[side] = one[side] + (next[side] - one[side]) * rest;
+            }
+        }
+        self.waiting.drain(..takes);
+        self.keep_pace();
+    }
+
+    fn keep_pace(&mut self) {
+        let left = self.waiting.len();
+        self.least = Some(self.least.map_or(left, |least| least.min(left)));
+        self.parts += 1;
+        if self.parts < LOOKS {
+            return;
+        }
+        self.more = match self.least {
+            Some(least) if least > SPARE + PART / 2 => 1,
+            Some(least) if least < SPARE / 2 => -1,
+            _ => 0,
+        };
+        (self.least, self.parts) = (None, 0);
+    }
+}
+
+/// How many parts are due, by our clock. That one is the picture's too.
+#[derive(Debug, Default)]
+pub struct Beat {
+    went: u128,
+}
+
+impl Beat {
+    /// After a longer stop than this the rest is left out: the PC slept.
+    const AT_ONCE: u128 = 50;
+
+    /// `since` it began.
+    pub fn due(&mut self, since: Duration) -> usize {
+        let all = since.as_nanos() / PART_TIME.as_nanos();
+        let due = all.saturating_sub(self.went).min(Self::AT_ONCE);
+        self.went = self.went.max(all);
+        due as usize
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn process(id: u32, parent: u32, file: &str) -> Process {
+        Process {
+            id,
+            parent,
+            file: file.into(),
+        }
+    }
+
+    /// The desktop (1) opened a browser (10, 11, 12), Xovê (30) and Steam (40), and that one a game (41).
+    fn desk() -> Vec<Process> {
+        vec![
+            process(1, 0, "explorer.exe"),
+            process(10, 1, "chrome.exe"),
+            process(11, 10, "chrome.exe"),
+            process(12, 10, "Chrome.exe"),
+            process(30, 1, "xove.exe"),
+            process(40, 1, "steam.exe"),
+            process(41, 40, "game.exe"),
+        ]
+    }
+
+    #[test]
+    fn a_window_has_its_whole_programs_sound_and_nobody_elses() {
+        let of = |window| of_window(window, 30, Some(1), &desk());
+        assert_eq!(
+            of(41),
+            Some(Target::Program(41)),
+            "the game, and not what opened it"
+        );
+        // A window of any of a browser's processes: the sound comes from another of them.
+        assert_eq!(
+            (of(10), of(12)),
+            (Some(Target::Program(10)), Some(Target::Program(10)))
+        );
+        assert_eq!(
+            of(99),
+            Some(Target::Program(99)),
+            "one that just opened isn't in the list yet"
+        );
+    }
+
+    #[test]
+    fn what_would_bring_xoves_own_sound_is_nobodys() {
+        let mut all = desk();
+        all.extend([process(50, 1, "cmd.exe"), process(51, 50, "xove.exe")]);
+        let of = |window, xove, all: &[Process]| of_window(window, xove, Some(1), all);
+        assert_eq!((of(30, 30, &all), of(0, 30, &all)), (None, None));
+        assert_eq!(
+            (of(50, 51, &all), of(50, 30, &all)),
+            (None, Some(Target::Program(50)))
+        );
+        // Opened again after a crash, Xovê is nobody's any more, and the desktop is still never recorded.
+        all[4].parent = 999;
+        assert_eq!(of(1, 30, &all), None);
+    }
+
+    #[test]
+    fn numbers_used_again_dont_go_round_for_ever() {
+        let all = [process(5, 6, "a"), process(6, 5, "a"), process(7, 7, "a")];
+        assert!(brings(6, 5, &all) && !brings(8, 5, &all) && !brings(5, 7, &all));
+        assert_eq!(first_of(7, &all), 7);
+    }
+
+    #[test]
+    fn what_was_chosen_is_kept_and_a_file_of_before_still_reads() {
+        let off = Sound { on: false };
+        let kept = serde_json::to_string(&off).unwrap();
+        assert_eq!(serde_json::from_str::<Sound>(&kept).unwrap(), off);
+        assert_eq!(serde_json::from_str::<Sound>("{}").unwrap(), Sound::default());
+    }
+
+    /// Moments that count up, so each can be told from the others.
+    fn count(from: usize, many: usize) -> impl Iterator<Item = [f32; 2]> {
+        (from..from + many).map(|at| [at as f32 / 32768.0, -(at as f32) / 32768.0])
+    }
+
+    fn left(part: &[i16]) -> Vec<i16> {
+        part.iter().step_by(2).copied().collect()
+    }
+
+    #[test]
+    fn a_sound_goes_on_whole_a_moment_late_and_each_side_stays_on_its_side() {
+        let (mut voice, mut went) = (Voice::default(), Vec::new());
+        for part in 0..20 {
+            voice.came(count(part * PART, PART));
+            let mixed = voice.part();
+            assert!(mixed.as_chunks::<2>().0.iter().all(|[l, r]| *l == -*r && *l >= 0));
+            went.extend(left(&mixed));
+        }
+        // The first part waited for the second.
+        assert!(went[..PART].iter().all(|one| *one == 0));
+        let whole = went[PART..].iter().enumerate();
+        whole.for_each(|(at, one)| assert!(one.abs_diff(at as i16) <= 1, "{at}: {one}"));
+    }
+
+    #[test]
+    fn too_loud_is_only_as_loud_as_it_gets_and_nonsense_is_silent() {
+        let play = |one: [f32; 2]| {
+            let mut voice = Voice::default();
+            voice.came(vec![one; START]);
+            voice.part()[..2].to_vec()
+        };
+        assert_eq!(play([1.8, -1.8]), [i16::MAX, -i16::MAX]);
+        assert_eq!(play([f32::NAN, 0.0]), [0, 0]);
+    }
+
+    #[test]
+    fn one_that_stops_is_silent_and_begins_again_later() {
+        let mut voice = Voice::default();
+        voice.came(vec![[0.5; 2]; START + 100]);
+        let heard = |voice: &mut Voice| voice.part().iter().filter(|one| **one != 0).count() / 2;
+        assert_eq!([0; 4].map(|_| heard(&mut voice)), [PART, PART, 100, 0]);
+        voice.came(vec![[0.5; 2]; PART]);
+        assert_eq!(heard(&mut voice), 0, "not before there's enough");
+        voice.came(vec![[0.5; 2]; PART]);
+        assert_eq!(heard(&mut voice), PART);
+    }
+
+    /// Plays for a minute from a clock that isn't ours, and says the most that waited and how many holes there were.
+    fn drifts(extra: f64) -> (usize, usize) {
+        let (mut voice, mut came, mut most, mut holes) = (Voice::default(), 0.0, 0, 0);
+        for part in 0..6_000 {
+            came += PART as f64 * (1.0 + extra);
+            voice.came(std::iter::repeat_n([0.5; 2], came as usize));
+            came -= came.floor();
+            let silent = voice.part().contains(&0);
+            if part > 10 {
+                holes += usize::from(silent);
+                most = most.max(voice.waits());
+            }
+        }
+        (most, holes)
+    }
+
+    #[test]
+    fn a_clock_that_isnt_ours_makes_no_holes_and_no_delay() {
+        // Ten times worse than any sound card.
+        for extra in [0.0, 0.001, -0.001] {
+            let (most, holes) = drifts(extra);
+            assert_eq!(holes, 0, "{extra}");
+            assert!(most <= 2 * PART, "{extra}: {most} waited");
+        }
+    }
+
+    #[test]
+    fn what_comes_too_late_is_left_out_and_the_newest_goes() {
+        let mut voice = Voice::default();
+        // However much comes at once, no more than this is ever kept.
+        for from in 0..100 {
+            voice.came(count(from * 7 * PART, 7 * PART));
+            assert!(voice.waits() <= MOST);
+        }
+        let mut voice = Voice::default();
+        voice.came(count(0, 30 * PART));
+        assert_eq!(voice.waits(), START);
+        assert!(voice.part()[0].abs_diff((28 * PART) as i16) <= 1);
+    }
+
+    #[test]
+    fn a_hundred_parts_go_in_a_second_however_late_its_looked_at() {
+        let mut beat = Beat::default();
+        let at = Duration::from_millis;
+        assert_eq!(
+            [0, 9, 10, 25, 25, 60].map(|ms| beat.due(at(ms))),
+            [0, 0, 1, 1, 0, 4]
+        );
+        let mut beat = Beat::default();
+        assert_eq!((1..=700).map(|time| beat.due(at(time * 7))).sum::<usize>(), 490);
+        // The PC slept, and it goes on from now.
+        assert_eq!(beat.due(at(3_600_000)), 50);
+        assert_eq!(beat.due(at(3_600_010)), 1);
+    }
+}

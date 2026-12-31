@@ -1,3 +1,5 @@
+// Changed for xove-app in December 2026: vendor/README.md says what.
+
 // Copyright 2025 LiveKit, Inc.
 //
 // Licensed under the Apache License, Version 2.0 (the "License");
@@ -119,7 +121,13 @@ pub(crate) fn prepare_publish(
                 }];
             }
         }
-        LocalTrack::Audio(_audio_track) => {
+        LocalTrack::Audio(audio_track) => {
+            // Xovê: without this the server says that it takes one side only, and both are sent as one.
+            if let libwebrtc::audio_source::RtcAudioSource::Native(source) = audio_track.rtc_source() {
+                if source.num_channels() == 2 {
+                    req.audio_features.push(proto::AudioTrackFeature::TfStereo as i32);
+                }
+            }
             // Setup audio encoding
             let audio_encoding =
                 options.audio_encoding.as_ref().unwrap_or(&options::audio::MUSIC.encoding);

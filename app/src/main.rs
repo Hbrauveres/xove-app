@@ -54,6 +54,7 @@ mod saved;
 mod settings;
 mod sharing;
 mod signing;
+mod sleep;
 mod streams;
 mod trail;
 mod video;
@@ -103,6 +104,8 @@ fn setting(name: &str) -> Option<String> {
 
 fn main() -> Result<(), Box<dyn Error>> {
     watch::end_with_any_error();
+    // The one that records for a Xovê that shares does only that.
+    xove_share::record_if_asked();
     // The hidden copy only goes on after a crash.
     let ended = match watch::whose() {
         Some(watched) => match watch::wait(watched) {
@@ -158,12 +161,14 @@ fn main() -> Result<(), Box<dyn Error>> {
         Some(ended) if ended.was_in_front => Opens::InFront,
         Some(_) => Opens::Behind,
     };
-    if ended.as_ref().is_some_and(|ended| ended.again) {
-        return crash_screen(only, place, how, name, addresses.api.as_str());
+    let had_card = ended.as_ref().is_some_and(|ended| ended.had_card);
+    let (restarted, again) = (ended.is_some(), ended.as_ref().is_some_and(|ended| ended.again));
+    let back_to = ended.and_then(|ended| ended.back_to).or_else(watch::Back::given);
+    if again {
+        window::pick_drawing(how, had_card)?;
+        return crash_screen(only, place, how, name, addresses.api.as_str(), back_to);
     }
     // After a crash it opens again by itself. It only says that my share ended, if there was one: the rest is in the file.
-    let restarted = ended.is_some();
-    let back_to = ended.and_then(|ended| ended.back_to);
     let api = Api::new(&addresses)?;
     if let Some(session) = setting("XOVE_SESSION") {
         api.use_test_session(&session)?;
@@ -182,6 +187,7 @@ fn main() -> Result<(), Box<dyn Error>> {
     if let Err(error) = watch::start(restarted) {
         eprintln!("Nobody watches for a crash: {error}");
     }
+    watch::going_back(back_to.as_ref());
     watch::crash_on_purpose(if restarted { Stage::Restarted } else { Stage::First });
     // To the person it's a crash too: the window is gone. The screen's driver can cause it.
     let mine = signing::Mine {
@@ -190,7 +196,10 @@ fn main() -> Result<(), Box<dyn Error>> {
         session,
         link: linked.map(|linked| linked.link),
     };
-    app(&addresses, api, only, place, how, mine, back_to).or_else(|error| watch::failed(&*error))
+    window::pick_drawing(how, had_card)
+        .map_err(Into::into)
+        .and_then(|()| app(&addresses, api, only, place, how, mine, back_to))
+        .or_else(|error| watch::failed(&*error))
 }
 
 /// After a second crash in a row: a window that says so and waits, and nothing else.
@@ -200,8 +209,8 @@ fn crash_screen(
     how: Opens,
     name: String,
     api: &str,
+    back_to: Option<watch::Back>,
 ) -> Result<(), Box<dyn Error>> {
-    window::pick_drawing(how)?;
     let window = AppWindow::new()?;
     window.set_showing(Showing::Crashed);
     let again = Rc::new(Cell::new(false));
@@ -226,7 +235,12 @@ fn crash_screen(
     work.shutdown_background();
     if again.get() {
         let link = kept.borrow().clone();
-        let given = (!link.is_empty()).then(|| link::handed(api, &link));
+        // A link says where to go now, and the room is where I was.
+        let given = if link.is_empty() {
+            back_to.map(|back| back.handed())
+        } else {
+            Some(link::handed(api, &link))
+        };
         watch::reopen(given.as_ref().map_or(&[], |given| given.as_slice()))?;
     }
     Ok(())
@@ -261,13 +275,16 @@ fn app(
 ) -> Result<(), Box<dyn Error>> {
     let (core, following) = live::start(api.clone());
 
-    window::pick_drawing(how)?;
     let window = AppWindow::new()?;
     let asks = core.clone();
     window.on_try_now(move || asks.try_now());
 
     let work = tokio::runtime::Runtime::new()?;
     work.spawn(following);
+    let sleeps = core.clone();
+    if let Err(error) = sleep::follow(move || sleeps.slept()) {
+        eprintln!("Windows won't say when the PC sleeps: {error}");
+    }
     work.spawn(show_now(core.now(), window.as_weak()));
     let shown = window.as_weak();
     let (desk, to_do, signing) = sign_in::start(api.clone(), core.clone(), mine.scheme.into());

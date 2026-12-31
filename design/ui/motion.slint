@@ -25,13 +25,20 @@ export component Stays inherits Fades {
     if !root.on && root.there: TouchArea { }
 }
 
-// A list whose rows are all as tall, as `ListRow`s. It has room for a new one at once, and closes over one that's gone.
+// A list of `ListRow`s, each as tall as the others and what it has open. It has room for a new one at once, and closes
+// over one that's gone.
 export component ListRows inherits Rectangle {
     in property <int> many;
     in property <length> tall;
     private property <float> places: root.many;
     animate places { duration: Motion.glide; easing: ease-out-quart; }
-    height: max(root.many, root.places) * root.tall;
+    height: max(0, root.places - root.many) * root.tall + rows.preferred-height;
+    rows := VerticalLayout {
+        y: 0;
+        height: self.preferred-height;
+        alignment: start;
+        @children
+    }
 }
 
 // One of them. It fades in, glides when its place is another, and fades out where it is once it leaves: from then on it
@@ -39,6 +46,8 @@ export component ListRows inherits Rectangle {
 export component ListRow inherits Rectangle {
     in property <int> index;
     in property <length> tall;
+    // What it has open under its own height. The rows below go down with it. Closed by the time it's gone, or they'd jump.
+    in property <length> more;
     in property <bool> leaves;
     // In rows and not in pixels, so nothing glides because the window changes size.
     private property <float> place: root.index;
@@ -48,13 +57,15 @@ export component ListRow inherits Rectangle {
     private property <float> stays: root.leaves ? 0 : 1;
     animate stays { duration: Motion.leave; easing: ease-out; }
     init => { root.came = 1; }
-    x: 0;
-    y: root.place * root.tall;
-    width: 100%;
-    height: root.tall;
+    height: root.tall + root.more;
     opacity: root.came * root.stays;
-    @children
-    if root.leaves: TouchArea { }
+    // Its place is already the new one: what's in it is on its way there.
+    Rectangle {
+        y: (root.place - root.index) * root.tall;
+        height: root.height;
+        @children
+        if root.leaves: TouchArea { }
+    }
 }
 
 // The highlight of a list: it glides from one row to the next. The first time, it just fades in where it's needed.

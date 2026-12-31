@@ -22,6 +22,8 @@ export global Colours {
     out property <color> text: #f1f0f2;
     out property <color> text-mid: #b9b7be;
     out property <color> text-muted: #8e8c94;
+    // Many lines that someone wrote.
+    out property <color> text-read: #d5d3d9;
     out property <color> white: #f4f3f5;
     out property <color> ink: #111113;
     out property <color> selection: #4a4a54;
@@ -147,6 +149,8 @@ export global Colours {
     // Under what takes something away, in a menu.
     out property <Shades> bad-veil-shades: { rest: #f23f4329, pointed: #f23f433d, pressed: #f23f431a };
     out property <color> veil-line: #ffffff14;
+    // Under words in a list that open something, pointed at.
+    out property <color> veil-pointed: #ffffff14;
     // White can't get lighter: it gets darker, and darker again.
     out property <Shades> white-shades: { rest: #f4f3f5, pointed: #dad9dc, pressed: #bebdc2 };
 
@@ -702,6 +706,15 @@ export global Sizes {
     out property <length> settings-control: 300px;
     out property <length> settings-row: 64px;
     out property <length> member-row: 56px;
+    // What someone wrote to join: how wide it gets with its arrow, what's lit past its words, and its arrow. Whole, it
+    // starts this far over the row's foot, with this under it.
+    out property <length> asked-wide: 633px;
+    out property <length> asked-side: 5px;
+    out property <length> asked-corner: 5.83px;
+    out property <length> asked-gap: 3.33px;
+    out property <length> asked-arrow: 13.33px;
+    out property <length> asked-up: 20.83px;
+    out property <length> asked-under: 15px;
     // The invite's panel, how long one lasts, and the card that shows a room before going in.
     out property <length> invite-panel: 340px;
     out property <length> invite-lasts: 130px;

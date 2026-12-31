@@ -259,6 +259,7 @@ component Members inherits VerticalLayout {
 component Page inherits Stays {
     in property <string> title;
     in property <length> wide;
+    public function brings(top: length, tall: length, part: float) { scrolls.brings(top, tall, part); }
     FocusScope {
         focus-on-click: false;
         focus-on-tab-navigation: false;
@@ -274,7 +275,7 @@ component Page inherits Stays {
             accessible-role: text;
             accessible-label: self.text;
         }
-        Scrolls {
+        scrolls := Scrolls {
             x: 0;
             y: (Sizes.page-head + Sizes.page-side) * App.part;
             width: parent.width + Sizes.page-right * App.part;
@@ -367,7 +368,7 @@ export component RoomSettingsPage inherits Rectangle {
             on: root.page == SettingsPage.invites;
             title: @tr("Invites");
             wide: beside.width;
-            if invites-page.there: InvitesPage { room: root.room; asks-to-revoke(invite) => { root.asks-to-revoke(invite); } }
+            if invites-page.there: InvitesPage { room: root.room; asks-to-revoke(invite) => { root.asks-to-revoke(invite); } brings(top, tall, part) => { invites-page.brings(top, tall, part); } }
         }
     }
 }

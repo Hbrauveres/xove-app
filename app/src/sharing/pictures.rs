@@ -4,8 +4,9 @@ use std::{
     time::{Duration, Instant},
 };
 use tokio::sync::mpsc::{UnboundedReceiver, UnboundedSender, unbounded_channel};
+use xove_core::press::Press;
 use xove_design::Picture;
-use xove_share::{Photographer, Screen, Small, Source, Window, WindowId, icon, screens, windows};
+use xove_share::{Looking, Photographer, Screen, Small, Source, Window, WindowId, icon, screens, windows};
 
 /// Twice what a card is wide, for a screen of small points.
 const MOST: (u32, u32) = (480, 270);
@@ -24,17 +25,22 @@ pub enum Seen {
 pub struct Look(#[expect(dead_code, reason = "letting go of it is what says stop")] Sender<()>);
 
 /// On a thread of its own: each picture waits for Windows. `shared` stays in the list while it's minimised.
-pub fn look(shared: Option<WindowId>) -> (Look, UnboundedReceiver<Seen>) {
+pub fn look(press: Press<Looking>, shared: Option<WindowId>) -> (Look, UnboundedReceiver<Seen>) {
     let (stop, stopped) = channel();
     let (tell, seen) = unbounded_channel();
-    std::thread::spawn(move || go_round(shared, &stopped, &tell));
+    std::thread::spawn(move || go_round(&press, shared, &stopped, &tell));
     (Look(stop), seen)
 }
 
-fn go_round(shared: Option<WindowId>, stopped: &Receiver<()>, tell: &UnboundedSender<Seen>) {
+fn go_round(
+    press: &Press<Looking>,
+    shared: Option<WindowId>,
+    stopped: &Receiver<()>,
+    tell: &UnboundedSender<Seen>,
+) {
     let over = |wait: Duration| stopped.recv_timeout(wait) != Err(RecvTimeoutError::Timeout);
     // Without a card there are names, and no pictures.
-    let photographer = Photographer::new().ok();
+    let photographer = Photographer::new(press).ok();
     loop {
         let (windows, screens) = (windows(shared), screens());
         let mut listed = Instant::now();
