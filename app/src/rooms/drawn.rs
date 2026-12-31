@@ -188,6 +188,21 @@ fn say(what: &str, made: &[(Instant, Duration)]) {
     );
 }
 
+/// What Caio wrote, in the pictures of a long request.
+fn asks_long(name: &str) -> Option<&'static str> {
+    match name {
+        "asks-lines" => Some(LINES),
+        "asks-word" => Some(WORD),
+        _ => name.starts_with("asks").then_some(LONG_ASK),
+    }
+}
+const LONG_ASK: &str = "Hi! I'm Caio, Rafa's friend from the Friday group. We played together last month and Rafa told me you all watch the races here on Sundays. I can bring my own screen too, I have the onboard cameras of the whole season. If it's only for people you already know, no problem at all, just tell Rafa and I'll wait for the next one. Thank you!";
+const LINES: &str = "Hi!\nI'm Caio, Rafa's friend from the Friday group. We played together last month and Rafa told me you all watch the races here on Sundays.\n\nI can bring my own screen too.\nThank you!\nCaio";
+const WORD: &str = "https://example.com/aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa is what I made last week.";
+
+/// The line that opens it.
+const ASKS: &str = "Message from Caio";
+
 /// A room's settings, for the pictures that show them.
 fn settings_for(window: &AppWindow, name: &str) {
     let settings = RoomSettings::get(window);
@@ -195,6 +210,7 @@ fn settings_for(window: &AppWindow, name: &str) {
         "invites" | "invites-moderator" | "revoke" | "invites-loading" | "invites-again" => {
             SettingsPage::Invites
         }
+        _ if name.starts_with("asks") => SettingsPage::Invites,
         "general" | "changed" | "delete" => SettingsPage::General,
         "members" | "hand-over" | "transfer" | "remove" | "long-name" => SettingsPage::Members,
         _ => SettingsPage::None,
@@ -224,7 +240,11 @@ fn settings_for(window: &AppWindow, name: &str) {
     settings.set_members(ModelRc::new(VecModel::from(people)));
     window.set_may_invite(true);
     window.set_may_settings(!["invites-moderator", "leave"].contains(&name));
-    crate::invites::tests::sample(window, name == "invites");
+    crate::invites::tests::sample(
+        window,
+        name == "invites" || name.starts_with("asks"),
+        asks_long(name),
+    );
     let invites = crate::Invites::get(window);
     let known = !["invites-loading", "invites-again"].contains(&name);
     invites.set_known(known);
@@ -325,6 +345,14 @@ fn pictures_of_rooms() {
                 "revoke",
                 "invites-loading",
                 "invites-again",
+                "asks",
+                "asks-pointed",
+                "asks-open",
+                "asks-keyboard",
+                "asks-lines",
+                "asks-word",
+                "asks-opening",
+                "asks-closing",
                 "long-name",
                 "add",
                 "enter",
@@ -365,6 +393,7 @@ fn pictures_of_rooms() {
                     "room" | "title" | "general" | "changed" | "members" | "delete" | "hand-over"
                     | "transfer" | "remove" | "leave" | "invite" | "invites" | "invites-moderator"
                     | "revoke" | "invites-loading" | "invites-again" | "long-name" => "Sofá".into(),
+                    _ if name.starts_with("asks") => "Sofá".into(),
                     _ => "".into(),
                 });
                 settings_for(window, name);
@@ -420,6 +449,63 @@ fn pictures_of_rooms() {
                         press(window, "Invite people");
                     }
                     "hand-over" => press(window, "Rafa's role: Moderator"),
+                    "asks-open" | "asks-lines" | "asks-word" => press(window, ASKS),
+                    "asks-pointed" => {
+                        let line =
+                            i_slint_backend_testing::ElementHandle::find_by_accessible_label(window, ASKS)
+                                .next();
+                        let at = line.unwrap().absolute_position();
+                        let position = slint::LogicalPosition::new(at.x + 60.0, at.y + 8.0);
+                        window
+                            .window()
+                            .dispatch_event(WindowEvent::PointerMoved { position });
+                    }
+                    "asks-keyboard" => {
+                        press(window, ASKS);
+                        for _ in 0..40 {
+                            let text = slint::SharedString::from(slint::platform::Key::Tab);
+                            window
+                                .window()
+                                .dispatch_event(WindowEvent::KeyPressed { text: text.clone() });
+                            window.window().dispatch_event(WindowEvent::KeyReleased { text });
+                            let ring = i_slint_backend_testing::ElementQuery::from_root(window)
+                                .match_type_name("Written")
+                                .find_first()
+                                .is_some_and(|line| {
+                                    line.query_descendants()
+                                        .match_type_name("Ring")
+                                        .find_first()
+                                        .is_some()
+                                });
+                            if ring {
+                                break;
+                            }
+                        }
+                    }
+                    "asks-opening" | "asks-closing" => {
+                        if name == "asks-closing" {
+                            press(window, ASKS);
+                            wait(600).await;
+                        }
+                        press(window, ASKS);
+                        // Saving one takes longer than the whole way.
+                        let mut made = Vec::new();
+                        for _ in 0..14 {
+                            wait(8).await;
+                            made.push(window.window().take_snapshot().unwrap());
+                        }
+                        for (frame, picture) in made.iter().enumerate() {
+                            let file = format!("rooms-{name}-{size}-{frame:02}.png");
+                            image::RgbaImage::from_raw(
+                                picture.width(),
+                                picture.height(),
+                                picture.as_bytes().to_vec(),
+                            )
+                            .unwrap()
+                            .save(folder.join(file))
+                            .unwrap();
+                        }
+                    }
                     "remove" => press(window, "Remove Rafa"),
                     "revoke" => press(window, "Revoke K7Q2-PX9M"),
                     "long-name" => {
