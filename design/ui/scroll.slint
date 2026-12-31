@@ -18,6 +18,10 @@ export component Scrolls inherits Rectangle {
     private property <float> dims: Keyboard.in-use ? 0 : 1;
     animate dims { duration: Motion.touch; }
     private property <bool> needed: root.whole > root.height;
+    // By so much, for what the keyboard can't go to.
+    public function go(by: length) {
+        page.content-y = clamp(page.content-y - by, page.height - page.content-height, 0px);
+    }
 
     // Brings what's there into sight, from its top when it doesn't fit: this part of the way that's left, for one that
     // comes little by little. Its top is where it is in the window.

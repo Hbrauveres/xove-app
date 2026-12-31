@@ -4,6 +4,7 @@ import { App, Colours, FadesIn, Icons, Initials, Keyboard, LongName, Motion, Pre
 import { ShareTools, Sharing } from "../sharing.slint";
 import { BigStream, Moving, PersonAt, RoomSizes, TileAt, Watching } from "watching.slint";
 import { ExitFull, Glass, RoundButton, Sound, StreamSettings } from "controls.slint";
+import { Crowd, Watchers, WatchersList } from "watchers.slint";
 import { Corner, CornerButton } from "corner.slint";
 import { Video } from "video.slint";
 
@@ -101,7 +102,38 @@ component Glow inherits Placed {
 }
 
 component Big inherits Placed {
-    init => { root.take-it(); }
+    init => {
+        root.take-it();
+        // One with this name that went with the mouse on its faces couldn't say that it left.
+        root.shut();
+    }
+    function shut() {
+        if Crowd.open == root.stream.id {
+            Crowd.open = "";
+        }
+    }
+    // Who watches: only for the one that's alone.
+    private property <bool> on-faces;
+    private property <bool> has-faces: root.alone && !Watching.looks && root.stream.watchers.length > 0;
+    private property <bool> crowd: root.has-faces && !root.stream.leaves && root.tools > 0 && (root.on-faces || Crowd.on-list == root.stream.id || (faces.ringed && !faces.put-away));
+    // Under the faces. They glide aside for what's over the stream, and the list goes with them.
+    private property <TileAt> list-at: {
+        x: root.x + top.x + faces.x + faces.begins - RoomSizes.watchers-aside * root.part + live.x,
+        y: root.y + top.y + top.height + RoomSizes.watchers-away * root.part,
+    };
+    changed list-at => {
+        if root.crowd {
+            Crowd.at = root.list-at;
+        }
+    }
+    changed crowd => {
+        if root.crowd {
+            Crowd.at = root.list-at;
+            Crowd.open = root.stream.id;
+        } else {
+            root.shut();
+        }
+    }
     // Which row it is. Another one may go while this one is being taken.
     in property <int> nth;
     callback moved-to(nth: int);
@@ -114,7 +146,7 @@ component Big inherits Placed {
     // Something is being brought to it.
     in property <bool> waits;
     // The mouse is on one of its controls.
-    private property <string> holds: !root.stream.leaves && (sound.near || (PersonAt.is-open && PersonAt.from == root.stream.id) || out-of-it.near || root.tools-near) ? root.stream.id : "";
+    private property <string> holds: !root.stream.leaves && (sound.near || root.crowd || (PersonAt.is-open && PersonAt.from == root.stream.id) || out-of-it.near || root.tools-near) ? root.stream.id : "";
     private property <string> held;
     changed holds => {
         if root.holds != "" {
@@ -133,12 +165,12 @@ component Big inherits Placed {
     private property <bool> tools-focus;
     private property <bool> tools-near;
     changed leaving => {
-        if root.leaving && (sound.has-focus || out-of-it.has-focus || root.tools-focus) {
+        if root.leaving && (sound.has-focus || faces.has-focus || out-of-it.has-focus || root.tools-focus) {
             root.gives-the-keyboard();
         }
     }
     changed takes-the-keyboard => { root.take-it(); }
-    private property <bool> on-keys: !root.stream.leaves && (sound.has-focus || out-of-it.has-focus);
+    private property <bool> on-keys: !root.stream.leaves && (sound.has-focus || faces.has-focus || out-of-it.has-focus);
     changed on-keys => {
         if root.on-keys {
             Watching.on-keys = root.stream.id;
@@ -222,6 +254,9 @@ component Big inherits Placed {
             let x = self.at-x() - name.absolute-position.x;
             let y = self.at-y() - top.absolute-position.y;
             root.on-name = self.has-hover && x >= 0 && x < name.width && y >= 0 && y < top.height;
+            // The way from the faces to their list is theirs too.
+            let along = self.at-x() - faces.absolute-position.x - faces.begins;
+            root.on-faces = self.has-hover && along >= 0 && along < faces.width - faces.begins && y >= 0 && y < top.height + RoomSizes.watchers-away * root.part;
         }
         moved => {
             if !root.alone && root.can-go && self.pressed && (abs(self.mouse-x - self.pressed-x) > Sizes.drags || abs(self.mouse-y - self.pressed-y) > Sizes.drags) {
@@ -262,12 +297,20 @@ component Big inherits Placed {
         clip: true;
         about := HorizontalLayout {
             padding-left: (root.alone ? Space.tiny : RoomSizes.pill-in) * root.part;
-            padding-right: RoomSizes.pill-in * root.part;
+            padding-right: (root.has-faces ? RoomSizes.watchers-in : RoomSizes.pill-in) * root.part - (root.alone ? 0px : self.spacing);
             spacing: Space.snug * root.part;
             if root.alone: VerticalLayout { alignment: center; Initials { part: root.part * RoomSizes.pill-face / RoomSizes.face; initials: root.stream.initials; picture: root.stream.face; } }
             name := LongName { text: root.stream.name; style: Type.sized(Type.field-strong, root.part); near: root.on-name && root.tools > 0; }
-            if root.alone: Words { text: root.stream.live-for; style: Type.sized(Type.number, root.part); }
-            if root.alone && root.stream.watching > 0: Words { text: @tr("{} watching", root.stream.watching); style: Type.sized(Type.field, root.part); color: Colours.text-mid; }
+            // Always there, for the faces to come and go little by little.
+            live := HorizontalLayout {
+                if root.alone: Words { text: root.stream.live-for; style: Type.sized(Type.number, root.part); }
+                faces := Watchers {
+                    watchers: root.stream.watchers;
+                    names: root.stream.watched-by;
+                    on: root.has-faces;
+                    gives-the-keyboard => { root.gives-the-keyboard(); }
+                }
+            }
         }
     }
     Stays {
@@ -521,6 +564,16 @@ export component Stage inherits Rectangle {
             root.unfolds = true;
             Watching.fold-corner(false);
         }
+    }
+    // Over the small one too.
+    for stream in Watching.big: WatchersList {
+        private property <TileAt> there: Crowd.at;
+        id: stream.id;
+        watchers: stream.watchers;
+        on: Crowd.open == stream.id && !stream.leaves && !Watching.many;
+        x: clamp(self.there.x, 0px, max(0px, root.width - self.width));
+        y: self.there.y;
+        most: root.height - self.y - Space.wide * App.part;
     }
     // In full screen there's no switch: what it has beside the views is here.
     if root.has-exit: Glass {

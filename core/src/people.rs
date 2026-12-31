@@ -1,6 +1,6 @@
 //! The people of the room I'm in, as its column lists them: who shares, everyone else, and me.
 use crate::{
-    now::Now,
+    now::{Me, Now},
     room::{Code, Kind, Room},
     view::Which,
 };
@@ -98,13 +98,35 @@ fn lines(room: &Room, code: &str, watched: Option<&str>) -> Vec<String> {
     lines
 }
 
-/// How many have this on their stage, me too when I do. My own is only seen by the others.
-pub fn watching(room: &Room, which: &Which, me: &str, mine: bool) -> usize {
-    let others = room
-        .watching
-        .iter()
-        .filter(|watch| watch.sharer_code == which.code && watch.kind == which.kind && watch.code != me);
-    others.count() + usize::from(mine && which.code != me)
+/// Someone who has a stream on their stage.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Watcher {
+    pub code: Code,
+    pub name: String,
+    pub picture: Option<String>,
+}
+
+/// Who has this on their stage: me first when I do, then the others, who came first first. My own is only seen by the
+/// others. `mine`: it's on my stage, which is known here before the API says it back.
+pub fn watchers(room: &Room, which: &Which, me: Option<&Me>, mine: bool) -> Vec<Watcher> {
+    let my_code = me.map_or("", |me| me.code.as_str());
+    let me = me.filter(|me| mine && which.code != me.code).map(|me| Watcher {
+        code: me.code.clone(),
+        name: me.name.clone(),
+        picture: me.picture.clone(),
+    });
+    let has_it = |code: &str| {
+        let mut all = room.watching.iter();
+        code != my_code
+            && all.any(|one| one.code == code && one.sharer_code == which.code && one.kind == which.kind)
+    };
+    let here = room.here.iter().filter(|person| has_it(&person.code));
+    let others = here.map(|person| Watcher {
+        code: person.code.clone(),
+        name: person.name.clone(),
+        picture: person.picture.clone(),
+    });
+    me.into_iter().chain(others).collect()
 }
 
 /// The same, up to now.
@@ -167,6 +189,13 @@ mod tests {
         assert_eq!(people.me.name, "Ana");
     }
 
+    /// Who has this on their stage. I'm Ana.
+    fn codes(room: &Room, what: &str, mine: bool) -> Vec<String> {
+        let me = now().me.unwrap();
+        let all = watchers(room, &which(what), Some(&me), mine);
+        all.into_iter().map(|one| one.code).collect()
+    }
+
     #[test]
     fn i_am_among_who_shares_too() {
         let mut now = now();
@@ -179,7 +208,11 @@ mod tests {
         assert_eq!((people.live.len(), people.others.len()), (3, 1));
         assert_eq!(people.me.lines, ["Sharing a screen"]);
         let room = now.room.unwrap();
-        assert_eq!(watching(&room, &which("ANA screen"), "ANA", true), 0, "not by me");
+        assert_eq!(
+            codes(&room, "ANA screen", true),
+            Vec::<String>::new(),
+            "not by me"
+        );
     }
 
     #[test]
@@ -199,9 +232,11 @@ mod tests {
     fn i_count_once_among_who_watches() {
         let now = now();
         let room = now.room.unwrap();
-        assert_eq!(watching(&room, &which("BIA screen"), "ANA", true), 2);
-        assert_eq!(watching(&room, &which("BIA screen"), "ANA", false), 1);
-        assert_eq!(watching(&room, &which("LEO camera"), "ANA", true), 1);
+        assert_eq!(codes(&room, "BIA screen", true), ["ANA", "LEO"], "me first");
+        assert_eq!(codes(&room, "BIA screen", false), ["LEO"]);
+        assert_eq!(codes(&room, "LEO camera", true), ["ANA"]);
+        let nobody = watchers(&room, &which("BIA screen"), None, false);
+        assert_eq!(nobody.len(), 2, "before it's known who I am");
     }
 
     #[test]
