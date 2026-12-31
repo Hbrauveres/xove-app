@@ -699,18 +699,23 @@ fn it_comes_back_in_squares_and_the_rest_of_the_stage_when_its_whole() {
     let picture = small_one
         .query_descendants()
         .match_inherits("FadesIn")
+        .match_descendants()
+        .match_inherits("Image")
         .find_first()
         .unwrap();
     assert_eq!(picture.computed_opacity(), 1.0);
-    // Its squares' own is there before them: made with them, it would miss the first frame.
-    assert_eq!(
-        small_one
-            .query_descendants()
-            .match_inherits("Image")
-            .find_all()
-            .len(),
-        2
-    );
+    // Its first squares come as a frame is drawn, before there's anything to draw them: it's whole until then.
+    let first = pip.get_goes_moving();
+    pip.set_goes_moving(Moving {
+        squares: first.picture.clone(),
+        ..first.clone()
+    });
+    assert_eq!(picture.computed_opacity(), 1.0);
+    // Looking for something makes what's missing, as the next frame does.
+    assert!(!shows(&room, "Swap with the stage"));
+    passes(1);
+    assert_eq!(picture.computed_opacity(), 0.0);
+    pip.set_goes_moving(first);
     draws(&room, 100);
     assert!(!pip.get_on());
     assert!(
