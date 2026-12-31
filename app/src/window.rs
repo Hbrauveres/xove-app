@@ -2,6 +2,7 @@
 use crate::{
     App, AppWindow, MarkMood, Place, Pressed, Scene, Showing, Squares, WindowButton, drawing,
     frame::{Bar, Button, Frame, News, screens},
+    over::is_another_in_use,
     place::{self, Rect, Saved},
     settings,
     streams::{Screen, card::when_lost},
@@ -23,12 +24,15 @@ use xove_design::{Background, background_of};
 
 /// How long after it last moved its place is saved: a crash loses no more than that.
 const SETTLED: Duration = Duration::from_millis(500);
+/// Once this window isn't in use, how often it's asked which program is, until one is.
+const ASKS: Duration = Duration::from_millis(100);
 
 /// Picks what draws, before the first window. One that opens behind doesn't take the keyboard from the program in use.
 pub fn pick_drawing(how: Opens) -> Result<(), slint::PlatformError> {
-    let active = matches!(how, Opens::AsUsual | Opens::InFront);
+    // The first one is Xovê's. The other is the small picture's, which never takes the keyboard.
+    let active = Cell::new(matches!(how, Opens::AsUsual | Opens::InFront));
     drawn_by(xove_design::has_graphics_card())
-        .with_winit_window_attributes_hook(move |window| window.with_active(active))
+        .with_winit_window_attributes_hook(move |window| window.with_active(active.take()))
         .select()
 }
 
@@ -249,6 +253,7 @@ fn dress(
         WindowButton::None => {}
     });
     let before = save.clone();
+    let elsewhere = Rc::new(Timer::default());
     // F11 before Slint hears it: an open menu or dialog would keep it.
     let weak = window.as_weak();
     window.window().on_winit_window_event(move |under, event| {
@@ -289,12 +294,43 @@ fn dress(
             if let Some(window) = weak.upgrade() {
                 window.set_in_use(*yes);
             }
+            let (shown, asks) = (weak.clone(), Rc::downgrade(&elsewhere));
+            let tells = move || {
+                let another = if this.is_in_front() {
+                    Some(false)
+                } else {
+                    is_another_in_use()
+                };
+                // A dialog of ours, or none yet: it's asked again.
+                if another == Some(true)
+                    && let (Some(window), Some(asks)) = (shown.upgrade(), asks.upgrade())
+                {
+                    asks.stop();
+                    window.invoke_elsewhere(true);
+                }
+            };
+            if *yes {
+                elsewhere.stop();
+                // Not inside Windows' own message about it.
+                let shown = weak.clone();
+                Timer::single_shot(Duration::ZERO, move || {
+                    if let Some(window) = shown.upgrade() {
+                        window.invoke_elsewhere(false);
+                    }
+                });
+            } else {
+                elsewhere.start(TimerMode::Repeated, ASKS, tells);
+            }
         }
         EventResult::Propagate
     });
+    let weak = window.as_weak();
     let close = Rc::new(move || {
         settled.stop();
         save();
+        if let Some(window) = weak.upgrade() {
+            window.invoke_closes();
+        }
     });
     let (weak, last) = (window.as_weak(), close.clone());
     window.on_close_anyway(move || {

@@ -71,6 +71,9 @@ export global Colours {
     out property <Shades> mark-shades: { rest: #0e0e11d9, pointed: #2c2c33, pressed: #17171a };
     out property <color> mark-this: #ffffff;
     out property <color> mark-others: #6d6d76;
+    // The stage while what it showed is in picture in picture, and its edge.
+    out property <color> stage-away: #101013;
+    out property <color> stage-away-line: #232329;
     // Before the multi-view button is pressed: a place on the stage and its line, and a stream that stays in the row.
     out property <color> next-place: #0a0a0c8c;
     out property <color> next-line: #ffffffd1;
@@ -213,6 +216,9 @@ export global Type {
     // What the stage of a room says.
     out property <TextStyle> stage-title: { family: root.body, size: 28.33px, weight: 700 };
     out property <TextStyle> stage-line: { family: root.body, size: 15px, weight: 500 };
+    // The same while what it showed is in picture in picture, and its button.
+    out property <TextStyle> stage-away: { family: root.body, size: 16.67px, weight: 600 };
+    out property <TextStyle> stage-away-button: { family: root.body, size: 13.75px, weight: 600 };
     out property <TextStyle> next-name: { family: root.body, size: 17px, weight: 600 };
     out property <TextStyle> stage-face: { family: root.body, size: 17.5px, weight: 600 };
     out property <TextStyle> code: { family: root.body, size: 12px, weight: 500 };

@@ -97,6 +97,17 @@ fn demo_of_the_room() {
     let inside = connect(&window, work.handle(), &api, &core, &screen, wants);
     window::open(&window, None, Opens::AsUsual, Some(&screen)).unwrap();
 
+    // To try the small picture over other programs: its button, or another program in front.
+    if xove_design::has_graphics_card() {
+        inside.may_go_over(crate::over::Desk::Windows);
+    }
+    let opens = window.as_weak();
+    window.on_choose_room(move |code| {
+        if let Some(window) = opens.upgrade() {
+            window.set_open(code);
+        }
+    });
+
     let controls = DemoControls::new().unwrap();
     let share = {
         let (shown, controls) = (window.as_weak(), controls.as_weak());

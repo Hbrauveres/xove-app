@@ -1,0 +1,37 @@
+// The small picture over the other programs: a window as big as its screen, where only the picture and its row are drawn.
+// Everything else is see-through, and the mouse goes past it. So it's moved, pulled and brought from the stage as inside
+// Xovê, by the same piece.
+import { Colours, Floating, HintView } from "@design";
+import { PictureInPicture } from "pip.slint";
+import { TileAt } from "room/watching.slint";
+
+export component OverWindow inherits Window {
+    title: @tr("Xovê, picture in picture");
+    background: Colours.none;
+    no-frame: true;
+    always-on-top: true;
+    out property <TileAt> pip-at: pip.at;
+    out property <bool> dragged: pip.dragged;
+    out property <length> taken-x: pip.taken-x;
+    out property <length> taken-y: pip.taken-y;
+    public pure function takes(x: length, y: length) -> bool { pip.takes(x, y) }
+    // I share what it shows, and stop.
+    callback stops();
+
+    function measure() {
+        Floating.width = root.width;
+        Floating.height = root.height;
+    }
+    init => { root.measure(); }
+    changed width => { root.measure(); }
+    changed height => { root.measure(); }
+
+    pip := PictureInPicture {
+        x: 0;
+        y: 0;
+        width: 100%;
+        height: 100%;
+        stops => { root.stops(); }
+    }
+    HintView { }
+}

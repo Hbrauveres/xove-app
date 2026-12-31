@@ -140,6 +140,8 @@ export XOVE_VIDEOS='C:\Users\you\Videos\xove' WSLENV=XOVE_PICTURES:XOVE_VIDEOS
 ./run test -p xove pictures_of_the_room -- --ignored --nocapture
 ```
 
+The states that begin with `away-`, `goes-` and `exits-` have the small picture over other programs. Its window isn't shown then: what it would draw is laid over the room's picture.
+
 To try the room by hand with the same videos, run `demo_of_the_room` in place of `pictures_of_the_room`. A small window beside it has someone start or stop.
 
 To see video come from a real server, share from it with [LiveKit's own tool](https://github.com/livekit/livekit-cli), `lk perf load-test --video-publishers 6 --video-codec h264 --identity-prefix cam`, and make a token that may watch in the same room. The test counts the pictures and says where they were decoded. It plays no sound:

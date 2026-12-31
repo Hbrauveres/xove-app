@@ -1,6 +1,6 @@
 // The streams that play big: one on the stage, or all of them side by side. It's the same picture in both: going from
 // one to the other it glides to its new place.
-import { App, Colours, FadesIn, Icons, Initials, Keyboard, LongName, Motion, Press, Pressed, Sizes, Space, Squares, Stays, StreamAt, Type, Words } from "@design";
+import { App, Button, Colours, FadesIn, HintAt, Icon, Icons, Initials, Keyboard, LongName, Motion, Press, Pressed, Sizes, Space, Squares, Stays, StreamAt, Type, Words } from "@design";
 import { Pip } from "../pip.slint";
 import { ShareTools, Sharing } from "../sharing.slint";
 import { BigStream, Moving, PersonAt, RoomSizes, TileAt, Watching } from "watching.slint";
@@ -74,7 +74,7 @@ component Glow inherits Placed {
     // Which row it is.
     in property <int> nth;
     private property <bool> covered: Sharing.covered && !root.stream.camera && root.stream.code == Watching.me.code;
-    Light { moving: root.moving; on: Watching.glow && !root.stream.leaves && !root.covered; }
+    Light { moving: root.moving; on: Watching.glow && !root.stream.leaves && !root.covered && !Pip.out; }
     // The cloth makes room for it, and takes its light.
     private property <float> shape: root.moving.shape > 0 ? root.moving.shape : 16 / 9;
     private property <length> its-wide: min(root.width, root.height * root.shape);
@@ -88,7 +88,7 @@ component Glow inherits Placed {
         width: root.width,
         height: root.height,
         corner: (Watching.many ? RoomSizes.tile-corner : RoomSizes.stage-corner) * root.part,
-        lit: !Watching.looks && Watching.glow && Watching.glow-level > 0 && !root.covered && root.moving.light.width > 0,
+        lit: !Watching.looks && Watching.glow && Watching.glow-level > 0 && !root.covered && !Pip.out && root.moving.light.width > 0,
         light: root.moving.light,
         light-x: root.absolute-position.x + (root.width - root.light-wide) / 2,
         light-y: root.absolute-position.y + (root.height - root.light-tall) / 2,
@@ -115,7 +115,7 @@ component Big inherits Placed {
     // Something is being brought to it.
     in property <bool> waits;
     // The mouse is on one of its controls.
-    private property <string> holds: !root.stream.leaves && (sound.near || (PersonAt.is-open && PersonAt.from == root.stream.id) || out-of-it.near || root.tools-near) ? root.stream.id : "";
+    private property <string> holds: !root.stream.leaves && (sound.near || pops.near || (PersonAt.is-open && PersonAt.from == root.stream.id) || out-of-it.near || root.tools-near) ? root.stream.id : "";
     private property <string> held;
     changed holds => {
         if root.holds != "" {
@@ -134,12 +134,30 @@ component Big inherits Placed {
     private property <bool> tools-focus;
     private property <bool> tools-near;
     changed leaving => {
-        if root.leaving && (sound.has-focus || out-of-it.has-focus || root.tools-focus) {
+        if root.leaving && (sound.has-focus || pops.has-focus || out-of-it.has-focus || root.tools-focus) {
             root.gives-the-keyboard();
         }
     }
+    // It went to picture in picture, with the keyboard on it: that goes to the way back.
+    callback goes-out();
+    private property <bool> keyed: root.on-keys || root.tools-focus;
+    changed keyed => {
+        // What isn't seen loses it by itself.
+        if !root.keyed && Pip.out {
+            root.goes-out();
+        }
+    }
+    // It's back, and so is the keyboard.
+    in property <bool> takes-it-back;
+    callback took-it-back();
+    changed takes-it-back => {
+        if root.takes-it-back && !root.stream.leaves {
+            pops.focus();
+            root.took-it-back();
+        }
+    }
     changed takes-the-keyboard => { root.take-it(); }
-    private property <bool> on-keys: !root.stream.leaves && (sound.has-focus || out-of-it.has-focus);
+    private property <bool> on-keys: !root.stream.leaves && (sound.has-focus || pops.has-focus || out-of-it.has-focus);
     changed on-keys => {
         if root.on-keys {
             Watching.on-keys = root.stream.id;
@@ -193,8 +211,8 @@ component Big inherits Placed {
     private property <length> corner: (Watching.filled && root.alone ? 0px : root.alone ? RoomSizes.stage-corner : RoomSizes.tile-corner) * root.part;
     private property <bool> on-name;
     // While one comes back from the small picture, that's drawn over the page, and nothing is written on it yet.
-    visible: Pip.returns != root.stream.id;
-    private property <float> tools: !Watching.looks && !root.stream.leaves && Pip.returns == "" && (root.awake || root.taken) ? 1 : 0;
+    visible: Pip.returns != root.stream.id && !Pip.out;
+    private property <float> tools: !Watching.looks && !root.stream.leaves && Pip.returns == "" && !Pip.out && (root.awake || root.taken) ? 1 : 0;
     animate tools { duration: Motion.touch; }
 
     accessible-role: groupbox;
@@ -260,7 +278,8 @@ component Big inherits Placed {
         x: root.side + self.aside;
         y: Space.wide * root.part;
         tall: root.alone ? RoomSizes.pill : RoomSizes.pill-small;
-        width: min(about.preferred-width, parent.width - 5 * Space.wide * root.part);
+        // Never under the button in the middle.
+        width: min(about.preferred-width, pops-glass.visible ? parent.width / 2 - pops-glass.width / 2 - root.side - Space.snug * root.part : parent.width - 5 * Space.wide * root.part);
         opacity: root.tools;
         clip: true;
         about := HorizontalLayout {
@@ -286,6 +305,29 @@ component Big inherits Placed {
         share := ShareTools {
             changed has-focus => { root.tools-focus = self.has-focus; }
             changed near => { root.tools-near = self.near; }
+        }
+    }
+    pops-glass := Glass {
+        visible: root.alone && Pip.can-go-out && Pip.comes-along && !Watching.looks && !root.stream.leaves;
+        opacity: root.tools;
+        private property <length> middle: (parent.width - self.width) / 2;
+        // With something over the stage there, right beside that: at its left, or at its right when the name is there.
+        private property <length> left: root.over.x - root.clear - self.width;
+        private property <length> right: root.over.x + root.over.width + root.clear;
+        private property <length> to: !root.is-under(self.middle, self.y, self.width, self.height) ? 0px
+            : self.left > top.x + top.width + Space.snug * root.part ? self.left - self.middle
+            : self.right + self.width + root.side <= parent.width ? self.right - self.middle : 0px;
+        private property <length> aside: self.to;
+        animate aside { duration: Motion.flip; easing: ease-out-quart; }
+        x: self.middle + self.aside;
+        y: Space.wide * root.part;
+        width: self.height;
+        pops := RoundButton {
+            size: RoomSizes.pill-face;
+            icon: Icons.pip;
+            name: @tr("Picture in picture");
+            hint-at: HintAt.below;
+            clicked => { Pip.go-out(); }
         }
     }
     sound := Sound {
@@ -416,6 +458,18 @@ export component Stage inherits Rectangle {
             reject
         }
     }
+    // What it showed is in picture in picture, and the keyboard was on it: it goes to the way back, and from that one to
+    // the button that put it there.
+    private property <bool> keyed-out;
+    private property <bool> keyed-back;
+    private property <bool> is-back: root.keyed-back && !Pip.out && Pip.returns == "";
+    private property <bool> hands-back;
+    changed is-back => {
+        if root.is-back {
+            root.keyed-back = false;
+            root.hands-back = !Watching.many;
+        }
+    }
     // Which place on the stage takes the keyboard. -1: none.
     private property <int> hands-to: -1;
     function hand(place: int) {
@@ -467,6 +521,9 @@ export component Stage inherits Rectangle {
             root.hand(stream.place);
         }
         took-the-keyboard => { root.hands-to = -1; }
+        goes-out => { root.keyed-out = Keyboard.in-use; keys.focus(); }
+        takes-it-back: root.hands-back;
+        took-it-back => { root.hands-back = false; }
         clicked => { keys.focus(); }
         stirs => { root.wake(); }
         takes(x, y) => {
@@ -486,7 +543,70 @@ export component Stage inherits Rectangle {
             }
         }
     }
-    if Watching.corner != "" && !Watching.many && Pip.returns == "": Rectangle {
+    // The one that was here is over the other programs.
+    away := Rectangle {
+        private property <bool> made;
+        init => { self.made = true; }
+        x: 0;
+        y: 0;
+        width: 100%;
+        height: 100%;
+        opacity: Pip.out && self.made ? 1 : 0;
+        animate opacity { duration: Pip.out ? RoomSizes.away-comes : Motion.leave; easing: ease; }
+        if Pip.out || away.opacity > 0: Rectangle {
+            border-radius: Watching.filled ? 0px : RoomSizes.stage-corner * App.part;
+            border-width: Sizes.line;
+            border-color: Colours.stage-away-line;
+            background: Colours.stage-away;
+            VerticalLayout {
+                alignment: center;
+                spacing: RoomSizes.away-gap * App.part;
+                HorizontalLayout { alignment: center; Icon { shape: Icons.pip; size: RoomSizes.away-icon * App.part; color: Colours.text-muted; } }
+                Words {
+                    text: Pip.out-says;
+                    style: Type.sized(Type.stage-away, App.part);
+                    horizontal-alignment: center;
+                    overflow: elide;
+                    accessible-role: text;
+                    accessible-label: self.text;
+                    accessible-live-region: polite;
+                }
+                HorizontalLayout {
+                    alignment: center;
+                    way-back := Button {
+                        height: RoomSizes.away-button * App.part;
+                        side: RoomSizes.away-button-side * App.part;
+                        style: Type.sized(Type.stage-away-button, App.part);
+                        text: @tr("Exit picture in picture");
+                        // Once it has its place: until then nothing can have the keyboard.
+                        Timer {
+                            running: root.keyed-out;
+                            interval: Motion.at-once;
+                            triggered => {
+                                root.keyed-out = false;
+                                if Pip.out && keys.has-focus {
+                                    way-back.focus();
+                                }
+                            }
+                        }
+                        private property <bool> goes: !Pip.out;
+                        changed goes => {
+                            if self.goes && self.has-focus {
+                                root.keyed-back = Keyboard.in-use;
+                                keys.focus();
+                            }
+                        }
+                        clicked => {
+                            if Pip.out {
+                                Pip.exit();
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+    if Watching.corner != "" && !Watching.many && Pip.returns == "" && !Pip.out: Rectangle {
         x: root.one.x;
         y: root.one.y;
         width: root.one.width;
@@ -505,7 +625,7 @@ export component Stage inherits Rectangle {
             }
         }
     }
-    if root.has-corner: CornerButton {
+    if root.has-corner && !Pip.out: CornerButton {
         x: root.one.x + root.one.width - self.width - Space.wide * App.part;
         y: root.one.y + Space.wide * App.part;
         awake: root.awake && Pip.returns == "";

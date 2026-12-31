@@ -30,6 +30,8 @@ struct Settings {
     pip_size: u16,
     /// Where it is, as `corner_at`.
     pip_at: [u16; 2],
+    /// The screen it was dragged to over the other programs, by its corner, when it isn't Xovê's.
+    pip_screen: Option<[i32; 2]>,
     /// How tall the streams come at most: 1080, 720, or 0 for the best that the connection keeps up with.
     stream_quality: u16,
 }
@@ -45,6 +47,7 @@ impl Default for Settings {
             corner_at: [1000, 0],
             pip_size: 360,
             pip_at: [993, 983],
+            pip_screen: None,
             stream_quality: 0,
         }
     }
@@ -90,6 +93,8 @@ pub fn follow(window: &AppWindow, file: Option<PathBuf>) {
         .map(|part| f32::from(part.min(1000)) / 1000.0);
     pip.set_across(across);
     pip.set_down(down);
+    let screen = settings.get().pip_screen;
+    pip.set_screen(screen.map(|[x, y]| format!("{x},{y}")).unwrap_or_default().into());
     let quality = match settings.get().stream_quality {
         0 => "auto".to_string(),
         tall => tall.to_string(),
@@ -122,6 +127,10 @@ pub fn follow(window: &AppWindow, file: Option<PathBuf>) {
                 .map(|part| (part * 1000.0).round() as u16),
             pip_size: pip.get_size().round() as u16,
             pip_at: [pip.get_across(), pip.get_down()].map(|part| (part * 1000.0).round() as u16),
+            pip_screen: pip
+                .get_screen()
+                .split_once(',')
+                .and_then(|(x, y)| Some([x.parse().ok()?, y.parse().ok()?])),
             stream_quality: watching.get_quality().parse().unwrap_or(0),
             ..settings.get()
         });

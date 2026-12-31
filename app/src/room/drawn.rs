@@ -115,6 +115,7 @@ fn pictures_of_the_room() {
     background.on_frame(move |took| told.borrow_mut().push((Instant::now(), took)));
     window.show().unwrap();
     let mut answers = inside.answers().unwrap();
+    let screens = Rc::new(RefCell::new(Vec::new()));
     slint::spawn_local(async move {
         wait(500).await;
         for (at, which) in [
@@ -290,6 +291,23 @@ fn pictures_of_the_room() {
                 "turns-220",
                 "gone-150",
                 "gone-300",
+                "away-button",
+                "away",
+                "away-exit",
+                "away-hint",
+                "away-other",
+                "away-crowd",
+                "away-mine",
+                "away-screen",
+                "goes-60",
+                "goes-150",
+                "goes-250",
+                "goes-500",
+                "exits-60",
+                "exits-150",
+                "exits-250",
+                "exits-400",
+                "exits-900",
             ] {
                 // That one covers the whole screen, and shows only when it's asked for.
                 if !((only.is_empty() && !name.starts_with("filled"))
@@ -298,7 +316,7 @@ fn pictures_of_the_room() {
                     continue;
                 }
                 // Half a screen.
-                let people: &[&str] = if name.starts_with("ends") || ["slide", "shut", "more", "pip-crowd"].iter().any(|one| name.starts_with(one)) {
+                let people: &[&str] = if name.starts_with("ends") || ["slide", "shut", "more", "pip-crowd", "away-crowd"].iter().any(|one| name.starts_with(one)) {
                     &all
                 } else {
                     &few
@@ -312,6 +330,8 @@ fn pictures_of_the_room() {
                     .window()
                     .set_size(slint::PhysicalSize::new(pixels(across), pixels(tall)));
                 let watching = Watching::get(&window);
+                // Over the other programs, on a made-up screen that's this window: nothing of it is on the real one.
+                let away = ["away", "goes", "exits"].iter().any(|one| name.starts_with(one));
                 let goes_along = ["pip", "leaves", "comes", "turns", "gone"]
                     .iter()
                     .any(|one| name.starts_with(one));
@@ -319,14 +339,15 @@ fn pictures_of_the_room() {
                     "ends-five" => first(5),
                     "ends-six" | "more-120" => first(6),
                     "ends-seven" => first(7),
-                    _ if name.starts_with("pip-crowd") => first(10) + ",BIA camera",
+                    _ if name.starts_with("pip-crowd") || name == "away-crowd" => first(10) + ",BIA camera",
                     "ends-two" => first(10) + ",RAFA camera,BIA camera",
                     _ => first(10),
                 };
                 let streams = match name {
                     _ if people.len() == all.len() => some.as_str(),
                     "one" => "BIA screen",
-                    "pip-mine" => "HUGO screen,LEO camera",
+                    "pip-mine" | "away-mine" | "away-screen" => "HUGO screen,LEO camera",
+                    _ if away => "BIA screen,LEO camera,BIA camera,RAFA screen",
                     "pip-tall" => "NINA screen,LEO camera",
                     "pip-loading" => "DAVI screen,LEO camera",
                     _ if goes_along => "BIA screen,LEO camera,BIA camera,RAFA screen",
@@ -516,6 +537,49 @@ fn pictures_of_the_room() {
                         }
                     }
                 }
+                if away {
+                    let (corner, size) = (crate::over::corner_of(window.window()), window.window().size());
+                    let whole = crate::place::Rect {
+                        x: corner[0] as i32,
+                        y: corner[1] as i32,
+                        width: size.width as i32,
+                        height: size.height as i32,
+                    };
+                    *screens.borrow_mut() = vec![crate::place::Screen {
+                        whole,
+                        free: whole,
+                        scale: f64::from(window.window().scale_factor()),
+                        main: true,
+                    }];
+                    if inside.its_window().is_none() {
+                        inside.may_go_over(crate::over::Desk::Made(screens.clone()));
+                        wait(300).await;
+                        let over = inside.its_window().unwrap();
+                        let under = over.window.window().winit_window().await.unwrap();
+                        assert_eq!(under.is_visible(), Some(false));
+                    }
+                    let pip = crate::Pip::get(&window);
+                    pip.set_size(360.0);
+                    (pip.set_across(0.993), pip.set_down(0.983));
+                    watching.invoke_show_many(false);
+                    crate::Sharing::get(&window).set_is_screen(name == "away-screen");
+                    if !name.starts_with("goes") && name != "away-button" {
+                        pip.invoke_go_out();
+                        wait(900).await;
+                    }
+                }
+                let point = |over: Option<&crate::OverWindow>, what: &str| {
+                    let piece = match over {
+                        Some(over) => i_slint_backend_testing::ElementHandle::find_by_accessible_label(over, what).next(),
+                        None => i_slint_backend_testing::ElementHandle::find_by_accessible_label(&window, what).next(),
+                    }
+                    .expect(what);
+                    let (at, size) = (piece.absolute_position(), piece.size());
+                    let position =
+                        slint::LogicalPosition::new(at.x + size.width / 2.0, at.y + size.height / 2.0);
+                    let shown = over.map_or(window.window(), |over| over.window());
+                    shown.dispatch_event(WindowEvent::PointerMoved { position });
+                };
                 let notch = |by: f32| {
                     let [x, y, ..] = place(&window, "Streams");
                     let [_, _, across, down] = place(&window, "Streams");
@@ -573,6 +637,29 @@ fn pictures_of_the_room() {
                         window
                             .window()
                             .dispatch_event(WindowEvent::PointerMoved { position });
+                    }
+                    "away-button" => {
+                        point(None, "Bia's screen");
+                        wait(300).await;
+                        point(None, "Picture in picture");
+                        wait(900).await;
+                    }
+                    "away-exit" => point(None, "Exit picture in picture"),
+                    "away-hint" | "away-other" | "away-crowd" | "away-mine" | "away-screen" => {
+                        let over = inside.its_window().unwrap();
+                        if name == "away-other" {
+                            window.invoke_elsewhere(true);
+                            wait(400).await;
+                        }
+                        let [x, y, across, down] = over.at();
+                        let position = slint::LogicalPosition::new(x + across * 0.4, y + down * 0.6);
+                        let shown = over.window.window();
+                        shown.dispatch_event(WindowEvent::PointerMoved { position });
+                        wait(500).await;
+                        if name == "away-hint" {
+                            point(Some(&over.window), "Exit picture in picture");
+                            wait(900).await;
+                        }
                     }
                     "person" => press(&window, "Davi"),
                     "me" => press(&window, "Hugo, your menu"),
@@ -709,6 +796,8 @@ fn pictures_of_the_room() {
                 {
                     match what {
                         "leaves" => crate::rooms::go_home(&window),
+                        "goes" => crate::Pip::get(&window).invoke_go_out(),
+                        "exits" => press(&window, "Exit picture in picture"),
                         "comes" => {
                             crate::rooms::open(&window, "SOFA", &now);
                         }
@@ -749,12 +838,33 @@ fn pictures_of_the_room() {
                 }
                 crate::rooms::drawn::say(&format!("{name} {size}"), &made.borrow());
                 let picture = window.window().take_snapshot().unwrap();
-                image::RgbaImage::from_raw(picture.width(), picture.height(), picture.as_bytes().to_vec())
-                    .unwrap()
+                let mut picture =
+                    image::RgbaImage::from_raw(picture.width(), picture.height(), picture.as_bytes().to_vec())
+                        .unwrap();
+                if away && let Some(over) = inside.its_window().filter(|over| over.is_shown()) {
+                    let small = over.window.window().take_snapshot().unwrap();
+                    // See-through: what's drawn has its part of the light in it already.
+                    for (under, over) in picture.pixels_mut().zip(small.as_slice()) {
+                        let rest = 255 - u32::from(over.a);
+                        for (under, over) in under.0.iter_mut().zip([over.r, over.g, over.b]) {
+                            *under = (u32::from(over) + u32::from(*under) * rest / 255).min(255) as u8;
+                        }
+                    }
+                }
+                picture
                     .save(folder.join(format!("room-{name}-{size}.png")))
                     .unwrap();
                 if name.starts_with("picker") {
                     press(&window, "Close");
+                }
+                if away {
+                    if let Some(over) = inside.its_window() {
+                        over.window.window().dispatch_event(WindowEvent::PointerExited);
+                    }
+                    window.invoke_elsewhere(false);
+                    crate::Pip::get(&window).invoke_exit();
+                    crate::Sharing::get(&window).set_is_screen(false);
+                    wait(900).await;
                 }
                 RoomSettings::get(&window).set_page(SettingsPage::None);
                 if ["back", "lift", "over", "ends-drop"].contains(&name) {

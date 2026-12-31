@@ -23,6 +23,9 @@ export global Sharing {
     in property <bool> can;
     // This window is on the screen that's shared, so my own picture isn't shown in it.
     in property <bool> covered;
+    // It's a whole screen, and the small picture over the other programs is left out of it.
+    in property <bool> is-screen;
+    in-out property <bool> left-out;
     // What's shared now, and what the picker has.
     in property <string> shared;
     in property <ShareHow> shared-how;

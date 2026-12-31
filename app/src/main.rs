@@ -17,6 +17,8 @@ mod e2e_first;
 #[cfg(test)]
 mod e2e_home;
 #[cfg(test)]
+mod e2e_over;
+#[cfg(test)]
 mod e2e_people;
 #[cfg(test)]
 mod e2e_pip;
@@ -35,6 +37,7 @@ mod link;
 mod made_up;
 mod one;
 mod opening;
+mod over;
 mod person;
 mod photo;
 mod picture;
@@ -280,6 +283,10 @@ fn app(
             .as_ref()
             .map(|place| place.with_file_name("multi-view.json")),
     );
+    // Drawn by the processor, a window as big as the screen would hold everything up, and isn't see-through.
+    if xove_design::has_graphics_card() {
+        inside.may_go_over(over::Desk::Windows);
+    }
     let watching = video::Watching {
         wanted,
         feeds: feeds.clone(),
