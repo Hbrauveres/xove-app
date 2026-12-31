@@ -15,7 +15,7 @@ export struct Shareable {
 }
 
 // Which one, of each choice in the picker.
-export struct ShareHow { quality: int, rate: int, mode: int }
+export struct ShareHow { quality: int, rate: int, mode: int, sound: int }
 
 export global Sharing {
     in property <SharingStand> stand;
@@ -32,7 +32,7 @@ export global Sharing {
     in-out property <string> chosen;
     in property <[Shareable]> windows;
     in property <[Shareable]> screens;
-    // It ended with the Xovê before this one, which crashed, and that wasn't said yet.
+    // It ended with nobody pressing Stop, as after a crash or the PC's sleep, and that wasn't said yet.
     in-out property <bool> ended;
     // Goes up each time the picker is asked for, from wherever.
     in-out property <int> asked;
@@ -50,6 +50,9 @@ export global Sharing {
     in-out property <int> quality;
     in-out property <int> rate;
     in-out property <int> mode;
+    // Whether there's a choice of its sound at all. 0 is with it.
+    in property <bool> has-sound;
+    in-out property <int> sound;
     // Of the picker. Its pictures are only taken between the two.
     callback opened();
     callback closed();
@@ -271,6 +274,15 @@ component Setting inherits VerticalLayout {
     choice := Choice { name: root.name; options: root.options.length > 1 ? [{ text: root.options[0], about: root.about[0] }, { text: root.options[1], about: root.about[1] }] : [{ text: root.options[0], about: root.about[0] }]; }
 }
 
+component SoundOf inherits Fades {
+    in property <string> of;
+    x: 0;
+    width: self.preferred-width;
+    HorizontalLayout {
+        Setting { name: @tr("Sound"); options: [root.of, @tr("Off")]; chosen <=> Sharing.sound; }
+    }
+}
+
 // The keyboard starts on it.
 component FirstChoice inherits Choice {
     init => {
@@ -312,6 +324,7 @@ export component SharePicker inherits Rectangle {
             Sharing.quality = Sharing.shared-how.quality;
             Sharing.rate = Sharing.shared-how.rate;
             Sharing.mode = Sharing.shared-how.mode;
+            Sharing.sound = Sharing.shared-how.sound;
         }
         Sharing.opened();
         picker.open();
@@ -364,6 +377,12 @@ export component SharePicker inherits Rectangle {
             Setting { name: @tr("Quality"); options: Sharing.qualities; chosen <=> Sharing.quality; }
             Setting { name: @tr("Frame rate"); options: [@tr("30 fps"), @tr("60 fps")]; chosen <=> Sharing.rate; }
             mode := Setting { name: @tr("Mode"); options: [@tr("Smooth"), @tr("Sharp")]; about: [@tr("Keeps motion smooth on a slow connection"), @tr("Keeps text sharp on a slow connection")]; chosen <=> Sharing.mode; }
+            // A window has its own program's, and a screen everyone's.
+            if Sharing.has-sound: Rectangle {
+                width: max(own.width, all.width);
+                own := SoundOf { of: @tr("This app"); on: Sharing.part == 0; }
+                all := SoundOf { of: @tr("Computer"); on: Sharing.part == 1; }
+            }
             // Level with the choices, at the right end.
             VerticalLayout {
                 horizontal-stretch: 1;

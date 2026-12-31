@@ -66,6 +66,7 @@ The fonts are in `design/fonts/`, with their licences, and go inside the program
 - **Something inside a round end is round too,** at the same distance all around, as the × in a tag.
 - **Nothing is joined with "·".** Each value has its own place.
 - **Nothing appears, leaves or changes from one moment to the next.** What opens arrives from what opened it, and leaves the same way: `Fades` keeps its place, `Stays` holds what is made only when it is needed until it has faded out, `Opens` and `Problem` open and close theirs. A row that's gone from a list fades out where it is, and then the ones under it take its place (`ListRow`, `and_who_leaves` in `app/src/rows.rs`): it can't be pressed meanwhile, and one that's back by then stays. What belongs to another room, or to whoever signed out, is gone at once. A highlight glides to its next place. What's turned on grows in. The times are in `Motion`.
+- **A row that has more opens in place** (`more` of `ListRow`, `Asked` in `app/ui/invites.slint`). What someone wrote to join is on one line; only one that's cut has an arrow and opens, by a click or the keyboard, and Escape closes it. Its cut line goes, and the whole message comes in its place, already as wide as it will be: the row only uncovers it. The rows under it go down with it, its buttons stay where they are, and the page scrolls just enough to show it all (`brings` of `Scrolls`). A row that goes while it's open closes on its way.
 - **Motion never makes anyone wait.** A choice acts at once, while its menu leaves.
 - **The second click of two is never for the page that just came.** For half a second a new page doesn't take one right where the first was; the rest of it can be used at once. A step back or forward isn't a click, so the next press counts.
 - **What doesn't fit scrolls inside its own piece,** with no bar to see (`Scrolls`). The piece stays where it is, and the window never scrolls. A page and the bar's rooms aren't cut at an edge with more past it: they fade into what's behind them (`fades`), and are whole at their end. They don't fade while the keyboard is in use: what it's on is seen whole. What the keyboard reaches always comes into sight.
@@ -271,7 +272,7 @@ What's drawn on the graphics card is in `scene/arrive.rs` and `arrive.wgsl`; how
 
 ## Choosing what to share
 
-A wide dialog (`SharePicker` in `app/ui/sharing.slint`): windows, three in a row, or screens, two in a row; under them the quality, the frame rate and the mode.
+A wide dialog (`SharePicker` in `app/ui/sharing.slint`): windows, three in a row, or screens, two in a row; under them the quality, the frame rate and the mode, and the sound once that's offered.
 
 - **Nothing is chosen for the person,** so nobody shares the wrong window by pressing twice. While something is shared, the picker opens on it, and the same dialog changes any of it.
 - **It has no strip of buttons and no "Cancel"** (`Dialog.footless`): the action is at the right end of the settings, level with them and as tall. Until something is chosen it's dark and quiet (`Button.wakes`), and its hint says "Choose what to share"; then it turns white. The × and Escape close it. The keyboard starts on "What to share".
@@ -283,8 +284,9 @@ A wide dialog (`SharePicker` in `app/ui/sharing.slint`): windows, three in a row
 - **While I share, the button among my controls is lit and opens a small menu:** "Change what you share", and "Stop sharing" in red. So it can be stopped whoever is on the stage.
 - **Opened to change something, it shows what's shared now.** What was chosen before closing it is gone.
 - **My own screen is on the stage and in the row like any other,** with no sound to change. When it's the screen this window is on, it says so instead of showing itself inside itself: "You are sharing the screen this window is on".
+- **Its sound goes with it, unless it's off:** "This app" for a window, "Computer" for a screen. When it can't be recorded the picture goes on, and a line says "The sound could not be recorded. Now sharing without it."
 - **It's as tall with one screen as with twenty windows:** only the cards scroll. In a small window it's their place that gets smaller, and everything else in it stays in sight. A card is never taller than that place, so one is always seen whole.
-- **A share that a crash ended is said, and never starts again by itself.** Back in the room, once sharing is possible, a dialog says "Your share ended", with "Share my screen", which opens the picker. It goes away during a cut and comes back after it. With another room, or none, it's forgotten.
+- **A share that a crash, the PC's sleep, a lost seat or a cut of a minute ended is said, and never starts again by itself.** Back in the room, once sharing is possible, a dialog says "Your share ended", with "Share my screen", which opens the picker. It goes away during a cut and comes back after it. With another room, or none, it's forgotten.
 
 ## The first screens
 

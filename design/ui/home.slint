@@ -385,7 +385,7 @@ component NotRead inherits VerticalLayout {
 }
 
 // Where the keyboard waits when what it was on is gone. Enter does nothing here, and Tab goes on.
-component Rest inherits FocusScope {
+export component Rest inherits FocusScope {
     focus-on-click: false;
     focus-on-tab-navigation: false;
     if root.has-focus && Keyboard.in-use: Ring { corner: Sizes.ask-button-corner * App.part; }

@@ -664,6 +664,7 @@ impl Server for Seats {
                 // Out by my other one, and not because the API started again.
                 api.person.hears(None, true);
             }
+            let unread = api.order.is_some() && api.moves > api.read;
             api.read = api.moves;
             // The same when this says it.
             api.person.unsure |= room.is_none() && api.person.in_doubt();
@@ -671,7 +672,12 @@ impl Server for Seats {
             // What wasn't read before the cut never is: a no says it, or this picture.
             api.unheard.clear();
             if let Some(room) = room {
-                if api.person.wants.as_deref() == Some(room) {
+                let theirs = unread && api.theirs.as_deref() == Some(room);
+                if theirs && api.person.confirmed && api.person.wants.as_deref() == Some(room) {
+                    // My other one went into this very room during the cut, and nobody asked for it here since.
+                    api.steps_back(Some(room));
+                    api.person.is_elsewhere();
+                } else if api.person.wants.as_deref() == Some(room) {
                     api.is_explained(room);
                     api.person.is_let_in(room);
                 } else if api.theirs.as_deref() == Some(room) {
@@ -817,7 +823,9 @@ impl Evening {
                     api.person.enters(page);
                     // Its page shows me in it already.
                     api.person.mine |= there;
+                    // With the marks it's asked for again: the page can be wrong.
                     api.person.confirmed |= there;
+                    api.person.confirmed &= api.order.is_none();
                     if moves_on {
                         api.goes_back_by_asking();
                     }
@@ -983,6 +991,10 @@ impl Evening {
                     api.goes_as(Some((&room, seat)), "");
                 }
             }),
+            7 if api.with(|api| api.order.is_some()) => {
+                self.core.slept();
+                api.cut();
+            }
             _ => return false,
         }
         true
@@ -1031,6 +1043,17 @@ impl Evening {
     }
 }
 
+thread_local! {
+    static LUCK: std::cell::Cell<u64> = const { std::cell::Cell::new(0) };
+}
+
+/// From 0 to 1, the next of this evening's own.
+fn luck() -> f64 {
+    let next = LUCK.get().wrapping_mul(0x5851_F42D_4C95_7F2D).wrapping_add(1);
+    LUCK.set(next);
+    f64::from((next >> 32) as u32) / (f64::from(u32::MAX) + 1.0)
+}
+
 /// How many quiet times it had, and in how many of them it couldn't be told where I should be.
 async fn one_evening(number: u64, marks: bool) -> (u32, u32) {
     let began = Instant::now();
@@ -1071,7 +1094,9 @@ async fn one_evening(number: u64, marks: bool) -> (u32, u32) {
         log: vec![],
         began,
     })));
-    let (core, work) = start(api.clone());
+    // The waits are by chance too, and the same ones when an evening is played again.
+    LUCK.set(number);
+    let (core, work) = start_with(api.clone(), luck);
     let work = tokio::spawn(work);
     let mut evening = Evening {
         number,

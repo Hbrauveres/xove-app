@@ -10,7 +10,9 @@ Three of [LiveKit's Rust libraries](https://github.com/livekit/rust-sdks), as pu
 
 - **Received video is handed over still encoded**, so the graphics card decodes it (`libwebrtc`, `webrtc-sys`): LiveKit's open change [1515](https://github.com/livekit/rust-sdks/pull/1515) at `f9a4ee1`, brought onto these versions. Its own tests are left out: they don't link on Windows. LiveKit's quicker connection stays on.
 - **How loud each sound is played** (`libwebrtc`, `webrtc-sys`): `RtcAudioTrack::set_volume`. WebRTC has it, and the Rust side didn't show it.
+- **A stereo sound is sent as stereo** (`livekit`): `src/room/participant/local_participant.rs` says so to the server, as the JavaScript library does.
 - **A size is worked out as a size** (`webrtc-sys`): `src/vaapi/vaapi_h264_encoder_wrapper.cpp`, which only Linux builds. CodeQL found it.
+- **Hearing a room never opens the microphone** (`livekit`): `src/platform_audio/mod.rs` leaves recording off.
 - **The first one is always on** (`livekit`): `src/rtc_engine/lk_runtime.rs`.
 
 Their `Cargo.toml` files also have `warnings = "allow"`: what the compiler thinks of them isn't ours to fix.

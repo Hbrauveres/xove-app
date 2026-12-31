@@ -1,6 +1,7 @@
 //! What needs a real graphics card, a desk to put a window on, or a video server, isn't run by `./run test`:
 //! `./run test-share` does. Everything captured here is a window of the test's own.
 mod room;
+mod sound;
 
 use crate::{
     capture::Capture,
@@ -9,6 +10,7 @@ use crate::{
     sources::{Chosen, Photographer, ScreenId, Source, WindowId, icon, screen_name, screens, windows},
     testing::{
         decode::Decoder,
+        looking,
         window::{CORNERS, TestWindow},
     },
 };
@@ -218,7 +220,7 @@ fn a_window_is_followed_while_it_changes_size_and_until_it_closes() {
 #[ignore = "needs a graphics card and a desk"]
 fn a_small_picture_of_a_window_has_its_colours_and_shape() {
     let window = TestWindow::open(WINDOW.0 as i32, WINDOW.1 as i32);
-    let small = Photographer::new()
+    let small = Photographer::new(&looking())
         .unwrap()
         .picture(window.source(), (320, 180))
         .unwrap();
@@ -440,7 +442,7 @@ fn many_windows_of_another_program_are_listed_as_they_come_and_go() {
     let (first, longest) = (named(&titles[0]).unwrap(), named(&long).expect("its whole name"));
     assert_eq!(Some(all[0].id), named(&titles[MANY - 1]), "the one on top first");
 
-    let photographer = Photographer::new().unwrap();
+    let photographer = Photographer::new(&looking()).unwrap();
     let most = (480, 270);
     let begin = Instant::now();
     for window in &all {

@@ -4,6 +4,7 @@
 //! connection is good. [`sign_in::start`] signs in through the browser. Screens read it and hear when it changes; nothing is asked on a timer.
 #![forbid(unsafe_code)]
 pub mod addresses;
+pub mod again;
 pub mod api;
 pub mod coming_in;
 pub mod cookies;
@@ -16,8 +17,10 @@ pub mod networks;
 pub mod now;
 pub mod people;
 pub mod pip;
+pub mod press;
 pub mod profile;
 pub mod quality;
+pub mod recording;
 pub mod room;
 pub mod rooms;
 pub mod rules;
@@ -25,6 +28,7 @@ pub mod shapes;
 pub mod sharing;
 pub mod sign_in;
 pub mod since;
+pub mod sound;
 pub mod status;
 pub mod tiles;
 pub mod view;

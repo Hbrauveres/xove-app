@@ -10,7 +10,7 @@ workspace = true
 
 [features]
 # What the app's tests borrow from this part's.
-testing = ["dep:futures-util"]
+testing = ["dep:futures-util", "xove-core/testing"]
 
 [dependencies]
 anyhow = "1"
@@ -26,22 +26,30 @@ windows = { version = "0.62", features = [
     "Win32_Graphics_Dwm",
     "Win32_Graphics_Dxgi_Common",
     "Win32_Graphics_Gdi",
+    "Win32_Media_Audio",
     "Win32_Media_MediaFoundation",
     "Win32_Security",
     "Win32_Storage_FileSystem",
     "Win32_System_Com",
+    "Win32_System_Com_StructuredStorage",
+    "Win32_System_Diagnostics_ToolHelp",
+    "Win32_System_IO",
     "Win32_System_Ole",
+    "Win32_System_Pipes",
     "Win32_System_Threading",
     "Win32_System_Variant",
     "Win32_System_WinRT_Direct3D11",
     "Win32_System_WinRT_Graphics_Capture",
     "Win32_UI_WindowsAndMessaging",
 ] }
+# What `windows` is made of. Its way of answering Windows needs it by its own name.
+windows-core = "0.62"
 xove-core = { path = "../core" }
 
 [dev-dependencies]
 futures-util = { version = "0.3", default-features = false }
 tokio = { version = "1", features = ["macros", "rt-multi-thread"] }
+xove-core = { path = "../core", features = ["testing"] }
 windows = { version = "0.62", features = ["Win32_Graphics_Direct3D11on12", "Win32_Graphics_Direct3D12"] }
 
 [build-dependencies]

@@ -191,7 +191,7 @@ impl Api {
         answered(self.send(method, path, fill).await?).await
     }
 
-    async fn send(
+    pub(crate) async fn send(
         &self,
         method: Method,
         path: &str,
@@ -386,6 +386,13 @@ pub(crate) mod tests {
     use reqwest::cookie::CookieStore as _;
     use tokio::io::{AsyncReadExt, AsyncWriteExt};
     use tokio::net::TcpListener;
+
+    #[tokio::test]
+    async fn the_apis_sign_of_life_reaches_whoever_listens_for_silence() {
+        let (api, _asked) = api(vec![("200 OK", ":\n\n")]).await;
+        let mut events = api.events().await.unwrap();
+        assert_eq!(events.next().await.unwrap().unwrap(), ":\n\n");
+    }
 
     const ANA: &str = r#"{"code":"AAAAAAAA","name":"Ana","picture":null,"status":"MEMBER"}"#;
 

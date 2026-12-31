@@ -27,13 +27,33 @@ const SETTLED: Duration = Duration::from_millis(500);
 /// Once this window isn't in use, how often it's asked which program is, until one is.
 const ASKS: Duration = Duration::from_millis(100);
 
+/// A card that was reset is back within a moment. It's looked for this many times, and this long passes between two.
+const LOOKS: u32 = 20;
+const BETWEEN: Duration = Duration::from_millis(250);
+
 /// Picks what draws, before the first window. One that opens behind doesn't take the keyboard from the program in use.
-pub fn pick_drawing(how: Opens) -> Result<(), slint::PlatformError> {
+/// `had_card`: the Xovê before this one, which crashed, was drawn by a graphics card.
+pub fn pick_drawing(how: Opens, had_card: bool) -> Result<(), slint::PlatformError> {
     // The first one is Xovê's. The other is the small picture's, which never takes the keyboard.
     let active = Cell::new(matches!(how, Opens::AsUsual | Opens::InFront));
-    drawn_by(xove_design::has_graphics_card())
+    let card = finds_card(xove_design::has_graphics_card, had_card, std::thread::sleep);
+    if card {
+        watch::drawn_by_card();
+    }
+    drawn_by(card)
         .with_winit_window_attributes_hook(move |window| window.with_active(active.take()))
         .select()
+}
+
+/// What draws is chosen once: with the processor for a card that's only on its way back, there would be no card until Xovê
+/// is closed.
+fn finds_card(is_there: impl Fn() -> bool, had: bool, wait: impl Fn(Duration)) -> bool {
+    let more = if had { LOOKS } else { 0 };
+    is_there()
+        || (0..more).any(|_| {
+            wait(BETWEEN);
+            is_there()
+        })
 }
 
 /// Direct3D with a graphics card. Vulkan, which Slint picks first, stretches the last frame over the new size while the
@@ -74,15 +94,11 @@ pub fn open(
     let background = background_of!(window);
     if let Some(videos) = videos.cloned() {
         let steps = videos.clone();
+        videos.on_lost(card_is_gone);
         background.before(move || steps.step());
         background.on_card(move |card| {
             if let Some((device, _)) = card {
-                // Nothing of the window can be drawn any more. It ends at once, and opens again where it was.
-                when_lost(device, |why| {
-                    let error: Box<dyn std::error::Error> =
-                        format!("the graphics card is gone: {why}").into();
-                    watch::failed(&*error)
-                });
+                when_lost(device, card_is_gone);
             }
             videos.draw_on(card);
         });
@@ -149,6 +165,12 @@ pub fn open(
         }
     })?;
     Ok(())
+}
+
+/// Nothing of the window can be drawn any more, or no video decoded. It ends at once, and opens again where it was.
+fn card_is_gone(why: String) {
+    let error: Box<dyn std::error::Error> = format!("the graphics card is gone: {why}").into();
+    watch::failed(&*error)
 }
 
 /// Puts Xovê's bar on it, and has it remember where it is.
@@ -379,6 +401,31 @@ impl From<Button> for WindowButton {
             Button::Minimize => Self::Minimize,
             Button::Maximize => Self::Maximize,
             Button::Close => Self::Close,
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_card_that_was_reset_is_waited_for_and_one_that_never_was_isnt() {
+        // How many looks before it's there, whether there was one, whether it's found, and how long that took.
+        for (back_at, had, found, waited) in [
+            (0, true, true, 0),
+            (3, true, true, 750),
+            (20, true, true, 5000),
+            (21, true, false, 5000),
+            (3, false, false, 0),
+        ] {
+            let (looks, took) = (Cell::new(0), Cell::new(Duration::ZERO));
+            let is_there = || looks.replace(looks.get() + 1) >= back_at;
+            assert_eq!(
+                finds_card(is_there, had, |time| took.set(took.get() + time)),
+                found
+            );
+            assert_eq!(took.get(), Duration::from_millis(waited), "{back_at}");
         }
     }
 }

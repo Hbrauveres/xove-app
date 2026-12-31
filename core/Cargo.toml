@@ -8,6 +8,10 @@ publish.workspace = true
 [lints]
 workspace = true
 
+[features]
+# What the other parts' tests borrow from this one.
+testing = []
+
 [dependencies]
 base64 = "0.22"
 bytes = "1"

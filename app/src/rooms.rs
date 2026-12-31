@@ -436,9 +436,14 @@ pub async fn stays_known(core: Core, window: Weak<AppWindow>, back_to: Option<Ba
             open_once_listed(&window, &room);
             core.enter(room.clone());
             if shared {
-                let says = crate::sharing::says_it_ended(core.now(), window.as_weak(), room);
+                let says = crate::sharing::says_it_ended(core.now(), window.as_weak(), room.clone());
                 slint::spawn_local(says).expect("the window's thread is this one");
             }
+            // A crash before I'm in still brings me back there.
+            on_my_way(&mut news, &room).await;
+        }
+        if news.borrow().seated_in().is_none() {
+            crate::watch::going_back(None);
         }
     }
     let mut last = None;
@@ -452,6 +457,15 @@ pub async fn stays_known(core: Core, window: Weak<AppWindow>, back_to: Option<Ba
             return;
         }
     }
+}
+
+/// Until I'm in the room, or it's no longer the one I want.
+async fn on_my_way(news: &mut watch::Receiver<Now>, room: &str) {
+    let gone = |now: &Now| now.link == Link::SignedOut;
+    // Going in may still be on its way to the news.
+    let _ = news.wait_for(|now| now.wants.is_some() || gone(now)).await;
+    let over = |now: &Now| now.wants.as_deref() != Some(room) || now.seated_in().is_some() || gone(now);
+    let _ = news.wait_for(over).await;
 }
 
 /// Someone new, right after their profile, with a room already: it's the one their invite was for.
@@ -701,6 +715,36 @@ pub mod tests {
         window.set_showing(Showing::App);
         window.show().unwrap();
         window
+    }
+
+    #[test]
+    fn im_on_my_way_back_until_im_in_or_want_another_room() {
+        let wants = |room: Option<&str>| Now {
+            wants: room.map(Into::into),
+            ..Now::default()
+        };
+        let seated = Now {
+            at: Some("SOFA".into()),
+            seat: Seat::In,
+            ..wants(Some("SOFA"))
+        };
+        let gone = Now {
+            link: Link::SignedOut,
+            ..wants(Some("SOFA"))
+        };
+        for last in [seated, wants(Some("GAMES")), wants(None), gone] {
+            let (tell, mut news) = watch::channel(Now::default());
+            let mut way = std::pin::pin!(on_my_way(&mut news, "SOFA"));
+            let mut is_over = || {
+                let mut nobody = std::task::Context::from_waker(std::task::Waker::noop());
+                way.as_mut().poll(&mut nobody).is_ready()
+            };
+            assert!(!is_over(), "nothing was asked yet");
+            tell.send_replace(wants(Some("SOFA")));
+            assert!(!is_over(), "not in yet");
+            tell.send_replace(last);
+            assert!(is_over());
+        }
     }
 
     #[test]
