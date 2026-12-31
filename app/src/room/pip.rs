@@ -301,7 +301,7 @@ impl Inside {
         let this = self.clone();
         pip.on_close(move || this.close_pip());
         let this = self.clone();
-        pip.on_choose(move |id| {
+        pip.on_watch(move |id| {
             let Some(window) = this.0.window.upgrade() else {
                 return;
             };

@@ -699,18 +699,23 @@ fn it_comes_back_in_squares_and_the_rest_of_the_stage_when_its_whole() {
     let picture = small_one
         .query_descendants()
         .match_inherits("FadesIn")
+        .match_descendants()
+        .match_inherits("Image")
         .find_first()
         .unwrap();
     assert_eq!(picture.computed_opacity(), 1.0);
-    // Its squares' own is there before them: made with them, it would miss the first frame.
-    assert_eq!(
-        small_one
-            .query_descendants()
-            .match_inherits("Image")
-            .find_all()
-            .len(),
-        2
-    );
+    // Its first squares come as a frame is drawn, before there's anything to draw them: it's whole until then.
+    let first = pip.get_goes_moving();
+    pip.set_goes_moving(Moving {
+        squares: first.picture.clone(),
+        ..first.clone()
+    });
+    assert_eq!(picture.computed_opacity(), 1.0);
+    // Looking for something makes what's missing, as the next frame does.
+    assert!(!shows(&room, "Swap with the stage"));
+    passes(1);
+    assert_eq!(picture.computed_opacity(), 0.0);
+    pip.set_goes_moving(first);
     draws(&room, 100);
     assert!(!pip.get_on());
     assert!(
@@ -969,7 +974,7 @@ fn the_one_it_showed_comes_to_the_row_in_the_ripple() {
     let pip = Pip::get(&room.window);
     let squares = || pip.get_row_moving().row_data(0).unwrap().squares.size().width;
     assert_eq!((pip.get_row().row_count(), squares()), (1, 0));
-    pip.invoke_choose("LEO screen".into());
+    pip.invoke_watch("LEO screen".into());
     draws(&room, 120);
     assert_eq!(pip.get_row().row_data(0).unwrap().id, BIA);
     assert!(squares() > 0, "she's coming to his place");
