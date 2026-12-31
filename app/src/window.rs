@@ -1,6 +1,6 @@
 //! The window on the screen: Windows' frame with Xovê's bar, its place, full screen, and coming forward.
 use crate::{
-    App, AppWindow, MarkMood, Place, Pressed, Scene, Showing, Squares, WindowButton,
+    App, AppWindow, MarkMood, Place, Pressed, Scene, Showing, Squares, Watching, WindowButton,
     frame::{Bar, Button, Frame, News, screens},
     place::{self, Rect, Saved},
     settings,
@@ -209,7 +209,7 @@ fn dress(
     });
     let (weak, later) = (window.as_weak(), save.clone());
     let timer = settled.clone();
-    let (this, minimized) = (Frame::of(under)?, Cell::new(false));
+    let (this, minimized, zoomed) = (Frame::of(under)?, Cell::new(false), Timer::default());
     let frame = Frame::take(under, bar, has_cog, move |news| {
         let Some(window) = weak.upgrade() else { return };
         match news {
@@ -226,6 +226,20 @@ fn dress(
                     from.set_y(y);
                 }
                 window.invoke_mouse_goes(forward);
+            }
+            News::Held(held) => {
+                let zooms = App::get(&window).invoke_hold(held);
+                let watching = window.as_weak();
+                // One after the other: streams that go to other places while everything changes size would run after it.
+                zoomed.start(
+                    TimerMode::SingleShot,
+                    Duration::from_millis(zooms.max(0) as u64),
+                    move || {
+                        if let Some(window) = watching.upgrade() {
+                            Watching::get(&window).invoke_edge_held(held);
+                        }
+                    },
+                );
             }
             News::Moved => {
                 let now = this.is_minimized();

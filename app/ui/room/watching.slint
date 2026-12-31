@@ -383,6 +383,8 @@ export global Watching {
     callback placed(x: length, y: length, under: length);
     // How big what the stage says is, or nothing.
     callback said(wide: length, tall: length);
+    // The window's edge was taken, or let go.
+    callback edge-held(held: bool);
     // Where one of them goes on the stage. The right foot of it can be taken: nothing goes over that. `turn` changes with
     // their shapes and how many there are.
     pure callback tile(place: int, width: length, height: length, gap: length, clear-wide: length, clear-tall: length, turn: int) -> TileAt;

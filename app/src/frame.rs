@@ -62,6 +62,8 @@ pub enum News {
     BarPressed,
     /// The mouse's own button for going back, or forward.
     Goes { forward: bool },
+    /// Its edge or its bar was taken by the mouse, or let go.
+    Held(bool),
     /// It moved, changed size, or was maximized or restored.
     Moved,
 }
@@ -526,6 +528,7 @@ unsafe extern "system" fn hear(
         }
         WM_ENTERSIZEMOVE | WM_EXITSIZEMOVE => {
             state.dragged.set(message == WM_ENTERSIZEMOVE);
+            (state.news)(News::Held(message == WM_ENTERSIZEMOVE));
             pass()
         }
         WM_NCCALCSIZE if wparam != 0 && framed(hwnd) => {
