@@ -8,6 +8,11 @@ publish.workspace = true
 [lints]
 workspace = true
 
+# It reads the program, so the program is built for it. By itself, or every other test would wait for that.
+[[test]]
+name = "name"
+test = false
+
 [dependencies]
 image = { version = "0.25", default-features = false, features = ["jpeg", "png", "webp"] }
 # Without `rustls`, only `ws://` is reached. The same certificates as the API's calls, in `core`.

@@ -139,18 +139,27 @@ pub fn run(test: impl Future<Output = ()> + 'static) {
     assert!(done.get());
 }
 
-/// Whatever waits for the API's answers needs the window alive, and a program can start that only once. Each has its own
-/// window and its own API.
-#[test]
-fn with_the_window_alive() {
-    i_slint_backend_testing::init_integration_test_with_system_time();
-    crate::tests::my_banner_and_my_picture_are_changed_saved_and_removed();
-    crate::room_settings::tests::a_room_is_made_changed_and_handed_over();
-    crate::gate::tests::a_code_shows_its_room_and_an_answer_is_heard();
-    crate::gate::tests::a_late_answer_changes_nothing_that_is_not_its_own();
-    crate::gate::tests::a_link_shows_its_room_and_waits_for_a_press();
-    crate::gate::tests::whoever_asks_is_answered_from_home();
-    crate::gate::tests::people_are_invited_and_answered();
-    crate::sharing::doors::no_door_from_outside_starts_a_share();
-    crate::room_settings::tests::what_cannot_be_undone_asks_first_and_a_no_is_always_said();
+/// Whatever waits for the API's answers needs the window alive, and a program can start that only once. So each runs in a
+/// program of its own, beside the others.
+macro_rules! with_the_window_alive {
+    ($($name:ident in $($part:ident)::+;)+) => {
+        $(
+            #[test]
+            fn $name() {
+                crate::e2e_rooms::alone_in("made_up", stringify!($name), crate::$($part)::+::$name);
+            }
+        )+
+    };
+}
+
+with_the_window_alive! {
+    my_banner_and_my_picture_are_changed_saved_and_removed in tests;
+    a_room_is_made_changed_and_handed_over in room_settings::tests;
+    a_code_shows_its_room_and_an_answer_is_heard in gate::tests;
+    a_late_answer_changes_nothing_that_is_not_its_own in gate::tests;
+    a_link_shows_its_room_and_waits_for_a_press in gate::tests;
+    whoever_asks_is_answered_from_home in gate::tests;
+    people_are_invited_and_answered in gate::tests;
+    no_door_from_outside_starts_a_share in sharing::doors;
+    what_cannot_be_undone_asks_first_and_a_no_is_always_said in room_settings::tests;
 }
