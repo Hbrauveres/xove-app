@@ -702,6 +702,15 @@ fn it_comes_back_in_squares_and_the_rest_of_the_stage_when_its_whole() {
         .find_first()
         .unwrap();
     assert_eq!(picture.computed_opacity(), 1.0);
+    // Its squares' own is there before them: made with them, it would miss the first frame.
+    assert_eq!(
+        small_one
+            .query_descendants()
+            .match_inherits("Image")
+            .find_all()
+            .len(),
+        2
+    );
     draws(&room, 100);
     assert!(!pip.get_on());
     assert!(

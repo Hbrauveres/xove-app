@@ -286,6 +286,8 @@ fn pictures_of_the_room() {
                 "leaves-200",
                 "leaves-400",
                 "invites-200",
+                "comes-1",
+                "invites-1",
                 "comes-60",
                 "comes-130",
                 "comes-200",
