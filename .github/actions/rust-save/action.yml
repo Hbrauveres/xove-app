@@ -1,0 +1,23 @@
+name: Save what main built
+description: Keeps what this job built, on main only. Nobody waits for that run, and a branch can't use another's
+inputs:
+  key:
+    description: The rust action's
+    required: true
+
+runs:
+  using: composite
+  steps:
+    - name: What it was built from
+      if: github.ref == 'refs/heads/main' || github.ref == 'refs/heads/ci/separate-and-faster' # while measuring
+      shell: bash
+      run: python3 tools/unchanged.py keep || python tools/unchanged.py keep
+
+    - uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+      if: github.ref == 'refs/heads/main' || github.ref == 'refs/heads/ci/separate-and-faster' # while measuring
+      with:
+        path: |
+          ~/.cargo/registry/index
+          ~/.cargo/registry/cache
+          target
+        key: ${{ inputs.key }}

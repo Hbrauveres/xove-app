@@ -1,0 +1,35 @@
+name: Rust, and what main built
+description: Installs Rust, and brings back what the last run on main built for this job
+inputs:
+  job:
+    description: Whose build it is. Each job keeps its own
+    required: true
+outputs:
+  key:
+    description: What this run's own build is kept under, for the rust-save action
+    value: ${{ steps.kept.outputs.cache-primary-key }}
+
+runs:
+  using: composite
+  steps:
+    - name: Install the Rust version in rust-toolchain.toml
+      shell: bash
+      run: rustup toolchain install
+
+    - id: kept
+      uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+      with:
+        path: |
+          ~/.cargo/registry/index
+          ~/.cargo/registry/cache
+          target
+        key: ${{ inputs.job }}-${{ runner.os }}-${{ hashFiles('Cargo.lock', '**/Cargo.toml', 'rust-toolchain.toml', '.cargo/config.toml') }}-${{ github.sha }}
+        # A branch with other libraries starts from main's anyway, and builds only the ones that changed. Main doesn't:
+        # libraries no longer used would pile up in what it saves.
+        restore-keys: |
+          ${{ inputs.job }}-${{ runner.os }}-${{ hashFiles('Cargo.lock', '**/Cargo.toml', 'rust-toolchain.toml', '.cargo/config.toml') }}-
+          ${{ github.ref != 'refs/heads/main' && format('{0}-{1}-', inputs.job, runner.os) || '' }}
+
+    - name: Only what changed is built again
+      shell: bash
+      run: python3 tools/unchanged.py date || python tools/unchanged.py date
