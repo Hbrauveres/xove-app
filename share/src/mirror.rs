@@ -7,7 +7,10 @@ use crate::{
 };
 use anyhow::{Context, Result, ensure};
 use std::{
-    sync::{Arc, atomic::Ordering},
+    sync::{
+        Arc,
+        atomic::{AtomicU64, Ordering},
+    },
     time::{Duration, Instant},
 };
 use windows::{
@@ -39,14 +42,60 @@ pub struct Place {
     pub most: (u32, u32),
 }
 
-/// One picture, on the window's device. Nothing is drawn over it while this is held.
+/// One picture, on the window's device. Nothing is drawn over it while this is held, nor until the card has read it, once
+/// `is_read` was called.
 pub struct Mirrored {
     pub texture: ID3D11Texture2D,
     pub size: (u32, u32),
     /// It's whole once this counter, on the window's device, reaches this.
     pub made: ID3D11Fence,
     pub count: u64,
-    _held: Arc<()>,
+    reads: Arc<Reads>,
+    held: Held,
+}
+
+/// Whoever has a picture has this too. It says which of the window's reads was the last one of it.
+type Held = Arc<AtomicU64>;
+
+/// What the window's device has read. Letting go of a picture says nothing of the card: it may still be reading it.
+struct Reads {
+    done: ID3D11Fence,
+    asked: AtomicU64,
+}
+
+impl Reads {
+    fn new(there: &ID3D11Device5) -> Result<Self> {
+        let mut done = None::<ID3D11Fence>;
+        // SAFETY: the place is ours, and the answer is checked.
+        unsafe { there.CreateFence(0, D3D11_FENCE_FLAG_NONE, &mut done)? };
+        Ok(Self {
+            done: done.context("no counter")?,
+            asked: AtomicU64::new(0),
+        })
+    }
+
+    /// The first one from `next` on that nobody holds and that the card has read. It's asked and never waited for: the
+    /// card would hold up what the others see too, which is made on the same side.
+    fn free<'a>(&self, slots: impl Iterator<Item = &'a mut Held>, next: usize) -> Option<usize> {
+        // SAFETY: only a question.
+        let done = unsafe { self.done.GetCompletedValue() };
+        let mut free: Vec<bool> = slots
+            .map(|held| Arc::get_mut(held).is_some_and(|last| *last.get_mut() <= done))
+            .collect();
+        free.rotate_left(next);
+        let step = free.iter().position(|free| *free)?;
+        Some((next + step) % free.len())
+    }
+}
+
+impl Mirrored {
+    /// The last thing after drawing from it, with the context it was drawn with. The card is told at the next flush.
+    pub fn is_read(&self, with: &ID3D11DeviceContext4) -> windows::core::Result<()> {
+        let read = self.reads.asked.fetch_add(1, Ordering::Relaxed) + 1;
+        self.held.store(read, Ordering::Release);
+        // SAFETY: the counter is of this context's device, and only goes up.
+        unsafe { with.Signal(&self.reads.done, read) }
+    }
 }
 
 // SAFETY: its device is protected for more than one thread: `run` asks for that before it makes any.
@@ -55,7 +104,7 @@ unsafe impl Send for Mirrored {}
 struct Slot {
     written: ID3D11Texture2D,
     seen: ID3D11Texture2D,
-    held: Arc<()>,
+    held: Held,
 }
 
 struct Round {
@@ -69,6 +118,7 @@ struct Round {
     made: ID3D11Fence,
     awaited: ID3D11Fence,
     count: u64,
+    reads: Arc<Reads>,
 }
 
 /// Until the share ends. While `wanted` says nothing it does nothing.
@@ -102,7 +152,7 @@ pub fn run(common: &Common, wanted: impl Fn() -> Option<Place>, show: impl Fn(Re
         last = Some((count, Instant::now()));
         match made {
             Ok(Some(made)) => show(Ok(made)),
-            // The window still holds all of them.
+            // The window still holds all of them, or the card still reads them.
             Ok(None) => {}
             // It comes back with another card, or the share ends.
             Err(_) if card.lost().is_some() => round = None,
@@ -130,10 +180,10 @@ fn draw(
         *round = Some(Round::new(card, place, picture.size, size)?);
     }
     let round = round.as_mut().context("nowhere to draw")?;
-    let free = (0..ROUND)
-        .map(|step| (round.next + step) % ROUND)
-        .find(|at| Arc::strong_count(&round.slots[*at].held) == 1);
-    let Some(at) = free else { return Ok(None) };
+    let held = round.slots.iter_mut().map(|slot| &mut slot.held);
+    let Some(at) = round.reads.free(held, round.next) else {
+        return Ok(None);
+    };
     round.next = (at + 1) % ROUND;
     let slot = &round.slots[at];
     round.scaler.draw(&picture.texture, &slot.written)?;
@@ -149,7 +199,8 @@ fn draw(
         size,
         made: round.awaited.clone(),
         count: round.count,
-        _held: slot.held.clone(),
+        reads: round.reads.clone(),
+        held: slot.held.clone(),
     }))
 }
 
@@ -194,6 +245,7 @@ impl Round {
                 made,
                 awaited: awaited.context("no counter")?,
                 count: 0,
+                reads: Arc::new(Reads::new(&there)?),
             })
         }
     }
@@ -227,7 +279,7 @@ impl Slot {
             Ok(Self {
                 written,
                 seen: seen?,
-                held: Arc::new(()),
+                held: Held::default(),
             })
         }
     }
@@ -243,6 +295,7 @@ fn inside(from: (u32, u32), most: (u32, u32)) -> (u32, u32) {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use windows::Win32::{Foundation::HMODULE, Graphics::Direct3D::D3D_DRIVER_TYPE_WARP};
 
     #[test]
     fn it_keeps_its_shape_and_never_grows() {
@@ -250,5 +303,101 @@ mod tests {
         assert_eq!(inside((1080, 1920), (1280, 720)), (405, 720));
         assert_eq!(inside((480, 270), (1280, 720)), (480, 270));
         assert_eq!(inside((5000, 3), (480, 270)), (480, 2));
+    }
+
+    /// Windows' own drawing, by the processor.
+    fn by_processor() -> (ID3D11Device5, ID3D11DeviceContext4) {
+        let (mut device, mut context) = (None, None);
+        // SAFETY: plain calls, whose answers are checked.
+        unsafe {
+            D3D11CreateDevice(
+                None,
+                D3D_DRIVER_TYPE_WARP,
+                HMODULE::default(),
+                D3D11_CREATE_DEVICE_BGRA_SUPPORT,
+                None,
+                D3D11_SDK_VERSION,
+                Some(&mut device),
+                None,
+                Some(&mut context),
+            )
+            .unwrap();
+            let device: ID3D11Device = device.unwrap();
+            let _ = device
+                .cast::<ID3D11Multithread>()
+                .unwrap()
+                .SetMultithreadProtected(true);
+            (device.cast().unwrap(), context.unwrap().cast().unwrap())
+        }
+    }
+
+    #[test]
+    fn a_picture_the_window_let_go_of_is_free_only_once_the_card_has_read_it() {
+        let ((there, context), (other, others)) = (by_processor(), by_processor());
+        let about = D3D11_TEXTURE2D_DESC {
+            Width: 16,
+            Height: 16,
+            MipLevels: 1,
+            ArraySize: 1,
+            Format: DXGI_FORMAT_B8G8R8A8_UNORM,
+            SampleDesc: DXGI_SAMPLE_DESC { Count: 1, Quality: 0 },
+            BindFlags: D3D11_BIND_SHADER_RESOURCE.0 as u32,
+            ..Default::default()
+        };
+        let (mut texture, mut opens, mut gate) = (None, None::<ID3D11Fence>, None::<ID3D11Fence>);
+        // SAFETY: plain calls, whose answers are checked. The handle is closed once the other side has it.
+        unsafe {
+            there.CreateTexture2D(&about, None, Some(&mut texture)).unwrap();
+            other.CreateFence(0, D3D11_FENCE_FLAG_SHARED, &mut opens).unwrap();
+            let handle = opens
+                .as_ref()
+                .unwrap()
+                .CreateSharedHandle(None, GENERIC_ALL.0, None)
+                .unwrap();
+            there.OpenSharedFence(handle, &mut gate).unwrap();
+            CloseHandle(handle).unwrap();
+        }
+        let (texture, opens, gate) = (texture.unwrap(), opens.unwrap(), gate.unwrap());
+        let reads = Arc::new(Reads::new(&there).unwrap());
+        let mut slots: Vec<Held> = (0..3).map(|_| Held::default()).collect();
+        let given = |held: &Held| Mirrored {
+            texture: texture.clone(),
+            size: (16, 16),
+            made: gate.clone(),
+            count: 1,
+            reads: reads.clone(),
+            held: held.clone(),
+        };
+
+        let (first, second) = (given(&slots[0]), given(&slots[1]));
+        assert_eq!(reads.free(slots.iter_mut(), 0), Some(2), "the window has them");
+        // The card is busy with something before it, and the window has another picture already.
+        // SAFETY: the counters are of these contexts' devices.
+        unsafe { context.Wait(&gate, 1).unwrap() };
+        first.is_read(&context).unwrap();
+        drop(first);
+        // SAFETY: a plain call.
+        unsafe { context.Flush() };
+        std::thread::sleep(Duration::from_millis(50));
+        assert_eq!(
+            reads.free(slots.iter_mut(), 0),
+            Some(2),
+            "the card still reads it"
+        );
+        // One that was never drawn from is free at once.
+        drop(second);
+        assert_eq!(reads.free(slots.iter_mut(), 0), Some(1));
+
+        // SAFETY: as above.
+        unsafe {
+            others.Signal(&opens, 1).unwrap();
+            others.Flush();
+        }
+        let until = Instant::now() + Duration::from_secs(5);
+        while reads.free(slots.iter_mut(), 0) != Some(0) {
+            assert!(Instant::now() < until, "it was never free again");
+            std::thread::sleep(Duration::from_millis(1));
+        }
+        assert_eq!(reads.free(slots.iter_mut(), 2), Some(2), "they go round");
     }
 }

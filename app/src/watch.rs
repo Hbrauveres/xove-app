@@ -33,6 +33,8 @@ use windows_sys::Win32::{
 const WATCH: &str = "--watch";
 /// Said to the copy when the Xovê it watches opened by itself after a crash.
 const RESTARTED: &str = "--restarted";
+/// Said to a new Xovê that the crash screen opens: the room to go back to.
+const BACK: &str = "--back";
 /// A crash this soon after opening by itself says that opening again doesn't help.
 const SOON: Duration = Duration::from_mins(1);
 /// How this program ends after an error of ours. Any number that Windows doesn't use.
@@ -138,9 +140,27 @@ pub fn in_room(room: Option<&str>) {
     tell("room", format_args!("{}", room.unwrap_or_default()));
 }
 
+/// Tells the copy where I was when the Xovê before this one crashed, until I'm there or don't want to be any more: this one
+/// can crash on the way.
+pub fn going_back(to: Option<&Back>) {
+    match to {
+        Some(Back { room, shared }) => tell("back", format_args!("{} {room}", yes_or_no(*shared))),
+        None => tell("back", format_args!("")),
+    }
+}
+
+/// Tells the copy that a graphics card draws this Xovê.
+pub fn drawn_by_card() {
+    tell("card", format_args!(""));
+}
+
+fn yes_or_no(yes: bool) -> &'static str {
+    if yes { "yes" } else { "no" }
+}
+
 /// Tells the copy whether I'm sharing my screen: after a crash Xovê says that it ended. It's only ever in memory.
 pub fn sharing(yes: bool) {
-    tell("sharing", format_args!("{}", if yes { "yes" } else { "no" }));
+    tell("sharing", format_args!("{}", yes_or_no(yes)));
 }
 
 /// Tells the copy whether this Xovê is only in the taskbar.
@@ -266,6 +286,9 @@ pub struct Watched {
 struct Heard {
     room: Option<String>,
     sharing: bool,
+    /// On the way back since the crash before.
+    back: Option<Back>,
+    card: bool,
     in_front: bool,
     minimized: bool,
     closed: bool,
@@ -274,11 +297,36 @@ struct Heard {
 }
 
 /// Where someone was when it crashed.
-#[derive(Debug, PartialEq, Eq)]
+#[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Back {
     pub room: String,
     /// They were sharing their screen there.
     pub shared: bool,
+}
+
+impl Back {
+    /// What a new Xovê is started with, to go back there.
+    pub fn handed(&self) -> [String; 3] {
+        [BACK, yes_or_no(self.shared), &self.room].map(str::to_owned)
+    }
+
+    /// Where the crash screen sends this Xovê, if that's what opened it.
+    pub fn given() -> Option<Self> {
+        // Whoever can choose these can already open any program as this person, and only a room of theirs is opened.
+        // nosemgrep: rust.lang.security.args.args
+        Self::read(env::args().skip(1))
+    }
+
+    fn read(mut given: impl Iterator<Item = String>) -> Option<Self> {
+        (given.next()? == BACK)
+            .then(|| Self::said(&given.next()?, &given.next()?))
+            .flatten()
+    }
+
+    fn said(shared: &str, room: &str) -> Option<Self> {
+        let (shared, room) = (shared == "yes", room.trim().to_owned());
+        (!room.is_empty()).then_some(Self { room, shared })
+    }
 }
 
 /// How it ended, when that was a crash.
@@ -289,6 +337,8 @@ pub struct Ended {
     pub was_minimized: bool,
     /// The room they were in, if any.
     pub back_to: Option<Back>,
+    /// A graphics card drew it.
+    pub had_card: bool,
     /// The person had closed it already.
     pub was_closed: bool,
     /// It had just opened by itself after another crash.
@@ -324,7 +374,17 @@ fn hear(mut from: impl BufRead) -> Heard {
             "closed" => heard.closed = true,
             "minimized" => heard.minimized = true,
             "seen" => heard.minimized = false,
-            "room" => heard.room = Some(value.trim().to_owned()).filter(|room| !room.is_empty()),
+            // I'm there, or somewhere else: nothing is on its way any more.
+            "room" => {
+                heard.room = Some(value.trim().to_owned()).filter(|room| !room.is_empty());
+                heard.back = None;
+            }
+            "back" => {
+                heard.back = value
+                    .split_once(' ')
+                    .and_then(|(shared, room)| Back::said(shared, room))
+            }
+            "card" => heard.card = true,
             "sharing" => heard.sharing = value.trim() == "yes",
             // The first one: what comes after it is only its consequence.
             "crash" if heard.error.is_none() => {
@@ -350,7 +410,8 @@ impl Heard {
             },
             was_in_front: self.in_front,
             was_minimized: self.minimized,
-            back_to: self.room.map(|room| Back { room, shared }),
+            back_to: self.room.map(|room| Back { room, shared }).or(self.back),
+            had_card: self.card,
             was_closed: self.closed,
             again,
         })
@@ -450,6 +511,13 @@ mod tests {
         // Only a share that was still going is one that the crash ended.
         assert_eq!(heard(b"room SOFA0000\nsharing yes\n"), sofa(true));
         assert_eq!(heard(b"sharing yes\nroom SOFA0000\nsharing no\n"), sofa(false));
+        // It crashed again on the way back, and what the first one was doing is still true.
+        assert_eq!(heard(b"back yes SOFA0000\nsharing no\n"), sofa(true));
+        assert_eq!(heard(b"back no SOFA0000\n"), sofa(false));
+        assert_eq!(heard(b"back yes SOFA0000\nback \n"), None);
+        assert_eq!(heard(b"back yes SOFA0000\nroom SOFA0000\n"), sofa(false));
+        assert_eq!(heard(b"back yes SOFA0000\nroom SOFA0000\nroom \n"), None);
+        assert!(hear(&b"card \n"[..]).ended(OURS, false).unwrap().had_card && !ended.had_card);
         // An error with no place in the code.
         let ended = hear(&b"crash \tno screen\n"[..]).ended(OURS, false).unwrap();
         assert_eq!(ended.crash.error.as_deref(), Some("no screen"));
@@ -458,6 +526,23 @@ mod tests {
         let heard = hear(&b"front \nbehind \nnew thing\n\nerr\xff"[..]);
         assert_eq!(heard, Heard::default());
         assert_eq!(heard.ended(0, true), None);
+    }
+
+    #[test]
+    fn the_crash_screen_sends_the_next_one_back_to_the_room() {
+        for shared in [true, false] {
+            let room = "SOFA0000".to_owned();
+            let back = Back { room, shared };
+            assert_eq!(Back::read(back.handed().into_iter()), Some(back));
+        }
+        for given in [
+            &[][..],
+            &["--link", "http://a", "xove://b"],
+            &["--back", "yes"],
+            &["--back", "yes", ""],
+        ] {
+            assert_eq!(Back::read(given.iter().map(|word| (*word).to_owned())), None);
+        }
     }
 
     #[test]
