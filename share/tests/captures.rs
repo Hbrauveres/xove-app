@@ -89,8 +89,9 @@ fn a_camera_is_opened_only_with_what_a_press_gives() {
 /// The window hears a press as one of these. The program calling one itself would be a press that nobody made.
 #[test]
 fn only_the_window_presses() {
-    const PRESSES: [&str; 9] = [
+    const PRESSES: [&str; 10] = [
         "invoke_turn_on(",
+        "invoke_press_camera(",
         "invoke_choose_camera(",
         "invoke_share(",
         "invoke_opened(",
