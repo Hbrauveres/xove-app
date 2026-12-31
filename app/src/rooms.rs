@@ -38,6 +38,12 @@ pub fn connect(window: &AppWindow, work: &Handle, api: &Api, core: &Core, inside
             open(&window, &code, &now);
         }
     });
+    let (asks, shown) = (core.clone(), window.as_weak());
+    window.on_exit_mine(move || {
+        if let Some(window) = shown.upgrade() {
+            asks.go_out(window.get_in_room().into());
+        }
+    });
     let trail = arrows(window, core.now());
     let following = follow(
         core.now(),
@@ -539,6 +545,13 @@ fn show_with(
     let mine = here.or(now.wants.as_ref()).map_or("", String::as_str);
     window.set_in_room(mine.into());
     window.set_seated(here.is_some());
+    window.set_mine(
+        here.and_then(|here| model.iter().find(|room| room.code == here.as_str()))
+            .unwrap_or_default(),
+    );
+    let [invite, settings, _] = here.map(|here| allowed(here, now)).unwrap_or_default();
+    window.set_mine_may_invite(invite);
+    window.set_mine_may_settings(settings);
     show_place(window, now);
     // The one I just made, now that it's here.
     let made = NewRoom::get(window).get_made();

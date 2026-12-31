@@ -7,8 +7,9 @@ import { StreamRow } from "room/row.slint";
 import { Sharing } from "sharing.slint";
 import { Video } from "room/video.slint";
 
-// Where it can be: the size of its window, how much of its top is taken, and how much bigger everything is.
-export struct PipSpace { wide: length, tall: length, top: length, part: float }
+// Where it can be: the size of its window, how much of its top is taken, how much bigger everything is, the room's bar,
+// which it never rests on, and how tall the row beside it is, or would be.
+export struct PipSpace { wide: length, tall: length, top: length, part: float, bar: TileAt, row: length }
 
 export global Pip {
     // There's one, of this.
@@ -98,6 +99,8 @@ export global Pip {
     pure callback moved(space: PipSpace, at: TileAt, x: length, y: length) -> TileAt;
     // By a corner: -1 is the left or the top.
     pure callback pulled(space: PipSpace, at: TileAt, across: int, down: int, x: length, y: length) -> TileAt;
+    // The nearest place to this one that isn't on the room's bar.
+    pure callback clear(space: PipSpace, at: TileAt) -> TileAt;
     // It was let go here.
     callback keep(space: PipSpace, at: TileAt);
     // It has another size now, with the window's.
@@ -186,6 +189,8 @@ component Pull inherits TouchArea {
 export component PictureInPicture inherits Rectangle {
     // What the window's own bar takes.
     in property <length> top;
+    // The room's bar, in the window.
+    in property <TileAt> bar;
     // Where it is right now, in the window.
     out property <TileAt> at: Pip.travels ? root.between(Pip.from, root.rest)
         : root.pulling ? Pip.pulled(root.space, root.start, root.by-across, root.by-down, root.pulled-x, root.pulled-y)
@@ -205,17 +210,34 @@ export component PictureInPicture inherits Rectangle {
     callback gives-the-keyboard();
 
     private property <float> part: App.part;
-    private property <PipSpace> space: { wide: root.width, tall: root.height, top: root.top, part: root.part };
+    private property <PipSpace> space: { wide: root.width, tall: root.height, top: root.top, part: root.part, bar: root.bar, row: Pip.row.length > 0 ? Pip.row-tall + RoomSizes.row-small-gap * root.part : 0px };
+    // On its way from one place to another it can pass over the bar.
+    private property <PipSpace> free: { wide: root.width, tall: root.height, top: root.top, part: root.part };
     // Only what the keyboard does glides: a window that's being resized takes it along at once.
     private property <bool> steps;
     private property <float> size: Pip.size;
     private property <float> across: Pip.across;
     private property <float> down: Pip.down;
     animate size, across, down { duration: root.steps ? RoomSizes.glides : 0ms; easing: ease-out-quart; }
-    private property <TileAt> rest: Pip.rest(root.space, Pip.shape, root.size, root.across, root.down);
+    private property <TileAt> rest: Pip.rest(root.steps ? root.free : root.space, Pip.shape, root.size, root.across, root.down);
     private property <TileAt> stays: Pip.rest(root.space, Pip.shape, Pip.size, Pip.across, Pip.down);
     private property <length> stays-wide: root.stays.width;
     private property <length> stays-tall: root.stays.height;
+    Timer { running: root.steps; interval: RoomSizes.glides; triggered => { root.steps = false; } }
+    // Let go on the bar, it goes from there to where it's clear.
+    function let-go-at(at: TileAt) {
+        root.steps = false;
+        if Pip.clear(root.space, at) == at {
+            Pip.keep(root.space, at);
+            return;
+        }
+        Pip.keep(root.free, at);
+        // Read first: only what had a value goes on from it.
+        if root.size > 0 && root.across >= 0 && root.down >= 0 {
+            root.steps = true;
+        }
+        Pip.keep(root.space, at);
+    }
     changed stays-wide => { Pip.sized(); }
     changed stays-tall => { Pip.sized(); }
     pure function part-of(from: length, to: length) -> length { from + (to - from) * Pip.way }
@@ -392,10 +414,7 @@ export component PictureInPicture inherits Rectangle {
                         Pip.back();
                     }
                 }
-                let-go(x, y) => {
-                    root.steps = false;
-                    Pip.keep(root.space, root.at);
-                }
+                let-go(x, y) => { root.let-go-at(root.at); }
                 key(event) => {
                     if event.text == Key.LeftArrow || event.text == Key.RightArrow {
                         root.step(event.text == Key.LeftArrow ? -RoomSizes.pip-step : RoomSizes.pip-step, 0px);
@@ -665,7 +684,7 @@ export component PictureInPicture inherits Rectangle {
         function let-go(done: bool) {
             if root.pulling {
                 if done {
-                    Pip.keep(root.space, root.at);
+                    root.let-go-at(root.at);
                 }
                 root.pulling = false;
             }

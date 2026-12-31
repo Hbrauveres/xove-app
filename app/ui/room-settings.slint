@@ -275,6 +275,8 @@ component Members inherits VerticalLayout {
 component Page inherits Stays {
     in property <string> title;
     in property <length> wide;
+    // How much of its foot is taken. It ends over that.
+    in property <length> taken;
     public function brings(top: length, tall: length, part: float) { scrolls.brings(top, tall, part); }
     FocusScope {
         focus-on-click: false;
@@ -295,7 +297,7 @@ component Page inherits Stays {
             x: 0;
             y: (Sizes.page-head + Sizes.page-side) * App.part;
             width: parent.width + Sizes.page-right * App.part;
-            height: parent.height - self.y;
+            height: parent.height - self.y - root.taken;
             fades: Sizes.page-fades * App.part;
             HorizontalLayout {
                 padding-right: Sizes.page-right * App.part;
@@ -318,6 +320,9 @@ export component RoomSettingsPage inherits Rectangle {
     callback asks-to-revoke(invite: InviteRow);
     private property <Member> nobody;
     in property <bool> owner;
+    in property <length> taken;
+    // The middle of its pages.
+    out property <length> middle: beside.x + beside.width / 2;
     // It keeps its page while it fades.
     private property <SettingsPage> page: RoomSettings.page == SettingsPage.none ? SettingsPage.general : RoomSettings.page;
     private property <bool> general: self.page == SettingsPage.general;
@@ -370,6 +375,7 @@ export component RoomSettingsPage inherits Rectangle {
         }
         general-page := Page {
             on: root.general;
+            taken: root.taken;
             title: @tr("General");
             // One column in the middle; the others' are wider, as wide as fits.
             wide: min(Sizes.settings-column * App.part, beside.width - 2 * Sizes.page-right * App.part);
@@ -377,12 +383,14 @@ export component RoomSettingsPage inherits Rectangle {
         }
         members-page := Page {
             on: root.page == SettingsPage.members;
+            taken: root.taken;
             title: @tr("Members");
             wide: beside.width;
             if members-page.there: Members { asks(what, who) => { root.asks(what, who); } }
         }
         invites-page := Page {
             on: root.page == SettingsPage.invites;
+            taken: root.taken;
             title: @tr("Invites");
             wide: beside.width;
             if invites-page.there: InvitesPage { room: root.room; asks-to-revoke(invite) => { root.asks-to-revoke(invite); } brings(top, tall, part) => { invites-page.brings(top, tall, part); } }

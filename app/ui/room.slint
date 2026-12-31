@@ -1,5 +1,6 @@
 // The room that's open: who is there, and what they share. Each part of it is in `room/`.
 import { InvitePanel } from "invites.slint";
+import { Glide, RoomBar } from "room/bar.slint";
 import { PersonCards } from "room/card.slint";
 import { PeopleBack, PeopleColumn, PersonMenu } from "room/people.slint";
 import { Previews, ViewSwitch } from "room/previews.slint";
@@ -7,10 +8,10 @@ import { Stage } from "room/stage.slint";
 import { Video } from "room/video.slint";
 import { StageWords } from "room/waiting.slint";
 import { NextPlaces } from "room/next.slint";
-import { RoomSizes, StageSpace, TileAt, Watching } from "room/watching.slint";
+import { RoomSizes, StageSays, StageSpace, TileAt, Watching } from "room/watching.slint";
 import { Pip } from "pip.slint";
 import { Trouble } from "room/controls.slint";
-import { App, Colours, Entry, Fades, FadesIn, Icons, Keyboard, Motion, OnStage, Pressed, Sizes, Space, Squares, Type, Words } from "@design";
+import { App, Colours, Entry, Fades, FadesIn, Icons, Keyboard, Motion, OnStage, Pressed, RailRoom, Scene, Sizes, Space, Squares, Type, Words } from "@design";
 
 export component RoomPage inherits Rectangle {
     in property <string> code;
@@ -30,6 +31,16 @@ export component RoomPage inherits Rectangle {
     in property <bool> filled;
     // Why what shows may be out of date, or nothing.
     in property <string> offline;
+    // The room I'm in, when it's another one: its bar is here, and goes back to it.
+    in property <bool> elsewhere;
+    in property <RailRoom> mine;
+    in property <bool> mine-may-invite;
+    in property <bool> mine-may-settings;
+    callback of-mine(id: string);
+    callback back-to-mine();
+    callback exit-mine();
+    // People are to be invited, asked for on another page.
+    in-out property <bool> invites-next;
     callback settings();
     callback mark(favorite: bool);
     callback leave();
@@ -71,25 +82,23 @@ export component RoomPage inherits Rectangle {
         // the edge on its way they'd start again in every frame, and come late.
         private property <length> beside-then: root.filled ? 0px : column.x + column.goes-to + RoomSizes.gap * root.part;
         private property <bool> has-row: !root.filled && Watching.small.length > 0;
+        // The bar's own line, under everything else: under many streams, and on another room's page.
+        private property <bool> lines: !root.filled && (Watching.many || root.elsewhere);
+        pure function line-of(tall: length) -> length { (tall + RoomSizes.bar-away) * root.part }
+        private property <length> line: !self.lines ? 0px : self.line-of(root.elsewhere ? RoomSizes.bar : RoomSizes.bar-low);
         private property <bool> switch: !root.filled && Watching.count > 0 && !Watching.looks;
-        // With no small ones, those side by side have their row's place too, but for the switch.
+        // With no small ones, those side by side have their row's place too.
         private property <bool> to-the-foot: Watching.many && !self.has-row;
-        pure function foot-of(all: bool) -> length { all ? Sizes.rail-away * root.part : (RoomSizes.small-row + Space.snug) * root.part }
-        private property <length> foot: root.filled ? 0px : self.foot-of(self.to-the-foot);
-        private property <bool> clears: self.switch && self.to-the-foot;
-        private property <length> switch-wide: (RoomSizes.views + Space.snug) * root.part;
-        private property <length> switch-tall: ((RoomSizes.small-tall + RoomSizes.view-tall) / 2 + Space.tiny + Space.snug) * root.part;
-        private property <length> clear-wide: self.clears ? self.switch-wide : 0px;
-        private property <length> clear-tall: self.clears ? self.switch-tall : 0px;
+        pure function foot-of(all: bool, line: length) -> length { (RoomSizes.bar-foot + (all ? 0px : RoomSizes.small-tall + RoomSizes.bar-away)) * root.part + line }
+        private property <length> foot: root.filled ? 0px : self.foot-of(self.to-the-foot, self.line);
         // The same stage once the multi-view button is pressed.
         private property <StageSpace> next-space: {
             width: self.width - self.beside-then,
-            height: self.height - self.top - self.foot-of(Watching.next-is-all),
-            clear-wide: Watching.next-is-all ? self.switch-wide : 0px,
-            clear-tall: Watching.next-is-all ? self.switch-tall : 0px,
+            height: self.height - self.top - self.foot-of(Watching.next-is-all, self.line-of(RoomSizes.bar-low)),
         };
-        // The row is never under the switch, also where there's none: joining the room moves nothing.
-        private property <length> row-space: max(0px, self.width - self.beside - (RoomSizes.views + Space.snug) * root.part);
+        // The row is never under the switch, also where there's none: joining the room moves nothing. With a line for the
+        // bar the switch is on that.
+        private property <length> row-space: max(0px, self.width - self.beside - (self.lines ? 0px : (RoomSizes.views + Space.snug) * root.part));
         // Over the stage's light, which comes through it, and under what's written on it.
         PeopleBack {
             z: 1;
@@ -126,8 +135,8 @@ export component RoomPage inherits Rectangle {
             // As its streams do, or they'd jump before they glide.
             animate y { duration: Watching.glides ? RoomSizes.glides : 0ms; delay: Watching.glides-after; easing: ease-in-out-quad; }
             visible: Watching.any && !Pip.stage-hides;
-            clear-wide: parent.clear-wide;
-            clear-tall: parent.clear-tall;
+            bar: Watching.any && !Watching.many && bar.on ? { x: bar.x - self.x, y: bar.y - self.y, width: bar.width, height: bar.height } : { };
+            bar-in-hand: bar.in-hand;
             // The box that opens for one that's taken out is over the streams there.
             only-the-box: parent.to-the-foot;
             row-y: previews.y + previews.height - RoomSizes.small-tall * root.part - self.y;
@@ -142,7 +151,7 @@ export component RoomPage inherits Rectangle {
             height: parent.next-space.height;
             space: parent.next-space;
         }
-        StageWords {
+        words := StageWords {
             x: stage.x;
             y: stage.y;
             width: parent.width - self.x;
@@ -150,11 +159,13 @@ export component RoomPage inherits Rectangle {
             name: root.name;
             people: root.count;
             trying: Watching.trying;
+            begins: !parent.glides-now ? 1 : parent.glides-up ? parent.landed-part : 0;
         }
         previews := Previews {
             x: stage.x;
             width: parent.width - self.x;
-            y: parent.height - self.height - Sizes.rail-away * root.part;
+            y: parent.height - self.height - RoomSizes.bar-foot * root.part - parent.line;
+            animate y { duration: Watching.glides ? RoomSizes.glides : 0ms; delay: Watching.glides-after; easing: ease-in-out-quad; }
             height: RoomSizes.small-row * root.part;
             space: parent.row-space;
             next-space: parent.next-space;
@@ -171,12 +182,110 @@ export component RoomPage inherits Rectangle {
             on: parent.switch;
             // Full screen has it gone at once: the stage is over its place.
             visible: self.opacity > 0 && !root.filled && !Pip.stage-hides;
-            x: parent.width - self.width;
-            y: parent.height - self.height - Sizes.rail-away * root.part;
+            // It ends where the streams do, beside what's in the middle of its line: never over that.
+            private property <length> among: Watching.many ? bar.middle + bar.width / 2 : previews.x + previews.ends;
+            x: clamp(parent.streams-end - self.width, min(self.among + Space.snug * root.part, parent.width - self.width), parent.width - self.width);
+            animate x { duration: Watching.glides ? RoomSizes.glides : 0ms; delay: Watching.glides-after; easing: ease-in-out-quad; }
+            // At one height with one stream and with many, on the line of my controls.
+            y: parent.height - self.height - RoomSizes.bar-foot * root.part;
             width: views.width;
-            height: RoomSizes.small-row * root.part;
-            // On the middle line of the small pictures, which stand on the row's foot. Its place is the same without them.
-            views := ViewSwitch { away: root.filled; takes-the-keyboard: root.was-filled && Keyboard.in-use; came => { root.was-filled = false; } y: parent.height - (RoomSizes.small-tall * root.part + self.height) / 2; }
+            height: views.height;
+            views := ViewSwitch { away: root.filled; takes-the-keyboard: root.was-filled && Keyboard.in-use; came => { root.was-filled = false; } }
+        }
+        private property <length> streams-end: self.beside-then + Watching.tiles-end(stage.width, stage.height, RoomSizes.tiles-gap * root.part, Watching.tile-turn);
+
+        // My controls. Over the one stream that's alone, or on their own line.
+        private property <bool> over: Watching.any && !root.elsewhere && (!Watching.many || root.filled);
+        // Nobody shares, and both ways to begin are in the middle of the stage.
+        private property <bool> begins: Watching.says == StageSays.start && !Watching.looks;
+        bar := RoomBar {
+            on: !Watching.looks || root.elsewhere;
+            low: parent.lines && !root.elsewhere;
+            sends: root.elsewhere || !parent.begins;
+            sent: !parent.glides-now ? 1 : parent.glides-up ? 0 : parent.landed-part;
+            waits: parent.glides-now || parent.just-landed;
+            rests: parent.over && !stage.awake;
+            named: root.elsewhere;
+            name: root.elsewhere ? root.mine.name : root.name;
+            letters: root.mine.letters;
+            picture: root.mine.picture;
+            may-invite: root.elsewhere ? root.mine-may-invite : root.may-invite;
+            may-settings: root.elsewhere ? root.mine-may-settings : root.may-settings;
+            asks: root.elsewhere ? root.mine.asks : root.asks;
+            glides: Watching.glides;
+            middle: (parent.beside-then + parent.width) / 2;
+            room: parent.width - parent.beside-then;
+            lies: parent.over ? parent.top + parent.lower + parent.alone.y + parent.alone.height - RoomSizes.bar-inside * root.part : parent.height - RoomSizes.bar-foot * root.part;
+            chosen(id) => {
+                if root.elsewhere {
+                    root.of-mine(id);
+                } else if id == "invite" {
+                    self.invite();
+                } else {
+                    root.choose(id);
+                }
+            }
+            back => { root.back-to-mine(); }
+            goes-out => {
+                if root.elsewhere {
+                    root.exit-mine();
+                } else {
+                    Watching.go-out();
+                }
+            }
+            manage-invites => { root.manage-invites(); }
+        }
+        // Once this page has its place.
+        Timer {
+            running: root.invites-next;
+            interval: Motion.at-once;
+            triggered => {
+                root.invites-next = false;
+                if root.may-invite {
+                    bar.invite();
+                }
+            }
+        }
+        // They glide only in a room I've been in for a moment, and not when another one opens or I come in.
+        private property <string> inside: Watching.looks || (!Watching.any && !self.begins) ? "" : root.code;
+        private property <string> settled;
+        Timer { running: parent.settled != parent.inside; interval: RoomSizes.glides; triggered => { parent.settled = parent.inside; } }
+        private property <bool> glides-now;
+        private property <bool> glides-up;
+        private property <float> glided;
+        private property <float> landed-part: clamp((self.glided - RoomSizes.bar-lands) / (1 - RoomSizes.bar-lands), 0, 1);
+        private property <bool> just-landed;
+        changed begins => {
+            self.just-landed = false;
+            if self.settled != root.code || self.inside != root.code || root.filled {
+                self.glides-now = false;
+                return;
+            }
+            self.glides-up = self.begins;
+            self.glided = 0;
+            self.glides-now = !Scene.still;
+            self.just-landed = Scene.still && !self.begins;
+        }
+        Timer {
+            running: parent.glides-now;
+            interval: RoomSizes.bar-glides;
+            triggered => {
+                parent.glides-now = false;
+                parent.just-landed = !parent.glides-up;
+            }
+        }
+        Timer { running: parent.just-landed; interval: RoomSizes.bar-waits; triggered => { parent.just-landed = false; } }
+        if self.glides-now: Glide {
+            x: 0;
+            y: 0;
+            width: 100%;
+            height: 100%;
+            up: parent.glides-up;
+            camera-middle: words.camera-at;
+            share-middle: words.share-at;
+            camera-bar: bar.camera-at;
+            share-bar: bar.share-at;
+            moved(way) => { parent.glided = way; }
         }
         // The second click of two on one of many fills the screen with it, whatever came under the mouse with the first.
         Timer {
@@ -223,10 +332,9 @@ export component RoomPage inherits Rectangle {
         private property <length> wide: stage.width;
         private property <length> tall: stage.height;
         function measure() {
-            let one = Watching.tile(0, stage.width, stage.height, 0px, 0px, 0px, Watching.tile-turn);
-            Watching.sized(stage.width, stage.height, self.clear-wide, self.clear-tall, self.asks-for, self.asks-for * 9 / 16, max(one.width, one.height) * Watching.corner-size, max(one.width, one.height) * 9 / 16 * Watching.corner-size);
+            let one = Watching.tile(0, stage.width, stage.height, 0px, Watching.tile-turn);
+            Watching.sized(stage.width, stage.height, self.asks-for, self.asks-for * 9 / 16, max(one.width, one.height) * Watching.corner-size, max(one.width, one.height) * 9 / 16 * Watching.corner-size);
         }
-        private property <length> clear: self.clear-wide;
         private property <length> asks-for: previews.asks-for;
         private property <float> corner-size: Watching.corner-size;
         // A window that goes to a screen with another scale is as big as before in this measure, and not in points.
@@ -244,7 +352,7 @@ export component RoomPage inherits Rectangle {
         changed high => { self.measure-place(); }
         changed under => { self.measure-place(); }
         // The cloth makes room for what plays. Nothing of it shows around one that fills the screen.
-        private property <TileAt> alone: Watching.tile(0, stage.width, stage.height, 0px, 0px, 0px, Watching.tile-turn);
+        private property <TileAt> alone: Watching.tile(0, stage.width, stage.height, 0px, Watching.tile-turn);
         private property <OnStage> on-stage: {
             on: Watching.any && (Watching.many || !root.filled || self.alone.width < stage.width - 1px || self.alone.height < stage.height - 1px), // own value: less than one is rounding
             people: { x: column.absolute-position.x, y: column.absolute-position.y, width: column.width, height: column.height, corner: Sizes.rail-corner * root.part },
@@ -252,7 +360,6 @@ export component RoomPage inherits Rectangle {
         changed on-stage => { Squares.stage = self.on-stage; }
         changed wide => { self.measure(); }
         changed tall => { self.measure(); }
-        changed clear => { self.measure(); }
         changed corner-size => { self.measure(); }
         changed asks-for => { self.measure(); }
         changed scale => {

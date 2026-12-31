@@ -22,11 +22,46 @@ export global Voice {
     callback silence(silent: bool);
 }
 
-export component MicControl inherits RoundButton {
-    private property <bool> live: Voice.mic == MicStand.on;
+// The microphones there are. Choosing one never turns it on.
+export component MicMenu inherits PopMenu {
+    // It was asked for here, and not on another one of these.
+    private property <bool> asked;
+    private property <bool> at-point;
     private property <length> menu-x;
     private property <length> menu-y;
     private property <int> listed: Voice.listed;
+    public function ask() {
+        root.asked = true;
+        root.at-point = false;
+        Voice.list-microphones();
+    }
+    public function ask-at(x: length, y: length) {
+        root.asked = true;
+        root.at-point = true;
+        root.menu-x = x;
+        root.menu-y = y;
+        Voice.list-microphones();
+    }
+    changed listed => {
+        if !root.asked {
+            return;
+        }
+        root.asked = false;
+        if root.at-point {
+            root.open-at(root.menu-x, root.menu-y);
+        } else {
+            root.open();
+        }
+    }
+    name: @tr("Microphone");
+    wide: RoomSizes.microphones * App.part;
+    entries: Voice.microphones;
+    chosen(id) => { Voice.use-microphone(id); }
+}
+
+export component MicControl inherits RoundButton {
+    private property <bool> live: Voice.mic == MicStand.on;
+    out property <bool> open: menu.is-open;
     size: RoomSizes.control;
     edge: true;
     can-be-on: true;
@@ -37,18 +72,8 @@ export component MicControl inherits RoundButton {
     name: self.live ? @tr("Turn off microphone") : @tr("Turn on microphone");
     // While it's opening, a press takes it back.
     clicked => { Voice.speak(Voice.mic == MicStand.off); }
-    right(x, y) => {
-        self.menu-x = x;
-        self.menu-y = y;
-        Voice.list-microphones();
-    }
-    changed listed => { menu.open-at(self.menu-x, self.menu-y); }
-    menu := PopMenu {
-        name: @tr("Microphone");
-        wide: RoomSizes.microphones * App.part;
-        entries: Voice.microphones;
-        chosen(id) => { Voice.use-microphone(id); }
-    }
+    right(x, y) => { menu.ask-at(x, y); }
+    menu := MicMenu { }
 }
 
 // Never lit: what's lit is what I send.

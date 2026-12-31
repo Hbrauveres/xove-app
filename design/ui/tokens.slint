@@ -104,6 +104,8 @@ export global Colours {
     out property <color> neon-bad: #ff2f3d;
     // The glass of the bar and of a room's people, with what's behind it showing through, and what stands on it.
     out property <color> bar-glass: #121214b8;
+    // The room's bar: a stream under it hardly shows.
+    out property <color> room-bar: #151518f2;
     // A seat that's held for me: time enough, soon, and almost gone.
     out property <color> held-long: #2fb36b;
     out property <color> held-soon: #f5be32;
@@ -362,6 +364,12 @@ export global Motion {
     out property <duration> pile: 280ms;
     // As long as Windows waits for the second click of two.
     out property <duration> second-click: 500ms;
+    // My camera and my share, between the middle of an empty stage and the room's bar.
+    out property <easing> bar-way: cubic-bezier(0.4, 0, 0.2, 1);
+    // A name that goes by where there's little room for it: how long before it goes, at its end, and on its way back.
+    out property <duration> passes-after: 900ms;
+    out property <duration> passes-rests: 1400ms;
+    out property <duration> passes-back: 450ms;
     // An answer that takes longer than this is waited for in words.
     out property <duration> answer-late: 500ms;
     // How long a browser may take to open, before there's a way to open it again.
@@ -627,6 +635,11 @@ export global Sizes {
     // How far it rises when it arrives, and sinks when it leaves.
     out property <length> toast-sinks: 26px;
     out property <length> toast-above: 28px;
+    // Over what's at the window's foot.
+    out property <length> toast-over: 12px;
+    // How far a name that goes by gets in a second, and how much of it fades at a cut side.
+    out property <length> passes: 31.67px;
+    out property <length> passes-fades: 15px;
     // How far from its place something starts when it arrives.
     out property <length> arrive-from: 8px;
     out property <length> dialog-arrive-from: 16px;

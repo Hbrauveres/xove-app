@@ -18,6 +18,8 @@ export global MyCamera {
     out property <bool> live: self.stand == SharingStand.live;
     out property <bool> starting: self.stand == SharingStand.starting;
     out property <bool> off: self.starting || (!Sharing.can && !self.live);
+    // Why it can't be pressed.
+    out property <string> why: self.starting ? @tr("Starting") : Sharing.why-not;
     out property <string> name: self.live ? @tr("Turn off camera") : @tr("Turn on camera");
     public function press-camera() {
         if self.live {
@@ -29,7 +31,7 @@ export global MyCamera {
 }
 
 // The cameras there are. Choosing one never turns it on.
-component CameraMenu inherits PopMenu {
+export component CameraMenu inherits PopMenu {
     // It was asked for here, and not on another one of these.
     private property <bool> asked;
     private property <int> listed: MyCamera.listed;
@@ -78,7 +80,7 @@ export component CameraButton inherits Rectangle {
         icon-size: RoomSizes.says-arrow-icon;
         name: @tr("Choose the camera");
         off: MyCamera.off;
-        why: MyCamera.starting ? @tr("Starting") : Sharing.why-not;
+        why: MyCamera.why;
         clicked => { menu.ask(); }
     }
     menu := CameraMenu { gap: RoomSizes.says-gap * root.part; }
@@ -91,8 +93,9 @@ export component CameraControl inherits RoundButton {
     on: MyCamera.live;
     off: MyCamera.off;
     icon: Icons.camera;
-    why: MyCamera.starting ? @tr("Starting") : Sharing.why-not;
+    why: MyCamera.why;
     name: MyCamera.name;
+    out property <bool> open: menu.is-open;
     clicked => { MyCamera.press-camera(); }
     right => { menu.ask(); }
     menu := CameraMenu { }

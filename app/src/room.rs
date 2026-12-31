@@ -152,8 +152,6 @@ fn news(last: Option<&Told>, now: Told, quiet: &mut Option<Instant>, at: Instant
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
 struct Places {
     stage: [u32; 2],
-    /// The right foot of it, which nothing covers.
-    clear: [u32; 2],
     small: [u32; 2],
     corner: [u32; 2],
     /// The stage's own, in the window, and how far under the window's bar.
@@ -322,16 +320,22 @@ impl Inside {
         Rows::get(window).set_squares(ModelRc::from(models.piles.clone()));
         let tile = |grid: &Rc<Grid>| {
             let grid = grid.clone();
-            move |place, width, height, gap, clear_wide, clear_tall, _| {
+            move |place, width, height, gap, _| {
                 let space = Space {
                     size: [width, height],
                     gap,
-                    clear: [clear_wide, clear_tall],
                 };
                 tile_at(grid.tile(usize::try_from(place).unwrap_or(0), space))
             }
         };
         watching.on_tile(tile(&self.0.grid));
+        let grid = self.0.grid.clone();
+        watching.on_tiles_end(move |width, height, gap, _| {
+            grid.end(Space {
+                size: [width, height],
+                gap,
+            })
+        });
         let (this, shown) = (self.clone(), window.as_weak());
         watching.on_edge_held(move |held| {
             let Some(window) = shown.upgrade() else { return };
@@ -610,7 +614,7 @@ impl Inside {
         });
         let (this, shown) = (self.clone(), window.as_weak());
         watching.on_sized(
-            move |wide, tall, clear_wide, clear_tall, small_wide, small_tall, corner_wide, corner_tall| {
+            move |wide, tall, small_wide, small_tall, corner_wide, corner_tall| {
                 let Some(window) = shown.upgrade() else { return };
                 let scale = window.window().scale_factor();
                 let points =
@@ -618,7 +622,6 @@ impl Inside {
                 let last = this.0.state.borrow().next_places;
                 this.resized(Places {
                     stage: points(wide, tall),
-                    clear: points(clear_wide, clear_tall),
                     small: points(small_wide, small_tall),
                     corner: points(corner_wide, corner_tall),
                     ..last
@@ -1715,7 +1718,6 @@ impl Places {
         Space {
             size: sides(self.stage),
             gap,
-            clear: sides(self.clear),
         }
     }
 }

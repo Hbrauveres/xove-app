@@ -9,6 +9,7 @@ import { Account, MyProfile, ProfileView } from "profile.slint";
 import { EnterCode, Gate, GatePage, GateStep } from "gate.slint";
 import { AskRow, InviteRow, Invites } from "invites.slint";
 import { RoomPage } from "room.slint";
+import { RoomBar, RoomBarAt } from "room/bar.slint";
 import { BigStream, CardAccount, CardList, Cards, Moving, PersonAt, PersonCard, RoomPerson, RoomSizes, RoomStand, RowPlace, NextStream, SmallStream, StageSays, TileAt, Watcher, Watching } from "room/watching.slint";
 import { RowAsk, RowLaid, Rows } from "room/row.slint";
 import { NewRoom, RoomDialogs } from "room-dialogs.slint";
@@ -27,6 +28,7 @@ export { CodeEdit, Codes, RoomRole } from "@design";
 export { Pip, PipSpace }
 export { OverWindow } from "over.slint";
 export { MyCamera }
+export { RoomBarAt }
 export { ShareHow, Shareable, Sharing, SharingStand }
 export { MicStand, Voice }
 export { BigStream, CardAccount, CardList, Cards, Moving, PersonCard, NextStream, PersonAt, RoomPerson, RoomSizes, RoomStand, RowAsk, RowLaid, RowPlace, Rows, SmallStream, StageSays, TileAt, Watcher, Watching }
@@ -81,6 +83,28 @@ export component AppWindow inherits Window {
     in property <string> in-room;
     // I have a seat in it. Until then I wait for one.
     in property <bool> seated;
+    // That one, and what my role in it allows. Its bar follows me to every other page.
+    in property <RailRoom> mine;
+    in property <bool> mine-may-invite;
+    in property <bool> mine-may-settings;
+    callback exit-mine();
+    private property <bool> follows: root.showing == Showing.app && root.seated && root.in-room != "" && root.mine.code == root.in-room && !(root.room-shows && root.open == root.in-room);
+    private property <bool> invites-next;
+    function of-mine(id: string) {
+        if id == "invite" {
+            root.back-to-the-room();
+            // Unless it was asked about what isn't saved, and I may stay.
+            root.invites-next = root.room-shows && root.open == root.in-room;
+        } else {
+            root.go(root.in-room, root.mine-may-settings ? SettingsPage.general : SettingsPage.invites);
+        }
+    }
+    // What's under the small picture that goes along: it's never on the room's own page.
+    out property <TileAt> bar-under-pip: root.follows ? RoomBarAt.at : { };
+    // How much of the window's foot the bar takes. One over a stream that's higher takes none.
+    private property <bool> has-bar: root.follows || (root.showing == Showing.app && root.room-shows);
+    private property <length> foot: root.has-bar && RoomBarAt.at.width > 0px && RoomBarAt.at.y + RoomBarAt.at.height > root.height - (Sizes.toast-above + Sizes.toast + Sizes.toast-over) * App.part ? root.height - RoomBarAt.at.y : 0px;
+    changed foot => { Floating.foot = root.foot; }
     callback choose-room(code: string);
     // What my role in the open one allows.
     in property <bool> may-invite;
@@ -426,11 +450,35 @@ export component AppWindow inherits Window {
                     enter-code => { root.ask-for-code(); }
                     sign-out => { signing-out.open(); }
                 }
-                Rectangle {
+                page := Rectangle {
                     x: Watching.filled ? 0px : parent.beside;
                     y: Watching.filled ? 0px : parent.top + Sizes.rail-top * App.part;
                     width: parent.width - self.x - (Watching.filled ? 0px : Sizes.page-right * App.part);
                     height: parent.height - self.y;
+                    // My room's bar, on a page that isn't a room's: that one has it itself. Nothing is under it.
+                    private property <bool> has-bar: root.follows && !root.room-shows;
+                    private property <float> bar-came: self.has-bar ? 1 : 0;
+                    animate bar-came { duration: Motion.arrive; easing: ease-out; }
+                    private property <length> taken: self.bar-came * (RoomSizes.bar-foot + RoomSizes.bar + RoomSizes.bar-away) * App.part;
+                    private property <bool> in-settings: root.open != "" && RoomSettings.page != SettingsPage.none;
+                    private property <length> beside-menu: self.in-settings ? (Sizes.settings-menu + Sizes.settings-side) * App.part : 0px;
+                    if self.has-bar: RoomBar {
+                        z: 1;
+                        on: true;
+                        named: true;
+                        name: root.mine.name;
+                        letters: root.mine.letters;
+                        picture: root.mine.picture;
+                        may-invite: root.mine-may-invite;
+                        may-settings: root.mine-may-settings;
+                        asks: root.mine.asks;
+                        middle: parent.in-settings ? (parent.beside-menu + parent.width) / 2 : root.at-home ? home.rooms-wide / 2 : parent.width / 2;
+                        room: parent.in-settings ? parent.width - parent.beside-menu : root.at-home ? home.rooms-wide : parent.width;
+                        lies: parent.height - RoomSizes.bar-foot * App.part;
+                        back => { root.back-to-the-room(); }
+                        chosen(id) => { root.of-mine(id); }
+                        goes-out => { root.exit-mine(); }
+                    }
                     if root.open == "" && Gate.step != GateStep.none: FadesIn {
                         GatePage { home => { root.go("", SettingsPage.none); } }
                     }
@@ -443,7 +491,8 @@ export component AppWindow inherits Window {
                         // ring changes on the graphics card, where nobody notices, so it's always drawn during one.
                         cache-rendering-hint: Squares.goes.code == "";
                         opacity: self.shown;
-                        Home {
+                        home := Home {
+                            taken: page.taken;
                             rooms: root.rooms;
                             plan: root.home-plan;
                             away: Gate.step != GateStep.none;
@@ -463,6 +512,7 @@ export component AppWindow inherits Window {
                         RoomSettingsPage {
                             room: root.open-room;
                             owner: root.may-settings;
+                            taken: page.taken;
                             goes(page) => { root.go(root.open, page); }
                             back => { root.go(root.open, SettingsPage.none); }
                             asks(what, who) => { about-rooms.ask(what, who); }
@@ -483,6 +533,14 @@ export component AppWindow inherits Window {
                             asks: root.open-room.asks;
                             filled: Watching.filled;
                             offline: root.offline;
+                            elsewhere: root.follows;
+                            mine: root.mine;
+                            mine-may-invite: root.mine-may-invite;
+                            mine-may-settings: root.mine-may-settings;
+                            invites-next <=> root.invites-next;
+                            of-mine(id) => { root.of-mine(id); }
+                            back-to-mine => { root.back-to-the-room(); }
+                            exit-mine => { root.exit-mine(); }
                             manage-invites => {
                                 if root.may-invite {
                                     root.go(root.open, SettingsPage.invites);
@@ -513,6 +571,7 @@ export component AppWindow inherits Window {
             height: 100%;
             visible: root.showing == Showing.app;
             top: root.full-screen ? 0px : bar.height;
+            bar: root.bar-under-pip;
             stops => {
                 Pip.close();
                 Sharing.stop();

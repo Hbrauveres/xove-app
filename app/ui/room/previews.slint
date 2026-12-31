@@ -300,6 +300,8 @@ export component Previews inherits Rectangle {
     // One of them, as it is right now.
     out property <length> one: row.one;
     out property <length> tall: row.tall;
+    // How far to the right it goes.
+    out property <length> ends: root.count == 0 ? 0px : row.x + row.width;
     // The keyboard goes to whoever is in this place, once the one that was there is gone.
     private property <int> hands-to: -1;
     private property <string> gone;

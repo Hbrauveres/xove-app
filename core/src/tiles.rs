@@ -27,8 +27,6 @@ pub fn fit(space: [f32; 2], shape: f32) -> [f32; 2] {
 pub struct Space {
     pub size: [f32; 2],
     pub gap: f32,
-    /// The right foot, which nothing covers: how wide and how tall.
-    pub clear: [f32; 2],
 }
 
 /// Where each of these shapes goes, in their order. Every way of cutting them into rows or into columns is tried, and
@@ -42,8 +40,6 @@ pub fn arrange(shapes: &[f32], space: Space) -> Vec<Tile> {
 pub struct Way {
     groups: Vec<usize>,
     rows: bool,
-    /// All of them are above the foot that nothing covers.
-    above: bool,
 }
 
 /// The one that wins here.
@@ -60,52 +56,34 @@ pub fn arrange_as(way: &Way, shapes: &[f32], space: Space) -> Option<Vec<Tile>> 
         groups: &way.groups,
         rows: way.rows,
     };
-    let foot = if way.above { space.clear[1] } else { 0.0 };
-    let tiles = cut.lay(shapes, [space.size[0], space.size[1] - foot], space.gap)?;
-    tiles.iter().all(|tile| is_clear(tile, space)).then_some(tiles)
+    cut.lay(shapes, space.size, space.gap)
 }
 
 fn best(shapes: &[f32], space: Space) -> Option<(Way, Vec<Tile>)> {
     if shapes.is_empty() {
         return None;
     }
-    let above = [space.size[0], space.size[1] - space.clear[1]];
-    let heights = if space.clear == [0.0; 2] {
-        vec![space.size]
-    } else {
-        vec![space.size, above]
-    };
     let mut best: Option<(f32, Way, Vec<Tile>)> = None;
     for groups in cuts(shapes.len()) {
         for rows in [true, false] {
-            for (at, size) in heights.iter().enumerate() {
-                let Some(tiles) = Cut {
-                    groups: &groups,
+            let Some(tiles) = Cut {
+                groups: &groups,
+                rows,
+            }
+            .lay(shapes, space.size, space.gap) else {
+                continue;
+            };
+            let score = score(&tiles, &groups, rows);
+            if best.as_ref().is_none_or(|(last, ..)| score > last + 1e-5) {
+                let way = Way {
+                    groups: groups.clone(),
                     rows,
-                }
-                .lay(shapes, *size, space.gap) else {
-                    continue;
                 };
-                if !tiles.iter().all(|tile| is_clear(tile, space)) {
-                    continue;
-                }
-                let score = score(&tiles, &groups, rows);
-                if best.as_ref().is_none_or(|(last, ..)| score > last + 1e-5) {
-                    let way = Way {
-                        groups: groups.clone(),
-                        rows,
-                        above: at == 1,
-                    };
-                    best = Some((score, way, tiles));
-                }
+                best = Some((score, way, tiles));
             }
         }
     }
     best.map(|(_, way, tiles)| (way, tiles))
-}
-
-fn is_clear([left, top, wide, tall]: &Tile, Space { size, clear, .. }: Space) -> bool {
-    left + wide <= size[0] - clear[0] || top + tall <= size[1] - clear[1]
 }
 
 fn score(tiles: &[Tile], groups: &[usize], rows: bool) -> f32 {
@@ -244,11 +222,7 @@ mod tests {
     const WIDE: f32 = 21.0 / 9.0;
 
     fn space(size: [f32; 2]) -> Space {
-        Space {
-            size,
-            gap: 8.0,
-            clear: [0.0; 2],
-        }
+        Space { size, gap: 8.0 }
     }
 
     /// How many are level with each other, from the top.
@@ -371,22 +345,6 @@ mod tests {
         };
         assert!((tall - 860.0).abs() < 0.1);
         assert!((left - wide - 8.0).abs() < 0.1);
-    }
-
-    #[test]
-    fn nothing_covers_the_right_foot() {
-        let place = Space {
-            clear: [128.0, 46.0],
-            ..space([1246.0, 860.0])
-        };
-        for count in 1..=12_usize {
-            for [left, top, wide, tall] in arrange(&vec![SHAPE; count], place) {
-                assert!(
-                    left + wide <= 1246.0 - 128.0 || top + tall <= 860.0 - 46.0,
-                    "{count}"
-                );
-            }
-        }
     }
 
     #[test]

@@ -137,6 +137,8 @@ fn area_of(space: &PipSpace) -> Area {
         size: [space.wide, space.tall],
         top: space.top,
         part: space.part,
+        bar: tile_of(&space.bar),
+        row: space.row,
     }
 }
 
@@ -145,10 +147,15 @@ fn area(window: &AppWindow) -> Area {
     let scale = window.window().scale_factor();
     let size = window.window().size();
     let filled = window.get_filled();
+    let (pip, part) = (Pip::get(window), App::get(window).get_part());
+    let row = pip.get_row().row_count() > 0;
+    let gap = RoomSizes::get(window).get_row_small_gap() * part;
     Area {
         size: [size.width, size.height].map(|side| side as f32 / scale),
         top: if filled { 0.0 } else { window.get_bar_height() },
-        part: App::get(window).get_part(),
+        part,
+        bar: tile_of(&window.get_bar_under_pip()),
+        row: if row { pip.get_row_tall() + gap } else { 0.0 },
     }
 }
 
@@ -224,6 +231,7 @@ impl Inside {
             };
             tile_at(area_of(&space).rest(kept, shape))
         });
+        pip.on_clear(|space, at| tile_at(area_of(&space).clear(tile_of(&at))));
         pip.on_moved(|space, at, x, y| tile_at(area_of(&space).moved(tile_of(&at), [x, y])));
         pip.on_pulled(|space, at, across, down, x, y| {
             let corner = [across as f32, down as f32];

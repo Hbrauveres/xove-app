@@ -4,8 +4,8 @@ import { Keyboard } from "press.slint";
 import { Floating, Panel } from "floating.slint";
 import { HintView } from "hint.slint";
 
-// below: under what it's in, or over it when there's no room, from its left edge or, near the window's right, to its right. beside: at its right, or its left, with an arrow to its middle. point: at a point of it.
-export enum OpensAt { below, beside, point }
+// below: under what it's in, or over it when there's no room, from its left edge or, near the window's right, to its right. beside: at its right, or its left, with an arrow to its middle. point: at a point of it. above: over it, on its middle.
+export enum OpensAt { below, beside, point, above }
 
 // A panel with rows, beside what opens it. It goes inside that, and takes its size.
 // What's written inside it measures from `wide` and `tall`: there, `parent` is still what opens it.
@@ -54,16 +54,18 @@ export component Popover inherits Rectangle {
     private property <bool> fits-under: root.from-top + root.height + root.gap + root.tall <= Floating.height;
     private property <bool> fits-right: root.from-left + root.width + root.gap + root.arrow + root.wide <= Floating.width;
     private property <length> ideal-x: root.from-left + (root.opens-at == OpensAt.point ? root.point-x
+        : root.opens-at == OpensAt.above ? (root.width - root.wide) / 2
         : root.opens-at == OpensAt.below ? (root.from-left + root.wide <= Floating.width ? 0px : root.width - root.wide)
         : root.fits-right ? root.width + root.gap + root.arrow : -root.wide - root.gap - root.arrow);
     private property <length> ideal-y: root.from-top + (root.opens-at == OpensAt.point ? root.point-y
         : root.opens-at == OpensAt.beside ? 0px
+        : root.opens-at == OpensAt.above ? -root.tall - root.gap
         : root.fits-under ? root.height + root.gap : -root.tall - root.gap);
     // How far from its place it starts, towards what opened it.
     private property <length> away: (1 - root.shown) * Sizes.arrive-from;
     private property <length> away-x: root.opens-at != OpensAt.beside ? 0px : root.fits-right ? -root.away : root.away;
     private property <length> away-y: root.opens-at == OpensAt.beside ? 0px
-        : root.opens-at == OpensAt.below && !root.fits-under ? root.away : -root.away;
+        : root.opens-at == OpensAt.above || (root.opens-at == OpensAt.below && !root.fits-under) ? root.away : -root.away;
 
     public function open() {
         if Floating.menu-open {

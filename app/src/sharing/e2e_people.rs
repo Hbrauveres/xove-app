@@ -47,7 +47,7 @@ impl There {
             code: "ME".into(),
             ..Default::default()
         });
-        watching.on_tile(|_, width, height, _, _, _, _| TileAt {
+        watching.on_tile(|_, width, height, _, _| TileAt {
             x: 0.0,
             y: 0.0,
             width,

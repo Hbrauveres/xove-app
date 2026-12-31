@@ -139,7 +139,6 @@ fn right(room: &Watched, now: &Now, inside: bool) {
         let tiles = room.inside.0.grid.lay(Space {
             size,
             gap,
-            clear: [0.0; 2],
         });
         for (at, [x, y, wide, tall]) in tiles.iter().enumerate() {
             assert!(

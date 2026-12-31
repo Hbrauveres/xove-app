@@ -1,6 +1,7 @@
 import { App } from "app.slint";
 import { Colours, Motion, Sizes, Space, Type } from "tokens.slint";
 import { Dismiss, DismissShape } from "button.slint";
+import { Floating } from "floating-state.slint";
 import { Icon } from "icon.slint";
 import { Icons } from "icons.slint";
 import { Words } from "words.slint";
@@ -141,8 +142,12 @@ export component ToastView inherits Rectangle {
     }
     changed in-use => { Toasts.hold(root.in-use); }
 
+    // Whatever comes to the foot, or goes from it, takes it along.
+    private property <length> above: max(Sizes.toast-above * App.part, Floating.foot > 0px ? Floating.foot + Sizes.toast-over * App.part : 0px);
+    animate above { duration: Motion.pile; easing: ease-out-quart; }
+
     pile := Rectangle {
-        y: parent.height - self.height - Sizes.toast-above * App.part;
+        y: parent.height - self.height - root.above;
         height: Sizes.toast * App.part;
 
         for card in Toasts.cards: one := Card {
