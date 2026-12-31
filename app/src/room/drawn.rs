@@ -512,9 +512,11 @@ fn pictures_of_the_room() {
                         "pip-most" | "pip-crowd-most" => 900.0,
                         _ => 360.0,
                     });
-                    (pip.set_across(0.993), pip.set_down(if name == "pip-crowd-under" { 0.0 } else { 0.983 }));
+                    pip.set_across(0.993);
+                    pip.set_down(if name == "pip-crowd-under" { 0.0 } else { 0.983 });
                     let from = crate::Pressed::get(&window);
-                    (from.set_x(30.0), from.set_y(90.0));
+                    from.set_x(30.0);
+                    from.set_y(90.0);
                     crate::room::say_video(
                         &window,
                         Some("SOFA"),
@@ -573,7 +575,8 @@ fn pictures_of_the_room() {
                     }
                     let pip = crate::Pip::get(&window);
                     pip.set_size(360.0);
-                    (pip.set_across(0.993), pip.set_down(0.983));
+                    pip.set_across(0.993);
+                    pip.set_down(0.983);
                     watching.invoke_show_many(false);
                     crate::Sharing::get(&window).set_is_screen(name == "away-screen");
                     // The streams come whole first.
@@ -838,7 +841,7 @@ fn pictures_of_the_room() {
                             crate::rooms::open(&window, "SOFA", &now);
                         }
                         "turns" => press(&window, "Swap with the camera"),
-                        "gone" => inside.show(&window, &self::now("", &people), &Pictures::default()),
+                        "gone" => inside.show(&window, &self::now("", people), &Pictures::default()),
                         "slide" => press(&window, "4 more streams"),
                         "shut" => notch(-1.0),
                         "more" => {

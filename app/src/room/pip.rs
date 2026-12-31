@@ -652,7 +652,7 @@ impl Inside {
         } else {
             Moving::default()
         });
-        state.way.corner = Some(which.other()).filter(|_| corner);
+        state.way.corner = corner.then(|| which.other());
         let from = self
             .stage_tile(window, state, which)
             .filter(|_| self.is_seen_with(window, &holder));

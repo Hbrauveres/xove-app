@@ -10,7 +10,7 @@ use slint::{
     platform::WindowEvent, winit_030::WinitWindowAccessor,
 };
 use std::{
-    cell::{Cell, OnceCell, RefCell},
+    cell::{Cell, OnceCell},
     rc::Rc,
     time::Duration,
 };
@@ -35,7 +35,7 @@ pub enum Desk {
     Windows,
     /// Made up, and with nothing on a real one.
     #[cfg(test)]
-    Made(Rc<RefCell<Vec<Screen>>>),
+    Made(Rc<std::cell::RefCell<Vec<Screen>>>),
 }
 
 impl Desk {
