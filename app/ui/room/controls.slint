@@ -39,6 +39,7 @@ export component RoundButton inherits Rectangle {
     in property <string> name;
     in property <length> size: RoomSizes.hide;
     in property <length> icon-size: Sizes.icon;
+    in property <float> icon-line: Sizes.icon-line;
     in property <bool> can-be-on;
     in property <bool> on;
     in property <bool> bad;
@@ -78,6 +79,7 @@ export component RoundButton inherits Rectangle {
     Icon {
         shape: root.icon;
         size: root.icon-size * root.part;
+        line: root.icon-line;
         color: root.bad ? Colours.on-bad : Colours.text;
         transform-scale: press.scale;
     }

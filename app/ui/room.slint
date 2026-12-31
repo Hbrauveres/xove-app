@@ -84,12 +84,14 @@ export component RoomPage inherits Rectangle {
         private property <bool> has-row: !root.filled && Watching.small.length > 0;
         // The bar's own line, under everything else: under many streams, and on another room's page.
         private property <bool> lines: !root.filled && (Watching.many || root.elsewhere);
+        // How far its foot is from the page's.
+        private property <length> bar-foot: root.elsewhere ? RoomSizes.box-foot(self.height, root.part) : RoomSizes.bar-foot * root.part;
         pure function line-of(tall: length) -> length { (tall + RoomSizes.bar-away) * root.part }
-        private property <length> line: !self.lines ? 0px : self.line-of(root.elsewhere ? RoomSizes.bar : RoomSizes.bar-low);
+        private property <length> line: !self.lines ? 0px : self.line-of(root.elsewhere ? RoomSizes.box : RoomSizes.bar-low);
         private property <bool> switch: !root.filled && Watching.count > 0 && !Watching.looks;
         // With no small ones, those side by side have their row's place too.
         private property <bool> to-the-foot: Watching.many && !self.has-row;
-        pure function foot-of(all: bool, line: length) -> length { (RoomSizes.bar-foot + (all ? 0px : RoomSizes.small-tall + RoomSizes.bar-away)) * root.part + line }
+        pure function foot-of(all: bool, line: length) -> length { self.bar-foot + (all ? 0px : RoomSizes.small-tall + RoomSizes.bar-away) * root.part + line }
         private property <length> foot: root.filled ? 0px : self.foot-of(self.to-the-foot, self.line);
         // The same stage once the multi-view button is pressed.
         private property <StageSpace> next-space: {
@@ -164,7 +166,7 @@ export component RoomPage inherits Rectangle {
         previews := Previews {
             x: stage.x;
             width: parent.width - self.x;
-            y: parent.height - self.height - RoomSizes.bar-foot * root.part - parent.line;
+            y: parent.height - self.height - parent.bar-foot - parent.line;
             animate y { duration: Watching.glides ? RoomSizes.glides : 0ms; delay: Watching.glides-after; easing: ease-in-out-quad; }
             height: RoomSizes.small-row * root.part;
             space: parent.row-space;
@@ -187,7 +189,7 @@ export component RoomPage inherits Rectangle {
             x: clamp(parent.streams-end - self.width, min(self.among + Space.snug * root.part, parent.width - self.width), parent.width - self.width);
             animate x { duration: Watching.glides ? RoomSizes.glides : 0ms; delay: Watching.glides-after; easing: ease-in-out-quad; }
             // At one height with one stream and with many, on the line of my controls.
-            y: parent.height - self.height - RoomSizes.bar-foot * root.part;
+            y: parent.height - self.height - parent.bar-foot;
             width: views.width;
             height: views.height;
             views := ViewSwitch { away: root.filled; takes-the-keyboard: root.was-filled && Keyboard.in-use; came => { root.was-filled = false; } }
@@ -213,12 +215,13 @@ export component RoomPage inherits Rectangle {
             may-invite: root.elsewhere ? root.mine-may-invite : root.may-invite;
             may-settings: root.elsewhere ? root.mine-may-settings : root.may-settings;
             asks: root.elsewhere ? root.mine.asks : root.asks;
+            people: root.mine.people;
             glides: Watching.glides;
             // In the middle, but where the switch on the same line has no room beside it.
             private property <length> center: (parent.beside-then + parent.width) / 2;
             middle: self.low ? clamp(parent.width - RoomSizes.views * root.part - Space.snug * root.part - self.width / 2, min(self.center, parent.beside-then + self.width / 2), self.center) : self.center;
             room: parent.width - parent.beside-then;
-            lies: root.filled ? parent.height - RoomSizes.bar-inside * root.part : parent.over ? parent.top + parent.lower + parent.alone.y + parent.alone.height - RoomSizes.bar-inside * root.part : parent.height - RoomSizes.bar-foot * root.part;
+            lies: root.filled ? parent.height - RoomSizes.bar-inside * root.part : parent.over ? parent.top + parent.lower + parent.alone.y + parent.alone.height - RoomSizes.bar-inside * root.part : parent.height - parent.bar-foot;
             chosen(id) => {
                 if root.elsewhere {
                     root.of-mine(id);

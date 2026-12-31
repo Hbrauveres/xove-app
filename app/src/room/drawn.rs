@@ -184,6 +184,9 @@ fn pictures_of_the_room() {
                 "bar-home-rooms",
                 "bar-home-end",
                 "bar-home-toast",
+                "bar-home-name",
+                "bar-home-menu",
+                "bar-other",
                 "bar-settings",
                 "bar-settings-end",
                 "one",
@@ -388,7 +391,7 @@ fn pictures_of_the_room() {
                 };
                 let streams = match name {
                     _ if people.len() == all.len() => some.as_str(),
-                    "one" | "bar-alone" | "bar-home" | "bar-home-long" | "bar-home-rooms" | "bar-home-end" => "BIA screen",
+                    "one" | "bar-alone" | "bar-home" | "bar-home-name" | "bar-home-menu" | "bar-home-long" | "bar-home-rooms" | "bar-home-end" => "BIA screen",
                     "bar-many-1" => "BIA screen,LEO camera,RAFA screen",
                     "bar-many-2" | "bar-one" | "bar-more" | "bar-mics" | "bar-folded" | "bar-folded-menu" => {
                         "BIA screen,LEO camera,RAFA screen,GIL screen"
@@ -714,7 +717,7 @@ fn pictures_of_the_room() {
                     }
                 };
                 paint();
-                let elsewhere = name.starts_with("bar-home") || name.starts_with("bar-settings");
+                let elsewhere = ["bar-home", "bar-settings", "bar-other"].iter().any(|one| name.starts_with(one));
                 if elsewhere {
                     let mut mine = window.get_open_room();
                     if name == "bar-home-long" {
@@ -725,7 +728,7 @@ fn pictures_of_the_room() {
                     window.set_mine_may_settings(true);
                     if name.starts_with("bar-home") {
                         let mut rooms = vec![mine];
-                        let count = if ["bar-home", "bar-home-long"].contains(&name) { 5 } else { 14 };
+                        let count = if ["bar-home", "bar-home-long", "bar-home-name", "bar-home-menu"].contains(&name) { 5 } else { 14 };
                         rooms.extend((1..count).map(|at| crate::RailRoom {
                             code: format!("ROOM{at}").into(),
                             name: format!("Room {at}").into(),
@@ -736,6 +739,27 @@ fn pictures_of_the_room() {
                         window.set_home_plan(xove_design::home_plan!(rooms, window.get_home_plan().turn + 1));
                         window.set_rooms(ModelRc::new(VecModel::from(rooms)));
                         crate::rooms::go_home(&window);
+                    } else if name == "bar-other" {
+                        // Nobody there shares.
+                        let person = |code: &str| serde_json::json!({ "code": code, "name": code, "picture": null, "since": "2026-12-29T01:00:00Z" });
+                        *look.lock().unwrap() = serde_json::json!({
+                            "total": 20, "taken": 2, "waiting": 0, "people": [person("Theo"), person("Lia")], "streams": [],
+                        })
+                        .to_string();
+                        let mut there = now.clone();
+                        there.rooms.push(crate::rooms::tests::room("ROOM1"));
+                        there.at = Some("ROOM1".into());
+                        window.set_open_room(crate::RailRoom {
+                            code: "ROOM1".into(),
+                            name: "Movies".into(),
+                            letters: "Mo".into(),
+                            people: 2,
+                            ..Default::default()
+                        });
+                        window.set_open("ROOM1".into());
+                        inside.show(&window, &there, &Pictures::default());
+                        inside.answered(answers.recv().await.unwrap());
+                        inside.show(&window, &there, &Pictures::default());
                     } else {
                         RoomSettings::get(&window).set_page(SettingsPage::General);
                         RoomSettings::get(&window).set_name("Sofá da sala".into());
@@ -766,7 +790,14 @@ fn pictures_of_the_room() {
                     wait(900).await;
                 }
                 match name {
-                    "bar-more" => press(&window, "Options"),
+                    "bar-more" | "bar-home-menu" => press(&window, "Options"),
+                    "bar-home-name" => {
+                        let [x, y, across, down] = place(&window, "Back to Sofá");
+                        let position = slint::LogicalPosition::new(x + across / 2.0, y + down / 2.0);
+                        window
+                            .window()
+                            .dispatch_event(WindowEvent::PointerMoved { position });
+                    }
                     "bar-mics" => {
                         let row = |name: &str, on| crate::Entry {
                             kind: crate::EntryKind::Option,
@@ -1078,6 +1109,9 @@ fn pictures_of_the_room() {
                     crate::Pip::get(&window).invoke_exit();
                     crate::Sharing::get(&window).set_is_screen(false);
                     wait(900).await;
+                }
+                if name == "bar-other" {
+                    window.set_open_room(window.get_mine());
                 }
                 RoomSettings::get(&window).set_page(SettingsPage::None);
                 Toasts::get(&window).set_cards(ModelRc::default());

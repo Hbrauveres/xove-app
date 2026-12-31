@@ -506,7 +506,6 @@ export global RoomSizes {
     // which each go over their button by a little, and what's between two of its parts.
     out property <length> bar: 48.33px;
     out property <length> bar-low: 41.67px;
-    out property <length> bar-in: (self.bar - self.bar-button) / 2;
     out property <length> bar-button: 38.33px;
     out property <length> bar-button-low: 33.33px;
     out property <length> bar-icon: 18.33px;
@@ -522,18 +521,42 @@ export global RoomSizes {
     out property <length> bar-exit-low: 2 * self.small-wide + self.small-gap - 2 * self.bar-pair-low - self.bar-low - 3 * self.small-gap;
     out property <length> bar-exit-icon: 21.67px;
     out property <length> bar-exit-icon-low: 20px;
-    // The room in it: its picture, its name, and what's around them.
-    out property <length> bar-face: 28.33px;
-    out property <length> bar-face-corner: 7.5px;
-    out property <length> bar-name: 96.67px;
-    out property <length> bar-name-in: 5px;
-    out property <length> bar-name-gap: 7.5px;
-    out property <length> bar-name-end: 13.33px;
+    // Away from the room it's one box: how tall, its buttons with their corners, the arrows, what's between two of them, and
+    // Exit with what's after it.
+    out property <length> box: 55px;
+    out property <length> box-button: 36.67px;
+    out property <length> box-corner: 8.33px;
+    out property <length> box-arrow: 20px;
+    out property <length> box-over: 3.33px;
+    out property <length> box-next: 1.67px;
+    out property <length> box-exit: 43.33px;
+    out property <length> box-exit-icon: 19.17px;
+    out property <length> box-end: 10px;
+    // The line between two of its parts: how tall, and how far from both.
+    out property <length> box-line: 21.67px;
+    out property <length> box-line-gap: 8.33px;
+    // The room in it: its own shape, as far from the box all around, what's in that, and how wide the name can be. With less
+    // room than the least there's only its picture. Its line is as far after it, and then the first button.
+    out property <length> box-room: 45px;
+    out property <length> box-room-corner: 11.67px;
+    out property <length> box-room-in: 5px;
+    out property <length> box-room-gap: 10px;
+    out property <length> box-room-end: 11.67px;
+    out property <length> box-name: 125px;
+    out property <length> box-name-least: 40px;
+    out property <length> box-room-away: (self.box - self.box-room) / 2;
+    out property <length> box-first-gap: 9.17px;
     // How far it is from the foot of the stream it's over, from what's over it on its own line, and from the window's: on
     // the line of the buttons at the foot of the people.
     out property <length> bar-inside: 20px;
     out property <length> bar-away: 12px;
     out property <length> bar-foot: Sizes.rail-away + self.column-side;
+    // The box's foot is level with the small picture's, where that rests until I move it. `page` is how tall the page is,
+    // which begins under the window's bar.
+    pure public function box-foot(page: length, part: float) -> length {
+        let away = self.pip-away * part;
+        away + (1 - self.pip-first-down) * (page + Sizes.rail-top * part - 2 * away - self.pip-first * 9 / 16 * part)
+    }
     // Its second part opens, the two that go there are on their way, and how long after that they take no press. The
     // button around each goes in the last part of its way, and the real one comes at its end.
     out property <duration> bar-opens: 320ms;
@@ -542,10 +565,9 @@ export global RoomSizes {
     out property <float> bar-melts: 0.3;
     out property <float> bar-lands: 0.85;
     // My controls when the people are folded, and the list of the one that shares.
-    out property <length> short-wide: 33.33px;
-    out property <length> short-tall: 30px;
+    // Folded, each is on the line of one at the foot of the bar beside it: as big, and as far apart.
+    out property <length> short: Sizes.rail-face;
     out property <length> short-corner: 8.33px;
-    out property <length> short-exit: 5px;
     out property <length> send-menu: 210px;
     // The menu of the microphones: Windows' names for them are long.
     out property <length> microphones: 320px;
@@ -780,6 +802,9 @@ export global RoomSizes {
     out property <duration> pip-shows: 160ms;
     // Its row of streams: one more for each of these of its width, from this many to that. It comes up by this much.
     out property <length> pip-away: 10px;
+    // How wide it is at first, and how much of the way down: as in `Kept::FIRST`.
+    out property <length> pip-first: 360px;
+    out property <float> pip-first-down: 0.983;
     out property <length> pip-row-each: 120px;
     out property <int> pip-row-least: 2;
     out property <int> pip-row-most: 5;

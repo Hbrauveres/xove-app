@@ -461,7 +461,8 @@ export component AppWindow inherits Window {
                     private property <bool> has-bar: root.follows && !root.room-shows;
                     private property <float> bar-came: self.has-bar ? 1 : 0;
                     animate bar-came { duration: Motion.arrive; easing: ease-out; }
-                    private property <length> taken: self.bar-came * (RoomSizes.bar-foot + RoomSizes.bar + RoomSizes.bar-away) * App.part;
+                    private property <length> bar-foot: RoomSizes.box-foot(self.height, App.part);
+                    private property <length> taken: self.bar-came * (self.bar-foot + (RoomSizes.box + RoomSizes.bar-away) * App.part);
                     private property <bool> in-settings: root.open != "" && RoomSettings.page != SettingsPage.none;
                     private property <length> beside-menu: self.in-settings ? (Sizes.settings-menu + Sizes.settings-side) * App.part : 0px;
                     if self.has-bar: RoomBar {
@@ -474,9 +475,10 @@ export component AppWindow inherits Window {
                         may-invite: root.mine-may-invite;
                         may-settings: root.mine-may-settings;
                         asks: root.mine.asks;
+                        people: root.mine.people;
                         middle: parent.in-settings ? (parent.beside-menu + parent.width) / 2 : root.at-home ? home.rooms-wide / 2 : parent.width / 2;
                         room: parent.in-settings ? parent.width - parent.beside-menu : root.at-home ? home.rooms-wide : parent.width;
-                        lies: parent.height - RoomSizes.bar-foot * App.part;
+                        lies: parent.height - parent.bar-foot;
                         back => { root.back-to-the-room(); }
                         chosen(id) => { root.of-mine(id); }
                         goes-out => { root.exit-mine(); }

@@ -454,8 +454,9 @@ component WayIn inherits Button {
 
 // A button of the folded column that isn't one of my controls.
 component Short inherits RoundButton {
-    width: RoomSizes.short-wide * App.part;
-    height: RoomSizes.short-tall * App.part;
+    size: RoomSizes.short;
+    icon-size: Sizes.rail-icon;
+    icon-line: Sizes.icon-line-bar;
     border-radius: RoomSizes.short-corner * App.part;
     hint-at: HintAt.right;
 }
@@ -473,8 +474,6 @@ export component PeopleColumn inherits Rectangle {
     private property <bool> folded: Watching.folded;
     private property <length> side: (root.folded ? Space.snug : RoomSizes.column-side) * root.part;
     private property <color> tone: UnderLight.tone(root.picture);
-    private property <length> short-wide: RoomSizes.short-wide * root.part;
-    private property <length> short-tall: RoomSizes.short-tall * root.part;
     private property <length> short-corner: RoomSizes.short-corner * root.part;
     private property <bool> among: !Watching.looks && !Watching.me-live;
     // I only look, and wait for nothing.
@@ -515,7 +514,7 @@ export component PeopleColumn inherits Rectangle {
         padding-left: root.side;
         padding-right: root.side;
         padding-top: (root.folded ? Sizes.rail-top : RoomSizes.column-side) * root.part;
-        padding-bottom: RoomSizes.column-side * root.part;
+        padding-bottom: (root.folded ? Sizes.rail-foot : RoomSizes.column-side) * root.part;
 
         if !root.folded: Rectangle {
             height: (RoomSizes.top - RoomSizes.column-side + Space.snug) * root.part;
@@ -692,7 +691,7 @@ export component PeopleColumn inherits Rectangle {
         if root.folded: VerticalLayout {
             vertical-stretch: 0;
             padding-top: Space.normal * root.part;
-            spacing: Watching.looks ? Space.wide * root.part : 0px;
+            spacing: (Watching.looks ? Space.wide : Sizes.rail-gap) * root.part;
             if Watching.looks: VerticalLayout {
                 padding-bottom: RoomSizes.speaks-out * root.part;
                 Me { folded: true; dim: root.snoops; sign-out => { root.sign-out(); } }
@@ -702,12 +701,11 @@ export component PeopleColumn inherits Rectangle {
                 RoundButton { size: RoomSizes.control; edge: true; icon: root.snoops ? Icons.join : Watching.stand == RoomStand.offered ? Icons.check : Icons.close; name: root.way-in; off: Watching.trying; clicked => { root.go-in(); } }
             }
             // One over the other, with no circles: those are faces.
-            if !Watching.looks: HorizontalLayout { alignment: center; MicControl { width: root.short-wide; height: root.short-tall; border-radius: root.short-corner; edge: false; hint-at: HintAt.right; } }
-            if !Watching.looks: HorizontalLayout { alignment: center; HeadphonesControl { width: root.short-wide; height: root.short-tall; border-radius: root.short-corner; edge: false; hint-at: HintAt.right; } }
-            if !Watching.looks: HorizontalLayout { alignment: center; SendControl { width: root.short-wide; height: root.short-tall; border-radius: root.short-corner; } }
+            if !Watching.looks: HorizontalLayout { alignment: center; MicControl { size: RoomSizes.short; icon-size: Sizes.rail-icon; icon-line: Sizes.icon-line-bar; border-radius: root.short-corner; edge: false; hint-at: HintAt.right; } }
+            if !Watching.looks: HorizontalLayout { alignment: center; HeadphonesControl { size: RoomSizes.short; icon-size: Sizes.rail-icon; icon-line: Sizes.icon-line-bar; border-radius: root.short-corner; edge: false; hint-at: HintAt.right; } }
+            if !Watching.looks: HorizontalLayout { alignment: center; SendControl { size: RoomSizes.short; icon-size: Sizes.rail-icon; icon-line: Sizes.icon-line-bar; border-radius: root.short-corner; } }
             if !Watching.looks: HorizontalLayout {
                 alignment: center;
-                padding-top: RoomSizes.short-exit * root.part;
                 Short { bad: true; icon: Icons.exit; name: @tr("Exit room"); clicked => { Watching.go-out(); } }
             }
         }

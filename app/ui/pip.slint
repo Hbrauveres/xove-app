@@ -89,9 +89,9 @@ export global Pip {
     out property <bool> stage-hides: root.copies && root.comes-along;
 
     // How wide it is with the usual shape, in a small window, and where: how much of the way there is to the right and down.
-    in-out property <float> size: 360;
+    in-out property <float> size: RoomSizes.pip-first / 1px;
     in-out property <float> across: 0.993;
-    in-out property <float> down: 0.983;
+    in-out property <float> down: RoomSizes.pip-first-down;
     // The screen it was dragged to over the other programs, by its corner. Empty: it's on Xovê's own.
     in-out property <string> screen;
 
