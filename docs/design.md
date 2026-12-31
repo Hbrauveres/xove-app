@@ -109,7 +109,7 @@ A window that uses any of these ends with `Above { }`, its last piece. It tells 
 
 ## The bar on the left, and Home
 
-- **Everything grows with the window,** in five steps: 1 at 1280 × 720 and 1.2 from 1920 × 1080 on (`App.part`).
+- **Everything grows with the window,** in five steps: 1 at 1280 × 720 and 1.2 from 1920 × 1080 on (`App.part`). While the window's edge is held none is taken: when it's let go, everything goes to its new size together (`App.hold`). The cloth's squares never change size: a bigger window shows more of them.
 - **`Rail` is a closed box under the title bar,** with an edge and round corners all around, as every panel beside it. From the top: the logo, which is Home and spreads its corners when it's pointed at, drawn whole (`SpreadingSign`), because it's too small there for squares to keep its shape; my rooms; a + that creates a room or takes a room code; and at the foot the icons and my face, whose menu has the way out.
 - **A room** is its picture or its first two letters. A small red ring on its top right corner, as a neon tube, is someone live. That it's a favorite, or mine, is only heard by a screen reader: the bar has no sign for it.
 - **What's open and the room I'm in are two marks,** and both can be on one room. Beside what's open, Home too, the bar's own edge is a neon tube, 2 px wide, and its light falls inwards, never outside the bar. The room I'm in has a neon frame, kept apart from its picture by a dark line so it's seen around any colour, and a soft glow around it, both in its picture's colours. Both blink on, as neon does (`Motion.strike`), and go out little by little. A tube's glass has some white in its colour, so it stands out from a picture of the same colour. Only the logo's red has none: it would turn pink (`Colours.glass`).
@@ -177,7 +177,8 @@ Its pieces are the app's own, in `app/ui/room/`. Their sizes are in `RoomSizes`.
 - **What's over a video sits on dark glass** (`Glass`), and leaves soon after the mouse rests. It stays while the keyboard is in use.
 - **Side by side, each is whole in its own shape, and all are as big as they fit** (`tiles.rs`). Every way to put them in rows or in columns, in their order, is tried, and the one with the biggest middle size wins: two are a pile in a wide window, and three or four in a narrow one. Two of one shape are always the same size.
 - **With no small ones, they have the foot of the page too,** and never cover the switch.
-- **A tile glides to its new place** when one comes or goes or another shape stays for half a second (`shapes.rs`), and never because the window changes size.
+- **A tile glides to its new place** when one comes or goes or another shape stays for half a second (`shapes.rs`), and never because the window changes size. While the window's edge is held they keep their rows; let go, they glide to better ones when there are any.
+- **What moves together has one clock.** When the people fold, the streams are told where they'll be at the end and go there at the same pace, and the cloth reads their place in every frame. One that follows an edge on its way starts again in each frame: it comes late, goes too far and turns back.
 - **One that starts comes in squares once the others made room, and one that ends goes in squares before they take its place.** From one to all, the small ones grow from the row to their places.
 - **One let go nowhere goes home** from under the mouse, big or small.
 - **Multiview is the streams I chose, in their order** (`view.rs`), for each room, kept on this PC. Whoever stops keeps their place in it. Until I choose, it's every stream. A click on one of them watches it alone, and the button brings mine back; pressed again, it's everyone, and mine is forgotten.

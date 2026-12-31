@@ -2,7 +2,7 @@
 use crate::{
     addresses::{Addresses, is_this_pc},
     cookies::Cookies,
-    live::Server,
+    live::{Done, Mark, Server},
     now::{Me, Seat},
     room::Code,
     sign_in::Door,
@@ -33,6 +33,9 @@ const LARGEST_ORIGINAL: usize = 64 * 1024 * 1024;
 
 /// A whole photo goes as fast as the person's connection takes it.
 pub(crate) const PHOTO: Duration = Duration::from_secs(90);
+
+/// Goes with each call into a room or out of it.
+const MOVE: &str = "X-Xove-Move";
 
 /// A no that brings no words of its own.
 const NOT_SAID: &str = "Xovê couldn't do this. Try again.";
@@ -185,13 +188,54 @@ impl Api {
         path: &str,
         fill: impl FnOnce(RequestBuilder) -> RequestBuilder,
     ) -> Result<Response, Problem> {
+        answered(self.send(method, path, fill).await?).await
+    }
+
+    async fn send(
+        &self,
+        method: Method,
+        path: &str,
+        fill: impl FnOnce(RequestBuilder) -> RequestBuilder,
+    ) -> Result<reqwest::Result<Response>, Problem> {
         let mut call = self.request(method, path)?.timeout(PATIENCE);
         // The API gives this with `me`, and wants it back: another site's page couldn't read it.
         if let Some(token) = self.cookies.value("XSRF-TOKEN", &self.address) {
             call = call.header("X-XSRF-TOKEN", token);
         }
-        answered(fill(call).send().await).await
+        Ok(fill(call).send().await)
     }
+
+    /// A call that takes me into a room or out of it, and when I moved with it.
+    async fn moves(
+        &self,
+        room: &str,
+        what: &str,
+        body: Option<Value>,
+        mark: &Mark,
+    ) -> Result<Done<Response>, Problem> {
+        let path = format!("/api/rooms/{room}/{what}");
+        let marked = |call: RequestBuilder| {
+            let call = call.header(MOVE, mark.to_string());
+            match &body {
+                Some(body) => call.json(body),
+                None => call,
+            }
+        };
+        let answer = self.send(Method::POST, &path, marked).await?;
+        // An API from before this doesn't say it.
+        let moved = answer.as_ref().ok().and_then(when);
+        match (&answer, moved) {
+            (Ok(no), Some(moved)) if no.status() == StatusCode::PRECONDITION_FAILED => {
+                Ok(Done::Outdated(moved))
+            }
+            _ => Ok(Done::Yes(answered(answer).await?, moved)),
+        }
+    }
+}
+
+/// When I last moved, by the API.
+fn when(answer: &Response) -> Option<u64> {
+    answer.headers().get("X-Xove-Moved")?.to_str().ok()?.parse().ok()
 }
 
 impl Door for Api {
@@ -229,7 +273,7 @@ impl Server for Api {
         self.post("/api/me/confirm", None).await.map(drop)
     }
 
-    fn sign_out(&self, rooms: Vec<Code>) -> impl Future<Output = ()> + Send + 'static {
+    fn sign_out(&self, rooms: Vec<(Code, Mark)>) -> impl Future<Output = ()> + Send + 'static {
         let token = self.cookies.value("XSRF-TOKEN", &self.address);
         let session = self.session();
         // First, so a new sign-in can't be mixed up with this one.
@@ -243,9 +287,9 @@ impl Server for Api {
                 .header("X-XSRF-TOKEN", token);
             Some(call)
         };
-        let exits = rooms
-            .iter()
-            .filter_map(|room| call(&format!("/api/rooms/{room}/exit")));
+        let exits = rooms.iter().filter_map(|(room, mark)| {
+            Some(call(&format!("/api/rooms/{room}/exit"))?.header(MOVE, mark.to_string()))
+        });
         let exits: Vec<_> = exits.map(RequestBuilder::send).collect();
         let ends = call("/api/auth/logout");
         async move {
@@ -281,20 +325,28 @@ impl Server for Api {
         ))
     }
 
-    async fn enter(&self, room: &str, video: Option<&str>) -> Result<Seat, Problem> {
+    async fn enter(&self, room: &str, video: Option<&str>, mark: &Mark) -> Result<Done<Seat>, Problem> {
         let body = video.map(|sid| json!({ "participantSid": sid }));
-        read(self.post(&format!("/api/rooms/{room}/enter"), body).await?).await
+        seat(self.moves(room, "enter", body, mark).await?).await
     }
 
-    async fn accept(&self, room: &str) -> Result<Seat, Problem> {
-        read(self.post(&format!("/api/rooms/{room}/accept"), None).await?).await
+    async fn accept(&self, room: &str, mark: &Mark) -> Result<Done<Seat>, Problem> {
+        seat(self.moves(room, "accept", None, mark).await?).await
     }
 
-    async fn exit(&self, room: &str) -> Result<(), Problem> {
-        self.post(&format!("/api/rooms/{room}/exit"), None)
-            .await
-            .map(drop)
+    async fn exit(&self, room: &str, mark: &Mark) -> Result<Done<()>, Problem> {
+        Ok(match self.moves(room, "exit", None, mark).await? {
+            Done::Yes(_, moved) => Done::Yes((), moved),
+            Done::Outdated(moved) => Done::Outdated(moved),
+        })
     }
+}
+
+async fn seat(done: Done<Response>) -> Result<Done<Seat>, Problem> {
+    Ok(match done {
+        Done::Yes(answer, moved) => Done::Yes(read(answer).await?, moved),
+        Done::Outdated(moved) => Done::Outdated(moved),
+    })
 }
 
 /// The answer when it's a yes; otherwise what went wrong.
@@ -382,12 +434,15 @@ pub(crate) mod tests {
         .await;
         api.use_test_session("copied").unwrap();
         assert_eq!(api.me().await.unwrap().name, "Ana");
+        let mark = Mark::of("this-app", 7, 1000);
+        // An API from before the marks says nothing of them.
+        let waits = Seat::Waiting { place: 2 };
         assert_eq!(
-            api.enter("SOFA", Some("PA_1")).await,
-            Ok(Seat::Waiting { place: 2 })
+            api.enter("SOFA", Some("PA_1"), &mark).await,
+            Ok(Done::Yes(waits, None))
         );
-        assert_eq!(api.accept("SOFA").await, Ok(Seat::In));
-        assert_eq!(api.exit("SOFA").await, Ok(()));
+        assert_eq!(api.accept("SOFA", &mark).await, Ok(Done::Yes(Seat::In, None)));
+        assert_eq!(api.exit("SOFA", &mark).await, Ok(Done::Yes((), None)));
         assert_eq!(api.video_pass("SOFA").await.ok().unwrap().url, "ws://localhost");
 
         let asked = asked.await.unwrap();
@@ -403,6 +458,9 @@ pub(crate) mod tests {
         }
         assert!(asked[0].contains("cookie: xove_session=copied"));
         assert!(asked[1].contains(r#"{"participantsid":"pa_1"}"#));
+        for asked in &asked[1..4] {
+            assert!(asked.contains("x-xove-move: this-app 7 1000\r\n"), "{asked}");
+        }
         for asked in &asked[1..] {
             // The session the API renewed, and its token.
             assert!(
@@ -410,6 +468,29 @@ pub(crate) mod tests {
                 "{asked}"
             );
         }
+    }
+
+    #[tokio::test]
+    async fn the_api_says_when_i_moved_and_that_i_chose_something_newer() {
+        let said = r#"{"title":"Precondition Failed","detail":"You chose something else since."}"#;
+        let (api, _) = api(vec![
+            ("200 OK\r\nX-Xove-Moved: 1001", r#"{"status":"in"}"#),
+            ("204 No Content\r\nX-Xove-Moved: 1002", ""),
+            ("412 Precondition Failed\r\nX-Xove-Moved: 1003", said),
+            ("412 Precondition Failed\r\nX-Xove-Moved: 1003", said),
+            // Not from the API.
+            ("412 Precondition Failed", said),
+        ])
+        .await;
+        let mark = Mark::of("this-app", 1, 0);
+        assert_eq!(
+            api.enter("SOFA", None, &mark).await,
+            Ok(Done::Yes(Seat::In, Some(1001)))
+        );
+        assert_eq!(api.exit("SOFA", &mark).await, Ok(Done::Yes((), Some(1002))));
+        assert_eq!(api.exit("SOFA", &mark).await, Ok(Done::Outdated(1003)));
+        assert_eq!(api.accept("SOFA", &mark).await, Ok(Done::Outdated(1003)));
+        assert!(api.exit("SOFA", &mark).await.is_err());
     }
 
     #[tokio::test]
@@ -449,12 +530,14 @@ pub(crate) mod tests {
         assert_eq!(api.session().as_deref(), Some("mine"));
         api.me().await.unwrap();
         assert_eq!(api.confirm().await, Ok(()));
-        api.sign_out(vec!["SOFA".into()]).await;
+        api.sign_out(vec![("SOFA".into(), Mark::of("this-app", 8, 1000))])
+            .await;
         assert_eq!(api.session(), None, "whatever the answer brings");
 
         let asked = asked.await.unwrap();
         assert!(asked[0].starts_with("post /api/auth/app/session "));
         assert!(asked[0].contains(r#"{"code":"the-code","secret":"the-secret"}"#));
+        assert!(asked[3].contains("x-xove-move: this-app 8 1000\r\n"));
         for (asked, start) in asked[2..].iter().zip([
             "post /api/me/confirm ",
             "post /api/rooms/sofa/exit ",
@@ -477,7 +560,7 @@ pub(crate) mod tests {
             &mut [&"XSRF-TOKEN=xt; Path=/".parse().unwrap()].into_iter(),
             &api.address,
         );
-        let leaving = tokio::spawn(api.sign_out(vec!["SOFA".into()]));
+        let leaving = tokio::spawn(api.sign_out(vec![("SOFA".into(), Mark::of("this-app", 8, 1000))]));
         let mut asked = Vec::new();
         let mut kept = Vec::new();
         while asked.len() < 2 {
@@ -550,7 +633,10 @@ pub(crate) mod tests {
             Problem::NotReached,
             Problem::NotReached,
         ] {
-            assert_eq!(api.accept("SOFA").await, Err(expected));
+            assert_eq!(
+                api.accept("SOFA", &Mark::of("this-app", 1, 0)).await,
+                Err(expected)
+            );
         }
     }
 

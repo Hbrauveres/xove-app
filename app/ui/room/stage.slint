@@ -374,7 +374,14 @@ export component Stage inherits Rectangle {
     // The small one was opened from its button, or folded, with the keyboard.
     private property <bool> unfolds;
     private property <bool> by-keys;
-    private property <TileAt> one: Watching.tile(0, root.width, root.height, 0px, 0px, 0px, Watching.tile-turn);
+    // With the stream that's in it.
+    private property <TileAt> to-one: Watching.tile(0, root.width, root.height, 0px, 0px, 0px, Watching.tile-turn);
+    private property <length> one-x: root.to-one.x;
+    private property <length> one-y: root.to-one.y;
+    private property <length> one-wide: root.to-one.width;
+    private property <length> one-tall: root.to-one.height;
+    animate one-x, one-y, one-wide, one-tall { duration: Watching.glides ? RoomSizes.glides : 0ms; delay: Watching.glides-after; easing: ease-in-out-quad; }
+    private property <TileAt> one: { x: root.one-x, y: root.one-y, width: root.one-wide, height: root.one-tall };
     function wake() {
         root.moved = true;
         rests.restart();
