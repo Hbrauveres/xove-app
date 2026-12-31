@@ -1,5 +1,7 @@
-//! Xovê's screen: capturing a window or a whole screen, encoding it and sending it to a room, as two tracks. The rules of
+//! Xovê's screen and camera: capturing a window, a whole screen or a camera, encoding it and sending it to a room. A screen
+//! goes as two tracks and a camera as one. The rules of
 //! how much and how often are in `core`, in `sharing`.
+pub mod camera;
 mod capture;
 mod card;
 mod encode;
@@ -12,13 +14,16 @@ pub mod testing;
 #[cfg(test)]
 mod tests;
 
+pub use capture::WindowsCameras;
 pub use mirror::{Mirrored, Place};
 pub use sound::recorder::record_if_asked;
 pub use sources::{
-    Photographer, Screen, ScreenId, Small, Source, Window, WindowId, icon, is_seen_on, screens, windows,
+    CameraId, Photographer, Screen, ScreenId, Small, Source, Window, WindowId, icon, is_seen_on, screens,
+    windows,
 };
 
-use anyhow::{Context, Result};
+use anyhow::{Context, Result, anyhow, bail};
+use camera::{Allowed, Cameras, Else, Eye};
 use capture::Capture;
 use card::Card;
 use livekit::{Room, RoomEvent, track::LocalTrack};
@@ -32,13 +37,15 @@ use std::{
     time::Instant,
 };
 use xove_core::{
+    camera::NoCamera,
     press::Press,
     recording::Heard,
+    room::Kind,
     sharing::{Choice, Connection, Ended, Limits, Making, Note, Report},
     sound::Sound,
 };
 
-/// What a press on Share is for: this, with its sound or without it.
+/// What a press on Share is for: this, with its sound or without it. A camera has none.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Shown {
     pub source: Source,
@@ -48,14 +55,15 @@ pub struct Shown {
 /// What a press that opens the picker is for: small pictures of what's there, which stay on this PC.
 pub struct Looking;
 
-/// My screen, while it's shared. Letting go of it stops everything.
+/// My screen or my camera, while it's shared. Letting go of it stops everything.
 ///
 /// It outlives a connection: after a new one, `publish` again. What's shared and how can change without the tracks changing,
 /// so nobody who watches sees it stop.
 pub struct Share {
     common: Arc<Common>,
     main: Arc<Line>,
-    low: Arc<Line>,
+    /// A camera is small already, and has none.
+    low: Option<Arc<Line>>,
     /// While its sound is shared too.
     hearing: Mutex<Option<Hearing>>,
     counted: AtomicU64,
@@ -75,38 +83,87 @@ impl Share {
         making: Making,
     ) -> Result<Self> {
         let source = press.what().source;
-        let (main, low) = (Line::new(Which::Main, limits), Line::new(Which::Low, limits));
         let capture =
             tokio::task::spawn_blocking(move || Capture::start(Arc::new(Card::open()?), source)).await??;
+        let lines = [Which::Main, Which::Low];
+        let asked = Asked {
+            choice,
+            limits,
+            making,
+        };
+        Self::begin(capture, None, &lines, asked)
+    }
+
+    /// Turns the camera on that was pressed for, or the first there is when that one isn't there any more. Nobody gets it
+    /// before `publish`. Letting go of the answer before it comes turns it off again.
+    pub async fn film(
+        press: &Press<Shown>,
+        cameras: Arc<dyn Cameras>,
+        limits: Limits,
+    ) -> Result<Self, NoCamera> {
+        let wanted = Wanted::default();
+        let (still, its) = (wanted.0.clone(), cameras.clone());
+        let failed = |e: anyhow::Error| NoCamera::Failed(format!("{e:#}"));
+        let allowed = Allowed::by(press).ok_or_else(|| failed(anyhow!("it wasn't pressed for a camera")))?;
+        let opened = tokio::task::spawn_blocking(move || {
+            let eye = Eye::open(allowed, its, Else::First, || !still.load(Ordering::Acquire))?;
+            let capture = Card::open().and_then(|card| Capture::of_camera(Arc::new(card), eye));
+            capture.map_err(failed)
+        });
+        let capture = opened.await.map_err(|e| failed(e.into()))??;
+        let asked = Asked {
+            choice: xove_core::camera::SENT,
+            limits,
+            making: Making::default(),
+        };
+        Self::begin(capture, Some(cameras), &[Which::Camera], asked).map_err(failed)
+    }
+
+    fn begin(
+        capture: Capture,
+        cameras: Option<Arc<dyn Cameras>>,
+        lines: &[Which],
+        asked: Asked,
+    ) -> Result<Self> {
+        let lines: Vec<_> = lines
+            .iter()
+            .map(|which| Line::new(*which, asked.limits))
+            .collect();
         let common = Arc::new(Common {
             capture: Mutex::new(Arc::new(capture)),
             comeback: Mutex::default(),
             opening: Mutex::default(),
             wanted: Mutex::default(),
             moved: AtomicBool::new(false),
-            asked: Mutex::new(Asked {
-                choice,
-                limits,
-                making,
-            }),
+            asked: Mutex::new(asked),
             ended: Mutex::new(None),
             notes: Mutex::default(),
             stop: AtomicBool::new(false),
             began: Instant::now(),
+            cameras,
         });
-        for line in [&main, &low] {
+        for line in &lines {
             let (common, line) = (common.clone(), line.clone());
             std::thread::Builder::new()
                 .name("sharing".into())
                 .spawn(move || send::run(&common, &line))?;
         }
+        let mut lines = lines.into_iter();
         Ok(Self {
             common,
-            main,
-            low,
+            main: lines.next().context("it has no track")?,
+            low: lines.next(),
             hearing: Mutex::default(),
             counted: AtomicU64::new(0),
         })
+    }
+
+    fn lines(&self) -> impl Iterator<Item = &Arc<Line>> {
+        std::iter::once(&self.main).chain(&self.low)
+    }
+
+    fn is_camera(&self) -> bool {
+        self.common.cameras.is_some()
     }
 
     /// Sends it to this room, and what the API has to know to show it there.
@@ -114,7 +171,7 @@ impl Share {
         let me = room.local_participant();
         let limits = lock(&self.common.asked).limits;
         self.hear_who_takes_it(room);
-        for line in [&self.main, &self.low] {
+        for line in self.lines() {
             me.publish_track(LocalTrack::Video(line.track()), line.options(limits))
                 .await?;
         }
@@ -130,6 +187,9 @@ impl Share {
     /// nothing else does so again. It never waits. Once it's in a room,
     /// `publish_sound` puts the sound there or takes it out.
     pub fn hear(&self, press: &Press<Shown>) {
+        if self.is_camera() {
+            return;
+        }
         let source = self.source();
         let mut hearing = lock(&self.hearing);
         if press.what().sound.on {
@@ -143,6 +203,10 @@ impl Share {
 
     /// Makes the room as it is here: with the sound while it's recorded, and without it when it isn't or can't be.
     pub async fn publish_sound(&self, room: &Room) -> Result<()> {
+        // The sound that's in the room is my screen's.
+        if self.is_camera() {
+            return Ok(());
+        }
         let me = room.local_participant();
         let sent = me.track_publications().into_values();
         let sent = sent.into_iter().find(|sent| sent.name() == SOUND);
@@ -163,10 +227,10 @@ impl Share {
         Ok(())
     }
 
-    /// Until both tracks were taken once, or the room is over.
+    /// Until each track was taken once, or the room is over.
     fn hear_who_takes_it(&self, room: &Room) {
         let mut events = room.subscribe();
-        let lines = [self.main.clone(), self.low.clone()];
+        let lines: Vec<_> = self.lines().cloned().collect();
         tokio::spawn(async move {
             // After a cut the library sends both again, and the same one can be taken twice.
             while !lines.iter().all(|line| line.is_taken()) {
@@ -196,8 +260,7 @@ impl Share {
 
     /// Nothing more goes, at once. The tracks are still there, until `unpublish`.
     pub fn hush(&self) {
-        self.main.no_track();
-        self.low.no_track();
+        self.lines().for_each(|line| line.no_track());
         if let Some(hearing) = lock(&self.hearing).as_ref() {
             hearing.let_go(false);
         }
@@ -208,7 +271,9 @@ impl Share {
         self.hush();
         let me = room.local_participant();
         for (sid, sent) in me.track_publications() {
-            if [Which::Main.name(), Which::Low.name(), SOUND].contains(&sent.name().as_str()) {
+            let name = sent.name();
+            // My screen and my camera are there each by itself.
+            if self.lines().any(|line| line.name() == name) || (!self.is_camera() && name == SOUND) {
                 // It's gone already when the connection is.
                 let _ = me.unpublish_track(&sid).await;
             }
@@ -223,10 +288,26 @@ impl Share {
         asked.choice = choice;
     }
 
-    /// Another window or screen, in the same tracks. When it can't be captured, the one before stays.
+    /// Another window, screen or camera, in the same tracks. When it can't be captured, the one before stays.
     pub async fn show(&self, press: &Press<Shown>) -> Result<()> {
         let (common, source) = (self.common.clone(), press.what().source);
-        tokio::task::spawn_blocking(move || common.show(source)).await?
+        let allowed = Allowed::by(press);
+        let shown = tokio::task::spawn_blocking(move || match (allowed, common.cameras.clone()) {
+            (Some(allowed), Some(cameras)) => {
+                let eye = Eye::open(allowed, cameras, Else::No, || !common.is_over());
+                common.show_camera(&eye.map_err(|why| anyhow!("{why:?}"))?)
+            }
+            (None, None) => common.show(source),
+            _ => bail!("a screen and a camera are shared each by itself"),
+        });
+        shown.await?
+    }
+
+    /// Turns the camera off now. There's no way to turn it on again: that's another share.
+    pub fn close(&self) {
+        if self.is_camera() {
+            self.common.close_camera();
+        }
     }
 
     /// What's captured. A screen's number can change by itself, when Windows resets the card.
@@ -269,6 +350,9 @@ impl Share {
         let settles = capture.card().lost().is_some()
             || lock(&self.common.comeback).settles(self.common.began.elapsed());
         let (gone, moved) = capture.gone(settles);
+        if let Some(why) = capture.eye().and_then(|eye| eye.over()) {
+            lock(&self.common.ended).get_or_insert(Ended::Camera(why));
+        }
         if gone {
             lock(&self.common.ended).get_or_insert(Ended::Gone);
         }
@@ -278,12 +362,17 @@ impl Share {
         let count = capture.count();
         let before = self.counted.swap(count, Ordering::Relaxed);
         Report {
+            kind: if self.is_camera() {
+                Kind::Camera
+            } else {
+                Kind::Screen
+            },
             making: lock(&self.common.asked).making,
             // Another window counts from the start.
             captured: count.checked_sub(before).unwrap_or(count) as u32,
             picture: capture.picture().as_ref().map_or((0, 0), |picture| picture.size),
             main: self.main.report(),
-            low: self.low.report(),
+            low: self.low.as_ref().map(|low| low.report()).unwrap_or_default(),
             sound: lock(&self.hearing).as_ref().map_or(Heard::Not, Hearing::state),
             notes: std::mem::take(&mut *lock(&self.common.notes)),
             ended: lock(&self.common.ended).clone(),
@@ -293,6 +382,16 @@ impl Share {
 
 impl Drop for Share {
     fn drop(&mut self) {
-        self.common.stop.store(true, Ordering::Release);
+        self.common.close_camera();
+    }
+}
+
+/// Says that it isn't wanted any more once it's let go of.
+#[derive(Default)]
+struct Wanted(Arc<AtomicBool>);
+
+impl Drop for Wanted {
+    fn drop(&mut self) {
+        self.0.store(true, Ordering::Release);
     }
 }

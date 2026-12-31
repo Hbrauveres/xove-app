@@ -1,5 +1,6 @@
-//! One of the two tracks: a thread that takes the newest picture at its own pace, has it encoded and sends it.
+//! One track: a thread that takes the newest picture at its own pace, has it encoded and sends it.
 use crate::{
+    camera::{Cameras, Eye},
     capture::Capture,
     card::{Card, For, Scaler},
     encode::{self, Encoder, Frame},
@@ -8,7 +9,7 @@ use crate::{
 use anyhow::{Context, Result, bail, ensure};
 use livekit::{
     options::{TrackPublishOptions, VideoCodec, VideoEncoderBackend, VideoEncoding},
-    track::LocalVideoTrack,
+    track::{LocalVideoTrack, TrackSource},
     webrtc::{
         video_frame::{EncodedFrameType, EncodedVideoCodec, EncodedVideoFrame},
         video_source::{RtcVideoSource, VideoResolution, native::NativeVideoSource},
@@ -25,9 +26,12 @@ use windows::Win32::{
     Graphics::{Direct3D11::ID3D11Texture2D, Dxgi::Common::DXGI_FORMAT_NV12},
     System::Threading::{GetCurrentThread, SetThreadPriority, THREAD_PRIORITY_ABOVE_NORMAL},
 };
-use xove_core::sharing::{
-    Budget, Choice, Comeback, Copy, Ended, GivesUp, Health, LOW, Limits, MAIN, Making, Note, Pace, Reopens,
-    Rhythm, Sent,
+use xove_core::{
+    camera::CAMERA,
+    sharing::{
+        Budget, Choice, Comeback, Copy, Ended, GivesUp, Health, LOW, Limits, MAIN, Making, Note, Pace,
+        Reopens, Rhythm, Sent,
+    },
 };
 
 /// How often it looks for a new picture or a frame that's done. A picture waits at most this long.
@@ -55,6 +59,8 @@ pub struct Common {
     pub notes: Mutex<Vec<Note>>,
     pub stop: AtomicBool,
     pub began: Instant,
+    /// Where another one comes from, when it's a camera.
+    pub cameras: Option<Arc<dyn Cameras>>,
 }
 
 #[derive(Clone, Copy, PartialEq, Eq)]
@@ -93,7 +99,7 @@ impl Common {
         asked.making = to;
     }
 
-    fn is_over(&self) -> bool {
+    pub fn is_over(&self) -> bool {
         self.stop.load(Ordering::Acquire) || lock(&self.ended).is_some()
     }
 
@@ -151,6 +157,45 @@ impl Common {
         bail!("it isn't shared any more")
     }
 
+    /// Another camera, from now on. The one before closes.
+    pub fn show_camera(&self, eye: &Arc<Eye>) -> Result<()> {
+        while !self.is_over() {
+            let card = lock(&self.capture).card().clone();
+            if let Some(why) = card.lost() {
+                self.come_back(&card, why);
+                continue;
+            }
+            let new = Capture::of_camera(card.clone(), eye.clone());
+            if card.lost().is_some() {
+                continue;
+            }
+            let new = Arc::new(new?);
+            let old = {
+                let mut capture = lock(&self.capture);
+                // Asked with the lock held, as `close_camera` waits for it: none is left on after that one.
+                if self.is_over() {
+                    break;
+                }
+                std::mem::replace(&mut *capture, new)
+            };
+            // Whoever still draws its last picture doesn't keep it on.
+            if let Some(old) = old.eye() {
+                old.close();
+            }
+            return Ok(());
+        }
+        bail!("it isn't shared any more")
+    }
+
+    /// It's over: the camera's light goes off now, and not when the threads that use its pictures have noticed.
+    pub fn close_camera(&self) {
+        self.stop.store(true, Ordering::Release);
+        let capture = lock(&self.capture).clone();
+        if let Some(eye) = capture.eye() {
+            eye.close();
+        }
+    }
+
     /// Windows took the card away. Opens it again, and what's captured with it: once, whoever asks first.
     fn come_back(&self, gone: &Arc<Card>, why: String) {
         let _alone = lock(&self.opening);
@@ -197,6 +242,14 @@ impl Common {
         let card = Arc::new(Card::open()?);
         ensure!(!card.software || gone.software, "only the processor draws yet");
         let before = lock(&self.capture).clone();
+        if let Some(eye) = before.eye() {
+            // It stayed on, and has a picture already.
+            let new = Capture::of_camera(card.clone(), eye.clone())?;
+            if let Some(why) = card.lost() {
+                bail!("it went again ({why})");
+            }
+            return Ok(new);
+        }
         let same = before.source_now();
         let wanted = lock(&self.wanted).as_ref().and_then(Chosen::now);
         let other = wanted.and_then(|source| Capture::start(card.clone(), source).ok());
@@ -219,6 +272,7 @@ impl Common {
 pub enum Which {
     Main,
     Low,
+    Camera,
 }
 
 impl Which {
@@ -226,19 +280,25 @@ impl Which {
         match self {
             Self::Main => MAIN,
             Self::Low => LOW,
+            Self::Camera => CAMERA,
         }
     }
 
     fn copy(self, choice: Choice, limits: Limits) -> Copy {
         match self {
-            Self::Main => choice.main(limits),
+            Self::Main | Self::Camera => choice.main(limits),
             Self::Low => choice.low(limits),
         }
     }
 
     /// The most it may ever be, whatever is chosen later: a track says it once.
     fn most(self, limits: Limits) -> Copy {
-        self.copy(Choice::default(), limits)
+        let most = if self == Self::Camera {
+            xove_core::camera::SENT
+        } else {
+            Choice::default()
+        };
+        self.copy(most, limits)
     }
 }
 
@@ -286,7 +346,11 @@ impl Line {
     pub fn options(&self, limits: Limits) -> TrackPublishOptions {
         let most = self.which.most(limits);
         TrackPublishOptions {
-            source: livekit::track::TrackSource::Screenshare,
+            source: if self.which == Which::Camera {
+                TrackSource::Camera
+            } else {
+                TrackSource::Screenshare
+            },
             video_codec: VideoCodec::H264,
             video_encoder: VideoEncoderBackend::PreEncoded,
             simulcast: false,

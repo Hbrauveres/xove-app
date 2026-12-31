@@ -22,7 +22,7 @@ use windows::{
 pub const CORNERS: [[u8; 3]; 4] = [[200, 40, 40], [40, 180, 60], [50, 70, 210], [220, 200, 60]];
 /// The number of the picture, as squares across the middle: white is 1. The rest of the middle is grey.
 pub const BITS: u32 = 12;
-const GREY: [u8; 3] = [128, 128, 128];
+pub const GREY: [u8; 3] = [128, 128, 128];
 
 pub struct TestWindow {
     pub id: WindowId,

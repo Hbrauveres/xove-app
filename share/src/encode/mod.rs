@@ -1,7 +1,7 @@
 //! H.264, as each way of making it: AMD's interface, Windows' for any card, and the processor.
 mod amd;
 mod processor;
-mod windows;
+pub(crate) mod windows;
 
 use crate::card::Card;
 use ::windows::Win32::Graphics::Direct3D11::ID3D11Texture2D;
