@@ -452,7 +452,9 @@ export component PeopleColumn inherits Rectangle {
         Way.go();
     }
 
-    width: (root.folded ? RoomSizes.folded : RoomSizes.column) * root.part;
+    // As wide as it will be, while it's on its way there.
+    out property <length> goes-to: (root.folded ? RoomSizes.folded : RoomSizes.column) * root.part;
+    width: root.goes-to;
     clip: true;
     accessible-role: groupbox;
     accessible-label: @tr("People in {}", root.name);

@@ -24,7 +24,8 @@ struct Page {
     fades: f32,
     // How many streams there are.
     many: f32,
-    spare: f32,
+    // A square of the cloth, in whole pixels.
+    side: f32,
     // The bar, which a wave between two pages leaves alone, as `quiet` is written, and the wave's two colours.
     bar: vec4f,
     one: vec4f,
@@ -75,7 +76,8 @@ const BRIGHTEST = 1.25;
 
 @fragment
 fn paint_folds(@builtin(position) cell: vec4f) -> @location(0) vec4f {
-    let at = cell.xy * side_of(8.0) / page.scale;
+    // The same folds whatever the window's size: a bigger one shows more of them.
+    let at = cell.xy * 8.0;
     let light = clamp(cloth(at, page.time) / BRIGHTEST, 0.0, 1.0) * 255.0;
     return vec4f(floor(light) / 255.0, fract(light), cloth_grey_at(at, page.time), 1.0);
 }
@@ -103,7 +105,7 @@ fn light_of(stream: i32, at: vec2f) -> vec3f {
 
 @fragment
 fn paint_cloth(@builtin(position) place: vec4f) -> @location(0) vec4f {
-    let side = side_of(8.0);
+    let side = page.side;
     let cell = floor(place.xy / side);
     let at = (cell + 0.5) * side / page.scale;
     let folds = textureLoad(before, vec2i(cell), 0);
