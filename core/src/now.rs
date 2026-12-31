@@ -269,7 +269,7 @@ impl Now {
                     self.room = inside.view;
                 }
             }
-            Event::Seat { room, seat } => self.stand(&room, seat),
+            Event::Seat { room, seat, .. } => self.stand(&room, seat),
             Event::MyRoom(room) => match self.rooms.iter_mut().find(|mine| mine.code == room.code) {
                 Some(mine) => *mine = room,
                 None => self.rooms.push(room),

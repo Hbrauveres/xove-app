@@ -18,6 +18,10 @@ pub enum Event {
     Seat {
         room: Code,
         seat: Seat,
+        /// When I last moved, by the API. None from an API that doesn't say it.
+        moved: Option<u64>,
+        /// Which of my Xovês did that, by its marks. None for one that doesn't mark what it asks.
+        by: Option<String>,
     },
     /// A room I'm in, as it is now, or one I just came into.
     MyRoom(MyRoom),
@@ -59,6 +63,15 @@ pub struct Snapshot {
     pub rooms: Option<Vec<MyRoom>>,
     /// The room I went into, or none.
     pub inside: Option<Inside>,
+    /// When I last went into or out of a room, by the API's count. None from an API that doesn't say it.
+    #[serde(default)]
+    pub moved: Option<u64>,
+    /// Which of my Xovês did that.
+    #[serde(default)]
+    pub by: Option<String>,
+    /// When the API started: it knows nothing of what I chose before.
+    #[serde(default)]
+    pub started: u64,
 }
 
 #[derive(Clone, Debug, PartialEq, Deserialize)]
@@ -136,10 +149,23 @@ pub fn read(name: &str, data: &str) -> Result<Option<Event>, Unreadable> {
             return Ok(Some(Event::Snapshot(Box::new(whole))));
         }
         "seat.updated" => {
-            let room = json(data).map(|of: Of<Code>| of.room);
-            return Ok(room
-                .zip(json(data))
-                .map(|(room, seat)| Event::Seat { room, seat }));
+            #[derive(Deserialize)]
+            struct Place {
+                room: Code,
+                #[serde(default)]
+                moved: Option<u64>,
+                #[serde(default)]
+                by: Option<String>,
+            }
+            let (place, seat) = (json(data), json(data));
+            return Ok(place
+                .zip(seat)
+                .map(|(Place { room, moved, by }, seat)| Event::Seat {
+                    room,
+                    seat,
+                    moved,
+                    by,
+                }));
         }
         "room.updated" => return Ok(json(data).map(|of: Of<MyRoom>| Event::MyRoom(of.room))),
         "room.gone" => return Ok(json(data).map(|w: Who| Event::RoomGone(w.code))),
