@@ -35,6 +35,8 @@ struct Person {
     doubt: Option<Instant>,
     /// The room wanted before that news. Moved back into it at once, it's as if nothing was said.
     doubted: Option<String>,
+    /// The API orders what's asked of it, and says when I moved.
+    marks: bool,
     /// Nobody here could tell which of two is right. Either is fair, until the next quiet time.
     unsure: bool,
 }
@@ -106,6 +108,18 @@ impl Person {
 
     /// Read here: another Xovê of theirs went there, or out.
     fn hears(&mut self, at: Option<&str>, still: bool) {
+        if self.marks {
+            // What's old is told apart, so nothing waits and nothing is in doubt.
+            if still && !self.confirmed && at.is_none() {
+                // Out of everywhere, where they were is as good as before.
+            } else if still && !self.confirmed {
+                // What's asked for here counts, and not where they were.
+                self.back = self.back.take().filter(|(back, _)| at == Some(back));
+            } else if still && self.wants.as_deref() != at {
+                self.is_elsewhere();
+            }
+            return;
+        }
         self.unsure |= self.went_back == Some(Instant::now());
         self.unsure |= self.in_doubt() && at.is_some() && self.doubted.as_deref() == at;
         if self.wants.is_none() || self.wants.as_deref() == at {
@@ -137,12 +151,60 @@ enum Call {
     Exit,
 }
 
+/// Which calls the API does, by their marks: the same rules as xove-api's `Moves`. It knows nothing from before it started.
+#[derive(Default)]
+struct Order {
+    started: u64,
+    moved: u64,
+    /// The word of the app here, once it asked for something.
+    me: String,
+    mine: bool,
+    went_in: u64,
+    mine_went_in: bool,
+    /// My newest number, and the newest that went in.
+    any: u64,
+    into: u64,
+}
+
+impl Order {
+    fn takes(&self, call: Call, mark: &Mark) -> bool {
+        if call == Call::Exit {
+            mark.number >= self.into && (self.mine_went_in || mark.seen >= self.went_in)
+        } else {
+            mark.number > self.any && mark.seen >= self.started && (self.mine || mark.seen >= self.moved)
+        }
+    }
+
+    fn took(&mut self, call: Call, mark: &Mark) {
+        self.me = mark.app.to_string();
+        self.any = self.any.max(mark.number);
+        if call != Call::Exit {
+            self.into = self.into.max(mark.number);
+        }
+    }
+
+    fn by(&self) -> &str {
+        if self.mine { &self.me } else { "another-app" }
+    }
+
+    fn moves(&mut self, at: u64, mine: bool, goes_in: bool) {
+        (self.moved, self.mine) = (at, mine);
+        if goes_in {
+            (self.went_in, self.mine_went_in) = (at, mine);
+        }
+    }
+}
+
 /// An API that really has one seat for me at a time.
 #[derive(Clone)]
 struct Seats(Arc<Mutex<Inside>>);
 
 struct Inside {
     random: u64,
+    /// None: an API from before the marks.
+    order: Option<Order>,
+    /// It only goes up, also when it starts again.
+    clock: u64,
     at: Option<(String, &'static str)>,
     /// The seat another Xovê of mine asked for, or took over. Only it, or a press here, may end it.
     theirs: Option<String>,
@@ -161,8 +223,12 @@ struct Inside {
     /// The last of those that was read here.
     read: u32,
     moves_before_mine: u32,
+    /// The same, of the last call that moved me and was answered: with the marks, older news says nothing here.
+    moves_answered: u32,
     /// My video was taken over during this call.
     taken_over: Option<String>,
+    /// The same, until that one goes elsewhere.
+    took_over: Option<String>,
     /// The last accept had no answer yet.
     accepting: bool,
     /// The last call that happened to. Given up on, what it does later is for either of us.
@@ -224,6 +290,9 @@ impl Inside {
 
     /// A call given up on looks the same as this move, and what it did is put right.
     fn may_be_undone(&mut self, at: Option<&str>) {
+        if self.order.is_some() {
+            return;
+        }
         let wants = self.person.wants.clone();
         self.person.unsure |= self.accepting || self.explains(Call::Accept, wants.as_deref());
         self.person.unsure |= match at {
@@ -237,13 +306,23 @@ impl Inside {
         let room = to.map(|(room, _)| room);
         self.may_be_undone(room);
         self.theirs = room.map(str::to_owned);
+        self.took_over = None;
         self.moves += 1;
+        self.is_a_move(false, to.is_some());
         self.goes_as(to, &format!(r#","move":"{}""#, self.moves));
     }
 
     fn goes(&mut self, to: Option<(&str, &'static str)>) {
         self.moves_before_mine = self.moves;
+        self.is_a_move(true, to.is_some());
         self.goes_as(to, "");
+    }
+
+    fn is_a_move(&mut self, mine: bool, goes_in: bool) {
+        self.clock += 1;
+        if let Some(order) = &mut self.order {
+            order.moves(self.clock, mine, goes_in);
+        }
     }
 
     fn goes_as(&mut self, to: Option<(&str, &'static str)>, by: &str) {
@@ -254,12 +333,17 @@ impl Inside {
         self.at = to.map(|(room, seat)| (room.to_owned(), seat));
         self.log.push(format!("        now at {to:?}"));
         let Some(line) = &self.line else { return };
+        let moved = self.order.as_ref();
+        let moved = moved.map_or(String::new(), |order| {
+            format!(r#","moved":{},"by":"{}""#, order.moved, order.by())
+        });
         if let Some((room, _)) = left {
             let by = if self.at.is_none() { by } else { "" };
-            seat(line, &room, &format!(r#""status":"out"{by}"#));
+            seat(line, &room, &format!(r#""status":"out"{by}{moved}"#));
         }
         if let Some((room, status)) = &self.at {
-            seat(line, room, &format!("{}{by}", status.trim_matches(['{', '}'])));
+            let status = status.trim_matches(['{', '}']);
+            seat(line, room, &format!("{status}{by}{moved}"));
         }
     }
 
@@ -280,9 +364,10 @@ impl Inside {
             let at = of.filter(|_| !said.contains(r#""status":"out""#));
             self.note(format!("read: another is at {at:?}"));
             // Older than what was asked for here, it's over.
-            let still = moved
-                .parse()
-                .is_ok_and(|moved: u32| moved > self.moves_before_mine);
+            let still = moved.parse().is_ok_and(|moved: u32| match self.order {
+                Some(_) => moved > self.moves_answered,
+                None => moved > self.moves_before_mine,
+            });
             self.read = moved.parse().unwrap();
             self.may_be_undone(at);
             if still
@@ -302,14 +387,39 @@ impl Inside {
         }
     }
 
+    /// Back in the room before, it's asked for again when another one may have me by now. Until the
+    /// answer it's what I ask for here, and not only where I am.
+    fn goes_back_by_asking(&mut self) {
+        if self.order.is_some() {
+            let wants = self.person.wants.as_deref();
+            let another = |room: &String| Some(room.as_str()) != wants;
+            self.person.confirmed &= !self.owed.iter().any(another);
+        }
+    }
+
     /// It may have chosen a room I gave up on here.
     fn steps_back(&mut self, at: Option<&str>) {
         self.given_up.retain(|(_, of, _)| Some(of.as_str()) != at);
         self.owed.clear();
     }
 
+    /// As it arrives. None: older than what I chose since, and nothing is done.
+    fn takes(&mut self, call: Call, room: &str, mark: &Mark) -> Option<Result<Seat, Problem>> {
+        if let Some(order) = &mut self.order {
+            if !order.takes(call, mark) {
+                order.any = order.any.max(mark.number);
+                return None;
+            }
+            order.took(call, mark);
+        }
+        Some(self.does(call, room))
+    }
+
     /// Long after I gave up on it.
-    fn does_late(&mut self, call: Call, room: &str, number: u32) -> bool {
+    fn does_late(&mut self, call: Call, room: &str, number: u32, mark: &Mark) -> bool {
+        if self.order.is_some() {
+            return self.takes(call, room, mark).is_some_and(|done| done.is_ok());
+        }
         let there = self.at.as_ref().is_some_and(|(at, _)| at == room);
         if there == (call != Call::Exit) {
             // It changes nothing.
@@ -376,7 +486,10 @@ impl Inside {
             Call::Accept => no("No seat is held for you"),
             Call::Exit => {
                 if there.is_some() {
-                    if self.owed.contains(room) || self.owed_exit.as_deref() == Some(room) {
+                    // With the marks, one pressed before my other one went in never comes this far.
+                    if self.order.is_none()
+                        && (self.owed.contains(room) || self.owed_exit.as_deref() == Some(room))
+                    {
                         self.theirs = None;
                     }
                     self.goes(None);
@@ -403,7 +516,7 @@ impl Seats {
         then(&mut self.0.lock().unwrap())
     }
 
-    async fn call(&self, call: Call, room: &str) -> Result<Seat, Problem> {
+    async fn call(&self, call: Call, room: &str, mark: &Mark) -> Result<Done<Seat>, Problem> {
         let what = format!("{call:?} {room}").to_lowercase();
         let (began, there, back, fate, long, number) = self.with(|api| {
             api.note(&what);
@@ -430,18 +543,24 @@ impl Seats {
                 0 => Err("lost on its way there"),
                 2 => {
                     // Given up on here, and done there long after.
-                    let (api, room, what) = (self.clone(), room.to_owned(), what.clone());
+                    let (api, room, what, mark) = (self.clone(), room.to_owned(), what.clone(), mark.clone());
                     let later = 500 + self.with(|api| api.any(40_000));
                     tokio::spawn(BEGAN.scope(began, async move {
                         after(later, 0).await;
                         api.with(|api| {
-                            let done = api.does_late(call, &room, number);
+                            let done = api.does_late(call, &room, number, &mark);
                             api.note(format!("{what}: done now, {done}"));
                         });
                     }));
                     Err("given up on")
                 }
-                _ => Ok(self.with(|api| api.does(call, room))),
+                _ => Ok(self.with(|api| {
+                    let done = api.takes(call, room, mark);
+                    let moved = api.order.as_ref().map(|order| order.moved.max(order.started));
+                    // Up to the last one that was mine, whatever is told later is older than it.
+                    let mine = api.order.as_ref().is_some_and(|order| order.mine);
+                    (done, moved, mine.then_some(api.moves))
+                })),
             };
             after(back, 0).await;
             let answer = if fate == 1 {
@@ -459,10 +578,14 @@ impl Seats {
             api.flying -= 1;
             let word = match &answer {
                 Err(lost) => *lost,
-                Ok(Ok(_)) => "yes",
-                Ok(Err(_)) => "no",
+                Ok((None, ..)) => "too old",
+                Ok((Some(Ok(_)), ..)) => "yes",
+                Ok((Some(Err(_)), ..)) => "no",
             };
             api.note(format!("{what}: {word}"));
+            if let Ok((Some(Ok(_)), _, Some(moves))) = &answer {
+                api.moves_answered = *moves;
+            }
             api.person.unsure |= api.person.in_doubt();
             let taken = api.taken_in == Some((api.calls, room.to_owned()));
             if answer.is_err() && !taken {
@@ -475,11 +598,12 @@ impl Seats {
             if answer.is_ok() {
                 api.accepting = false;
             }
-            if answer.is_ok() && call == Call::Exit {
+            let refused = matches!(answer, Ok((Some(Err(_)), ..))) && api.order.is_some();
+            if answer.is_ok() && (call == Call::Exit || (call == Call::Enter && refused)) {
                 api.owed.remove(room);
             }
             match &answer {
-                Ok(Ok(_)) if call != Call::Exit => {
+                Ok((Some(Ok(_)), ..)) if call != Call::Exit => {
                     if api.taken_in.as_ref().is_none_or(|(call, _)| *call != api.calls) {
                         api.owed.clear();
                     }
@@ -491,11 +615,15 @@ impl Seats {
                     }
                     api.person.is_let_in(room);
                 }
-                Ok(Err(_)) if call == Call::Enter => api.person.has_no_place_in(room),
+                Ok((Some(Err(_)), ..)) if call == Call::Enter => api.person.has_no_place_in(room),
                 _ => {}
             }
         });
-        answer.unwrap_or(Err(Problem::NotReached))
+        match answer {
+            Err(_) => Err(Problem::NotReached),
+            Ok((None, moved, _)) => Ok(Done::Outdated(moved.unwrap_or_default())),
+            Ok((Some(done), moved, _)) => done.map(|seat| Done::Yes(seat, moved)),
+        }
     }
 
     fn cut(&self) {
@@ -518,7 +646,24 @@ impl Server for Seats {
         self.with(|api| {
             let at = api.at.clone();
             let room = at.as_ref().map(|(room, _)| room.as_str());
-            in_room(&line, 1, room, at.as_ref().map_or("null", |(_, seat)| *seat));
+            let moved = api
+                .order
+                .as_ref()
+                .map(|order| (order.moved, order.started, order.by()));
+            picture_of(
+                &line,
+                1,
+                room,
+                at.as_ref().map_or("null", |(_, seat)| *seat),
+                moved,
+            );
+            if room.is_none()
+                && api.moves > api.read
+                && api.order.as_ref().is_some_and(|order| order.moved > 0)
+            {
+                // Out by my other one, and not because the API started again.
+                api.person.hears(None, true);
+            }
             api.read = api.moves;
             // The same when this says it.
             api.person.unsure |= room.is_none() && api.person.in_doubt();
@@ -534,7 +679,7 @@ impl Server for Seats {
                     if api.person.confirmed && api.person.wants.is_some() {
                         api.steps_back(Some(room));
                     }
-                    api.person.unsure |= api.pressed;
+                    api.person.unsure |= api.pressed && api.order.is_none();
                     api.person.hears(Some(room), true);
                 }
             }
@@ -550,19 +695,22 @@ impl Server for Seats {
             said
         })))
     }
-    async fn enter(&self, room: &str, _: Option<&str>) -> Result<Seat, Problem> {
-        self.call(Call::Enter, room).await
+    async fn enter(&self, room: &str, _: Option<&str>, mark: &Mark) -> Result<Done<Seat>, Problem> {
+        self.call(Call::Enter, room, mark).await
     }
-    async fn accept(&self, room: &str) -> Result<Seat, Problem> {
-        self.call(Call::Accept, room).await
+    async fn accept(&self, room: &str, mark: &Mark) -> Result<Done<Seat>, Problem> {
+        self.call(Call::Accept, room, mark).await
     }
-    async fn exit(&self, room: &str) -> Result<(), Problem> {
-        self.call(Call::Exit, room).await.map(|_| ())
+    async fn exit(&self, room: &str, mark: &Mark) -> Result<Done<()>, Problem> {
+        Ok(match self.call(Call::Exit, room, mark).await? {
+            Done::Yes(_, moved) => Done::Yes((), moved),
+            Done::Outdated(moved) => Done::Outdated(moved),
+        })
     }
     async fn confirm(&self) -> Result<(), Problem> {
         Ok(())
     }
-    fn sign_out(&self, _: Vec<Code>) -> impl Future<Output = ()> + Send + 'static {
+    fn sign_out(&self, _: Vec<(Code, Mark)>) -> impl Future<Output = ()> + Send + 'static {
         std::future::ready(())
     }
     fn session(&self) -> Option<String> {
@@ -644,11 +792,16 @@ impl Evening {
             // Cancelling what already got its no does nothing.
             let leaves =
                 press == Press::GoOut || (press == Press::TakeBack && seen.wants.as_deref() == Some(page));
-            if leaves {
+            let shown = seen.at.as_deref() == Some(page);
+            let was_there = api.person.mine && api.person.wants.as_deref() == Some(page);
+            // One that was never asked for has nothing to be told.
+            if leaves && (api.order.is_none() || shown || was_there) {
                 api.owed.insert(page.to_owned());
             }
-            let shown = seen.at.as_deref() == Some(page);
-            if shown && leaves && api.read == api.moves && api.theirs.as_deref() == Some(page) {
+            // The one that took over here is known of, whatever is still to be read.
+            let known =
+                api.read == api.moves || (api.order.is_some() && api.took_over.as_deref() == Some(page));
+            if shown && leaves && known && api.theirs.as_deref() == Some(page) {
                 (api.theirs, api.taken_over) = (None, None);
             }
             // Its page shows it, answered or not.
@@ -665,10 +818,19 @@ impl Evening {
                     // Its page shows me in it already.
                     api.person.mine |= there;
                     api.person.confirmed |= there;
+                    if moves_on {
+                        api.goes_back_by_asking();
+                    }
                 }
                 Press::Accept => api.person.accepts(page),
                 Press::GoOut => api.person.goes_out(page, there),
-                Press::TakeBack => api.person.takes_back(page),
+                Press::TakeBack => {
+                    let still_asked = api.person.wants.as_deref() == Some(page);
+                    api.person.takes_back(page);
+                    if still_asked {
+                        api.goes_back_by_asking();
+                    }
+                }
             }
         });
         match press {
@@ -729,6 +891,7 @@ impl Evening {
                     wants: now.wants.as_ref().map(ToString::to_string),
                     mine: true,
                     confirmed: true,
+                    marks: api.order.is_some(),
                     ..Person::default()
                 };
                 let at = api.at.as_ref().map(|(at, _)| at.clone());
@@ -778,6 +941,12 @@ impl Evening {
                 api.with(|api| {
                     // It starts again and knows no seats; someone else may have taken mine by the time I ask.
                     (api.at, api.theirs) = (None, None);
+                    api.clock += 1;
+                    let started = api.clock;
+                    api.order = api.order.take().map(|_| Order {
+                        started,
+                        ..Order::default()
+                    });
                     if api.any(2) == 0 {
                         api.full.insert(SOFA);
                     }
@@ -833,9 +1002,11 @@ impl Evening {
                 let (_, seat) = there.unwrap_or((String::new(), IN));
                 api.theirs = Some(seated.to_string());
                 api.moves_before_mine = api.moves;
+                api.is_a_move(false, true);
                 api.goes_as(Some((&seated, seat)), "");
                 api.steps_back(Some(&seated));
                 api.taken_over = Some(seated.to_string());
+                api.took_over = api.taken_over.clone();
                 api.taken_in = Some((api.calls, seated.to_string()));
                 api.person.is_elsewhere();
                 return Some(seated);
@@ -861,10 +1032,12 @@ impl Evening {
 }
 
 /// How many quiet times it had, and in how many of them it couldn't be told where I should be.
-async fn one_evening(number: u64) -> (u32, u32) {
+async fn one_evening(number: u64, marks: bool) -> (u32, u32) {
     let began = Instant::now();
     let api = Seats(Arc::new(Mutex::new(Inside {
         random: (number + 1).wrapping_mul(0x9E37_79B9_7F4A_7C15),
+        order: marks.then(Order::default),
+        clock: 1000,
         at: None,
         theirs: None,
         given_up: vec![],
@@ -875,7 +1048,9 @@ async fn one_evening(number: u64) -> (u32, u32) {
         moves: 0,
         read: 0,
         moves_before_mine: 0,
+        moves_answered: 0,
         taken_over: None,
+        took_over: None,
         accepting: false,
         taken_in: None,
         pressed: false,
@@ -889,7 +1064,10 @@ async fn one_evening(number: u64) -> (u32, u32) {
         flying: 0,
         calls: 0,
         unheard: vec![],
-        person: Person::default(),
+        person: Person {
+            marks,
+            ..Person::default()
+        },
         log: vec![],
         began,
     })));
@@ -954,13 +1132,25 @@ async fn one_evening(number: u64) -> (u32, u32) {
 }
 
 #[tokio::test(start_paused = true)]
-async fn whatever_is_pressed_im_where_i_asked_to_be() {
+async fn whatever_is_pressed_im_where_i_asked_to_be_also_with_an_api_from_before_the_marks() {
     let (mut quiets, mut unsures) = (0, 0);
     for evening in 0..500 {
-        let (all, unsure) = one_evening(evening).await;
+        let (all, unsure) = one_evening(evening, false).await;
         (quiets, unsures) = (quiets + all, unsures + unsure);
     }
     // One that excuses everything proves nothing.
     println!("couldn't be told: {unsures} of {quiets}");
     assert!(unsures * 8 < quiets, "couldn't be told: {unsures} of {quiets}");
+}
+
+/// The API orders the calls and says when I moved, so there's always one right answer.
+#[tokio::test(start_paused = true)]
+async fn with_the_marks_im_always_where_i_asked_to_be() {
+    let (mut quiets, mut unsures) = (0, 0);
+    for evening in 0..500 {
+        let (all, unsure) = one_evening(evening, true).await;
+        (quiets, unsures) = (quiets + all, unsures + unsure);
+    }
+    println!("couldn't be told: {unsures} of {quiets}");
+    assert_eq!(unsures, 0, "couldn't be told, of {quiets}");
 }
