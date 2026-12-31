@@ -663,6 +663,38 @@ fn it_can_be_turned_around_at_any_moment_and_nothing_stays_behind() {
 }
 
 #[test]
+fn one_thats_still_coming_goes_out_too() {
+    let Some((room, over, _)) = moving() else { return };
+    press(&room.window, "Watch Rafa's screen");
+    draws(&room, 60);
+    press(&room.window, POPS);
+    draws(&room, 1500);
+    let moving = over.pip().get_moving();
+    assert!(is_there(&moving) && moving.squares.size().width == 0);
+}
+
+#[test]
+fn the_rooms_small_ones_stay_as_they_are_while_it_goes_and_comes() {
+    let Some((room, over, _)) = moving() else { return };
+    let still = |when: &str| {
+        let small = Watching::get(&room.window).get_small_moving();
+        assert!(small.row_count() > 0, "{when}");
+        for one in small.iter() {
+            assert!(is_there(&one) && one.squares.size().width == 0, "{when}");
+        }
+    };
+    still("before");
+    press(&room.window, POPS);
+    draws(&room, 60);
+    still("on its way");
+    draws(&room, 1000);
+    assert!(is_out(&over));
+    press(&room.window, EXIT);
+    draws(&room, 60);
+    still("on its way back");
+}
+
+#[test]
 fn choosing_another_while_its_out_is_the_ripple() {
     let Some((room, over, _)) = moving() else { return };
     press(&room.window, POPS);

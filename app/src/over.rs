@@ -186,6 +186,11 @@ impl Over {
         self.window.show().is_ok()
     }
 
+    /// Whether its screens are the real ones, as Xovê's window is.
+    pub fn is_real(&self) -> bool {
+        matches!(self.desk, Desk::Windows)
+    }
+
     pub fn pip(&self) -> Pip<'_> {
         Pip::get(&self.window)
     }

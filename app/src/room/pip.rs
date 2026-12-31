@@ -160,7 +160,11 @@ fn keep(pip: &Pip, now: Kept) {
 
 /// Xovê's window on the screens, and the screen it's on, also while it's in the taskbar.
 fn screen_of(window: &AppWindow, over: &Over) -> Option<Screen> {
-    let frame = window.window().with_winit_window(Frame::of).flatten();
+    let frame = window
+        .window()
+        .with_winit_window(Frame::of)
+        .flatten()
+        .filter(|_| over.is_real());
     if let Some(frame) = frame {
         return frame.screen();
     }
@@ -612,7 +616,10 @@ impl Inside {
         models.pip_row_moving.set_vec(vec![]);
         for (row, moving) in models.small.iter().zip(models.small_moving.iter()) {
             if let Some(one) = super::which(&row.id) {
-                screen.carries(&Spot::new(&one, At::Small), Spot::new(&one, At::PipRow));
+                // The room's own row stays while its page does.
+                if !page_shows {
+                    screen.carries(&Spot::new(&one, At::Small), Spot::new(&one, At::PipRow));
+                }
                 models.pip_row.push(row);
                 let squares = Default::default();
                 models.pip_row_moving.push(Moving { squares, ..moving });
@@ -763,10 +770,13 @@ impl Inside {
             let Some(one) = super::which(&row.id) else {
                 continue;
             };
+            let there = Spot::new(&one, At::Small);
+            if self.0.screen.has(&there) {
+                // It stayed in the room.
+                continue;
+            }
             if let Some(at) = models.small.iter().position(|small| small.id == row.id) {
-                self.0
-                    .screen
-                    .carries(&Spot::new(&one, At::PipRow), Spot::new(&one, At::Small));
+                self.0.screen.carries(&Spot::new(&one, At::PipRow), there);
                 models.small_moving.set_row_data(at, moving);
             }
         }

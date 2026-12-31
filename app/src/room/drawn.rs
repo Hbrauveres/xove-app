@@ -576,8 +576,11 @@ fn pictures_of_the_room() {
                     (pip.set_across(0.993), pip.set_down(0.983));
                     watching.invoke_show_many(false);
                     crate::Sharing::get(&window).set_is_screen(name == "away-screen");
+                    // The streams come whole first.
+                    wait(900).await;
                     if !name.starts_with("goes") && name != "away-button" {
                         pip.invoke_go_out();
+                        inside.its_window().unwrap().window.window().take_snapshot().unwrap();
                         wait(900).await;
                     }
                 }
@@ -864,6 +867,10 @@ fn pictures_of_the_room() {
                             wait(900).await;
                             inside.show(&window, &whole, &Pictures::default());
                         }
+                    }
+                    if let Some(over) = inside.its_window().filter(|over| away && over.is_shown()) {
+                        // Nobody draws it but this: what fades in begins with its first picture.
+                        over.window.window().take_snapshot().unwrap();
                     }
                     wait(after).await;
                 } else {
