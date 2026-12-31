@@ -100,6 +100,7 @@ component PileButton inherits Rectangle {
     in property <int> count;
     in property <length> corner;
     out property <bool> near: press.pointed || press.ringed;
+    out property <bool> has-focus: press.has-focus;
     callback clicked();
     callback leaves-the-keyboard();
     public function take-the-keyboard() { press.focus(); }
@@ -249,6 +250,8 @@ export component StreamRow inherits Rectangle {
     in property <TextStyle> style: Type.sized(Type.pile-count, root.part);
     // It changes because of something else, and everything in it glides.
     in property <bool> glides;
+    // It's always as wide as `wide`, and whoever has it puts those that don't fill it on its middle (`aside`).
+    in property <bool> middle;
     // One of them is under the mouse, on its way out of the row: nothing is cut away.
     in property <bool> held;
     // One is opening between the others, or closing.
@@ -283,6 +286,8 @@ export component StreamRow inherits Rectangle {
     out property <length> tall: root.laid.tall;
     private property <duration> way: root.moves ? RoomSizes.glides : 0ms;
     animate one, tall { duration: root.way; easing: ease-out-quart; }
+    out property <bool> has-focus: to-before.has-focus || to-after.has-focus;
+    out property <bool> near: to-before.near || to-after.near;
     // The keyboard was on a pile that's gone, and goes to this one.
     callback gives-the-keyboard(index: int);
 
@@ -293,6 +298,8 @@ export component StreamRow inherits Rectangle {
         let place = index + (root.adds && root.shows >= 0 && index >= root.shows ? 1 : 0);
         root.laid.fits || (place >= root.laid.at && place < root.laid.at + root.asked.most)
     }
+    // How far this one is from the middle, in places. In a full row it's where the row itself puts it.
+    public pure function aside(index: int) -> float { index - ((root.laid.fits ? root.asked.count : root.asked.most) - 1) / 2 }
     // By so many streams.
     public function go(by: int) {
         if root.laid.fits {
@@ -345,7 +352,7 @@ export component StreamRow inherits Rectangle {
         }
     }
 
-    width: root.laid.fits && !root.moves ? track.preferred-width : root.laid.wide;
+    width: root.middle ? root.asked.wide : root.laid.fits && !root.moves ? track.preferred-width : root.laid.wide;
     // The mouse's wheel goes by one.
     private property <length> turned;
     TouchArea {
@@ -375,7 +382,7 @@ export component StreamRow inherits Rectangle {
     }
     see := Rectangle {
         x: root.laid.see-x;
-        width: root.laid.fits && !root.moves ? track.preferred-width : root.laid.see;
+        width: root.middle && root.laid.fits ? root.asked.wide : root.laid.fits && !root.moves ? track.preferred-width : root.laid.see;
         animate x, width { duration: root.way; easing: ease-out-quart; }
         border-radius: root.corner;
         clip: (root.moves || root.opens) && !root.held;

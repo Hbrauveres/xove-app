@@ -158,4 +158,6 @@ To measure how evenly Home and a room's page move, this does everything a person
 XOVE_ONLY=full-hd WSLENV=XOVE_ONLY ./run test --profile look -p xove pace -- --ignored --nocapture
 ```
 
+With what I'm watching going along, it's the room's own pictures that say it, as they're made: `leaves-900` and `comes-1200`, with `--profile look` too.
+
 With `WGPU_ADAPTER_NAME="Microsoft Basic Render Driver"`, named in `WSLENV` too, it's as on a computer without a graphics card.

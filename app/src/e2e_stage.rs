@@ -25,7 +25,7 @@ pub(crate) fn room(streams: &str, people: &[&str]) -> Watched {
     room
 }
 
-fn many(streams: &str, people: &[&str]) -> Watched {
+pub fn many(streams: &str, people: &[&str]) -> Watched {
     let room = room(streams, people);
     press(&room.window, "Multiview");
     settle();

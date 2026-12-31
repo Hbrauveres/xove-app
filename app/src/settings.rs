@@ -1,5 +1,5 @@
 //! What a person chose about the window, on this PC, in a small file beside the one with its place.
-use crate::{AppWindow, RoomSizes, Scene, Watching, place};
+use crate::{AppWindow, Pip, RoomSizes, Scene, Watching, place};
 use serde::{Deserialize, Serialize};
 use serde_json::{Map, Value};
 use slint::{ComponentHandle, Global};
@@ -26,6 +26,10 @@ struct Settings {
     corner_size: u8,
     /// Where it is, in thousandths of the way there is to the right and down.
     corner_at: [u16; 2],
+    /// How wide the small picture on the other pages is, with the usual shape in a small window.
+    pip_size: u16,
+    /// Where it is, as `corner_at`.
+    pip_at: [u16; 2],
     /// How tall the streams come at most: 1080, 720, or 0 for the best that the connection keeps up with.
     stream_quality: u16,
 }
@@ -39,6 +43,8 @@ impl Default for Settings {
             people_folded: false,
             corner_size: 24,
             corner_at: [1000, 0],
+            pip_size: 360,
+            pip_at: [993, 983],
             stream_quality: 0,
         }
     }
@@ -76,6 +82,14 @@ pub fn follow(window: &AppWindow, file: Option<PathBuf>) {
         .map(|part| f32::from(part.min(1000)) / 1000.0);
     watching.set_corner_across(across);
     watching.set_corner_down(down);
+    let pip = Pip::get(window);
+    pip.set_size(f32::from(settings.get().pip_size));
+    let [across, down] = settings
+        .get()
+        .pip_at
+        .map(|part| f32::from(part.min(1000)) / 1000.0);
+    pip.set_across(across);
+    pip.set_down(down);
     let quality = match settings.get().stream_quality {
         0 => "auto".to_string(),
         tall => tall.to_string(),
@@ -98,7 +112,7 @@ pub fn follow(window: &AppWindow, file: Option<PathBuf>) {
     });
     watching.on_kept(move || {
         let Some(window) = shown.upgrade() else { return };
-        let watching = Watching::get(&window);
+        let (watching, pip) = (Watching::get(&window), Pip::get(&window));
         settings.set(Settings {
             stage_glow: watching.get_glow(),
             glow_level: (watching.get_glow_level() * 100.0).round() as u8,
@@ -106,6 +120,8 @@ pub fn follow(window: &AppWindow, file: Option<PathBuf>) {
             corner_size: (watching.get_corner_size() * 100.0).round() as u8,
             corner_at: [watching.get_corner_across(), watching.get_corner_down()]
                 .map(|part| (part * 1000.0).round() as u16),
+            pip_size: pip.get_size().round() as u16,
+            pip_at: [pip.get_across(), pip.get_down()].map(|part| (part * 1000.0).round() as u16),
             stream_quality: watching.get_quality().parse().unwrap_or(0),
             ..settings.get()
         });
@@ -163,6 +179,20 @@ mod tests {
         assert_eq!(
             (watching.get_corner_across(), watching.get_corner_down()),
             (0.25, 0.75)
+        );
+        let pip = Pip::get(&window);
+        assert_eq!(
+            (pip.get_size(), pip.get_across(), pip.get_down()),
+            (360.0, 0.993, 0.983)
+        );
+        pip.set_size(500.0);
+        pip.set_across(0.1);
+        watching.invoke_kept();
+        let (window, _) = follows(&file);
+        let pip = Pip::get(&window);
+        assert_eq!(
+            (pip.get_size(), pip.get_across(), pip.get_down()),
+            (500.0, 0.1, 0.983)
         );
         fs::write(&file, r#"{"corner_size":200}"#).unwrap();
         let (window, _) = follows(&file);

@@ -65,8 +65,9 @@ export global Squares {
     // How far down the window the red dot of the room that goes live is.
     in-out property <length> dot;
 
-    // Starts the wave over `before`, from this place in the window, in these two colours.
-    callback start-wave(before: image, x: length, y: length, one: color, other: color);
+    // Starts the wave over `before`, from this place in the window, in these two colours. `along`: a stream comes back to
+    // the stage from the same place, and nothing of the page before may still be there once it has passed.
+    callback start-wave(before: image, x: length, y: length, one: color, other: color, along: bool);
 
     // Its room is still on its way, with nothing new to see on it.
     public pure function waits(code: string) -> bool { root.goes.code != "" && root.goes.code == code && !root.begun }

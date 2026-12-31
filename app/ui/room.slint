@@ -8,29 +8,9 @@ import { Video } from "room/video.slint";
 import { StageWords } from "room/waiting.slint";
 import { NextPlaces } from "room/next.slint";
 import { RoomSizes, StageSpace, TileAt, Watching } from "room/watching.slint";
-import { Glass } from "room/controls.slint";
+import { Pip } from "pip.slint";
+import { Trouble } from "room/controls.slint";
 import { App, Colours, Entry, Fades, FadesIn, Icons, Keyboard, Motion, OnStage, Pressed, Sizes, Space, Squares, Type, Words } from "@design";
-
-// Why the room may not be as it shows. It keeps its words while it leaves.
-component Trouble inherits Glass {
-    in property <string> says;
-    private property <string> last;
-    private property <bool> on: root.says != "";
-    init => { root.last = root.says; }
-    changed says => {
-        if root.on {
-            root.last = root.says;
-        }
-    }
-    width: why.preferred-width + 2 * Space.wide * App.part;
-    opacity: root.on ? 1 : 0;
-    animate opacity { duration: root.on ? Motion.arrive : Motion.leave; easing: ease-out; }
-    visible: self.opacity > 0;
-    accessible-role: text;
-    accessible-label: root.last;
-    accessible-live-region: polite;
-    why := Words { text: root.last; style: Type.sized(Type.control, App.part); }
-}
 
 export component RoomPage inherits Rectangle {
     in property <string> code;
@@ -145,7 +125,7 @@ export component RoomPage inherits Rectangle {
             height: parent.height - parent.top - parent.lower - parent.foot;
             // As its streams do, or they'd jump before they glide.
             animate y { duration: Watching.glides ? RoomSizes.glides : 0ms; delay: Watching.glides-after; easing: ease-in-out-quad; }
-            visible: Watching.any;
+            visible: Watching.any && !Pip.stage-hides;
             clear-wide: parent.clear-wide;
             clear-tall: parent.clear-tall;
             // The box that opens for one that's taken out is over the streams there.
@@ -179,7 +159,7 @@ export component RoomPage inherits Rectangle {
             space: parent.row-space;
             next-space: parent.next-space;
             strays => { stage.takes-the-keyboard(); }
-            visible: parent.has-row || self.opens;
+            visible: (parent.has-row || self.opens) && !Pip.stage-hides;
             awaits: stage.taken >= 0 && !root.filled;
             awaited: stage.taken-id;
             awaited-name: stage.taken-name;
@@ -190,7 +170,7 @@ export component RoomPage inherits Rectangle {
         Fades {
             on: parent.switch;
             // Full screen has it gone at once: the stage is over its place.
-            visible: self.opacity > 0 && !root.filled;
+            visible: self.opacity > 0 && !root.filled && !Pip.stage-hides;
             x: parent.width - self.width;
             y: parent.height - self.height - Sizes.rail-away * root.part;
             width: views.width;

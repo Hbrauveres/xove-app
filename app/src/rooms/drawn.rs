@@ -52,6 +52,28 @@ fn asked(what: &[&str]) -> bool {
     only.is_empty() || only.split(',').any(|one| what.contains(&one))
 }
 
+/// One who asks, and two things that happened.
+pub(crate) fn activity(window: &AppWindow) {
+    window.set_home_asks(ModelRc::new(VecModel::from(vec![HomeAsk {
+        id: "1".into(),
+        name: "Marina".into(),
+        initials: "MA".into(),
+        room: "Sofá".into(),
+        ..Default::default()
+    }])));
+    let happened = |name: &str, what: &str, when: &str| HomeEvent {
+        name: name.into(),
+        what: what.into(),
+        when: when.into(),
+        initials: initials(name).into(),
+        ..Default::default()
+    };
+    window.set_home_earlier(ModelRc::new(VecModel::from(vec![
+        happened("Nina", "was live in Racing", "2 hours ago"),
+        happened("Davi", "joined Friday games", "Yesterday"),
+    ])));
+}
+
 fn staged() -> Staged {
     let mut events = slint::winit_030::winit::event_loop::EventLoop::with_user_event();
     events.with_any_thread(true);
@@ -119,24 +141,7 @@ fn staged() -> Staged {
         rooms[at].faces = ModelRc::new(VecModel::from(faces[..people].to_vec()));
         rooms[at].streams = ModelRc::new(VecModel::from(live));
     }
-    window.set_home_asks(ModelRc::new(VecModel::from(vec![HomeAsk {
-        id: "1".into(),
-        name: "Marina".into(),
-        initials: "MA".into(),
-        room: "Sofá".into(),
-        ..Default::default()
-    }])));
-    let happened = |name: &str, what: &str, when: &str| HomeEvent {
-        name: name.into(),
-        what: what.into(),
-        when: when.into(),
-        initials: initials(name).into(),
-        ..Default::default()
-    };
-    window.set_home_earlier(ModelRc::new(VecModel::from(vec![
-        happened("Nina", "was live in Racing", "2 hours ago"),
-        happened("Davi", "joined Friday games", "Yesterday"),
-    ])));
+    activity(&window);
     window.set_in_use(true);
     let background = xove_design::background_of!(&window);
     let frames = Frames::default();
@@ -167,7 +172,7 @@ fn staged() -> Staged {
 }
 
 /// How even these frames were. On a screen of 144 a second there's one each 7 ms, and one that takes 14 is a frame lost.
-fn say(what: &str, made: &[(Instant, Duration)]) {
+pub(crate) fn say(what: &str, made: &[(Instant, Duration)]) {
     let millis = |of: Duration| of.as_secs_f64() * 1e3;
     let mut gaps: Vec<_> = made.windows(2).map(|two| millis(two[1].0 - two[0].0)).collect();
     let mut took: Vec<_> = made.iter().skip(1).map(|one| millis(one.1)).collect();
@@ -176,12 +181,17 @@ fn say(what: &str, made: &[(Instant, Duration)]) {
         return;
     }
     let lost = gaps.iter().filter(|gap| **gap > 14.0).count();
+    let late: Vec<_> = made
+        .windows(2)
+        .filter(|two| millis(two[1].0 - two[0].0) > 14.0)
+        .map(|two| millis(two[0].0 - made[0].0).round() as u32)
+        .collect();
     let of = |all: &mut Vec<f64>| {
         all.sort_by(f64::total_cmp);
         [0.5, 0.99, 1.0].map(|part| all[((all.len() - 1) as f64 * part) as usize])
     };
     println!(
-        "{what:24} {:4} frames, {lost:3} over 14 ms. Between two, most of them, 99 in 100 and all: {:.1?}. To make one: {:.1?}",
+        "{what:24} {:4} frames, {lost:3} over 14 ms. Between two, most of them, 99 in 100 and all: {:.1?}. To make one: {:.1?}. The late ones came after {late:?}",
         made.len(),
         of(&mut gaps),
         of(&mut took),

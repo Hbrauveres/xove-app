@@ -1,5 +1,6 @@
 //! How far a stream is on its way from still squares to its picture. Only times and parts: the graphics card draws it.
 use std::time::Duration;
+use xove_design::Nothing;
 
 /// The cover's colours become the picture's own.
 const FINER: f32 = 0.5;
@@ -40,6 +41,8 @@ pub struct Arrival {
     pub hole: f32,
     pub words: [f32; 2],
     pub swap: Option<f32>,
+    /// The swap has a stream on only one of its sides.
+    pub nothing: Nothing,
     /// How much of it has gone. None: it's staying.
     pub gone: Option<f32>,
     /// It was seen somewhere else before it came here.
@@ -60,6 +63,7 @@ impl Arrival {
             hole: 0.0,
             words: [0.0; 2],
             swap: None,
+            nothing: Nothing::Never,
             gone: None,
             plays: false,
             has_cover,
@@ -90,6 +94,22 @@ impl Arrival {
         }
     }
 
+    /// It comes back to the stage from the small picture: in one ripple, over nothing.
+    pub fn out_of_nothing() -> Self {
+        Self {
+            nothing: Nothing::Before,
+            ..Self::swapping()
+        }
+    }
+
+    /// The small picture, once it's back on the stage.
+    pub fn into_nothing() -> Self {
+        Self {
+            nothing: Nothing::After,
+            ..Self::swapping()
+        }
+    }
+
     /// It ended: its last picture goes.
     pub fn leaving() -> Self {
         Self {
@@ -116,7 +136,7 @@ impl Arrival {
         let still = around.still;
         if let Some(swap) = &mut self.swap {
             *swap = if still { 1.0 } else { swap.max(0.0) + by / SWAPS };
-            return !self.is_whole();
+            return *swap < 1.0;
         }
         if let Some(gone) = &mut self.gone {
             *gone = if still { 1.0 } else { gone.max(0.0) + by / LEAVES };
@@ -166,7 +186,7 @@ impl Arrival {
 
     /// The picture is all there: it doesn't need squares any more.
     pub fn is_whole(&self) -> bool {
-        if self.gone.is_some() {
+        if self.leaves() {
             return false;
         }
         match self.swap {
@@ -175,12 +195,24 @@ impl Arrival {
         }
     }
 
-    pub fn is_gone(&self) -> bool {
-        self.gone.is_some_and(|gone| gone >= 1.0)
+    /// It isn't staying.
+    pub fn leaves(&self) -> bool {
+        self.gone.is_some() || self.nothing == Nothing::After
     }
 
+    pub fn is_gone(&self) -> bool {
+        let gone = if self.nothing == Nothing::After {
+            self.swap
+        } else {
+            self.gone
+        };
+        gone.is_some_and(|gone| gone >= 1.0)
+    }
+
+    /// There's enough of it for its light. Out of nothing, half of the way.
     pub fn is_lit(&self) -> bool {
-        self.live > LIT
+        let there = self.nothing != Nothing::Before || self.swap.is_none_or(|swap| swap > 0.5);
+        self.live > LIT && there
     }
 }
 
@@ -262,6 +294,27 @@ mod tests {
         assert!(!one.is_whole() && !one.is_gone());
         assert!(!goes_on(&mut one, 2, Around::default()));
         assert!(one.is_gone() && !one.is_whole());
+    }
+
+    #[test]
+    fn back_on_the_stage_the_small_one_is_gone_when_the_big_one_is_whole() {
+        let (mut small, mut big) = (Arrival::into_nothing(), Arrival::out_of_nothing());
+        assert!(small.leaves() && !big.leaves());
+        assert!(!big.is_lit(), "there's nothing of it yet");
+        for one in [&mut small, &mut big] {
+            assert!(goes_on(one, 37, Around::default()));
+            assert!(!one.is_whole() && !one.is_gone());
+            assert!(!goes_on(one, 2, Around::default()));
+        }
+        assert!(small.is_gone() && !small.is_whole());
+        assert!(big.is_whole() && !big.is_gone() && big.is_lit());
+        let still = Around {
+            still: true,
+            ..Around::default()
+        };
+        let (mut small, mut big) = (Arrival::into_nothing(), Arrival::out_of_nothing());
+        assert!(!small.advance(FRAME, still) && small.is_gone());
+        assert!(!big.advance(FRAME, still) && big.is_whole());
     }
 
     #[test]
