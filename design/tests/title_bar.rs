@@ -232,6 +232,10 @@ fn its_arrows_are_at_the_left_and_only_answer_when_theres_somewhere_to_go() {
 #[test]
 fn its_buttons_with_only_a_picture_say_their_names() {
     let open = Open::new();
+    open.window.set_arrows(true);
+    open.window.set_can_go_back(true);
+    open.window.set_has_settings(true);
+    // Forward is off, and still says what it is.
     for name in ["Back", "Forward", "Settings"] {
         let (at, size) = (open.piece(name).absolute_position(), open.piece(name).size());
         let position = LogicalPosition::new(at.x + size.width / 2.0, at.y + size.height / 2.0);
