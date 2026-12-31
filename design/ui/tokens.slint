@@ -59,6 +59,14 @@ export global Colours {
     ];
     // Under words over a picture.
     out property <color> over-picture: #0b0b0dcc;
+    // The small picture under the mouse: darker behind its controls at the top and at the foot, and its edge.
+    out property <color> pip-top: #00000099;
+    out property <color> pip-foot: #00000088;
+    out property <color> pip-edge: #ffffff2e;
+    // Its shadow, near and far, and the one of the camera over it.
+    out property <color> pip-shadow-near: #00000080;
+    out property <color> pip-shadow: #000000a6;
+    out property <color> pip-corner-shadow: #00000099;
     // My multi-view drawn small on a stream: its glass, this one's place, and the others'.
     out property <Shades> mark-shades: { rest: #0e0e11d9, pointed: #2c2c33, pressed: #17171a };
     out property <color> mark-this: #ffffff;
@@ -208,6 +216,8 @@ export global Type {
     out property <TextStyle> code: { family: root.body, size: 12px, weight: 500 };
     out property <TextStyle> label: { family: root.body, size: 12px, weight: 600, spacing: 0.88px };
     out property <TextStyle> role-light: { family: root.body, size: 12px, weight: 600 };
+    // Whose stream the small picture has, and its button to stop mine.
+    out property <TextStyle> pip-name: { family: root.body, size: 12.5px, weight: 600 };
     // A person's card.
     out property <TextStyle> card-name: { family: root.body, size: 16px, weight: 600 };
     out property <TextStyle> card-text: { family: root.body, size: 12.5px, weight: 500 };

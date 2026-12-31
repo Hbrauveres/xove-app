@@ -9,7 +9,7 @@ mod logo;
 mod moves;
 mod page;
 
-pub use arrive::{Along, Arrivals, Arriving, Seen as SeenStream};
+pub use arrive::{Along, Arrivals, Arriving, Nothing, Seen as SeenStream};
 pub use banner::{across as banner_across, squares as banner_squares, whole as whole_banner};
 pub use card::has_graphics_card;
 pub use light::{Lights, Lit, REACH as LIGHT_REACH, grid_around};

@@ -423,7 +423,7 @@ pub mod tests {
         Codec, Decoder,
         tests::{LEFT, RIGHT, is_near, sample},
     };
-    use super::super::{Feeds, Spot};
+    use super::super::{At, Feeds, Spot};
     use super::*;
     use std::{
         sync::mpsc,
@@ -621,7 +621,7 @@ pub mod tests {
 
         let spot = Spot {
             which: mine.clone(),
-            big: true,
+            at: At::Stage,
         };
         feeds.are_shown(vec![spot]);
         let next = async || {

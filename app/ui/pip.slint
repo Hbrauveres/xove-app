@@ -1,0 +1,439 @@
+// Picture in picture: what I was watching, small, over the pages that aren't its room's. What it shows and where it is
+// come from outside, so any window can have one.
+import { App, Button, ButtonKind, Colours, Icon, Icons, Keyboard, LongName, Motion, Press, Sizes, Type } from "@design";
+import { Glass, RoundButton, Sound, Trouble } from "room/controls.slint";
+import { BigStream, Moving, RoomSizes, TileAt } from "room/watching.slint";
+import { Video } from "room/video.slint";
+
+// Where it can be: the size of its window, how much of its top is taken, and how much bigger everything is.
+export struct PipSpace { wide: length, tall: length, top: length, part: float }
+
+export global Pip {
+    // There's one, of this.
+    in property <bool> on;
+    in property <BigStream> stream;
+    in property <Moving> moving;
+    // My own.
+    in property <bool> mine;
+    // What it says until its picture comes. It `rests` when nothing is on its way.
+    in property <string> loading;
+    in property <bool> rests;
+    // How wide it is for its height.
+    in property <float> shape: 16 / 9;
+    // The other thing that they share, small over it. Empty: nothing.
+    in property <string> corner;
+    in property <bool> corner-camera;
+    in property <Moving> corner-moving;
+    // Why the picture may stand still, or nothing.
+    in property <string> trouble;
+
+    // On its way from the stage, where it was.
+    in property <bool> travels;
+    in property <TileAt> from;
+    in property <length> from-corner;
+    private property <duration> left-at;
+    public function leaves() { root.left-at = animation-tick(); }
+    // How much of that way it has gone.
+    out property <float> way: root.travels ? 1 - pow(1 - clamp((animation-tick() - root.left-at) / RoomSizes.glides, 0, 1), 4) : 1;
+
+    // One that goes in squares, from where it was: it's back on the stage, or it ended.
+    in property <bool> goes;
+    in property <Moving> goes-moving;
+    in property <TileAt> goes-at;
+    in property <length> goes-corner;
+    // Closed by hand: it only fades.
+    in property <bool> closes;
+
+    // The one that comes back to the stage, in squares, until it's whole. Nothing else is on the stage meanwhile.
+    in property <string> returns;
+    in property <Moving> returns-moving;
+    in property <TileAt> stage;
+    in property <length> stage-corner;
+    // It's whole, and what's left of the page before goes around it.
+    in property <bool> returned;
+
+    // A copy of the page is being made: neither this nor what it takes along is in it.
+    in property <bool> copies;
+    in property <bool> comes-along;
+    out property <bool> stage-hides: root.copies && root.comes-along;
+
+    // How wide it is with the usual shape, in a small window, and where: how much of the way there is to the right and down.
+    in-out property <float> size: 360;
+    in-out property <float> across: 0.993;
+    in-out property <float> down: 0.983;
+
+    pure callback rest(space: PipSpace, shape: float, size: float, across: float, down: float) -> TileAt;
+    pure callback moved(space: PipSpace, at: TileAt, x: length, y: length) -> TileAt;
+    // By a corner: -1 is the left or the top.
+    pure callback pulled(space: PipSpace, at: TileAt, across: int, down: int, x: length, y: length) -> TileAt;
+    // It was let go here.
+    callback keep(space: PipSpace, at: TileAt);
+    // It has another size now, with the window's.
+    callback sized();
+    callback back();
+    callback close();
+    callback choose(id: string);
+}
+
+component Pull inherits TouchArea {
+    in property <int> across;
+    in property <int> down;
+    private property <length> from-x;
+    private property <length> from-y;
+    callback taken();
+    callback pulled(x: length, y: length);
+    callback let-go(done: bool);
+    width: RoomSizes.pip-pull * App.part;
+    height: self.width;
+    mouse-cursor: root.across == root.down ? MouseCursor.nwse-resize : MouseCursor.nesw-resize;
+    pointer-event(event) => {
+        if event.button == PointerEventButton.left && event.kind == PointerEventKind.down {
+            Keyboard.in-use = false;
+            root.from-x = self.absolute-position.x + self.mouse-x;
+            root.from-y = self.absolute-position.y + self.mouse-y;
+            root.taken();
+        } else if event.kind == PointerEventKind.up || event.kind == PointerEventKind.cancel {
+            root.let-go(event.kind == PointerEventKind.up && event.button == PointerEventButton.left);
+        }
+    }
+    moved => {
+        if self.pressed {
+            root.pulled(self.absolute-position.x + self.mouse-x - root.from-x, self.absolute-position.y + self.mouse-y - root.from-y);
+        }
+    }
+}
+
+export component PictureInPicture inherits Rectangle {
+    // What the window's own bar takes.
+    in property <length> top;
+    // Where it is right now, in the window.
+    out property <TileAt> at: Pip.travels ? root.between(Pip.from, root.rest)
+        : root.pulling ? Pip.pulled(root.space, root.start, root.by-across, root.by-down, root.pulled-x, root.pulled-y)
+        : press.moving ? Pip.moved(root.space, root.rest, press.moved-x, press.moved-y) : root.rest;
+    // It went with the keyboard on it.
+    callback gives-the-keyboard();
+
+    private property <float> part: App.part;
+    private property <PipSpace> space: { wide: root.width, tall: root.height, top: root.top, part: root.part };
+    // Only what the keyboard does glides: a window that's being resized takes it along at once.
+    private property <bool> steps;
+    private property <float> size: Pip.size;
+    private property <float> across: Pip.across;
+    private property <float> down: Pip.down;
+    animate size, across, down { duration: root.steps ? RoomSizes.glides : 0ms; easing: ease-out-quart; }
+    private property <TileAt> rest: Pip.rest(root.space, Pip.shape, root.size, root.across, root.down);
+    private property <TileAt> stays: Pip.rest(root.space, Pip.shape, Pip.size, Pip.across, Pip.down);
+    private property <length> stays-wide: root.stays.width;
+    private property <length> stays-tall: root.stays.height;
+    changed stays-wide => { Pip.sized(); }
+    changed stays-tall => { Pip.sized(); }
+    pure function part-of(from: length, to: length) -> length { from + (to - from) * Pip.way }
+    pure function between(from: TileAt, to: TileAt) -> TileAt {
+        { x: root.part-of(from.x, to.x), y: root.part-of(from.y, to.y), width: root.part-of(from.width, to.width), height: root.part-of(from.height, to.height) }
+    }
+    private property <length> corner: Pip.travels ? root.part-of(Pip.from-corner, RoomSizes.pip-corner * root.part) : RoomSizes.pip-corner * root.part;
+
+    private property <bool> pulling;
+    private property <TileAt> start;
+    private property <int> by-across;
+    private property <int> by-down;
+    private property <length> pulled-x;
+    private property <length> pulled-y;
+    private property <bool> held: press.moving || root.pulling;
+
+    private property <bool> has-keyboard: press.has-focus || holds.has-focus || back.has-focus || close.has-focus || sound.has-focus || stop.has-focus || swap.has-focus;
+    private property <bool> on: Pip.on && !Pip.closes;
+    changed on => {
+        root.pulling = false;
+        root.steps = false;
+        if !root.on && root.has-keyboard {
+            root.gives-the-keyboard();
+        }
+    }
+    // One of its buttons went with the keyboard on it.
+    private property <bool> has-corner: Pip.corner != "";
+    changed has-corner => {
+        if !root.has-corner && swap.has-focus {
+            press.focus();
+        }
+    }
+    private property <bool> is-mine: Pip.mine;
+    changed is-mine => {
+        if sound.has-focus || stop.has-focus {
+            press.focus();
+        }
+    }
+
+    private property <bool> near: over.has-hover || press.ringed || back.near || close.near || sound.near || sound.has-focus || stop.near || swap.near || corners.near;
+    // On its way there's only the picture.
+    private property <float> shown: (root.near || root.held) && !Pip.travels ? 1 : 0;
+    animate shown { duration: Pip.travels ? 0ms : RoomSizes.pip-shows; easing: ease; }
+
+    function step(across: length, down: length) {
+        let to = Pip.moved(root.space, root.stays, across * root.part, down * root.part);
+        root.steps = true;
+        Pip.keep(root.space, to);
+    }
+    function grow(by: length) {
+        // From its middle, as nobody holds a side of it.
+        let shape = root.stays.width / root.stays.height;
+        let wide = clamp(root.stays.width + by * root.part, 1px, root.width);
+        let bigger = Pip.pulled(root.space, root.stays, 1, 1, wide - root.stays.width, (wide - root.stays.width) / shape);
+        let grown = bigger.width - root.stays.width;
+        root.steps = true;
+        Pip.keep(root.space, Pip.moved(root.space, { x: root.stays.x, y: root.stays.y, width: bigger.width, height: bigger.height }, -grown / 2, -grown / shape / 2));
+    }
+
+    // Back on the stage, over what's left of the page before.
+    if Pip.returns != "": Video {
+        x: Pip.stage.x;
+        y: Pip.stage.y;
+        width: Pip.stage.width;
+        height: Pip.stage.height;
+        moving: Pip.returns-moving;
+        corner: Pip.stage-corner;
+        background: Colours.none;
+        accessible-role: none;
+    }
+    if Pip.goes: Video {
+        x: Pip.goes-at.x;
+        y: Pip.goes-at.y;
+        width: Pip.goes-at.width;
+        height: Pip.goes-at.height;
+        moving: Pip.goes-moving;
+        corner: Pip.goes-corner;
+        background: Colours.none;
+        accessible-role: none;
+    }
+
+    // While it's pulled the keyboard is here: Escape gives it its size back.
+    holds := FocusScope {
+        width: 0px;
+        height: 0px;
+        focus-on-click: false;
+        focus-on-tab-navigation: false;
+        key-pressed(event) => {
+            if event.text == Key.Escape && root.pulling {
+                root.pulling = false;
+                return accept;
+            }
+            reject
+        }
+    }
+
+    box := Rectangle {
+        x: root.at.x;
+        y: root.at.y;
+        width: root.at.width;
+        height: root.at.height;
+        visible: Pip.on && !Pip.copies && self.opacity > 0;
+        opacity: Pip.closes ? 0 : 1;
+        animate opacity { duration: Pip.closes ? Motion.arrive : 0ms; easing: ease; }
+
+        accessible-role: groupbox;
+        accessible-label: @tr("{}, picture in picture", Pip.stream.name);
+        accessible-action-default => { Pip.back(); }
+
+        for shadow in [
+            { blur: RoomSizes.pip-shadow, down: RoomSizes.pip-shadow-down, wider: RoomSizes.pip-shadow-out, tone: Colours.pip-shadow },
+            { blur: RoomSizes.pip-shadow-near, down: RoomSizes.pip-shadow-near-down, wider: 0px, tone: Colours.pip-shadow-near },
+        ]: Rectangle {
+            x: -shadow.wider * root.part;
+            y: self.x;
+            width: parent.width - 2 * self.x;
+            height: parent.height - 2 * self.y;
+            border-radius: root.corner - self.x;
+            background: Colours.panel;
+            // Between its squares, on its way to its place, there's nothing.
+            visible: Pip.moving.squares.width == 0 || !Pip.travels;
+            drop-shadow-color: shadow.tone;
+            drop-shadow-blur: shadow.blur * root.part;
+            drop-shadow-offset-y: shadow.down * root.part;
+        }
+        over := TouchArea {
+            enabled: root.on && !Pip.travels;
+            Video { moving: Pip.moving; corner: root.corner; loading: Pip.loading; rests: Pip.rests; between: Pip.travels ? Colours.none : Colours.panel; }
+            // Only a drag does something here. With the keyboard it's the way back.
+            press := Press {
+                off: !root.on || Pip.travels;
+                corner: root.corner;
+                moves: true;
+                cursor: self.moving ? MouseCursor.grabbing : MouseCursor.grab;
+                done => {
+                    if Keyboard.in-use {
+                        Pip.back();
+                    }
+                }
+                let-go(x, y) => {
+                    root.steps = false;
+                    Pip.keep(root.space, root.at);
+                }
+                key(event) => {
+                    if event.text == Key.LeftArrow || event.text == Key.RightArrow {
+                        root.step(event.text == Key.LeftArrow ? -RoomSizes.pip-step : RoomSizes.pip-step, 0px);
+                        return accept;
+                    }
+                    if event.text == Key.UpArrow || event.text == Key.DownArrow {
+                        root.step(0px, event.text == Key.UpArrow ? -RoomSizes.pip-step : RoomSizes.pip-step);
+                        return accept;
+                    }
+                    if event.text == "+" || event.text == "=" || event.text == "-" {
+                        root.grow(event.text == "-" ? -RoomSizes.pip-step : RoomSizes.pip-step);
+                        return accept;
+                    }
+                    reject
+                }
+            }
+            corner-place := Rectangle {
+                visible: root.has-corner && self.opacity > 0;
+                x: parent.width - self.width - RoomSizes.pip-in * root.part;
+                y: parent.height - self.height - RoomSizes.pip-in * root.part;
+                width: parent.width * RoomSizes.pip-cam;
+                height: self.width * 9 / 16;
+                border-radius: RoomSizes.pip-cam-corner * root.part;
+                background: Colours.panel;
+                drop-shadow-color: Colours.pip-corner-shadow;
+                drop-shadow-blur: RoomSizes.pip-cam-shadow * root.part;
+                drop-shadow-offset-y: RoomSizes.pip-shadow-near-down * root.part;
+                opacity: root.has-corner && !Pip.travels ? 1 : 0;
+                animate opacity { duration: root.has-corner && !Pip.travels ? RoomSizes.pip-cam-comes : 0ms; easing: ease; }
+                Video { moving: Pip.corner-moving; corner: parent.border-radius; between: Colours.panel; }
+            }
+            Rectangle {
+                border-radius: root.corner;
+                opacity: root.shown;
+                background: @linear-gradient(180deg, Colours.pip-top 0%, Colours.none RoomSizes.pip-shade, Colours.none RoomSizes.pip-shade-again, Colours.pip-foot 100%);
+                border-width: Sizes.line;
+                border-color: Colours.pip-edge;
+            }
+            Rectangle {
+                x: corner-place.x + corner-place.width - self.width - RoomSizes.pip-cam-button-in * root.part;
+                y: corner-place.y + RoomSizes.pip-cam-button-in * root.part;
+                width: swap.width;
+                height: swap.height;
+                visible: root.has-corner;
+                opacity: root.shown;
+                Glass {
+                    tall: RoomSizes.pip-cam-button;
+                    width: self.height;
+                    swap := RoundButton {
+                        size: RoomSizes.pip-cam-button;
+                        icon-size: RoomSizes.pip-cam-icon;
+                        icon: Icons.swap;
+                        name: Pip.corner-camera ? @tr("Swap with the camera") : @tr("Swap with the screen");
+                        clicked => { Pip.choose(Pip.corner); }
+                    }
+                }
+            }
+            // What the mouse is on under the name is the picture, but for a name that's cut.
+            Glass {
+                x: RoomSizes.pip-in * root.part;
+                y: RoomSizes.pip-in * root.part;
+                tall: RoomSizes.pip-tall;
+                width: min(about.preferred-width, parent.width / 2 - self.x - (RoomSizes.pip-tall / 2 + RoomSizes.pip-in) * root.part);
+                opacity: root.shown;
+                clip: true;
+                about := HorizontalLayout {
+                    padding-left: RoomSizes.pip-in * root.part;
+                    padding-right: RoomSizes.pip-name-end * root.part;
+                    spacing: RoomSizes.pip-name-gap * root.part;
+                    VerticalLayout { alignment: center; horizontal-stretch: 0; Icon { shape: Pip.stream.camera ? Icons.camera : Icons.screen; size: RoomSizes.pip-icon * root.part; color: Colours.text-mid; } }
+                    LongName { text: Pip.stream.name; style: Type.sized(Type.pip-name, root.part); alone: true; }
+                }
+            }
+            Glass {
+                x: (parent.width - self.width) / 2;
+                y: RoomSizes.pip-in * root.part;
+                tall: RoomSizes.pip-tall;
+                width: self.height;
+                opacity: root.shown;
+                back := RoundButton { size: RoomSizes.pip-tall; icon-size: RoomSizes.pip-icon; icon: Icons.back-to-room; name: @tr("Back to the room"); clicked => { Pip.back(); } }
+            }
+            Glass {
+                x: parent.width - self.width - RoomSizes.pip-in * root.part;
+                y: RoomSizes.pip-in * root.part;
+                tall: RoomSizes.pip-tall;
+                width: self.height;
+                opacity: root.shown;
+                close := RoundButton { size: RoomSizes.pip-tall; icon-size: RoomSizes.pip-icon; icon: Icons.close; name: @tr("Close"); clicked => { Pip.close(); } }
+            }
+            sound := Sound {
+                visible: !Pip.mine;
+                x: RoomSizes.pip-in * root.part;
+                y: parent.height - self.height - RoomSizes.pip-in * root.part;
+                tall: RoomSizes.pip-tall;
+                long: RoomSizes.pip-volume;
+                opacity: root.shown;
+                id: Pip.stream.id;
+                name: Pip.stream.name;
+                which: Pip.stream.both ? (Pip.stream.camera ? @tr("{}'s camera", Pip.stream.name) : @tr("{}'s screen", Pip.stream.name)) : "";
+                on: Pip.stream.sound;
+                volume: Pip.stream.volume;
+            }
+            stop := Button {
+                visible: Pip.mine && !Pip.stream.camera;
+                x: RoomSizes.pip-in * root.part;
+                y: parent.height - self.height - RoomSizes.pip-in * root.part;
+                width: self.preferred-width;
+                height: RoomSizes.pip-tall * root.part;
+                side: RoomSizes.pip-stop-side * root.part;
+                style: Type.sized(Type.pip-name, root.part);
+                kind: ButtonKind.bad;
+                text: @tr("Stop sharing");
+                opacity: root.shown;
+                clicked => { root.stops(); }
+            }
+            Trouble {
+                x: (parent.width - self.width) / 2;
+                y: (parent.height - self.height) / 2;
+                says: Pip.travels ? "" : Pip.trouble;
+            }
+        }
+        // Its size, for who doesn't see the corners.
+        Rectangle {
+            width: Sizes.line;
+            height: Sizes.line;
+            accessible-role: slider;
+            accessible-label: @tr("Its size");
+            accessible-value: Math.round(Pip.size / (RoomSizes.pip-most / 1px) * 100);
+            accessible-value-minimum: Math.round(RoomSizes.pip-least / RoomSizes.pip-most * 100);
+            accessible-value-maximum: 100;
+            accessible-value-step: Math.round(RoomSizes.pip-step / RoomSizes.pip-most * 100);
+            accessible-action-increment => { root.grow(RoomSizes.pip-step); }
+            accessible-action-decrement => { root.grow(-RoomSizes.pip-step); }
+        }
+        corners := Rectangle {
+            out property <bool> near: top-left.has-hover || top-right.has-hover || foot-left.has-hover || foot-right.has-hover;
+            private property <length> out: RoomSizes.pip-pull-out * root.part;
+            private property <bool> can: root.on && !Pip.travels;
+            function take(across: int, down: int) {
+                root.steps = false;
+                root.by-across = across;
+                root.by-down = down;
+                root.start = root.rest;
+                root.pulled-x = 0px;
+                root.pulled-y = 0px;
+                root.pulling = true;
+                holds.focus();
+            }
+            function pull(x: length, y: length) {
+                root.pulled-x = x;
+                root.pulled-y = y;
+            }
+            function let-go(done: bool) {
+                if root.pulling {
+                    if done {
+                        Pip.keep(root.space, root.at);
+                    }
+                    root.pulling = false;
+                }
+            }
+            top-left := Pull { enabled: corners.can; across: -1; down: -1; x: -corners.out; y: -corners.out; taken => { corners.take(-1, -1); } pulled(x, y) => { corners.pull(x, y); } let-go(done) => { corners.let-go(done); } }
+            top-right := Pull { enabled: corners.can; across: 1; down: -1; x: parent.width - self.width + corners.out; y: -corners.out; taken => { corners.take(1, -1); } pulled(x, y) => { corners.pull(x, y); } let-go(done) => { corners.let-go(done); } }
+            foot-left := Pull { enabled: corners.can; across: -1; down: 1; x: -corners.out; y: parent.height - self.height + corners.out; taken => { corners.take(-1, 1); } pulled(x, y) => { corners.pull(x, y); } let-go(done) => { corners.let-go(done); } }
+            foot-right := Pull { enabled: corners.can; across: 1; down: 1; x: parent.width - self.width + corners.out; y: parent.height - self.height + corners.out; taken => { corners.take(1, 1); } pulled(x, y) => { corners.pull(x, y); } let-go(done) => { corners.let-go(done); } }
+        }
+    }
+    // I share this, and stop.
+    callback stops();
+}

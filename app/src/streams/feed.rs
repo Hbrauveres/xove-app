@@ -2,7 +2,7 @@
 use super::{
     card::Card,
     decoder::{Codec, Decoder, Picture, What},
-    screen::Spot,
+    screen::{At, Spot},
 };
 use futures_util::StreamExt;
 use livekit::{
@@ -87,8 +87,9 @@ struct Mine {
     covered: bool,
 }
 
-/// The biggest it's shown on the stage, and in the row below.
+/// The biggest it's shown on the stage, in the small picture of the other pages, and in the row below.
 const MINE_BIG: (u32, u32) = (1280, 720);
+const MINE_IN_PIP: (u32, u32) = (960, 540);
 const MINE_SMALL: (u32, u32) = (480, 270);
 
 #[derive(Default)]
@@ -232,13 +233,17 @@ impl Feeds {
             let mine = open(&self.0.mine);
             mine.which.clone().filter(|_| !mine.covered)?
         };
-        let big = {
+        let most = {
             let shown = open(&self.0.shown);
             let places = shown.iter().filter(|spot| spot.which == which);
-            places.map(|spot| spot.big).max()?
+            let most = places.map(|spot| match spot.at {
+                At::Stage => MINE_BIG,
+                At::Pip => MINE_IN_PIP,
+                At::Small | At::PipCorner => MINE_SMALL,
+            });
+            most.max()?
         };
         let device = open(&self.0.card).as_ref()?.device.clone();
-        let most = if big { MINE_BIG } else { MINE_SMALL };
         Some(Place { device, most })
     }
 
@@ -435,6 +440,22 @@ pub mod tests {
                 }
             }
         });
+    }
+
+    /// One picture of 320 by 180, decoded on the graphics card.
+    pub fn coloured(feeds: &Feeds, which: &Which) {
+        let (feeds, which) = (feeds.clone(), which.clone());
+        let decodes = move || {
+            // SAFETY: this thread's own.
+            let _ = unsafe { CoInitializeEx(None, COINIT_MULTITHREADED) };
+            let (mut decoder, size) = (None, [320, 180]);
+            for part in super::super::decoder::tests::sample(Codec::H264) {
+                let decoder = decoder_for(&feeds, &mut decoder, Codec::H264, size).unwrap();
+                let came = |picture| feeds.came(&which, "colours", true, picture);
+                decoder.decode(&part, size, came).unwrap();
+            }
+        };
+        thread::spawn(decodes).join().unwrap();
     }
 
     /// A grey picture the processor made.

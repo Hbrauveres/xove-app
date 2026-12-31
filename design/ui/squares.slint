@@ -107,7 +107,39 @@ export component Cloth inherits Rectangle {
 
 // Over a page that has just changed: what's left of the one before it, and the wave. The mouse goes through it.
 export component PageWave inherits Rectangle {
-    if Squares.waves: Image {
+    // The page that's there now is seen through it here.
+    in property <length> hole-x;
+    in property <length> hole-y;
+    in property <length> hole-wide;
+    in property <length> hole-tall;
+    private property <bool> whole: root.hole-wide == 0px || root.hole-tall == 0px;
+    private property <length> right: root.hole-x + root.hole-wide;
+    private property <length> foot: root.hole-y + root.hole-tall;
+    if Squares.waves && !root.whole: Rectangle {
+        for side in [
+            { x: 0px, y: 0px, width: root.width, height: root.hole-y },
+            { x: 0px, y: root.hole-y, width: root.hole-x, height: root.hole-tall },
+            { x: root.right, y: root.hole-y, width: root.width - root.right, height: root.hole-tall },
+            { x: 0px, y: root.foot, width: root.width, height: root.height - root.foot },
+        ]: Rectangle {
+            x: side.x;
+            y: side.y;
+            width: side.width;
+            height: side.height;
+            clip: true;
+            Image {
+                x: -side.x;
+                y: -side.y;
+                width: root.width;
+                height: root.height;
+                source: Squares.wave;
+                image-fit: fill;
+                image-rendering: pixelated;
+                accessible-role: none;
+            }
+        }
+    }
+    if Squares.waves && root.whole: Image {
         width: 100%;
         height: 100%;
         source: Squares.wave;

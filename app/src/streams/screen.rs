@@ -32,11 +32,38 @@ const SETTLED: Duration = Duration::from_millis(600);
 /// Without a graphics card a picture is made by the processor, this often at most.
 const BY_PROCESSOR: Duration = Duration::from_millis(33);
 
+/// Where in the window a stream is shown.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+pub enum At {
+    /// On the stage, alone or beside others.
+    Stage,
+    /// In the row, or over the one on the stage.
+    Small,
+    /// In the small picture that goes along to the other pages.
+    Pip,
+    /// Over that one.
+    PipCorner,
+}
+
 /// One place where a stream is shown. The one on the stage has its preview too.
 #[derive(Clone, Debug, PartialEq, Eq, Hash)]
 pub struct Spot {
     pub which: Which,
-    pub big: bool,
+    pub at: At,
+}
+
+impl Spot {
+    pub fn new(which: &Which, at: At) -> Self {
+        Self {
+            which: which.clone(),
+            at,
+        }
+    }
+
+    /// It's what I watch, and not one of those around it.
+    pub fn is_main(&self) -> bool {
+        matches!(self.at, At::Stage | At::Pip)
+    }
 }
 
 /// How a place wants its stream.
@@ -254,7 +281,7 @@ impl Screen {
             places.retain(|spot, place| {
                 let leaves = |place: &Place| {
                     let arrives = place.arrives.as_ref();
-                    arrives.is_some_and(|one| one.arrival.gone.is_some())
+                    arrives.is_some_and(|one| one.arrival.leaves())
                 };
                 if wanted.iter().any(|(one, _)| one == spot) {
                     // It's back before it was gone.
@@ -323,6 +350,46 @@ impl Screen {
         self.draw_again();
     }
 
+    /// The same picture goes on in another place, with all it has: nothing of it comes again.
+    pub fn carries(&self, from: &Spot, to: Spot) {
+        let mut places = self.0.places.borrow_mut();
+        if let Some(place) = places.remove(from) {
+            places.insert(to, place);
+        }
+    }
+
+    /// From the small picture back to the stage: the small one goes in squares from its middle, and the one on the stage
+    /// comes in squares from where that is, as parts of the stage's place. False: nothing of it was there to go.
+    pub fn returns(&self, small: &Spot, stage: Spot, from: [f32; 2]) -> bool {
+        let mut places = self.0.places.borrow_mut();
+        let has = self.0.drawing.borrow().is_some() && self.0.now.borrow().contains_key(&small.which);
+        let Some(last) = places.get_mut(small).filter(|place| has && place.came.is_some()) else {
+            places.remove(small);
+            return false;
+        };
+        last.shown.lit = false;
+        last.arrives = Some(Arrives {
+            before: last.came.clone(),
+            ..Arrives::new(Arrival::into_nothing())
+        });
+        let comes = Arrives {
+            from,
+            ..Arrives::new(Arrival::out_of_nothing())
+        };
+        let comes = Place {
+            arrives: Some(comes),
+            ..Place::default()
+        };
+        places.insert(stage, comes);
+        true
+    }
+
+    /// Another room's page: only the small picture goes on.
+    pub fn starts_again(&self) {
+        let goes_on = |spot: &Spot| matches!(spot.at, At::Pip | At::PipCorner);
+        self.0.places.borrow_mut().retain(|spot, _| goes_on(spot));
+    }
+
     /// What's known of streams I don't see: all of them.
     pub fn covers(&self, covers: HashMap<Which, Cover>) {
         if *self.0.covers.borrow() == covers {
@@ -367,8 +434,16 @@ impl Screen {
 
     /// Before each frame: what's in squares goes on. Whether it wants another one.
     pub fn step(&self) -> bool {
-        let this = &self.0;
         let at = Instant::now();
+        // After a while with nothing moving, it goes on from where it was.
+        let by = self.0.stepped.take().map_or(Duration::ZERO, |last| at - last);
+        let goes_on = self.step_by(by);
+        self.0.stepped.set(goes_on.then_some(at));
+        goes_on
+    }
+
+    pub fn step_by(&self, by: Duration) -> bool {
+        let this = &self.0;
         let mut new = Vec::new();
         let mut goes_on = false;
         let mut gone = Vec::new();
@@ -378,8 +453,6 @@ impl Screen {
                 return false;
             };
             let mut places = this.places.borrow_mut();
-            // After a while with nothing moving, it goes on from where it was.
-            let by = this.stepped.take().map_or(Duration::ZERO, |last| at - last);
             for (spot, place) in &mut *places {
                 let Some(arrives) = &mut place.arrives else {
                     continue;
@@ -390,7 +463,7 @@ impl Screen {
                 }
                 let around = Around {
                     covered: shown.covered,
-                    words: this.words.get().filter(|_| spot.big),
+                    words: this.words.get().filter(|_| spot.at == At::Stage),
                     seen: place.came.is_some(),
                     still: this.still.get(),
                 };
@@ -415,8 +488,9 @@ impl Screen {
                     live: arrival.live,
                     open: arrival.open,
                     hole: arrival.hole,
-                    waits: if spot.big { WAITS } else { WAITS_SMALL },
+                    waits: if spot.is_main() { WAITS } else { WAITS_SMALL },
                     swap: arrival.swap,
+                    nothing: arrival.nothing,
                     words: arrival.words,
                     from: arrives.from,
                     corner: shown.corner,
@@ -450,7 +524,6 @@ impl Screen {
         }
         // Its row goes in a moment, and keeps its last squares until then.
         this.places.borrow_mut().retain(|spot, _| !gone.contains(spot));
-        this.stepped.set(goes_on.then_some(at));
         if let Some(show) = &*this.show.borrow() {
             for (spot, squares) in new {
                 let squares = Some(squares);
@@ -467,14 +540,14 @@ impl Screen {
     }
 
     /// Takes what's new, once the small ones have waited for each other.
-    fn look(&self) {
+    pub fn look(&self) {
         let this = &self.0;
         let at = Instant::now();
         let since = this.drew.get().map_or(Duration::MAX, |drew| at - drew);
         let on_card = this.drawing.borrow().is_some();
         let wait = {
             let places = this.places.borrow();
-            let first = places.keys().filter(|spot| spot.big);
+            let first = places.keys().filter(|spot| spot.is_main());
             let new = first.clone().any(|spot| this.feeds.has_new(&spot.which));
             match (on_card, new) {
                 (true, true) => Duration::ZERO,
@@ -721,11 +794,9 @@ mod tests {
             count.set(count.get() + u32::from(new.picture.is_some()));
         };
         screen.on_show(show, || {});
-        let spot = |code: &str, big| Spot {
-            which: Which::new(code, xove_core::room::Kind::Screen),
-            big,
-        };
-        let (bia, leo, leos_small) = (spot("BIA", true), spot("LEO", true), spot("LEO", false));
+        let spot = |code: &str, at| Spot::new(&Which::new(code, xove_core::room::Kind::Screen), at);
+        let (bia, leo) = (spot("BIA", At::Stage), spot("LEO", At::Stage));
+        let leos_small = spot("LEO", At::Small);
         let shown = Shown {
             room: [320, 180],
             cell: 10.0,
@@ -763,7 +834,7 @@ mod tests {
         screen.draw_on(Some((&device, &queue)));
         let bia = Spot {
             which: Which::new("BIA", xove_core::room::Kind::Screen),
-            big: true,
+            at: At::Stage,
         };
         let shown = Shown {
             room: [320, 180],

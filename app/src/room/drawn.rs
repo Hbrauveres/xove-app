@@ -229,6 +229,30 @@ fn pictures_of_the_room() {
                 "card-roles",
                 "card-bare",
                 "card-menu",
+                "pip",
+                "pip-near",
+                "pip-mine",
+                "pip-tall",
+                "pip-least",
+                "pip-most",
+                "pip-lost",
+                "pip-loading",
+                "pip-settings",
+                "leaves-60",
+                "leaves-120",
+                "leaves-200",
+                "leaves-400",
+                "comes-60",
+                "comes-130",
+                "comes-200",
+                "comes-300",
+                "comes-390",
+                "comes-480",
+                "comes-800",
+                "turns-120",
+                "turns-220",
+                "gone-150",
+                "gone-300",
             ] {
                 // That one covers the whole screen, and shows only when it's asked for.
                 if !((only.is_empty() && !name.starts_with("filled"))
@@ -246,8 +270,15 @@ fn pictures_of_the_room() {
                     .window()
                     .set_size(slint::PhysicalSize::new(pixels(across), pixels(tall)));
                 let watching = Watching::get(&window);
+                let goes_along = ["pip", "leaves", "comes", "turns", "gone"]
+                    .iter()
+                    .any(|one| name.starts_with(one));
                 let streams = match name {
                     "one" => "BIA screen",
+                    "pip-mine" => "HUGO screen,LEO camera",
+                    "pip-tall" => "NINA screen,LEO camera",
+                    "pip-loading" => "DAVI screen,LEO camera",
+                    _ if goes_along => "BIA screen,LEO camera,BIA camera,RAFA screen",
                     "face-150" | "face-300" | "corner" | "corner-free" | "corner-away" | "small-sound" => {
                         "BIA screen,LEO camera,BIA camera"
                     }
@@ -387,6 +418,42 @@ fn pictures_of_the_room() {
                     },
                 );
                 wait(900).await;
+                if goes_along {
+                    let pip = crate::Pip::get(&window);
+                    pip.set_size(match name {
+                        "pip-least" => 100.0,
+                        "pip-most" => 900.0,
+                        _ => 360.0,
+                    });
+                    (pip.set_across(0.993), pip.set_down(0.983));
+                    let from = crate::Pressed::get(&window);
+                    (from.set_x(30.0), from.set_y(90.0));
+                    crate::room::say_video(
+                        &window,
+                        Some("SOFA"),
+                        &if name == "pip-lost" {
+                            xove_core::status::Video::NotReached(String::new())
+                        } else {
+                            xove_core::status::Video::NotInRoom
+                        },
+                    );
+                    match name {
+                        _ if name.starts_with("leaves") => {}
+                        "pip-settings" => RoomSettings::get(&window).set_page(SettingsPage::General),
+                        _ => crate::rooms::go_home(&window),
+                    }
+                    if !name.starts_with("leaves") {
+                        wait(1200).await;
+                    }
+                    if name.starts_with("pip-") {
+                        let TileAt { x, y, width, height } = window.get_pip_at();
+                        let position = slint::LogicalPosition::new(x + width * 0.4, y + height * 0.6);
+                        window
+                            .window()
+                            .dispatch_event(WindowEvent::PointerMoved { position });
+                        wait(300).await;
+                    }
+                }
                 match name {
                     "settings" | "settings-many" => press(&window, "Stream settings"),
                     "corner" => {
@@ -542,6 +609,12 @@ fn pictures_of_the_room() {
                     && let Ok(after) = after.parse()
                 {
                     match what {
+                        "leaves" => crate::rooms::go_home(&window),
+                        "comes" => {
+                            crate::rooms::open(&window, "SOFA", &now);
+                        }
+                        "turns" => press(&window, "Swap with the camera"),
+                        "gone" => inside.show(&window, &self::now("", &people), &Pictures::default()),
                         "arrive" => inside.show(&window, &whole, &Pictures::default()),
                         "add" => watching.invoke_add("LEO camera".into()),
                         "alone" => press(&window, "Watch Rafa's screen"),
@@ -587,6 +660,7 @@ fn pictures_of_the_room() {
                 if name.starts_with("picker") {
                     press(&window, "Close");
                 }
+                RoomSettings::get(&window).set_page(SettingsPage::None);
                 if ["back", "lift", "over"].contains(&name) {
                     window.window().dispatch_event(WindowEvent::PointerReleased {
                         position: slint::LogicalPosition::new(0.0, 0.0),

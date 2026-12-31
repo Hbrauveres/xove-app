@@ -30,6 +30,17 @@ pub struct Seen {
     pub size: [u32; 2],
 }
 
+/// Whether a ripple has a stream on both of its sides.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum Nothing {
+    #[default]
+    Never,
+    /// It comes where nothing was.
+    Before,
+    /// It goes, and leaves nothing.
+    After,
+}
+
 /// Everything is in the screen's points.
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
 pub struct Along {
@@ -44,6 +55,7 @@ pub struct Along {
     pub waits: f32,
     /// None: it isn't coming in another one's place.
     pub swap: Option<f32>,
+    pub nothing: Nothing,
     pub words: [f32; 2],
     pub from: [f32; 2],
     /// How round the place's corners are: what clips it in the window would keep an old picture of it.
@@ -200,8 +212,25 @@ fn where_in(place: [u32; 2], seen: Option<&Seen>) -> [f32; 4] {
 }
 
 impl Along {
+    /// The ripple has to be over at the corner that's farthest from where it starts when its time is. Near, it's no faster
+    /// than it would be across.
+    fn reach(&self) -> f32 {
+        let [wide, tall] = self.size.map(|side| side.max(1) as f32);
+        let [x, y] = self.from;
+        let far = |across: f32, down: f32| (across - x).hypot((down - y) * tall / wide);
+        let most = [(0.0, 0.0), (1.0, 0.0), (0.0, 1.0), (1.0, 1.0)].map(|(across, down)| far(across, down));
+        // Its edge is uneven by this much.
+        let most = most.into_iter().fold(0.0, f32::max) + 0.03;
+        (1.08 / most).min(1.2)
+    }
+
     fn values(&self, off: [f32; 2], covered: bool, now: Option<&Seen>, old: Option<&Seen>) -> [f32; VALUES] {
         let mut all = [0.0; VALUES];
+        let none = match self.nothing {
+            Nothing::Never => 0.0,
+            Nothing::Before => 1.0,
+            Nothing::After => 2.0,
+        };
         let parts: [&[f32]; 8] = [
             &self.size.map(|side| side as f32),
             &off,
@@ -216,7 +245,7 @@ impl Along {
             &[self.words, self.from].concat(),
             &where_in(self.size, now),
             &where_in(self.size, old),
-            &[self.corner, self.gone],
+            &[self.corner, self.gone, none, self.reach()],
         ];
         let parts = parts.concat();
         all[..parts.len()].copy_from_slice(&parts);
@@ -237,5 +266,34 @@ mod tests {
         });
         assert_eq!(size, Some((VALUES * 4) as u32));
         assert_eq!(Along::default().values([0.0; 2], true, None, None).len(), VALUES);
+    }
+
+    #[test]
+    fn a_ripple_is_over_everywhere_when_its_time_is() {
+        // As `paint_swap` has it.
+        let along = |swap: f32, far: f32, reach: f32| ((swap * 1.5 - far * reach) / 0.42).clamp(0.0, 1.0);
+        for from in [[0.5, 0.5], [0.0, 1.0], [1.0, 0.0], [0.93, 1.1]] {
+            let one = Along {
+                size: [1600, 900],
+                from,
+                ..Along::default()
+            };
+            let [x, y] = from;
+            let tall = 9.0 / 16.0;
+            let corners = [[0.0, 0.0], [1.0, 0.0], [0.0, 1.0], [1.0, 1.0]];
+            for [across, down] in corners {
+                let far = (across - x).hypot((down - y) * tall) + 0.03;
+                assert!(
+                    along(1.0, far, one.reach()) >= 0.999,
+                    "from {from:?} to {across}, {down}"
+                );
+            }
+        }
+        let middle = Along {
+            size: [1600, 900],
+            from: [0.5, 0.5],
+            ..Along::default()
+        };
+        assert_eq!(middle.reach(), 1.2, "from the middle it's no faster than it was");
     }
 }

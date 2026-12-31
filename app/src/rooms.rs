@@ -1,6 +1,6 @@
 //! The bar on the left and the page beside it: my rooms and who I am, with their pictures.
 use crate::{
-    AppWindow, Floating, GoesLive, HomePart, HomePlan, HomeSpot, NewRoom, Pressed, RailRoom, RoomFace,
+    AppWindow, Floating, GoesLive, HomePart, HomePlan, HomeSpot, NewRoom, Pip, Pressed, RailRoom, RoomFace,
     RoomSettings, RoomStream, Scene, SettingsPage, Squares, UnderLight,
     person::{initials, tag},
     pictures::Pictures,
@@ -364,7 +364,16 @@ fn is_plain(window: &AppWindow) -> bool {
 fn with_a_wave(window: &AppWindow, to: &str, tones: [slint::Color; 2], change: impl FnOnce()) {
     // A dialog that's still leaving would be in the copy too.
     let plays = window.get_open() != to && !is_plain(window) && !Floating::get(window).get_dialog_open();
-    let before = plays.then(|| window.window().take_snapshot().ok()).flatten();
+    // The small picture isn't part of any page, nor is what it takes along from the stage.
+    let pip = Pip::get(window);
+    let before = plays
+        .then(|| {
+            pip.set_copies(true);
+            let copy = window.window().take_snapshot();
+            pip.set_copies(false);
+            copy.ok()
+        })
+        .flatten();
     change();
     if let Some(before) = before {
         let (from, [one, other]) = (Pressed::get(window), tones);

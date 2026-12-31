@@ -13,6 +13,27 @@ export component Glass inherits Rectangle {
     background: Colours.over-picture;
 }
 
+// Why the room may not be as it shows. It keeps its words while it leaves.
+export component Trouble inherits Glass {
+    in property <string> says;
+    private property <string> last;
+    private property <bool> on: root.says != "";
+    init => { root.last = root.says; }
+    changed says => {
+        if root.on {
+            root.last = root.says;
+        }
+    }
+    width: why.preferred-width + 2 * Space.wide * App.part;
+    opacity: root.on ? 1 : 0;
+    animate opacity { duration: root.on ? Motion.arrive : Motion.leave; easing: ease-out; }
+    visible: self.opacity > 0;
+    accessible-role: text;
+    accessible-label: root.last;
+    accessible-live-region: polite;
+    why := Words { text: root.last; style: Type.sized(Type.control, App.part); }
+}
+
 export component RoundButton inherits Rectangle {
     in property <Shape> icon;
     in property <string> name;

@@ -1,6 +1,7 @@
 // The streams that play big: one on the stage, or all of them side by side. It's the same picture in both: going from
 // one to the other it glides to its new place.
 import { App, Colours, FadesIn, Icons, Initials, Keyboard, LongName, Motion, Press, Pressed, Sizes, Space, Squares, Stays, StreamAt, Type, Words } from "@design";
+import { Pip } from "../pip.slint";
 import { ShareTools, Sharing } from "../sharing.slint";
 import { BigStream, Moving, PersonAt, RoomSizes, TileAt, Watching } from "watching.slint";
 import { ExitFull, Glass, RoundButton, Sound, StreamSettings } from "controls.slint";
@@ -194,7 +195,9 @@ component Big inherits Placed {
     private property <string> their: root.mine ? @tr("Your screen") : root.stream.camera ? @tr("{}'s camera", root.stream.name) : @tr("{}'s screen", root.stream.name);
     private property <length> corner: (Watching.filled && root.alone ? 0px : root.alone ? RoomSizes.stage-corner : RoomSizes.tile-corner) * root.part;
     private property <bool> on-name;
-    private property <float> tools: !Watching.looks && !root.stream.leaves && (root.awake || root.taken) ? 1 : 0;
+    // While one comes back from the small picture, that's drawn over the page, and nothing is written on it yet.
+    visible: Pip.returns != root.stream.id;
+    private property <float> tools: !Watching.looks && !root.stream.leaves && Pip.returns == "" && (root.awake || root.taken) ? 1 : 0;
     animate tools { duration: Motion.touch; }
 
     accessible-role: groupbox;
@@ -490,7 +493,7 @@ export component Stage inherits Rectangle {
             }
         }
     }
-    if Watching.corner != "" && !Watching.many: Rectangle {
+    if Watching.corner != "" && !Watching.many && Pip.returns == "": Rectangle {
         x: root.one.x;
         y: root.one.y;
         width: root.one.width;
@@ -512,7 +515,7 @@ export component Stage inherits Rectangle {
     if root.has-corner: CornerButton {
         x: root.one.x + root.one.width - self.width - Space.wide * App.part;
         y: root.one.y + Space.wide * App.part;
-        awake: root.awake;
+        awake: root.awake && Pip.returns == "";
         takes-the-keyboard: root.by-keys;
         came => { root.by-keys = false; }
         changed near => { root.on-corner = self.near; }
