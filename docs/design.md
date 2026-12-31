@@ -252,7 +252,7 @@ What's drawn on the graphics card is in `scene/arrive.rs` and `arrive.wgsl`; how
 
 ## Choosing what to share
 
-A wide dialog (`SharePicker` in `app/ui/sharing.slint`): windows, three in a row, or screens, two in a row; under them the quality, the frame rate and the mode.
+A wide dialog (`SharePicker` in `app/ui/sharing.slint`): windows, three in a row, or screens, two in a row; under them the quality, the frame rate and the mode, and the sound once that's offered.
 
 - **Nothing is chosen for the person,** so nobody shares the wrong window by pressing twice. While something is shared, the picker opens on it, and the same dialog changes any of it.
 - **It has no strip of buttons and no "Cancel"** (`Dialog.footless`): the action is at the right end of the settings, level with them and as tall. Until something is chosen it's dark and quiet (`Button.wakes`), and its hint says "Choose what to share"; then it turns white. The × and Escape close it. The keyboard starts on "What to share".
@@ -264,6 +264,7 @@ A wide dialog (`SharePicker` in `app/ui/sharing.slint`): windows, three in a row
 - **While I share, the button among my controls is lit and opens a small menu:** "Change what you share", and "Stop sharing" in red. So it can be stopped whoever is on the stage.
 - **Opened to change something, it shows what's shared now.** What was chosen before closing it is gone.
 - **My own screen is on the stage and in the row like any other,** with no sound to change. When it's the screen this window is on, it says so instead of showing itself inside itself: "You are sharing the screen this window is on".
+- **Its sound goes with it, unless it's off:** "This app" for a window, "Computer" for a screen. When it can't be recorded the picture goes on, and a line says "The sound could not be recorded. Now sharing without it."
 - **It's as tall with one screen as with twenty windows:** only the cards scroll. In a small window it's their place that gets smaller, and everything else in it stays in sight. A card is never taller than that place, so one is always seen whole.
 - **A share that a crash, the PC's sleep or a lost seat ended is said, and never starts again by itself.** Back in the room, once sharing is possible, a dialog says "Your share ended", with "Share my screen", which opens the picker. It goes away during a cut and comes back after it. With another room, or none, it's forgotten.
 

@@ -172,7 +172,7 @@ fn two_quick_clicks_on_share_share_once() {
     settle();
     assert!(matches!(
         there.asked.try_recv(),
-        Ok(Ask::Share(Source::Window(WindowId(1)), _))
+        Ok(Ask::Share(Source::Window(WindowId(1)), ..))
     ));
     assert!(there.asked.try_recv().is_err());
 }
@@ -240,7 +240,10 @@ fn changes(there: &There) {
 fn a_change_i_cancelled_isnt_there_the_next_time() {
     let there = There::new();
     let live = Choice::default();
-    show(&there.window, Stand::Live(Source::Window(WindowId(1)), live));
+    show(
+        &there.window,
+        Stand::Live(Source::Window(WindowId(1)), live, Sound::default()),
+    );
     settle();
     changes(&there);
     there.lists(2);
@@ -261,7 +264,7 @@ fn i_can_stop_sharing_while_someone_else_is_on_the_stage() {
     let there = There::new();
     show(
         &there.window,
-        Stand::Live(Source::Window(WindowId(1)), Choice::default()),
+        Stand::Live(Source::Window(WindowId(1)), Choice::default(), Sound::default()),
     );
     there.stage("BIA");
     assert!(!there.says("Stop sharing"));
@@ -281,7 +284,7 @@ fn my_shares_menu_goes_when_it_ends_by_itself() {
     let there = There::new();
     show(
         &there.window,
-        Stand::Live(Source::Window(WindowId(1)), Choice::default()),
+        Stand::Live(Source::Window(WindowId(1)), Choice::default(), Sound::default()),
     );
     settle();
     press(&there.window, "Your share, menu");
@@ -604,7 +607,7 @@ fn that_my_share_ended_waits_out_a_cut_and_goes_with_an_answer() {
     sharing.set_ended(true);
     show(
         &there.window,
-        Stand::Live(Source::Window(WindowId(1)), Choice::default()),
+        Stand::Live(Source::Window(WindowId(1)), Choice::default(), Sound::default()),
     );
     sharing.set_can(true);
     show(&there.window, Stand::Not);
@@ -703,7 +706,7 @@ fn that_there_are_no_windows_fades_out_when_one_opens() {
 #[test]
 fn my_shares_buttons_fade_out_when_my_screen_is_one_of_many() {
     let there = There::moving(MotionPreference::NoPreference);
-    let live = Stand::Live(Source::Window(WindowId(1)), Choice::default());
+    let live = Stand::Live(Source::Window(WindowId(1)), Choice::default(), Sound::default());
     show(&there.window, live);
     there.stage("ME");
     assert_eq!(there.find("Stop sharing").unwrap().computed_opacity(), 1.0);
@@ -822,7 +825,7 @@ fn the_action_is_level_with_the_settings_and_wakes_up_with_a_choice() {
                 show(
                     &there.window,
                     if live {
-                        Stand::Live(Source::Window(WindowId(1)), Choice::default())
+                        Stand::Live(Source::Window(WindowId(1)), Choice::default(), Sound::default())
                     } else {
                         Stand::Not
                     },
