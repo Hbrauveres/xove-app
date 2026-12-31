@@ -446,6 +446,15 @@ fn my_own_comes_along_with_stop_sharing_in_place_of_its_sound() {
 }
 
 #[test]
+fn my_camera_comes_along_with_no_sound_and_nothing_to_stop() {
+    let room = room("HUGO camera", &PEOPLE);
+    home(&room);
+    assert_eq!(pip::of(&room.window), "HUGO camera");
+    assert!(room.says("Your camera, picture in picture") && room.says("Your camera is on"));
+    assert!(!room.says("Mute Hugo") && !room.says("Stop sharing"));
+}
+
+#[test]
 fn when_it_ends_the_next_one_takes_its_place_and_after_the_last_its_gone() {
     let room = away();
     room.show(&now("LEO camera,RAFA screen", &PEOPLE));

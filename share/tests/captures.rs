@@ -66,8 +66,15 @@ fn a_camera_is_opened_only_with_what_a_press_gives() {
     let top = Path::new(env!("CARGO_MANIFEST_DIR"));
     let code = fs::read_to_string(top.join("src/camera.rs")).unwrap();
     assert!(code.contains("fn by(press: &Press<Shown>) -> Option<Self>"));
-    assert!(code.contains("pub struct Allowed(CameraId);"), "nobody else makes one");
-    assert_eq!(code.matches("Some(Self(").count(), 1, "nor is it made in two places");
+    assert!(
+        code.contains("pub struct Allowed(CameraId);"),
+        "nobody else makes one"
+    );
+    assert_eq!(
+        code.matches("Some(Self(").count(),
+        1,
+        "nor is it made in two places"
+    );
     let windows = fs::read_to_string(top.join("src/capture.rs")).unwrap();
     assert_eq!(windows.matches(".ActivateObject(").count(), 1);
     let from = windows.find("impl Cameras for WindowsCameras").unwrap();

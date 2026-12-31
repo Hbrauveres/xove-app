@@ -1,4 +1,6 @@
-//! Sharing my screen, from the window: choosing what, how, and changing it. The sharing itself is in `sharer.rs`.
+//! Sharing my screen, from the window: choosing what, how, and changing it. The sharing itself is in `sharer.rs`, and my
+//! camera's button in `camera.rs`.
+mod camera;
 #[cfg(test)]
 pub mod doors;
 #[cfg(test)]
@@ -29,6 +31,7 @@ use std::{
     path::PathBuf,
     pin::Pin,
     rc::Rc,
+    sync::Arc,
     time::Duration,
 };
 use tokio::{
@@ -40,12 +43,12 @@ use xove_core::{
     live::Core,
     now::{Link, Now},
     press::{Gate, Stay},
-    room::Code,
+    room::{Code, Kind},
     sharing::{Choice, Mode, Offer, Quality},
     sound::{OFFERED, Sound},
 };
 use xove_design::ToastLine;
-use xove_share::{Looking, ScreenId, Shown, Source, WindowId, is_seen_on};
+use xove_share::{CameraId, Looking, ScreenId, Shown, Source, WindowId, camera::Cameras, is_seen_on};
 
 /// How often it's asked whether this window is on the screen that's shared.
 const LOOKS: Duration = Duration::from_millis(200);
@@ -60,8 +63,8 @@ struct Kept {
 
 /// The window's side of it.
 struct Desk {
-    /// Only for what `listen` hears pressed.
-    gate: Gate,
+    /// Only for what `listen` hears pressed. My camera's button has the same one.
+    gate: Rc<Gate>,
     news: watch::Receiver<Now>,
     /// The stay in a room that the picker was opened in. What's chosen in it is for that one.
     opened_in: RefCell<Stay>,
@@ -80,6 +83,14 @@ struct Desk {
 pub struct Video {
     pub joined: watch::Receiver<Option<Joined>>,
     pub feeds: Feeds,
+    /// Those of this PC, or a test's own.
+    pub cameras: Arc<dyn Cameras>,
+}
+
+/// What the camera's `Sharer` says to its button.
+struct CameraDoor {
+    stands: watch::Receiver<Stand>,
+    said: mpsc::UnboundedReceiver<Say>,
 }
 
 /// `folder` is where this PC's files are.
@@ -88,33 +99,55 @@ pub fn connect(
     work: &Handle,
     api: &Api,
     core: &Core,
-    Video { joined, feeds }: Video,
+    Video {
+        joined,
+        feeds,
+        cameras,
+    }: Video,
     toasts: &ToastLine,
     folder: Option<PathBuf>,
 ) {
-    let (asks, asked) = mpsc::unbounded_channel();
-    let (stand, stands) = watch::channel(Stand::default());
-    let (say, said) = mpsc::unbounded_channel();
-    work.spawn(
-        Sharer {
+    let gate = Rc::new(Gate::only().expect("one window shares"));
+    let in_folder = |name: &str| folder.as_ref().map(|folder| folder.join(name));
+    // My screen and my camera, each by itself: one goes on when the other one ends.
+    let shares = |kind, log| {
+        let (asks, asked) = mpsc::unbounded_channel();
+        let (stand, stands) = watch::channel(Stand::default());
+        let (say, said) = mpsc::unbounded_channel();
+        let sharer = Sharer {
+            kind,
+            cameras: cameras.clone(),
             api: api.clone(),
             news: core.now(),
             joined: joined.clone(),
             asks: asked,
             stand,
             say,
-            log: Log::new(folder.as_ref().map(|folder| folder.join("sharing.txt"))),
+            log: Log::new(in_folder(log)),
             feeds: feeds.clone(),
             later: Default::default(),
-        }
-        .run(),
-    );
+        };
+        work.spawn(sharer.run());
+        (asks, stands, said)
+    };
+    let (asks, stands, said) = shares(Kind::Camera, "camera.txt");
+    let camera = camera::Desk {
+        gate: gate.clone(),
+        news: core.now(),
+        asks,
+        file: in_folder("camera.json"),
+        cameras: cameras.clone(),
+        work: work.clone(),
+        on: Cell::default(),
+    };
+    camera::connect(window, camera, CameraDoor { stands, said }, toasts.clone());
+    let (asks, stands, said) = shares(Kind::Screen, "sharing.txt");
     let desk = Rc::new(Desk {
-        gate: Gate::only().expect("one window shares"),
+        gate,
         news: core.now(),
         opened_in: RefCell::default(),
         asks,
-        file: folder.map(|folder| folder.join("sharing.json")),
+        file: in_folder("sharing.json"),
         windows: Rc::default(),
         screens: Rc::default(),
         seen: RefCell::default(),
@@ -132,7 +165,7 @@ pub fn connect(
             return;
         }
         let (here, api) = (here.clone(), api.clone());
-        let answer = asking.spawn(async move { api.share_offer().await });
+        let answer = asking.spawn(async move { api.share_offer(Kind::Screen).await });
         let told = async move {
             // Without an answer, what was known stays.
             if let (Ok(Some(offer)), Some(window)) = (answer.await, here.upgrade()) {
@@ -270,6 +303,7 @@ fn show(window: &AppWindow, stand: Stand) {
 /// As the window has it: "w" or "s", and Windows' number for it.
 fn id(source: Source) -> String {
     match source {
+        Source::Camera(CameraId(number)) => format!("c{number}"),
         Source::Window(WindowId(number)) => format!("w{number}"),
         Source::Screen(ScreenId(number)) => format!("s{number}"),
     }
@@ -396,7 +430,7 @@ impl Desk {
         self.turn.set(self.turn.get() + 1);
         let shared = source(&sharing.get_shared()).and_then(|source| match source {
             Source::Window(window) => Some(window),
-            Source::Screen(_) => None,
+            Source::Screen(_) | Source::Camera(_) => None,
         });
         *self.opened_in.borrow_mut() = self.news.borrow().stay.clone();
         let press = self.gate.press(Looking, &self.opened_in.borrow());
@@ -513,7 +547,7 @@ impl Desk {
 }
 
 #[cfg(test)]
-mod tests {
+pub mod tests {
     use super::*;
     use crate::{
         BigStream, Moving, RailRoom, RoomPerson, RoomStand, Showing, TileAt, Watching, rooms::tests::press,
@@ -525,7 +559,7 @@ mod tests {
     fn desk(folder: Option<PathBuf>) -> (Rc<Desk>, mpsc::UnboundedReceiver<Ask>) {
         let (asks, asked) = mpsc::unbounded_channel();
         let desk = Desk {
-            gate: Gate::of_a_test(),
+            gate: Rc::new(Gate::of_a_test()),
             news: watch::channel(Now::default()).1,
             opened_in: RefCell::default(),
             asks,
@@ -539,7 +573,7 @@ mod tests {
         (Rc::new(desk), asked)
     }
 
-    fn in_a_room() -> AppWindow {
+    pub fn in_a_room() -> AppWindow {
         i_slint_backend_testing::init_no_event_loop();
         let window = AppWindow::new().unwrap();
         window.set_showing(Showing::App);
@@ -568,11 +602,11 @@ mod tests {
         window
     }
 
-    fn settle() {
+    pub fn settle() {
         (0..40).for_each(|_| mock_elapsed_time(Duration::from_millis(20)));
     }
 
-    fn there(window: &AppWindow, name: &str) -> Option<ElementHandle> {
+    pub fn there(window: &AppWindow, name: &str) -> Option<ElementHandle> {
         ElementHandle::find_by_accessible_label(window, name).next()
     }
 
@@ -734,7 +768,7 @@ mod tests {
                 move |_| crate::made_up::Answer::ok(body.clone())
             });
             let work = tokio::runtime::Runtime::new().unwrap();
-            work.block_on(api.share_offer()).unwrap()
+            work.block_on(api.share_offer(Kind::Screen)).unwrap()
         };
         choose(&window, desk.kept().screen, Sound::default());
         press(&window, "Share my screen");

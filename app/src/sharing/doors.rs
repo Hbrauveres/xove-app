@@ -1,8 +1,9 @@
-//! Every way into Xovê from outside, with it wired as when it's opened: none of them starts a share. The rest is made up:
+//! Every way into Xovê from outside, with it wired as when it's opened: none of them starts a share or
+//! turns my camera on. The rest is made up:
 //! the API lies, and there's no video.
 use super::*;
 use crate::{
-    Gate as Way, Showing,
+    Gate as Way, MyCamera, Showing,
     link::hand_over,
     made_up::{self, Answer, until},
     profile::Form,
@@ -19,6 +20,7 @@ use std::{
     },
     time::Instant,
 };
+use xove_share::testing::camera::MadeUp;
 
 const ROOM: &str = "S0FA0000";
 const ME: &str = "MEMEMEME";
@@ -45,8 +47,14 @@ fn lies() -> String {
     let watch = json!({ "room": ROOM, "code": "BIA00000", "sharerCode": ME, "kind": "screen" });
     let ended = json!({ "room": ROOM, "code": ME, "kind": "screen" });
     let order = json!({ "room": ROOM, "code": ME, "kind": "screen", "source": "s1", "muted": false });
+    let on = json!({ "room": ROOM, "code": ME, "kind": "camera", "camera": "1", "muted": false });
+    let gone = json!({ "room": ROOM, "code": ME, "kind": "camera" });
     let events = [
         ("snapshot", snapshot.clone()),
+        ("stream.ended", gone),
+        ("stream.start", on.clone()),
+        ("camera.start", on.clone()),
+        ("camera", on),
         ("stream.ended", ended),
         ("stream.updated", stream("screen")),
         ("stream.updated", stream("camera")),
@@ -100,6 +108,8 @@ fn lies() -> String {
 pub fn no_door_from_outside_starts_a_share() {
     let folder = tempfile::tempdir().unwrap();
     let file = folder.path().join("sharing.txt");
+    let log = folder.path().join("camera.txt");
+    let cameras = MadeUp::with(&["Desk"]);
     let connections = Arc::new(AtomicU32::new(0));
     let counted = connections.clone();
     let (api, heard) = made_up::api(move |what| match what {
@@ -129,7 +139,11 @@ pub fn no_door_from_outside_starts_a_share() {
         work.handle(),
         &api,
         &core,
-        Video { joined, feeds },
+        Video {
+            joined,
+            feeds,
+            cameras: cameras.clone(),
+        },
         &toasts,
         Some(folder.path().to_owned()),
     );
@@ -165,19 +179,22 @@ pub fn no_door_from_outside_starts_a_share() {
             format!("xove-dev://room?code={ROOM}"),
             "xove-dev://invite?code=1NV1TE00".into(),
             format!("xove-dev://share?code={ROOM}&source=s1"),
+            format!("xove-dev://camera?code={ROOM}"),
+            "xove-dev://turn-on-camera".into(),
             "xove-dev://start-sharing".into(),
             "--record".into(),
             String::new(),
         ];
         let second =
             std::thread::spawn(move || links.iter().for_each(|link| hand_over(&name, link).unwrap()));
-        let sharing = Sharing::get(&window);
+        let (sharing, filming) = (Sharing::get(&window), MyCamera::get(&window));
         // The room's video is there and gone, as after each cut, and the button can be pressed.
         let began = Instant::now();
         until("the API said it all again", || {
             lend.send_replace(None);
             sharing.set_can(true);
             assert!(sharing.get_stand() == SharingStand::None);
+            assert!(filming.get_stand() == SharingStand::None);
             began.elapsed() > Duration::from_secs(2) && connections.load(SeqCst) >= 3
         })
         .await;
@@ -189,6 +206,8 @@ pub fn no_door_from_outside_starts_a_share() {
         .await;
         assert!(!file.exists(), "sharing was asked for");
         assert_eq!(sharing.get_asked(), 0, "nor the picker");
+        assert!(!log.exists(), "my camera was asked for");
+        assert_eq!((cameras.opened(), filming.get_listed()), (0, 0));
         let streams = |what: &str| what.starts_with("POST") && what.contains("/streams");
         assert!(heard.lock().unwrap().iter().all(|asked| !streams(&asked.what)));
 
@@ -198,5 +217,10 @@ pub fn no_door_from_outside_starts_a_share() {
         sharing.invoke_share();
         until("it was asked for", || file.exists()).await;
         assert!(sharing.get_stand() == SharingStand::None);
+        // And so does the camera's, which there's no video to send to.
+        filming.invoke_turn_on();
+        until("it was asked for", || log.exists()).await;
+        assert!(filming.get_stand() == SharingStand::None);
+        assert_eq!(cameras.opened(), 0, "not even for a moment");
     });
 }

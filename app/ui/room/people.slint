@@ -1,6 +1,7 @@
 // The people of the room, on the left: who is live, everyone else, and me with my controls. Folded, only their faces.
 import { App, Body, Button, ButtonKind, Colours, Count, Entry, Hint, HintAt, Icon, Icons, Initials, LongName, Keyboard, Label, LiveSign, Motion, MyMenu, OpensAt, Popover, Press, Pressed, Scene, Scrolls, Sizes, Slider, Space, TitleMenu, Toggle, Type, UnderLight, Words } from "@design";
 import { InvitePanel } from "../invites.slint";
+import { CameraControl } from "../camera.slint";
 import { ShareControl } from "../sharing.slint";
 import { Cards, PersonAt, RoomPerson, RoomSizes, RoomStand, Watching } from "watching.slint";
 import { FoldButton, RoundButton } from "controls.slint";
@@ -621,11 +622,12 @@ export component PeopleColumn inherits Rectangle {
             padding-top: Space.normal * root.part;
             spacing: Space.normal * root.part;
             Me { dim: root.snoops; sign-out => { root.sign-out(); } }
-            // My controls. The microphone, what I hear and my camera come here too, before the way out.
+            // My controls. The microphone and what I hear come here too, before my camera.
             if Watching.looks: WayIn { }
             if !Watching.looks: HorizontalLayout {
                 alignment: end;
                 spacing: Space.snug * root.part;
+                CameraControl { }
                 ShareControl { }
                 RoundButton { size: RoomSizes.control; bad: true; icon: Icons.sign-out; name: @tr("Exit room"); clicked => { Watching.go-out(); } }
             }
@@ -640,6 +642,7 @@ export component PeopleColumn inherits Rectangle {
                 RoundButton { size: RoomSizes.control; edge: true; icon: root.snoops ? Icons.join : Watching.stand == RoomStand.offered ? Icons.check : Icons.close; name: root.way-in; off: Watching.trying; clicked => { root.go-in(); } }
             }
             // One over the other.
+            if !Watching.looks: HorizontalLayout { alignment: center; CameraControl { } }
             if !Watching.looks: HorizontalLayout { alignment: center; ShareControl { } }
             if !Watching.looks: HorizontalLayout {
                 alignment: center;

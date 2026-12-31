@@ -1,4 +1,6 @@
-//! Keeps my screen in the room: starts it, says it to the API, sends it again after a cut, and notices when it ends.
+//! Keeps my screen, or my camera, in the room: there's one of these for each.
+//!
+//! It starts it, says it to the API, sends it again after a cut, and notices when it ends.
 use super::log::Log;
 use crate::{join::words, streams::Feeds};
 use livekit::{ConnectionState, Room};
@@ -11,19 +13,23 @@ use std::{
 use tokio::sync::{mpsc, watch};
 use xove_core::{
     api::{Api, Problem},
+    camera::NoCamera,
     look::Cover,
     now::Now,
     press::Press,
     room::{Code, Kind},
-    sharing::{Choice, Connection, Ended, NotShown, Note, Offer, Over, Report, Tie, Way},
+    sharing::{Choice, Connection, Ended, Limits, NotShown, Note, Offer, Over, Report, Tie, Way},
     sound::Sound,
     view::Which,
 };
-use xove_share::{Share, Shown, Source};
+use xove_share::{Share, Shown, Source, camera::Cameras};
 
 pub const NOT_STARTED: &str = "Couldn't start sharing your screen.";
 const NOT_CHANGED: &str = "Couldn't change what you share.";
 const NO_LONGER: &str = "Your screen could not be sent any more.";
+pub const NOT_ON: &str = "Couldn't turn on your camera.";
+const NOT_ANOTHER: &str = "Couldn't change your camera.";
+const CAMERA_NO_LONGER: &str = "Your camera could not be sent any more.";
 const CLOSED: &str = "What you shared was closed.";
 const HALVED: &str = "The graphics card could not keep up. Now sending at 30 fps.";
 const ON_THE_PROCESSOR: &str =
@@ -82,6 +88,9 @@ pub enum Say {
 }
 
 pub struct Sharer {
+    pub kind: Kind,
+    /// Those of this PC, or a test's own.
+    pub cameras: Arc<dyn Cameras>,
     pub api: Api,
     pub news: watch::Receiver<Now>,
     pub joined: watch::Receiver<Option<Joined>>,
@@ -222,11 +231,13 @@ impl Sharer {
         if let Some(live) = self.unless_over(live).await {
             return Some(self.change(live, press, choice).await);
         }
-        let Shown { source, sound } = *press.what();
+        let sound = press.what().sound;
         self.stand.send_replace(Stand::Starting);
         let started = self.start(press, choice).await;
         match started {
             Ok(live) => {
+                // Another camera may be on than the one of last time.
+                let source = live.share.source();
                 self.stand.send_replace(Stand::Live(source, live.choice, sound));
                 Some(live)
             }
@@ -240,27 +251,46 @@ impl Sharer {
         }
     }
 
+    fn not_started_words(&self) -> &'static str {
+        match self.kind {
+            Kind::Screen => NOT_STARTED,
+            Kind::Camera => NOT_ON,
+        }
+    }
+
+    fn no_longer_words(&self) -> &'static str {
+        match self.kind {
+            Kind::Screen => NO_LONGER,
+            Kind::Camera => CAMERA_NO_LONGER,
+        }
+    }
+
     /// What to say of one that isn't in the room.
     fn not_started(&mut self, why: &str) -> Option<String> {
         self.log.line(&format!("not started: {why}"));
-        Some(NOT_STARTED.to_owned())
+        Some(self.not_started_words().to_owned())
     }
 
     /// What the site lets me share. By the time it answers the press may count no more.
     async fn offer(&mut self, press: &Press<Shown>, room: Option<&Code>) -> Result<Offer, Option<String>> {
-        let api = self.api.clone();
-        let offer = self.unless_stopped(async move { api.share_offer().await }).await;
+        let (api, kind) = (self.api.clone(), self.kind);
+        let offer = self
+            .unless_stopped(async move { api.share_offer(kind).await })
+            .await;
         let offer = offer.ok_or(None)?;
         if !self.counts(press, room) {
             return Err(self.not_started(ELSEWHERE));
         }
-        Ok(offer.unwrap_or_default())
+        Ok(offer.unwrap_or_else(|| Offer::usual(kind)))
     }
 
     /// Otherwise why not, when there's something to say.
     async fn start(&mut self, press: Press<Shown>, choice: Choice) -> Result<Live, Option<String>> {
         if !press.holds(&self.news.borrow().stay) {
             return Err(self.not_started(ELSEWHERE));
+        }
+        if matches!(press.what().source, Source::Camera(_)) != (self.kind == Kind::Camera) {
+            return Err(self.not_started("that isn't shared here"));
         }
         // This is the news too: there's nothing to send again.
         let joined = self.joined.borrow_and_update().clone();
@@ -270,9 +300,11 @@ impl Sharer {
         let offer = self.offer(&press, joined.code.as_ref()).await?;
         let Shown { source, sound } = *press.what();
         let (choice, limits) = (choice.within(offer), offer.limits);
-        let share = match Share::start(&press, choice, limits).await {
-            Ok(share) => share,
-            Err(e) => return Err(self.not_started(&format!("{e:#}"))),
+        let share = match self.kind {
+            Kind::Screen => Share::start(&press, choice, limits)
+                .await
+                .map_err(|e| self.not_started(&format!("{e:#}")))?,
+            Kind::Camera => self.film(&press, limits).await?,
         };
         // The card took a while too. What's let go of here was seen by nobody.
         if !self.counts(&press, joined.code.as_ref()) {
@@ -283,6 +315,7 @@ impl Sharer {
         let kind = match source {
             Source::Window(_) => "a window",
             Source::Screen(_) => "a screen",
+            Source::Camera(_) => "a camera",
         };
         self.log.line(&format!(
             "started: Xovê {}, {}, {kind}, {choice:?}, {sound:?}, {limits:?}",
@@ -307,7 +340,7 @@ impl Sharer {
         };
         match self.send(&mut live).await {
             Ok(()) => {
-                self.show_me(&live.share, source);
+                self.show_me(&live.share);
                 Ok(live)
             }
             Err(why) => {
@@ -318,31 +351,62 @@ impl Sharer {
                     return Err(None);
                 }
                 Err(match why {
-                    Not::Sent => Some(NOT_STARTED.into()),
-                    Not::Let(why) => Some(words(why.into(), NOT_STARTED)),
+                    Not::Sent => Some(self.not_started_words().into()),
+                    Not::Let(why) => Some(words(why.into(), self.not_started_words())),
                     Not::Wanted => None,
                 })
             }
         }
     }
 
+    /// Turns my camera on. It can take seconds, and going out of the room or a Stop ends that too: then it's closed at once.
+    async fn film(&mut self, press: &Press<Shown>, limits: Limits) -> Result<Share, Option<String>> {
+        let (mut news, cameras) = (self.news.clone(), self.cameras.clone());
+        let left = async move {
+            while press.holds(&news.borrow_and_update().stay) {
+                if news.changed().await.is_err() {
+                    return;
+                }
+            }
+        };
+        let opened = async move {
+            tokio::select! {
+                biased;
+                () = left => None,
+                filmed = Share::film(press, cameras, limits) => Some(filmed),
+            }
+        };
+        match self.unless_stopped(opened).await.flatten() {
+            Some(Ok(share)) => Ok(share),
+            Some(Err(why)) => {
+                self.log.line(&format!("not started: {why}"));
+                Err(Some(no_camera(&why, NOT_ON).into()))
+            }
+            None => {
+                self.not_started("it wasn't wanted any more");
+                Err(None)
+            }
+        }
+    }
+
     /// My own picture, for my window. Without it everything else goes on.
-    fn show_me(&mut self, share: &Share, source: Source) {
+    fn show_me(&mut self, share: &Share) {
+        let kind = self.kind;
         let me = self
             .news
             .borrow()
             .me
             .as_ref()
-            .map(|me| Which::new(&me.code, Kind::Screen));
+            .map(|me| Which::new(&me.code, kind));
         let Some(me) = me else { return };
-        self.feeds.mine_is(Some(me));
-        self.feeds.mine_shows(Some(source));
+        self.feeds.mine_is(me);
+        self.feeds.mine_shows(kind, Some(share.source()));
         let (wants, takes) = (self.feeds.clone(), self.feeds.clone());
         let mirrored = share.mirror(
-            move || wants.mine_wanted(),
+            move || wants.mine_wanted(kind),
             move |picture| match picture {
-                Ok(picture) => takes.mine_came(picture),
-                Err(e) => eprintln!("My own screen can't be shown: {e:#}"),
+                Ok(picture) => takes.mine_came(kind, picture),
+                Err(e) => eprintln!("My own picture can't be shown: {e:#}"),
             },
         );
         if let Err(e) = mirrored {
@@ -370,8 +434,9 @@ impl Sharer {
         let choice = live.choice;
         if let Some(code) = live.code.clone() {
             live.asked = true;
-            let (api, from) = (self.api.clone(), connection.clone());
-            let answer = self.unless_stopped(async move { api.start_sharing(&code, &from, choice).await });
+            let (api, from, kind) = (self.api.clone(), connection.clone(), self.kind);
+            let answer =
+                self.unless_stopped(async move { api.start_sharing(&code, kind, &from, choice).await });
             answer.await.ok_or(Not::Wanted)?.map_err(|why| {
                 self.log.line(&format!("the API said no: {why:?}"));
                 Not::Let(why)
@@ -393,7 +458,7 @@ impl Sharer {
     async fn send_again(&mut self, mut live: Live) -> Option<Live> {
         let why = match self.send(&mut live).await {
             Ok(()) | Err(Not::Wanted) => return Some(live),
-            Err(Not::Sent) => Some(NO_LONGER.to_owned()),
+            Err(Not::Sent) => Some(self.no_longer_words().to_owned()),
             Err(Not::Let(NotShown::Full(why))) => {
                 let _ = self.say.send(Say::Bad(why));
                 return self.stop(Some(live), "every place was taken").await;
@@ -426,7 +491,7 @@ impl Sharer {
         let choice = choice.within(live.offer);
         let mut shown = before;
         if source != before {
-            self.feeds.mine_shows(None);
+            self.feeds.mine_shows(self.kind, None);
             // It can wait for the card. Stop doesn't: it's the next thing done, and takes all of it away.
             let Some(done) = self.unless_stopped(live.share.show(&press)).await else {
                 return live;
@@ -438,10 +503,16 @@ impl Sharer {
                 }
                 Err(e) => {
                     self.log.line(&format!("not changed: {e:#}"));
-                    let _ = self.say.send(Say::Bad(NOT_CHANGED.into()));
+                    let words = match self.kind {
+                        Kind::Screen => NOT_CHANGED,
+                        Kind::Camera => e
+                            .downcast_ref()
+                            .map_or(NOT_ANOTHER, |why| no_camera(why, NOT_ANOTHER)),
+                    };
+                    let _ = self.say.send(Say::Bad(words.into()));
                 }
             }
-            self.feeds.mine_shows(Some(shown));
+            self.feeds.mine_shows(self.kind, Some(shown));
             // It took a while. The news that ends it is the next thing read.
             if !press.holds(&self.news.borrow().stay) {
                 return live;
@@ -469,8 +540,9 @@ impl Sharer {
             self.log.line(&format!("changed: {choice:?}"));
             if let (Some(code), Some(_)) = (live.code.clone(), &live.told) {
                 // It only says how it's sent. What's sent has changed already.
-                let api = self.api.clone();
-                let answer = self.unless_stopped(async move { api.change_sharing(&code, choice).await });
+                let (api, kind) = (self.api.clone(), self.kind);
+                let answer =
+                    self.unless_stopped(async move { api.change_sharing(&code, kind, choice).await });
                 match (answer.await, &mut live.told) {
                     (Some(Ok(())), Some(told)) => told.choice = choice,
                     _ => live.again = Some(Instant::now() + AGAIN),
@@ -512,7 +584,7 @@ impl Sharer {
         live.seconds += 1;
         self.write(&report, live.seconds);
         for note in &report.notes {
-            if let Some(say) = said(note) {
+            if let Some(say) = said(note, self.kind) {
                 let _ = self.say.send(Say::Note(say.into()));
             }
         }
@@ -528,7 +600,8 @@ impl Sharer {
         if let Some(ended) = &report.ended {
             let _ = self.say.send(match ended {
                 Ended::Gone => Say::Note(CLOSED.into()),
-                Ended::Failed(_) => Say::Bad(NO_LONGER.into()),
+                Ended::Camera(why) => Say::Bad(no_camera(why, CAMERA_NO_LONGER).into()),
+                Ended::Failed(_) => Say::Bad(self.no_longer_words().into()),
             });
             return self.stop(Some(live), &format!("{ended:?}")).await;
         }
@@ -544,14 +617,14 @@ impl Sharer {
         Some(live)
     }
 
-    /// The same screen, under another number.
+    /// The same screen, under another number. A camera keeps its own.
     fn follow_the_screen(&self, share: &Share) {
         let now = share.source();
         let stand = *self.stand.borrow();
         if let Stand::Live(before, choice, sound) = stand
             && before != now
         {
-            self.feeds.mine_shows(Some(now));
+            self.feeds.mine_shows(self.kind, Some(now));
             self.stand.send_replace(Stand::Live(now, choice, sound));
         }
     }
@@ -577,10 +650,10 @@ impl Sharer {
         if live.cover.lock().unwrap().as_ref() == Some(&cover) {
             return;
         }
-        let (api, has) = (self.api.clone(), live.cover.clone());
+        let (api, has, kind) = (self.api.clone(), live.cover.clone(), self.kind);
         // The rest doesn't wait for it. One that didn't get there goes again the next time.
         tokio::spawn(async move {
-            if api.cover(&code, Kind::Screen, &cover).await.is_ok() {
+            if api.cover(&code, kind, &cover).await.is_ok() {
                 *has.lock().unwrap() = Some(cover);
             }
         });
@@ -600,7 +673,7 @@ impl Sharer {
         let forgotten = live.code.is_some()
             && live.tie.can_be_told(&now)
             && now.room.is_some()
-            && !now.shares_screen()
+            && !now.shares(self.kind)
             && told.at.elapsed() > FORGOTTEN;
         told.connection != connection || told.choice != live.choice || forgotten
     }
@@ -626,7 +699,7 @@ impl Sharer {
     async fn stop(&mut self, live: Option<Live>, why: &str) -> Option<Live> {
         let live = live?;
         self.stand.send_replace(Stand::Not);
-        self.feeds.mine_is(None);
+        self.feeds.mine_ends(self.kind);
         self.log.line(&format!("stopped after {} s: {why}", live.seconds));
         self.take_away(&live).await;
         None
@@ -634,11 +707,12 @@ impl Sharer {
 
     /// Nothing more goes from now on. The API is told before the track goes, so the others see it end and not freeze.
     async fn take_away(&self, live: &Live) {
+        live.share.close();
         live.share.hush();
         if let (Some(code), true) = (live.code.clone(), live.asked) {
-            let api = self.api.clone();
+            let (api, kind) = (self.api.clone(), self.kind);
             // Without an answer, the video server tells the API that the track is gone.
-            let told = tokio::spawn(async move { api.stop_sharing(&code).await });
+            let told = tokio::spawn(async move { api.stop_sharing(&code, kind).await });
             let _ = tokio::time::timeout(GOODBYE, told).await;
         }
         if let Some(joined) = &live.joined {
@@ -647,9 +721,22 @@ impl Sharer {
     }
 }
 
+/// Why my camera isn't on, in one short line. `otherwise` is for what says nothing to a person.
+fn no_camera(why: &NoCamera, otherwise: &'static str) -> &'static str {
+    match why {
+        NoCamera::None => "No camera was found.",
+        NoCamera::Taken => "Your camera is in use by another program.",
+        NoCamera::Blocked => "Your camera is blocked in Windows' privacy settings.",
+        NoCamera::Gone => "Your camera was disconnected.",
+        NoCamera::Failed(_) => otherwise,
+    }
+}
+
 /// In one short line, and only what the person would notice.
-fn said(note: &Note) -> Option<&'static str> {
+fn said(note: &Note, kind: Kind) -> Option<&'static str> {
     match note {
+        // It went at this size and pace already.
+        Note::Moved { .. } if kind == Kind::Camera => None,
         Note::Halved => Some(HALVED),
         Note::Moved {
             to: Way::Processor, ..
@@ -665,13 +752,18 @@ mod tests {
     use super::*;
     use crate::made_up::{self, Answer};
     use xove_core::{
+        camera::{CAMERA, SENT},
         now::{Link, Seat},
         press::{Gate, Stay},
         sharing::{MAIN, Quality},
     };
-    use xove_share::testing::{
-        friend::{join, next},
-        window::TestWindow,
+    use xove_share::{
+        CameraId,
+        testing::{
+            camera::{MadeUp, SEEN},
+            friend::{join, next},
+            window::TestWindow,
+        },
     };
 
     const ROOM: &str = "K7Q2PX9M";
@@ -716,6 +808,8 @@ mod tests {
         let (stand, stands) = watch::channel(Stand::Not);
         let (say, said) = mpsc::unbounded_channel();
         let sharer = Sharer {
+            kind: Kind::Screen,
+            cameras: MadeUp::with(&[]),
             api,
             news,
             joined,
@@ -821,7 +915,7 @@ mod tests {
         soon("its cover is there", || covers() == 1).await;
         let mut video = friend.watch(MAIN).await;
         next(&mut video).await.shows((480, 270));
-        assert!(now.borrow().shares_screen());
+        assert!(now.borrow().shares(Kind::Screen));
 
         let less = Choice {
             quality: Quality::Half,
@@ -1081,6 +1175,192 @@ mod tests {
         assert!(sharer.later.is_empty(), "what was asked before it is off");
     }
 
+    /// Pressed there: this camera of a test's.
+    fn filmed(id: u64, stay: &Stay) -> Press<Shown> {
+        let source = Source::Camera(CameraId(id));
+        let sound = Sound { on: false };
+        Gate::of_a_test().press(Shown { source, sound }, stay)
+    }
+
+    fn camera_sharer(api: Api, news: watch::Receiver<Now>, log: Log) -> (Sharer, Made, Arc<MadeUp>) {
+        let cameras = MadeUp::with(&["Desk", "Door"]);
+        let (mut sharer, made) = sharer(api, news, log);
+        (sharer.kind, sharer.cameras) = (Kind::Camera, cameras.clone());
+        (sharer, made, cameras)
+    }
+
+    #[tokio::test]
+    async fn a_camera_that_cant_be_had_says_why_and_stays_closed() {
+        let (api, _) = made_up::api(|_| Answer::ok("{}"));
+        let (_now, news) = watch::channel(in_the_room());
+        let press = filmed(1, &news.borrow().stay);
+        let (mut sharer, _made, cameras) = camera_sharer(api, news, Log::new(None));
+        for (why, words) in [
+            (NoCamera::Taken, "Your camera is in use by another program."),
+            (
+                NoCamera::Blocked,
+                "Your camera is blocked in Windows' privacy settings.",
+            ),
+            (NoCamera::Failed("0x1".into()), NOT_ON),
+        ] {
+            *cameras.refuses.lock().unwrap() = Some(why);
+            let said = sharer.film(&press, Limits::default()).await.err();
+            assert_eq!(said, Some(Some(words.into())));
+            assert_eq!(cameras.on(), 0, "{words}");
+        }
+        *cameras.refuses.lock().unwrap() = None;
+        cameras.has(&[]);
+        let said = sharer.film(&press, Limits::default()).await.err();
+        assert_eq!(said, Some(Some("No camera was found.".into())));
+    }
+
+    #[tokio::test(flavor = "multi_thread")]
+    async fn going_out_or_stop_while_it_starts_closes_it_and_says_nothing() {
+        type Leaves = fn(&watch::Sender<Now>, &mpsc::UnboundedSender<Ask>);
+        let ways: [(&str, Leaves); 3] = [
+            ("out", |now, _| {
+                now.send_modify(|now| {
+                    now.seat = Seat::Out;
+                    now.follow_stay();
+                });
+            }),
+            ("sleep", |now, _| {
+                now.send_modify(|now| {
+                    now.slept += 1;
+                    now.follow_stay();
+                });
+            }),
+            ("stop", |_, asks| asks.send(Ask::Stop).unwrap()),
+        ];
+        for (what, leaves) in ways {
+            let (api, _) = made_up::api(|_| Answer::ok("{}"));
+            let (now, news) = watch::channel(in_the_room());
+            let press = filmed(1, &news.borrow().stay);
+            let (mut sharer, made, cameras) = camera_sharer(api, news, Log::new(None));
+            *cameras.silent.lock().unwrap() = true;
+            let films = tokio::spawn(async move { sharer.film(&press, Limits::default()).await.err() });
+            soon("its light is on", || cameras.on() == 1).await;
+            leaves(&now, &made.asks);
+            assert_eq!(films.await.unwrap(), Some(None), "{what}");
+            soon("its light is off", || cameras.on() == 0).await;
+        }
+    }
+
+    #[tokio::test]
+    async fn the_news_never_turn_a_camera_on() {
+        let (api, heard) = made_up::api(|_| Answer::ok("{}"));
+        let mut there = in_the_room();
+        there.room.as_mut().unwrap().streams[0].kind = Kind::Camera;
+        assert!(there.shares(Kind::Camera) && !there.shares(Kind::Screen));
+        let (now, news) = watch::channel(there.clone());
+        let (sharer, made, cameras) = camera_sharer(api, news, Log::new(None));
+        let runs = tokio::spawn(sharer.run());
+        for _ in 0..20 {
+            now.send_modify(|now| now.clone_from(&there));
+            made.lend.send_replace(None);
+            tokio::task::yield_now().await;
+        }
+        // Everything said before it is done when it ends.
+        drop(made.asks);
+        runs.await.unwrap();
+        assert_eq!((*made.stands.borrow(), cameras.opened()), (Stand::Not, 0));
+        assert!(heard.lock().unwrap().is_empty());
+    }
+
+    /// From the button to a friend who watches, with a camera that was made up.
+    #[tokio::test(flavor = "multi_thread")]
+    #[ignore = "needs a graphics card and a video server"]
+    async fn my_camera_goes_to_the_room_and_never_comes_back_by_itself() {
+        let (api, heard) = made_up::api(|_| Answer::ok("{}"));
+        let asked = |what: &str| {
+            let heard = heard.lock().unwrap();
+            heard.iter().filter(|asked| asked.what == what).count()
+        };
+        let streams = format!("POST /api/rooms/{ROOM}/streams");
+        let (now, news) = watch::channel(in_the_room());
+        let folder = tempfile::tempdir().unwrap();
+        let file = folder.path().join("camera.txt");
+        let (sharer, mut made, cameras) = camera_sharer(api, news, Log::new(Some(file.clone())));
+        let runs = tokio::spawn(sharer.run());
+        let press = |id| Ask::Share(filmed(id, &now.borrow().stay), SENT);
+        let mut friend = join("FRIEND", "L").await;
+        let room = Arc::new(join("ME", "L").await.room);
+        let code = Some(ROOM.into());
+        let joined = Joined {
+            room: room.clone(),
+            code,
+        };
+        made.lend.send_replace(Some(joined));
+
+        // Discord has it. The next press tries again.
+        *cameras.refuses.lock().unwrap() = Some(NoCamera::Taken);
+        made.asks.send(press(1)).unwrap();
+        let taken = "Your camera is in use by another program.";
+        assert_eq!(made.said.recv().await, Some(Say::Bad(taken.into())));
+        assert_eq!((asked(&streams), cameras.on()), (0, 0));
+        *cameras.refuses.lock().unwrap() = None;
+
+        // One that isn't there any more gives its place to the first.
+        made.asks.send(press(7)).unwrap();
+        let is_live =
+            |id| matches!(*made.stands.borrow(), Stand::Live(Source::Camera(on), ..) if on == CameraId(id));
+        soon("it's live", || is_live(1)).await;
+        assert_eq!(asked(&streams), 1);
+        let body = {
+            let heard = heard.lock().unwrap();
+            let start = heard.iter().find(|asked| asked.what == streams).unwrap();
+            start.body.clone()
+        };
+        assert!(
+            body.contains(r#""kind":"camera""#) && body.contains(r#""quality":"720p""#),
+            "{body}"
+        );
+        let mut video = friend.watch(CAMERA).await;
+        next(&mut video).await.shows(SEEN);
+        let cover = format!("PUT /api/rooms/{ROOM}/streams/camera/cover");
+        soon("its cover is there", || asked(&cover) == 1).await;
+
+        made.asks.send(press(2)).unwrap();
+        soon("the other one is on", || is_live(2)).await;
+        soon("the first is off", || cameras.on() == 1).await;
+        next(&mut video).await.shows(SEEN);
+
+        // Another program takes it.
+        *cameras.breaks.lock().unwrap() = Some(NoCamera::Taken);
+        assert_eq!(made.said.recv().await, Some(Say::Bad(taken.into())));
+        soon("it's off", || *made.stands.borrow() == Stand::Not).await;
+        assert_eq!(cameras.on(), 0);
+        *cameras.breaks.lock().unwrap() = None;
+
+        made.asks.send(press(1)).unwrap();
+        soon("it's live", || is_live(1)).await;
+        now.send_modify(|now| {
+            now.slept += 1;
+            now.follow_stay();
+        });
+        assert_eq!(made.said.recv().await, Some(Say::Ended(ROOM.into())));
+        soon("it's off", || *made.stands.borrow() == Stand::Not).await;
+        assert_eq!(cameras.on(), 0);
+        let (opened, stops) = (cameras.opened(), format!("{streams}/camera/stop"));
+        soon("the API heard of each", || asked(&stops) == 2).await;
+        for _ in 0..20 {
+            now.send_modify(Now::follow_stay);
+            tokio::time::sleep(Duration::from_millis(5)).await;
+        }
+        assert_eq!(cameras.opened(), opened, "it never starts again by itself");
+
+        let log = std::fs::read_to_string(file).unwrap();
+        for name in [ROOM, "PA_", "TR_", "Desk", "Door"] {
+            assert!(!log.contains(name), "{name}: {log}");
+        }
+        assert!(log.contains("another program has the camera"), "{log}");
+        // Out in order: a room that's let go of while everything ends takes the test's program with it now and then.
+        drop(made.asks);
+        runs.await.unwrap();
+        room.close().await.unwrap();
+        friend.room.close().await.unwrap();
+    }
+
     #[test]
     fn only_what_shows_is_said() {
         let moved = |to| Note::Moved {
@@ -1088,10 +1368,13 @@ mod tests {
             to,
             why: "why".into(),
         };
-        assert_eq!(said(&moved(Way::Windows)), None);
-        assert_eq!(said(&moved(Way::Processor)), Some(ON_THE_PROCESSOR));
-        assert_eq!(said(&Note::Halved), Some(HALVED));
-        assert_eq!(said(&Note::NoSound { why: "why".into() }), Some(WITHOUT_SOUND));
-        assert_eq!(said(&Note::Reset { why: "why".into() }), None);
+        assert_eq!(said(&moved(Way::Windows), Kind::Screen), None);
+        assert_eq!(said(&moved(Way::Processor), Kind::Screen), Some(ON_THE_PROCESSOR));
+        assert_eq!(said(&Note::Halved, Kind::Screen), Some(HALVED));
+        assert_eq!(
+            said(&Note::NoSound { why: "why".into() }, Kind::Screen),
+            Some(WITHOUT_SOUND)
+        );
+        assert_eq!(said(&Note::Reset { why: "why".into() }, Kind::Screen), None);
     }
 }

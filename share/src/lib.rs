@@ -295,7 +295,7 @@ impl Share {
         let shown = tokio::task::spawn_blocking(move || match (allowed, common.cameras.clone()) {
             (Some(allowed), Some(cameras)) => {
                 let eye = Eye::open(allowed, cameras, Else::No, || !common.is_over());
-                common.show_camera(&eye.map_err(|why| anyhow!("{why:?}"))?)
+                common.show_camera(&eye?)
             }
             (None, None) => common.show(source),
             _ => bail!("a screen and a camera are shared each by itself"),

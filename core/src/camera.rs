@@ -45,6 +45,21 @@ pub enum NoCamera {
     Failed(String),
 }
 
+/// For the log: what a person reads is the window's.
+impl std::fmt::Display for NoCamera {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str(match self {
+            Self::None => "there's no such camera",
+            Self::Taken => "another program has the camera",
+            Self::Blocked => "Windows' privacy settings block it",
+            Self::Gone => "the camera was unplugged",
+            Self::Failed(why) => why,
+        })
+    }
+}
+
+impl std::error::Error for NoCamera {}
+
 impl NoCamera {
     /// From Windows' answer. `was_on`: it had given a picture already.
     pub fn from_code(code: i32, was_on: bool, why: String) -> Self {
