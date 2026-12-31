@@ -9,6 +9,8 @@ export global Keyboard {
     in-out property <bool> in-use;
     private property <length> mouse-x;
     private property <length> mouse-y;
+    // It goes up each time the mouse moves on a piece.
+    out property <int> stirs;
 
     // The mouse is on a piece, at this place in the window: the person is back to it. A piece that moves under a
     // mouse that's still doesn't count.
@@ -17,6 +19,7 @@ export global Keyboard {
             root.mouse-x = x;
             root.mouse-y = y;
             root.in-use = false;
+            root.stirs += 1;
         }
     }
 }
@@ -25,6 +28,24 @@ export global Keyboard {
 export global Pressed {
     in-out property <length> x;
     in-out property <length> y;
+    // It's the second of two quick clicks in one place. What the first one did may have put something else there.
+    out property <bool> again;
+    private property <duration> clicked-at: -Motion.second-click;
+
+    public function by-mouse(x: length, y: length) {
+        root.again = animation-tick() - root.clicked-at < Motion.second-click && abs(x - root.x) <= Sizes.drags && abs(y - root.y) <= Sizes.drags;
+        if !root.again {
+            root.clicked-at = animation-tick();
+        }
+        root.x = x;
+        root.y = y;
+    }
+    public function by-keys(x: length, y: length) {
+        root.again = false;
+        root.clicked-at = -Motion.second-click;
+        root.x = x;
+        root.y = y;
+    }
 }
 
 // The outline around what the keyboard is on.
@@ -66,10 +87,15 @@ export component Press inherits Rectangle {
     in property <bool> leaves-the-keyboard;
     out property <bool> pointed: root.pose == Pose.pointed || (!root.off && touch.has-hover);
     out property <bool> pressed: root.pose == Pose.pressed || (!root.off && (touch.pressed || root.held));
+    // Where on it the mouse is.
+    out property <length> mouse-x: touch.mouse-x;
+    out property <length> mouse-y: touch.mouse-y;
     out property <bool> has-focus: keys.has-focus;
     out property <bool> ringed: root.pose == Pose.keyboard || (keys.has-focus && Keyboard.in-use);
+    // For its hint: the mouse or the keyboard is on it, also while it's off.
+    out property <bool> near: root.pointed || root.ringed || (root.off && rests.has-hover);
     private property <bool> held;
-    // It was just let go: the click that comes with it isn't one.
+    // It was just let go, or put back: the click that comes with it isn't one.
     private property <bool> moved;
     // How small its shape gets under a press.
     in property <float> gives: Motion.gives;
@@ -78,13 +104,17 @@ export component Press inherits Rectangle {
     animate scale { duration: root.pressed ? Motion.press : Motion.release; easing: ease-out-quart; }
 
     callback done();
-    // The mouse's other button, here.
+    // The mouse's other button, here, or the keyboard's menu key.
     callback right(x: length, y: length);
     // For one that can be taken to another place: how far it was moved, and where it was let go. That's not a press.
+    // Escape puts it back.
     in property <bool> moves;
     out property <bool> moving;
     out property <length> moved-x;
     out property <length> moved-y;
+    // Where the mouse has it, in the window.
+    out property <length> at-x: root.from-x + root.moved-x;
+    out property <length> at-y: root.from-y + root.moved-y;
     callback let-go(x: length, y: length);
     // Where the mouse went down, in the window: the piece itself may move with it.
     private property <length> from-x;
@@ -95,23 +125,26 @@ export component Press inherits Rectangle {
 
     public function act() {
         if !root.off {
-            Pressed.x = root.absolute-position.x + root.width / 2;
-            Pressed.y = root.absolute-position.y + root.height / 2;
+            Pressed.by-keys(root.absolute-position.x + root.width / 2, root.absolute-position.y + root.height / 2);
             root.done();
         }
     }
 
     forward-focus: keys;
 
+    // Off, it does nothing, and its hint still says what it is or what it waits for.
+    rests := TouchArea { enabled: root.off; }
     touch := TouchArea {
         enabled: !root.off;
         mouse-cursor: root.cursor;
         pointer-event(event) => {
             if event.kind == PointerEventKind.down {
                 Keyboard.in-use = false;
-                root.moved = false;
-                root.from-x = self.absolute-position.x + self.mouse-x;
-                root.from-y = self.absolute-position.y + self.mouse-y;
+                if event.button == PointerEventButton.left {
+                    root.moved = false;
+                    root.from-x = self.absolute-position.x + self.mouse-x;
+                    root.from-y = self.absolute-position.y + self.mouse-y;
+                }
                 if root.alone && !root.leaves-the-keyboard {
                     keys.focus();
                 }
@@ -120,20 +153,25 @@ export component Press inherits Rectangle {
                 }
             } else if root.moving && (event.kind == PointerEventKind.up || event.kind == PointerEventKind.cancel) {
                 root.moved = true;
-                // Still where it was taken: whoever hears it can ask where that is.
-                if event.kind == PointerEventKind.up {
+                // Still where it was taken: whoever hears it can ask where that is. The mouse's other button, let go in
+                // the middle of it, puts it back: from then on nothing says when the first one is.
+                if event.kind == PointerEventKind.up && event.button == PointerEventButton.left {
                     root.let-go(self.mouse-x, self.mouse-y);
                 }
                 root.moving = false;
             }
         }
         moved => {
+            // Only the main button takes it anywhere.
+            if !self.pressed {
+                return;
+            }
             // Both before either is told: the piece may move or grow as soon as it knows one.
             let x = self.absolute-position.x + self.mouse-x - root.from-x;
             let y = self.absolute-position.y + self.mouse-y - root.from-y;
             root.moved-x = x;
             root.moved-y = y;
-            if root.moves && !root.moving && (abs(root.moved-x) > Sizes.drags || abs(root.moved-y) > Sizes.drags) {
+            if root.moves && !root.moving && !root.moved && (abs(root.moved-x) > Sizes.drags || abs(root.moved-y) > Sizes.drags) {
                 root.moving = true;
             }
         }
@@ -143,8 +181,7 @@ export component Press inherits Rectangle {
             if root.moved {
                 root.moved = false;
             } else if !root.off && !root.moving {
-                Pressed.x = self.absolute-position.x + self.mouse-x;
-                Pressed.y = self.absolute-position.y + self.mouse-y;
+                Pressed.by-mouse(self.absolute-position.x + self.mouse-x, self.absolute-position.y + self.mouse-y);
                 root.done();
             }
         }
@@ -169,6 +206,11 @@ export component Press inherits Rectangle {
             if root.off {
                 return reject;
             }
+            if event.text == Key.Escape && root.moving {
+                root.moved = true;
+                root.moving = false;
+                return accept;
+            }
             if event.text == Key.Space || event.text == Key.Return {
                 Keyboard.in-use = true;
                 if !event.repeat {
@@ -179,6 +221,12 @@ export component Press inherits Rectangle {
             }
             if event.text == Key.Tab || event.text == Key.Backtab {
                 Keyboard.in-use = true;
+            }
+            // What the mouse's other button does, for the keyboard: under the middle of it.
+            if event.text == Key.Menu || (event.text == Key.F10 && event.modifiers.shift) {
+                Keyboard.in-use = true;
+                root.right(root.width / 2, root.height);
+                return accept;
             }
             let answer = root.key(event);
             if answer == EventResult.accept {

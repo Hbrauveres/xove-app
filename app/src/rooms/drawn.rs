@@ -6,6 +6,8 @@ use crate::{App, Gate, GateStep, HomeAsk, HomeEvent, MarkMood, Member, Place, Sh
 use slint::{platform::WindowEvent, winit_030::winit::platform::windows::EventLoopBuilderExtWindows};
 use std::{cell::Cell, time::Instant};
 
+const LONG: &str = "Maximiliana Aparecida dos Santos";
+
 /// When each frame was made, and how long the one before it took.
 type Frames = Rc<RefCell<Vec<(Instant, Duration)>>>;
 
@@ -63,7 +65,7 @@ fn staged() -> Staged {
     let window = AppWindow::new().unwrap();
     window.set_showing(Showing::App);
     window.set_me("Hugo".into());
-    window.set_my_initials("HU".into());
+    window.set_my_initials(crate::person::initials("Hugo").into());
     window.set_my_code("#CZ7ZYB3S".into());
     window.set_admin(true);
     window.set_seated(true);
@@ -190,9 +192,11 @@ fn say(what: &str, made: &[(Instant, Duration)]) {
 fn settings_for(window: &AppWindow, name: &str) {
     let settings = RoomSettings::get(window);
     settings.set_page(match name {
-        "invites" | "invites-moderator" => SettingsPage::Invites,
+        "invites" | "invites-moderator" | "revoke" | "invites-loading" | "invites-again" => {
+            SettingsPage::Invites
+        }
         "general" | "changed" | "delete" => SettingsPage::General,
-        "members" | "hand-over" | "transfer" | "remove" => SettingsPage::Members,
+        "members" | "hand-over" | "transfer" | "remove" | "long-name" => SettingsPage::Members,
         _ => SettingsPage::None,
     });
     settings.set_saved_name("Sofá".into());
@@ -214,10 +218,27 @@ fn settings_for(window: &AppWindow, name: &str) {
     ];
     (people[0].owner, people[1].moderator) = (true, true);
     people[1].picture = painted("RAFA0001");
+    if name == "long-name" {
+        people[2].name = LONG.into();
+    }
     settings.set_members(ModelRc::new(VecModel::from(people)));
     window.set_may_invite(true);
     window.set_may_settings(!["invites-moderator", "leave"].contains(&name));
     crate::invites::tests::sample(window, name == "invites");
+    let invites = crate::Invites::get(window);
+    let known = !["invites-loading", "invites-again"].contains(&name);
+    invites.set_known(known);
+    invites.set_reading(!known);
+    if !known {
+        invites.set_asks(ModelRc::default());
+        invites.set_unused(ModelRc::default());
+        invites.set_used(ModelRc::default());
+    }
+    invites.set_not_read(if name == "invites-again" {
+        "The requests and the invites couldn't be read.".into()
+    } else {
+        "".into()
+    });
 }
 
 /// The card of a room I'm not in yet, for the pictures that show it.
@@ -301,6 +322,10 @@ fn pictures_of_rooms() {
                 "invite",
                 "invites",
                 "invites-moderator",
+                "revoke",
+                "invites-loading",
+                "invites-again",
+                "long-name",
                 "add",
                 "enter",
                 "gate-mine",
@@ -338,9 +363,8 @@ fn pictures_of_rooms() {
                 window.set_open(match name {
                     "other" => "Racing".into(),
                     "room" | "title" | "general" | "changed" | "members" | "delete" | "hand-over"
-                    | "transfer" | "remove" | "leave" | "invite" | "invites" | "invites-moderator" => {
-                        "Sofá".into()
-                    }
+                    | "transfer" | "remove" | "leave" | "invite" | "invites" | "invites-moderator"
+                    | "revoke" | "invites-loading" | "invites-again" | "long-name" => "Sofá".into(),
                     _ => "".into(),
                 });
                 settings_for(window, name);
@@ -387,7 +411,7 @@ fn pictures_of_rooms() {
                 match name {
                     "title" => press(window, "Sofá, room menu"),
                     "create" => window.invoke_ask_for_room(),
-                    "delete" => press(window, "Delete the room…"),
+                    "delete" => press(window, "Delete the room"),
                     "add" => press(window, "Add a room"),
                     "enter" => window.invoke_ask_for_code(),
                     "invite" => {
@@ -396,7 +420,16 @@ fn pictures_of_rooms() {
                         press(window, "Invite people");
                     }
                     "hand-over" => press(window, "Rafa's role: Moderator"),
-                    "remove" => press(window, "Remove"),
+                    "remove" => press(window, "Remove Rafa"),
+                    "revoke" => press(window, "Revoke K7Q2-PX9M"),
+                    "long-name" => {
+                        let label =
+                            i_slint_backend_testing::ElementHandle::find_by_accessible_label(window, LONG);
+                        let at = label.into_iter().next().unwrap().absolute_position();
+                        let position = slint::LogicalPosition::new(at.x + 110.0 * part, at.y + 20.0 * part);
+                        let moved = WindowEvent::PointerMoved { position };
+                        window.window().dispatch_event(moved);
+                    }
                     "transfer" | "leave" => {
                         let (menu, row) = match name {
                             "leave" => ("Sofá, room menu", "Leave room…"),
@@ -419,6 +452,9 @@ fn pictures_of_rooms() {
                     .unwrap()
                     .save(folder.join(format!("rooms-{name}-{size}.png")))
                     .unwrap();
+                if name == "revoke" {
+                    press(window, "Cancel");
+                }
                 // Into the first room from its place in the bar, and Home again.
                 for (to, at) in [("in", [45.0, 152.0]), ("home", [45.0, 70.0])] {
                     if name != "home" {

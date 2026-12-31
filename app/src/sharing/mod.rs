@@ -17,7 +17,7 @@ use pictures::{Look, Seen};
 use serde::{Deserialize, Serialize};
 use sharer::{Ask, Say, Sharer, Stand};
 use slint::{
-    ComponentHandle, Global, Image, Model, ModelRc, Timer, TimerMode, VecModel,
+    ComponentHandle, Global, Image, Model, ModelRc, Timer, TimerMode, VecModel, Weak,
     winit_030::WinitWindowAccessor,
 };
 use std::{
@@ -35,8 +35,9 @@ use tokio::{
 use xove_core::{
     api::Api,
     live::Core,
-    sharing::{Choice, Mode, Quality},
-    sound::{OFFERED, Sound},
+    now::{Link, Now},
+    room::Code,
+    sharing::{Choice, Mode, Offer, Quality},
 };
 use xove_design::ToastLine;
 use xove_share::{ScreenId, Source, WindowId, is_seen_on};
@@ -49,7 +50,6 @@ const LOOKS: Duration = Duration::from_millis(200);
 #[serde(default)]
 struct Kept {
     screen: Choice,
-    sound: Sound,
 }
 
 /// The window's side of it.
@@ -107,20 +107,34 @@ pub fn connect(
         look: RefCell::default(),
         turn: Cell::default(),
     });
-    Sharing::get(window).set_has_sound(OFFERED);
     desk.listen(window);
     let here = window.as_weak();
+    let (asking, api) = (work.clone(), api.clone());
     follow(joined, move |joined| {
-        if let Some(window) = here.upgrade() {
-            Sharing::get(&window).set_can(joined.is_some());
+        let Some(window) = here.upgrade() else { return };
+        Sharing::get(&window).set_can(joined.is_some());
+        if joined.is_none() {
+            return;
         }
+        let (here, api) = (here.clone(), api.clone());
+        let answer = asking.spawn(async move { api.share_offer().await });
+        let told = async move {
+            // Without an answer, what was known stays.
+            if let (Ok(Some(offer)), Some(window)) = (answer.await, here.upgrade()) {
+                offers(&window, offer);
+            }
+        };
+        slint::spawn_local(told).expect("the window's thread is this one");
     });
     let here = window.as_weak();
     let looks = Timer::default();
     follow(stands, move |stand| {
         let Some(window) = here.upgrade() else { return };
         show(&window, *stand);
-        let Stand::Live(Source::Screen(screen), ..) = *stand else {
+        let live = matches!(stand, Stand::Live(..));
+        crate::watch::sharing(live);
+        crate::awake::sharing(live);
+        let Stand::Live(Source::Screen(screen), _) = *stand else {
             looks.stop();
             return;
         };
@@ -142,6 +156,24 @@ fn cover(window: &AppWindow, feeds: &Feeds, screen: ScreenId) {
     let covered = frame.is_none_or(|frame| is_seen_on(frame.address(), screen));
     feeds.cover_mine(Source::Screen(screen), covered);
     Sharing::get(window).set_covered(covered);
+}
+
+/// Xovê crashed while I shared in this room, and I'm on my way back into it. The window says it once I can share again.
+/// Anywhere else it would be about something long gone, so with another room, or none, it's forgotten.
+pub async fn says_it_ended(mut news: watch::Receiver<Now>, window: Weak<AppWindow>, room: Code) {
+    let set = |ended| {
+        if let Some(window) = window.upgrade() {
+            Sharing::get(&window).set_ended(ended);
+        }
+    };
+    set(true);
+    // Going in may still be on its way to the news.
+    let gone = |now: &Now| now.link == Link::SignedOut;
+    let _ = news.wait_for(|now| now.wants.is_some() || gone(now)).await;
+    let _ = news
+        .wait_for(|now| now.wants.as_ref() != Some(&room) || gone(now))
+        .await;
+    set(false);
 }
 
 /// Tells the window each change, on its own thread.
@@ -168,23 +200,25 @@ async fn say_all(mut said: mpsc::UnboundedReceiver<Say>, toasts: ToastLine) {
 
 fn show(window: &AppWindow, stand: Stand) {
     let sharing = Sharing::get(window);
+    if stand != Stand::Not {
+        // I shared again before it was said that the last one ended.
+        sharing.set_ended(false);
+    }
     sharing.set_stand(match stand {
         Stand::Not => SharingStand::None,
         Stand::Starting => SharingStand::Starting,
         Stand::Live(..) => SharingStand::Live,
     });
-    if let Stand::Live(source, choice, sound) = stand {
+    if let Stand::Live(source, choice) = stand {
         sharing.set_shared(id(source).into());
         if matches!(source, Source::Window(_)) {
             sharing.set_covered(false);
         }
-        choose(window, choice, sound);
+        choose(window, choice);
         sharing.set_shared_how(ShareHow {
             quality: sharing.get_quality(),
             rate: sharing.get_rate(),
             mode: sharing.get_mode(),
-            sound: sharing.get_sound(),
-            without_discord: sharing.get_without_discord(),
         });
     } else {
         sharing.set_shared(Default::default());
@@ -209,38 +243,59 @@ fn source(id: &str) -> Option<Source> {
     }
 }
 
-fn choose(window: &AppWindow, choice: Choice, sound: Sound) {
+/// The one at the place of `had`, or the last one, when that isn't in the list any more. The inner none: there's no other.
+fn next_to<'a, T: PartialEq>(before: &[T], now: &'a [T], had: &T) -> Option<Option<&'a T>> {
+    let at = before.iter().position(|one| one == had)?;
+    (!now.contains(had)).then(|| now.get(at).or(now.last()))
+}
+
+/// Which of the qualities there are this one is, or the nearest to it.
+fn place_of(sharing: &Sharing, quality: Quality) -> i32 {
+    let there = sharing.get_qualities();
+    let at = there.iter().position(|name| name == quality.name());
+    at.unwrap_or(0) as i32
+}
+
+fn quality_at(sharing: &Sharing, at: i32) -> Quality {
+    let name = usize::try_from(at)
+        .ok()
+        .and_then(|at| sharing.get_qualities().row_data(at));
+    let named = |one: &Quality| name.as_ref().is_some_and(|name| name == one.name());
+    Quality::ALL.into_iter().find(named).unwrap_or_default()
+}
+
+/// Only what the site lists can be chosen. What was chosen by then goes to the nearest.
+fn offers(window: &AppWindow, offer: Offer) {
     let sharing = Sharing::get(window);
-    sharing.set_quality(i32::from(choice.quality == Quality::Half));
+    let how = sharing.get_shared_how();
+    let [chosen, shared] = [sharing.get_quality(), how.quality].map(|at| quality_at(&sharing, at));
+    let names: Vec<_> = offer.qualities().map(|one| one.name().into()).collect();
+    sharing.set_qualities(ModelRc::new(VecModel::from(names)));
+    sharing.set_quality(place_of(&sharing, chosen));
+    sharing.set_shared_how(ShareHow {
+        quality: place_of(&sharing, shared),
+        ..how
+    });
+}
+
+fn choose(window: &AppWindow, choice: Choice) {
+    let sharing = Sharing::get(window);
+    sharing.set_quality(place_of(&sharing, choice.quality));
     sharing.set_rate(i32::from(choice.sixty));
     sharing.set_mode(i32::from(choice.mode == Mode::Sharp));
-    sharing.set_sound(i32::from(!sound.on));
-    sharing.set_without_discord(sound.without_discord);
 }
 
 fn chosen(window: &AppWindow) -> Choice {
     let sharing = Sharing::get(window);
     let is = |value: i32| value != 0;
     Choice {
-        quality: if is(sharing.get_quality()) {
-            Quality::Half
-        } else {
-            Quality::Full
-        },
+        quality: quality_at(&sharing, sharing.get_quality()),
         sixty: is(sharing.get_rate()),
         mode: if is(sharing.get_mode()) {
             Mode::Sharp
         } else {
             Mode::Smooth
         },
-    }
-}
-
-fn chosen_sound(window: &AppWindow) -> Sound {
-    let sharing = Sharing::get(window);
-    Sound {
-        on: sharing.get_has_sound() && sharing.get_sound() == 0,
-        without_discord: sharing.get_without_discord(),
     }
 }
 
@@ -260,10 +315,10 @@ impl Desk {
         let (desk, here) = (self.clone(), window.as_weak());
         sharing.on_share(move || {
             let Some(window) = here.upgrade() else { return };
-            let (choice, sound) = (chosen(&window), chosen_sound(&window));
+            let choice = chosen(&window);
             if let Some(source) = source(&Sharing::get(&window).get_chosen()) {
-                desk.keep(choice, sound);
-                let _ = desk.asks.send(Ask::Share(source, choice, sound));
+                desk.keep(choice);
+                let _ = desk.asks.send(Ask::Share(source, choice));
             }
         });
         let desk = self.clone();
@@ -276,14 +331,15 @@ impl Desk {
         let sharing = Sharing::get(window);
         let live = sharing.get_stand() == SharingStand::Live;
         if !live {
-            let kept = self.kept();
-            choose(window, kept.screen, kept.sound);
+            choose(window, self.kept().screen);
         }
         sharing.set_chosen(sharing.get_shared());
         if live {
             sharing.set_part(i32::from(sharing.get_shared().starts_with('s')));
         }
         sharing.set_looked(false);
+        sharing.set_keyboard(Default::default());
+        sharing.set_given(Default::default());
         self.turn.set(self.turn.get() + 1);
         let shared = source(&sharing.get_shared()).and_then(|source| match source {
             Source::Window(window) => Some(window),
@@ -338,6 +394,8 @@ impl Desk {
                     .map(|(at, row)| (row.id, at))
                     .collect();
                 rows.sort_by_key(|row| order.get(&row.id).copied().unwrap_or(usize::MAX));
+                let ids = |list: &VecModel<Shareable>| list.iter().map(|row| row.id).collect::<Vec<_>>();
+                let before = [ids(&self.windows), ids(&self.screens)];
                 arrange(&self.windows, rows, |row| &row.id);
                 let rows = screens.iter().enumerate().map(|(at, one)| {
                     let (width, height) = one.size;
@@ -347,6 +405,16 @@ impl Desk {
                     )
                 });
                 arrange(&self.screens, rows.collect(), |row| &row.id);
+                // A card that goes takes the keyboard with it, unless another one gets it.
+                let had = sharing.get_keyboard();
+                for (before, now) in before.iter().zip([ids(&self.windows), ids(&self.screens)]) {
+                    match next_to(before, &now, &had) {
+                        Some(Some(next)) => sharing.set_given(next.clone()),
+                        Some(None) => sharing.set_none_left(sharing.get_none_left() + 1),
+                        None => continue,
+                    }
+                    sharing.set_keyboard(Default::default());
+                }
                 sharing.set_looked(true);
                 if source(&sharing.get_chosen()).is_none_or(|source| !there(&source)) {
                     sharing.set_chosen(Default::default());
@@ -380,9 +448,9 @@ impl Desk {
             .unwrap_or_default()
     }
 
-    fn keep(&self, screen: Choice, sound: Sound) {
+    fn keep(&self, screen: Choice) {
         if let Some(file) = &self.file
-            && let Err(error) = place::write(file, &Kept { screen, sound })
+            && let Err(error) = place::write(file, &Kept { screen })
         {
             eprintln!("How you share wasn't saved: {error}");
         }
@@ -483,7 +551,6 @@ mod tests {
         let folder = tempfile::tempdir().unwrap();
         let (desk, mut asked) = desk(Some(folder.path().to_owned()));
         desk.listen(&window);
-        Sharing::get(&window).set_has_sound(true);
         let sharing = Sharing::get(&window);
         sharing.on_opened(|| {});
         assert_eq!(desk.kept().screen, Choice::default());
@@ -508,7 +575,6 @@ mod tests {
         press(&window, "Screen 1, 2560 × 1440");
         press(&window, "720p");
         press(&window, "Sharp");
-        press(&window, "Leave Discord out");
         settle();
         assert_eq!(share().accessible_enabled(), Some(true));
         press(&window, "Share");
@@ -518,99 +584,62 @@ mod tests {
             sixty: false,
             mode: Mode::Sharp,
         };
-        let Ok(Ask::Share(source, choice, sound)) = asked.try_recv() else {
+        let Ok(Ask::Share(source, choice)) = asked.try_recv() else {
             panic!("nothing was asked")
         };
         assert_eq!(source, Source::Screen(ScreenId(7)));
         assert_eq!((choice.quality, choice.mode), (less.quality, less.mode));
-        let all = Sound {
-            on: true,
-            without_discord: false,
-        };
-        assert_eq!(sound, all);
-        assert_eq!((desk.kept().screen, desk.kept().sound), (choice, all));
+        assert_eq!(desk.kept().screen, choice);
         assert!(there(&window, "What to share").is_none(), "it closed");
         fs::write(folder.path().join("sharing.json"), "broken").unwrap();
         assert_eq!(desk.kept().screen, Choice::default());
     }
 
     #[test]
-    fn the_sound_is_this_apps_or_the_computers_and_can_be_off() {
+    fn only_the_qualities_the_site_lists_can_be_chosen() {
         let window = in_a_room();
-        let (desk, mut asked) = desk(None);
+        let folder = tempfile::tempdir().unwrap();
+        let (desk, mut asked) = desk(Some(folder.path().to_owned()));
+        // From another time, when there were two.
+        desk.keep(Choice::default());
+        let half = Choice {
+            quality: Quality::Half,
+            ..Choice::default()
+        };
         desk.listen(&window);
-        Sharing::get(&window).set_has_sound(true);
-        Sharing::get(&window).on_opened(|| {});
+        let sharing = Sharing::get(&window);
+        sharing.on_opened(|| {});
+        let site = |words: &str| {
+            let (api, _) = crate::made_up::api({
+                let body = format!(r#"{{"screenQualities":"{words}"}}"#);
+                move |_| crate::made_up::Answer::ok(body.clone())
+            });
+            let work = tokio::runtime::Runtime::new().unwrap();
+            work.block_on(api.share_offer()).unwrap()
+        };
+        choose(&window, desk.kept().screen);
         press(&window, "Share my screen");
         settle();
+        assert!(there(&window, "1080p").is_some());
+        offers(&window, site("720p:3"));
+        settle();
+        assert!(there(&window, "1080p").is_none() && there(&window, "720p").is_some());
+        assert!(there(&window, "Quality").is_some(), "the row stays");
         desk.saw(&window, Seen::List(windows(&[1]), vec![]));
-        settle();
-        let place = |name: &str| there(&window, name).map(|piece| piece.absolute_position());
-        let before = (place("Share"), place("Cancel"));
-        assert!(place("This app").is_some() && place("Computer").is_none());
-        assert!(place("Leave Discord out").is_none(), "a window has only its own");
-        press(&window, "Screens");
-        settle();
-        assert!(place("This app").is_none() && place("Computer").is_some());
-        let discord = there(&window, "Leave Discord out").unwrap();
-        assert_eq!(discord.accessible_checked(), Some(true));
-        assert_eq!(
-            (place("Share"), place("Cancel")),
-            before,
-            "the dialog stays as it was"
-        );
-        let (sound, share) = (discord.absolute_position(), place("Share").unwrap());
-        assert!(sound.y + discord.size().height < share.y);
-        let sound = there(&window, "Sound").unwrap();
-        assert!(sound.absolute_position().x > there(&window, "Mode").unwrap().absolute_position().x);
-        press(&window, "Off");
-        settle();
-        let discord = there(&window, "Leave Discord out").unwrap();
-        assert_eq!(
-            discord.accessible_enabled(),
-            Some(false),
-            "there's nothing to leave it out of"
-        );
-        press(&window, "Windows");
         settle();
         press(&window, "Window 1");
         press(&window, "Share");
         settle();
-        let Ok(Ask::Share(_, _, sound)) = asked.try_recv() else {
+        let Ok(Ask::Share(_, choice)) = asked.try_recv() else {
             panic!("nothing was asked")
         };
-        assert_eq!(
-            sound,
-            Sound {
-                on: false,
-                without_discord: true
-            }
-        );
-    }
-
-    #[test]
-    fn a_sound_that_isnt_offered_is_never_asked_for() {
-        let window = in_a_room();
-        let (desk, mut asked) = desk(None);
-        desk.listen(&window);
-        Sharing::get(&window).on_opened(|| {});
-        press(&window, "Share my screen");
-        settle();
-        desk.saw(&window, Seen::List(windows(&[1]), vec![]));
-        settle();
-        assert!(there(&window, "Sound").is_none());
-        press(&window, "Screens");
-        settle();
-        assert!(there(&window, "Leave Discord out").is_none());
-        press(&window, "Windows");
-        settle();
-        press(&window, "Window 1");
-        press(&window, "Share");
-        settle();
-        assert!(matches!(
-            asked.try_recv(),
-            Ok(Ask::Share(_, _, Sound { on: false, .. }))
-        ));
+        assert_eq!(choice, half);
+        // Both again: what was chosen is still what it was.
+        offers(&window, site("1080p:9,720p:3"));
+        assert_eq!(chosen(&window), half);
+        choose(&window, Choice::default());
+        offers(&window, site("1080p:9"));
+        assert_eq!(chosen(&window), Choice::default());
     }
 
     #[test]
@@ -679,10 +708,7 @@ mod tests {
             quality: Quality::Half,
             ..Choice::default()
         };
-        show(
-            &window,
-            Stand::Live(Source::Window(WindowId(5)), choice, Sound::default()),
-        );
+        show(&window, Stand::Live(Source::Window(WindowId(5)), choice));
         stage(&window, "BIA");
         settle();
         // Someone else's screen has no such buttons, and mine changes from my controls.
@@ -690,7 +716,9 @@ mod tests {
         stage(&window, "ME");
         settle();
         assert_eq!((sharing.get_shared().as_str(), chosen(&window)), ("w5", choice));
-        assert!(there(&window, "Share my screen").is_none() && there(&window, "Change window").is_some());
+        assert!(
+            there(&window, "Your share, menu").is_some() && there(&window, "Change what you share").is_some()
+        );
         press(&window, "Stop sharing");
         assert!(matches!(asked.try_recv(), Ok(Ask::Stop)));
         show(&window, Stand::Not);
@@ -759,7 +787,7 @@ mod tests {
     fn of_the_screen_this_window_is_on_it_only_says_so() {
         let window = in_a_room();
         let sharing = Sharing::get(&window);
-        let screen = Stand::Live(Source::Screen(ScreenId(3)), Choice::default(), Sound::default());
+        let screen = Stand::Live(Source::Screen(ScreenId(3)), Choice::default());
         show(&window, screen);
         // A window whose place isn't known, as in this test, counts as being there.
         cover(&window, &Feeds::default(), ScreenId(3));
@@ -769,7 +797,7 @@ mod tests {
         assert!(there(&window, covered).is_some() && there(&window, "Stop sharing").is_some());
         show(
             &window,
-            Stand::Live(Source::Window(WindowId(5)), Choice::default(), Sound::default()),
+            Stand::Live(Source::Window(WindowId(5)), Choice::default()),
         );
         settle();
         assert!(!sharing.get_covered() && there(&window, covered).is_none());

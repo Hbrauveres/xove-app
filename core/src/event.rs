@@ -1,7 +1,7 @@
 //! The API's events, by name: a full picture first, then one per change. The contract is xove-api's docs/events.md.
 use crate::{
     now::{Access, Me, Seat},
-    room::{Change, Code, Kind, Room},
+    room::{Change, Code, Kind, Room, known_if_any},
     rooms::MyRoom,
 };
 use serde::{Deserialize, de::DeserializeOwned};
@@ -18,6 +18,10 @@ pub enum Event {
     Seat {
         room: Code,
         seat: Seat,
+        /// When I last moved, by the API. None from an API that doesn't say it.
+        moved: Option<u64>,
+        /// Which of my Xovês did that, by its marks. None for one that doesn't mark what it asks.
+        by: Option<String>,
     },
     /// A room I'm in, as it is now, or one I just came into.
     MyRoom(MyRoom),
@@ -33,6 +37,8 @@ pub enum Event {
     RoomGone(Code),
     /// Who is in one of my rooms for good, or their roles, changed.
     Members,
+    /// What someone says of themselves changed.
+    Profile,
     /// Something to say to me once.
     Tell(Tell),
     Access(Access),
@@ -53,9 +59,19 @@ pub enum Tell {
 pub struct Snapshot {
     pub me: Me,
     /// None for someone who isn't a member.
+    #[serde(default, deserialize_with = "known_if_any")]
     pub rooms: Option<Vec<MyRoom>>,
     /// The room I went into, or none.
     pub inside: Option<Inside>,
+    /// When I last went into or out of a room, by the API's count. None from an API that doesn't say it.
+    #[serde(default)]
+    pub moved: Option<u64>,
+    /// Which of my Xovês did that.
+    #[serde(default)]
+    pub by: Option<String>,
+    /// When the API started: it knows nothing of what I chose before.
+    #[serde(default)]
+    pub started: u64,
 }
 
 #[derive(Clone, Debug, PartialEq, Deserialize)]
@@ -133,14 +149,28 @@ pub fn read(name: &str, data: &str) -> Result<Option<Event>, Unreadable> {
             return Ok(Some(Event::Snapshot(Box::new(whole))));
         }
         "seat.updated" => {
-            let room = json(data).map(|of: Of<Code>| of.room);
-            return Ok(room
-                .zip(json(data))
-                .map(|(room, seat)| Event::Seat { room, seat }));
+            #[derive(Deserialize)]
+            struct Place {
+                room: Code,
+                #[serde(default)]
+                moved: Option<u64>,
+                #[serde(default)]
+                by: Option<String>,
+            }
+            let (place, seat) = (json(data), json(data));
+            return Ok(place
+                .zip(seat)
+                .map(|(Place { room, moved, by }, seat)| Event::Seat {
+                    room,
+                    seat,
+                    moved,
+                    by,
+                }));
         }
         "room.updated" => return Ok(json(data).map(|of: Of<MyRoom>| Event::MyRoom(of.room))),
         "room.gone" => return Ok(json(data).map(|w: Who| Event::RoomGone(w.code))),
         "members.changed" => return Ok(Some(Event::Members)),
+        "profile.changed" => return Ok(Some(Event::Profile)),
         "room.now" => {
             return Ok(json(data).map(|o: Outside| Event::RoomNow {
                 code: o.code,
@@ -195,7 +225,7 @@ pub fn read(name: &str, data: &str) -> Result<Option<Event>, Unreadable> {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::now::{Link, Now};
+    use crate::now::{ColoursKind, Link, Now};
     use serde_json::{Value, json};
 
     /// The full picture as the API sends it to Ana, who has a seat: Bia shares her screen and Ana watches it.
@@ -436,6 +466,7 @@ mod tests {
             // It only says when to read the members again.
             let told = |now: Now| Now {
                 members_news: picture(&before()).members_news,
+                profile_news: picture(&before()).profile_news,
                 // What's said once is no part of the picture.
                 told: Vec::new(),
                 ..told(now, name, &data)
@@ -461,6 +492,21 @@ mod tests {
             panic!("no picture");
         };
         assert_ne!(changed.clone().after(whole).members_news, changed.members_news);
+    }
+
+    #[test]
+    fn a_profile_is_worth_reading_again_after_a_change_and_after_a_cut() {
+        let was = picture(&before());
+        let changed = told(
+            was.clone(),
+            "profile.changed",
+            &json!({ "code": "BIA", "name": "Bia" }),
+        );
+        assert_ne!(changed.profile_news, was.profile_news);
+        let Ok(Some(whole)) = read("snapshot", &before().to_string()) else {
+            panic!("no picture");
+        };
+        assert_ne!(changed.clone().after(whole).profile_news, changed.profile_news);
     }
 
     #[test]
@@ -527,6 +573,32 @@ mod tests {
         let now = picture(&newer);
         assert_eq!((now.seat, now.me.unwrap().access), (Seat::Unknown, Access::None));
         assert_eq!(now.room.unwrap().streams, []);
+    }
+
+    #[test]
+    fn a_banner_of_a_newer_kind_is_no_reason_to_lose_the_picture() {
+        let dot = json!({ "colour": "#102030", "x": 1, "y": 2, "strength": 3 });
+        let banner = |colours: Value| {
+            let mut whole = before();
+            whole["me"]["bannerColours"] = colours;
+            picture(&whole).me.unwrap().banner.colours
+        };
+        // The same colours, in a way this app doesn't know.
+        let known = banner(json!({ "type": "waves", "colours": [dot] })).unwrap();
+        assert_eq!((known.kind, known.colours.len()), (ColoursKind::Spots, 1));
+        // Something else altogether: as without any.
+        assert_eq!(banner(json!({ "type": "gradient", "from": "#102030" })), None);
+        assert_eq!(banner(Value::Null), None);
+    }
+
+    #[test]
+    fn a_room_that_cant_be_read_doesnt_take_the_others_with_it() {
+        let whole = with("/rooms/1", json!({ "code": "GAMES" }));
+        let now = picture(&whole);
+        assert_eq!(
+            now.rooms.iter().map(|room| &room.code).collect::<Vec<_>>(),
+            ["SOFA"]
+        );
     }
 
     #[test]

@@ -4,25 +4,12 @@ use super::{
     orders::{Order, Sent, Wanted, orders},
 };
 use livekit::{
-    PlatformAudio, Room, RoomEvent,
+    ConnectionState, Room, RoomEvent,
     publication::RemoteTrackPublication,
     track::{RemoteTrack, TrackDimension, TrackKind},
 };
 use std::collections::HashMap;
 use tokio::time::Instant;
-
-/// This PC's speakers, open for as long as this is kept.
-pub struct Ears(#[expect(dead_code, reason = "it plays until it's let go of")] PlatformAudio);
-
-impl Ears {
-    /// None: there's nothing to play on, and the room is only watched.
-    pub async fn open() -> Option<Self> {
-        let made = tokio::task::spawn_blocking(PlatformAudio::new).await.ok()?;
-        made.inspect_err(|error| eprintln!("There's nothing to play the sound on: {error}"))
-            .ok()
-            .map(Self)
-    }
-}
 
 /// What's asked for now, of one connection.
 pub struct Tracks {
@@ -90,6 +77,9 @@ impl Tracks {
         // In one order every time: they come from a map.
         all.sort_by(|(one, _), (other, _)| one.track.cmp(&other.track));
         let (sent, publications): (Vec<_>, Vec<_>) = all.into_iter().unzip();
+        if room.connection_state() != ConnectionState::Connected {
+            self.feeds.cut();
+        }
         let now = Instant::now();
         let orders = orders(&sent, wanted, |which| self.feeds.is_behind(which, now));
         for gone in self.decoding.keys().cloned().collect::<Vec<_>>() {

@@ -2,7 +2,10 @@ use super::*;
 use crate::{
     made_up,
     rooms::tests::{press, room, window},
-    streams::Feeds,
+    streams::{
+        Feeds,
+        feed::tests::{grey, unknown},
+    },
 };
 use i_slint_backend_testing::{AccessibleRole, ElementHandle, mock_elapsed_time};
 use slint::platform::{PointerEventButton, WindowEvent};
@@ -59,6 +62,7 @@ fn name(code: &str) -> String {
 pub(crate) struct Watched {
     pub(crate) window: AppWindow,
     pub(crate) inside: Inside,
+    pub(crate) feeds: Feeds,
     wanted: watch::Receiver<Wanted>,
     /// What the API was told.
     told: Arc<Mutex<Vec<made_up::Asked>>>,
@@ -96,12 +100,14 @@ impl Watched {
         });
         let (core, _following) = live::start(api.clone());
         let (wants, wanted) = watch::channel(Wanted::default());
-        let screen = Screen::new(&Feeds::default());
+        let feeds = Feeds::default();
+        let screen = Screen::new(&feeds);
         let inside = connect(&window, work.handle(), &api, &core, &screen, wants);
         let answers = RefCell::new(inside.answers().unwrap());
         Self {
             window,
             inside,
+            feeds,
             wanted,
             told,
             look,
@@ -258,6 +264,76 @@ fn the_first_to_share_is_on_the_stage_and_only_what_shows_is_downloaded() {
 }
 
 #[test]
+fn one_thats_slow_to_come_says_so_over_its_squares_after_a_moment() {
+    let room = Watched::new();
+    let bia = Spot {
+        which: Which::new("BIA", Kind::Screen),
+        big: true,
+    };
+    let image = || slint::Image::from_rgba8(slint::SharedPixelBuffer::new(16, 9));
+    let now = now("BIA screen,LEO camera", &["BIA", "LEO"]);
+    room.inside.show(&room.window, &now, &Pictures::default());
+    let squares = New {
+        squares: Some(image()),
+        ..New::default()
+    };
+    room.inside.picture(&bia, squares);
+    let pass = |millis| {
+        for _ in 0..millis / 50 {
+            mock_elapsed_time(Duration::from_millis(50));
+            slint::platform::update_timers_and_animations();
+        }
+    };
+    let says = "Loading Bia's screen";
+    pass(700);
+    assert!(!room.says(says), "the squares are enough");
+    pass(700);
+    assert!(room.says(says));
+    let picture = New {
+        picture: Some(image()),
+        size: [1920, 1080],
+        ..New::default()
+    };
+    room.inside.picture(&bia, picture);
+    pass(300);
+    assert!(!room.says(says));
+}
+
+#[test]
+fn one_that_was_pressed_before_any_of_it_came_is_loading_too() {
+    let room = Watched::new();
+    room.show(&now("BIA screen,LEO screen", &["BIA", "LEO"]));
+    Squares::get(&room.window).set_plain(false);
+    let bia = Spot {
+        which: Which::new("BIA", Kind::Screen),
+        big: true,
+    };
+    let picture = New {
+        picture: Some(slint::Image::from_rgba8(slint::SharedPixelBuffer::new(16, 9))),
+        size: [1920, 1080],
+        ..New::default()
+    };
+    room.inside.picture(&bia, picture);
+    settle();
+    press(&room.window, "Watch Leo's screen");
+    settle();
+    assert!(room.says("Loading Leo's screen"));
+}
+
+#[test]
+fn one_that_cant_be_shown_says_so() {
+    let room = Watched::new();
+    let now = now("BIA screen,LEO camera", &["BIA", "LEO"]);
+    room.show(&now);
+    assert!(room.says("Loading Bia's screen"));
+    unknown(&room.feeds, &Which::new("BIA", Kind::Screen));
+    // It's looked at each second.
+    settle();
+    settle();
+    assert!(room.says("Bia's screen can't be shown") && !room.says("Loading Bia's screen"));
+}
+
+#[test]
 fn a_small_one_goes_to_the_stage_with_one_press_and_its_sound_with_it() {
     let room = Watched::new();
     room.show(&now("BIA screen,LEO camera", &["BIA", "LEO"]));
@@ -280,7 +356,7 @@ fn every_stream_is_side_by_side_and_one_that_ends_leaves() {
     let room = Watched::new();
     let streams = "BIA screen,LEO camera,RAFA screen";
     room.show(&now(streams, &["BIA", "LEO", "RAFA"]));
-    press(&room.window, "Multi-view: every stream");
+    press(&room.window, "Multiview");
     settle();
     let big = |room: &Watched| {
         room.seen()
@@ -294,7 +370,7 @@ fn every_stream_is_side_by_side_and_one_that_ends_leaves() {
     assert_eq!(rows(&room), 3);
     // Only the first is heard.
     assert!(room.heard().iter().all(|(sound, _)| sound.starts_with("BIA")));
-    press(&room.window, "Take Leo's camera out of multi-view");
+    press(&room.window, "Take Leo's camera out of multiview");
     settle();
     assert_eq!(big(&room), ["BIA screen", "RAFA screen"]);
     assert_eq!(rows(&room), 2, "it's gone once it faded");
@@ -338,12 +414,14 @@ fn i_am_live_as_anyone_else_and_my_screen_is_among_the_others() {
     press(&room.window, "Hugo, live");
     settle();
     assert!(room.says("Your screen") && !room.says("Watch your screen"));
-    assert!(room.says("Change window") && room.says("Stop sharing") && room.says("Watch Bia's screen"));
+    assert!(
+        room.says("Change what you share") && room.says("Stop sharing") && room.says("Watch Bia's screen")
+    );
     assert_eq!(watching.get_big().row_data(0).unwrap().watching, 2);
     assert!(room.seen().contains(&("HUGO screen".to_owned(), true)) && room.heard().is_empty());
-    press(&room.window, "Multi-view: every stream");
+    press(&room.window, "Multiview");
     settle();
-    assert!(room.says("Take your screen out of multi-view"));
+    assert!(room.says("Take your screen out of multiview"));
     // Folded I still have the mark, and it goes when I stop.
     press(&room.window, "Hide the names");
     settle();
@@ -355,7 +433,7 @@ fn i_am_live_as_anyone_else_and_my_screen_is_among_the_others() {
 #[test]
 fn the_other_thing_they_share_is_over_the_stage_and_folds_into_a_button() {
     let room = Watched::new();
-    let (camera, screen) = ("Their camera, over the stage", "Their screen, over the stage");
+    let (camera, screen) = ("Bia's camera, over the stage", "Bia's screen, over the stage");
     room.show(&now("BIA screen,BIA camera", &["BIA"]));
     let at = place(&room.window, camera);
     press(&room.window, "Swap with the stage");
@@ -375,17 +453,17 @@ fn the_other_thing_they_share_is_over_the_stage_and_folds_into_a_button() {
             .count()
     };
     let folded = downloads(&room);
-    press(&room.window, "Show their screen");
+    press(&room.window, "Show Bia's screen");
     settle();
     assert_eq!(place(&room.window, screen), at, "it opens where it was");
     assert_eq!(downloads(&room), folded + 1, "folded, it isn't downloaded");
-    assert!(!room.says("Show their screen"));
+    assert!(!room.says("Show Bia's screen"));
 }
 
 #[test]
 fn the_small_one_rises_under_the_mouse_and_settles_when_it_leaves() {
     let room = Watched::new();
-    let camera = "Their camera, over the stage";
+    let camera = "Bia's camera, over the stage";
     room.show(&now("BIA screen,BIA camera", &["BIA"]));
     let rests = place(&room.window, camera);
     point_at(&room.window, camera);
@@ -437,11 +515,13 @@ fn a_full_room_shows_my_place_and_then_the_seat() {
     room.show(&now);
     assert!(room.says("A seat is available") && room.says("Decline") && room.says("Join room"));
     assert!((55..=60).contains(&Watching::get(&room.window).get_held()));
-    // In another room, this one's page only offers to go in the queue.
+    // In another room, this one's page only offers to go in the queue, which I'm out of.
     (now.seat, now.at, now.wants) = (Seat::In, Some("OTHER".into()), Some("OTHER".into()));
     room.show(&now);
-    assert!(room.says("Sofá is full") && room.says("2 people are in the queue"));
+    assert!(room.says("Sofá is full") && room.says("1 person is in the queue"));
     assert!(room.says("Join queue") && !room.says("Decline"));
+    // Out of the queue, it asked again how many are in it.
+    room.answers.borrow_mut().blocking_recv().unwrap();
     // A seat is free, and held for whoever waits first: I'd still go in the queue.
     now.at = None;
     room.look(&mut now, "BIA screen", &["BIA", "LEO"], [3, 1]);
@@ -507,7 +587,7 @@ fn a_small_one_dragged_to_the_stage_is_beside_whats_there() {
     drag(&room.window, "Watch Leo's camera", [700.0, 300.0]);
     assert!(watching.get_many());
     assert_eq!(watching.get_count(), 2);
-    watching.invoke_show_all(false);
+    watching.invoke_show_many(false);
     settle();
     let leo = ElementHandle::find_by_accessible_label(&room.window, "Watch Leo's camera")
         .next()
@@ -536,6 +616,8 @@ fn the_api_hears_what_i_watch_and_again_after_a_cut() {
         }
         panic!("never: {times}, {last}");
     };
+    grey(&room.feeds, &which("BIA screen").unwrap(), [16, 9]);
+    grey(&room.feeds, &which("LEO camera").unwrap(), [16, 9]);
     room.show(&now);
     room.show(&now);
     hears(1, "BIA");
@@ -547,6 +629,79 @@ fn the_api_hears_what_i_watch_and_again_after_a_cut() {
     now.link = Link::Live;
     room.show(&now);
     hears(3, "LEO");
+}
+
+#[test]
+fn nobody_hears_that_i_watch_what_never_got_here() {
+    let room = Watched::new();
+    let bia = which("BIA screen");
+    let told = || {
+        room.inside
+            .0
+            .state
+            .borrow()
+            .told
+            .clone()
+            .and_then(|(_, what)| what)
+    };
+    room.show(&now("BIA screen", &["BIA"]));
+    settle();
+    assert_eq!(told(), None, "nothing of it came");
+    grey(&room.feeds, bia.as_ref().unwrap(), [16, 9]);
+    // It's looked at each second.
+    settle();
+    settle();
+    assert_eq!(told(), bia);
+}
+
+#[test]
+fn what_stops_playing_is_told_only_when_nothing_takes_its_place() {
+    let (bia, leo) = (which("BIA screen"), which("LEO camera"));
+    let told = |what: &Option<Which>| Some(("SOFA".to_owned(), what.clone()));
+    let (began, mut quiet) = (Instant::now(), None);
+    let at = |ms| began + Duration::from_millis(ms);
+    let mut hears = |last: &Option<Told>, now: &Option<Which>, ms| {
+        news(last.as_ref(), told(now).unwrap(), &mut quiet, at(ms))
+    };
+    assert_eq!(
+        hears(&None, &None, 0),
+        told(&None),
+        "a new connection hears it at once"
+    );
+    assert_eq!(hears(&told(&None), &bia, 0), told(&bia));
+    assert_eq!(hears(&told(&bia), &bia, 100), None);
+    assert_eq!(hears(&told(&bia), &None, 200), None);
+    assert_eq!(hears(&told(&bia), &leo, 900), told(&leo), "the other one came");
+    assert_eq!(hears(&told(&leo), &None, 1300), None, "it counts from now");
+    assert_eq!(hears(&told(&leo), &None, 2299), None);
+    assert_eq!(hears(&told(&leo), &None, 2300), told(&None));
+    let other = Some(("GAMES".to_owned(), leo));
+    assert_eq!(
+        hears(&other, &None, 2400),
+        told(&None),
+        "another room doesn't wait"
+    );
+}
+
+#[test]
+fn the_display_is_kept_on_only_while_someones_video_plays_on_the_page() {
+    let room = Watched::new();
+    let watches = || room.inside.watches_someone(&room.inside.0.state.borrow());
+    room.show(&now("BIA screen", &["BIA"]));
+    settle();
+    assert!(!watches(), "nothing of it came");
+    grey(&room.feeds, &which("BIA screen").unwrap(), [16, 9]);
+    assert!(watches());
+    let settings = RoomSettings::get(&room.window);
+    settings.set_page(SettingsPage::General);
+    room.inside.follow();
+    assert!(!watches(), "the settings are over it");
+    settings.set_page(SettingsPage::None);
+    room.inside.follow();
+    assert!(watches());
+    room.window.set_open("".into());
+    room.inside.follow();
+    assert!(!watches(), "on Home it's only heard");
 }
 
 /// Where something is, and how big.
@@ -562,7 +717,7 @@ pub(crate) fn place(window: &AppWindow, what: &str) -> [f32; 4] {
 fn a_big_one_dragged_to_the_row_leaves_the_others_and_anywhere_else_it_stays() {
     let room = Watched::new();
     room.show(&now("BIA screen,LEO camera,RAFA screen", &["BIA", "LEO", "RAFA"]));
-    press(&room.window, "Multi-view: every stream");
+    press(&room.window, "Multiview");
     settle();
     let [x, y, ..] = place(&room.window, "Leo's camera");
     drag(&room.window, "Leo's camera", [x + 20.0, y + 20.0]);
@@ -617,7 +772,7 @@ fn a_click_on_a_small_one_watches_it_alone_and_its_button_adds_it() {
 fn one_dropped_on_another_changes_places_with_it_and_nothing_else_does() {
     let room = Watched::new();
     room.show(&now("BIA screen,LEO camera,RAFA screen", &["BIA", "LEO", "RAFA"]));
-    press(&room.window, "Multi-view: every stream");
+    press(&room.window, "Multiview");
     settle();
     let names = ["Bia's screen", "Leo's camera", "Rafa's screen"];
     let places = || names.map(|name| place(&room.window, name));
@@ -655,7 +810,7 @@ fn those_side_by_side_use_the_foot_and_leave_the_switch_clear() {
                 &all[..count].join(","),
                 &["BIA", "LEO", "RAFA", "GIL", "ANA"],
             ));
-            watching.invoke_show_all(true);
+            watching.invoke_show_many(true);
             settle();
             let switch = place(&room.window, "One stream");
             for index in 0..count {
@@ -686,7 +841,7 @@ fn those_side_by_side_use_the_foot_and_leave_the_switch_clear() {
 #[test]
 fn the_small_one_goes_anywhere_on_the_stage_and_never_past_its_edge() {
     let room = Watched::new();
-    let camera = "Their camera, over the stage";
+    let camera = "Bia's camera, over the stage";
     let streams = "BIA screen,BIA camera,LEO screen,LEO camera";
     room.show(&now(streams, &["BIA", "LEO"]));
     let stage = place(&room.window, "Bia's screen");
@@ -728,14 +883,18 @@ fn the_small_one_goes_anywhere_on_the_stage_and_never_past_its_edge() {
     let kept = place(&room.window, camera);
     press(&room.window, "Watch Leo's screen");
     settle();
-    assert_eq!(place(&room.window, camera), kept, "the same in another stream");
+    assert_eq!(
+        place(&room.window, "Leo's camera, over the stage"),
+        kept,
+        "the same in another stream"
+    );
     // It keeps its side when the window changes size.
     room.window
         .window()
         .set_size(slint::LogicalSize::new(1600.0, 900.0));
     settle();
     let stage = place(&room.window, "Leo's screen");
-    let [x, y, _, h] = place(&room.window, camera);
+    let [x, y, _, h] = place(&room.window, "Leo's camera, over the stage");
     assert!((x - stage[0]) < 20.0 && stage[1] + stage[3] - y - h < 20.0);
 }
 
@@ -795,6 +954,27 @@ fn the_mouses_other_button_opens_the_menu_of_that_person_and_only_theirs_changes
 }
 
 #[test]
+fn on_a_screen_with_another_scale_the_words_of_an_empty_stage_have_as_much_room_as_before() {
+    let room = Watched::new();
+    room.show(&now("", &["BIA"]));
+    let size_of_words = || room.inside.0.screen.size_of_words().expect("it says something");
+    let before = size_of_words();
+    let window = room.window.window();
+    let size = window.size().to_logical(window.scale_factor());
+    window.dispatch_event(WindowEvent::ScaleFactorChanged { scale_factor: 1.5 });
+    window.set_size(size);
+    window.dispatch_event(WindowEvent::Resized { size });
+    settle();
+    let after = size_of_words();
+    for side in 0..2 {
+        assert!(
+            (before[side] * 1.5 - after[side]).abs() < 2.0,
+            "{before:?} {after:?}"
+        );
+    }
+}
+
+#[test]
 fn full_screen_is_the_stage_alone_and_escape_or_the_last_stream_ends_it() {
     let room = Watched::new();
     let streams = now("BIA screen,LEO camera", &["BIA", "LEO"]);
@@ -843,7 +1023,7 @@ fn full_screen_is_the_stage_alone_and_escape_or_the_last_stream_ends_it() {
     };
     assert!(twice("Bia's screen"), "on");
     assert!(!twice("Bia's screen"), "and off");
-    press(&room.window, "Multi-view: every stream");
+    press(&room.window, "Multiview");
     settle();
     assert!(twice("Leo's camera"), "a tile, on");
     assert!(!twice("Leo's camera"), "a tile, off");
@@ -859,7 +1039,7 @@ fn full_screen_has_one_way_in_and_a_way_out_in_both_views() {
     let room = Watched::new();
     room.show(&now("BIA screen,LEO camera", &["BIA", "LEO"]));
     let how_many = |what: &str| ElementHandle::find_by_accessible_label(&room.window, what).count();
-    for view in ["One stream", "Multi-view: every stream"] {
+    for view in ["One stream", "Multiview"] {
         press(&room.window, view);
         settle();
         assert_eq!(
@@ -898,10 +1078,10 @@ fn whats_over_the_stage_comes_with_the_mouse_and_leaves_when_it_rests() {
     assert!(shows("Mute Bia"));
     rests();
     assert!(!shows("Mute Bia"));
-    press(&room.window, "Multi-view: every stream");
+    press(&room.window, "Multiview");
     settle();
     rests();
-    let out = "Take Leo's camera out of multi-view";
+    let out = "Take Leo's camera out of multiview";
     assert!(!shows("Mute Bia") && !shows(out));
     point_at(&room.window, "Bia's screen");
     assert!(shows("Mute Bia") && shows(out), "side by side too");
@@ -987,11 +1167,7 @@ fn a_small_one_has_its_buttons_inside_and_its_persons_menu() {
         );
         [left, left + across]
     };
-    let sound = if room.says("Mute Leo") {
-        "Mute Leo"
-    } else {
-        "Turn Leo's sound on"
-    };
+    let sound = "Turn on the sound of Leo's screen";
     let many = ElementHandle::find_by_accessible_label(
         &room.window,
         "Watch Leo's screen side by side with the stage",
@@ -1007,7 +1183,7 @@ fn a_small_one_has_its_buttons_inside_and_its_persons_menu() {
     // Open, its line stops before the ones at the right, with two of them there.
     point_at(&room.window, sound);
     settle();
-    let line = inside("Leo's volume");
+    let line = inside("Volume of Leo's screen");
     assert!(line[0] > inside(sound)[1] && line[1] < inside(&many)[0] - (inside(&many)[1] - inside(&many)[0]));
     let position = slint::LogicalPosition::new(x + wide / 2.0, y + tall / 2.0);
     let button = PointerEventButton::Right;
@@ -1046,7 +1222,7 @@ fn the_mouses_other_button_on_a_big_one_opens_its_persons_menu_in_both_views() {
         opened
     };
     assert!(right("Bia's screen"), "alone");
-    press(&room.window, "Multi-view: every stream");
+    press(&room.window, "Multiview");
     settle();
     assert!(right("Bia's screen"), "side by side");
     assert!(!right("Your screen"), "mine has none");
@@ -1156,7 +1332,7 @@ fn the_switch_keeps_its_place_and_is_level_with_the_small_ones() {
         settle();
         assert_eq!(place(&room.window, one), alone, "folded: {folded}");
     }
-    watching.invoke_show_all(true);
+    watching.invoke_show_many(true);
     settle();
     assert_eq!(place(&room.window, one), alone, "with many");
 }
@@ -1187,7 +1363,7 @@ fn pull(window: &AppWindow, from: [f32; 2], to: [f32; 2]) {
 #[test]
 fn the_small_one_is_pulled_by_any_side_or_corner_and_keeps_its_shape() {
     let room = Watched::new();
-    let camera = "Their camera, over the stage";
+    let camera = "Bia's camera, over the stage";
     room.show(&now("BIA screen,BIA camera", &["BIA"]));
     let watching = Watching::get(&room.window);
     let stage = place(&room.window, "Bia's screen");
@@ -1235,7 +1411,7 @@ fn the_small_one_is_pulled_by_any_side_or_corner_and_keeps_its_shape() {
 #[test]
 fn the_keyboard_moves_the_small_one_and_changes_its_size() {
     let room = Watched::new();
-    let camera = "Their camera, over the stage";
+    let camera = "Bia's camera, over the stage";
     room.show(&now("BIA screen,BIA camera", &["BIA"]));
     let watching = Watching::get(&room.window);
     let size = ElementHandle::find_by_accessible_label(&room.window, "Its size")
@@ -1278,6 +1454,21 @@ fn the_glow_is_made_stronger_and_weaker_in_the_stages_settings() {
     drag(&room.window, strength, [x + wide + 40.0, y + tall / 2.0]);
     assert_eq!(watching.get_glow_level(), 1.0);
     assert_eq!(of(&room.window).accessible_value().unwrap(), "100%");
+    // Home and End are its own ends, while the keyboard or the mouse is on it.
+    for (end, level) in [
+        (slint::platform::Key::Home, 0.0),
+        (slint::platform::Key::End, 1.0),
+    ] {
+        let text: SharedString = end.into();
+        room.window
+            .window()
+            .dispatch_event(WindowEvent::KeyPressed { text: text.clone() });
+        room.window
+            .window()
+            .dispatch_event(WindowEvent::KeyReleased { text });
+        settle();
+        assert_eq!(watching.get_glow_level(), level);
+    }
     watching.invoke_set_glow(false);
     settle();
     assert_eq!(of(&room.window).accessible_enabled(), Some(false));
@@ -1382,8 +1573,63 @@ fn nobody_sharing_keeps_its_place_when_i_join() {
     room.look(&mut outside, "", &["LEO", "RAFA"], [20, 0]);
     let title = place(&room.window, "No one is sharing");
     room.show(&now("", &["LEO", "RAFA"]));
-    assert!(room.says("Share a screen to start") && room.says("Share screen"));
+    assert!(room.says("Share a screen to start") && room.says("Share my screen"));
     assert_eq!(place(&room.window, "No one is sharing"), title);
 }
 
+mod remembers;
 mod stress;
+
+#[tokio::test(start_paused = true)]
+async fn what_i_watch_is_said_again_until_it_arrives() {
+    let said = Rc::new(RefCell::new(Vec::new()));
+    let (tell, told) = mpsc::unbounded_channel();
+    let (bia, leo) = (which("BIA screen"), which("LEO camera"));
+    let answers = RefCell::new(vec![
+        Ok(()),
+        Err(Problem::NotReached),
+        Ok(()),
+        Err(Problem::TooMany(None)),
+        Err(Problem::NotReached),
+    ]);
+    let (began, heard) = (tokio::time::Instant::now(), said.clone());
+    let saying = say_what_i_watch(told, move |(_, what): Told| {
+        heard.borrow_mut().push((began.elapsed().as_secs(), what));
+        let answer = answers.borrow_mut().pop().unwrap();
+        async { answer }
+    });
+    let telling = async {
+        tell.send(("SOFA".into(), bia.clone())).unwrap();
+        // After two that failed it arrives, and nothing more is said.
+        tokio::time::sleep(Duration::from_secs(60)).await;
+        // What's newer doesn't wait, and what it takes the place of isn't said again.
+        tell.send(("SOFA".into(), bia.clone())).unwrap();
+        tokio::time::sleep(Duration::from_secs(2)).await;
+        tell.send(("SOFA".into(), leo.clone())).unwrap();
+        tokio::time::sleep(Duration::from_secs(60)).await;
+        drop(tell);
+    };
+    tokio::join!(saying, telling);
+    let expected = [(0, &bia), (5, &bia), (10, &bia), (60, &bia), (62, &leo)];
+    let expected = expected.map(|(at, what)| (at, what.clone()));
+    assert_eq!(*said.borrow(), expected);
+}
+
+#[test]
+fn what_i_watch_waits_for_a_seat_the_api_lost() {
+    let room = Watched::new();
+    let mut now = now("BIA screen", &["BIA"]);
+    grey(&room.feeds, &which("BIA screen").unwrap(), [16, 9]);
+    let told = || room.inside.0.state.borrow().told.clone();
+    room.show(&now);
+    assert!(told().is_some());
+    // The API started again: my seat shows as mine until it's asked for.
+    now.link = Link::Cut;
+    room.show(&now);
+    (now.link, now.unconfirmed) = (Link::Live, true);
+    room.show(&now);
+    assert_eq!(told(), None, "a no would be the last word");
+    now.unconfirmed = false;
+    room.show(&now);
+    assert!(told().is_some());
+}

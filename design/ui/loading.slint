@@ -1,0 +1,33 @@
+import { App } from "app.slint";
+import { Opens } from "tabs.slint";
+import { Colours, Motion, Type } from "tokens.slint";
+import { Words } from "words.slint";
+
+// In the place of a list that's on its way. An answer that comes soon isn't waited for in words.
+export component Loading inherits Opens {
+    in property <bool> waits;
+    in property <length> above;
+    in property <TextHorizontalAlignment> side: TextHorizontalAlignment.left;
+    private property <bool> late;
+    on: root.waits && root.late;
+    changed waits => {
+        if root.waits {
+            root.late = false;
+        }
+    }
+    Timer {
+        interval: Motion.answer-late;
+        running: root.waits && !root.late;
+        triggered => { root.late = true; }
+    }
+    if root.above > 0: Rectangle { height: root.above; }
+    Words {
+        text: @tr("Loading");
+        style: Type.sized(Type.text, App.part);
+        color: Colours.text-muted;
+        horizontal-alignment: root.side;
+        accessible-role: AccessibleRole.text;
+        accessible-label: self.text;
+        accessible-live-region: polite;
+    }
+}

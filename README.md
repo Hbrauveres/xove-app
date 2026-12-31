@@ -25,7 +25,7 @@ Nothing is asked on a timer. `core/src/live.rs` opens the API's event stream, wh
 - **A cut** (or a minute of silence) keeps the last picture, marked as out of date, and tries again after 1, 2, 4… seconds, at most 30. The next full picture replaces everything.
 - **An ended session** goes back to signing in and stops asking. A new one starts from nothing, in the same window.
 - **"Is this you?"** comes first when the API asks for it. The events aren't followed before the answer, because following them is being here.
-- **A seat** is asked for only when the person joins a room, and again only if the API forgot it. A person is in one room at a time: joining another leaves the first, and what the first still says is ignored. When another Xovê of theirs goes into another room, this one steps back.
+- **A seat** is asked for only when the person joins a room, and again only if the API forgot it. A person is in one room at a time: joining another leaves the first, and what the first still says is ignored. When another Xovê of theirs goes into another room, this one steps back. Joining can be taken back at any moment (`Core::take_back`), and what failed about a seat is said only on that room's page.
 - **While it opens** (`Now::opening`), the window says that there's no connection, and when it tries again. Once it has loaded, a cut never brings that screen back.
 - **What this version doesn't know** in an event is ignored.
 
@@ -48,12 +48,12 @@ Someone new asks to join, with a message or none, and waits for an admin's answe
 
 - **What can't be sent is said while it's written.** The rules are the API's own, copied in `core/src/rules.rs`; the API still has the last word, and what it says is shown beside what it's about.
 - **The name goes last,** because it closes the step (`finish_set_up`, `core/src/profile.rs`). What was already saved isn't sent again.
-- **A photo is chosen in Windows' own window** (`app/src/choose_file.rs`), and opened away from Xovê's, with its size checked before it's read (`app/src/photo.rs`). It's sent as it is, with the part to cut from it (`core/src/crop.rs`), which is worked out as the web app does. A picture and a banner go the same way (`app/src/picture.rs`).
+- **A photo is chosen in Windows' own window** (`app/src/choose_file.rs`), and opened away from Xovê's, with its size checked before it's read (`app/src/photo.rs`). A PNG or a JPEG is sent as it is, and a WebP, which the API doesn't take, is written again whole as one of the two first. With it goes the part to cut from it (`core/src/crop.rs`), which is worked out as the web app does. A picture and a banner go the same way (`app/src/picture.rs`).
 - **A banner is colours or an image,** and shows in pixels or not (`app/src/banner.rs`). The colours follow the web app's rules (`design/src/banner/`). The image is sent first, then what shows; when the second fails, only that is sent again.
 
 ## My rooms
 
-`app/src/rooms.rs` keeps the bar on the left and Home as `Now` says: favorites first, then the rooms I own, then the rest. Only what changed is redrawn, so a room that stays keeps its place and the keyboard. A picture is read once, away from the window; one that couldn't be read is tried again when the connection comes back. `app/src/trail.rs` remembers what showed, for the arrows and the mouse's side buttons: going back never enters or leaves a room, and a room that's gone is skipped.
+`app/src/rooms.rs` keeps the bar on the left and Home as `Now` says: favorites first, then the rooms I own, then the rest. Only what changed is redrawn, so a room that stays keeps its place and the keyboard. A picture is read once, away from the window; one that couldn't be read is tried again after 5 seconds, then after longer and longer waits, five times at most, and when the connection comes back. The last 40 that don't show any more stay in memory, for when they show again. `app/src/trail.rs` remembers what showed, for the arrows and the mouse's side buttons: going back never enters or leaves a room, and a room that's gone is skipped.
 
 `app/src/room_settings.rs` makes a room, and has what its Owner changes: the picture and the name, who can ask to join, and its people. It asks the API away from the window and says a no where it was asked, or in a toast. What someone else changes meanwhile shows, except over what's being written. `room_picture.rs` is the square a room's picture is placed in; `placing.rs` is what it shares with my own picture and banner. `rows.rs` keeps a list on the screen as the news say, touching only what changed.
 
@@ -70,11 +70,14 @@ Choosing a room shows its page without going in; "Join room" there does. Home, o
 What is shown and heard is decided in `core/`, as plain functions: who is where (`people.rs`), what is on the stage or side by side (`view.rs`), how big each tile is (`tiles.rs`), which of a screen's two tracks to ask for (`quality.rs`) and how loud each sound is (`hearing.rs`). `app/src/room.rs` takes the news and the presses there, and fills the window.
 
 - **Only what shows is downloaded,** at the size it shows. The window says how big each place is; `app/src/streams/orders.rs` compares what is wanted with what was asked for. On Home, or minimized, no video comes, and the sound goes on.
+- **The others see that I watch someone only once their video plays here,** and no longer when nothing has played for a second.
+- **The display stays on while someone's video plays here,** and the PC stays awake while I watch or share (`app/src/awake.rs`). Both end with it. `powercfg /requests` shows what is asked.
+- **The sound goes where Windows' does** (`app/src/streams/ears.rs`): once a second it's looked at which output Windows has for conversations, and another one, such as headphones that were plugged in, opens the sound again there.
 - **Two Direct3Ds share each picture** (`card.rs`): 11 writes it and 12 draws it. Before 11 writes over one, 12 has read it and given it back in the common state (`take_back`). When Windows takes the card away, the app ends at once and opens again in the same room.
 - **The graphics card decodes the video,** and it never passes through the processor's memory. LiveKit's library hands it over still encoded (`vendor/`), Windows' own decoder opens it on a thread of its own (`decoder.rs`), and `card.rs` brings each picture to the card's device that draws the window. Without a graphics card the processor does both.
 - **A broken video never closes the app:** its decoder starts again and asks for a whole picture. A size over 8192 isn't opened.
-- **Too much freezing** moves the big one to the small track for 30 seconds, when the quality is "Auto".
-- **Whoever is on the stage is heard.** A small one is silent, and its sound isn't downloaded, until it's turned on. These choices last until Xovê closes; the stage's light and the folded column are kept in `settings.json`.
+- **Too much freezing,** or no picture at all for four seconds, moves the big one to the small track for 30 seconds, when the quality is "Auto". A page where nothing moves isn't frozen: a browser sends it again each second, and Xovê 8 times. Nor is a lost connection.
+- **Whoever is on the stage is heard,** and side by side the first one that isn't me. A small one is silent, and its sound isn't downloaded, until it's turned on. These choices last until Xovê closes; the stage's light and the folded column are kept in `settings.json`, and each room's multi-view in `multi-view.json` (`room/chosen.rs`).
 
 ### A link to a room
 
@@ -84,9 +87,13 @@ An invite and a room have links on Xovê's site, `/i/<code>` and `/r/<code>`. Th
 
 Windows captures the picture (`share/src/capture.rs`), the graphics card makes it the right size and encodes it as H.264 (`share/src/encode/`), and LiveKit's library sends it. It stays in the card's memory until it's encoded, unless the processor has to do that. The rules, with no Windows code, are in `core/src/sharing.rs`.
 
+- **Only the qualities the site lists are offered.** One chosen before that isn't there any more gives its place to the nearest.
 - **It's two tracks,** `screen` and `screen-low` (720p at 30 pictures a second), for who watches it large and for previews. Each has a thread of its own (`share/src/send.rs`). One that nobody watches isn't encoded.
 - **The card is asked in its maker's own way first,** AMD's, then through Windows, which has one way for every card. When neither works, the processor does it, at 720p and 30. One that opens and is too slow for 5 seconds first goes down to 30 pictures a second, and only then is another way tried. It never goes back up by itself: "Change" tries 60 again, but not a way that failed.
-- **When Windows takes the card away,** it's opened again with what's captured, and the share goes on in the same tracks and in the same way (`come_back` in `share/src/send.rs`). It's tried for about 8 seconds, and a card that goes a fourth time within ten minutes ends the share. When that card draws the window too, the app itself ends and opens again, and the share isn't taken up again.
+- **When Windows takes the card away,** it's opened again with what's captured, and the share goes on in the same tracks and in the same way (`come_back` in `share/src/send.rs`; the rules are `Comeback`, `Reopens` and `Unplugged` in `core/src/sharing.rs`). There are six tries, with waits of 8 seconds in all. A card that goes again within 3 seconds wasn't back, and that's one more try. The fourth loss within ten minutes ends the share. An encoder that fails in the seconds after a return is opened again in the same way, as often, before another way is tried.
+- **A screen that misses from Windows' list isn't unplugged** while the card is away, nor for 10 seconds after. It's found again as the same monitor on the same plug, because Windows may give its number and its `DISPLAY1` to another one. When it can't be told from another, the share ends: another screen is never shared in its place.
+- **A minimised window has no new picture,** so its last one is copied out of the card once, when it's minimised: 6 ms and 14 MB for 1440p, 10 ms and 33 MB for 4K. That one is sent if the card goes meanwhile. A card that goes in the same moment as the window leaves nothing to send until it's open again.
+- **When that card draws the window too,** the app itself ends and opens again, and the share isn't taken up again.
 - **A still picture is sent again,** 8 times a second, so nobody's player takes it for a frozen one.
 - **The upload has a limit,** the site's own, whatever is shown. When a picture can't be made small enough, fewer of them go. With a poor connection, "Smooth" keeps all the pictures and each has less detail; "Sharp" sends fewer.
 - **The window, the quality, the frame rate and the mode change in the same tracks,** so nobody who watches sees a gap.
@@ -96,17 +103,7 @@ Windows captures the picture (`share/src/capture.rs`), the graphics card makes i
 - **The picker** shows the open windows, never Xovê's own, and the screens. Their pictures are taken again every second and a half, only while it's open, and stay on this PC. Before a window's picture, or without one, its program's icon is there. A window that is closed, minimised or on another desktop leaves the list, unless it's the one that's shared.
 - **What it did is in `sharing.txt`,** beside `crash.txt`: the card, which way it's encoded, the pictures and bits of a second now and then, and why something changed. It has no names, is never sent, and stays under 256 KB. How the person shared the last time is in `sharing.json`.
 
-### Its sound
-
-**It's built and not offered yet** (`OFFERED` in `core/src/sound.rs`): when it was tried, Windows stopped answering, and for some minutes no program could open a sound. The two tests that record are only run by hand, and may do the same.
-
-Windows records one program at a time (`share/src/sound/listen.rs`), each with the ones it opened. They're added up a hundred times a second and sent in stereo as a third track, `screen-sound`, which goes and ends with the picture. The rules, and the adding up, are in `core/src/sound.rs`.
-
-- **A window sends its own program's sound.** A screen sends every program's, but never Xovê's own, and by default not Discord's: whoever talks there would hear themselves. Which programs that is, is one function, `recorded`.
-- **Programs that start and stop are followed,** 3 times a second. The first moment of one that just started may be missed.
-- **A program that opened Xovê or Discord isn't recorded,** because Windows would record those with it. Discord in a browser can't be told from the browser.
-- **Without it the picture goes on:** on a Windows older than build 20348, or when a program can't be recorded, the person is told once and `sharing.txt` says why.
-- **Its tests never play anything but silence,** and record only themselves.
+The sound of what's shared isn't sent yet.
 
 ## The window
 
@@ -119,9 +116,9 @@ It's a normal Windows window whose title bar is drawn by Xovê, so moving, snapp
 
 ## When it crashes
 
-It opens again by itself about a second later, where it was, and says nothing. When it was behind another program or in the taskbar, it comes back there. If it crashes again within a minute, opening it once more wouldn't help: then a screen says so, and waits for "Reopen Xovê".
+It opens again by itself about a second later, where it was, and says nothing, unless I was sharing my screen: then it says that my share ended, once it's back in the room, with a button to share again. When it was behind another program or in the taskbar, it comes back there. If it crashes again within a minute, opening it once more wouldn't help: then a screen says so, and waits for "Reopen Xovê".
 
-A program that crashed can't do any of that, so a second, hidden copy of Xovê waits for the first one to end (`app/src/watch.rs`). It takes about 4 MB and no processor. When Xovê ended by an error, that copy becomes the new Xovê. Closing Xovê, or ending it from the Task Manager, brings nothing back, not even when it crashes while it closes.
+A program that crashed can't do any of that, so a second, hidden copy of Xovê waits for the first one to end (`app/src/watch.rs`). It takes about 4 MB and no processor. When Xovê ended by an error, that copy becomes the new Xovê. It has heard which room I was in and whether I was sharing, and keeps that only in its memory. Closing Xovê, or ending it from the Task Manager, brings nothing back, not even when it crashes while it closes.
 
 Each crash is written on the PC, in `crash.txt`, and sent to nobody (`app/src/crash.rs`): the time, the error, and where in the code. The last 20 are kept. An error in any thread ends the program, so there's never a window that looks alive and isn't.
 

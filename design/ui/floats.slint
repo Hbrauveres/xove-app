@@ -62,7 +62,7 @@ export component Floats inherits Window {
                 { kind: EntryKind.action, id: "copy", text: "Copy text", icon: Icons.copy },
                 { kind: EntryKind.action, id: "never", text: "Not now", off: true },
                 { kind: EntryKind.option, title: "Quality", id: "auto", text: "Auto", on: true, note: "1080p now" },
-                { kind: EntryKind.toggle, id: "glow", text: "Stage glow", under: "colours around it", on: root.glow },
+                { kind: EntryKind.toggle, id: "glow", text: "Stage glow", under: "Colours around it", on: root.glow },
                 { kind: EntryKind.action, line: true, id: "delete", text: "Delete…", icon: Icons.trash, bad: true },
             ];
             chosen(id) => {
@@ -85,7 +85,7 @@ export component Floats inherits Window {
     if root.late: Field { x: 20px; y: 400px; width: 260px; name: "Late"; }
     dialog := Dialog {
         title: "Delete Sofá?";
-        effect: "Its chat, events, roles and invites are deleted for everyone. This cannot be undone.";
+        effect: "Its chat, events, roles and invites are deleted for everyone. This can't be undone.";
         action: "Delete room";
         room: "So";
         can-be-undone: root.can-be-undone;
@@ -94,7 +94,7 @@ export component Floats inherits Window {
     }
     asking := Dialog {
         title: "Delete it?";
-        effect: "This cannot be undone.";
+        effect: "This can't be undone.";
         action: "Delete room";
         action-off: root.typed != "Sofá";
         confirmed => { root.did("deleted"); }

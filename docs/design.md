@@ -11,11 +11,11 @@ Every colour, text style, icon and small piece of the app is made once, in `desi
 
 | In `design/ui/` | Holds |
 | --- | --- |
-| `tokens.slint` | The named values: `Colours`, `Type`, `Space`, `Sizes`, and `Motion`, how long everything that moves takes. The only file where a piece's colour, text style or size may be written |
+| `tokens.slint` | The named values: `Colours`, `Type`, `Space`, `Sizes`, and `Motion`, how long everything that moves takes. The only file where a piece's colour, text style, size or time may be written. The room's own sizes and times are in `RoomSizes`, in `app/ui/room/watching.slint` |
 | `words.slint` | Text in one of those styles, and the small label above a group |
 | `icons.slint`, `icon.slint` | Every icon as lines on a 24 × 24 grid, and what draws them |
 | `press.slint` | What anything pressable does with the mouse and the keyboard, a right-click and a drag too, and the shape that dips under a press |
-| `motion.slint` | What fades in, and the highlight that glides |
+| `motion.slint` | What fades in and out, the rows of a list that come and go, and the highlight that glides |
 | `button.slint`, `field.slint`, `code.slint`, `dropdown.slint`, `switches.slint`, `slider.slint` | The pieces to press, fill in, choose and drag |
 | `floating.slint`, `popover.slint` | What everything that floats shares: the panel, `Above`, and how a menu or a list opens, stays inside the window and leaves |
 | `menu.slint`, `dialog.slint`, `toast.slint` | The three pieces that float. The line of toasts, and how long each stays, is in `design/src/toasts.rs` |
@@ -25,6 +25,9 @@ Every colour, text style, icon and small piece of the app is made once, in `desi
 | `tabs.slint` | Two or more parts of a screen, one at a time (`Tabs`), and a place that opens and closes (`Opens`) |
 | `colours.slint`, `colour-picker.slint` | A banner's colours: the row of each, its dot on the banner, their locks, and the picker |
 | `brands.slint` | The marks of the other networks, in the order of `Network::ALL` in `core/` |
+| `neon.slint` | Small neon signs: where else someone is (`NeonAccount`), and what they are in a room (`RoleLight`, `RoleSign`). Their drawings are in `ui/neon/`, each with its light in it |
+| `long-name.slint` | Someone's name, cut at about 20 characters or at its place (`LongName`), or only at its place for an email or a window's title (`whole-place`). A cut one says itself whole over it, with the mouse or the keyboard on what it's in, or with the mouse on it when it's in nothing (`alone`) |
+| `loading.slint` | What a list says while it's on its way, once half a second has passed (`Loading`) |
 | `scroll.slint` | What scrolls inside its own piece |
 | `marks.slint`, `faces.slint`, `typing.slint`, `logo.slint` | Chips, counts, badges and tags; people and rooms; "is typing"; the logo, its sign alone, and Xovê's name |
 | `copy.slint` | A button that copies some words, and says it did (`CopyButton`) |
@@ -32,10 +35,19 @@ Every colour, text style, icon and small piece of the app is made once, in `desi
 | `app.slint`, `rail.slint`, `home.slint`, `light.slint` | Xovê once it's open: how big everything is, the bar on the left with the names beside it, Home with a room's card, and the light a room's picture gives |
 | `page.slint`, `bench.slint`, `floats.slint` | The page above, and the windows the tests use. Not for the app |
 
-The fonts are in `design/fonts/`, with their licences, and go inside the program: IBM Plex Sans for text, IBM Plex Mono for labels and numbers, and Bricolage Grotesque for titles. The titles of the first screens are in IBM Plex Sans.
+The fonts are in `design/fonts/`, with their licences, and go inside the program: Wix Madefor Text for everything that is read, and IBM Plex Mono for numbers that change in place and for codes being typed, where every digit has the same width.
 
 ## The rules
 
+- **Words look solid.** On a dark background thin or tiny letters look jagged, most of all on a small screen.
+  - Nothing is lighter than medium (500). What's pressed and what names something, as a menu's rows, buttons, people, sections and titles, is semibold (600), and a page's or a dialog's title is bold (700).
+  - No words are under 12 px, and they grow with the window. Only a number in a dot and the letters in a small face are smaller.
+  - Quieter words are quieter by their colour, never by being faded or thin: `text`, then `text-mid`, then `text-muted`.
+  - The name of a page or of a section has capitals, "Live Now". Buttons, menus and dialogs are sentences, "Create a room".
+  - Somebody's letters are the same everywhere: the first of their first name and of their last. Someone with one name has one.
+  - A name that doesn't fit is cut with "…" and says itself whole over it, under the mouse or the keyboard. One that fits says nothing more.
+  - Where it's clear whose something is, no word says it: no "you" beside me at the foot of the people.
+  - `design/tests/names.rs` checks the weights and sizes. How they look is checked at 1280 × 720, up close, before a change of words is shown to anyone.
 - **One state, one look, everywhere.**
 
   | State | Look |
@@ -44,7 +56,7 @@ The fonts are in `design/fonts/`, with their licences, and go inside the program
   | Pressed | Darker. A button, a check or a tag also dips and springs back, and a toggle's knob stretches. Words stay still: Slint cuts letters while they change size |
   | Reached with the keyboard | A 2 px white outline. **Only the keyboard brings it:** a click never does, not even in a field, and it goes when the mouse gets to a piece |
   | Being written in | A field stays lit |
-  | Off | Faded, and it doesn't react |
+  | Off | Faded, and it doesn't react. Its hint still shows, with what it waits for when nothing else on the screen says it (`why`): "Already added". In a menu only its colour is quieter, so it and its "Soon" are still read |
 
 - **Red means live,** and only that. The keyboard's outline is never red. Errors, a button that takes something away or stops it, the badge that counts what's waiting, and the window's × when pointed at have their own red, `bad`: dark enough for white words on it. Words and thin lines in red are `bad-words`, lighter, because `bad` is too dim to read over the dark.
 - **Nothing lags or stretches.** What's on screen keeps its size and its place while the window is resized. A window that falls behind has something to fix, not to hide.
@@ -53,12 +65,14 @@ The fonts are in `design/fonts/`, with their licences, and go inside the program
 - **Things that overlap don't cross.** What's behind stops before what's in front, as in the `people` icon.
 - **Something inside a round end is round too,** at the same distance all around, as the × in a tag.
 - **Nothing is joined with "·".** Each value has its own place.
-- **Nothing appears, leaves or changes from one moment to the next.** What opens arrives from what opened it, and leaves the same way. A highlight glides to its next place. What's turned on grows in. The times are in `Motion`.
+- **Nothing appears, leaves or changes from one moment to the next.** What opens arrives from what opened it, and leaves the same way: `Fades` keeps its place, `Stays` holds what is made only when it is needed until it has faded out, `Opens` and `Problem` open and close theirs. A row that's gone from a list fades out where it is, and then the ones under it take its place (`ListRow`, `and_who_leaves` in `app/src/rows.rs`): it can't be pressed meanwhile, and one that's back by then stays. What belongs to another room, or to whoever signed out, is gone at once. A highlight glides to its next place. What's turned on grows in. The times are in `Motion`.
 - **Motion never makes anyone wait.** A choice acts at once, while its menu leaves.
+- **The second click of two is never for the page that just came.** For half a second a new page doesn't take one right where the first was; the rest of it can be used at once. A step back or forward isn't a click, so the next press counts.
 - **What doesn't fit scrolls inside its own piece,** with no bar to see (`Scrolls`). The piece stays where it is, and the window never scrolls. A page and the bar's rooms aren't cut at an edge with more past it: they fade into what's behind them (`fades`), and are whole at their end. They don't fade while the keyboard is in use: what it's on is seen whole. What the keyboard reaches always comes into sight.
 - **Only "is typing", the sleeping logo and the cloth behind the first screens, Home and an empty room move by themselves.** The window is drawn again for as long as they do, so don't add another lightly. The cloth moves only while its window is the one in use, and otherwise costs nothing, once a screen that's coming has come.
 - **What drifts slowly is drawn as lines, or on the graphics card.** Slint moves a picture by whole pixels, and those two by parts of one.
 - **Nothing moves when Windows shows no animations.** Slint skips `animate` by itself. What repeats for ever has to look right standing still.
+- **Quieter words can be read wherever they are:** at least 4.5 to 1. Muted ones (`text-muted`) are only for what's at rest; on a lit row or a lit field they become `text-mid`. A test counts it.
 - **Something slow fades in its colour, not with `opacity`.** Slint moves what's half see-through by whole pixels, and slowly that stutters.
 - **Flat.** What floats is one solid colour with a thin edge and a soft shadow, but a toast, which gives light and has none. Nothing is shaded to look raised. Only neon gives light of its own: a toast, LIVE, the red dot of a live room, and the light beside Home's logo.
 - **Any other light comes from a picture that's on the screen,** never from chosen colours: a stream's (`ambilight.rs`), or a person's banner, which colours the cloth behind the first screens.
@@ -68,9 +82,9 @@ The fonts are in `design/fonts/`, with their licences, and go inside the program
 
 A window that uses any of these ends with `Above { }`, its last piece. It tells the others how big the window is, and shows the toasts.
 
-- **The window** needs room for the biggest of them: they don't scroll. The app's is never smaller than 1280 × 720, or than the screen's free space.
+- **The window** needs room for the biggest of them: they don't scroll, but for what's inside a dialog that says so, as the cards to share. The app's is never smaller than 1280 × 720, or than the screen's free space.
 - **A menu** (`PopMenu`) goes inside what opens it, and takes its rows as a list. `open()` opens it beside that, with an arrow to its middle, or under it, `open-at(x, y)` at the pointer. It flips to stay inside the window, and says what was chosen by its `id`. One is open at a time. Where rows come and go by themselves, as people do in a room, one menu outside the list serves them all (`PersonMenu`, asked for through `PersonAt`): one inside a row would go with the row while it gives the keyboard back, and Slint stops the program there.
-- **A dialog** (`Dialog`) goes straight inside the window, never in a row or behind an `if`. It says what will happen before it does. One about a room or a person shows their picture, or their letters when there is none. `confirmed` is the only way anything changes: Cancel, the × and Escape close it. So does a click outside, unless something was typed. When it can't be undone, the keyboard starts on Cancel. What's written inside it, such as a field, goes under its title. One that shows pictures can be `wide`. One that `waits` stays open after it's confirmed, `busy` until there's an answer: a no is said inside it, with what was written still there.
+- **A dialog** (`Dialog`) goes straight inside the window, never in a row or behind an `if`. It says what will happen before it does, and its question is always whole, on two lines when one is too short. One about a room or a person shows their picture, or their letters when there is none. `confirmed` is the only way anything changes: Cancel, the × and Escape close it. So does a click outside, unless something was typed. When it can't be undone, the keyboard starts on Cancel. What's written inside it, such as a field, goes under its title. One that shows pictures can be `wide`. It stays 24 px away from the window's edges, also while the window changes size: what can be smaller inside it is, down to its `min-height`, and scrolls in its own place. One that `waits` stays open after it's confirmed, `busy` until there's an answer: a no is said inside it, with what was written still there.
 - **A toast** says one line, without taking the keyboard. It comes from Rust, through the window's `ToastLine`:
 
   | | Its colour and icon | It stays |
@@ -103,9 +117,9 @@ A window that uses any of these ends with `Above { }`, its last piece. It tells 
 - **The light is the picture's:** its main colour on the edge, and each side's own around it (`beside.rs`). A pale one's is made clearer. A picture with no colour gives white, and a room with only its letters the logo's red.
 - **A room's photo is made as small as it's shown before it's drawn** (`fitted`): the graphics card would leave it grainy.
 - **Only the rooms scroll.** The rest of the bar stays where it is.
-- **`RailHint` shows the name of what's pointed at,** beside the bar, and glides from one to the next. It's a piece of its own, placed after the page: Tab goes through the bar first, and the name still shows over the page.
+- **`RailHint` shows the name of what's pointed at,** beside the bar, and glides from one to the next. When the rooms change, it's always the name of the one under the mouse. It's a piece of its own, placed after the page: Tab goes through the bar first, and the name still shows over the page.
 - **What doesn't exist yet looks like the rest** and says "Soon", in its hint and to a screen reader. Pressing it does nothing.
-- **`Home` has a card for each room, by what happens in it:** "Live now", "Hanging around" (people, nobody live) and "Offline" (empty), in the bar's order inside each part. A part with no rooms isn't there. `home.rs` says where each room goes (`home_plan!`), and the page only turns that into pixels.
+- **`Home` has a card for each room, by what happens in it:** "Live Now", "Hanging Around" (people, nobody live) and "Offline" (empty), in the bar's order inside each part. A part with no rooms isn't there. `home.rs` says where each room goes (`home_plan!`), and the page only turns that into pixels.
 - **Live cards fill their rows:** three at most, and none alone under others (4 are 2 and 2, 5 are 3 and 2). A live card has its streams above its line: two side by side, three as one tall and two over each other, four as two by two. While there's no still of a stream, it shows who it is.
 - **A card glides to its new place when its room changes part,** and never because the window changes size (`HomePlan.turn`).
 - **An empty room has no colours** until it's pointed at.
@@ -117,26 +131,47 @@ A window that uses any of these ends with `Above { }`, its last piece. It tells 
 - **Behind Home, and a room with nothing on its stage, there's cloth in squares,** grey and slow, also behind the bar. It fades out around the live cards, so nothing competes with them. It's drawn 30 times a second, only while it shows and the window is in use.
 - **Home and the bar are drawn once, and kept as a picture** until something in them changes (`cache-rendering-hint`; not during a ring, which only the graphics card knows moves), or the cloth would have it all drawn again each time it moves. Home also stays behind a room's page: making its cards again would hold up the way back.
 - **The ring and the cloth are drawn on the graphics card** (`Squares`, `scene/page.rs`, `page.wgsl`), as what's behind the first screens is. When Windows shows no animations, or without a graphics card, everything is just there. Without a card the processor draws the window (`drawn_by` in `app/src/window.rs`), only where something changed, and there's no cloth.
-- **`Activity` is beside the cards:** who asks to join a room of mine, with the answer right there, then what happened. It keeps its place when there's nothing in it.
+- **`Activity` is beside the cards:** who asks to join a room of mine, with the answer right there, then what happened. It keeps its place when there's nothing in it. A long name ends in "…", and the words between two names are always whole. While an answer is on its way its buttons are off; then that person fades out, the ones below move up, and the keyboard goes on to the next one: to the same answer after mine, and to that person's words when someone else answered, where Enter does nothing. With nobody left it waits on the title. A screen reader hears whose each answer is: "Let in Leo".
+- **The keyboard goes through the cards as they're seen,** from the top of the page (`HomeSpot.order`), and not in the bar's order.
+- **A room that moves in the bar glides to its new place,** slowly enough to be followed, while the others make room for it quickly. A new one fades in, on the bar and on Home. One that's gone fades out of the bar, and then the others close its place; its name beside the bar goes at once. None moves because the window changes size.
+- **The room I'm in keeps its mark until another one lets me in.** One that another Xovê of mine is in has no mark here.
 - **Home's two buttons have marks that move** when they're pointed at: the logo's corners open around a plus, and a code's boxes fill one after the other.
 
 ## A room's name, and its settings
 
-- **`TitleMenu` is the room's name at the top of its page.** Its menu has only what my role allows, and what leaves the room is red and last.
+- **`TitleMenu` is the room's name at the top of its page.** Pointed at, its arrow lights up, and turns while its menu is open. The menu has only what my role allows, and what leaves the room is red and last.
+- **What's asked goes with the screen it's about.** When the session ends, or another screen comes, every dialog and menu closes.
 - **A menu that stays, on the left of a page, is made of `quiet` pills:** their words start at the left, and only the one that's open has a body. "Cancel" and "Save" show at the top right only when there's something to save.
 - **A setting is a row:** its name on the left, what changes it on the right, and a line under it.
-- **`RoleChip` says a role with its colour.** The arrow is there only when it can be changed.
-- **A room's picture is square,** with round corners, and a person's is round. Without one there are the first two letters of its name.
+- **`RoleChip` says a role with its colour.** The arrow is there only when it can be changed. The owner has a gold crown and not a dot: a dot looks like someone's status, and red is only for what is live.
+- **A room's picture is square,** with round corners, and a person's is round. Without one there are the first two letters of its name. A name with no letters has its first emoji.
 - **What can't be undone asks for the room's name,** written again.
-- **What's copied says so in its button,** for two seconds. There's no toast for it.
+- **Going anywhere with something not saved asks first,** and signing out says that it's lost. What's already being saved isn't lost, so nothing asks: if it fails, a toast says so. Closing the window doesn't ask yet, and what isn't saved is lost.
+- **The card of a room I'm not in grows and shrinks to what it says** (`GatePage`), with its buttons at its foot. What's wrong with a code or a message goes with the first change that isn't wrong.
+- **A button that waits for an answer says so** (`doing`): "Saving", "Creating", "Sending". It keeps the width of the longer of its words.
+- **In a menu, what opens a dialog ends in "…".** A button never does.
+- **One word for one thing:** Share my screen, Change what you share, Try again, Ask to join, picture (never image), no one (never nobody), Multiview (one word), Copy link, can't. A sentence ends with a full stop; what goes on, such as "Trying again", doesn't.
+- **What can't be undone asks first:** removing someone, revoking an invite. The dialog says what happens, and the keyboard starts on "Cancel".
+- **A list on its way isn't an empty page.** It says "Loading" when it takes more than half a second, and only an answer says that there's no one.
+- **"Try again" is off while it tries,** and says "Trying again".
+- **A time is said as a person would:** "Just now", "5 minutes ago", "3 hours ago" for today, then "Yesterday" by the calendar of this PC, and days, weeks, months and years. It's counted again each minute that it's on the screen (`since.rs`).
+- **What's copied says so in its button,** for two seconds, and the button keeps its width. There's no toast for it.
 - **A list that needs an answer has its buttons at the end of the row,** the white one last.
 
 ## Inside a room
 
 Its pieces are the app's own, in `app/ui/room/`. Their sizes are in `RoomSizes`.
 
-- **The people column is beside the bar,** a closed box like it, with the room's own colour from its top edge down, but not when it's folded. Whoever shares comes first, me too, with "you" beside my name. I'm always at its foot, with my controls, and a press on me opens my menu, the same as my face's in the bar (`MyMenu`). It folds to faces, with LIVE hanging from them: the same sign, as big. Two arrows fold it, and go a little to the left under the mouse; folded, the room's picture opens it.
-- **One stream has the stage in its own shape too,** as big as it fits, with the cloth and its light around it and no bars. Going to one of another shape, the first goes in squares while the other comes in squares in its place. From outside it's 16:9, as its cover is. What's under it (the small ones, and the switch between one and many with full screen beside it) shares one middle line and never moves.
+- **How loud each person is for me is mine alone.** It's forgotten when another account signs in, and isn't there when the first one comes back.
+- **The people column is beside the bar,** a closed box like it, with the room's own colour from its top edge down, but not when it's folded. Whoever shares comes first, me too, with "you" beside my name. My two rows show the same line at any moment. I'm always at its foot, with my controls, and a press on me opens my menu, the same as my face's in the bar (`MyMenu`). It folds to faces, with LIVE hanging from them: the same sign, as big. Two arrows fold it, and go a little to the left under the mouse; folded, the room's picture opens it, and the keyboard goes from one to the other.
+- **Someone's card** (`room/card.slint`, filled by `app/src/card.rs`) opens beside the list, over the stage, once the mouse or the keyboard rests on them.
+  - It comes after 0.4 s, or 0.12 s from one person to the next, and leaves 0.25 s after the mouse left both the row and the card. Their row stays lit meanwhile. It leaves the way it came, fading towards the list.
+  - A click on someone live watches them and closes it. On anyone else, or on who has the stage already, a click opens it at once. The mouse's other button closes it and opens their menu, which has "Watch" and "View profile" too. After either, it stays away until the mouse has left that person.
+  - It never takes the keyboard by itself. The right arrow goes into it, Tab past its end comes back to the list, and Escape closes an open list first, then the card.
+  - It opens with what the room knows. What they say of themselves comes softly, and is there at once the next time. What changes shows in place, and whoever leaves takes their card with them.
+  - One line, exactly one point thick, goes round the card and its arrow, in the banner's own colours from left to right, a little lighter. The arrow has the banner's colour beside it.
+- **What someone is in a room is a small light:** a gold crown for its owner, a purple shield for a moderator, a grey person for a member. Everyone has one. Only the owner has the + that gives a role and the × that takes it, and the light changes once the API said yes.
+- **One stream has the stage in its own shape too,** as big as it fits, with the cloth and its light around it and no bars. Going to one of another shape, the first goes in squares while the other comes in squares in its place. From outside it's 16:9, as its cover is. What's under it (the small ones, and the switch between one and many with full screen beside it) shares one middle line and never moves. The row never goes under the switch: with less room it's beside the middle, and with too many for that all of them are smaller, on the same line.
 - **The stage's light is the stream's own** (`scene/light.rs`): its colours just inside each edge, moving a little after it. It comes through the glass of the people column and of the bar on the left (`Colours.bar-glass`), under what's written there, and stays off the window's bar. The top of the people column, with the room's own colour, is solid.
 - **The streams light the room, and the cloth goes quiet** (`Squares.streams`): a third of its light, half of that again at the foot, and the squares nearest the stream take a little of its colours. Its folds are only ever behind, never on a stream, and behind glass there's little of it. The stage's settings turn it off and set its strength. Without a graphics card there is none. Side by side, the cloth makes room for each one, follows it while it glides, and takes the colours of the nearest.
 - **What's over a video sits on dark glass** (`Glass`), and leaves soon after the mouse rests. It stays while the keyboard is in use.
@@ -144,17 +179,27 @@ Its pieces are the app's own, in `app/ui/room/`. Their sizes are in `RoomSizes`.
 - **With no small ones, they have the foot of the page too,** and never cover the switch.
 - **A tile glides to its new place** when one comes or goes or another shape stays for half a second (`shapes.rs`), and never because the window changes size.
 - **One that starts comes in squares once the others made room, and one that ends goes in squares before they take its place.** From one to all, the small ones grow from the row to their places.
+- **One let go nowhere goes home** from under the mouse, big or small.
+- **Multiview is the streams I chose, in their order** (`view.rs`), for each room, kept on this PC. Whoever stops keeps their place in it. Until I choose, it's every stream. A click on one of them watches it alone, and the button brings mine back; pressed again, it's everyone, and mine is forgotten.
+- **Two quick clicks on one of many fill the screen with it,** whatever comes under the mouse after the first.
+- **Before the multiview button is pressed, the stage says what it does** (`room/next.slint`): the mouse or the keyboard on it for a moment shows each one's place with a white line, the ones in the row that go there with the same line, and the others dark. It goes at the press. The button says "Multiview", or "Show all streams" when some are left in the row and a press brings them.
+- **A small one that's in my multiview has it drawn in its corner** (`MineMark`), with its own place white. It's always there, and a press takes that one out.
+- **What I do on the stage can be taken back,** with Ctrl+Z, and done again with Ctrl+Shift+Z or Ctrl+Y: the last 20 steps in this room. Streams that start or end are no step.
 - **One dropped on another changes places with it.** Only that: I still hear the same one, and the people stay in their order.
-- **Whoever is on the stage isn't in the row.** A click on a small one watches it alone. Dragging it to the stage, or its button, puts it beside what's there.
+- **Whoever is on the stage isn't in the row.** A click on a small one watches it alone, and two quick ones do the same as one. Dropped on one that's alone, those two are my multiview from then on; dropped on many, it's one more. Its button adds it to mine, or begins a new one beside a stream that isn't in it.
 - **A stream doesn't say it's LIVE:** it's on the stage, so it is. The neon sign is for the people and Home.
 - **Whatever goes to another place comes there in squares,** on the stage and in the row, however it got there: pressed, dragged, added, taken out, or from one to all. One that already played is quick (0.45 s, `Arrival::quick`), and one that takes another's place is a swap: when the stage and what's small over it change places, both ripple together.
 - **How loud a stream is, is a round button** (`Sound`). Under the mouse or the keyboard it opens into its line, and closes after.
-- **A small one's buttons are inside it,** in its upper corners: its sound at the left, and at the right the swap and multi-view. The mouse's other button opens its person's menu, as in the list, and on a big one too, wherever it is on it.
+- **A small one's buttons are inside it,** in its upper corners: its sound at the left, and at the right the swap and multiview. The mouse's other button opens its person's menu, as in the list, and on a big one too, wherever it is on it.
 - **What's over a stream leaves with the mouse at rest,** in both views.
-- **The streams' settings are beside the views too,** as they're for all of them: the quality they come in, and the stage's glow. In full screen, where there's no switch, they're at the stage's lower right, by the way out.
+- **What's over the stage doesn't cover its controls,** unless it's so big that there's no room beside it: the name, the sound and my share's buttons go beside the small one, and glide back when it's gone.
+- **In full screen the mouse's pointer goes with the controls,** and comes back with them.
+- **Ctrl and an arrow change the places of two streams,** from the buttons of one of them, as a drag does.
+- **The lines under a name take turns only while the window is in use.**
+- **The streams' settings are beside the views, in a circle of their own:** the cog isn't a view, and is for all the streams: the quality they come in, and the stage's glow. In full screen, where there's no switch, they're at the stage's lower right, by the way out.
 - **Full screen has one way in,** beside the switch, and one way out, at the stage's lower right, which leaves with the mouse at rest. Its four corners point out to go in, and turn to point in as it fills (`FullMark`); under the mouse they go a little that way.
 - **The small one over the stage** (`room/corner.slint`) goes anywhere on it, at any size, and never past its edge. Any side or corner pulls it, the opposite one stays where it is, and its shape never changes. Under the mouse it rises a little, with a shadow, a thin line, its two buttons and a grip cut into its lower left; without it there's only the picture. Folded, it glides into a round button in the stage's corner, isn't downloaded, and opens again where it was. The arrows move it. Its place and size are kept, as parts of the stage.
-- **A small one can be dragged to the stage,** and a tile back to the row. What takes it says so before it's let go: in the row a place in dashes opens where it will be, the others move aside, and it lights up when the tile is over the row. When the streams are there too, only the place itself takes it.
+- **A small one can be dragged to the stage,** and a tile back to the row. Only the stage takes it, wherever the mouse is on it, and Escape puts back what's being dragged. So it does with the size of the one over the stage. What takes it says so before it's let go: in the row a place in dashes opens where it will be, the others move aside, and it lights up when the tile is over the row. When the streams are there too, only the place itself takes it.
 - **With nobody sharing** there's the logo asleep, over the same cloth as Home's. It's calm around the words or the card (`CalmAround`), and fades when a stream takes the stage.
 
 ### A stream in squares
@@ -164,6 +209,8 @@ What's drawn on the graphics card is in `scene/arrive.rs` and `arrive.wgsl`; how
 - **While it waits, a stream is still, even squares,** on the same lines as the cloth's. They never move by themselves. Without any colours of it yet they're nearly as dark as the room, and never grey.
 - **Once it runs, the squares grow into the picture,** in 0.9 s. Hidden waves decide which ones go first: they're only a map, and never seen.
 - **From one stream to another there's one ripple,** 0.38 s, from the small one that was pressed. There's always a picture: the small one, bigger, if the sharp one is late. Nobody waits for a flourish.
+- **One that's slow to come says so after a second,** over its squares, on dark glass: "Loading Bia's screen". One in a kind of video that this PC can't show says that instead: "Bia's screen can't be shown".
+- **The last one goes in squares too,** and only then come the words of an empty stage. In full screen, that's when it ends.
 - **When someone starts with nobody sharing, the cloth opens** where the stream will be, in the same waves.
 - **Its corners are cut in its own drawing,** not by Slint's `clip`. Slint keeps what's inside a round clip as a picture, and doesn't see that this one was drawn over in its place.
 - When Windows shows no animations, or without a graphics card, the picture is just there.
@@ -173,19 +220,23 @@ What's drawn on the graphics card is in `scene/arrive.rs` and `arrive.wgsl`; how
 - **A lost connection is one line at the top of what plays,** inside its picture and never across its edge, in full screen too: "Connection lost. Trying again". It fades in, keeps its words while it leaves, and covers no button. The room stays as it was. A server's own error is never shown.
 - **A room that's gone is said:** "You are no longer in Sofá.", as a toast, on the way to Home. Not when I left it or deleted it myself.
 - **What couldn't be read isn't "nothing":** Activity says that it couldn't load who is asking to join, and asks again by itself every 5 seconds.
+- **What's about one room is said only on its page:** why it didn't let me in, and trouble with its video. A room from outside that couldn't be loaded is asked for again every 5 seconds, and until then says how many are there.
 - **An answer finds whoever asked for it.** An invite that was made, or failed, after its panel closed is said as a toast. A link that no longer works isn't offered.
 
 ### A room from outside
 
 - **A click on a room opens it without joining.** Everything is where it is inside: who is there, who is live, the stage and the small ones. Only the squares and what the stage says are different, so joining moves nothing.
+- **The people can't be pressed** there, and don't light up.
 - **A stream is only its cover:** 32 × 18 colours, going softly into each other, made on its sharer's PC every 15 seconds when they changed. Never its picture, and no sound. The small ones can't be pressed.
 - **What the stage says has no panel** (`room/waiting.slint`). The squares get smaller and darker towards the words until there are none, in the words' own shape; with nobody sharing, the cloth goes calm instead. Its two lines change in place: the new one rises a little as the last one goes.
+- **A press is answered at once.** "Joining" comes on the press, leaving the queue shows the room without me before the API answers, and so does every other press, also while the API still answers the last one. Joining that takes over a second can be cancelled: "Cancel" opens its place beside the button, and does nothing for its first half second, as it opens where the mouse just was. A held seat can be declined while it's being taken.
+- **Long names end in "…"** where the stage does. A screen reader says all of them.
 - **Over the words there's a mark** (`room/marks.slint`), and each one moves only for a reason, and rests while Xovê isn't the window in use:
   - who is live: their faces, each in a neon ring apart from the picture, and a light that passes from one to the next.
   - the queue: people as neon tubes, me in red, by a door that never moves, only its frame. It's red, and green while someone goes in; then everyone takes a step.
   - the seat that's held for me: a ring that empties with the seconds, from green to yellow to red, and beats in the last ten.
   - nobody sharing: the logo asleep.
-- **At the foot of the people I'm faded, with "Snooping",** and the same button as on the stage.
+- **At the foot of the people I'm faded, with "Snooping",** in words that can still be read, and the same button as on the stage.
 
 ## A room I'm not in yet
 
@@ -194,19 +245,20 @@ What's drawn on the graphics card is in `scene/arrive.rs` and `arrive.wgsl`; how
 
 ## Choosing what to share
 
-A wide dialog (`SharePicker` in `app/ui/sharing.slint`): windows, three in a row, or screens, two in a row; under them the quality, the frame rate and the mode, and at the end of the row the sound, once that's offered.
+A wide dialog (`SharePicker` in `app/ui/sharing.slint`): windows, three in a row, or screens, two in a row; under them the quality, the frame rate and the mode.
 
 - **Nothing is chosen for the person,** so nobody shares the wrong window by pressing twice. While something is shared, the picker opens on it, and the same dialog changes any of it.
+- **It has no strip of buttons and no "Cancel"** (`Dialog.footless`): the action is at the right end of the settings, level with them and as tall. Until something is chosen it's dark and quiet (`Button.wakes`), and its hint says "Choose what to share"; then it turns white. The × and Escape close it. The keyboard starts on "What to share".
 - **What's chosen has a white outline and a lighter card.** It's the one place where the outline isn't the keyboard's.
-- **Tab comes to the cards once,** at what's chosen, or at the first one. The arrows, Home and End choose another, and it comes into sight.
+- **Tab comes to the cards once,** at what's chosen, or at the first one. The arrows, Home and End choose another, and it comes into sight. When the card that has the keyboard closes, the one now at its place gets it and isn't chosen; with none left, "What to share" does.
 - **A card never moves** while the picker is open: a new window comes last, and one that closed goes.
 - **A picture keeps its shape** inside 16 by 9, and fades in when it comes. Before it, or without one, its program's icon is there.
-- **It's reached from three places:** the button of an empty stage, the one among my controls, and "Change window" over my own screen, beside "Stop sharing".
+- **It's reached from three places:** the button of an empty stage, the one among my controls, and "Change what you share" over my own screen, beside "Stop sharing".
 - **While I share, the button among my controls is lit and opens a small menu:** "Change what you share", and "Stop sharing" in red. So it can be stopped whoever is on the stage.
-- **Opened to change something, it shows what's shared now.** What was chosen and cancelled is gone.
+- **Opened to change something, it shows what's shared now.** What was chosen before closing it is gone.
 - **My own screen is on the stage and in the row like any other,** with no sound to change. When it's the screen this window is on, it says so instead of showing itself inside itself: "You are sharing the screen this window is on".
-- **Its sound goes with it, unless it's off:** "This app" for a window, "Computer" for a screen. A screen has one choice more under the row, "Leave Discord out", which starts on, and is off while there's no sound to leave it out of.
-- **It's as tall with one screen as with twenty windows:** only the cards scroll. What a screen has more takes its room from the cards.
+- **It's as tall with one screen as with twenty windows:** only the cards scroll. In a small window it's their place that gets smaller, and everything else in it stays in sight. A card is never taller than that place, so one is always seen whole.
+- **A share that a crash ended is said, and never starts again by itself.** Back in the room, once sharing is possible, a dialog says "Your share ended", with "Share my screen", which opens the picker. It goes away during a cut and comes back after it. With another room, or none, it's forgotten.
 
 ## The first screens
 
@@ -217,9 +269,12 @@ Before Xovê is open there's only a column in the middle of the window, with no 
 - **One column, many steps.** What's in it leaves before the next step comes (`leaving`), and the column grows or shrinks to it (`changing`). The logo stays, and goes to its new place, and so do a person's banner and face (`headed`). It never scrolls on the way.
 - **What's wrong is one short line under what caused it** (`ColumnProblem`), and what was written stays. Its place opens and closes, so what's below moves and never jumps. A button that saves says so while it does ("Saving"), and is off.
 - **A banner is changed on itself:** its colours are dots to drag on it, and its image is dragged under the mouse, so there's no second, smaller banner on the screen. The face over it gets small, out of the way. A tab's part opens as the other closes, with the banner still.
+- **Shift makes an arrow ten times as strong,** on a slider too.
 - **A lock keeps something from the dice.** It's white while it keeps, and what it keeps can't be changed. A dot's lock comes out of it when the mouse or the keyboard is there.
 - **What isn't chosen yet has its edge in dashes** (`ColumnTile`, the + of the pictures used before). Slint has no dashes, so they're drawn.
-- **A step aside of another one,** as placing a picture or adding an account, ends in Cancel and its main button, and Escape is Cancel.
+- **A step aside of another one,** as placing a picture or adding an account, ends in Cancel and its main button, and Escape is Cancel. The keyboard goes back to what opened it.
+- **A wait says what it's for.** Back from the browser, an answer that takes longer than half a second is "Signing in", with the logo working. While the connection is lost, asking, waiting and setting up say so in place of the line under their title.
+- **The number on a colour's dot** is white, or dark on a light colour.
 - **The keyboard starts on what the screen is for,** so Enter is enough. While Xovê tries to connect the button is off, and the keyboard comes back to it after.
 - **Xovê's name is at the top left,** and is never drawn again to fit a size. Made thicker, it isn't Xovê's logo; too small, its thin lines turn grey. `Wordmark` is 26 px high, 39 px in a window almost as big as full HD, and placed so its lines fall on whole pixels.
 - **When it doesn't fit,** it stays whole in the window and what's in it scrolls inside it.
@@ -248,13 +303,29 @@ The same grey cloth as behind Home (`cloth.wgsl`), in squares of 8 px. It moves 
 
 ## The keyboard and screen readers
 
-Tab goes through the pieces in reading order. Space and Enter press; the arrows, Home and End move inside a choice or a list; Escape closes a list, a menu or a dialog, and the keyboard goes back to what opened it. Tab closes a menu, and stays inside a dialog. In what holds pieces of its own, as the colour picker, Tab goes through them (`free`), and only Escape or a click outside closes it.
+Tab goes through the pieces in reading order. Space and Enter press; the menu key and Shift + F10 do what the mouse's other button does; the arrows, Home and End move inside a choice or a list; Escape closes a list, a menu or a dialog, and the keyboard goes back to what opened it. Tab closes a menu, and stays inside a dialog. In what holds pieces of its own, as the colour picker, Tab goes through them (`free`), and only Escape or a click outside closes it.
 
-Every piece says what it is, its name and its state. The words and icons inside it are silent, so it's heard once. An icon button has no words, so it takes a `name`. A toggle tells Windows it's a button that's on or off, as Windows' own do: Slint's `switch` says the keyboard can't reach it. A dialog's explanation and each toast are said out loud when they appear.
+Every piece says what it is, its name and its state. The words and icons inside it are silent, so it's heard once. An icon button has no words, so it takes a `name`. The name also shows beside it (`Hint`, `HintView`) after half a second of the mouse at rest, or with the keyboard on it. A press puts it away. An option whose word alone doesn't explain it has a line about it, shown the same way but under it, so the label over the options is still read (`about`). In the folded people column, a face shows its name, unless their card opens there. A row says all that's written on it: whoever asks to join is heard with their message. One of a list says whose it is, starting with its own words: "Remove" is heard as "Remove Rafa". The window's own buttons say so too: "Close window". A toggle tells Windows it's a button that's on or off, as Windows' own do: Slint's `switch` says the keyboard can't reach it. A dialog's explanation and each toast are said out loud when they appear.
+
+## Pieces that wait for their screen
+
+Nothing in the app uses these yet. Each stays for a screen that's planned, and goes if that screen is built without it.
+
+| Piece | Waits for |
+| --- | --- |
+| `Typing` | A room's chat |
+| `Badge` | The bell: how much is new |
+| `NumberField` | Admin's rules: how many rooms, people and streams |
+| `Pick` | Admin's lists, and a room's bans and time-outs: which of them show |
+| `Chip`, `RoomTile` | Admin's rooms and people |
+| `Colours.ok`, `Colours.warning`, `Colours.away` | Someone's status, and who is talking |
+| `Tag`, `Suggestion` | A room's events, after the first release: their tags |
+| `Check` | Roles that a room makes for itself, after the first release |
+| `IconButton`, `square` | The chat's tools, after the first release |
 
 ## Adding a piece
 
-1. Its values go in `tokens.slint`, with a name. A test fails on a colour, text style or size written in a piece.
+1. Its values go in `tokens.slint`, with a name. A test fails on a colour, text style, size or time written in a piece or in a screen of the app; an exception has its reason beside it (`// own value: …`).
 2. If it can be pressed, it uses `Press`, which brings the states, the keys and the outline.
 3. It's exported from `design.slint` and shown on the page, in every state. The bar and Home need rooms around them: `design/tests/rail.rs` has them, and `pictures_of_rooms` in `app/src/rooms/drawn.rs` draws them.
 4. `design/tests/pieces.rs`, or `floats.rs` for what floats, `column.rs` for the first screens, `placing.rs` for placing a photo, `colours.rs` for a banner's colours and `code.rs` for a code, says what it does with the mouse and the keyboard, and what a screen reader hears. What only the real drawing can show is in `drawn.rs`: it needs a graphics card, so `./run test -- --ignored` runs it by hand.

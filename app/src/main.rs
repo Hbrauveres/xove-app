@@ -1,9 +1,12 @@
 //! Xovê for Windows. For now, its window says what the app knows, in plain text.
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 mod asks;
+mod awake;
 mod banner;
 mod browser;
+mod card;
 mod choose_file;
+mod clock;
 mod codes;
 mod crash;
 #[cfg(test)]
@@ -67,6 +70,7 @@ use xove_core::{
     api::Api,
     live::{self, Core},
     now::Now,
+    room::Code,
     sign_in,
     status::{self, Video},
 };
@@ -82,7 +86,7 @@ fn log(name: &str, line: &str, last: &mut String) {
 }
 
 /// How long closing the window may wait for the goodbye.
-const LEAVING: Duration = Duration::from_secs(1);
+const LEAVING: Duration = Duration::from_secs(2);
 
 fn setting(name: &str) -> Option<String> {
     let value = std::env::var(name).ok()?.trim().to_owned();
@@ -147,11 +151,11 @@ fn main() -> Result<(), Box<dyn Error>> {
         Some(_) => Opens::Behind,
     };
     if ended.as_ref().is_some_and(|ended| ended.again) {
-        return crash_screen(only, place, how);
+        return crash_screen(only, place, how, name, addresses.api.as_str());
     }
-    // After a crash it opens again by itself, and says nothing: it's in the file.
+    // After a crash it opens again by itself. It only says that my share ended, if there was one: the rest is in the file.
     let restarted = ended.is_some();
-    let back_to = ended.and_then(|ended| ended.room);
+    let back_to = ended.and_then(|ended| ended.back_to);
     let api = Api::new(&addresses)?;
     if let Some(session) = setting("XOVE_SESSION") {
         api.use_test_session(&session)?;
@@ -182,7 +186,13 @@ fn main() -> Result<(), Box<dyn Error>> {
 }
 
 /// After a second crash in a row: a window that says so and waits, and nothing else.
-fn crash_screen(only: Option<First>, place: Option<PathBuf>, how: Opens) -> Result<(), Box<dyn Error>> {
+fn crash_screen(
+    only: Option<First>,
+    place: Option<PathBuf>,
+    how: Opens,
+    name: String,
+    api: &str,
+) -> Result<(), Box<dyn Error>> {
     window::pick_drawing(how)?;
     let window = AppWindow::new()?;
     window.set_showing(Showing::Crashed);
@@ -192,10 +202,24 @@ fn crash_screen(only: Option<First>, place: Option<PathBuf>, how: Opens) -> Resu
         asked.set(true);
         let _ = slint::quit_event_loop();
     });
+    // A link followed meanwhile waits for the Xovê that opens after this one.
+    let work = tokio::runtime::Runtime::new()?;
+    let (keep, kept) = tokio::sync::watch::channel(String::new());
+    work.spawn(async move {
+        let listened = link::listen(name, move |link| {
+            keep.send_replace(link);
+        });
+        if let Err(error) = listened.await {
+            eprintln!("Links aren't heard: {error}");
+        }
+    });
     watch::crash_on_purpose(Stage::CrashScreen);
     show(&window, only, place, how, None)?;
+    work.shutdown_background();
     if again.get() {
-        watch::reopen()?;
+        let link = kept.borrow().clone();
+        let given = (!link.is_empty()).then(|| link::handed(api, &link));
+        watch::reopen(given.as_ref().map_or(&[], |given| given.as_slice()))?;
     }
     Ok(())
 }
@@ -225,7 +249,7 @@ fn app(
     place: Option<PathBuf>,
     how: Opens,
     mine: signing::Mine,
-    back_to: Option<String>,
+    back_to: Option<watch::Back>,
 ) -> Result<(), Box<dyn Error>> {
     let (core, following) = live::start(api.clone());
 
@@ -246,6 +270,11 @@ fn app(
     let screen = Screen::new(&feeds);
     let (wants, wanted) = tokio::sync::watch::channel(Wanted::default());
     let inside = room::connect(&window, work.handle(), &api, &core, &screen, wants);
+    inside.keeps(
+        place
+            .as_ref()
+            .map(|place| place.with_file_name("multi-view.json")),
+    );
     let watching = video::Watching {
         wanted,
         feeds: feeds.clone(),
@@ -254,6 +283,7 @@ fn app(
     slint::spawn_local(rooms::stays_known(core.clone(), window.as_weak(), back_to))?;
     let toasts = signing::toasts(&window);
     room_settings::connect(&window, work.handle(), &api, &core, &toasts);
+    card::connect(&window, work.handle(), &api, core.now(), &toasts);
     asks::connect(&window, work.handle(), &api, &core, &toasts);
     invites::connect(&window, work.handle(), &api, &core, &toasts);
     gate::connect(&window, work.handle(), &api, &core, &toasts);
@@ -263,7 +293,7 @@ fn app(
     sharing::connect(&window, work.handle(), &api, &core, video, &toasts, folder);
     let form = profile::Form::new(api.clone());
     profile::connect(&window, work.handle(), &form, &core);
-    let desk_of_images = picture::connect(&window, work.handle(), &api, &core);
+    let desk_of_images = picture::connect(&window, work.handle(), &api, &core, &toasts);
     banner::connect(&window, &desk_of_images);
     let ready = signing::connect(&window, &work, &api, &core, &desk, to_do, mine, form, toasts);
     work.spawn(opening::follow(
@@ -282,7 +312,7 @@ fn app(
     let video = match setting("XOVE_LIVEKIT_TOKEN") {
         Some(token) => {
             let address = addresses.livekit.to_string();
-            let mut show = show_video(window.as_weak());
+            let mut show = show_video(window.as_weak(), None);
             // Not mine as far as the API knows, so the core isn't told of it.
             let tell = move |video, _| show(video);
             work.spawn(async move {
@@ -300,7 +330,10 @@ fn app(
         )),
     };
 
-    show(&window, only, place, how, Some(&screen))?;
+    awake::start();
+    let shown = show(&window, only, place, how, Some(&screen));
+    awake::ends();
+    shown?;
     watch::closed();
     // The video server is told we left, instead of finding out by itself.
     let _ = close.send(true);
@@ -350,7 +383,6 @@ async fn video_with_seat(
     window: Weak<AppWindow>,
 ) {
     let mut news = core.now();
-    let mut show = show_video(window);
     loop {
         let room = tokio::select! {
             seated = news.wait_for(|now| now.seated_in().is_some()) => match seated {
@@ -359,6 +391,7 @@ async fn video_with_seat(
             },
             () = closed(closing.clone()) => return,
         };
+        let mut show = show_video(window.clone(), Some(room.clone()));
         let there = |now: &Now| now.seated_in() == Some(&room);
         let mut until = news.clone();
         let left = async {
@@ -393,12 +426,14 @@ async fn video_with_seat(
     }
 }
 
-fn show_video(window: Weak<AppWindow>) -> impl FnMut(Video) {
+/// Without a room, it's the one of a test token.
+fn show_video(window: Weak<AppWindow>, room: Option<Code>) -> impl FnMut(Video) {
     let mut last = String::new();
     move |video| {
         let line = status::video_line(&video);
         log("Video server", &line, &mut last);
-        let _ = window.upgrade_in_event_loop(move |window| room::say_video(&window, &video));
+        let room = room.clone();
+        let _ = window.upgrade_in_event_loop(move |window| room::say_video(&window, room.as_deref(), &video));
     }
 }
 
@@ -430,7 +465,7 @@ pub mod tests {
         window.set_showing(Showing::App);
         for _ in 0..20 {
             mock_elapsed_time(Duration::from_millis(20));
-            assert!(!says(&window, "Connection lost") && !says(&window, "Retry now"));
+            assert!(!says(&window, "Connection lost") && !says(&window, "Try again"));
         }
     }
 
@@ -443,12 +478,12 @@ pub mod tests {
             (
                 Showing::NoConnection,
                 8,
-                ["Connection lost", "Retrying in 8 s.", "Retry now"],
+                ["Connection lost", "Retrying in 8 s.", "Try again"],
             ),
             (
                 Showing::NoConnection,
                 -1,
-                ["Connection lost", "Connecting", "Retry now"],
+                ["Connection lost", "Connecting", "Try again"],
             ),
             (
                 Showing::TooMany,
@@ -456,7 +491,7 @@ pub mod tests {
                 [
                     "Too many open",
                     "Close Xovê on another device. Retrying in 3 s.",
-                    "Retry now",
+                    "Try again",
                 ],
             ),
             (
@@ -753,7 +788,8 @@ pub mod tests {
         press(&window, "Open again");
         press(&window, "Cancel");
         window.set_showing(Showing::Finishing);
-        settle();
+        // Before it's long enough for other words to come.
+        (0..6).for_each(|_| mock_elapsed_time(Duration::from_millis(50)));
         press(&window, "Cancel");
         assert_eq!(
             *asked.borrow(),
@@ -798,33 +834,33 @@ pub mod tests {
         window.set_showing(Showing::Ask);
         settle();
         for words in [
-            "Ask to join",
+            "Ask to join Xovê",
             "An admin will review your request.",
             "Signed in as hugo@example.com",
             "Use another account",
         ] {
             assert!(says(&window, words), "{words}");
         }
-        press(&window, "Request access");
+        press(&window, "Ask to join");
         write(&window, "Message", &"a".repeat(501));
         assert!(says(&window, xove_core::rules::MESSAGE_LONG));
-        press(&window, "Request access");
+        press(&window, "Ask to join");
         write(&window, "Message", "from the Friday group");
         assert!(!says(&window, xove_core::rules::MESSAGE_LONG));
-        press(&window, "Request access");
+        press(&window, "Ask to join");
         assert_eq!(*asked.borrow(), ["", "from the Friday group"]);
 
         // Half an invite is a mistake, and a pasted link is a whole one.
         write(&window, "Invite code", "K7Q2");
-        press(&window, "Request access");
+        press(&window, "Ask to join");
         assert_eq!(asked.borrow().len(), 2);
         write(&window, "Invite code", "https://xove.app/i/K7Q2-PX9M");
-        press(&window, "Request access");
+        press(&window, "Ask to join");
         assert_eq!(asked.borrow_mut().pop().unwrap(), "from the Friday groupK7Q2PX9M");
 
         joining.set_sending(true);
         settle();
-        press(&window, "Request access");
+        press(&window, "Sending");
         press(&window, "Use another account");
         assert_eq!(asked.borrow().len(), 2, "one at a time");
         joining.set_sending(false);
@@ -844,10 +880,10 @@ pub mod tests {
         ] {
             assert!(says(&window, words), "{words}");
         }
-        assert!(!says(&window, "Request access"));
+        assert!(!says(&window, "Ask to join"));
         window.set_showing(Showing::Declined);
         settle();
-        assert!(says(&window, "Your request was declined") && says(&window, "Request access"));
+        assert!(says(&window, "Your request was declined") && says(&window, "Ask to join"));
     }
 
     /// Someone just let in, with their profile to set up.
@@ -1100,7 +1136,7 @@ pub mod tests {
         let (core, following) = live::start(api.clone());
         work.spawn(following);
         let window = AppWindow::new().unwrap();
-        let desk = picture::connect(&window, work.handle(), &api, &core);
+        let desk = picture::connect(&window, work.handle(), &api, &core, &signing::toasts(&window));
         banner::connect(&window, &desk);
         let shown = window.as_weak();
         let now = core.now();
@@ -1228,7 +1264,7 @@ pub mod tests {
         assert_eq!(scene.get_squares(), 1.0);
         editor.set_tab(BannerTab::Image);
         settle();
-        assert!(says(&window, "No image yet") && says(&window, "Choose"));
+        assert!(says(&window, "No picture yet") && says(&window, "Choose"));
         assert!(!says(&window, "Keep colour 2") && !says(&window, "Colour 2's place"));
         PictureEditor::get(&window).set_in_use(true);
         PictureEditor::get(&window).set_for_banner(true);
@@ -1328,7 +1364,10 @@ pub mod tests {
         });
         let (core, following) = live::start(api.clone());
         work.spawn(following);
-        banner::connect(&window, &picture::connect(&window, work.handle(), &api, &core));
+        banner::connect(
+            &window,
+            &picture::connect(&window, work.handle(), &api, &core, &signing::toasts(&window)),
+        );
         let shown = window.as_weak();
         slint::spawn_local(async move {
             let window = shown.unwrap();
@@ -1465,6 +1504,13 @@ pub mod tests {
                     editor.set_changed_it(filled);
                     editor.set_in_use(filled);
                     mine.set_accounts(slint::ModelRc::default());
+                    if name == "account" {
+                        mine.invoke_add(Account {
+                            network: 10,
+                            handle: "hugo.b".into(),
+                            url: "".into(),
+                        });
+                    }
                     if name == "profile-filled" {
                         mine.set_about("Mostly racing games, sometimes a film.".into());
                         for (network, handle) in [(10, "hugo.b"), (5, "hugob"), (6, "Hugo B")] {
@@ -1508,6 +1554,23 @@ pub mod tests {
                     if name == "settings" {
                         let _ = wait(900).await;
                         press(&window, "Settings");
+                    }
+                    if name == "account" {
+                        let _ = wait(600).await;
+                        let all = i_slint_backend_testing::ElementQuery::from_root(&window)
+                            .match_descendants()
+                            .find_all();
+                        let added = |one: &i_slint_backend_testing::ElementHandle| {
+                            one.accessible_description()
+                                .is_some_and(|why| why == "Already added")
+                        };
+                        let one = all.into_iter().find(added).unwrap();
+                        let (at, side) = (one.absolute_position(), one.size());
+                        let position =
+                            slint::LogicalPosition::new(at.x + side.width / 2.0, at.y + side.height / 2.0);
+                        window
+                            .window()
+                            .dispatch_event(slint::platform::WindowEvent::PointerMoved { position });
                     }
                     let _ = wait(match name {
                         "browser" => 3800,

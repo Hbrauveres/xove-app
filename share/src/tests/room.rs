@@ -4,6 +4,7 @@ use crate::{
     Mirrored, Place, Share,
     card::{Card, For, Scaler},
     send::lock,
+    sources::Source,
     testing::{
         friend::{Video, join, next},
         seen::Seen,
@@ -254,11 +255,22 @@ async fn a_card_that_is_reset_goes_on_in_the_same_track_and_the_same_way() {
         let capture = lock(&share.common.capture).clone();
         capture.card().taken.store(true, Ordering::Relaxed);
     };
-    for _ in 0..3 {
+    for time in 0..3 {
         lose();
+        if time == 1 {
+            // It wasn't really back: this is the same loss.
+            for _ in 0..3 {
+                tokio::time::sleep(Duration::from_millis(300)).await;
+                lose();
+            }
+        }
         tokio::time::sleep(Duration::from_millis(1500)).await;
         let notes = share.report().notes;
-        assert!(matches!(notes[..], [Note::Reset { .. }]), "{notes:?}");
+        assert!(!notes.is_empty(), "nothing came back");
+        assert!(
+            notes.iter().all(|note| matches!(note, Note::Reset { .. })),
+            "{notes:?}"
+        );
         // Seconds of it, so it isn't what was on its way.
         let (different, _, longest) = for_a_while(&mut video, Duration::from_secs(2), WINDOW).await;
         println!("{different} different pictures in 2 s after it, at most {longest:?} apart");
@@ -274,6 +286,55 @@ async fn a_card_that_is_reset_goes_on_in_the_same_track_and_the_same_way() {
     lose();
     tokio::time::sleep(Duration::from_millis(500)).await;
     assert!(matches!(share.report().ended, Some(Ended::Failed(_))));
+}
+
+#[tokio::test(flavor = "multi_thread")]
+#[ignore = "needs a graphics card, a desk and a video server"]
+async fn a_minimised_window_and_another_choice_outlive_the_card() {
+    let window = TestWindow::open(WINDOW.0 as i32, WINDOW.1 as i32);
+    let other = TestWindow::open(300, 300);
+    let Source::Window(id) = window.source() else {
+        panic!()
+    };
+    let (me, mut friend) = (join("ME", "H").await, join("FRIEND", "H").await);
+    let share = Share::start(window.source(), Choice::default(), Limits::default())
+        .await
+        .unwrap();
+    share.publish(&me.room).await.unwrap();
+    let mut video = friend.watch(MAIN).await;
+    until_size(&mut video, (1920, 1080)).await.shows(WINDOW);
+    let lose = || {
+        lock(&share.common.capture)
+            .card()
+            .taken
+            .store(true, Ordering::Relaxed)
+    };
+
+    TestWindow::minimise(id, true);
+    tokio::time::sleep(Duration::from_millis(700)).await;
+    lose();
+    tokio::time::sleep(Duration::from_millis(1000)).await;
+    assert_eq!(share.report().ended, None);
+    // What was on its way comes first.
+    for_a_while(&mut video, Duration::from_secs(1), WINDOW).await;
+    let (different, all, _) = for_a_while(&mut video, Duration::from_secs(2), WINDOW).await;
+    println!("minimised: {all} pictures in 2 s");
+    assert!(different == 1 && all >= 8, "{different} of {all}");
+    TestWindow::minimise(id, false);
+    tokio::time::sleep(Duration::from_millis(1500)).await;
+    let (different, ..) = for_a_while(&mut video, Duration::from_secs(1), WINDOW).await;
+    assert!(different > 20, "{different}");
+
+    // Something else is chosen just when the card goes.
+    lose();
+    share.show(other.source()).await.unwrap();
+    assert_eq!(share.source(), other.source());
+    let begin = Instant::now();
+    while begin.elapsed() < Duration::from_millis(1500) {
+        next(&mut video).await;
+    }
+    let (different, ..) = for_a_while(&mut video, Duration::from_secs(1), (300, 300)).await;
+    assert!(different > 20, "{different}");
 }
 
 #[tokio::test(flavor = "multi_thread")]

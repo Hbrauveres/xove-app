@@ -1,7 +1,7 @@
 //! Everything the app knows right now, in one place.
 use crate::{
     event::{Event, Tell},
-    room::{Change, Code, Room},
+    room::{Change, Code, Room, if_known},
     rooms::MyRoom,
 };
 use serde::{Deserialize, Serialize};
@@ -49,7 +49,8 @@ pub struct Me {
 pub struct Banner {
     #[serde(default, rename = "banner")]
     pub picture: Option<String>,
-    #[serde(default, rename = "bannerColours")]
+    /// None too for what this app can't read: it's drawn from their code then.
+    #[serde(default, rename = "bannerColours", deserialize_with = "if_known")]
     pub colours: Option<Colours>,
     /// `colours`, when they show instead of a picture that's kept.
     #[serde(default, rename = "bannerShows")]
@@ -70,9 +71,11 @@ pub struct Colours {
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "lowercase")]
 pub enum ColoursKind {
-    #[default]
-    Spots,
     Bars,
+    /// Or a word from a newer API.
+    #[default]
+    #[serde(other)]
+    Spots,
 }
 
 /// One colour and its place, all out of 100.
@@ -120,6 +123,14 @@ pub enum Seat {
     Unknown,
 }
 
+/// Something about a seat that failed: only that room's page says it.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct SeatProblem {
+    pub room: Code,
+    /// Safe to show.
+    pub why: String,
+}
+
 /// The connection to the API's events.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub enum Link {
@@ -146,17 +157,27 @@ pub struct Now {
     pub rooms: Vec<MyRoom>,
     /// Goes up when who is in one of my rooms may have changed: whoever shows them reads them again.
     pub members_news: u32,
+    /// The same, when someone's profile may have changed.
+    pub profile_news: u32,
     /// The last things said to me once, each with its number: whoever says them remembers the last one it said.
     pub told: Vec<(u32, Tell)>,
     /// The room I chose here, and want to be in.
     pub wants: Option<Code>,
+    /// The room I was in here when I chose that one. It's still mine until the API lets me into the other.
+    pub before: Option<Code>,
     /// The room the API has me in, which another Xovê of mine may have chosen. `seat` and `room` are about it.
     pub at: Option<Code>,
     pub seat: Seat,
     /// What goes on in it. Only with a seat.
     pub room: Option<Room>,
-    /// Why the last thing I asked about my seat failed, safe to show.
-    pub seat_problem: Option<String>,
+    /// Why the last thing I asked about my seat failed.
+    pub seat_problem: Option<SeatProblem>,
+    /// The room I asked to go out of. Until the API answers, my seat or my place there is still mine for it.
+    pub leaving: Option<Code>,
+    /// I took the seat held for me, and the API hasn't answered yet.
+    pub accepting: bool,
+    /// My seat shows as mine, but the API hasn't given it back yet: it lost it, or I may have been moved.
+    pub unconfirmed: bool,
     /// When the next try to connect is. None during a try, and while connected.
     pub again: Option<Instant>,
     /// It connected once, so there's something to show, whatever happens to the connection later.
@@ -241,13 +262,14 @@ impl Now {
                     }
                 }
                 self.members_news += 1;
+                self.profile_news += 1;
                 self.go_out();
                 if let Some(inside) = whole.inside {
                     self.stand(&inside.room, inside.seat);
                     self.room = inside.view;
                 }
             }
-            Event::Seat { room, seat } => self.stand(&room, seat),
+            Event::Seat { room, seat, .. } => self.stand(&room, seat),
             Event::MyRoom(room) => match self.rooms.iter_mut().find(|mine| mine.code == room.code) {
                 Some(mine) => *mine = room,
                 None => self.rooms.push(room),
@@ -263,6 +285,7 @@ impl Now {
                 }
             }
             Event::Members => self.members_news += 1,
+            Event::Profile => self.profile_news += 1,
             Event::Tell(what) => self.tell(what),
             Event::RoomGone(code) => {
                 if let Some(at) = self.rooms.iter().position(|mine| mine.code == code) {
@@ -336,6 +359,14 @@ impl Now {
         self.wants
             .as_ref()
             .filter(|room| self.at.as_ref() == Some(room) && self.seat == Seat::In)
+            .filter(|room| self.leaving.as_ref() != Some(room))
+    }
+
+    /// The room I have a seat in here. While I change to another one it's still the last one, until the API lets me in.
+    pub fn mine(&self) -> Option<&Code> {
+        let at = self.at.as_ref().filter(|_| self.seat == Seat::In);
+        // Another Xovê of mine may be in the one I'm in.
+        at.filter(|_| self.wants.is_some() && [&self.wants, &self.before].contains(&&self.at))
     }
 
     /// The banner as the API has it after I changed it. Nothing comes to say so.

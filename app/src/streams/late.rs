@@ -121,26 +121,37 @@ async fn a_whole_picture_is_asked_for_again_when_the_first_time_is_lost() {
     let pictures = sample(Codec::Vp9);
     let send = |at: usize| send(&source, &pictures, at);
     // Whole ones go by until the two are connected, with nobody here listening yet.
+    // How many came, and how many of them went through the decoder.
     let received = async || {
         let stats = watches.get_stats().await.unwrap();
-        let count = stats.iter().map(|one| match one {
-            livekit::webrtc::stats::RtcStats::InboundRtp(video) => video.inbound.frames_decoded,
-            _ => 0,
+        let videos = stats.iter().filter_map(|one| match one {
+            livekit::webrtc::stats::RtcStats::InboundRtp(video) => Some(&video.inbound),
+            _ => None,
         });
-        count.sum::<u32>()
+        videos.fold([0, 0], |[came, decoded], one| {
+            let through = u64::from(one.frames_decoded + one.frames_dropped);
+            [came + one.frames_received, decoded + through]
+        })
     };
     let end = Instant::now() + LONG;
-    while received().await == 0 {
+    while received().await[1] == 0 {
         assert!(Instant::now() < end, "they never connected");
         send(0);
         sleep(BETWEEN).await;
     }
     // One of them may still be on its way, however busy the PC is.
-    let mut before = 0;
-    while before != received().await {
+    // A picture that isn't whole yet isn't counted, so only a long silence says that the last one came.
+    let (mut before, mut silent) = ([0, 0], 0);
+    while silent < 6 {
         assert!(Instant::now() < end, "they never stop coming");
-        before = received().await;
-        sleep(Duration::from_millis(300)).await;
+        sleep(Duration::from_millis(250)).await;
+        let now = received().await;
+        silent = if now == before && now[1] == now[0] {
+            silent + 1
+        } else {
+            0
+        };
+        before = now;
     }
     while source.take_keyframe_request() {}
 

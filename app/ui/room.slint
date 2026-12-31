@@ -1,13 +1,15 @@
 // The room that's open: who is there, and what they share. Each part of it is in `room/`.
 import { InvitePanel } from "invites.slint";
+import { PersonCards } from "room/card.slint";
 import { PeopleBack, PeopleColumn, PersonMenu } from "room/people.slint";
 import { Previews, ViewSwitch } from "room/previews.slint";
 import { Stage } from "room/stage.slint";
 import { Video } from "room/video.slint";
 import { StageWords } from "room/waiting.slint";
-import { RoomSizes, TileAt, Watching } from "room/watching.slint";
+import { NextPlaces } from "room/next.slint";
+import { RoomSizes, StageSpace, TileAt, Watching } from "room/watching.slint";
 import { Glass } from "room/controls.slint";
-import { App, Colours, Entry, FadesIn, Icons, Motion, OnStage, Sizes, Space, Squares, Type, Words } from "@design";
+import { App, Colours, Entry, Fades, FadesIn, Icons, Keyboard, Motion, OnStage, Pressed, Sizes, Space, Squares, Type, Words } from "@design";
 
 // Why the room may not be as it shows. It keeps its words while it leaves.
 component Trouble inherits Glass {
@@ -31,6 +33,7 @@ component Trouble inherits Glass {
 }
 
 export component RoomPage inherits Rectangle {
+    in property <string> code;
     in property <string> name;
     in property <string> letters;
     in property <image> picture;
@@ -53,10 +56,19 @@ export component RoomPage inherits Rectangle {
     callback sign-out();
 
     private property <float> part: App.part;
+    // Until the way back in is there again: the keyboard goes on from it.
+    private property <bool> was-filled;
+    private property <bool> any: Watching.any;
+    changed filled => {
+        if root.filled {
+            root.was-filled = true;
+        }
+    }
+    changed any => { root.was-filled = false; }
     private property <Entry> invite: { id: "invite", text: @tr("Invite people"), icon: Icons.invite };
     private property <Entry> open-settings: { id: "settings", text: @tr("Room settings"), icon: Icons.settings, note: root.asks > 0 ? @tr("{} waiting", root.asks) : "" };
     private property <Entry> star: { id: "favorite", text: root.favorite ? @tr("Remove from favorites") : @tr("Add to favorites"), icon: root.favorite ? Icons.star-solid : Icons.star, line: root.may-invite };
-    private property <Entry> out-of-it: { id: "leave", text: @tr("Leave room…"), icon: Icons.sign-out, bad: true, line: true };
+    private property <Entry> out-of-it: { id: "leave", text: @tr("Leave room…"), icon: Icons.leave, bad: true, line: true };
     private property <[Entry]> entries: root.may-settings ? [root.invite, root.open-settings, root.star]
         : root.may-invite ? [root.invite, root.open-settings, root.star, root.out-of-it]
         : [root.star, root.out-of-it];
@@ -76,13 +88,26 @@ export component RoomPage inherits Rectangle {
         clip: false;
         private property <length> beside: root.filled ? 0px : column.x + column.width + RoomSizes.gap * root.part;
         private property <bool> has-row: !root.filled && Watching.small.length > 0;
-        private property <bool> switch: !root.filled && Watching.any && !Watching.looks;
+        private property <bool> switch: !root.filled && Watching.count > 0 && !Watching.looks;
         // With no small ones, those side by side have their row's place too, but for the switch.
         private property <bool> to-the-foot: Watching.many && !self.has-row;
-        private property <length> foot: root.filled ? 0px : self.to-the-foot ? Sizes.rail-away * root.part : (RoomSizes.small-row + Space.snug) * root.part;
+        pure function foot-of(all: bool) -> length { all ? Sizes.rail-away * root.part : (RoomSizes.small-row + Space.snug) * root.part }
+        private property <length> foot: root.filled ? 0px : self.foot-of(self.to-the-foot);
         private property <bool> clears: self.switch && self.to-the-foot;
-        private property <length> clear-wide: self.clears ? (RoomSizes.views + Space.snug) * root.part : 0px;
-        private property <length> clear-tall: self.clears ? ((RoomSizes.small-tall + RoomSizes.view-tall) / 2 + Space.tiny + Space.snug) * root.part : 0px;
+        private property <length> switch-wide: (RoomSizes.views + Space.snug) * root.part;
+        private property <length> switch-tall: ((RoomSizes.small-tall + RoomSizes.view-tall) / 2 + Space.tiny + Space.snug) * root.part;
+        private property <length> clear-wide: self.clears ? self.switch-wide : 0px;
+        private property <length> clear-tall: self.clears ? self.switch-tall : 0px;
+        // The same stage once the multi-view button is pressed.
+        private property <StageSpace> next-space: {
+            width: self.width - self.beside,
+            height: self.height - self.top - self.foot-of(Watching.next-is-all),
+            clear-wide: Watching.next-is-all ? self.switch-wide : 0px,
+            clear-tall: Watching.next-is-all ? self.switch-tall : 0px,
+        };
+        // The row is never under the switch, also where there's none: joining the room moves nothing.
+        private property <length> row-space: max(0px, self.width - self.beside - (RoomSizes.views + Space.snug) * root.part);
+        private property <float> row-part: root.part * Watching.row-part(Watching.small.length, Watching.behinds, self.row-space);
         // Over the stage's light, which comes through it, and under what's written on it.
         PeopleBack {
             z: 1;
@@ -123,9 +148,18 @@ export component RoomPage inherits Rectangle {
             clear-tall: parent.clear-tall;
             // The box that opens for one that's taken out is over the streams there.
             only-the-box: parent.to-the-foot;
+            row-space: parent.row-space;
             row-y: previews.y + previews.height - RoomSizes.small-tall * root.part - self.y;
             waits: Watching.brought != "";
-            waits-for: Watching.many ? @tr("Add {} to multi-view", previews.over-name) : @tr("Watch side by side with {}", previews.over-name);
+            waits-for: Watching.many ? @tr("Add {} to multiview", previews.over-name) : @tr("Watch side by side with {}", previews.over-name);
+        }
+        NextPlaces {
+            z: 1;
+            x: stage.x;
+            y: parent.top;
+            width: parent.next-space.width;
+            height: parent.next-space.height;
+            space: parent.next-space;
         }
         StageWords {
             x: stage.x;
@@ -141,33 +175,60 @@ export component RoomPage inherits Rectangle {
             width: stage.width;
             y: parent.height - self.height - Sizes.rail-away * root.part;
             height: RoomSizes.small-row * root.part;
+            space: parent.row-space;
+            next-space: parent.next-space;
+            strays => { stage.takes-the-keyboard(); }
             visible: parent.has-row || self.opens;
             awaits: stage.taken >= 0 && !root.filled;
             awaited: stage.taken-id;
             awaited-name: stage.taken-name;
             over-place: stage.over-row;
             landed: stage.landed;
-            stage-foot: stage.absolute-position.y + stage.height;
+            stage: { x: stage.absolute-position.x, y: stage.absolute-position.y, width: stage.width, height: stage.height };
         }
-        if self.switch: FadesIn {
+        Fades {
+            on: parent.switch;
+            // Full screen has it gone at once: the stage is over its place.
+            visible: self.opacity > 0 && !root.filled;
             x: parent.width - self.width;
             y: parent.height - self.height - Sizes.rail-away * root.part;
             width: views.width;
             height: RoomSizes.small-row * root.part;
             // On the middle line of the small pictures, which stand on the row's foot. Its place is the same without them.
-            views := ViewSwitch { y: parent.height - (RoomSizes.small-tall * root.part + self.height) / 2; }
+            views := ViewSwitch { away: root.filled; takes-the-keyboard: root.was-filled && Keyboard.in-use; came => { root.was-filled = false; } y: parent.height - (RoomSizes.small-tall * root.part + self.height) / 2; }
+        }
+        // The second click of two on one of many fills the screen with it, whatever came under the mouse with the first.
+        Timer {
+            running: Watching.clicked;
+            interval: Motion.second-click;
+            triggered => { Watching.clicked = false; }
+        }
+        if Watching.clicked: TouchArea {
+            z: 3;
+            x: Pressed.x - root.absolute-position.x - self.width / 2;
+            y: Pressed.y - root.absolute-position.y - self.height / 2;
+            width: 2 * Sizes.drags;
+            height: self.width;
+            clicked => {
+                Watching.clicked = false;
+                Watching.filled = !Watching.filled;
+            }
         }
         // A big one on its way back to the row, as small as it is there. Over the row it's straight, as it will be.
-        if stage.taken >= 0: FadesIn {
-            x: stage.taken-x - root.absolute-position.x - self.width / 2;
-            y: stage.taken-y - root.absolute-position.y - self.height / 2;
+        // Let go nowhere, it goes home.
+        if stage.flies >= 0: flying := FadesIn {
+            pure function between(here: length, home: length) -> length { here + (home - here) * stage.homeward }
+            private property <length> small-wide: RoomSizes.small-wide * previews.part;
+            private property <length> small-tall: RoomSizes.small-tall * previews.part;
+            x: self.between(stage.taken-x - self.small-wide / 2, stage.home.x) - root.absolute-position.x;
+            y: self.between(stage.taken-y - self.small-tall / 2, stage.home.y) - root.absolute-position.y;
             z: 1;
-            width: RoomSizes.small-wide * root.part;
-            height: RoomSizes.small-tall * root.part;
+            width: self.between(self.small-wide, stage.home.width);
+            height: self.between(self.small-tall, stage.home.height);
             Rectangle {
-                transform-rotation: stage.over-row ? 0deg : -4deg;
+                transform-rotation: stage.over-row || stage.taken < 0 ? 0deg : -4deg;
                 animate transform-rotation { duration: Motion.flip; easing: ease-out-quart; }
-                Video { moving: Watching.big-moving[stage.taken]; corner: RoomSizes.tile-corner * root.part; }
+                Video { moving: Watching.big-moving[stage.flies]; corner: RoomSizes.tile-corner * root.part; }
                 Rectangle { border-radius: RoomSizes.tile-corner * root.part; border-width: Sizes.line; border-color: Colours.line-lit; }
             }
         }
@@ -175,17 +236,19 @@ export component RoomPage inherits Rectangle {
             x: parent.beside + (parent.width - parent.beside - self.width) / 2;
             // Inside what plays, at its top, and never across its edge.
             y: Watching.any ? stage.y + max(0px, parent.alone.y) + Space.wide * root.part : Space.page * root.part;
-            says: root.offline != "" ? root.offline : Watching.problem;
+            says: root.offline != "" ? root.offline : Watching.problem-of == "" || Watching.problem-of == root.code ? Watching.problem : "";
         }
         // How big each place is, for the videos to come at that size.
         private property <length> wide: stage.width;
         private property <length> tall: stage.height;
         function measure() {
             let one = Watching.tile(0, stage.width, stage.height, 0px, 0px, 0px, Watching.tile-turn);
-            Watching.sized(stage.width, stage.height, self.clear-wide, self.clear-tall, RoomSizes.small-wide * root.part, RoomSizes.small-tall * root.part, max(one.width, one.height) * Watching.corner-size, max(one.width, one.height) * 9 / 16 * Watching.corner-size);
+            Watching.sized(stage.width, stage.height, self.clear-wide, self.clear-tall, RoomSizes.small-wide * self.row-part, RoomSizes.small-tall * self.row-part, max(one.width, one.height) * Watching.corner-size, max(one.width, one.height) * 9 / 16 * Watching.corner-size);
         }
         private property <length> clear: self.clear-wide;
         private property <float> corner-size: Watching.corner-size;
+        // A window that goes to a screen with another scale is as big as before in this measure, and not in points.
+        private property <float> scale: 1px / 1phx; // own value: how many of the screen's points one is
         private property <length> left: stage.absolute-position.x;
         private property <length> high: stage.absolute-position.y;
         private property <length> under: root.filled ? 0px : stage.absolute-position.y - root.absolute-position.y + Sizes.rail-top * root.part;
@@ -201,7 +264,7 @@ export component RoomPage inherits Rectangle {
         // The cloth makes room for what plays. Nothing of it shows around one that fills the screen.
         private property <TileAt> alone: Watching.tile(0, stage.width, stage.height, 0px, 0px, 0px, Watching.tile-turn);
         private property <OnStage> on-stage: {
-            on: Watching.any && (Watching.many || !root.filled || self.alone.width < stage.width - 1px || self.alone.height < stage.height - 1px),
+            on: Watching.any && (Watching.many || !root.filled || self.alone.width < stage.width - 1px || self.alone.height < stage.height - 1px), // own value: less than one is rounding
             people: { x: column.absolute-position.x, y: column.absolute-position.y, width: column.width, height: column.height, corner: Sizes.rail-corner * root.part },
         };
         changed on-stage => { Squares.stage = self.on-stage; }
@@ -209,6 +272,15 @@ export component RoomPage inherits Rectangle {
         changed tall => { self.measure(); }
         changed clear => { self.measure(); }
         changed corner-size => { self.measure(); }
+        changed row-part => { self.measure(); }
+        changed scale => {
+            self.measure();
+            self.measure-place();
+        }
+    }
+    cards := PersonCards {
+        beside: column.x + column.width;
+        strays => { stage.takes-the-keyboard(); }
     }
     PersonMenu { x: 0; y: 0; width: 0px; height: 0px; }
     // Under the room's name, wherever that is.

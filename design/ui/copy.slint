@@ -1,14 +1,18 @@
 // A button that copies some words, and says it did for a moment. The copying is the toolkit's own, from a field nobody sees.
 import { Button, ButtonKind } from "button.slint";
 import { Motion } from "tokens.slint";
+import { Words } from "words.slint";
 
 export component CopyButton inherits Rectangle {
     in property <string> text: @tr("Copy");
+    // As a button's.
+    in property <string> name: root.text;
     in property <string> copies;
     in property <ButtonKind> kind: ButtonKind.plain;
     private property <bool> did;
     horizontal-stretch: 0;
-    preferred-width: button.preferred-width;
+    // The longer of what it says: nothing beside it moves when the words change.
+    preferred-width: max(before.preferred-width, after.preferred-width) + 2 * button.side;
     min-width: self.preferred-width;
     height: button.preferred-height;
 
@@ -22,9 +26,12 @@ export component CopyButton inherits Rectangle {
     button := Button {
         width: 100%;
         text: root.did ? @tr("Copied") : root.text;
+        name: root.did ? self.text : root.name;
         kind: root.kind;
         clicked => { root.copy(); }
     }
+    before := Words { visible: false; text: root.text; style: button.style; }
+    after := Words { visible: false; text: @tr("Copied"); style: button.style; }
     hidden := TextInput {
         width: 0px;
         height: 0px;

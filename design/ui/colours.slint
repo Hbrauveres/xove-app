@@ -1,5 +1,6 @@
 // A colour of a banner: its row, with its strength, and its dot on the banner itself. A lock keeps each part of it.
 import { ColourPicker } from "colour-picker.slint";
+import { Hint } from "hint.slint";
 import { Icon } from "icon.slint";
 import { Icons } from "icons.slint";
 import { Body, Keyboard, Press, Ring } from "press.slint";
@@ -36,6 +37,7 @@ export component LockButton inherits Rectangle {
         color: root.on ? Colours.ink : press.pointed ? Colours.text : Colours.text-mid;
         transform-scale: press.scale;
     }
+    Hint { name: root.name; near: press.near; pressed: press.pressed; }
     press := Press { off: root.off; corner: root.border-radius; done => { root.clicked(); } }
 }
 
@@ -118,6 +120,7 @@ export component ColourRow inherits Rectangle {
         VerticalLayout {
             alignment: center;
             Slider {
+                part: Scene.part;
                 name: @tr("Colour {}'s strength", root.number);
                 value: root.strength;
                 most: 100;
@@ -151,6 +154,9 @@ export component ColourDot inherits Rectangle {
     callback moved(x: float, y: float);
     callback keep();
     private property <float> part: Scene.part;
+    // How much light its colour gives, from 0 to 1.
+    private property <float> light: 0.2126 * Math.pow(root.colour.red / 255, 2.2) + 0.7152 * Math.pow(root.colour.green / 255, 2.2)
+        + 0.0722 * Math.pow(root.colour.blue / 255, 2.2);
     private property <length> half: Sizes.dot / 2 * root.part;
     private property <length> whole: root.width / 3;
     private property <length> cut: (root.whole - root.height) / 2;
@@ -180,7 +186,7 @@ export component ColourDot inherits Rectangle {
         Words {
             text: root.number;
             style: Type.sized(Type.column-dot, root.part);
-            color: Colours.pure-white;
+            color: root.light > Colours.reads-dark ? Colours.ink : Colours.pure-white;
         }
         touch := TouchArea {
             private property <length> taken-x;

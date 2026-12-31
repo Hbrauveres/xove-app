@@ -2,11 +2,12 @@
 // sized by `part`, so it grows and shrinks with the window.
 import { Button, ButtonKind } from "button.slint";
 import { CodeBoxes } from "code.slint";
-import { ColumnLabel } from "column-field.slint";
+import { ColumnLabel, ColumnProblem } from "column-field.slint";
 import { FaceSize, Initials } from "faces.slint";
 import { GoogleMark } from "google.slint";
 import { Icon } from "icon.slint";
 import { Icons } from "icons.slint";
+import { LongName } from "long-name.slint";
 import { Wordmark } from "logo.slint";
 import { Press } from "press.slint";
 import { Backdrop, MarkMood, Place, Scene, SceneBanner, SceneMark } from "scene.slint";
@@ -143,14 +144,14 @@ export component ColumnPerson inherits VerticalLayout {
     alignment: start;
     padding-bottom: Sizes.column-tag-gap * root.part;
 
-    Words {
+    LongName {
         text: root.name;
         accessible-role: AccessibleRole.text;
         accessible-label: root.name;
         style: Type.sized(Type.column-name, root.part);
         height: self.style.size * Type.column-line;
         horizontal-alignment: center;
-        overflow: elide;
+        alone: true;
     }
     Words {
         text: root.tag;
@@ -169,6 +170,33 @@ export component ColumnWords inherits VerticalLayout {
     in property <string> text;
     // Said by a screen reader as it comes: there's nothing here for the keyboard to go to.
     in property <bool> announced;
+    // Why nothing new comes, in place of what explains the title, until it's over.
+    in property <string> instead;
+    private property <string> says: root.instead != "" ? root.instead : root.text;
+    // The words leave before others take their place. Those of a clock just change.
+    private property <string> shown;
+    private property <bool> was-instead;
+    private property <bool> changes;
+    init => {
+        root.shown = root.says;
+        root.was-instead = root.instead != "";
+    }
+    changed says => {
+        if root.was-instead || root.instead != "" {
+            root.changes = true;
+        } else {
+            root.shown = root.says;
+        }
+    }
+    Timer {
+        interval: Motion.leave;
+        running: root.changes;
+        triggered => {
+            root.shown = root.says;
+            root.was-instead = root.instead != "";
+            root.changes = false;
+        }
+    }
     private property <float> part: Scene.part;
     alignment: start;
 
@@ -184,7 +212,9 @@ export component ColumnWords inherits VerticalLayout {
     Rectangle { height: Sizes.column-words-gap * root.part; }
     // In as many lines as it takes.
     Text {
-        text: root.text;
+        text: root.shown;
+        opacity: root.changes ? 0 : 1;
+        animate opacity { duration: root.changes ? Motion.leave : Motion.arrive; easing: ease-out; }
         wrap: word-wrap;
         horizontal-alignment: center;
         color: Colours.text-mid;
@@ -192,7 +222,8 @@ export component ColumnWords inherits VerticalLayout {
         font-size: Type.column-text.size * root.part; // own value: the same
         line-height-factor: Type.small-wrapped-line;
         accessible-role: AccessibleRole.text;
-        accessible-label: root.text;
+        accessible-label: root.says;
+        accessible-live-region: root.instead != "" ? AccessibleLiveness.polite : AccessibleLiveness.off;
     }
 }
 
@@ -319,12 +350,13 @@ export component ColumnSignedIn inherits VerticalLayout {
             style: Type.sized(Type.column-foot, Scene.part);
             color: Colours.text-mid;
         }
-        who := Words {
+        who := LongName {
             x: before.x + before.width + line.gap;
             width: min(self.preferred-width, parent.width - before.width - line.gap);
             text: root.email;
             style: Type.sized(Type.column-foot-strong, Scene.part);
-            overflow: elide;
+            whole-place: true;
+            alone: true;
         }
     }
     HorizontalLayout {
@@ -339,7 +371,10 @@ export component ColumnCode inherits VerticalLayout {
     in property <string> name;
     // At the other end of its name, such as "Optional".
     in property <string> note;
+    // What's wrong with it, or why it wasn't taken.
+    in property <string> problem;
     in-out property <string> code <=> boxes.code;
+    in property <bool> off;
     out property <bool> caret-shown: boxes.caret-shown;
     callback accepted <=> boxes.accepted;
     alignment: start;
@@ -347,7 +382,9 @@ export component ColumnCode inherits VerticalLayout {
     ColumnLabel { name: root.name; note: root.note; }
     boxes := CodeBoxes {
         name: root.name;
-        hint-said: root.note;
+        hint-said: root.problem != "" ? root.problem : root.note;
         large: root.large;
+        off: root.off;
     }
+    ColumnProblem { text: root.problem; }
 }

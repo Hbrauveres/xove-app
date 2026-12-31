@@ -94,7 +94,6 @@ impl Open {
 }
 
 #[test]
-#[ignore = "to fix: DESIGN-F2"]
 fn only_the_mouses_main_button_moves_a_slider() {
     let open = Open::new();
     open.click_with(PointerEventButton::Right, open.at("Volume", 0.1, 0.5));
@@ -119,6 +118,22 @@ fn a_slider_goes_where_it_is_pressed_and_follows_the_mouse_past_its_end() {
 }
 
 #[test]
+fn shift_moves_a_slider_ten_times_as_far() {
+    let open = Open::new();
+    open.click("Volume");
+    open.key(Key::Home);
+    open.key(Key::RightArrow);
+    let step = open.window.get_level();
+    assert!(step > 0.0);
+    open.key(Key::Home);
+    let shift = || Key::Shift.into();
+    open.send(WindowEvent::KeyPressed { text: shift() });
+    open.key(Key::RightArrow);
+    open.send(WindowEvent::KeyReleased { text: shift() });
+    assert!((open.window.get_level() - 10.0 * step).abs() < 0.001);
+}
+
+#[test]
 fn a_slider_that_is_off_keeps_its_value() {
     let open = Open::new();
     open.window.set_off(true);
@@ -129,7 +144,6 @@ fn a_slider_that_is_off_keeps_its_value() {
 }
 
 #[test]
-#[ignore = "to fix: DESIGN-F5"]
 fn a_copy_button_keeps_its_width_when_it_says_copied() {
     let open = Open::new();
     let (before, link) = (
@@ -168,7 +182,6 @@ fn a_problem_that_is_always_there_opens_its_place_little_by_little() {
 }
 
 #[test]
-#[ignore = "to fix: DESIGN-F3"]
 fn a_problem_made_only_when_there_is_one_also_opens_little_by_little() {
     let open = Open::moving(MotionPreference::NoPreference);
     let first = open.window.get_under_made();
@@ -198,7 +211,6 @@ fn what_opens_under_a_tab_turned_on_and_off_fast_ends_closed() {
 }
 
 #[test]
-#[ignore = "to fix: DESIGN-F6"]
 fn every_piece_goes_off_little_by_little() {
     let open = Open::moving(MotionPreference::NoPreference);
     let seen = || {
@@ -226,6 +238,10 @@ fn tabs_answer_the_mouse_and_the_arrows_and_stop_at_the_ends() {
     open.key(Key::RightArrow);
     open.key(Key::LeftArrow);
     assert_eq!(open.did(), ["part 2", "part 1"]);
+    open.key(Key::Home);
+    open.key(Key::Home);
+    open.key(Key::End);
+    assert_eq!(open.did(), ["part 0", "part 2"]);
     open.window.set_off(true);
     open.settle();
     open.click("General");
@@ -260,7 +276,6 @@ fn a_role_opens_its_menu_only_when_there_is_something_to_choose() {
 }
 
 #[test]
-#[ignore = "to fix: DESIGN-F28"]
 fn a_role_that_goes_off_while_its_menu_is_open_changes_nothing() {
     let open = Open::new();
     open.click("Rafa's role: Member");
@@ -293,6 +308,22 @@ fn a_dialog_asked_for_many_times_is_one_and_answers_once() {
 }
 
 #[test]
+fn a_question_too_long_for_one_line_goes_on_to_another() {
+    let open = Open::new();
+    let tall = |asks: &str| {
+        open.window.set_asks(asks.into());
+        open.window.invoke_ask();
+        open.settle();
+        let tall = open.piece(asks).size().height;
+        open.key(Key::Escape);
+        tall
+    };
+    let one = tall("Delete Sofá?");
+    let two = tall("Transfer Noite de Jogos to Mariana Albuquerque?");
+    assert!(two > one + 10.0, "{one} {two}");
+}
+
+#[test]
 fn a_very_long_question_is_heard_whole_and_leaves_the_dialog_in_the_window() {
     let open = Open::new();
     let asks = format!(
@@ -306,4 +337,149 @@ fn a_very_long_question_is_heard_whole_and_leaves_the_dialog_in_the_window() {
     let panel = open.piece(&asks);
     let (at, size) = (panel.absolute_position(), panel.size());
     assert!(at.x >= 0.0 && at.y >= 0.0 && at.x + size.width <= 1280.0 && at.y + size.height <= 720.0);
+}
+
+/// Whether the name of an icon button shows, and where: left, top, right and bottom.
+fn hint(open: &Open) -> Option<[f32; 4]> {
+    let view = ElementHandle::find_by_element_type_name(&open.window, "HintView").next()?;
+    let (at, size) = (view.absolute_position(), view.size());
+    (view.computed_opacity() > 0.0).then_some([at.x, at.y, at.x + size.width, at.y + size.height])
+}
+
+#[test]
+fn an_icon_buttons_name_shows_after_a_short_rest_of_the_mouse() {
+    let open = Open::new();
+    let position = open.at("Chat tools", 0.5, 0.5);
+    open.send(WindowEvent::PointerMoved { position });
+    open.wait(300);
+    assert!(hint(&open).is_none(), "too soon");
+    open.wait(300);
+    let [left, top, right, bottom] = hint(&open).expect("it rested on it");
+    let button = open.at("Chat tools", 0.5, 0.0);
+    assert!(left >= 0.0 && top >= 0.0 && right <= 1280.0, "{left} {right}");
+    assert!(bottom <= button.y || top > button.y, "it's over its button");
+    // It stays for as long as the mouse does.
+    (0..12).for_each(|_| open.wait(250));
+    assert!(hint(&open).is_some());
+    open.send(WindowEvent::PointerMoved {
+        position: LogicalPosition::new(1.0, 700.0),
+    });
+    open.wait(10);
+    assert!(hint(&open).is_none(), "the mouse left");
+}
+
+#[test]
+fn a_press_puts_an_icon_buttons_name_away_until_the_mouse_is_back() {
+    let open = Open::new();
+    let position = open.at("Chat tools", 0.5, 0.5);
+    open.send(WindowEvent::PointerMoved { position });
+    open.wait(600);
+    assert!(hint(&open).is_some());
+    open.click("Chat tools");
+    open.wait(2000);
+    assert!(hint(&open).is_none());
+}
+
+#[test]
+fn a_dialogs_icon_button_shows_its_name_over_the_dialog() {
+    let open = Open::new();
+    open.window.invoke_ask();
+    open.settle();
+    let position = open.at("Close", 0.5, 0.5);
+    open.send(WindowEvent::PointerMoved { position });
+    open.wait(600);
+    assert!(hint(&open).is_some());
+    // The dialog goes with the mouse still on it, and can't say so.
+    open.key(Key::Escape);
+    (0..8).for_each(|_| open.wait(250));
+    assert!(hint(&open).is_none());
+}
+
+/// With the mouse at rest on it, what shows.
+fn rests(open: &Open, name: &str) -> String {
+    open.send(WindowEvent::PointerMoved {
+        position: LogicalPosition::new(1.0, 700.0),
+    });
+    open.send(WindowEvent::PointerMoved {
+        position: open.at(name, 0.5, 0.5),
+    });
+    open.wait(600);
+    open.window.get_hinted().into()
+}
+
+#[test]
+fn what_is_off_still_says_why_and_does_nothing() {
+    let open = Open::new();
+    for (name, on, off) in [
+        ("Save", "", "Waiting for the room"),
+        ("Steam", "", "Already added"),
+    ] {
+        open.window.set_off(false);
+        assert_eq!(rests(&open, name), on, "{name}");
+        assert_eq!(open.piece(name).accessible_description().unwrap_or_default(), "");
+        open.window.set_off(true);
+        assert_eq!(rests(&open, name), off, "{name}");
+        assert_eq!(open.piece(name).accessible_description().unwrap(), off);
+        open.did.take();
+        open.click(name);
+        assert!(open.did.borrow().is_empty(), "{name} did something");
+    }
+}
+
+#[test]
+fn a_name_is_about_20_characters_and_whole_in_a_hint_only_when_its_cut() {
+    let open = Open::new();
+    assert_eq!(rests(&open, "Name"), "");
+    let long = "Maximiliana Aparecida dos Santos Albuquerque";
+    open.window.set_person(long.into());
+    open.settle();
+    // On the words, and not on the empty rest of its place.
+    let words = LogicalPosition::new(60.0, 450.0);
+    open.send(WindowEvent::PointerMoved { position: words });
+    open.wait(600);
+    assert_eq!(open.window.get_hinted(), long);
+    let past = LogicalPosition::new(400.0, 450.0);
+    open.send(WindowEvent::PointerMoved { position: past });
+    open.wait(600);
+    assert_eq!(open.window.get_hinted(), "");
+    open.window.set_person("Rafael Souza".into());
+    open.settle();
+    assert_eq!(rests(&open, "Name"), "");
+    assert_eq!(rests(&open, "Name with less room"), "Rafael Souza");
+}
+
+#[test]
+fn a_choice_says_what_each_of_its_words_is_for() {
+    let open = Open::new();
+    for (word, about) in [("Smooth", "For motion"), ("Sharp", "For text")] {
+        assert_eq!(rests(&open, word), about);
+        assert_eq!(open.piece(word).accessible_description().unwrap(), about);
+    }
+}
+
+#[test]
+fn a_plus_among_pictures_says_what_it_adds() {
+    let open = Open::new();
+    assert_eq!(rests(&open, "Add a new picture"), "Add a new picture");
+}
+
+#[test]
+fn a_list_on_its_way_says_so_only_when_its_late() {
+    let open = Open::new();
+    let says = || {
+        ElementHandle::find_by_accessible_label(&open.window, "Loading")
+            .any(|words| words.size().height > 0.0 && words.computed_opacity() > 0.0)
+    };
+    open.window.set_waits(true);
+    open.wait(300);
+    assert!(!says(), "too soon");
+    (0..4).for_each(|_| open.wait(200));
+    assert!(says());
+    open.window.set_waits(false);
+    (0..4).for_each(|_| open.wait(200));
+    assert!(!says());
+    // The next time it waits again.
+    open.window.set_waits(true);
+    open.wait(300);
+    assert!(!says());
 }

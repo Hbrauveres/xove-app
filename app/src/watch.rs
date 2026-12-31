@@ -138,6 +138,11 @@ pub fn in_room(room: Option<&str>) {
     tell("room", format_args!("{}", room.unwrap_or_default()));
 }
 
+/// Tells the copy whether I'm sharing my screen: after a crash Xovê says that it ended. It's only ever in memory.
+pub fn sharing(yes: bool) {
+    tell("sharing", format_args!("{}", if yes { "yes" } else { "no" }));
+}
+
 /// Tells the copy whether this Xovê is only in the taskbar.
 pub fn minimized(yes: bool) {
     tell(if yes { "minimized" } else { "seen" }, format_args!(""));
@@ -260,11 +265,20 @@ pub struct Watched {
 #[derive(Debug, Default, PartialEq, Eq)]
 struct Heard {
     room: Option<String>,
+    sharing: bool,
     in_front: bool,
     minimized: bool,
     closed: bool,
     error: Option<String>,
     place: Option<String>,
+}
+
+/// Where someone was when it crashed.
+#[derive(Debug, PartialEq, Eq)]
+pub struct Back {
+    pub room: String,
+    /// They were sharing their screen there.
+    pub shared: bool,
 }
 
 /// How it ended, when that was a crash.
@@ -273,8 +287,8 @@ pub struct Ended {
     pub crash: Crash,
     pub was_in_front: bool,
     pub was_minimized: bool,
-    /// The room they were in.
-    pub room: Option<String>,
+    /// The room they were in, if any.
+    pub back_to: Option<Back>,
     /// The person had closed it already.
     pub was_closed: bool,
     /// It had just opened by itself after another crash.
@@ -311,6 +325,7 @@ fn hear(mut from: impl BufRead) -> Heard {
             "minimized" => heard.minimized = true,
             "seen" => heard.minimized = false,
             "room" => heard.room = Some(value.trim().to_owned()).filter(|room| !room.is_empty()),
+            "sharing" => heard.sharing = value.trim() == "yes",
             // The first one: what comes after it is only its consequence.
             "crash" if heard.error.is_none() => {
                 let (place, error) = value.split_once('\t').unwrap_or(("", value));
@@ -326,6 +341,7 @@ fn hear(mut from: impl BufRead) -> Heard {
 
 impl Heard {
     fn ended(self, code: u32, again: bool) -> Option<Ended> {
+        let shared = self.sharing;
         is_crash(code).then_some(Ended {
             crash: Crash {
                 error: self.error,
@@ -334,7 +350,7 @@ impl Heard {
             },
             was_in_front: self.in_front,
             was_minimized: self.minimized,
-            room: self.room,
+            back_to: self.room.map(|room| Back { room, shared }),
             was_closed: self.closed,
             again,
         })
@@ -355,9 +371,10 @@ fn is_crash(code: u32) -> bool {
         || matches!(code >> 28, 0xC | 0xE) && ![STOPPED, LEAVING_WINDOWS, NOT_ANSWERING].contains(&code)
 }
 
-/// Another Xovê, from the start. It isn't watched by this one.
-pub fn reopen() -> io::Result<()> {
+/// Another Xovê, from the start, with what it's to begin with. It isn't watched by this one.
+pub fn reopen(given: &[String]) -> io::Result<()> {
     Command::new(this_program()?)
+        .args(given)
         .env_remove(ON_PURPOSE)
         .spawn()
         .map(drop)
@@ -422,10 +439,17 @@ mod tests {
         assert_eq!(ended.crash.error.as_deref(), Some("it broke: badly"));
         assert_eq!(ended.crash.place.as_deref(), Some("app/src/a.rs:3"));
         assert!(!ended.was_closed && hear(&b"closed \n"[..]).ended(OURS, false).unwrap().was_closed);
-        assert_eq!(ended.room, None);
-        let heard = |said: &[u8]| hear(said).ended(OURS, false).unwrap().room;
-        assert_eq!(heard(b"room SOFA0000\n").as_deref(), Some("SOFA0000"));
+        assert_eq!(ended.back_to, None);
+        let heard = |said: &[u8]| hear(said).ended(OURS, false).unwrap().back_to;
+        let sofa = |shared| {
+            let room = "SOFA0000".to_owned();
+            Some(Back { room, shared })
+        };
+        assert_eq!(heard(b"room SOFA0000\n"), sofa(false));
         assert_eq!(heard(b"room SOFA0000\nroom \n"), None);
+        // Only a share that was still going is one that the crash ended.
+        assert_eq!(heard(b"room SOFA0000\nsharing yes\n"), sofa(true));
+        assert_eq!(heard(b"sharing yes\nroom SOFA0000\nsharing no\n"), sofa(false));
         // An error with no place in the code.
         let ended = hear(&b"crash \tno screen\n"[..]).ended(OURS, false).unwrap();
         assert_eq!(ended.crash.error.as_deref(), Some("no screen"));

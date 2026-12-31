@@ -14,7 +14,8 @@ pub use beside::{fitted, glow_around, tone_of, tones_of};
 pub use home::{MOVED, Part, Plan, Seen, Spot as RoomSpot, Taken, Turns, WENT_LIVE, plan, without_colour};
 pub use scene::{
     Along, Arrivals, Arriving, Background, Drawn, Goes, LIGHT_REACH, Lights, Lit, Look, Mood, PageDrawn,
-    PageWanted, SeenStream, StreamPlace, Wanted, grid_around, has_graphics_card, whole_banner,
+    PageWanted, SeenStream, StreamPlace, Wanted, banner_across, banner_squares, grid_around,
+    has_graphics_card, whole_banner,
 };
 pub use toasts::{Card, ToastLine, follow};
 
@@ -130,6 +131,7 @@ macro_rules! home_plan {
                 row: spot.row as i32,
                 column: spot.column as i32,
                 columns: spot.columns as i32,
+                order: spot.order as i32,
             })
             .collect();
         HomePlan {

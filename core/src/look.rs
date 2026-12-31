@@ -1,7 +1,7 @@
 //! A room seen from outside, before going in: who is there, who shares what, and a cover of each stream.
 use crate::{
     api::{Api, Problem, read},
-    room::{Code, Kind, Person},
+    room::{Code, Kind, Person, known},
 };
 use base64::{Engine, engine::general_purpose::STANDARD};
 use jiff::Timestamp;
@@ -86,10 +86,10 @@ pub struct Look {
     pub taken: u32,
     pub waiting: u32,
     /// Who arrived first comes first.
-    #[serde(default)]
+    #[serde(default, deserialize_with = "known")]
     pub people: Vec<Person>,
     /// The oldest first.
-    #[serde(default)]
+    #[serde(default, deserialize_with = "known")]
     pub streams: Vec<Shared>,
 }
 
@@ -171,6 +171,16 @@ mod tests {
         assert_eq!(covers, [("BIA", false), ("LEO", true), ("GIL", false)]);
         assert!(look.is_full() && look.waiting == 1);
         assert!(asked.await.unwrap()[0].starts_with("get /api/rooms/k7q2px9m/outside "));
+    }
+
+    #[tokio::test]
+    async fn a_newer_kind_of_stream_is_left_out_and_the_room_still_shows() {
+        let said = r#"{"total":3,"taken":1,"waiting":0,
+            "people":[{"code":"BIA","name":"Bia","picture":null,"since":"2026-12-29T00:00:00Z"}],
+            "streams":[{"kind":"hologram","code":"BIA","name":"Bia","picture":null,"since":"2026-12-29T00:00:00Z"}]}"#;
+        let (api, _) = api(vec![("200 OK", said)]).await;
+        let look = api.look("SOFA").await.unwrap();
+        assert_eq!((look.people.len(), look.streams), (1, vec![]));
     }
 
     #[tokio::test]

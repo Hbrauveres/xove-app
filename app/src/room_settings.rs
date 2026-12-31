@@ -1,17 +1,18 @@
 //! Making a room, and what its Owner changes in it: its name and picture, who can ask to join, and its people.
 use crate::{
-    AppWindow, Member as Row, NewRoom, RoomPicture, RoomSettings, SettingsPage,
+    AppWindow, Member as Row, NewRoom, RoomPicture, RoomSettings, Scene, SettingsPage, clock,
     join::{said, words},
     person::{initials, tag},
     pictures::{Pictures, Read},
     room_picture::{self, PictureFrame, ToSend},
     rooms,
-    rows::arrange,
+    rows::{and_who_leaves, arrange, made_here},
 };
-use slint::{ComponentHandle, Global, ModelRc, SharedString, VecModel, Weak};
+use slint::{ComponentHandle, Global, ModelRc, SharedString, Timer, TimerMode, VecModel, Weak};
 use std::{
     cell::{Cell, RefCell},
     rc::Rc,
+    time::Duration,
 };
 use tokio::{
     runtime::Handle,
@@ -28,6 +29,7 @@ use xove_core::{
 use xove_design::ToastLine;
 
 const NOT_DONE: &str = "Couldn't reach Xovê. Try again.";
+const MINUTE: Duration = Duration::from_secs(60);
 const NO_MEMBERS: &str = "Couldn't load the members.";
 
 /// Everything here is on the window's thread. The API is asked on `work`.
@@ -40,11 +42,13 @@ struct Settings {
     toasts: ToastLine,
     frame: PictureFrame,
     people: Rc<People>,
+    /// Counts the times they were opened: an answer from an earlier one changes nothing that's written now.
+    openings: Rc<Cell<u32>>,
 }
 
 /// The room's members, as last read.
 struct People {
-    rows: Rc<VecModel<Row>>,
+    rows: ModelRc<Row>,
     all: RefCell<Vec<Member>>,
     faces: RefCell<Pictures>,
     tell: mpsc::UnboundedSender<Read>,
@@ -73,15 +77,16 @@ fn settings(
         toasts: toasts.clone(),
         frame: room_picture::connect(window, work),
         people: Rc::new(People {
-            rows: Rc::default(),
+            rows: ModelRc::new(VecModel::default()),
             all: RefCell::default(),
             faces: RefCell::default(),
             tell,
             turn: Cell::default(),
         }),
+        openings: Rc::default(),
     };
     let screen = RoomSettings::get(window);
-    screen.set_members(ModelRc::from(settings.people.rows.clone()));
+    screen.set_members(settings.people.rows.clone());
     screen.on_name_wrong(|name| said(rules::name(&name)));
     NewRoom::get(window).on_letters(|name| letters(&name).into());
     let here = settings.clone();
@@ -98,7 +103,11 @@ fn settings(
         here.later(Settings::save);
     });
     let here = settings.clone();
-    screen.on_read_members(move || here.later(Settings::read_members));
+    screen.on_read_members(move || {
+        // Now, as above.
+        here.screen(|_, screen| screen.set_reading(true));
+        here.later(Settings::read_members);
+    });
     let here = settings.clone();
     screen.on_give(move |who, moderator| {
         let role = if moderator { Role::Moderator } else { Role::Member };
@@ -261,7 +270,8 @@ impl Settings {
                 screen.set_saved_asking(room.asking);
                 screen.set_saving(false);
                 screen.set_busy_with("".into());
-                self.has_all(Vec::new());
+                self.openings.set(self.openings.get() + 1);
+                self.starts_empty();
                 self.later(Self::read_members);
             }
             screen.set_name(screen.get_saved_name());
@@ -286,16 +296,18 @@ impl Settings {
 
     async fn save(self) {
         let Some(change) = self.change() else { return };
-        let room = self.room();
+        let (room, opening) = (self.room(), self.openings.get());
         self.screen(|_, screen| {
             screen.set_failed("".into());
         });
         let asked = room.clone();
         let answer = self.ask(async move |api| api.change_room(&asked, &change).await);
         let answer = answer.await;
-        let general = self.window.upgrade().is_some_and(|window| {
-            RoomSettings::get(&window).get_page() == SettingsPage::General && window.get_open() == room
-        });
+        let same = self.openings.get() == opening;
+        let general = same
+            && self.window.upgrade().is_some_and(|window| {
+                RoomSettings::get(&window).get_page() == SettingsPage::General && window.get_open() == room
+            });
         if let Err(problem) = &answer
             && !general
         {
@@ -303,7 +315,12 @@ impl Settings {
             self.toasts.bad(words(problem.clone(), NOT_DONE));
         }
         if self.open_room().is_some_and(|open| open.code == room) {
-            self.saved(answer);
+            match answer {
+                answer if same => self.saved(answer),
+                // They were closed and opened again: what's written there now is about something else.
+                Ok(room) => self.follow_room(&room),
+                Err(_) => {}
+            }
         }
     }
 
@@ -342,12 +359,15 @@ impl Settings {
         let (room, turn) = (self.room(), self.frame.turn());
         self.screen(|window, _| {
             RoomPicture::get(window).set_busy(true);
+            RoomPicture::get(window).set_saving(true);
             RoomPicture::get(window).set_failed("".into());
         });
         self.later(|here| async move {
             let answer = here.ask(|api| what(api, room)).await;
-            if here.frame.turn() != turn {
-                // Another dialog is open by now.
+            let window = here.window.upgrade();
+            let open = window.is_some_and(|window| window.get_room_picture_open());
+            if here.frame.turn() != turn || !open {
+                // Another dialog is open by now, or something closed this one.
                 if let Err(problem) = answer {
                     here.toasts.bad(words(problem, NOT_DONE));
                 }
@@ -355,6 +375,7 @@ impl Settings {
             }
             here.screen(|window, _| {
                 RoomPicture::get(window).set_busy(false);
+                RoomPicture::get(window).set_saving(false);
                 match answer {
                     Ok(()) => window.invoke_close_room_picture(),
                     Err(problem) => {
@@ -374,6 +395,7 @@ impl Settings {
 
     async fn read_members(self) {
         let (turn, room) = (self.next_turn(), self.room());
+        self.screen(|_, screen| screen.set_reading(true));
         let answer = self.ask(async move |api| api.members(&room).await).await;
         self.read(turn, answer);
     }
@@ -382,6 +404,7 @@ impl Settings {
         if turn != self.people.turn.get() {
             return;
         }
+        self.screen(|_, screen| screen.set_reading(false));
         match answer {
             Ok(all) => self.has_all(all),
             // Those that were read before stay.
@@ -394,8 +417,12 @@ impl Settings {
     where
         F: Future<Output = Result<Option<Vec<Member>>, Problem>> + Send + 'static,
     {
-        let (turn, room) = (self.next_turn(), self.room());
-        self.screen(|_, screen| screen.set_busy_with(who.clone()));
+        let (turn, room, opening) = (self.next_turn(), self.room(), self.openings.get());
+        self.screen(|_, screen| {
+            // An answer to whoever was reading them is dropped.
+            screen.set_reading(false);
+            screen.set_busy_with(who.clone());
+        });
         self.later(|here| async move {
             let asked = room.clone();
             let answer = here.ask(|api| what(api, asked, who.into())).await;
@@ -406,7 +433,9 @@ impl Settings {
             if here.open_room().is_none_or(|open| open.code != room) {
                 return;
             }
-            here.screen(|_, screen| screen.set_busy_with("".into()));
+            if here.openings.get() == opening {
+                here.screen(|_, screen| screen.set_busy_with("".into()));
+            }
             match answer {
                 Ok(Some(all)) => here.read(turn, Ok(all)),
                 Ok(None) => {}
@@ -424,11 +453,18 @@ impl Settings {
         self.show_all();
     }
 
+    /// Nobody of the last room is left in this one.
+    fn starts_empty(&self) {
+        made_here(&self.people.rows).clear();
+        self.has_all(Vec::new());
+    }
+
     fn show_all(&self) {
         let all = self.people.all.borrow();
         let mut faces = self.people.faces.borrow_mut();
         let shown = all.iter().filter_map(|one| one.picture.as_ref());
         faces.read(shown, &self.work, &self.api, &self.people.tell);
+        let ahead = clock::ahead();
         let row = |one: &Member| Row {
             code: one.code.as_str().into(),
             name: one.name.as_str().into(),
@@ -437,14 +473,25 @@ impl Settings {
             picture: faces.get(one.picture.as_ref()),
             owner: one.role == Role::Owner,
             moderator: one.role == Role::Moderator,
-            joined: since::until_now(one.since).into(),
+            joined: since::until_now(one.since, ahead).into(),
+            leaves: false,
         };
-        arrange(&self.people.rows, all.iter().map(row).collect(), |row| &row.code);
+        let window = self.window.upgrade();
+        let still = window.is_none_or(|window| Scene::get(&window).get_still());
+        let rows = and_who_leaves(&self.people.rows, all.iter().map(row).collect(), still);
+        arrange(made_here(&self.people.rows), rows, |row| &row.code);
     }
 
     async fn follow(self, mut read: mpsc::UnboundedReceiver<Read>) {
         let mut news = self.news.clone();
         let (mut link, mut members_news) = (Link::Connecting, 0);
+        // "5 minutes ago" is another number by then.
+        let (minutes, here) = (Timer::default(), self.clone());
+        minutes.start(TimerMode::Repeated, MINUTE, move || {
+            if here.open_room().is_some() {
+                here.show_all();
+            }
+        });
         loop {
             let now = news.borrow_and_update().clone();
             if now.link == Link::Live && link != Link::Live {
@@ -648,6 +695,18 @@ pub mod tests {
         made_up::run(test);
     }
 
+    /// The settings, with news of a test's own.
+    pub fn listen(
+        window: &AppWindow,
+        work: &Handle,
+        api: &Api,
+        news: watch::Receiver<Now>,
+        toasts: &ToastLine,
+    ) {
+        let (settings, read) = settings(window, work, api, news, toasts);
+        slint::spawn_local(settings.follow(read)).unwrap();
+    }
+
     /// Presses the one with these words, as whoever listens to the screen does, once it's there.
     pub async fn press(window: &AppWindow, name: &str) {
         let last = || ElementHandle::find_by_accessible_label(window, name).last();
@@ -790,7 +849,7 @@ pub mod tests {
             // Someone is taken out, and the list is read again when it changes.
             settings_of("MINE", SettingsPage::Members);
             until("the members", || screen.get_members().row_count() == 2).await;
-            press(&window, "Remove").await;
+            press(&window, "Remove Rafa").await;
             until("the question", || there(&window, "Remove Rafa from MINE?")).await;
             press(&window, "Remove").await;
             until("they're out", || screen.get_members().row_count() == 1).await;
@@ -818,7 +877,7 @@ pub mod tests {
 
             // Deleting waits for the name, exactly.
             settings_of("MINE", SettingsPage::General);
-            press(&window, "Delete the room…").await;
+            press(&window, "Delete the room").await;
             until("the question", || there(&window, "Delete MINE?")).await;
             assert!(off("Delete room"));
             type_in("Type MINE to confirm", "mine");
@@ -864,5 +923,25 @@ pub mod tests {
         settings.read(new, Err(Problem::NotReached));
         assert_eq!(screen.get_members_failed(), NO_MEMBERS);
         assert_eq!(screen.get_members().row_count(), 2, "those read before stay");
+    }
+
+    #[test]
+    fn a_member_whos_gone_leaves_little_by_little_and_another_rooms_at_once() {
+        let window = rooms::tests::window();
+        let work = tokio::runtime::Runtime::new().unwrap();
+        let (api, _) = made_up::api(|_| Answer::no(404));
+        let (_tell, news) = watch::channel(Now::default());
+        let (settings, _read) = settings(&window, work.handle(), &api, news, &signing::toasts(&window));
+        crate::Scene::get(&window).set_still(false);
+        let screen = RoomSettings::get(&window);
+        let people: Vec<Member> = serde_json::from_str(PEOPLE).unwrap();
+        settings.has_all(people.clone());
+        settings.has_all(people[1..].to_vec());
+        let rows: Vec<_> = screen.get_members().iter().collect();
+        assert_eq!((rows.len(), rows[0].leaves, rows[1].leaves), (2, true, false));
+        i_slint_backend_testing::mock_elapsed_time(std::time::Duration::from_millis(200));
+        assert_eq!(screen.get_members().row_count(), 1);
+        settings.starts_empty();
+        assert_eq!(screen.get_members().row_count(), 0);
     }
 }

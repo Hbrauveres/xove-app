@@ -1,5 +1,6 @@
 // Everything about a room that's asked in a dialog: making one, its picture, and what can't be undone.
-import { Button, ButtonKind, Colours, Dialog, Field, Pill, Problem, RailRoom, Space, Toggle, Type, Words } from "@design";
+import { App, Button, ButtonKind, Colours, Dialog, Field, IconButton, IconButtonKind, Icons, Problem, RailRoom, Space, Toggle, Type, Words, WrappedWords } from "@design";
+import { InviteRow, Invites } from "invites.slint";
 import { PlaceRoomPicture, RoomPicture } from "room-picture.slint";
 import { Asks, Member, RoomSettings } from "room-settings.slint";
 
@@ -24,6 +25,7 @@ export component RoomDialogs inherits Rectangle {
     // Something being changed is let go.
     callback lets-go();
     private property <Member> who;
+    private property <InviteRow> invite;
     // The room's name, typed again before what can't be undone.
     private property <string> typed;
 
@@ -35,7 +37,11 @@ export component RoomDialogs inherits Rectangle {
         create.open();
     }
     public function close-create() { create.close(); }
-    public function close-picture() { picture.close(); }
+    out property <bool> picture-open: picture.is-open || no-picture.is-open;
+    public function close-picture() {
+        picture.close();
+        no-picture.close();
+    }
     public function ask-to-go() { unsaved.open(); }
     public function ask-to-leave() { leave.open(); }
     // The room is gone, or I no longer look after it.
@@ -44,8 +50,14 @@ export component RoomDialogs inherits Rectangle {
         remove.close();
         hand-over.close();
         picture.close();
+        no-picture.close();
         leave.close();
         unsaved.close();
+        revoke.close();
+    }
+    public function ask-to-revoke(invite: InviteRow) {
+        root.invite = invite;
+        revoke.open();
     }
     public function ask(what: Asks, who: Member) {
         root.who = who;
@@ -70,11 +82,12 @@ export component RoomDialogs inherits Rectangle {
         kind: ButtonKind.main;
         waits: true;
         busy: NewRoom.busy;
+        doing: @tr("Creating");
         action-off: NewRoom.name == "" || self.wrong != "" || RoomPicture.busy;
         confirmed => { NewRoom.create(); }
         VerticalLayout {
             spacing: Space.small;
-            Words { text: @tr("Name"); style: Type.field-strong; color: Colours.text-mid; horizontal-alignment: left; }
+            Words { text: @tr("Name"); style: Type.sized(Type.field-strong, App.part); color: Colours.text-mid; horizontal-alignment: left; }
             Field { name: @tr("Name"); text <=> NewRoom.name; off: NewRoom.busy; accepted => { if !create.action-off && !NewRoom.busy { NewRoom.create(); } } }
             Problem { text: create.wrong != "" ? create.wrong : NewRoom.failed; }
         }
@@ -84,8 +97,8 @@ export component RoomDialogs inherits Rectangle {
             VerticalLayout {
                 horizontal-stretch: 1;
                 spacing: Space.hair;
-                Words { text: @tr("Ask to join"); style: Type.field-strong; horizontal-alignment: left; }
-                Words { text: @tr("People with the room's link can ask."); style: Type.small; color: Colours.text-muted; horizontal-alignment: left; }
+                Words { text: @tr("Ask to join"); style: Type.sized(Type.field-strong, App.part); horizontal-alignment: left; }
+                Words { text: @tr("People with the room's link can ask."); style: Type.sized(Type.small, App.part); color: Colours.text-muted; horizontal-alignment: left; }
             }
             VerticalLayout { alignment: center; Toggle { name: @tr("Ask to join"); on <=> NewRoom.asking; off: NewRoom.busy; } }
         }
@@ -97,13 +110,34 @@ export component RoomDialogs inherits Rectangle {
         kind: ButtonKind.main;
         waits: true;
         busy: RoomPicture.busy;
+        doing: @tr("Saving");
+        does: RoomPicture.saving;
         action-off: RoomPicture.photo.width == 0;
         confirmed => { root.save-picture(); }
         PlaceRoomPicture { letters: root.room.letters; }
         if root.room.picture.width > 0: HorizontalLayout {
             alignment: center;
-            Pill { text: @tr("Remove the picture"); off: RoomPicture.busy; clicked => { root.remove-picture(); } }
+            // The same as for my own picture. The question takes this dialog's place. It's asked for first: where nothing
+            // moves this dialog is gone at once, and this button with it.
+            IconButton { name: @tr("Remove the room's picture"); icon: Icons.trash; kind: IconButtonKind.bad; off: RoomPicture.busy; clicked => {
+                RoomPicture.failed = "";
+                no-picture.open();
+                picture.close();
+            }  }
         }
+    }
+    no-picture := Dialog {
+        title: @tr("Remove the room's picture?");
+        effect: @tr("Its letters are shown instead.");
+        action: @tr("Remove");
+        doing: @tr("Removing");
+        waits: true;
+        busy: RoomPicture.busy;
+        can-be-undone: true;
+        room: root.room.letters;
+        picture: root.room.picture;
+        confirmed => { root.remove-picture(); }
+        Problem { text: RoomPicture.failed; }
     }
     unsaved := Dialog {
         title: @tr("Leave without saving?");
@@ -121,7 +155,7 @@ export component RoomDialogs inherits Rectangle {
     }
     for-room := Dialog {
         title: @tr("Delete {}?", root.room.name);
-        effect: @tr("The room and its invites are deleted for everyone. This cannot be undone.");
+        effect: @tr("The room and its invites are deleted for everyone. This can't be undone.");
         action: @tr("Delete room");
         action-off: root.typed != root.room.name;
         room: root.room.letters;
@@ -129,7 +163,7 @@ export component RoomDialogs inherits Rectangle {
         confirmed => { root.delete-room(); }
         VerticalLayout {
             spacing: Space.snug;
-            Words { text: @tr("Type {} to confirm", root.room.name); style: Type.field-strong; color: Colours.text-mid; horizontal-alignment: left; overflow: elide; }
+            WrappedWords { text: @tr("Type {} to confirm", root.room.name); style: Type.sized(Type.field-strong, App.part); color: Colours.text-mid; }
             Field { name: @tr("Type {} to confirm", root.room.name); text <=> root.typed; }
         }
     }
@@ -141,6 +175,12 @@ export component RoomDialogs inherits Rectangle {
         picture: root.who.picture;
         confirmed => { RoomSettings.remove(root.who.code); }
     }
+    revoke := Dialog {
+        title: root.invite.code != "" ? @tr("Revoke {}?", root.invite.code) : @tr("Revoke an invite by {}?", root.invite.by);
+        effect: @tr("Its link stops working. This can't be undone.");
+        action: @tr("Revoke");
+        confirmed => { Invites.revoke(root.invite.id); }
+    }
     hand-over := Dialog {
         title: @tr("Transfer {} to {}?", root.room.name, root.who.name);
         effect: @tr("{} gets every permission. You become a moderator and can't take it back.", root.who.name);
@@ -151,7 +191,7 @@ export component RoomDialogs inherits Rectangle {
         confirmed => { RoomSettings.hand-over(root.who.code); }
         VerticalLayout {
             spacing: Space.snug;
-            Words { text: @tr("Type {} to confirm", root.room.name); style: Type.field-strong; color: Colours.text-mid; horizontal-alignment: left; overflow: elide; }
+            WrappedWords { text: @tr("Type {} to confirm", root.room.name); style: Type.sized(Type.field-strong, App.part); color: Colours.text-mid; }
             Field { name: @tr("Type {} to confirm", root.room.name); text <=> root.typed; }
         }
     }

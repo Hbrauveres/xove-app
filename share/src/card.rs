@@ -19,6 +19,8 @@ pub struct Card {
     pub context: ID3D11DeviceContext,
     pub luid: LUID,
     pub name: String,
+    /// It's none: Windows draws with the processor. It says this for a moment while a card's driver starts again.
+    pub software: bool,
     /// A test says that it's gone. A real one can only go with every other program's.
     #[cfg(test)]
     pub taken: std::sync::atomic::AtomicBool,
@@ -59,6 +61,7 @@ impl Card {
                 name: String::from_utf16_lossy(&about.Description)
                     .trim_end_matches('\0')
                     .to_owned(),
+                software: about.Flags & DXGI_ADAPTER_FLAG_SOFTWARE.0 as u32 != 0,
                 #[cfg(test)]
                 taken: Default::default(),
             })

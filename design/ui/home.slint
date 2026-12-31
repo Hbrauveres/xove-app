@@ -6,8 +6,9 @@ import { CodeMark, CreateMark, LiveSign } from "home-marks.slint";
 import { Icon } from "icon.slint";
 import { Icons } from "icons.slint";
 import { UnderLight } from "light.slint";
+import { LongName } from "long-name.slint";
 import { FadesIn } from "motion.slint";
-import { Body, Press } from "press.slint";
+import { Body, Keyboard, Press, Ring } from "press.slint";
 import { RailRoom, RoomFace, RoomStream } from "rail.slint";
 import { Scrolls } from "scroll.slint";
 import { QuietAt, Squares } from "squares.slint";
@@ -16,15 +17,16 @@ import { Words } from "words.slint";
 
 export enum HomePart { live, around, offline }
 
-// Where a room goes: `home.rs` works it out.
-export struct HomeSpot { part: HomePart, row: int, column: int, columns: int }
+// `home.rs` works these out.
+// Where a room goes. `order` counts them all from the top of the page.
+export struct HomeSpot { part: HomePart, row: int, column: int, columns: int, order: int }
 
 // The rooms' spots, in the rooms' own order, and how many rows each part has. `turn` counts the changes: the cards move
 // only for one, and never because the window changes size.
 export struct HomePlan { spots: [HomeSpot], live: int, around: int, offline: int, tall: bool, turn: int }
 
-// Someone who asks to join one of my rooms.
-export struct HomeAsk { id: string, name: string, initials: string, picture: image, room: string }
+// Someone who asks to join one of my rooms. `answering`: my answer is on its way. `leaves`: it's answered, and goes.
+export struct HomeAsk { id: string, name: string, initials: string, picture: image, room: string, answering: bool, leaves: bool }
 
 // Something that happened: "Nina", "was live in Racing", "2 hours ago".
 export struct HomeEvent { name: string, what: string, when: string, initials: string, picture: image }
@@ -94,6 +96,8 @@ component Faces inherits HorizontalLayout {
 // One stream of a live room: a still of it, and whose it is.
 component StreamTile inherits Rectangle {
     in property <RoomStream> stream;
+    // The mouse is on it.
+    in property <bool> near;
     private property <float> part: App.part;
     background: Colours.ground;
     clip: true;
@@ -112,7 +116,7 @@ component StreamTile inherits Rectangle {
             padding-right: self.padding-left;
             spacing: Space.small * root.part;
             VerticalLayout { alignment: center; Icon { shape: root.stream.camera ? Icons.camera : Icons.monitor; size: Sizes.icon-small * root.part; } }
-            Words { text: root.stream.name; style: Type.sized(Type.control, root.part); overflow: elide; }
+            LongName { text: root.stream.name; style: Type.sized(Type.control, root.part); near: root.near; }
         }
     }
 }
@@ -126,7 +130,22 @@ component RoomCard inherits Rectangle {
     in property <length> preview;
     // I'm in it now.
     in property <bool> in-it;
+    // The keyboard comes to it.
+    in property <bool> called;
     callback enter();
+    // The keyboard is on it, and goes on from it: 1 forward, or -1 back. True when it went to another card.
+    callback goes-on(way: int) -> bool;
+    callback here();
+    changed called => {
+        if root.called {
+            press.focus();
+            root.here();
+        }
+    }
+    // A new one fades in.
+    private property <float> seen: 0;
+    animate seen { duration: Motion.touch; easing: ease-out; }
+    opacity: root.seen;
     private property <float> part: App.part;
     private property <bool> offline: root.place == HomePart.offline;
     private property <bool> lit: press.pointed || press.ringed;
@@ -135,7 +154,10 @@ component RoomCard inherits Rectangle {
     private property <bool> plays: Squares.plays(root.room.code);
     private property <int> new-one: Squares.goes.stream;
     private property <bool> goes: Squares.goes.on && Squares.goes.code == root.room.code;
-    init => { self.tell(); }
+    init => {
+        self.seen = 1;
+        self.tell();
+    }
     changed goes => { self.tell(); }
     changed new-one => { self.tell(); }
     changed width => { self.tell(); }
@@ -181,7 +203,7 @@ component RoomCard inherits Rectangle {
 
     // How many are in it, and the others when I'm one of them.
     private property <int> others: root.room.people - 1;
-    private property <string> who: !root.in-it ? (root.room.people == 0 ? @tr("Nobody is here") : root.room.people == 1 ? @tr("1 person is here") : @tr("{} people are here", root.room.people))
+    private property <string> who: !root.in-it ? (root.room.people == 0 ? @tr("No one is here") : root.room.people == 1 ? @tr("1 person is here") : @tr("{} people are here", root.room.people))
         : root.others <= 0 ? @tr("Only you are here") : root.others == 1 ? @tr("You and 1 other are here") : @tr("You and {} others are here", root.others);
     // The faces say who's here. Without them, words do.
     private property <string> under: root.room.about != "" ? root.room.about : root.room.faces.length > 0 || root.offline ? "" : root.who;
@@ -191,6 +213,9 @@ component RoomCard inherits Rectangle {
         // The list ends where the card does: outside it, the outline would be cut.
         ring-gap: -Sizes.ring;
         done => { root.enter(); }
+        key(event) => {
+            (event.text == Key.Tab && root.goes-on(1)) || (event.text == Key.Backtab && root.goes-on(-1)) ? accept : reject
+        }
     }
 
     if root.place == HomePart.live: FadesIn {
@@ -204,6 +229,8 @@ component RoomCard inherits Rectangle {
         clip: true;
         for stream[index] in root.room.streams: StreamTile {
             stream: stream;
+            near: press.pointed && press.mouse-x >= root.across-of(index) && press.mouse-x < root.across-of(index) + root.wide-of()
+                && press.mouse-y >= root.down-of(index) && press.mouse-y < root.down-of(index) + root.tall-of(index);
             visible: index < Sizes.home-streams && !(root.waits && (root.new-one < 0 || root.new-one == index));
             x: root.across-of(index);
             y: root.down-of(index);
@@ -223,12 +250,12 @@ component RoomCard inherits Rectangle {
         VerticalLayout {
             horizontal-stretch: 1;
             alignment: center;
-            Words {
+            LongName {
                 text: root.room.name;
                 style: Type.sized(Type.home-name, root.part);
-                color: root.offline && !root.lit ? Colours.text-muted : Colours.text;
-                horizontal-alignment: left;
-                overflow: elide;
+                ink: root.offline && !root.lit ? Colours.text-muted : Colours.text;
+                // Over its streams, theirs are said.
+                near: press.ringed || (press.pointed && press.mouse-y >= root.height - root.line);
             }
             if root.under != "": Words {
                 text: root.under;
@@ -262,7 +289,7 @@ component PartName inherits Words {
     in property <string> name;
     text: root.name;
     style: Type.sized(Type.home-part, App.part);
-    color: Colours.text-muted;
+    color: Colours.text-mid;
     horizontal-alignment: left;
     accessible-role: AccessibleRole.text;
     accessible-label: root.name;
@@ -281,33 +308,61 @@ component ActivityRow inherits HorizontalLayout {
 }
 
 // Who did what, on one line: the names are brighter than the words between them.
-component Said inherits HorizontalLayout {
+// What doesn't fit is taken from the names, never from what happened: each has half of what's left, and what the other
+// doesn't need.
+component Said inherits Rectangle {
     in property <string> name;
     in property <string> what;
     in property <string> where;
     private property <float> part: App.part;
-    alignment: start;
-    spacing: Space.tiny * root.part;
-    Words { text: root.name; style: Type.sized(Type.field-strong, root.part); }
-    Words { text: root.what; style: Type.sized(Type.field, root.part); color: Colours.text-mid; overflow: elide; }
-    if root.where != "": Words { text: root.where; style: Type.sized(Type.field-strong, root.part); overflow: elide; }
+    private property <length> gap: Space.tiny * root.part;
+    private property <length> for-names: max(0px, root.width - did.width - root.gap - (root.where != "" ? root.gap : 0px));
+    who := LongName {
+        x: 0;
+        width: min(self.preferred-width, root.where == "" ? root.for-names : max(root.for-names / 2, root.for-names - there.preferred-width));
+        text: root.name;
+        style: Type.sized(Type.field-strong, root.part);
+        alone: true;
+    }
+    did := Words {
+        x: who.width + root.gap;
+        width: min(self.preferred-width, root.width);
+        text: root.what;
+        style: Type.sized(Type.field, root.part);
+        color: Colours.text-mid;
+        overflow: elide;
+    }
+    there := LongName {
+        x: did.x + did.width + root.gap;
+        width: min(self.preferred-width, max(0px, root.for-names - who.width));
+        text: root.where;
+        style: Type.sized(Type.field-strong, root.part);
+        alone: true;
+    }
 }
 
 // The answer to someone who asks. `main` lets them in.
 component AskButton inherits Rectangle {
     in property <string> text;
+    // What's heard: whose it is too, and then the room.
     in property <string> name;
+    in property <string> room;
     in property <bool> main;
+    in property <bool> off;
+    out property <bool> has-focus: press.has-focus;
     callback clicked();
     private property <float> part: App.part;
+    opacity: root.off ? Sizes.off : 1;
+    animate opacity { duration: Motion.touch; }
     height: Sizes.ask-button * root.part;
     min-width: words.preferred-width + 2 * Sizes.ask-button-side * root.part;
     preferred-width: self.min-width;
     border-radius: Sizes.ask-button-corner * root.part;
     forward-focus: press;
     accessible-role: button;
-    accessible-label: root.text;
-    accessible-description: root.name;
+    accessible-label: root.name;
+    accessible-description: root.room;
+    accessible-enabled: !root.off;
     accessible-action-default => { press.act(); }
     Body {
         border-radius: root.border-radius;
@@ -315,7 +370,7 @@ component AskButton inherits Rectangle {
         transform-scale: press.scale;
     }
     words := Words { text: root.text; style: Type.sized(Type.field-strong, root.part); color: root.main ? Colours.ink : Colours.text; }
-    press := Press { corner: root.border-radius; done => { root.clicked(); } }
+    press := Press { corner: root.border-radius; off: root.off; done => { root.clicked(); } }
 }
 
 component NotRead inherits VerticalLayout {
@@ -329,6 +384,13 @@ component NotRead inherits VerticalLayout {
     Words { text: @tr("Trying again"); style: Type.sized(Type.small, App.part); color: Colours.text-muted; horizontal-alignment: root.side; }
 }
 
+// Where the keyboard waits when what it was on is gone. Enter does nothing here, and Tab goes on.
+component Rest inherits FocusScope {
+    focus-on-click: false;
+    focus-on-tab-navigation: false;
+    if root.has-focus && Keyboard.in-use: Ring { corner: Sizes.ask-button-corner * App.part; }
+}
+
 // What waits for me, and what happened. It has its place even while there's nothing in it.
 export component Activity inherits Rectangle {
     in property <[HomeAsk]> asks;
@@ -339,6 +401,42 @@ export component Activity inherits Rectangle {
     callback decline(id: string);
     private property <float> part: App.part;
     private property <bool> bare: root.asks.length == 0 && root.earlier.length == 0 && !root.asks-failed;
+
+    // Those who ask take the place of whoever left, little by little.
+    private property <length> ask-tall: (Sizes.activity-line + Space.hair + Space.small + Sizes.ask-button) * root.part;
+    private property <length> ask-step: root.ask-tall + Space.wide * root.part;
+    private property <float> asked-for: root.asks.length;
+    animate asked-for { duration: Motion.glide; easing: ease-out-quart; }
+
+    // The keyboard goes on to the next one when the one it was on is gone. To the same answer only if I gave it: when
+    // someone else did, an Enter on its way must not answer another person, so it waits on the next one's words. With
+    // nobody left, it waits on the title. Which one it was on, and where; a row that's gone can't say so, so each time their number changes, all that are there answer.
+    private property <string> held;
+    private property <int> held-at;
+    private property <bool> held-main;
+    private property <bool> held-there;
+    private property <bool> held-mine;
+    private property <int> asked-who: 0;
+    private property <int> all-said: 0;
+    private property <int> called: -1;
+    private property <int> many: root.asks.length;
+    changed many => {
+        root.held-there = false;
+        root.asked-who += 1;
+    }
+    changed asked-who => { root.all-said += 1; }
+    changed all-said => {
+        if root.held != "" && !root.held-there {
+            root.held = "";
+            if Keyboard.in-use {
+                if root.many == 0 {
+                    title.focus();
+                } else {
+                    root.called = min(root.held-at, root.many - 1);
+                }
+            }
+        }
+    }
 
     border-radius: Sizes.card-corner * root.part;
     border-width: Sizes.line;
@@ -359,7 +457,11 @@ export component Activity inherits Rectangle {
         padding: Sizes.activity-side * root.part;
         padding-bottom: 0px;
         spacing: Space.wide * root.part;
-        Words { text: @tr("Activity"); style: Type.sized(Type.home-name, root.part); horizontal-alignment: left; }
+        Rectangle {
+            height: named.preferred-height;
+            named := Words { width: 100%; text: @tr("Activity"); style: Type.sized(Type.heading, root.part); horizontal-alignment: left; }
+            title := Rest { }
+        }
         list := Scrolls {
             vertical-stretch: 1;
             fades: Sizes.rail-list-fades * root.part;
@@ -368,24 +470,78 @@ export component Activity inherits Rectangle {
                 alignment: start;
                 padding-bottom: Sizes.activity-side * root.part;
                 spacing: Space.wide * root.part;
-                if root.asks.length > 0 || (root.asks-failed && root.earlier.length > 0): PartName { name: @tr("Waiting for you"); }
-                for ask in root.asks: FadesIn {
-                    height: asked.preferred-height;
-                    asked := ActivityRow {
-                        initials: ask.initials;
-                        picture: ask.picture;
-                        Rectangle {
-                            height: Sizes.activity-line * root.part;
-                            accessible-role: text;
-                            accessible-label: @tr("{} asks to join {}", ask.name, ask.room);
-                            Said { name: ask.name; what: @tr("asks to join"); where: ask.room; }
+                if root.asks.length > 0 || (root.asks-failed && root.earlier.length > 0): PartName { name: @tr("Waiting for You"); }
+                if root.asks.length > 0 || root.asked-for > 0: Rectangle {
+                    height: max(0px, root.asked-for * root.ask-step - Space.wide * root.part);
+                    for ask[index] in root.asks: FadesIn {
+                        private property <float> place: index;
+                        animate place { duration: Motion.glide; easing: ease-out-quart; }
+                        private property <bool> called: root.called == index;
+                        changed called => {
+                            if self.called {
+                                if !root.held-mine {
+                                    words.focus();
+                                } else if root.held-main {
+                                    lets-in.focus();
+                                } else {
+                                    declines.focus();
+                                }
+                                root.called = -1;
+                            }
                         }
-                        HorizontalLayout {
-                            alignment: start;
-                            padding-top: Space.small * root.part;
-                            spacing: Space.small * root.part;
-                            AskButton { text: @tr("Let in"); name: ask.name; main: true; clicked => { root.let-in(ask.id); } }
-                            AskButton { text: @tr("Decline"); name: ask.name; clicked => { root.decline(ask.id); } }
+                        private property <int> asked-who: root.asked-who;
+                        changed asked-who => {
+                            if root.held == ask.id {
+                                root.held-there = true;
+                                root.held-at = index;
+                            }
+                        }
+                        private property <bool> on-it: lets-in.has-focus || declines.has-focus || words.has-focus;
+                        changed on-it => {
+                            if self.on-it {
+                                root.held = ask.id;
+                                root.held-at = index;
+                                root.held-main = lets-in.has-focus;
+                                root.held-mine = ask.answering;
+                            } else if root.held == ask.id {
+                                root.held = "";
+                            }
+                        }
+                        // It wasn't taken: it's no longer mine.
+                        private property <bool> answering: ask.answering;
+                        changed answering => {
+                            if root.held == ask.id && !ask.leaves {
+                                root.held-mine = self.answering;
+                            }
+                        }
+                        function mine() {
+                            if root.held == ask.id {
+                                root.held-mine = true;
+                            }
+                        }
+                        y: self.place * root.ask-step;
+                        height: root.ask-tall;
+                        Rectangle {
+                            opacity: ask.leaves ? 0 : 1;
+                            animate opacity { duration: Motion.leave; }
+                            ActivityRow {
+                                initials: ask.initials;
+                                picture: ask.picture;
+                                Rectangle {
+                                    height: Sizes.activity-line * root.part;
+                                    accessible-role: text;
+                                    accessible-label: @tr("{} asks to join {}", ask.name, ask.room);
+                                    Said { name: ask.name; what: @tr("asks to join"); where: ask.room; }
+                                    words := Rest { }
+                                }
+                                HorizontalLayout {
+                                    alignment: start;
+                                    padding-top: Space.small * root.part;
+                                    spacing: Space.small * root.part;
+                                    declines := AskButton { text: @tr("Decline"); name: @tr("Decline {}", ask.name); room: ask.room; off: ask.answering || ask.leaves; clicked => { mine(); root.decline(ask.id); } }
+                                    lets-in := AskButton { text: @tr("Let in"); name: @tr("Let in {}", ask.name); room: ask.room; main: true; off: ask.answering || ask.leaves; clicked => { mine(); root.let-in(ask.id); } }
+                                }
+                            }
                         }
                     }
                 }
@@ -465,6 +621,17 @@ export component Home inherits Rectangle {
     callback decline(id: string);
     private property <float> part: App.part;
 
+    // It keeps its words while it leaves.
+    private property <string> last-problem;
+    private property <float> problem-seen: root.problem != "" ? 1 : 0;
+    animate problem-seen { duration: root.problem != "" ? Motion.arrive : Motion.leave; easing: ease-out; }
+    changed problem => { root.keep-problem(); }
+    function keep-problem() {
+        if root.problem != "" {
+            root.last-problem = root.problem;
+        }
+    }
+
     // The parts, from the top of the list. A part with no rooms has no name and takes no place.
     private property <length> named: Sizes.home-named * root.part;
     private property <length> gap: Sizes.home-gap * root.part;
@@ -482,11 +649,30 @@ export component Home inherits Rectangle {
     private property <length> between-rows: Sizes.home-row-gap * root.part;
     private property <length> tall: root.offline-y + (root.plan.offline == 0 ? 0px : root.named + root.plan.offline * (root.offline-tall + root.between-rows));
 
+    // The keyboard goes through the cards as they're seen, from the top, and not in the rooms' own order. Tab comes to
+    // `before` or `after` them, and leaves from there.
+    private property <int> called: -1;
+    function goes-on(order: int, way: int) -> bool {
+        if order + way >= 0 && order + way < root.rooms.length {
+            root.called = order + way;
+            return true;
+        }
+        if way < 0 {
+            before.focus();
+        } else {
+            after.focus();
+        }
+        return false;
+    }
+
     // The cards move for a change of the plan, not for a change of the window's size.
     private property <int> settled;
     private property <bool> moves: root.plan.turn != root.settled;
     private property <duration> glide: root.moves ? Motion.home-moves : 0ms;
-    init => { root.settled = root.plan.turn; }
+    init => {
+        root.settled = root.plan.turn;
+        root.keep-problem();
+    }
     Timer {
         interval: Motion.home-settles;
         running: root.moves;
@@ -498,7 +684,7 @@ export component Home inherits Rectangle {
             y: (parent.height - self.height) / 2 - Sizes.page-head * root.part / 2;
             height: self.preferred-height;
             spacing: Sizes.page-side * root.part;
-            Words { text: @tr("No rooms"); style: Type.sized(Type.title, root.part); horizontal-alignment: center; accessible-role: text; accessible-label: self.text; }
+            Words { text: @tr("No Rooms"); style: Type.sized(Type.title, root.part); horizontal-alignment: center; accessible-role: text; accessible-label: self.text; }
             Words { text: @tr("Rooms you create or are invited to appear here."); style: Type.sized(Type.text, root.part); color: Colours.text-mid; horizontal-alignment: center; accessible-role: text; accessible-label: self.text; }
         }
     }
@@ -506,9 +692,9 @@ export component Home inherits Rectangle {
         y: 0;
         height: Sizes.page-head * root.part;
         spacing: Space.normal * root.part;
-        Words { text: root.rooms.length > 0 ? @tr("Your rooms") : ""; style: Type.sized(Type.title, root.part); horizontal-alignment: left; accessible-role: text; accessible-label: self.text; }
+        Words { text: root.rooms.length > 0 ? @tr("Rooms") : ""; style: Type.sized(Type.title, root.part); horizontal-alignment: left; accessible-role: text; accessible-label: self.text; }
         Rectangle { horizontal-stretch: 1; }
-        if root.problem != "": Words { text: root.problem; style: Type.sized(Type.field, root.part); color: Colours.text-muted; accessible-role: text; accessible-label: self.text; }
+        if root.problem != "" || root.problem-seen > 0: Words { text: root.last-problem; opacity: root.problem-seen; style: Type.sized(Type.field, root.part); color: Colours.text-muted; accessible-role: text; accessible-label: self.text; }
         VerticalLayout {
             alignment: center;
             creates := HomeButton {
@@ -563,8 +749,8 @@ export component Home inherits Rectangle {
                 height: max(0px, root.plan.live * (root.live-tall + root.gap) - root.gap);
             }
             for part in [
-                { name: @tr("Live now"), many: root.plan.live, y: 0px, line: false },
-                { name: @tr("Hanging around"), many: root.plan.around, y: root.around-y, line: false },
+                { name: @tr("Live Now"), many: root.plan.live, y: 0px, line: false },
+                { name: @tr("Hanging Around"), many: root.plan.around, y: root.around-y, line: false },
                 { name: @tr("Offline"), many: root.plan.offline, y: root.offline-y, line: true },
             ]: Rectangle {
                 x: 0;
@@ -585,6 +771,18 @@ export component Home inherits Rectangle {
                     }
                 }
             }
+            before := FocusScope {
+                y: 0;
+                height: Sizes.line;
+                enabled: root.rooms.length > 0;
+                focus-on-click: false;
+                focus-gained(reason) => {
+                    if reason == FocusReason.tab-navigation {
+                        Keyboard.in-use = true;
+                        root.called = 0;
+                    }
+                }
+            }
             for room[index] in root.rooms: card := RoomCard {
                 private property <HomeSpot> spot: root.plan.spots[index];
                 private property <length> column: (root.wide - (self.spot.columns - 1) * root.gap) / max(1, self.spot.columns);
@@ -593,6 +791,9 @@ export component Home inherits Rectangle {
                 narrow: self.spot.columns > 2;
                 preview: root.preview;
                 in-it: room.code == root.in-room;
+                called: self.spot.order == root.called;
+                here => { root.called = -1; }
+                goes-on(way) => { root.goes-on(self.spot.order, way) }
                 enter => { root.enter(room.code); }
                 x: self.spot.column * (self.column + root.gap);
                 y: root.named + (self.spot.part == HomePart.live ? self.spot.row * (root.live-tall + root.gap)
@@ -601,6 +802,18 @@ export component Home inherits Rectangle {
                 width: self.column;
                 height: self.spot.part == HomePart.live ? root.live-tall : self.spot.part == HomePart.around ? root.around-tall : root.offline-tall;
                 animate x, y, width, height { duration: root.glide; easing: Motion.home-way; }
+            }
+            after := FocusScope {
+                y: root.tall;
+                height: Sizes.line;
+                enabled: root.rooms.length > 0;
+                focus-on-click: false;
+                focus-gained(reason) => {
+                    if reason == FocusReason.tab-navigation {
+                        Keyboard.in-use = true;
+                        root.called = root.rooms.length - 1;
+                    }
+                }
             }
         }
     }

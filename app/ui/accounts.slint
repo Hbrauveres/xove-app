@@ -37,6 +37,7 @@ export component AddAccount inherits VerticalLayout {
             on: root.network == index;
             // One of each.
             off: !root.ready || MyProfile.taken[index];
+            why: MyProfile.taken[index] ? @tr("Already added") : "";
             clicked => {
                 root.network = index;
                 there.focus();
@@ -65,17 +66,17 @@ export component AddAccount inherits VerticalLayout {
     }
     ColumnActions {
         HorizontalLayout {
+            alignment: end;
             spacing: Sizes.column-beside * Scene.part;
             ColumnTool {
                 text: @tr("Cancel");
-                width: (root.width - Sizes.column-beside * Scene.part) / 2;
+                kind: ButtonKind.clear;
                 off: !root.ready;
                 clicked => { MyProfile.view = ProfileView.form; }
             }
             ColumnTool {
                 text: @tr("Add");
                 kind: ButtonKind.main;
-                width: (root.width - Sizes.column-beside * Scene.part) / 2;
                 off: !root.ready || root.network < 0;
                 clicked => { root.add(); }
             }

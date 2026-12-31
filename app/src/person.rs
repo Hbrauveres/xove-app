@@ -10,6 +10,7 @@ use tokio::{sync::watch, time::timeout};
 use xove_core::{
     api::Api,
     now::{Me, Now, Opening},
+    rules,
 };
 use xove_design::{Picture, drawn, whole_banner};
 
@@ -114,8 +115,8 @@ fn first_name(name: &str) -> &str {
 pub fn initials(name: &str) -> String {
     let mut words = name.split_whitespace();
     let ends = [words.next(), words.next_back()];
-    let letters = ends.into_iter().flatten().filter_map(|word| word.chars().next());
-    letters.flat_map(char::to_uppercase).collect()
+    let letters = ends.into_iter().flatten().map(rules::first_seen);
+    letters.map(str::to_uppercase).collect()
 }
 
 #[cfg(test)]

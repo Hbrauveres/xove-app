@@ -24,7 +24,7 @@ pub async fn picture(owner: isize) -> Option<PathBuf> {
 fn ask(owner: HWND) -> Option<PathBuf> {
     let wide = |text: &str| text.encode_utf16().collect::<Vec<u16>>();
     // Its name and what it shows, each ended by a 0, and the list by one more.
-    let kinds = wide("PNG, JPEG\0*.png;*.jpg;*.jpeg\0\0");
+    let kinds = wide("PNG, JPEG, WebP\0*.png;*.jpg;*.jpeg;*.webp\0\0");
     let title = wide("Choose a picture\0");
     let mut path = vec![0u16; LONGEST];
     let mut asked = OPENFILENAMEW {

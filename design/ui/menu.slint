@@ -1,8 +1,10 @@
+import { App } from "app.slint";
 import { Slider } from "slider.slint";
-import { Colours, Sizes, Space, Type } from "tokens.slint";
+import { Colours, Motion, Sizes, Space, Type } from "tokens.slint";
 import { Initials } from "faces.slint";
 import { Icon } from "icon.slint";
 import { Icons, Shape } from "icons.slint";
+import { LongName } from "long-name.slint";
 import { Mark } from "motion.slint";
 import { OpensAt, Popover } from "popover.slint";
 import { Keyboard } from "press.slint";
@@ -37,7 +39,7 @@ export struct Entry {
 }
 
 component Line inherits Rectangle {
-    height: Sizes.menu-line;
+    height: Sizes.menu-line * App.part;
     Rectangle {
         height: Sizes.line;
         background: Colours.line;
@@ -65,15 +67,17 @@ component Row inherits Rectangle {
     init => { self.mark(); }
     changed at => { self.mark(); }
 
-    private property <color> ink: root.entry.bad ? Colours.bad-words : Colours.text;
+    // One that's off is quieter, and still read: "Soon" says why.
+    private property <color> ink: root.entry.off ? Colours.text-muted : root.entry.bad ? Colours.bad-words : Colours.text;
+    // Its quieter words light up with it: muted ones are too dim there.
+    private property <color> quiet: root.at ? Colours.text-mid : Colours.text-muted;
     private property <bool> has-mark: root.entry.kind == EntryKind.option || root.entry.icon.lines != "";
-    private property <length> text-x: Space.normal + (root.has-mark ? Sizes.icon + Space.normal : 0px);
-    private property <length> end-wide: root.entry.kind == EntryKind.toggle ? Sizes.toggle
-        : root.entry.value != "" ? value.preferred-width + 2 * Space.small
+    private property <length> text-x: Space.normal * App.part + (root.has-mark ? Sizes.icon * App.part + Space.normal * App.part : 0px);
+    private property <length> end-wide: root.entry.kind == EntryKind.toggle ? Sizes.toggle * App.part
+        : root.entry.value != "" ? value.preferred-width + 2 * Space.small * App.part
         : root.entry.note != "" ? note.preferred-width : 0px;
 
-    height: root.entry.under != "" ? Sizes.menu-two-lines : root.entry.kind == EntryKind.option ? Sizes.menu-option : root.entry.kind == EntryKind.slider ? Sizes.menu-slider : Sizes.menu-row;
-    opacity: root.entry.off ? Sizes.off : 1;
+    height: root.entry.under != "" ? Sizes.menu-two-lines * App.part : root.entry.kind == EntryKind.option ? Sizes.menu-option * App.part : root.entry.kind == EntryKind.slider ? Sizes.menu-slider * App.part : Sizes.menu-row * App.part;
 
     accessible-role: list-item;
     accessible-label: root.entry.text;
@@ -87,7 +91,8 @@ component Row inherits Rectangle {
     accessible-action-default => { root.used(); }
 
     if root.has-mark: Icon {
-        x: Space.normal;
+        size: Sizes.icon * App.part;
+        x: Space.normal * App.part;
         visible: root.entry.kind != EntryKind.option || root.entry.on;
         shape: root.entry.kind == EntryKind.option ? Icons.check : root.entry.icon;
         color: root.ink;
@@ -97,47 +102,49 @@ component Row inherits Rectangle {
         visible: root.entry.kind != EntryKind.slider;
         x: root.text-x;
         y: (parent.height - self.height) / 2;
-        width: parent.width - root.text-x - Space.normal - (root.end-wide > 0 ? root.end-wide + Space.normal : 0px);
+        width: parent.width - root.text-x - Space.normal * App.part - (root.end-wide > 0 ? root.end-wide + Space.normal * App.part : 0px);
         height: self.preferred-height;
         Words {
             text: root.entry.text;
-            style: Type.field;
+            style: Type.sized(Type.menu, App.part);
             color: root.ink;
             overflow: elide;
         }
         if root.entry.under != "": Words {
             text: root.entry.under;
-            style: Type.small;
-            color: Colours.text-muted;
+            style: Type.sized(Type.small, App.part);
+            color: root.quiet;
             overflow: elide;
         }
     }
 
     note := Words {
-        x: parent.width - self.width - Space.normal;
+        x: parent.width - self.width - Space.normal * App.part;
         visible: root.entry.value == "" && root.entry.kind != EntryKind.toggle;
         text: root.entry.note;
-        style: Type.small;
-        color: Colours.text-muted;
+        style: Type.sized(Type.small, App.part);
+        color: root.quiet;
     }
 
     Rectangle {
-        x: parent.width - self.width - Space.normal;
-        width: value.preferred-width + 2 * Space.small;
-        height: Sizes.menu-value;
+        x: parent.width - self.width - Space.normal * App.part;
+        width: value.preferred-width + 2 * Space.small * App.part;
+        height: Sizes.menu-value * App.part;
         visible: root.entry.value != "" && root.entry.kind != EntryKind.toggle;
-        border-radius: Sizes.dismiss-corner;
+        border-radius: Sizes.dismiss-corner * App.part;
         border-width: Sizes.line;
         border-color: Colours.line;
         value := Words {
             text: root.entry.value;
-            style: Type.code;
+            style: Type.sized(Type.code, App.part);
             color: Colours.text-mid;
         }
     }
 
     if root.entry.kind == EntryKind.toggle: ToggleShape {
-        x: parent.width - self.width - Space.normal;
+        part: App.part;
+        x: parent.width - self.width - Space.normal * App.part;
+        opacity: root.entry.off ? Sizes.off : 1;
         on: root.entry.on;
         pointed: touch.has-hover;
         pressed: touch.pressed;
@@ -159,7 +166,8 @@ component Row inherits Rectangle {
     }
 
     if root.entry.kind == EntryKind.slider: Slider {
-        x: Space.normal;
+        part: App.part;
+        x: Space.normal * App.part;
         width: parent.width - 2 * self.x;
         name: root.entry.text;
         value: root.level;
@@ -192,29 +200,30 @@ component Rows inherits VerticalLayout {
     callback pressing(on: bool);
     callback used(index: int);
 
-    padding: Space.small + Sizes.line;
+    padding: Space.small * App.part + Sizes.line;
     init => { root.measured(self.preferred-height); }
     changed preferred-height => { root.measured(self.preferred-height); }
 
     if root.person != "": Rectangle {
-        height: Sizes.menu-person;
+        height: Sizes.menu-person * App.part;
         accessible-role: AccessibleRole.text;
         accessible-label: root.person;
         accessible-description: root.person-code;
         Initials {
-            x: Space.normal;
-            y: Space.snug;
+            part: App.part;
+            x: Space.normal * App.part;
+            y: Space.snug * App.part;
             initials: root.person-initials;
             picture: root.person-picture;
         }
         VerticalLayout {
-            x: 2 * Space.normal + Sizes.face;
-            y: Space.snug;
-            width: parent.width - self.x - Space.normal;
-            height: Sizes.face;
+            x: 2 * Space.normal * App.part + Sizes.face * App.part;
+            y: Space.snug * App.part;
+            width: parent.width - self.x - Space.normal * App.part;
+            height: Sizes.face * App.part;
             alignment: center;
-            Words { text: root.person; style: Type.field-strong; overflow: elide; }
-            Words { text: root.person-code; style: Type.code; color: Colours.text-muted; }
+            LongName { text: root.person; style: Type.sized(Type.field-strong, App.part); alone: true; }
+            if root.person-code != "": Words { text: root.person-code; style: Type.sized(Type.code, App.part); color: Colours.text-muted; }
         }
     }
     if root.person != "": Line { }
@@ -222,14 +231,14 @@ component Rows inherits VerticalLayout {
     for entry[index] in root.entries: VerticalLayout {
         if entry.line: Line { }
         if entry.title != "": Rectangle {
-            height: Sizes.menu-title;
+            height: Sizes.menu-title * App.part;
             accessible-role: AccessibleRole.text;
             accessible-label: entry.title;
             Words {
-                x: Space.normal;
-                y: Space.small;
+                x: Space.normal * App.part;
+                y: Space.small * App.part;
                 text: entry.title;
-                style: Type.small;
+                style: Type.sized(Type.small, App.part);
                 color: Colours.text-muted;
             }
         }
@@ -258,8 +267,8 @@ export component PopMenu inherits Rectangle {
     in property <string> person-code;
     in property <image> person-picture;
     in property <OpensAt> opens-at;
-    in property <length> gap: Space.tiny;
-    in property <length> wide: Sizes.menu;
+    in property <length> gap: Space.tiny * App.part;
+    in property <length> wide: Sizes.menu * App.part;
     out property <bool> is-open: pop.is-open;
     callback chosen(id: string);
     // For the slider: what it says, from 0 to 1, and what it should become.
@@ -347,6 +356,8 @@ export component PopMenu inherits Rectangle {
                 root.move(root.usable((root.at < 0 ? root.entries.length : root.at) - 1, -1));
             } else if root.at >= 0 && root.entries[root.at].kind == EntryKind.slider && (event.text == Key.LeftArrow || event.text == Key.RightArrow) {
                 root.asks-level(clamp(root.level + (event.text == Key.RightArrow ? Sizes.menu-step : -Sizes.menu-step), 0, 1));
+            } else if root.at >= 0 && root.entries[root.at].kind == EntryKind.slider && (event.text == Key.Home || event.text == Key.End) {
+                root.asks-level(event.text == Key.End ? 1 : 0);
             } else if event.text == Key.Home {
                 root.move(root.usable(0, 1));
             } else if event.text == Key.End {
@@ -355,7 +366,7 @@ export component PopMenu inherits Rectangle {
         }
 
         Mark {
-            x: Space.small + Sizes.line;
+            x: Space.small * App.part + Sizes.line;
             y: root.mark-y;
             width: root.wide - 2 * self.x;
             height: root.mark-height;
@@ -363,7 +374,7 @@ export component PopMenu inherits Rectangle {
             background: root.entries[root.at].bad
                 ? Colours.shade(Colours.bad-veil-shades, false, root.pressed)
                 : Colours.shade(Colours.high-shades, false, root.pressed);
-            border-radius: Sizes.list-row-corner;
+            border-radius: Sizes.list-row-corner * App.part;
         }
 
         Rows {

@@ -1,6 +1,6 @@
 // What the stage says while nothing plays on it: who is live before I go in, the queue, the seat that's held for me, and
 // that nobody shares. It has no panel: the squares of the stream, or the cloth, make room for it.
-import { App, Button, ButtonKind, CalmAround, Colours, FadesIn, Icon, Icons, Logo, Motion, Problem, Space, Type, Words } from "@design";
+import { App, Button, ButtonKind, CalmAround, Colours, FadesIn, Hint, HintAt, Icon, Icons, Logo, Motion, Problem, Sizes, Space, Type, Words } from "@design";
 import { ShareButton, Sharing, SharingStand } from "../sharing.slint";
 import { HeldRing, LiveFaces, QueueLine } from "marks.slint";
 import { RoomSizes, StageSays, Watching } from "watching.slint";
@@ -22,14 +22,18 @@ component Changes inherits Rectangle {
         }
         root.on-other = !root.on-other;
     }
-    // It has the size of what it says now.
-    preferred-width: root.on-other ? second.preferred-width : first.preferred-width;
+    // It has the size of what it says now, and ends in "…" where there's no more room.
+    in property <length> most;
+    preferred-width: min(root.most, root.on-other ? second.preferred-width : first.preferred-width);
     height: (root.title ? RoomSizes.says-title : RoomSizes.says-line) * root.part;
     accessible-role: AccessibleRole.text;
     accessible-label: root.text;
     accessible-live-region: polite;
     first := Words {
-        width: self.preferred-width;
+        x: (root.width - self.width) / 2;
+        width: min(self.preferred-width + Sizes.line, root.most);
+        horizontal-alignment: center;
+        overflow: elide;
         height: 100%;
         y: root.on-other ? RoomSizes.says-rises * root.part : 0px;
         opacity: root.on-other ? 0 : 1;
@@ -38,7 +42,10 @@ component Changes inherits Rectangle {
         style: Type.sized(root.title ? Type.stage-title : Type.stage-line, root.part);
     }
     second := Words {
-        width: self.preferred-width;
+        x: (root.width - self.width) / 2;
+        width: min(self.preferred-width + Sizes.line, root.most);
+        horizontal-alignment: center;
+        overflow: elide;
         height: 100%;
         y: root.on-other ? 0px : RoomSizes.says-rises * root.part;
         opacity: root.on-other ? 1 : 0;
@@ -46,12 +53,57 @@ component Changes inherits Rectangle {
         text: root.other;
         style: Type.sized(root.title ? Type.stage-title : Type.stage-line, root.part);
     }
+    // One that's cut says itself whole, as a long name does.
+    private property <bool> cut: (root.on-other ? second.preferred-width : first.preferred-width) > root.most;
+    over := TouchArea { enabled: root.cut; }
+    Hint { name: root.cut ? root.text : ""; at: HintAt.whole; near: over.has-hover; }
 }
 
 component StageButton inherits Button {
     style: Type.sized(Type.button-big, App.part);
     height: RoomSizes.says-button * App.part;
     side: RoomSizes.says-button-side * App.part;
+}
+
+// Joining that takes long can be taken back. Its place opens beside the button that says so.
+component Cancel inherits Rectangle {
+    in property <bool> on;
+    private property <bool> late;
+    private property <float> open: root.on && root.late ? 1 : 0;
+    animate open { duration: Motion.arrive; easing: ease-out; }
+    preferred-width: root.open * (button.preferred-width + RoomSizes.says-gap * App.part);
+    horizontal-stretch: 0;
+    visible: root.open > 0;
+    opacity: root.open;
+    clip: root.open < 1;
+    private property <bool> ready;
+    callback cancelled();
+    changed on => {
+        root.late = false;
+        root.ready = false;
+    }
+    Timer {
+        running: root.late && !root.ready;
+        interval: RoomSizes.says-cancel-waits;
+        triggered => { root.ready = true; }
+    }
+    Timer {
+        running: root.on && !root.late;
+        interval: RoomSizes.says-cancel-after;
+        triggered => { root.late = true; }
+    }
+    button := StageButton {
+        x: 0;
+        width: self.preferred-width;
+        text: @tr("Cancel");
+        off: !root.on;
+        clicked => {
+            if root.ready {
+                root.cancelled();
+                Watching.take-back();
+            }
+        }
+    }
 }
 
 component Mark inherits FadesIn {
@@ -96,10 +148,14 @@ export component StageWords inherits Rectangle {
     init => { root.follow(); }
     changed now => { root.follow(); }
     changed who-now => { root.follow(); }
+    private property <length> most: root.width - 2 * RoomSizes.says-side * root.part;
     private property <length> wide: inside.preferred-width;
     private property <length> tall: inside.preferred-height;
     changed wide => { root.measure(); }
     changed tall => { root.measure(); }
+    // On a screen with another scale the words are as big as before here, and not in the screen's points.
+    private property <float> scale: 1px / 1phx; // own value: how many of the screen's points one is
+    changed scale => { root.measure(); }
     function measure() {
         Watching.said(root.on ? root.wide : 0px, root.on ? root.tall : 0px);
     }
@@ -153,6 +209,7 @@ export component StageWords inherits Rectangle {
         HorizontalLayout {
             alignment: center;
             Changes {
+                most: root.most;
                 title: true;
                 text: root.says == StageSays.live ? (root.many ? @tr("{} are live", root.who) : @tr("{} is live", root.who))
                     : root.asleep ? @tr("No one is sharing")
@@ -164,32 +221,46 @@ export component StageWords inherits Rectangle {
         HorizontalLayout {
             alignment: center;
             Changes {
+                most: root.most;
                 text: root.says == StageSays.live ? @tr("Join the room to watch")
                     : root.says == StageSays.start ? @tr("Share a screen to start")
                     : root.says == StageSays.empty ? (root.who == "" ? @tr("No one is in the room") : root.many ? @tr("{} are in the room", root.who) : @tr("{} is in the room", root.who))
                     : root.says == StageSays.full ? root.queue
                     : root.says == StageSays.waiting ? @tr("A seat is offered when one becomes available")
-                    : root.says == StageSays.offered ? @tr("If you don’t join in time, it goes to the next person") : root.how-many;
+                    : root.says == StageSays.offered ? @tr("If you don't join in time, it goes to the next person") : root.how-many;
             }
         }
-        if Watching.refused != "": Problem { text: Watching.refused; }
-        HorizontalLayout {
-            alignment: center;
-            padding-top: RoomSizes.says-buttons * root.part;
-            spacing: RoomSizes.says-gap * root.part;
-            if root.says == StageSays.live || root.says == StageSays.empty || root.says == StageSays.count: StageButton { text: root.trying ? @tr("Joining") : @tr("Join room"); off: root.trying || !root.on; kind: ButtonKind.main; clicked => { Watching.enter(); } }
-            if root.says == StageSays.full: StageButton { text: root.trying ? @tr("Joining") : @tr("Join queue"); off: root.trying || !root.on; kind: ButtonKind.main; clicked => { Watching.enter(); } }
-            if root.says == StageSays.waiting: StageButton { text: @tr("Leave queue"); off: !root.on; clicked => { Watching.go-out(); } }
-            if root.says == StageSays.offered: StageButton { text: @tr("Decline"); off: !root.on; clicked => { Watching.go-out(); } }
-            if root.says == StageSays.offered: StageButton { text: @tr("Join room"); off: !root.on; kind: ButtonKind.main; clicked => { Watching.accept(); } }
-            if root.says == StageSays.start: ShareButton {
-                style: Type.sized(Type.button-big, App.part);
-                height: RoomSizes.says-button * App.part;
-                side: RoomSizes.says-button-side * App.part + self.mark-space / 2;
-                text: Sharing.stand == SharingStand.starting ? @tr("Starting") : @tr("Share screen");
-                kind: ButtonKind.main;
-                mark-space: (RoomSizes.says-icon + Space.small) * root.part;
-                Icon { x: parent.mark-x; shape: Icons.share-screen; size: RoomSizes.says-icon * root.part; color: Colours.ink; }
+        VerticalLayout {
+            Problem { text: Watching.refused; under: RoomSizes.says-gap * root.part; }
+            HorizontalLayout {
+                alignment: center;
+                padding-top: RoomSizes.says-buttons * root.part;
+                spacing: RoomSizes.says-gap * root.part;
+                if root.says == StageSays.live || root.says == StageSays.empty || root.says == StageSays.count || root.says == StageSays.full: HorizontalLayout {
+                    private property <bool> cancelled;
+                    private property <bool> trying: root.trying;
+                    // It goes with what it was for, and the keyboard goes to the button that begins it again.
+                    changed trying => {
+                        if !self.trying && self.cancelled {
+                            join.focus();
+                        }
+                        self.cancelled = false;
+                    }
+                    Cancel { on: root.trying && root.on; cancelled => { parent.cancelled = true; } }
+                    join := StageButton { text: root.trying ? @tr("Joining") : root.says == StageSays.full ? @tr("Join queue") : @tr("Join room"); off: root.trying || !root.on; kind: ButtonKind.main; clicked => { Watching.enter(); } }
+                }
+                if root.says == StageSays.waiting: StageButton { text: @tr("Leave queue"); off: !root.on; clicked => { Watching.go-out(); } }
+                if root.says == StageSays.offered: StageButton { text: @tr("Decline"); off: !root.on; clicked => { Watching.go-out(); } }
+                if root.says == StageSays.offered: StageButton { text: root.trying ? @tr("Joining") : @tr("Join room"); off: root.trying || !root.on; kind: ButtonKind.main; clicked => { Watching.accept(); } }
+                if root.says == StageSays.start: ShareButton {
+                    style: Type.sized(Type.button-big, App.part);
+                    height: RoomSizes.says-button * App.part;
+                    side: RoomSizes.says-button-side * App.part + self.mark-space / 2;
+                    text: Sharing.stand == SharingStand.starting ? @tr("Starting") : @tr("Share my screen");
+                    kind: ButtonKind.main;
+                    mark-space: (RoomSizes.says-icon + Space.small) * root.part;
+                    Icon { x: parent.mark-x; shape: Icons.share-screen; size: RoomSizes.says-icon * root.part; color: Colours.ink; }
+                }
             }
         }
     }

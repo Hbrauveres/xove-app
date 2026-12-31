@@ -7,10 +7,13 @@ export component Words {
     in property <brush> color: Colours.text;
     in property <TextOverflow> overflow;
     in property <TextHorizontalAlignment> horizontal-alignment;
+    // Only the first line of words that may have more: people write those.
+    in property <bool> one-line;
+    private property <length> line: ceil((inner.font-metrics.ascent - inner.font-metrics.descent) / 1px) * 1px;
     preferred-width: inner.preferred-width;
-    preferred-height: inner.preferred-height;
+    preferred-height: root.one-line ? root.line : inner.preferred-height;
     min-width: root.overflow == TextOverflow.elide ? 0px : inner.preferred-width;
-    min-height: inner.preferred-height;
+    min-height: root.one-line ? root.line : inner.preferred-height;
 
     // The silence has to be on the text itself: set on this component, Slint would still list it, with no kind.
     inner := Text {
@@ -26,6 +29,23 @@ export component Words {
         overflow: root.overflow;
         horizontal-alignment: root.horizontal-alignment;
         vertical-alignment: center;
+        accessible-role: none;
+    }
+}
+
+// The same, going on to another line instead of ending in "…".
+export component WrappedWords inherits VerticalLayout {
+    in property <string> text;
+    in property <TextStyle> style: Type.text;
+    in property <brush> color: Colours.text;
+    Text {
+        text: root.text;
+        wrap: word-wrap;
+        font-family: root.style.family;
+        font-size: root.style.size;
+        font-weight: root.style.weight;
+        letter-spacing: root.style.spacing;
+        color: root.color;
         accessible-role: none;
     }
 }

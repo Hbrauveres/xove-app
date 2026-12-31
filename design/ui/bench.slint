@@ -1,5 +1,5 @@
 // The window the tests use: one of each piece that can be used, in reading order, then the same ones off.
-import {
+import { RecentPicture, NetworkPick, LongName, Loading, Hinting,
     ColourDot, ColourRow, Crop, Opens, Slider, Tabs, Above, Backdrop, Button, ButtonKind, Check, Choice, Column, ColumnButton, ColumnCode, ColumnFoot, ColumnPerson, ColumnWords, Dialog, Dismiss, Dropdown, EntryKind, Field, FillsScreen, IconButton, Icons, Logo, MarkMood, NumberField, Pick,
     Pill, Place, PopMenu, Scene, SceneBanner, SceneMark, Suggestion, Tag, TitleBar, Toggle, Typing, WindowButton
 } from "design.slint";
@@ -56,6 +56,7 @@ export component Sleeping inherits Window {
 
 // The top of a window, over a field, a menu's button and a dialog, for what F11, Escape and the bar's buttons do.
 export component Topped inherits Window {
+    out property <string> hinted: Hinting.on ? Hinting.name : "";
     callback did(what: string);
     in-out property <bool> filled;
     in property <bool> arrows;
@@ -120,7 +121,7 @@ export component Columned inherits Window {
 
     column := Column {
         in-use: root.in-use;
-        face-initials: "HU";
+        face-initials: "H";
         ColumnWords { title: "Ask to join"; text: "An admin will review your request."; }
         for line in root.lines: ColumnButton { text: "Button " + (line + 1); clicked => { root.did(self.text); } }
         Field { name: "Note"; }
@@ -205,6 +206,7 @@ export component Placing inherits Window {
 
 // What a banner's colours are changed with.
 export component Colouring inherits Window {
+    out property <string> hinted: Hinting.on ? Hinting.name : "";
     callback did(what: string);
     in-out property <float> hue: 210;
     in-out property <float> saturation: 0.5;
@@ -272,6 +274,7 @@ export component Colouring inherits Window {
 
 // The bar on the left, with Home beside it.
 export component Roomed inherits Window {
+    callback bar-settled();
     callback did(what: string);
     in property <[RailRoom]> rooms;
     in property <string> open;
@@ -285,13 +288,14 @@ export component Roomed inherits Window {
     preferred-width: 1280px;
     preferred-height: 720px;
     rail := Rail {
+        settled => { root.bar-settled(); }
         x: 0;
         rooms: root.rooms;
         open: root.open;
         in-room: root.in-room;
         admin: root.admin;
         me: "Hugo";
-        my-initials: "HU";
+        my-initials: "H";
         my-code: "#CZ7ZYB3S";
         home => { root.did("home"); }
         chosen(code) => { root.did("open " + code); }
@@ -335,6 +339,10 @@ export component Kit inherits Window {
     out property <float> toggle-seen: toggle.opacity;
     out property <float> tag-seen: tag.opacity;
     out property <float> button-seen: button.opacity;
+    in property <string> person: "Rafa";
+    in property <bool> waits;
+    // What shows by the button the mouse or the keyboard is on.
+    out property <string> hinted: Hinting.on ? Hinting.name : "";
     in-out property <string> code <=> boxes.code;
     preferred-width: 1280px;
     preferred-height: 720px;
@@ -350,7 +358,7 @@ export component Kit inherits Window {
     }
     Tabs { x: 20px; y: 80px; name: "Settings"; options: root.parts; chosen: root.part; off: root.off; asks(index) => { root.part = index; root.did("part " + index); } }
     line := Slider { x: 20px; y: 140px; width: 200px; name: "Volume"; value: root.level; step: 0.1; off: root.off; asks(value) => { root.level = value; root.did("level"); } }
-    button := Button { x: 20px; y: 180px; text: "Save"; off: root.off; clicked => { root.did("save"); } }
+    button := Button { x: 20px; y: 180px; text: "Save"; off: root.off; why: "Waiting for the room"; clicked => { root.did("save"); } }
     toggle := Toggle { x: 120px; y: 180px; name: "Tray"; off: root.off; }
     tag := Tag { x: 220px; y: 180px; text: "party"; off: root.off; }
     boxes := CodeBoxes { x: 20px; y: 240px; width: 420px; name: "Room code"; }
@@ -374,6 +382,14 @@ export component Kit inherits Window {
         Opens { on: root.why != ""; Rectangle { height: 40px; } }
         after-ready := Rectangle { height: 20px; }
     }
+    LongName { x: 20px; y: 440px; width: 400px; height: 20px; text: root.person; alone: true; accessible-role: text; accessible-label: "Name"; }
+    LongName { x: 20px; y: 470px; width: 60px; height: 20px; text: root.person; alone: true; whole-place: true; accessible-role: text; accessible-label: "Name with less room"; }
+    Choice { x: 20px; y: 510px; name: "Favor"; options: [{ text: "Smooth", about: "For motion" }, { text: "Sharp", about: "For text" }]; }
+    NetworkPick { x: 20px; y: 570px; text: "Steam"; off: root.off; why: "Already added"; }
+    RecentPicture { x: 320px; y: 570px; name: "Add a new picture"; adds: true; }
+    Loading { x: 500px; y: 440px; width: 200px; waits: root.waits; }
+    // At the window's edge, where its name has less room than it needs.
+    IconButton { x: 1244px; y: 600px; name: "Chat tools"; icon: Icons.tiles; clicked => { root.did("tools"); } }
     dialog := Dialog { title: root.asks; action: "Delete room"; confirmed => { root.did("deleted"); } cancelled => { root.did("cancelled"); } }
 
     Above { }

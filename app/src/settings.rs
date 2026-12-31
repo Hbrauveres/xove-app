@@ -1,6 +1,7 @@
 //! What a person chose about the window, on this PC, in a small file beside the one with its place.
 use crate::{AppWindow, RoomSizes, Scene, Watching, place};
 use serde::{Deserialize, Serialize};
+use serde_json::{Map, Value};
 use slint::{ComponentHandle, Global};
 use std::{
     cell::Cell,
@@ -25,6 +26,8 @@ struct Settings {
     corner_size: u8,
     /// Where it is, in thousandths of the way there is to the right and down.
     corner_at: [u16; 2],
+    /// How tall the streams come at most: 1080, 720, or 0 for the best that the connection keeps up with.
+    stream_quality: u16,
 }
 
 impl Default for Settings {
@@ -36,15 +39,23 @@ impl Default for Settings {
             people_folded: false,
             corner_size: 24,
             corner_at: [1000, 0],
+            stream_quality: 0,
         }
     }
 }
 
+/// A choice that can't be read is as if it was never made, and the others stay.
 fn read(file: &Path) -> Settings {
-    fs::read(file)
-        .ok()
-        .and_then(|bytes| serde_json::from_slice(&bytes).ok())
-        .unwrap_or_default()
+    let written = fs::read(file).ok();
+    let written = written.and_then(|bytes| serde_json::from_slice::<Map<String, Value>>(&bytes).ok());
+    let mut good = Map::new();
+    for (name, value) in written.unwrap_or_default() {
+        let one = Map::from_iter([(name.clone(), value.clone())]);
+        if serde_json::from_value::<Settings>(one.into()).is_ok() {
+            good.insert(name, value);
+        }
+    }
+    serde_json::from_value(good.into()).unwrap_or_default()
 }
 
 /// The window as the file says, and the file as the person changes it.
@@ -65,6 +76,12 @@ pub fn follow(window: &AppWindow, file: Option<PathBuf>) {
         .map(|part| f32::from(part.min(1000)) / 1000.0);
     watching.set_corner_across(across);
     watching.set_corner_down(down);
+    let quality = match settings.get().stream_quality {
+        0 => "auto".to_string(),
+        tall => tall.to_string(),
+    };
+    watching.set_quality(quality.as_str().into());
+    watching.invoke_set_quality(quality.into());
     let write = move |settings: Settings| {
         if let Err(error) = place::write(&file, &settings) {
             eprintln!("The settings weren't saved: {error}");
@@ -89,6 +106,7 @@ pub fn follow(window: &AppWindow, file: Option<PathBuf>) {
             corner_size: (watching.get_corner_size() * 100.0).round() as u8,
             corner_at: [watching.get_corner_across(), watching.get_corner_down()]
                 .map(|part| (part * 1000.0).round() as u16),
+            stream_quality: watching.get_quality().parse().unwrap_or(0),
             ..settings.get()
         });
         write(settings.get());
@@ -130,11 +148,14 @@ mod tests {
         watching.set_corner_size(0.4);
         watching.set_corner_across(0.25);
         watching.set_corner_down(0.75);
+        assert_eq!(watching.get_quality(), "auto");
+        watching.set_quality("720".into());
         watching.invoke_kept();
         window.invoke_set_mouse_effect(true);
         let (window, on) = follows(&file);
         let watching = Watching::get(&window);
         assert!(on && !watching.get_glow() && watching.get_folded());
+        assert_eq!(watching.get_quality(), "720");
         assert_eq!(
             (watching.get_corner_size(), watching.get_glow_level()),
             (0.4, 0.8)

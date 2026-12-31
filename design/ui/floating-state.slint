@@ -1,0 +1,14 @@
+// What the things that float over a window know about each other. There's one of these for each window.
+export global Floating {
+    // The window's size, so a menu knows where it fits. `Above` keeps it.
+    in-out property <length> width;
+    in-out property <length> height;
+    in-out property <bool> menu-open;
+    in-out property <bool> dialog-open;
+    // Counts up to ask the open menu to close.
+    in-out property <int> close-menu;
+    // The first field to appear in the dialog that's opening takes the keyboard.
+    in-out property <bool> field-starts;
+    // Whether anything was typed since the dialog opened.
+    in-out property <bool> typed;
+}

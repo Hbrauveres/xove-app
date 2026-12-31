@@ -1,7 +1,8 @@
 import { Colours, Motion, Shades, Sizes, Space, Type } from "tokens.slint";
 import { App } from "app.slint";
-import { FaceSize, RoomTile } from "faces.slint";
+import { FaceSize, Initials } from "faces.slint";
 import { Drawing } from "icon.slint";
+import { Hint } from "hint.slint";
 import { Icons } from "icons.slint";
 import { Entry, PopMenu } from "menu.slint";
 import { FadesIn } from "motion.slint";
@@ -122,6 +123,7 @@ component Cog inherits Rectangle {
         color: root.lit ? Colours.text : Colours.text-mid;
     }
 
+    Hint { name: @tr("Settings"); near: press.near; pressed: press.pressed; }
     press := Press {
         ring-gap: -2 * Sizes.ring;
         done => { menu.open(); }
@@ -165,6 +167,7 @@ component Arrow inherits Rectangle {
         animate opacity { duration: Motion.touch; }
     }
 
+    Hint { name: root.accessible-label; near: press.near; pressed: press.pressed; }
     press := Press {
         off: root.off;
         ring-gap: -2 * Sizes.ring;
@@ -202,7 +205,7 @@ export component TitleBar inherits Rectangle {
         spacing: Space.snug;
         if root.tile != "" || root.tile-picture.width > 0: VerticalLayout {
             alignment: center;
-            RoomTile { name: root.where; initials: root.tile; picture: root.tile-picture; size: FaceSize.tiny; }
+            Initials { square: true; initials: root.tile; picture: root.tile-picture; size: FaceSize.tiny; }
         }
         Words { text: root.where; style: Type.title-where; color: Colours.logo; overflow: elide; accessible-role: AccessibleRole.text; accessible-label: root.where; }
     }
@@ -226,9 +229,9 @@ export component TitleBar inherits Rectangle {
         }
         for button in [WindowButton.minimize, WindowButton.maximize, WindowButton.close]: BarButton {
             button: button;
-            name: button == WindowButton.minimize ? @tr("Minimize")
-                : button == WindowButton.close ? @tr("Close")
-                : root.maximized ? @tr("Restore") : @tr("Maximize");
+            name: button == WindowButton.minimize ? @tr("Minimize window")
+                : button == WindowButton.close ? @tr("Close window")
+                : root.maximized ? @tr("Restore window") : @tr("Maximize window");
             maximized: root.maximized;
             pointed: root.pointed == button;
             pressed: root.pointed == button && root.pressed;
@@ -241,12 +244,17 @@ export component TitleBar inherits Rectangle {
 // floats keeps every key to itself.
 export component FillsScreen inherits FocusScope {
     in-out property <bool> on;
+    // Something is open that Escape closes first. `key` hears it.
+    in property <bool> holds;
+    // The keys a window adds to Escape.
+    callback key(event: KeyEvent) -> EventResult;
+    key(event) => { reject }
     key-pressed(event) => {
-        if event.text == Key.Escape && root.on {
+        if event.text == Key.Escape && root.on && !root.holds {
             root.on = false;
             return accept;
         }
-        reject
+        root.key(event)
     }
     @children
 }

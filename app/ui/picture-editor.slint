@@ -1,6 +1,6 @@
 // Placing a person's picture: the photo in the circle over their banner, its zoom, the ones used before, and another file.
 import { Person } from "person.slint";
-import { ButtonKind, Colours, ColumnProblem, ColumnTool, Crop, Icon, IconButton, IconButtonKind, Icons, Placed, RecentPicture, Scene, Sizes, Slider, Space, Type, Words } from "@design";
+import { ButtonKind, Colours, ColumnProblem, ColumnTool, Crop, Icon, IconButton, IconButtonKind, Icons, Motion, Placed, RecentPicture, Scene, Sizes, Slider, Space, Type, Words } from "@design";
 
 export struct RecentPhoto { picture: image, chosen: bool }
 
@@ -58,7 +58,7 @@ export component PlacePicture inherits VerticalLayout {
             wanted => { PictureEditor.choose(); }
         }
         hint := Words {
-            text: root.filled ? @tr("Click and drag to adjust") : @tr("PNG or JPEG, up to 5 MB");
+            text: root.filled ? @tr("Click and drag to adjust") : @tr("PNG, JPEG or WebP, up to 5 MB");
             style: Type.sized(Type.column-text, root.part);
             color: Colours.text-mid;
             accessible-role: AccessibleRole.text;
@@ -93,6 +93,7 @@ export component PlacePicture inherits VerticalLayout {
             VerticalLayout {
                 alignment: center;
                 Slider {
+                    part: Scene.part;
                     name: @tr("Zoom");
                     value: PictureEditor.zoom;
                     least: 1;
@@ -114,6 +115,9 @@ export component PlacePicture inherits VerticalLayout {
             Words {
                 width: Sizes.column-percent * root.part;
                 text: round(PictureEditor.zoom * 100) + "%";
+                // With the slider it's of.
+                opacity: !root.free || !root.filled || PictureEditor.most <= 1 ? Sizes.off : 1;
+                animate opacity { duration: Motion.touch; }
                 style: Type.sized(Type.column-percent, root.part);
                 horizontal-alignment: right;
             }
@@ -176,7 +180,7 @@ export component PlacePicture inherits VerticalLayout {
                     clicked => { PictureEditor.cancel(); }
                 }
                 ColumnTool {
-                    text: PictureEditor.saving ? @tr("Saving") : @tr("Save");
+                    text: @tr("Save"); doing: @tr("Saving"); busy: PictureEditor.saving;
                     kind: ButtonKind.main;
                     off: !root.free || !PictureEditor.changed-it;
                     clicked => { PictureEditor.save(); }

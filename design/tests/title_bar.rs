@@ -72,9 +72,9 @@ impl Open {
 fn its_buttons_answer_the_mouse_the_keyboard_and_a_screen_reader() {
     let open = Open::new();
     for (name, does) in [
-        ("Minimize", "minimize"),
-        ("Maximize", "maximize"),
-        ("Close", "close"),
+        ("Minimize window", "minimize"),
+        ("Maximize window", "maximize"),
+        ("Close window", "close"),
     ] {
         let button = open.piece(name);
         assert_eq!(button.accessible_role(), Some(AccessibleRole::Button));
@@ -104,7 +104,11 @@ fn its_buttons_answer_the_mouse_the_keyboard_and_a_screen_reader() {
 #[test]
 fn they_are_at_the_right_edge_as_big_as_windows_own() {
     let open = Open::new();
-    for (name, x) in [("Minimize", 1142.0), ("Maximize", 1188.0), ("Close", 1234.0)] {
+    for (name, x) in [
+        ("Minimize window", 1142.0),
+        ("Maximize window", 1188.0),
+        ("Close window", 1234.0),
+    ] {
         let button = open.piece(name);
         let (at, size) = (button.absolute_position(), button.size());
         assert_eq!(
@@ -114,8 +118,8 @@ fn they_are_at_the_right_edge_as_big_as_windows_own() {
         );
     }
     open.window.set_large(true);
-    assert!(open.all("Maximize").is_empty());
-    open.click("Restore");
+    assert!(open.all("Maximize window").is_empty());
+    open.click("Restore window");
     assert_eq!(open.did(), ["maximize"]);
 }
 
@@ -125,8 +129,10 @@ fn where_the_person_is_stays_in_the_middle_however_long() {
     open.window.set_tile("So".into());
     for name in ["Sofá", &"A very long name ".repeat(20)] {
         open.window.set_where(name.into());
-        // The tile has the room's name too.
-        let pieces = open.all(name);
+        // The name is heard once: the tile beside it is only seen.
+        let mut pieces = open.all(name);
+        assert_eq!(pieces.len(), 1);
+        pieces.extend(ElementHandle::find_by_element_type_name(&open.window, "Initials"));
         assert_eq!(pieces.len(), 2);
         let left = pieces
             .iter()
@@ -221,4 +227,20 @@ fn its_arrows_are_at_the_left_and_only_answer_when_theres_somewhere_to_go() {
     open.click("Forward");
     assert_eq!(open.did(), ["back"]);
     assert_eq!(open.piece("Forward").accessible_enabled(), Some(false));
+}
+
+#[test]
+fn its_buttons_with_only_a_picture_say_their_names() {
+    let open = Open::new();
+    open.window.set_arrows(true);
+    open.window.set_can_go_back(true);
+    open.window.set_has_settings(true);
+    // Forward is off, and still says what it is.
+    for name in ["Back", "Forward", "Settings"] {
+        let (at, size) = (open.piece(name).absolute_position(), open.piece(name).size());
+        let position = LogicalPosition::new(at.x + size.width / 2.0, at.y + size.height / 2.0);
+        open.send(WindowEvent::PointerMoved { position });
+        mock_elapsed_time(Duration::from_millis(600));
+        assert_eq!(open.window.get_hinted(), name);
+    }
 }

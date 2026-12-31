@@ -11,7 +11,7 @@ use xove_core::status::Video;
 fn of(wide: f32, tall: f32) -> AppWindow {
     let window = window();
     window.set_me("Hugo".into());
-    window.set_my_initials("HU".into());
+    window.set_my_initials(crate::person::initials("Hugo").into());
     window.set_rooms(ModelRc::new(VecModel::from(vec![RailRoom {
         code: "SOFA".into(),
         name: "Sofá".into(),
@@ -40,7 +40,6 @@ fn piece(window: &AppWindow, name: &str) -> ElementHandle {
 }
 
 #[test]
-#[ignore = "to fix: DESIGN-F1"]
 fn a_slider_is_as_big_as_the_buttons_beside_it_at_the_smallest_window() {
     let window = of(1280.0, 720.0);
     press(&window, "Create a room");
@@ -52,7 +51,6 @@ fn a_slider_is_as_big_as_the_buttons_beside_it_at_the_smallest_window() {
 }
 
 #[test]
-#[ignore = "to fix: DESIGN-F17"]
 fn no_two_buttons_of_home_have_the_same_spoken_name() {
     let window = of(1280.0, 720.0);
     let ask = |id: &str, name: &str| HomeAsk {
@@ -114,7 +112,7 @@ fn the_buttons_of_a_page_grow_with_the_window_as_its_words_do() {
 fn a_video_that_cant_be_reached_is_said_without_the_programs_own_error() {
     let window = of(1280.0, 720.0);
     let why = "signal failure: ws failure: HTTP error: 503";
-    crate::room::say_video(&window, &Video::NotReached(why.into()));
+    crate::room::say_video(&window, None, &Video::NotReached(why.into()));
     let said = Watching::get(&window).get_problem();
     assert!(!said.is_empty() && !said.contains("signal failure"), "{said}");
 }

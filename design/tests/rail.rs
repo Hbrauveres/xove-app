@@ -176,6 +176,45 @@ fn the_name_beside_the_bar_follows_the_room_and_goes_with_it() {
 }
 
 #[test]
+fn a_room_that_leaves_loses_its_name_and_its_light_and_the_next_one_under_the_mouse_says_its_own() {
+    let open = Open::with(vec![room("Games"), room("Sofa"), room("Tea")]);
+    let settled = Rc::new(RefCell::new(0));
+    let count = settled.clone();
+    open.window.on_bar_settled(move || *count.borrow_mut() += 1);
+    open.window.set_open("GAMES".into());
+    open.click(&open.piece("Sofa"));
+    let sofa = open.piece("Sofa").absolute_position();
+    assert_eq!(open.window.get_hint(), "Sofa");
+    open.did.borrow_mut().clear();
+    let rooms = open.window.get_rooms();
+    let leaves = RailRoom {
+        leaves: true,
+        ..room("Sofa")
+    };
+    rooms.set_row_data(1, leaves);
+    open.settle();
+    assert_eq!(open.window.get_hint(), "", "nothing speaks for one that's gone");
+    assert_eq!(open.piece("Sofa").accessible_enabled(), Some(false));
+    open.click(&open.piece("Sofa"));
+    open.key(Key::Return);
+    assert!(open.did.borrow().is_empty(), "{:?}", open.did.borrow());
+    assert_eq!(open.piece("Games").accessible_checked(), Some(true));
+    let rooms = rooms.as_any().downcast_ref::<VecModel<RailRoom>>().unwrap();
+    rooms.remove(1);
+    open.settle();
+    assert_eq!(open.top("Tea"), sofa.y);
+    open.settle();
+    assert_eq!(
+        *settled.borrow(),
+        1,
+        "whoever knows where the mouse is says it again"
+    );
+    let position = LogicalPosition::new(sofa.x + 10.0, sofa.y + 10.0);
+    open.send(WindowEvent::PointerMoved { position });
+    assert_eq!(open.window.get_hint(), "Tea");
+}
+
+#[test]
 fn my_face_has_the_way_out() {
     let open = Open::with(vec![]);
     open.click(&open.piece("Hugo"));
@@ -230,14 +269,14 @@ fn home_puts_each_room_in_the_part_that_says_what_happens_in_it() {
         ..room("Games")
     };
     let open = Open::with(vec![room("Sofa"), games(3, true)]);
-    let parts = || ["Live now", "Hanging around", "Offline"].map(|part| open.there(part));
+    let parts = || ["Live Now", "Hanging Around", "Offline"].map(|part| open.there(part));
     assert_eq!(parts(), [true, false, true]);
-    assert!(open.top("Live now") < open.top("Open Games"));
+    assert!(open.top("Live Now") < open.top("Open Games"));
     assert!(open.top("Open Games") < open.top("Offline"));
     assert!(open.top("Offline") < open.top("Open Sofa"));
     let who = |name| open.piece(name).accessible_description().unwrap();
     assert_eq!(who("Open Games"), "Someone is live. 3 people are here");
-    assert_eq!(who("Open Sofa"), "Nobody is here");
+    assert_eq!(who("Open Sofa"), "No one is here");
 
     // The stream ends, and then everyone leaves.
     open.window.get_rooms().set_row_data(1, games(3, false));
@@ -502,7 +541,7 @@ fn the_neon_blinks_on_and_goes_out_little_by_little() {
 #[test]
 fn whoever_asks_to_join_is_let_in_or_not_from_home() {
     let open = Open::with(vec![room("Sofa")]);
-    assert!(open.there("Nothing new") && !open.there("Waiting for you"));
+    assert!(open.there("Nothing new") && !open.there("Waiting for You"));
     let ask = HomeAsk {
         id: "7".into(),
         name: "Marina".into(),
@@ -512,8 +551,8 @@ fn whoever_asks_to_join_is_let_in_or_not_from_home() {
     open.window.set_asks(ModelRc::new(VecModel::from(vec![ask])));
     open.settle();
     assert!(open.there("Marina asks to join Sofa") && !open.there("Nothing new"));
-    open.click(&open.piece("Let in"));
-    open.click(&open.piece("Decline"));
+    open.click(&open.piece("Let in Marina"));
+    open.click(&open.piece("Decline Marina"));
     open.click(&open.piece("Enter a room code"));
     assert_eq!(*open.did.borrow(), ["let in 7", "decline 7", "enter a code"]);
 }
@@ -521,7 +560,7 @@ fn whoever_asks_to_join_is_let_in_or_not_from_home() {
 #[test]
 fn with_no_rooms_home_says_so() {
     let open = Open::with(vec![]);
-    assert!(open.there("No rooms") && !open.there("Your rooms"));
+    assert!(open.there("No Rooms") && !open.there("Rooms"));
     assert!(!open.there("Activity") && !open.there("Offline"));
     assert!(open.there("Create a room") && open.there("Enter a room code"));
 }

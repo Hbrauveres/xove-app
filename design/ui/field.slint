@@ -1,3 +1,4 @@
+import { App } from "app.slint";
 import { Colours, Motion, Shades, Sizes, Space, TextStyle, Type } from "tokens.slint";
 import { Floating } from "floating.slint";
 import { PopMenu } from "menu.slint";
@@ -9,7 +10,7 @@ export component TextMenu inherits PopMenu {
     in property <bool> selected;
     in property <bool> empty;
     name: @tr("Text");
-    wide: Sizes.menu-text;
+    wide: Sizes.menu-text * App.part;
     entries: [
         { id: "cut", text: @tr("Cut"), off: !root.selected },
         { id: "copy", text: @tr("Copy"), off: !root.selected },
@@ -23,12 +24,12 @@ export component TextMenu inherits PopMenu {
 component Writing inherits Rectangle {
     in-out property <string> text <=> input.text;
     in property <string> empty-text;
-    in property <TextStyle> style: Type.field;
+    in property <TextStyle> style: Type.sized(Type.field, App.part);
     in property <InputType> takes;
     in property <bool> centred;
     in property <length> end-space;
     in property <Shades> shades: Colours.raised-shades;
-    in property <length> side: Sizes.field-side;
+    in property <length> side: Sizes.field-side * App.part;
     // As many lines as it takes, from this far under the top. What doesn't fit scrolls inside it.
     in property <bool> long;
     in property <length> top;
@@ -43,10 +44,12 @@ component Writing inherits Rectangle {
     callback key(event: KeyEvent) -> EventResult;
     key(event) => { reject }
 
-    height: Sizes.field;
+    height: Sizes.field * App.part;
     opacity: root.off ? Sizes.off : 1;
-    border-radius: Sizes.field-corner;
+    border-radius: Sizes.field-corner * App.part;
     border-width: Sizes.line;
+    // Its quieter words light up with it: muted ones are too dim there.
+    out property <color> quiet: root.lit ? Colours.text-mid : Colours.text-muted;
     private property <bool> lit: input.has-focus || (over.has-hover && !root.off) || root.pose == Pose.pointed;
     border-color: root.lit ? Colours.line-lit : Colours.line;
     background: Colours.shade(root.shades, root.lit, root.pose == Pose.pressed);
@@ -126,7 +129,7 @@ component Writing inherits Rectangle {
                 width: 100%;
                 text: root.empty-text;
                 style: root.style;
-                color: Colours.text-muted;
+                color: root.quiet;
                 overflow: elide;
                 horizontal-alignment: root.centred ? TextHorizontalAlignment.center : TextHorizontalAlignment.left;
             }
@@ -176,7 +179,7 @@ component Writing inherits Rectangle {
                 key-pressed(event) => {
                     if event.text == Key.Menu || (event.text == Key.F10 && event.modifiers.shift) {
                         Keyboard.in-use = true;
-                        root.show-menu(Sizes.field-side, root.height);
+                        root.show-menu(Sizes.field-side * App.part, root.height);
                         return accept;
                     }
                     if event.text == Key.Tab || event.text == Key.Backtab {
@@ -206,7 +209,7 @@ export component Field inherits Writing {
     // What a screen reader says of it after its name.
     in property <string> hint-said: root.hint;
 
-    end-space: root.hint == "" ? 0px : hint-words.preferred-width + Space.snug;
+    end-space: root.hint == "" ? 0px : hint-words.preferred-width + Space.snug * App.part;
     accessible-role: text-input;
     accessible-label: root.name;
     accessible-value: root.text;
@@ -222,10 +225,10 @@ export component Field inherits Writing {
     }
 
     hint-words := Words {
-        x: parent.width - self.width - Sizes.field-side;
+        x: parent.width - self.width - Sizes.field-side * App.part;
         text: root.hint;
-        style: Type.small;
-        color: Colours.text-muted;
+        style: Type.sized(Type.small, App.part);
+        color: root.quiet;
     }
 }
 
@@ -261,9 +264,9 @@ export component NumberField inherits Writing {
     init => { root.text = root.value; }
     changed value => { root.text = root.value; }
 
-    width: Sizes.number-field;
+    width: Sizes.number-field * App.part;
     centred: true;
-    style: Type.number;
+    style: Type.sized(Type.number, App.part);
     takes: InputType.number;
     accepted => { root.settle(); }
     left => { root.settle(); }

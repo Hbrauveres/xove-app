@@ -1,0 +1,14 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="-8 -8 50 50">
+  <defs>
+    <path id="frame" d="M25 32.5A7.5 7.5 0 0 0 32.5 25V9A7.5 7.5 0 0 0 25 1.5H9A7.5 7.5 0 0 0 1.5 9V25A7.5 7.5 0 0 0 9 32.5H20.5"/>
+    <path id="logo" d="M1.2 .9H7.1L22.9 23.1H17ZM21.9 .9L13.4 10.7M10.5 14.1L2.6 23.1"/>
+    <filter id="glow" filterUnits="userSpaceOnUse" x="-8" y="-8" width="50" height="50" color-interpolation-filters="sRGB"><feGaussianBlur stdDeviation="1.7"/></filter>
+  </defs>
+  <rect x="1.5" y="1.5" width="31" height="31" rx="7.5" fill="#1c1d20"/>
+  <g fill="none" stroke-linecap="round" stroke-linejoin="round">
+    <g stroke="#c3c7d4" filter="url(#glow)" opacity=".75"><use href="#frame" stroke-width="2.3"/><g transform="translate(7 7) scale(.8333)"><use href="#logo" stroke-width="1.9"/></g></g>
+    <g stroke="#c3c7d4"><use href="#frame" stroke-width="2.3"/><g transform="translate(7 7) scale(.8333)"><use href="#logo" stroke-width="1.9"/></g></g>
+    <use href="#frame" stroke="#e8eaef" stroke-width=".9" opacity=".75"/>
+    <g transform="translate(7 7) scale(.8333)"><use href="#logo" stroke="#f0f1f4" stroke-width=".8"/></g>
+  </g>
+</svg>

@@ -84,11 +84,7 @@ pub fn connect(
 }
 
 /// What the core asks for, and the words of what went wrong.
-fn act(
-    mut to_do: UnboundedReceiver<Do>,
-    window: Weak<AppWindow>,
-    desk: Desk,
-) -> UnboundedReceiver<&'static str> {
+fn act(mut to_do: UnboundedReceiver<Do>, window: Weak<AppWindow>, desk: Desk) -> UnboundedReceiver<String> {
     let (tell, words) = tokio::sync::mpsc::unbounded_channel();
     let doing = async move {
         while let Some(what) = to_do.recv().await {
@@ -111,7 +107,7 @@ fn act(
                     browser::open(&address, move |error| {
                         eprintln!("The browser didn't open: {error}");
                         desk.cancel();
-                        let _ = tell.send("The browser could not be opened");
+                        let _ = tell.send("The browser could not be opened.".into());
                     });
                 }
             }
@@ -121,7 +117,7 @@ fn act(
     words
 }
 
-async fn say(toasts: ToastLine, mut words: UnboundedReceiver<&'static str>, mut news: watch::Receiver<Now>) {
+async fn say(toasts: ToastLine, mut words: UnboundedReceiver<String>, mut news: watch::Receiver<Now>) {
     // It may have ended before this started to look.
     let mut link = Link::Connecting;
     news.mark_changed();
@@ -140,7 +136,7 @@ async fn say(toasts: ToastLine, mut words: UnboundedReceiver<&'static str>, mut 
                     (now.link, now.session_ended)
                 };
                 if now == Link::SignedOut && link != now && ended {
-                    toasts.warning("Your session ended. Sign in again");
+                    toasts.warning("Your session ended. Sign in again.");
                 }
                 link = now;
             }
@@ -148,14 +144,15 @@ async fn say(toasts: ToastLine, mut words: UnboundedReceiver<&'static str>, mut 
     }
 }
 
-pub fn words_for(why: Failed) -> &'static str {
-    match why {
-        Failed::NotCompleted => "Sign-in was not completed",
-        Failed::EmailNotVerified => "This Google account's email is not verified",
-        Failed::TooLate => "Sign-in took too long",
-        Failed::TooManyTries => "Too many tries. Try again in a minute",
-        Failed::NotReached => "No connection. Try again",
-    }
+pub fn words_for(why: Failed) -> String {
+    let words = match why {
+        Failed::NotCompleted => "Sign-in was not completed.",
+        Failed::EmailNotVerified => "This Google account's email is not verified.",
+        Failed::TooLate => "Sign-in took too long.",
+        Failed::TooManyTries(wait) => return crate::join::too_many(wait),
+        Failed::NotReached => "No connection. Try again.",
+    };
+    words.into()
 }
 
 /// The window's toasts, as the pieces' page does with its own.

@@ -231,6 +231,11 @@ impl Screen {
         self.0.feeds.size(which)
     }
 
+    /// It comes in a kind of video that can't be shown here, and nothing of it was.
+    pub fn cant_show(&self, which: &Which) -> bool {
+        self.0.feeds.cant_show(which)
+    }
+
     pub fn keep_still(&self, still: bool) {
         self.0.still.set(still);
     }
@@ -341,6 +346,11 @@ impl Screen {
         if self.0.words.replace(words) != words {
             self.draw_again();
         }
+    }
+
+    #[cfg(test)]
+    pub fn size_of_words(&self) -> Option<[f32; 2]> {
+        self.0.words.get()
     }
 
     fn draw_again(&self) {

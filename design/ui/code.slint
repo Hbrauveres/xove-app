@@ -19,6 +19,8 @@ export global Codes {
 // show what's in it, and each keeps its letter: what's typed takes its place, and what's deleted leaves it empty.
 export component CodeBoxes inherits Rectangle {
     in property <bool> large;
+    // While it's looked up: what comes back is about this one.
+    in property <bool> off;
     in property <string> name;
     // What a screen reader says of it after its name.
     in property <string> hint-said;
@@ -54,13 +56,16 @@ export component CodeBoxes inherits Rectangle {
 
     height: root.large ? Sizes.code-large : Sizes.code;
     forward-focus: input;
+    opacity: root.off ? Sizes.off : 1;
+    animate opacity { duration: Motion.touch; }
 
     accessible-role: text-input;
     accessible-label: root.name;
     accessible-value: Codes.written(input.text);
     accessible-placeholder-text: "XXXX-XXXX";
     accessible-description: root.hint-said;
-    accessible-action-set-value(value) => { root.take("", value, 10000); }
+    accessible-enabled: !root.off;
+    accessible-action-set-value(value) => { if !root.off { root.take("", value, 10000); } }
 
     function take(old: string, new: string, caret: int) {
         let edit = Codes.edited(old, new, caret);
@@ -110,10 +115,11 @@ export component CodeBoxes inherits Rectangle {
         width: parent.width - 2 * self.x;
         height: parent.height - 2 * self.y;
         opacity: 0;
+        read-only: root.off;
         accessible-role: none;
         edited => { root.take(root.before, self.text, self.cursor-position-byte-offset); }
         key-pressed(event) => {
-            if event.text == Key.Menu || (event.text == Key.F10 && event.modifiers.shift) {
+            if !root.off && (event.text == Key.Menu || (event.text == Key.F10 && event.modifiers.shift)) {
                 Keyboard.in-use = true;
                 menu.open-at(root.left-of(root.here), root.height);
                 return accept;
@@ -122,7 +128,7 @@ export component CodeBoxes inherits Rectangle {
                 Keyboard.in-use = true;
             }
             // In a box with a letter, it's that letter that goes. In an empty one, the letter before.
-            if event.text == Key.Backspace && !self.has-selection && root.caret < root.count && root.letters[root.caret] != "" {
+            if !root.off && event.text == Key.Backspace && !self.has-selection && root.caret < root.count && root.letters[root.caret] != "" {
                 self.set-selection-offsets(root.caret, root.caret + 1);
             }
             reject
@@ -134,7 +140,7 @@ export component CodeBoxes inherits Rectangle {
         // The one on its way out.
         private property <string> shown;
         private property <bool> active: input.has-focus && !root.selecting && index == root.here;
-        private property <bool> pointed: touch.has-hover && root.box-at(touch.mouse-x) == index;
+        private property <bool> pointed: touch.has-hover && root.box-at(touch.mouse-x) == index && !root.off;
         private property <bool> selected: input.has-focus && index >= root.first && index < root.last;
         changed letter => {
             if self.letter != "" {
@@ -183,6 +189,7 @@ export component CodeBoxes inherits Rectangle {
     }
 
     touch := TouchArea {
+        enabled: !root.off;
         private property <int> from;
         private property <bool> dragging;
         mouse-cursor: MouseCursor.text;

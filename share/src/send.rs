@@ -3,9 +3,9 @@ use crate::{
     capture::Capture,
     card::{Card, For, Scaler},
     encode::{self, Encoder, Frame},
-    sources::Source,
+    sources::{Chosen, Source},
 };
-use anyhow::{Context, Result, bail};
+use anyhow::{Context, Result, bail, ensure};
 use livekit::{
     options::{TrackPublishOptions, VideoCodec, VideoEncoderBackend, VideoEncoding},
     track::LocalVideoTrack,
@@ -26,7 +26,8 @@ use windows::Win32::{
     System::Threading::{GetCurrentThread, SetThreadPriority, THREAD_PRIORITY_ABOVE_NORMAL},
 };
 use xove_core::sharing::{
-    Budget, Choice, Copy, Ended, Health, LOW, Limits, Losses, MAIN, Making, Note, Pace, Rhythm, Sent,
+    Budget, Choice, Comeback, Copy, Ended, GivesUp, Health, LOW, Limits, MAIN, Making, Note, Pace, Reopens,
+    Rhythm, Sent,
 };
 
 /// How often it looks for a new picture or a frame that's done. A picture waits at most this long.
@@ -42,7 +43,13 @@ const LEAST_BITS: u32 = 200_000;
 pub struct Common {
     /// The card everything is on goes with it: when Windows takes that away, both are new.
     pub capture: Mutex<Arc<Capture>>,
-    pub losses: Mutex<Losses>,
+    pub comeback: Mutex<Comeback>,
+    /// Held by whoever is opening the card again. It can take seconds.
+    pub opening: Mutex<()>,
+    /// Something else to capture, chosen while the card is away.
+    pub wanted: Mutex<Option<Chosen>>,
+    /// The screen that's captured has another number now.
+    pub moved: AtomicBool,
     pub asked: Mutex<Asked>,
     pub ended: Mutex<Option<Ended>>,
     pub notes: Mutex<Vec<Note>>,
@@ -86,61 +93,125 @@ impl Common {
         asked.making = to;
     }
 
-    /// Captures something else from now on.
-    pub fn show(&self, source: Source) -> Result<()> {
-        let mut card = lock(&self.capture).card().clone();
-        // It may be gone already, or go meanwhile.
-        for _ in 0..2 {
-            if card.lost().is_some() {
-                card = Arc::new(Card::open()?);
+    fn is_over(&self) -> bool {
+        self.stop.load(Ordering::Acquire) || lock(&self.ended).is_some()
+    }
+
+    /// Whether it waited all of it. The share may end meanwhile, or `on` say no.
+    fn waits(&self, time: Duration, on: impl Fn() -> bool) -> bool {
+        let until = Instant::now() + time;
+        loop {
+            if self.is_over() || !on() {
+                return false;
             }
-            let capture = Capture::start(card.clone(), source);
-            if card.lost().is_none() {
-                *lock(&self.capture) = Arc::new(capture?);
+            let left = until.saturating_duration_since(Instant::now());
+            if left.is_zero() {
+                return true;
+            }
+            std::thread::sleep(left.min(ASK / 5));
+        }
+    }
+
+    /// Captures something else from now on. When the card is away, it waits for it as `come_back` does.
+    pub fn show(&self, source: Source) -> Result<()> {
+        let chosen = Chosen::new(source);
+        *lock(&self.wanted) = Some(chosen.clone());
+        let shown = self.capture_now(&chosen);
+        *lock(&self.wanted) = None;
+        shown
+    }
+
+    fn capture_now(&self, chosen: &Chosen) -> Result<()> {
+        let mut source = chosen.source;
+        // Every turn but the last one, the card was lost: after some of those the share is over.
+        while !self.is_over() {
+            let before = lock(&self.capture).clone();
+            let card = before.card();
+            if let Some(why) = card.lost() {
+                self.come_back(card, why);
+                // Its number may be another screen's now.
+                source = chosen.now().context("it isn't there any more")?;
+                continue;
+            }
+            if before.source() == source {
                 return Ok(());
             }
+            let new = Capture::start(card.clone(), source);
+            if card.lost().is_some() {
+                continue;
+            }
+            let new = Arc::new(new?);
+            if self.is_over() {
+                break;
+            }
+            // The old one goes with `before`, after the lock: closing it can take a moment.
+            *lock(&self.capture) = new;
+            return Ok(());
         }
-        bail!("the graphics card is gone")
+        bail!("it isn't shared any more")
     }
 
     /// Windows took the card away. Opens it again, and what's captured with it: once, whoever asks first.
     fn come_back(&self, gone: &Arc<Card>, why: String) {
-        let mut losses = lock(&self.losses);
-        let is_back = || !Arc::ptr_eq(lock(&self.capture).card(), gone);
-        if is_back() {
-            return;
-        }
-        let failed = |why: String| {
-            lock(&self.ended).get_or_insert(Ended::Failed(why));
-        };
-        if !losses.goes_on(self.began.elapsed()) {
-            return failed(format!("the graphics card was reset again and again ({why})"));
-        }
-        let mut last = String::new();
-        for wait in Losses::TRIES {
-            let until = Instant::now() + wait;
-            while Instant::now() < until {
-                if self.stop.load(Ordering::Acquire) || lock(&self.ended).is_some() || is_back() {
+        let _alone = lock(&self.opening);
+        let still_gone = || Arc::ptr_eq(lock(&self.capture).card(), gone);
+        let mut last = why.clone();
+        while !self.is_over() && still_gone() {
+            let wait = lock(&self.comeback).lost(self.began.elapsed());
+            let wait = match wait {
+                Ok(wait) => wait,
+                Err(gives_up) => {
+                    let what = match gives_up {
+                        GivesUp::Often => "was reset again and again",
+                        GivesUp::NotBack => "didn't come back",
+                    };
+                    let why = format!("the graphics card {what} ({why}): {last}");
+                    lock(&self.ended).get_or_insert(Ended::Failed(why));
                     return;
                 }
-                std::thread::sleep(ASK / 5);
+            };
+            if !self.waits(wait, still_gone) {
+                return;
             }
-            let source = lock(&self.capture).source();
-            let opened = Card::open().and_then(|card| Capture::start(Arc::new(card), source));
-            match opened {
+            match self.open_again(gone) {
                 Ok(new) => {
-                    let mut capture = lock(&self.capture);
-                    // Something else was chosen meanwhile, and has a card of its own.
-                    if Arc::ptr_eq(capture.card(), gone) {
-                        *capture = Arc::new(new);
+                    // Opening takes a moment, and Stop may have been pressed in it.
+                    if self.is_over() {
+                        return;
                     }
+                    let old = {
+                        let mut capture = lock(&self.capture);
+                        std::mem::replace(&mut *capture, Arc::new(new))
+                    };
+                    drop(old);
+                    lock(&self.comeback).is_back(self.began.elapsed());
                     lock(&self.notes).push(Note::Reset { why });
                     return;
                 }
                 Err(e) => last = format!("{e:#}"),
             }
         }
-        failed(format!("the graphics card didn't come back ({why}): {last}"));
+    }
+
+    fn open_again(&self, gone: &Card) -> Result<Capture> {
+        let card = Arc::new(Card::open()?);
+        ensure!(!card.software || gone.software, "only the processor draws yet");
+        let before = lock(&self.capture).clone();
+        let same = before.source_now();
+        let wanted = lock(&self.wanted).as_ref().and_then(Chosen::now);
+        let other = wanted.and_then(|source| Capture::start(card.clone(), source).ok());
+        let new = match other {
+            Some(new) => new,
+            None => Capture::start(card.clone(), same.context("the screen isn't back yet")?)?,
+        };
+        if Some(new.source()) == same {
+            // Without it, nothing goes until the window is open again.
+            let _ = new.go_on_from(&before);
+        }
+        if let Some(why) = card.lost() {
+            bail!("it went again ({why})");
+        }
+        Ok(new)
     }
 }
 
@@ -353,13 +424,23 @@ pub fn run(common: &Common, line: &Line) {
     // A busy game shouldn't keep it waiting; it uses little.
     // SAFETY: this thread, which is ours.
     let _ = unsafe { SetThreadPriority(GetCurrentThread(), THREAD_PRIORITY_ABOVE_NORMAL) };
-    while !common.stop.load(Ordering::Acquire) && lock(&common.ended).is_none() {
-        let card = lock(&common.capture).card().clone();
+    let mut reopens = Reopens::default();
+    while !common.is_over() {
+        let capture = lock(&common.capture).clone();
+        let card = capture.card().clone();
         // Before anything is asked of it, too: what's made on a card that's gone may do worse than say no.
         if let Some(why) = card.lost() {
             common.come_back(&card, why);
             continue;
         }
+        if common.moved.swap(false, Ordering::AcqRel) {
+            // One that can't be captured is asked about again in a second, and in the end it's gone.
+            if let Some(now) = capture.source_now() {
+                let _ = common.capture_now(&Chosen::new(now));
+            }
+            continue;
+        }
+        drop(capture);
         let asked = *lock(&common.asked);
         let most = line.which.copy(asked.choice, asked.limits);
         let made = asked.making.of(most, asked.limits);
@@ -377,7 +458,16 @@ pub fn run(common: &Common, line: &Line) {
                     "it couldn't keep up at 30 pictures a second".into()
                 });
             }
-            Err(e) => common.give_way(asked.making, asked.making.another(), || format!("{e:#}")),
+            Err(e) => {
+                let again = reopens.failed(&lock(&common.comeback), common.began.elapsed());
+                if let Some(wait) = again {
+                    common.waits(wait, || {
+                        lock(&common.asked).making == asked.making && card.lost().is_none()
+                    });
+                } else {
+                    common.give_way(asked.making, asked.making.another(), || format!("{e:#}"));
+                }
+            }
         }
     }
 }
@@ -403,8 +493,12 @@ fn make(common: &Common, line: &Line, bench: &mut Bench, asked: Asked) -> Result
     loop {
         if asked_at.is_none_or(|at| since(at) >= ASK) {
             asked_at = Some(Instant::now());
-            if common.stop.load(Ordering::Acquire)
-                || lock(&common.ended).is_some()
+            if line.which == Which::Main {
+                // Without it, only a card that goes while the window is minimised is noticed.
+                let _ = lock(&common.capture).clone().remember();
+            }
+            if common.is_over()
+                || common.moved.load(Ordering::Acquire)
                 || *lock(&common.asked) != asked
                 || !Arc::ptr_eq(lock(&common.capture).card(), &bench.card)
                 // Asked, because an encoder may only go quiet, and nobody may be watching.

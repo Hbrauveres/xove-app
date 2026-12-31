@@ -1,5 +1,7 @@
+import { App } from "app.slint";
 import { Colours, Motion, Sizes, Space, TextStyle, Type } from "tokens.slint";
 import { Drawing } from "icon.slint";
+import { Hint, HintAt } from "hint.slint";
 import { Mark } from "motion.slint";
 import { Body, Pose, Press } from "press.slint";
 import { Words } from "words.slint";
@@ -10,7 +12,7 @@ export component ToggleShape inherits Rectangle {
     in property <bool> on;
     in property <bool> pointed;
     in property <bool> pressed;
-    in property <float> part: 1;
+    in property <float> part: App.part;
 
     width: Sizes.toggle * root.part;
     height: Sizes.toggle-tall * root.part;
@@ -44,12 +46,13 @@ export component Toggle inherits Rectangle {
     in property <bool> off;
     in property <Pose> pose;
     // For one that grows with the window.
-    in property <float> part: 1;
+    in property <float> part: App.part;
     callback changed-to(on: bool);
 
     width: Sizes.toggle * root.part;
     height: Sizes.toggle-tall * root.part;
     opacity: root.off ? Sizes.off : 1;
+    animate opacity { duration: Motion.touch; }
     border-radius: self.height / 2;
     forward-focus: press;
 
@@ -83,6 +86,8 @@ export struct ChoicePart {
     text: string,
     // Shown when it's more than zero.
     count: int,
+    // What it's for, when its word alone doesn't say. It shows under it: over it is what the whole choice is called.
+    about: string,
 }
 
 // One of a few, all in sight. The keyboard stops once on the whole, and the arrows choose.
@@ -93,9 +98,9 @@ export component Choice inherits Rectangle {
     in property <bool> off;
     in property <Pose> pose;
     // One's height, its width when it isn't the words' own, and its words, for one that grows with the window.
-    in property <length> tall: Sizes.choice-part;
+    in property <length> tall: Sizes.choice-part * App.part;
     in property <length> wide;
-    in property <TextStyle> style: Type.control;
+    in property <TextStyle> style: Type.sized(Type.control, App.part);
     callback changed-to(index: int);
     private property <length> mark-x;
     private property <length> mark-width;
@@ -107,7 +112,7 @@ export component Choice inherits Rectangle {
         }
     }
 
-    height: root.tall + 2 * (Sizes.line + Sizes.toggle-gap);
+    height: root.tall + 2 * (Sizes.line + Sizes.toggle-gap * App.part);
     preferred-width: parts.preferred-width;
     min-width: parts.min-width;
     horizontal-stretch: 0;
@@ -159,8 +164,8 @@ export component Choice inherits Rectangle {
     }
 
     parts := HorizontalLayout {
-        padding: Sizes.line + Sizes.toggle-gap;
-        spacing: Space.hair;
+        padding: Sizes.line + Sizes.toggle-gap * App.part;
+        spacing: Space.hair * App.part;
 
         for option[index] in root.options: part := Rectangle {
             private property <bool> is-chosen: index == root.chosen;
@@ -184,7 +189,7 @@ export component Choice inherits Rectangle {
 
             accessible-role: tab;
             accessible-label: option.text;
-            accessible-description: option.count > 0 ? option.count : "";
+            accessible-description: option.about != "" ? option.about : option.count > 0 ? option.count : "";
             accessible-enabled: !root.off;
             accessible-item-index: index;
             accessible-item-selectable: true;
@@ -193,9 +198,9 @@ export component Choice inherits Rectangle {
 
             label := HorizontalLayout {
                 alignment: center;
-                padding-left: root.wide > 0px ? 0px : Space.wide;
+                padding-left: root.wide > 0px ? 0px : Space.wide * App.part;
                 padding-right: self.padding-left;
-                spacing: Space.small;
+                spacing: Space.small * App.part;
 
                 Words {
                     text: option.text;
@@ -211,6 +216,7 @@ export component Choice inherits Rectangle {
                 }
             }
 
+            Hint { name: option.about; at: HintAt.below; near: touch.near || (press.ringed && part.is-chosen); pressed: touch.pressed; }
             touch := Press {
                 off: root.off;
                 alone: false;
@@ -242,8 +248,8 @@ export component Pick inherits Rectangle {
     in property <Pose> pose;
     callback changed-to(on: bool);
 
-    height: Sizes.pick;
-    min-width: Sizes.pick-left + Sizes.pick-mark + Sizes.pick-gap + words.preferred-width + Sizes.pick-right;
+    height: Sizes.pick * App.part;
+    min-width: Sizes.pick-left * App.part + Sizes.pick-mark * App.part + Sizes.pick-gap * App.part + words.preferred-width + Sizes.pick-right * App.part;
     preferred-width: self.min-width;
     horizontal-stretch: 0;
     opacity: root.off ? Sizes.off : 1;
@@ -267,9 +273,9 @@ export component Pick inherits Rectangle {
     }
 
     Rectangle {
-        x: Sizes.pick-left;
-        width: Sizes.pick-mark;
-        height: Sizes.pick-mark;
+        x: Sizes.pick-left * App.part;
+        width: Sizes.pick-mark * App.part;
+        height: Sizes.pick-mark * App.part;
         border-radius: self.width / 2;
         border-width: Sizes.line;
         border-color: root.on ? Colours.white : press.pointed ? Colours.text-muted : Colours.line;
@@ -286,9 +292,9 @@ export component Pick inherits Rectangle {
     }
 
     words := Words {
-        x: Sizes.pick-left + Sizes.pick-mark + Sizes.pick-gap;
+        x: Sizes.pick-left * App.part + Sizes.pick-mark * App.part + Sizes.pick-gap * App.part;
         text: root.text;
-        style: Type.control;
+        style: Type.sized(Type.control, App.part);
         color: root.on || press.pointed ? Colours.text : Colours.text-mid;
     }
 
@@ -311,10 +317,10 @@ export component Check inherits Rectangle {
     in property <Pose> pose;
     callback changed-to(on: bool);
 
-    width: Sizes.check;
-    height: Sizes.check;
+    width: Sizes.check * App.part;
+    height: Sizes.check * App.part;
     opacity: root.off ? Sizes.off : 1;
-    border-radius: Sizes.check-corner;
+    border-radius: Sizes.check-corner * App.part;
     animate opacity { duration: Motion.touch; }
     forward-focus: press;
 

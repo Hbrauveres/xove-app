@@ -23,6 +23,9 @@ pub enum Quality {
 }
 
 impl Quality {
+    /// The best first.
+    pub const ALL: [Self; 2] = [Self::Full, Self::Half];
+
     /// The API's name for it.
     pub fn name(self) -> &'static str {
         match self {
@@ -93,36 +96,73 @@ impl Default for Limits {
 }
 
 impl Limits {
-    /// From the site's words, such as `1080p:12,720p:3.5`. What can't be read stays as it is by default.
-    fn read(words: &str) -> Self {
-        let mut limits = Self::default();
-        for part in words.split(',') {
-            let Some((name, most)) = part.trim().split_once(':') else {
-                continue;
-            };
-            let Some(most) = most
-                .trim()
-                .parse()
-                .ok()
-                .filter(|most| (0.1..=50.0).contains(most))
-            else {
-                continue;
-            };
-            let most = (most * 1e6) as u32;
-            match name.trim() {
-                "1080p" => limits.full = most,
-                "720p" => limits.half = most,
-                _ => {}
-            }
-        }
-        limits
-    }
-
     fn of(self, quality: Quality) -> u32 {
         match quality {
             Quality::Full => self.full,
             Quality::Half => self.half,
         }
+    }
+}
+
+/// What the site lets a screen be shared as.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Offer {
+    full: bool,
+    half: bool,
+    pub limits: Limits,
+}
+
+impl Default for Offer {
+    fn default() -> Self {
+        Self {
+            full: true,
+            half: true,
+            limits: Limits::default(),
+        }
+    }
+}
+
+impl Offer {
+    /// From the site's words, such as `1080p:12,720p:3.5`: only what's named is offered. A limit that can't be read is
+    /// the usual one, and words that name nothing known offer it all.
+    fn read(words: &str) -> Self {
+        let mut offer = Self {
+            full: false,
+            half: false,
+            limits: Limits::default(),
+        };
+        for part in words.split(',') {
+            let Some((name, most)) = part.trim().split_once(':') else {
+                continue;
+            };
+            let (offered, limit) = match name.trim() {
+                "1080p" => (&mut offer.full, &mut offer.limits.full),
+                "720p" => (&mut offer.half, &mut offer.limits.half),
+                _ => continue,
+            };
+            *offered = true;
+            let most = most.trim().parse().ok();
+            if let Some(most) = most.filter(|most| (0.1..=50.0).contains(most)) {
+                *limit = (most * 1e6) as u32;
+            }
+        }
+        if offer.full || offer.half {
+            offer
+        } else {
+            Self::default()
+        }
+    }
+
+    fn has(self, quality: Quality) -> bool {
+        match quality {
+            Quality::Full => self.full,
+            Quality::Half => self.half,
+        }
+    }
+
+    /// The best first. There's always one.
+    pub fn qualities(self) -> impl Iterator<Item = Quality> {
+        Quality::ALL.into_iter().filter(move |one| self.has(*one))
     }
 }
 
@@ -137,6 +177,15 @@ pub struct Copy {
 }
 
 impl Choice {
+    /// The same, in the nearest quality there is.
+    pub fn within(self, offer: Offer) -> Self {
+        let other = offer.qualities().next().filter(|_| !offer.has(self.quality));
+        Self {
+            quality: other.unwrap_or(self.quality),
+            ..self
+        }
+    }
+
     fn fps(self) -> u32 {
         if self.sixty { 60 } else { 30 }
     }
@@ -362,29 +411,128 @@ impl Making {
     }
 }
 
-/// How often Windows took the graphics card away. It gives it back at once, but a card that goes again and again may be
-/// going because of what it's asked to do here, and each time the person's whole screen blinks.
-#[derive(Debug, Default)]
-pub struct Losses(Vec<Duration>);
+/// How long to wait before each try to have the card again, or an encoder on it: a new driver takes some seconds to be
+/// there.
+pub const TRIES: [Duration; 6] = [
+    Duration::ZERO,
+    Duration::from_millis(250),
+    Duration::from_millis(500),
+    Duration::from_secs(1),
+    Duration::from_secs(2),
+    Duration::from_secs(4),
+];
 
-impl Losses {
+/// Having the graphics card again after Windows took it away. It gives it back at once, or after some tries. A card that
+/// goes again and again may be going because of what it's asked to do here, and each time the person's whole screen blinks.
+///
+/// Every time is since the share began.
+#[derive(Debug, Default)]
+pub struct Comeback {
+    /// When each loss began, of the last while.
+    losses: Vec<Duration>,
+    /// Of the last loss.
+    tries: usize,
+    /// Since when it's there again, after that one.
+    back: Option<Duration>,
+}
+
+/// Why it isn't tried any more.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum GivesUp {
+    Often,
+    NotBack,
+}
+
+impl Comeback {
     const MOST: usize = 3;
     const WITHIN: Duration = Duration::from_secs(10 * 60);
-    /// How long to wait before each try to open it again: a new driver takes some seconds to be there.
-    pub const TRIES: [Duration; 6] = [
-        Duration::ZERO,
-        Duration::from_millis(250),
-        Duration::from_millis(500),
-        Duration::from_secs(1),
-        Duration::from_secs(2),
-        Duration::from_secs(4),
-    ];
+    /// One that goes sooner than this wasn't really back: it's the same loss, and one more try that failed.
+    const STAYS: Duration = Duration::from_secs(3);
+    /// For this long the screens may still be missing from Windows' list, or have other numbers, and an encoder may not open.
+    const SETTLES: Duration = Duration::from_secs(10);
 
-    /// It was lost now, since the share began. Whether to go on with it.
-    pub fn goes_on(&mut self, now: Duration) -> bool {
-        self.0.retain(|at| now.saturating_sub(*at) < Self::WITHIN);
-        self.0.push(now);
-        self.0.len() <= Self::MOST
+    /// It's lost, or the last try failed. How long to wait before the next one.
+    pub fn lost(&mut self, now: Duration) -> Result<Duration, GivesUp> {
+        let same = self.tries > 0
+            && self
+                .back
+                .is_none_or(|back| now.saturating_sub(back) < Self::STAYS);
+        self.back = None;
+        if !same {
+            self.tries = 0;
+            self.losses.retain(|at| now.saturating_sub(*at) < Self::WITHIN);
+            self.losses.push(now);
+            if self.losses.len() > Self::MOST {
+                return Err(GivesUp::Often);
+            }
+        }
+        self.tries += 1;
+        TRIES.get(self.tries - 1).copied().ok_or(GivesUp::NotBack)
+    }
+
+    pub fn is_back(&mut self, now: Duration) {
+        self.back = Some(now);
+    }
+
+    /// Whether what's missing or fails now may only be the card, on its way back.
+    pub fn settles(&self, now: Duration) -> bool {
+        self.tries > 0
+            && self
+                .back
+                .is_none_or(|back| now.saturating_sub(back) < Self::SETTLES)
+    }
+}
+
+/// An encoder that fails just after the card came back is opened again in the same way, for some seconds, before another
+/// way is tried.
+#[derive(Debug, Default)]
+pub struct Reopens {
+    /// The return it's about.
+    of: Option<Duration>,
+    tries: usize,
+}
+
+impl Reopens {
+    /// It failed. How long to wait before the same way is tried again; none when it's time for another.
+    pub fn failed(&mut self, card: &Comeback, now: Duration) -> Option<Duration> {
+        if card.back.is_none() || !card.settles(now) {
+            return None;
+        }
+        if self.of != card.back {
+            *self = Self {
+                of: card.back,
+                tries: 0,
+            };
+        }
+        self.tries += 1;
+        TRIES.get(self.tries - 1).copied()
+    }
+}
+
+/// What Windows' list says of the screen that's shared.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Listed {
+    There,
+    /// Under another number, so it has to be captured again.
+    Renumbered,
+    Missing,
+}
+
+/// Whether the screen that's shared was unplugged. Asked once a second.
+#[derive(Debug, Default)]
+pub struct Unplugged(u32);
+
+impl Unplugged {
+    /// How often in a row it may have another number: each time it's captured again, and that failed.
+    const MOST: u32 = 8;
+
+    pub fn is(&mut self, listed: Listed, card_settles: bool) -> bool {
+        if listed == Listed::There || card_settles {
+            self.0 = 0;
+            return false;
+        }
+        self.0 += 1;
+        listed == Listed::Missing || self.0 >= Self::MOST
     }
 }
 
@@ -399,10 +547,6 @@ pub enum Note {
     },
     /// Windows took the graphics card away, and it's sent from it again, in the same way.
     Reset {
-        why: String,
-    },
-    /// Its sound can't be recorded, or only a part of it. The picture goes on.
-    NoSound {
         why: String,
     },
 }
@@ -440,8 +584,6 @@ pub struct Report {
     pub picture: (u32, u32),
     pub main: Sent,
     pub low: Sent,
-    /// How many programs' sound is recorded, when it's shared.
-    pub sound: Option<usize>,
     pub notes: Vec<Note>,
     pub ended: Option<Ended>,
 }
@@ -465,14 +607,8 @@ impl Report {
             )
         };
         let (width, height) = self.picture;
-        let sound = self.sound.map_or("no sound".into(), |programs| {
-            format!(
-                "sound of {programs} program{}",
-                if programs == 1 { "" } else { "s" }
-            )
-        });
         format!(
-            "{}{}: {} captured at {width}x{height}; {}; {}; {sound}",
+            "{}{}: {} captured at {width}x{height}; {}; {}",
             self.making.way.name(),
             if self.making.halved { ", halved" } else { "" },
             self.captured,
@@ -490,28 +626,25 @@ pub struct Process {
     pub parent: u32,
 }
 
-/// Who opened this one, and who opened that, as far up as is known.
-pub(crate) fn above(id: u32, all: &[Process]) -> Vec<u32> {
-    let mut chain = Vec::new();
-    let mut at = id;
-    while let Some(parent) = all.iter().find(|one| one.id == at).map(|one| one.parent) {
-        // A number that was used again can close a circle.
-        if parent == 0 || parent == id || chain.contains(&parent) {
-            break;
-        }
-        chain.push(parent);
-        at = parent;
-    }
-    chain
-}
-
 /// Whose sound to record for a whole screen: every program's that plays, but the ones left out. Windows records a program
 /// with all the ones it opened, or everything but one, and there's more than one to leave out.
 ///
 /// `playing` are the ones with sound; `all` is every program that runs, to know who opened whom. One that opened a program
 /// left out can't be recorded without it, so it's left out too; one opened by another that's recorded is already heard.
 pub fn heard(playing: &[u32], left_out: &[u32], all: &[Process]) -> Vec<u32> {
-    let above = |id| above(id, all);
+    let above = |id: u32| {
+        let mut chain = Vec::new();
+        let mut at = id;
+        while let Some(parent) = all.iter().find(|one| one.id == at).map(|one| one.parent) {
+            // A number that was used again can close a circle.
+            if parent == 0 || parent == id || chain.contains(&parent) {
+                break;
+            }
+            chain.push(parent);
+            at = parent;
+        }
+        chain
+    };
     let out_and_above: Vec<u32> = left_out
         .iter()
         .flat_map(|out| std::iter::once(*out).chain(above(*out)))
@@ -540,8 +673,9 @@ pub struct Connection {
 }
 
 impl Api {
-    /// How much of the upload each quality may take. Without an answer, what's usual: a share never waits for it.
-    pub async fn share_limits(&self) -> Limits {
+    /// Which qualities there are, and how much of the upload each may take. None without an answer: a share never waits
+    /// for it.
+    pub async fn share_offer(&self) -> Option<Offer> {
         #[derive(Deserialize)]
         #[serde(rename_all = "camelCase")]
         struct Site {
@@ -551,8 +685,8 @@ impl Api {
             let call = self.request(Method::GET, "/config.json")?.timeout(PATIENCE / 3);
             read::<Site>(answered(call.send().await).await?).await
         };
-        let said = ask.await.ok().and_then(|site| site.screen_qualities);
-        said.map_or_else(Limits::default, |words| Limits::read(&words))
+        let said = ask.await.ok()?.screen_qualities;
+        Some(said.map_or_else(Offer::default, |words| Offer::read(&words)))
     }
 
     /// The room sees my screen from now on. Said again for the same share, it changes nothing.
@@ -628,15 +762,42 @@ mod tests {
     #[test]
     fn the_sites_limits_are_read_and_nonsense_is_not() {
         assert_eq!(
-            Limits::read("1080p:8, 720p:2.5"),
+            Offer::read("1080p:8, 720p:2.5").limits,
             Limits {
                 full: 8_000_000,
                 half: 2_500_000
             }
         );
         for words in ["", "1080p", "1080p:lots,720p:-3", "4k:40", "1080p:9000,720p:NaN"] {
-            assert_eq!(Limits::read(words), Limits::default(), "{words}");
+            assert_eq!(Offer::read(words), Offer::default(), "{words}");
         }
+    }
+
+    #[test]
+    fn only_what_the_site_lists_is_offered_and_the_nearest_takes_its_place() {
+        let offers = |words| Offer::read(words).qualities().collect::<Vec<_>>();
+        assert_eq!(offers("720p:3, 1080p:9"), Quality::ALL);
+        for (words, only, gone) in [
+            ("720p:3", Quality::Half, Quality::Full),
+            ("1080p:9,480p:1", Quality::Full, Quality::Half),
+            ("720p:lots", Quality::Half, Quality::Full),
+        ] {
+            assert_eq!(offers(words), [only], "{words}");
+            let wanted = |quality| Choice {
+                quality,
+                sixty: false,
+                mode: Mode::Sharp,
+            };
+            for quality in [only, gone] {
+                assert_eq!(
+                    wanted(quality).within(Offer::read(words)),
+                    wanted(only),
+                    "{words}"
+                );
+            }
+        }
+        // The small track is always there, with the usual limit.
+        assert_eq!(Offer::read("1080p:9").limits.half, Limits::default().half);
     }
 
     #[test]
@@ -797,18 +958,94 @@ mod tests {
         assert_eq!(start.slower(thirty, limits).unwrap().way, Way::Windows);
     }
 
+    const fn ms(time: u64) -> Duration {
+        Duration::from_millis(time)
+    }
+
     #[test]
     fn a_card_that_goes_again_and_again_isnt_opened_for_ever() {
-        let at = |minutes: u64| Duration::from_secs(minutes * 60);
-        let mut losses = Losses::default();
-        assert_eq!(
-            [0, 1, 2, 3].map(|m| losses.goes_on(at(m))),
-            [true, true, true, false]
-        );
+        let goes = |card: &mut Comeback, second: u64| {
+            let wait = card.lost(ms(second * 1000));
+            card.is_back(ms(second * 1000));
+            wait
+        };
+        let mut card = Comeback::default();
+        assert_eq!([0, 60, 120].map(|at| goes(&mut card, at)), [Ok(ms(0)); 3]);
+        assert_eq!(goes(&mut card, 180), Err(GivesUp::Often));
         // Now and then, for as long as it's shared.
-        let mut rare = Losses::default();
-        assert!((0..50).all(|time| rare.goes_on(at(time * 5))));
-        assert!(Losses::TRIES.iter().sum::<Duration>() < Duration::from_secs(10));
+        let mut card = Comeback::default();
+        assert!((0..50).all(|time| goes(&mut card, time * 300) == Ok(ms(0))));
+    }
+
+    #[test]
+    fn a_card_that_goes_at_once_wasnt_back() {
+        let mut card = Comeback::default();
+        let mut now = ms(5000);
+        // Each time it's there, and gone within moments: one loss, and every wait is used.
+        for wait in TRIES {
+            assert_eq!(card.lost(now), Ok(wait));
+            now += wait;
+            card.is_back(now);
+            now += ms(20);
+        }
+        assert_eq!(card.lost(now), Err(GivesUp::NotBack));
+        assert_eq!(card.losses, [ms(5000)]);
+        // One that stays was back, and the next loss begins again.
+        let mut card = Comeback::default();
+        for at in [0, 100, 5000] {
+            assert!(card.lost(ms(at)).is_ok());
+            card.is_back(ms(at));
+        }
+        assert_eq!((card.losses.len(), card.tries), (2, 1));
+    }
+
+    #[test]
+    fn a_card_that_doesnt_open_is_tried_for_some_seconds() {
+        let (mut card, mut now) = (Comeback::default(), ms(700));
+        while let Ok(wait) = card.lost(now) {
+            now += wait;
+        }
+        assert_eq!(now, ms(700 + 7750));
+        assert_eq!((card.losses.len(), card.settles(now)), (1, true));
+    }
+
+    #[test]
+    fn an_encoder_that_fails_just_after_a_return_is_opened_again() {
+        let (mut card, mut opens) = (Comeback::default(), Reopens::default());
+        assert_eq!(opens.failed(&card, ms(100)), None, "the card never went");
+        card.lost(ms(1000)).unwrap();
+        card.is_back(ms(1000));
+        let mut now = ms(1010);
+        for wait in TRIES {
+            assert_eq!(opens.failed(&card, now), Some(wait));
+            now += wait;
+        }
+        assert_eq!(opens.failed(&card, now), None);
+        // Another return has its own tries, and long after it there are none.
+        card.lost(ms(60_000)).unwrap();
+        card.is_back(ms(60_000));
+        assert_eq!(opens.failed(&card, ms(60_100)), Some(ms(0)));
+        assert_eq!(opens.failed(&card, ms(90_000)), None);
+    }
+
+    #[test]
+    fn a_screen_that_misses_while_the_card_is_away_wasnt_unplugged() {
+        let (mut card, mut gone) = (Comeback::default(), Unplugged::default());
+        assert!(gone.is(Listed::Missing, card.settles(ms(500))));
+        let mut gone = Unplugged::default();
+        card.lost(ms(1000)).unwrap();
+        assert!(
+            !gone.is(Listed::Missing, card.settles(ms(6000))),
+            "it isn't back yet"
+        );
+        card.is_back(ms(6000));
+        assert!(!gone.is(Listed::Missing, card.settles(ms(15_000))));
+        assert!(gone.is(Listed::Missing, card.settles(ms(16_000))));
+        // One with another number is only captured again, unless that never works.
+        let mut gone = Unplugged::default();
+        let times = |gone: &mut Unplugged, count| (0..count).any(|_| gone.is(Listed::Renumbered, false));
+        assert!(!times(&mut gone, 7) && !gone.is(Listed::There, false));
+        assert!(!times(&mut gone, 7) && times(&mut gone, 1));
     }
 
     #[test]
@@ -829,14 +1066,13 @@ mod tests {
             picture: (2560, 1440),
             main,
             low: Sent::default(),
-            sound: Some(3),
             notes: Vec::new(),
             ended: None,
         };
         assert_eq!(
             report.line(),
             "AMD's interface: 144 captured at 2560x1440; screen 1920x1080 59/60 fps, 11.8 of 12.0 Mbit/s, 6 ms; \
-             screen-low not watched; sound of 3 programs"
+             screen-low not watched"
         );
     }
 
@@ -916,14 +1152,14 @@ mod tests {
         )])
         .await;
         assert_eq!(
-            site.share_limits().await,
+            site.share_offer().await.unwrap().limits,
             Limits {
                 full: 9_000_000,
                 half: 3_000_000
             }
         );
         let (broken, _) = api(vec![("404 Not Found", "")]).await;
-        assert_eq!(broken.share_limits().await, Limits::default());
+        assert_eq!(broken.share_offer().await, None);
     }
 
     #[test]

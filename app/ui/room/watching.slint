@@ -1,5 +1,5 @@
 // What the room's screen shows, and what it asks for. The sizes are those of the drawings at 1280 by 720.
-import { Sizes, Space } from "@design";
+import { App, RoomRole, Sizes, Space } from "@design";
 
 export struct RoomPerson {
     code: string,
@@ -25,11 +25,15 @@ export struct BigStream {
     initials: string,
     face: image,
     camera: bool,
+    // They share the other of the two as well, so a name alone doesn't say which.
+    both: bool,
     // Its place among them. One that leaves keeps the last it had.
     place: int,
     leaves: bool,
     // It ended, and goes in squares.
     ends: bool,
+    // It comes in a kind of video that this PC can't show.
+    cant-show: bool,
     // Where it stays while it leaves.
     stays: TileAt,
     // It grows from its small picture: which of the row's, and of how many. -1: it's just there.
@@ -62,11 +66,26 @@ export struct SmallStream {
     initials: string,
     face: image,
     camera: bool,
+    // They share the other of the two as well, so a name alone doesn't say which.
+    both: bool,
     sound: bool,
     volume: float,
     // As people read it.
     tag: string,
+    // The one of theirs that's in my multi-view, when it isn't showing. Empty: none.
+    marked: string,
+    // What its button adds to multi-view. Empty: all of theirs is there.
+    adds: string,
+    // Where the multi-view button would put it, and the one behind it, among those on the stage. -1: nowhere.
+    next: int,
+    next-behind: int,
 }
+
+// One that the multi-view button would show.
+export struct NextStream { id: string, name: string }
+
+// The room for the streams of a multi-view, and its right foot, which nothing covers.
+export struct StageSpace { width: length, height: length, clear-wide: length, clear-tall: length }
 
 // Whose menu is open, and what opened it. The room has one for everybody, outside its lists: one inside a row would go with
 // the row, while it gives the keyboard back.
@@ -80,12 +99,139 @@ export global PersonAt {
     in-out property <bool> is-open;
     // Goes up each time it's asked for.
     in-out property <int> asked;
+    // They're live, and not the only one on the stage.
+    in-out property <bool> can-watch;
     public function open(person: RoomPerson, from: string, x: length, y: length) {
         self.person = person;
+        self.can-watch = Cards.may-watch(person.code);
         self.from = from;
         self.x = x;
         self.y = y;
         self.asked += 1;
+    }
+}
+
+export struct CardAccount { network: int, handle: string, has-page: bool }
+
+// What a person's card shows.
+export struct PersonCard {
+    person: RoomPerson,
+    live: bool,
+    // What they say of themselves was read. Until then it's only what the room knows of them.
+    told: bool,
+    failed: bool,
+    trying: bool,
+    banner: image,
+    // It's as small as its squares, and shows them.
+    squares: bool,
+    // The colour at its left edge, and the line round the card, from left to right.
+    edge: color,
+    line: [color],
+    about: string,
+    // The names they had, the newest first.
+    before: [string],
+    accounts: [CardAccount],
+    // How many more there are.
+    more: int,
+    role: RoomRole,
+    has-role: bool,
+    // The room is mine, and they aren't its owner.
+    may-change: bool,
+    changing: bool,
+    // I just gave it.
+    given: bool,
+}
+
+export enum CardList { none, names, roles }
+
+// The card of a person in the list: whose it is, and when it comes and goes. There are two of them: the last one leaves
+// while the next one comes.
+export global Cards {
+    in property <[PersonCard]> cards;
+    in property <int> turn;
+    // Whose, or nobody's.
+    in-out property <string> open;
+    // The middle of their row in the window, for each of the two.
+    in-out property <[length]> places: [0px, 0px];
+    in-out property <CardList> list;
+    // Who the mouse is on in the list, and who the keyboard is on.
+    in-out property <string> near;
+    in-out property <string> keyed;
+    out property <string> aim: root.keyed != "" ? root.keyed : root.near;
+    // No card of theirs until the mouse and the keyboard have left them.
+    in-out property <string> quiet;
+    in-out property <bool> card-near;
+    // It was asked for by name: it doesn't wait for the mouse to come to it.
+    in-out property <bool> held;
+    // To open once the menu that asked for it has gone.
+    in-out property <string> wanted;
+    // The keyboard is in the card.
+    in-out property <bool> inside;
+    in-out property <int> enters;
+    in-out property <int> backs;
+    // Something on it that had the keyboard was replaced by something else.
+    in-out property <bool> hands-over;
+
+    // Puts them in the card. No: they aren't here.
+    callback show(code: string) -> bool;
+    // They're live, and a click on them changes what's on the stage.
+    callback may-watch(code: string) -> bool;
+    // The list has other rows, or they say something else.
+    callback people-changed();
+    callback try-again();
+    callback go-to(account: int);
+    callback give(moderator: bool);
+    callback copied(says: string);
+
+    // Whose row is gone can't say that the mouse left it.
+    public function gone(code: string) {
+        if self.near == code {
+            self.near = "";
+        }
+        if self.keyed == code {
+            self.keyed = "";
+        }
+    }
+    public function open-now(code: string) {
+        if self.show(code) {
+            self.list = CardList.none;
+            self.quiet = "";
+        }
+    }
+    // It leaves, and stays away until the mouse and the keyboard have left that person.
+    public function close-for-now() {
+        self.quiet = self.open;
+        self.close();
+    }
+    public function close() {
+        self.give-back();
+        self.open = "";
+        self.list = CardList.none;
+        self.held = false;
+        self.card-near = false;
+    }
+    // The keyboard goes to their row again.
+    public function give-back() {
+        if self.inside {
+            self.backs += 1;
+            self.inside = false;
+        }
+    }
+    public function enter() {
+        self.inside = true;
+        self.enters += 1;
+    }
+    // Whether there was something to close.
+    public function escape() -> bool {
+        if self.open == "" {
+            return false;
+        }
+        if self.list != CardList.none {
+            self.list = CardList.none;
+        } else {
+            self.close-for-now();
+        }
+        true
     }
 }
 
@@ -126,13 +272,31 @@ export global Watching {
     in property <bool> many;
     in property <[SmallStream]> small;
     in property <[Moving]> small-moving;
+    // What the multi-view button would show, in its order. Nothing: a press changes nothing.
+    in property <[NextStream]> next;
+    // It's every stream, and nobody is left in the row.
+    in property <bool> next-is-all: true;
+    in property <int> next-turn;
+    // The person is about to press it, and sees who goes where. It's `cut` when it goes at once: it was pressed.
+    in-out property <bool> next-shows;
+    in-out property <bool> next-cut;
+    // A small one that's added goes with those I chose before, and not only beside the one on the stage.
+    in property <bool> adds-to-mine;
+    // How many of them have another one behind.
+    in property <int> behinds;
     // The one being taken off the stage, and the small one being brought over it. It may end meanwhile: then it's no
     // longer here.
     in-out property <string> taken;
     in-out property <string> brought;
+    // The big one whose controls have the mouse. It may end meanwhile too.
+    in-out property <string> in-hand;
+    // One that left the stage had the keyboard, and gave it to what's there now.
+    in-out property <bool> handed;
     // The other thing that the one on the stage shares.
     in property <string> corner;
     in property <bool> corner-camera;
+    // Whose it is. Nobody's name: mine.
+    in property <string> corner-name;
     in property <Moving> corner-moving;
     // It's folded, with only its button on the stage.
     in property <bool> corner-folded;
@@ -158,13 +322,40 @@ export global Watching {
     in property <duration> glides-after;
     in-out property <bool> filled;
 
+    // How much smaller the row is than it would be, for this many to fit in this much. It keeps its shape.
+    public pure function row-part(count: float, behinds: int, space: length) -> float {
+        min(1, space / max(1px, (count * RoomSizes.small-wide + max(0, count - 1) * RoomSizes.small-gap + behinds * RoomSizes.small-behind) * App.part))
+    }
+    // Where it begins: in the middle of all there is, or as near to it as what's beside it leaves.
+    public pure function row-left(wide: length, space: length, all: length) -> length {
+        max(0px, min((all - wide) / 2, space - wide))
+    }
+
     callback pick(id: string);
     callback add(id: string);
+    // Let go on the stage.
+    callback drop-on(id: string);
+    // Out of my multi-view, which isn't showing.
+    callback forget(id: string);
     callback take-out(id: string);
-    // One of those side by side was let go here on the stage: it changes places with the one that's there.
-    callback swap-at(id: string, x: length, y: length);
+    // One of those side by side was let go here on the stage: it changes places with the one that's there,
+    // if there's one.
+    callback swap-at(id: string, x: length, y: length) -> bool;
     pure callback row-place(id: string) -> RowPlace;
-    callback show-all(many: bool);
+    callback show-many(many: bool);
+    // One step back, and forward again, of what's on the stage and in my multi-view. Then whatever had the keyboard may be
+    // gone, and the stage takes it.
+    // They say whether anything changed.
+    callback undo() -> bool;
+    callback redo() -> bool;
+    in-out property <int> steps;
+    // A click on one of many just put it alone, and other things may be under the mouse now. A second one is still for it.
+    in-out property <bool> clicked;
+    public function step(back: bool) {
+        if back ? self.undo() : self.redo() {
+            self.steps += 1;
+        }
+    }
     callback fold-corner(folded: bool);
     callback set-sound(id: string, on: bool);
     callback set-volume(id: string, volume: float);
@@ -175,6 +366,13 @@ export global Watching {
     pure callback person-sound(code: string, turn: int) -> bool;
     in property <int> sound-turn;
     callback set-quality(quality: string);
+    // In full screen, with nothing on it in use: the mouse's pointer goes with the controls.
+    in-out property <bool> resting;
+    callback hide-pointer(hides: bool);
+    // The big one that the keyboard is on.
+    in-out property <string> on-keys;
+    // It changes places with the one before it, or after.
+    callback swap-beside(id: string, way: int);
     callback set-glow(on: bool);
     callback set-glow-level(level: float);
     callback set-folded(folded: bool);
@@ -189,6 +387,8 @@ export global Watching {
     // their shapes and how many there are.
     pure callback tile(place: int, width: length, height: length, gap: length, clear-wide: length, clear-tall: length, turn: int) -> TileAt;
     in property <int> tile-turn;
+    // The same, of those the multi-view button would show.
+    pure callback next-tile(place: int, width: length, height: length, gap: length, clear-wide: length, clear-tall: length, turn: int) -> TileAt;
     // Something about how it looks was chosen, and is kept.
     callback kept();
     // Another page is open, or this one is again.
@@ -197,13 +397,63 @@ export global Watching {
     in property <string> refused;
     // Why what shows may be out of date, or nothing.
     in property <string> problem;
+    // The room it's about. Empty: any.
+    in property <string> problem-of;
     in property <bool> trying;
     callback enter();
     callback accept();
     callback go-out();
+    // I no longer want to join. I'm still where I was.
+    callback take-back();
 }
 
 export global RoomSizes {
+    // A person's card. How long the mouse rests on them before it opens, on the next one with a card open, and how long it
+    // stays once the mouse has left; how it comes and leaves, and from how far.
+    out property <duration> card-waits: 400ms;
+    out property <duration> card-next: 120ms;
+    out property <duration> card-stays: 250ms;
+    out property <duration> card-comes: 160ms;
+    out property <duration> card-leaves: 200ms;
+    out property <length> card-from: 5px;
+    // How far from the list it is, and how far over the middle of their row it begins.
+    out property <length> card: 283.33px;
+    out property <length> card-corner: 13.33px;
+    out property <length> card-away: 14px;
+    out property <length> card-over: 29.17px;
+    // Its arrow: how far out, half of how tall it is, and how round its tip.
+    out property <length> card-arrow: 11.42px;
+    out property <length> card-arrow-half: 11.42px;
+    out property <length> card-arrow-tip: 1.75px;
+    // Where the arrow has the banner's colour, and how far on it has the panel's.
+    out property <length> card-arrow-lit: 35px;
+    out property <length> card-arrow-fades: 65px;
+    out property <length> card-shadow: 17px;
+    out property <length> card-shadow-down: 4.17px;
+    out property <length> card-shadow-near: 4.17px;
+    out property <length> card-shadow-near-down: 0.83px;
+    out property <length> card-banner: 100px;
+    out property <percent> card-banner-fades: 35%;
+    out property <length> card-side: 13.33px;
+    out property <length> card-face: 63.33px;
+    out property <length> card-face-top: 68.33px;
+    out property <length> card-face-ring: 4.17px;
+    // Between the face and the name, and the room inside the light box of a name or a code.
+    out property <length> card-beside: 11.67px;
+    out property <length> card-box: 5.83px;
+    out property <length> card-name: 23.33px;
+    out property <length> card-code: 20px;
+    out property <length> card-more-names: 23.33px;
+    // Over what they say of themselves, over the name of a part, and under that name.
+    out property <length> card-gap: 13.33px;
+    out property <length> card-part: 15px;
+    out property <length> card-part-under: 7.5px;
+    out property <length> card-between: 7.5px;
+    out property <length> card-names-wide: 158.33px;
+    out property <length> card-list-corner: 10px;
+    out property <length> card-list-away: 6.67px;
+    out property <length> card-role-row: 46.67px;
+    out property <length> card-role-between: 6.67px;
     out property <length> column: 240px;
     out property <length> column-side: 15px;
     out property <length> folded: 72px;
@@ -214,6 +464,10 @@ export global RoomSizes {
     out property <length> room-folded: 40px;
     out property <length> room-folded-corner: 12px;
     out property <length> hide: 30px;
+    // The name of a part of the list, and that name with a button beside it. How many are here, in its pill.
+    out property <length> part-name: 24px;
+    out property <length> part-head: 40px;
+    out property <length> here-tall: 21px;
     out property <length> person: 46px;
     // Folded, a face, and one with LIVE hanging from it.
     out property <length> person-folded: 40px;
@@ -257,13 +511,30 @@ export global RoomSizes {
     out property <length> corner-shadow: 30px;
     out property <length> corner-shadow-down: 12px;
     out property <length> corner-corner: 12px;
+    // Its two buttons, and the glass around each.
+    out property <length> corner-button: 22px;
+    out property <length> corner-button-glass: 24px;
     out property <length> view-wide: 34px;
     out property <length> view-tall: 30px;
-    out property <length> view-side: 16px;
     out property <length> view-line: 16px;
-    out property <length> views: 4 * self.view-wide + 6 * Space.tiny + Sizes.line;
+    out property <length> views-tall: self.view-tall + 2 * Space.tiny;
+    // The cog is on its own, beside them.
+    out property <length> views: self.views-tall + self.small-gap + 3 * self.view-wide + 5 * Space.tiny + Sizes.line;
+    // My multi-view drawn small, on a stream that's in it.
+    out property <length> mark: 30px;
+    out property <length> mark-least: 12px;
+    out property <length> mark-side: 5px;
+    out property <length> mark-corner: 8px;
+    out property <length> mark-box-corner: 1.2px;
+    out property <length> mark-box-gap: 1.4px;
+    out property <length> mark-box-least: 1px;
+    // The mouse rests this long on the multi-view button before the stage says what it does.
+    out property <duration> next-after: 150ms;
+    out property <duration> next-takes: 160ms;
     out property <length> menu: 260px;
     out property <length> person-menu: 260px;
+    // As tall as it's taken to be until it has been measured.
+    out property <length> person-menu-tall: 170px;
     // What the stage says: the space around it, between its lines, over its buttons and under each mark.
     // How much of me shows while I only look.
     out property <float> snoops: 0.55;
@@ -276,6 +547,10 @@ export global RoomSizes {
     out property <length> says-button: 39.17px;
     out property <length> says-button-side: 28.33px;
     out property <length> says-icon: 18.33px;
+    // Joining takes this long before it can be taken back: most of the time it's over by then.
+    out property <duration> says-cancel-after: 1s;
+    // It opens under the mouse that pressed Join: until then a press on it does nothing.
+    out property <duration> says-cancel-waits: 500ms;
     out property <length> says-title: 42.5px;
     out property <length> says-line: 22.5px;
     out property <length> over-faces: 6.67px;
@@ -318,6 +593,8 @@ export global RoomSizes {
     out property <length> held-line: 2.5px;
     out property <int> held-light: 16;
     out property <length> held-light-next: 4.17px;
+    // It empties by one second in this long, and beats as often.
+    out property <duration> held-second: 1s;
     // LIVE beside a name, with its light, which goes this far past the row's end.
     out property <length> live-sign-past: 1px;
     // The two arrows that fold the names, under the mouse.
@@ -332,7 +609,17 @@ export global RoomSizes {
     out property <duration> glides: 350ms;
     // A new one comes when the others are nearly in their places.
     out property <duration> comes-after: 200ms;
+    // One that's slow to come says so after this long.
+    out property <duration> loads: 1s;
     out property <duration> turns: 7s;
+    // Each row's first turn is one to eight times this after it came, so they don't all turn together.
+    out property <duration> turns-apart: 1s;
+    // What turns while something is on its way: its size, its line, and one time around.
+    out property <length> spinner: 28px;
+    out property <length> spinner-line: 2px;
+    out property <duration> spins: 900ms;
+    // What a drop would do, said over the stage.
+    out property <length> waits-for: 40px;
     // The controls over a stream go this long after the mouse was still.
     out property <duration> rests: 2.5s;
 }

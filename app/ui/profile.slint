@@ -1,7 +1,7 @@
 // A new member's profile, once: their picture, their name, a line about them and where to find them.
 import { BannerKind } from "banner-editor.slint";
 import { Person } from "person.slint";
-import { AccountChip, AddChip, ButtonKind, ColumnActions, ColumnButton, ColumnField, ColumnLabel, ColumnPerson, ColumnProblem, ColumnTile, ColumnWords, Colours, Scene, Sizes, Type, Words } from "@design";
+import { AccountChip, AddChip, ButtonKind, ColumnActions, ColumnButton, ColumnField, ColumnFoot, ColumnLabel, ColumnPerson, ColumnProblem, ColumnTile, ColumnWords, Colours, Scene, Sizes, Type, Words } from "@design";
 
 // Its place in `Network::ALL`, which is its place in `Brands.all` too.
 export struct Account { network: int, handle: string, url: string }
@@ -12,6 +12,8 @@ export enum ProfileView { form, picture, banner, account }
 // What's being written. It's kept here, so nothing is lost while the screen changes.
 export global MyProfile {
     in-out property <ProfileView> view;
+    // The step aside that was opened: on the way back, the keyboard goes to what opened it.
+    in-out property <ProfileView> opened;
     in-out property <string> name;
     in-out property <string> about;
     in-out property <[Account]> accounts;
@@ -28,6 +30,8 @@ export global MyProfile {
     in property <int> most-letters: 32;
     // What's wrong with each, or nothing.
     pure callback name-wrong(typed: string) -> string;
+    // As it'll be kept: a space at its end isn't in it.
+    pure callback name-length(typed: string) -> int;
     pure callback about-wrong(typed: string) -> string;
     pure callback handle-wrong(typed: string) -> string;
     pure callback link-wrong(typed: string) -> string;
@@ -40,13 +44,17 @@ export global MyProfile {
 
 export component ProfileForm inherits VerticalLayout {
     in property <Person> person;
+    in property <string> offline;
     in property <bool> ready;
     in property <bool> on;
+    callback another();
     private property <string> name-wrong: MyProfile.name-wrong(MyProfile.name);
     private property <string> about-wrong: MyProfile.about-wrong(MyProfile.about);
     private property <bool> free: root.ready && !MyProfile.saving;
     private property <bool> can-go: root.free && root.name-wrong == "" && root.about-wrong == "";
     private property <int> asks-for-add;
+    // The same, for when it isn't there yet.
+    private property <bool> starts-at-add;
     alignment: start;
 
     function go() {
@@ -63,30 +71,37 @@ export component ProfileForm inherits VerticalLayout {
     ColumnWords {
         title: @tr("Set up your profile");
         text: @tr("You can change it at any time.");
+        instead: root.offline;
     }
     VerticalLayout {
         padding-top: Sizes.column-tile-gap * Scene.part;
         spacing: Sizes.column-beside * Scene.part;
         HorizontalLayout {
             spacing: Sizes.column-beside * Scene.part;
-            ColumnTile {
+            picture := ColumnTile {
                 name: @tr("Picture");
-                says: MyProfile.has-photo ? @tr("Your photo") : @tr("Just your initials");
+                says: MyProfile.has-photo ? @tr("Your picture") : @tr("Just your initials");
                 chosen: MyProfile.has-photo;
                 initials: root.person.initials;
                 picture: root.person.picture;
                 off: !root.free;
-                clicked => { MyProfile.place-picture(); }
+                clicked => {
+                    MyProfile.opened = ProfileView.picture;
+                    MyProfile.place-picture();
+                }
             }
-            ColumnTile {
+            banner := ColumnTile {
                 name: @tr("Banner");
-                says: MyProfile.banner-kind == BannerKind.image ? @tr("Your image")
+                says: MyProfile.banner-kind == BannerKind.image ? @tr("Your picture")
                     : MyProfile.banner-kind == BannerKind.colours ? @tr("Your colours") : @tr("From your code");
                 chosen: MyProfile.banner-kind != BannerKind.code;
                 picture: root.person.banner;
                 square: true;
                 off: !root.free;
-                clicked => { MyProfile.change-banner(); }
+                clicked => {
+                    MyProfile.opened = ProfileView.banner;
+                    MyProfile.change-banner();
+                }
             }
         }
         Words {
@@ -103,7 +118,7 @@ export component ProfileForm inherits VerticalLayout {
         spacing: Sizes.column-field-gap * Scene.part;
         name := ColumnField {
             name: @tr("Name");
-            note: @tr("{}/{}", MyProfile.name.character-count, MyProfile.most-letters);
+            note: @tr("{}/{}", MyProfile.name-length(MyProfile.name), MyProfile.most-letters);
             text <=> MyProfile.name;
             problem: root.name-wrong != "" ? root.name-wrong : MyProfile.name-failed;
             off: MyProfile.saving;
@@ -140,8 +155,17 @@ export component ProfileForm inherits VerticalLayout {
                     private property <int> asked: root.asks-for-add;
                     text: @tr("Add an account");
                     changed asked => { self.focus(); }
+                    init => {
+                        if root.starts-at-add {
+                            self.focus();
+                        }
+                        root.starts-at-add = false;
+                    }
                     off: !root.free;
-                    clicked => { MyProfile.view = ProfileView.account; }
+                    clicked => {
+                        MyProfile.opened = ProfileView.account;
+                        MyProfile.view = ProfileView.account;
+                    }
                 }
             }
         }
@@ -149,12 +173,35 @@ export component ProfileForm inherits VerticalLayout {
     ColumnProblem { text: MyProfile.failed; }
     ColumnActions {
         ColumnButton {
-            text: MyProfile.saving ? @tr("Saving") : @tr("Continue");
+            text: @tr("Continue");
+            doing: @tr("Saving");
+            busy: MyProfile.saving;
             kind: ButtonKind.main;
             off: !root.can-go;
             clicked => { root.go(); }
         }
+        ColumnFoot { question: @tr("Not you?"); action: @tr("Use another account"); off: !root.free; clicked => { root.another(); } }
     }
-    changed ready => { if self.ready { name.go-on(); } }
-    init => { if root.on { name.go-on(); } }
+    function starts() {
+        if MyProfile.opened == ProfileView.picture {
+            picture.focus();
+        } else if MyProfile.opened == ProfileView.banner {
+            banner.focus();
+        } else if MyProfile.opened == ProfileView.account && MyProfile.accounts.length < MyProfile.most-accounts {
+            root.starts-at-add = true;
+            root.asks-for-add += 1;
+        } else {
+            name.go-on();
+        }
+    }
+    changed ready => {
+        if self.ready {
+            root.starts();
+        }
+    }
+    init => {
+        if root.on {
+            root.starts();
+        }
+    }
 }
