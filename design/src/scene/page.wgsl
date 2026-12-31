@@ -228,9 +228,7 @@ fn paint_wave(@builtin(position) place: vec4f) -> @location(0) vec4f {
 
     let side = side_of(page.cell);
     let cell = floor(place.xy / side);
-    let along = min(1.0, page.since / page.lasts);
-    let eased = select(1.0 - 2.0 * (1.0 - along) * (1.0 - along), 2.0 * along * along, along < 0.5);
-    let front = eased * (length(window) + 140.0) - 60.0;
+    let front = page.since * (length(window) + 140.0) - 60.0;
     let far = (distance((cell + 0.5) * side / page.scale, page.middle) - front + (noise(cell * 0.22) - 0.5) * 56.0) / 74.0;
     let light = exp(-far * far);
     var under = vec4f(0.0);

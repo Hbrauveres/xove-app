@@ -208,9 +208,6 @@ impl Inside {
         let turn = state.pip.follow(page_shows, plays.as_ref(), can);
         let pip = Pip::get(window);
         pip.set_comes_along(state.pip.comes_along());
-        if !page_shows {
-            pip.set_returned(false);
-        }
         let Turn::Leaves(which) = &turn else {
             return turn;
         };
@@ -399,7 +396,6 @@ impl Inside {
                 if let Some(window) = this.0.window.upgrade() {
                     let state = &mut *this.0.state.borrow_mut();
                     this.stop_returning(&window, state);
-                    Pip::get(&window).set_returned(true);
                 }
             };
             self.0.pip.returns.start(TimerMode::SingleShot, RETURNS, ends);

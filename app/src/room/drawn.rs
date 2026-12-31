@@ -77,6 +77,7 @@ fn pictures_of_the_room() {
     window.set_in_room("SOFA".into());
     crate::Sharing::get(&window).set_can(true);
     crate::rooms::lights(&window);
+    crate::rooms::drawn::activity(&window);
     let work = tokio::runtime::Runtime::new().unwrap();
     let look = Arc::new(Mutex::new(String::new()));
     let told = look.clone();
@@ -283,6 +284,7 @@ fn pictures_of_the_room() {
                 "leaves-120",
                 "leaves-200",
                 "leaves-400",
+                "invites-200",
                 "comes-60",
                 "comes-130",
                 "comes-200",
@@ -319,7 +321,7 @@ fn pictures_of_the_room() {
                     .window()
                     .set_size(slint::PhysicalSize::new(pixels(across), pixels(tall)));
                 let watching = Watching::get(&window);
-                let goes_along = ["pip", "leaves", "comes", "turns", "gone"]
+                let goes_along = ["pip", "leaves", "comes", "invites", "turns", "gone"]
                     .iter()
                     .any(|one| name.starts_with(one));
                 let some = match name {
@@ -505,6 +507,7 @@ fn pictures_of_the_room() {
                     );
                     match name {
                         _ if name.starts_with("leaves") => {}
+                        _ if name.starts_with("invites") => RoomSettings::get(&window).set_page(SettingsPage::Invites),
                         "pip-settings" => RoomSettings::get(&window).set_page(SettingsPage::General),
                         _ => crate::rooms::go_home(&window),
                     }
@@ -745,6 +748,7 @@ fn pictures_of_the_room() {
                         "comes" => {
                             crate::rooms::open(&window, "SOFA", &now);
                         }
+                        "invites" => RoomSettings::get(&window).set_page(SettingsPage::None),
                         "turns" => press(&window, "Swap with the camera"),
                         "gone" => inside.show(&window, &self::now("", &people), &Pictures::default()),
                         "slide" => press(&window, "4 more streams"),

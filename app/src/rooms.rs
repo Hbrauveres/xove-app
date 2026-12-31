@@ -359,13 +359,25 @@ fn is_plain(window: &AppWindow) -> bool {
     Scene::get(window).get_still() || Squares::get(window).get_plain()
 }
 
-/// Changes the page to this room's, or to Home, with a wave of squares from where the press was. What it takes away is
+/// Where the wave to this page starts, and whether it goes before a stream on its way back to the stage.
+fn starts_at(window: &AppWindow, to: &str) -> ([f32; 2], bool) {
+    if Pip::get(window).get_on() && !to.is_empty() && to == window.get_in_room().as_str() {
+        let at = window.get_pip_at();
+        return ([at.x + at.width / 2.0, at.y + at.height / 2.0], true);
+    }
+    let pressed = Pressed::get(window);
+    ([pressed.get_x(), pressed.get_y()], false)
+}
+
+/// Changes the page to this room's, or to Home, with a wave of squares from where the press was, or from the small
+/// picture that goes back to its stage. What it takes away is
 /// a copy of the page that was there, made at the press, before anything moves.
 fn with_a_wave(window: &AppWindow, to: &str, tones: [slint::Color; 2], change: impl FnOnce()) {
     // A dialog that's still leaving would be in the copy too.
     let plays = window.get_open() != to && !is_plain(window) && !Floating::get(window).get_dialog_open();
     // The small picture isn't part of any page, nor is what it takes along from the stage.
     let pip = Pip::get(window);
+    let (from, along) = starts_at(window, to);
     let before = plays
         .then(|| {
             pip.set_copies(true);
@@ -376,14 +388,8 @@ fn with_a_wave(window: &AppWindow, to: &str, tones: [slint::Color; 2], change: i
         .flatten();
     change();
     if let Some(before) = before {
-        let (from, [one, other]) = (Pressed::get(window), tones);
-        Squares::get(window).invoke_start_wave(
-            Image::from_rgba8(before),
-            from.get_x(),
-            from.get_y(),
-            one,
-            other,
-        );
+        let ([x, y], [one, other]) = (from, tones);
+        Squares::get(window).invoke_start_wave(Image::from_rgba8(before), x, y, one, other, along);
     }
 }
 
@@ -796,6 +802,21 @@ pub mod tests {
             !Squares::get(&window).get_waves(),
             "no wave when Windows shows no animations"
         );
+    }
+
+    #[test]
+    fn back_to_the_small_pictures_room_the_wave_starts_from_it_and_goes_before_the_stream() {
+        let window = window();
+        window.set_in_room("ONE".into());
+        let pressed = Pressed::get(&window);
+        (pressed.set_x(30.0), pressed.set_y(90.0));
+        assert_eq!(starts_at(&window, "ONE"), ([30.0, 90.0], false), "nothing is out");
+        Pip::get(&window).set_on(true);
+        let at = window.get_pip_at();
+        let middle = [at.x + at.width / 2.0, at.y + at.height / 2.0];
+        assert_eq!(starts_at(&window, "ONE"), (middle, true));
+        assert_eq!(starts_at(&window, "TWO"), ([30.0, 90.0], false), "it stays small");
+        assert_eq!(starts_at(&window, ""), ([30.0, 90.0], false));
     }
 
     #[test]

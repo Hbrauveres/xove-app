@@ -1,9 +1,10 @@
 import { Colours, Motion } from "tokens.slint";
 
-// Fades in as soon as it's there.
+// Fades in as soon as it's there. `at-once`: it was there already, in another piece.
 export component FadesIn inherits Rectangle {
+    in property <bool> at-once;
     private property <float> shown: 0;
-    opacity: root.shown;
+    opacity: root.at-once ? 1 : root.shown;
     init => { root.shown = 1; }
     animate shown { duration: Motion.touch; easing: ease-out; }
 }

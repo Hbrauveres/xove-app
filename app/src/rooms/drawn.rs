@@ -52,6 +52,28 @@ fn asked(what: &[&str]) -> bool {
     only.is_empty() || only.split(',').any(|one| what.contains(&one))
 }
 
+/// One who asks, and two things that happened.
+pub(crate) fn activity(window: &AppWindow) {
+    window.set_home_asks(ModelRc::new(VecModel::from(vec![HomeAsk {
+        id: "1".into(),
+        name: "Marina".into(),
+        initials: "MA".into(),
+        room: "Sofá".into(),
+        ..Default::default()
+    }])));
+    let happened = |name: &str, what: &str, when: &str| HomeEvent {
+        name: name.into(),
+        what: what.into(),
+        when: when.into(),
+        initials: initials(name).into(),
+        ..Default::default()
+    };
+    window.set_home_earlier(ModelRc::new(VecModel::from(vec![
+        happened("Nina", "was live in Racing", "2 hours ago"),
+        happened("Davi", "joined Friday games", "Yesterday"),
+    ])));
+}
+
 fn staged() -> Staged {
     let mut events = slint::winit_030::winit::event_loop::EventLoop::with_user_event();
     events.with_any_thread(true);
@@ -119,24 +141,7 @@ fn staged() -> Staged {
         rooms[at].faces = ModelRc::new(VecModel::from(faces[..people].to_vec()));
         rooms[at].streams = ModelRc::new(VecModel::from(live));
     }
-    window.set_home_asks(ModelRc::new(VecModel::from(vec![HomeAsk {
-        id: "1".into(),
-        name: "Marina".into(),
-        initials: "MA".into(),
-        room: "Sofá".into(),
-        ..Default::default()
-    }])));
-    let happened = |name: &str, what: &str, when: &str| HomeEvent {
-        name: name.into(),
-        what: what.into(),
-        when: when.into(),
-        initials: initials(name).into(),
-        ..Default::default()
-    };
-    window.set_home_earlier(ModelRc::new(VecModel::from(vec![
-        happened("Nina", "was live in Racing", "2 hours ago"),
-        happened("Davi", "joined Friday games", "Yesterday"),
-    ])));
+    activity(&window);
     window.set_in_use(true);
     let background = xove_design::background_of!(&window);
     let frames = Frames::default();

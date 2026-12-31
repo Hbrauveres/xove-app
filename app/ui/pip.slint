@@ -61,8 +61,6 @@ export global Pip {
     in property <Moving> returns-moving;
     in property <TileAt> stage;
     in property <length> stage-corner;
-    // It's whole, and what's left of the page before goes around it.
-    in property <bool> returned;
 
     // A copy of the page is being made: neither this nor what it takes along is in it.
     in property <bool> copies;
@@ -298,6 +296,7 @@ export component PictureInPicture inherits Rectangle {
         width: Pip.goes-at.width;
         height: Pip.goes-at.height;
         moving: Pip.goes-moving;
+        goes-on: true;
         corner: Pip.goes-corner;
         background: Colours.none;
         accessible-role: none;
@@ -527,8 +526,10 @@ export component PictureInPicture inherits Rectangle {
             Pip.row-wide = self.asks-wide;
             Pip.row-tall = self.asks-tall;
         }
+        private property <length> each: (self.wide - (self.most - 1) * self.gap) / self.most;
         row := StreamRow {
             x: 0;
+            middle: true;
             y: beside.under ? beside.gap : 0px;
             height: self.tall;
             part: root.part;
@@ -536,7 +537,7 @@ export component PictureInPicture inherits Rectangle {
             asked: {
                 count: Pip.row.length,
                 most: beside.most,
-                one: (beside.wide - (beside.most - 1) * beside.gap) / beside.most,
+                one: beside.each,
                 wide: beside.wide,
                 gap: beside.gap,
                 pile: RoomSizes.pile-small * root.part,
@@ -553,6 +554,18 @@ export component PictureInPicture inherits Rectangle {
             gives-the-keyboard(index) => { root.hands-to = index; }
             for stream[index] in Pip.row: Rectangle {
                 private property <length> before: index > 0 ? beside.gap : 0px;
+                // Its place counts from the middle of the picture, and glides when others come or go. It isn't a length, so
+                // they're on the middle in every frame while the picture changes its size. A new one comes from beside them.
+                private property <bool> came;
+                private property <float> began;
+                private property <float> aside: row.aside(index) + (self.came || !row.moves ? 0 : 0.5);
+                private property <float> shows: self.came || !row.moves ? 1 : 0;
+                animate aside, shows { duration: row.moves ? RoomSizes.glides : 0ms; easing: ease-out-quart; }
+                init => {
+                    // Read first: only what had a value goes on from it.
+                    self.began = self.aside + self.shows;
+                    self.came = true;
+                }
                 width: self.before + row.one;
                 height: row.tall;
                 // It went into a pile with the keyboard on it: the pile has it now.
@@ -564,7 +577,8 @@ export component PictureInPicture inherits Rectangle {
                 }
                 one := Beside {
                     visible: row.is-shown(index);
-                    x: parent.before;
+                    x: parent.before + (parent.aside - index + (beside.most - 1) / 2) * (row.one + beside.gap);
+                    opacity: parent.shows;
                     width: row.one;
                     height: row.tall;
                     part: root.part;

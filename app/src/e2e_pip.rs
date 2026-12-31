@@ -13,10 +13,10 @@ use crate::{
     },
 };
 use i_slint_backend_testing::{
-    AccessibleRole, ElementHandle, MotionPreference, mock_elapsed_time, set_motion_preference,
+    AccessibleRole, ElementHandle, ElementQuery, MotionPreference, mock_elapsed_time, set_motion_preference,
 };
 use slint::{
-    ComponentHandle, Global, LogicalSize, Model,
+    ComponentHandle, Global, LogicalSize, Model, ModelRc, VecModel,
     platform::{Key, PointerEventButton, WindowEvent},
 };
 use std::{cell::RefCell, rc::Rc, time::Duration};
@@ -104,6 +104,10 @@ fn moving(streams: &str) -> Option<Watched> {
     }
     draws(&room, 1500);
     Some(room)
+}
+
+fn tile(TileAt { x, y, width, height }: TileAt) -> [f32; 4] {
+    [x, y, width, height]
 }
 
 /// So long goes by, with its frames.
@@ -676,6 +680,28 @@ fn it_comes_back_in_squares_and_the_rest_of_the_stage_when_its_whole() {
     draws(&room, 1000);
     let pip = Pip::get(&room.window);
     room.window.set_open("SOFA".into());
+    // Before its first squares it's still there, whole: never a frame without it.
+    passes(1);
+    room.inside.follow();
+    assert!(!pip.get_on() && pip.get_goes());
+    let small = ElementQuery::from_root(&room.window)
+        .match_inherits("Video")
+        .find_all();
+    let [x, y, wide, _] = tile(pip.get_goes_at());
+    let there = |piece: &ElementHandle| {
+        let (place, size) = (piece.absolute_position(), piece.size());
+        (place.x - x).abs() < 1.0 && (place.y - y).abs() < 1.0 && (size.width - wide).abs() < 1.0
+    };
+    let small_one = small
+        .into_iter()
+        .find(there)
+        .expect("the one that goes, in its place");
+    let picture = small_one
+        .query_descendants()
+        .match_inherits("FadesIn")
+        .find_first()
+        .unwrap();
+    assert_eq!(picture.computed_opacity(), 1.0);
     draws(&room, 100);
     assert!(!pip.get_on());
     assert!(
@@ -687,10 +713,47 @@ fn it_comes_back_in_squares_and_the_rest_of_the_stage_when_its_whole() {
     let swap = "Swap with the stage";
     assert!(!shows(&room, swap));
     draws(&room, 500);
-    assert!(!pip.get_goes() && pip.get_returns().is_empty() && pip.get_returned());
+    assert!(!pip.get_goes() && pip.get_returns().is_empty());
     goes(&room, of(&room, swap));
     draws(&room, 500);
     assert!(shows(&room, swap));
+}
+
+/// With what Home has: a room, and what happened.
+fn furnished(room: &Watched) {
+    use crate::{HomePart, HomePlan, HomeSpot};
+    let window = &room.window;
+    crate::rooms::drawn::activity(window);
+    let rooms = vec![crate::RailRoom {
+        code: "SOFA".into(),
+        ..Default::default()
+    }];
+    window.set_home_plan(xove_design::home_plan!(rooms, 1));
+    window.set_rooms(ModelRc::new(VecModel::from(rooms)));
+    settle();
+    assert!(room.says("Activity") && room.says("Create a room"));
+}
+
+#[test]
+fn nothing_of_the_page_before_is_there_once_the_room_is_back() {
+    let room = away();
+    furnished(&room);
+    self::to(&room, "SOFA");
+    assert!(!room.says("Activity") && !room.says("Create a room"));
+    assert!(!Squares::get(&room.window).get_waves());
+}
+
+/// Nor behind the way back itself, where there's only the copy that the wave takes away.
+#[test]
+fn the_page_before_is_only_a_copy_while_the_stream_comes_back() {
+    let Some(room) = moving(ALL) else { return };
+    home(&room);
+    draws(&room, 1000);
+    furnished(&room);
+    room.window.set_open("SOFA".into());
+    draws(&room, 40);
+    assert!(!Pip::get(&room.window).get_returns().is_empty());
+    assert!(!room.says("Activity") && !room.says("Create a room"));
 }
 
 #[test]
@@ -968,4 +1031,125 @@ fn someone_who_comes_or_goes_changes_the_row() {
     room.show(&now(ALONE, &MANY));
     settle();
     assert!(row(&room).is_empty() && !room.says("Streams"));
+}
+
+/// How far its row begins and ends from the small picture's sides.
+fn sides(room: &Watched) -> [f32; 2] {
+    let shown = |label: &str| {
+        let piece = ElementHandle::find_by_accessible_label(&room.window, label).next()?;
+        (piece.computed_opacity() > 0.5).then(|| place(&room.window, label))
+    };
+    let labels = row(room).into_iter().map(|name| format!("Watch {name}"));
+    let piles = (1..4).map(|many| format!("{many} more stream{}", if many == 1 { "" } else { "s" }));
+    let all: Vec<_> = labels.chain(piles).filter_map(|label| shown(&label)).collect();
+    let [left, _, wide, _] = at(room);
+    let first = all.iter().map(|one| one[0]).fold(f32::MAX, f32::min);
+    let last = all.iter().map(|one| one[0] + one[2]).fold(f32::MIN, f32::max);
+    [first - left, left + wide - last]
+}
+
+fn so_many(many: usize) -> String {
+    CROWD.split(',').take(many + 1).collect::<Vec<_>>().join(",")
+}
+
+#[test]
+fn a_row_that_doesnt_fill_it_is_on_its_middle() {
+    let room = room(&so_many(1), &MANY);
+    home(&room);
+    let pip = Pip::get(&room.window);
+    for down in [1.0, 0.0] {
+        pip.set_down(down);
+        for size in [233.0, 360.0, 800.0] {
+            pip.set_size(size);
+            settle();
+            for many in 1..=3 {
+                room.show(&now(&so_many(many), &MANY));
+                goes(&room, [1.0, 300.0]);
+                goes(&room, inside(&room));
+                settle();
+                let [left, right] = sides(&room);
+                assert!((left - right).abs() < 1.0, "{size} {many}: {left} {right}");
+                assert_eq!(left > 1.0, many < pip_fits(size), "{size} {many}: {left}");
+                // From the picture to the first one through the empty part beside it, and it's still there.
+                let [x, y, wide, _] = at(&room);
+                let [_, there, _, tall] = place(&room.window, "Watch Leo");
+                for across in [x + wide / 2.0, x + 2.0] {
+                    goes(
+                        &room,
+                        [
+                            across,
+                            if down > 0.5 {
+                                y + 3.0
+                            } else {
+                                y + at(&room)[3] - 3.0
+                            },
+                        ],
+                    );
+                    settle();
+                    goes(&room, [across, there + tall / 2.0]);
+                    settle();
+                    assert_eq!(row(&room).len(), many.min(pip_fits(size)), "{size} {many}");
+                }
+            }
+        }
+    }
+}
+
+/// How many of a row fit in one this wide.
+fn pip_fits(size: f32) -> usize {
+    ((size / 120.0).round() as usize).clamp(2, 5)
+}
+
+#[test]
+fn the_row_goes_to_its_new_middle_with_those_that_make_room() {
+    let room = room(&so_many(3), &MANY);
+    home(&room);
+    Pip::get(&room.window).set_size(800.0);
+    settle();
+    goes(&room, inside(&room));
+    settle();
+    set_motion_preference(MotionPreference::NoPreference);
+    let left = |name: &str| place(&room.window, &format!("Watch {name}"))[0];
+    let before = [left("Leo"), left("Gil")];
+    let fewer = now("BIA screen,LEO camera,GIL screen", &MANY);
+    room.inside.show(&room.window, &fewer, &Default::default());
+    let mut on_the_way = Vec::new();
+    for _ in 0..40 {
+        passes(10);
+        on_the_way.push([left("Leo"), left("Gil")]);
+    }
+    let after = *on_the_way.last().unwrap();
+    let step = before[1] - before[0];
+    assert!(
+        (after[0] - before[0] - step / 4.0).abs() < 1.0,
+        "{before:?} {after:?}"
+    );
+    let along = |now: [f32; 2]| [0, 1].map(|one| (now[one] - before[one]) / (after[one] - before[one]));
+    let ways: Vec<_> = on_the_way.into_iter().map(along).collect();
+    assert!(ways[0].iter().all(|way| *way < 0.3), "{:?}", ways[0]);
+    assert!(
+        ways.iter().all(|[one, other]| (one - other).abs() < 0.03),
+        "{ways:?}"
+    );
+    assert!(
+        ways.windows(2).all(|two| two[0][0] <= two[1][0] + 0.001),
+        "{ways:?}"
+    );
+    // One more: it's never over another one on its way in.
+    let more = now("BIA screen,LEO camera,GIL screen,NINA screen", &MANY);
+    room.inside.show(&room.window, &more, &Default::default());
+    for _ in 0..40 {
+        passes(10);
+        let [gil, nina] = ["Watch Gil", "Watch Nina"].map(|name| place(&room.window, name));
+        assert!(gil[0] + gil[2] < nina[0], "{gil:?} {nina:?}");
+    }
+    let [one, other] = sides(&room);
+    assert!((one - other).abs() < 1.0);
+    // While it changes its size they're on its middle, and nothing goes on after it.
+    for size in [780.0, 700.0, 610.0] {
+        Pip::get(&room.window).set_size(size);
+        mock_elapsed_time(Duration::ZERO);
+        let [one, other] = sides(&room);
+        assert!((one - other).abs() < 1.0, "{size}: {one} {other}");
+    }
 }
