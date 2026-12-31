@@ -265,7 +265,7 @@ A wide dialog (`SharePicker` in `app/ui/sharing.slint`): windows, three in a row
 - **Opened to change something, it shows what's shared now.** What was chosen before closing it is gone.
 - **My own screen is on the stage and in the row like any other,** with no sound to change. When it's the screen this window is on, it says so instead of showing itself inside itself: "You are sharing the screen this window is on".
 - **It's as tall with one screen as with twenty windows:** only the cards scroll. In a small window it's their place that gets smaller, and everything else in it stays in sight. A card is never taller than that place, so one is always seen whole.
-- **A share that a crash ended is said, and never starts again by itself.** Back in the room, once sharing is possible, a dialog says "Your share ended", with "Share my screen", which opens the picker. It goes away during a cut and comes back after it. With another room, or none, it's forgotten.
+- **A share that a crash, the PC's sleep or a lost seat ended is said, and never starts again by itself.** Back in the room, once sharing is possible, a dialog says "Your share ended", with "Share my screen", which opens the picker. It goes away during a cut and comes back after it. With another room, or none, it's forgotten.
 
 ## The first screens
 

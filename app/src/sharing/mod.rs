@@ -25,6 +25,7 @@ use std::{
     collections::HashMap,
     fs,
     path::PathBuf,
+    pin::Pin,
     rc::Rc,
     time::Duration,
 };
@@ -147,7 +148,8 @@ pub fn connect(
         look();
         looks.start(TimerMode::Repeated, LOOKS, look);
     });
-    slint::spawn_local(say_all(said, toasts.clone())).expect("the window's thread is this one");
+    let saying = say_all(said, toasts.clone(), core.now(), window.as_weak());
+    slint::spawn_local(saying).expect("the window's thread is this one");
 }
 
 /// Of the screen this window is on, my own picture isn't shown in it: it would have itself inside, over and over.
@@ -158,7 +160,7 @@ fn cover(window: &AppWindow, feeds: &Feeds, screen: ScreenId) {
     Sharing::get(window).set_covered(covered);
 }
 
-/// Xovê crashed while I shared in this room, and I'm on my way back into it. The window says it once I can share again.
+/// I shared in this room when Xovê crashed, the PC slept or I lost my seat, and I'm on my way back into it. The window says it once I can share again.
 /// Anywhere else it would be about something long gone, so with another room, or none, it's forgotten.
 pub async fn says_it_ended(mut news: watch::Receiver<Now>, window: Weak<AppWindow>, room: Code) {
     let set = |ended| {
@@ -189,11 +191,31 @@ fn follow<T: 'static + Send + Sync>(mut what: watch::Receiver<T>, tell: impl Fn(
     .expect("the window's thread is this one");
 }
 
-async fn say_all(mut said: mpsc::UnboundedReceiver<Say>, toasts: ToastLine) {
-    while let Some(say) = said.recv().await {
-        match say {
-            Say::Note(words) => toasts.note(words),
-            Say::Bad(words) => toasts.bad(words),
+async fn say_all(
+    mut said: mpsc::UnboundedReceiver<Say>,
+    toasts: ToastLine,
+    news: watch::Receiver<Now>,
+    window: Weak<AppWindow>,
+) {
+    // Only the last one that ended is still worth saying.
+    let mut ended: Option<Pin<Box<dyn Future<Output = ()>>>> = None;
+    loop {
+        let forgotten = async {
+            match &mut ended {
+                Some(ended) => ended.await,
+                None => std::future::pending().await,
+            }
+        };
+        tokio::select! {
+            say = said.recv() => match say {
+                Some(Say::Note(words)) => toasts.note(words),
+                Some(Say::Bad(words)) => toasts.bad(words),
+                Some(Say::Ended(room)) => {
+                    ended = Some(Box::pin(says_it_ended(news.clone(), window.clone(), room)));
+                }
+                None => return,
+            },
+            () = forgotten => ended = None,
         }
     }
 }

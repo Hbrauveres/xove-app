@@ -1,7 +1,7 @@
 //! Keeps my screen in the room: starts it, says it to the API, sends it again after a cut, and notices when it ends.
 use super::log::Log;
 use crate::{join::words, streams::Feeds};
-use livekit::Room;
+use livekit::{ConnectionState, Room};
 use std::{
     collections::VecDeque,
     pin::pin,
@@ -12,9 +12,9 @@ use tokio::sync::{mpsc, watch};
 use xove_core::{
     api::{Api, Problem},
     look::Cover,
-    now::{Link, Now},
+    now::Now,
     room::{Code, Kind},
-    sharing::{Choice, Connection, Ended, Note, Offer, Report, Way},
+    sharing::{Choice, Connection, Ended, NotShown, Note, Offer, Over, Report, Tie, Way},
     view::Which,
 };
 use xove_share::{Share, Source};
@@ -70,6 +70,8 @@ pub enum Stand {
 pub enum Say {
     Note(String),
     Bad(String),
+    /// My share in this room ended, and I may think it goes on. It never starts again by itself.
+    Ended(Code),
 }
 
 pub struct Sharer {
@@ -92,6 +94,8 @@ struct Live {
     offer: Offer,
     choice: Choice,
     code: Option<Code>,
+    /// When it's over with nobody pressing Stop.
+    tie: Tie,
     /// None during a cut.
     joined: Option<Joined>,
     /// It's in that room.
@@ -118,7 +122,7 @@ struct Told {
 /// Why it isn't in the room.
 enum Not {
     Sent,
-    Let(Problem),
+    Let(NotShown),
     /// Stop was pressed meanwhile. It's the next thing done.
     Wanted,
 }
@@ -143,9 +147,8 @@ impl Sharer {
                     Err(_) => return,
                 },
                 Ok(()) = self.news.changed() => {
-                    let left = live.as_ref().is_some_and(|live| self.left(live));
-                    if left {
-                        live = self.stop(live, "the room was left").await;
+                    if let Some(over) = live.as_ref().and_then(|live| self.over(live)) {
+                        live = self.end(live, over).await;
                     }
                 }
                 _ = second.tick(), if live.is_some() => live = self.look(live).await,
@@ -181,8 +184,18 @@ impl Sharer {
         }
     }
 
-    fn left(&self, live: &Live) -> bool {
-        live.code.is_some() && self.news.borrow().seated_in() != live.code.as_ref()
+    fn over(&self, live: &Live) -> Option<Over> {
+        live.tie.ends(&self.news.borrow())
+    }
+
+    /// Nobody pressed Stop.
+    async fn end(&mut self, live: Option<Live>, over: Over) -> Option<Live> {
+        let room = live.as_ref().and_then(|live| live.tie.room().cloned());
+        let live = self.stop(live, over.why()).await;
+        if let Some(room) = room.filter(|_| over.is_said()) {
+            let _ = self.say.send(Say::Ended(room));
+        }
+        live
     }
 
     async fn share(&mut self, live: Option<Live>, source: Source, choice: Choice) -> Option<Live> {
@@ -217,6 +230,8 @@ impl Sharer {
         let Some(joined) = joined else {
             return Err(not(&mut self.log, "no connection to the video server".into()));
         };
+        // From before anything is waited for: the PC can sleep meanwhile.
+        let tie = Tie::new(joined.code.clone(), &self.news.borrow());
         let api = self.api.clone();
         let Some(offer) = self.unless_stopped(async move { api.share_offer().await }).await else {
             return Err(None);
@@ -241,6 +256,7 @@ impl Sharer {
             offer,
             choice,
             code: joined.code.clone(),
+            tie,
             joined: Some(joined),
             sent: false,
             asked: false,
@@ -260,7 +276,7 @@ impl Sharer {
                 self.take_away(&live).await;
                 Err(match why {
                     Not::Sent => Some(NOT_STARTED.into()),
-                    Not::Let(problem) => Some(words(problem, NOT_STARTED)),
+                    Not::Let(why) => Some(words(why.into(), NOT_STARTED)),
                     Not::Wanted => None,
                 })
             }
@@ -309,9 +325,9 @@ impl Sharer {
             live.asked = true;
             let (api, from) = (self.api.clone(), connection.clone());
             let answer = self.unless_stopped(async move { api.start_sharing(&code, &from, choice).await });
-            answer.await.ok_or(Not::Wanted)?.map_err(|problem| {
-                self.log.line(&format!("the API said no: {problem:?}"));
-                Not::Let(problem)
+            answer.await.ok_or(Not::Wanted)?.map_err(|why| {
+                self.log.line(&format!("the API said no: {why:?}"));
+                Not::Let(why)
             })?;
         }
         live.told = Some(Told {
@@ -331,8 +347,12 @@ impl Sharer {
         let why = match self.send(&mut live).await {
             Ok(()) | Err(Not::Wanted) => return Some(live),
             Err(Not::Sent) => Some(NO_LONGER.to_owned()),
-            Err(Not::Let(Problem::Refused(why))) => Some(why),
-            // It isn't there now. The others go on seeing what's sent.
+            Err(Not::Let(NotShown::Full(why))) => {
+                let _ = self.say.send(Say::Bad(why));
+                return self.stop(Some(live), "every place was taken").await;
+            }
+            Err(Not::Let(NotShown::Other(Problem::Refused(why)))) => Some(why),
+            // It isn't there now, or I'm on my way back in. The others go on seeing what's sent.
             Err(Not::Let(_)) => None,
         };
         live.again = Some(Instant::now() + AGAIN);
@@ -393,8 +413,9 @@ impl Sharer {
     async fn follow_the_room(&mut self, live: Option<Live>) -> Option<Live> {
         let mut live = live?;
         let joined = self.joined.borrow_and_update().clone();
-        if joined.as_ref().is_some_and(|joined| joined.code != live.code) || self.left(&live) {
-            return self.stop(Some(live), "the room was left").await;
+        let elsewhere = joined.as_ref().is_some_and(|joined| joined.code != live.code);
+        if let Some(over) = self.over(&live).or(elsewhere.then_some(Over::Left)) {
+            return self.end(Some(live), over).await;
         }
         live.joined = joined;
         if live.joined.is_none() {
@@ -423,6 +444,11 @@ impl Sharer {
                 Ended::Failed(_) => Say::Bad(NO_LONGER.into()),
             });
             return self.stop(Some(live), &format!("{ended:?}")).await;
+        }
+        let joined = live.joined.as_ref();
+        let connected = joined.is_some_and(|it| it.room.connection_state() == ConnectionState::Connected);
+        if let Some(over) = live.tie.received(connected && live.sent, Instant::now()) {
+            return self.end(Some(live), over).await;
         }
         if live.again.is_none_or(|at| at <= Instant::now()) && self.is_behind(&live) {
             return self.send_again(live).await;
@@ -477,14 +503,15 @@ impl Sharer {
     fn is_behind(&self, live: &Live) -> bool {
         let Some(joined) = &live.joined else { return false };
         let (true, Some(told)) = (live.sent, &live.told) else {
-            return true;
+            // In the room it's sent at once; the API hears of it when it has my seat.
+            return !live.sent || live.tie.can_be_told(&self.news.borrow());
         };
         let Some(connection) = live.share.connection(&joined.room) else {
             return false;
         };
         let now = self.news.borrow();
         let forgotten = live.code.is_some()
-            && now.link == Link::Live
+            && live.tie.can_be_told(&now)
             && now.room.is_some()
             && !now.shares_screen()
             && told.at.elapsed() > FORGOTTEN;
@@ -549,7 +576,7 @@ mod tests {
     use super::*;
     use crate::made_up::{self, Answer};
     use xove_core::{
-        now::Seat,
+        now::{Link, Seat},
         sharing::{MAIN, Quality},
     };
     use xove_share::testing::{
@@ -738,7 +765,7 @@ mod tests {
     /// The same, with an API that's slow, away, or says no.
     #[tokio::test(flavor = "multi_thread")]
     #[ignore = "needs a graphics card, a desk and a video server"]
-    async fn stop_never_waits_and_only_a_no_said_again_and_again_ends_a_share() {
+    async fn stop_never_waits_and_a_room_with_no_place_left_ends_a_share() {
         #[derive(Clone, Copy, PartialEq)]
         enum Is {
             Well,
@@ -757,7 +784,7 @@ mod tests {
                 Is::Away => Answer::no(503),
                 Is::Full => Answer {
                     status: 409,
-                    body: format!(r#"{{"detail":"{FULL}"}}"#).into(),
+                    body: format!(r#"{{"detail":"{FULL}","reason":"full"}}"#).into(),
                 },
                 Is::Slow => {
                     std::thread::sleep(Duration::from_secs(6));
@@ -841,8 +868,6 @@ mod tests {
         soon("it's live", is_live).await;
         set(Is::Full);
         cut(&second).await;
-        tokio::time::sleep(Duration::from_secs(1)).await;
-        assert!(is_live(), "one no is nothing yet");
         let says = tokio::time::timeout(Duration::from_secs(15), made.said.recv()).await;
         assert_eq!(says.unwrap(), Some(Say::Bad(FULL.into())));
         soon("it stopped", || *made.stands.borrow() == Stand::Not).await;
