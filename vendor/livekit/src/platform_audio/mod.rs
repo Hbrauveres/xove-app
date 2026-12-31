@@ -1,3 +1,5 @@
+// Changed for xove-app in December 2026: vendor/README.md says what.
+
 // Copyright 2026 LiveKit, Inc.
 //
 // Licensed under the Apache License, Version 2.0 (the "License");
@@ -471,10 +473,8 @@ impl PlatformAudio {
             runtime.platform_adm_ref_count()
         );
 
-        // Enable ADM recording since PlatformAudio needs microphone access
-        // Recording is disabled by default to prevent interference with NativeAudioSource
-        runtime.set_adm_recording_enabled(true);
-        log::info!("PlatformAudio: enabled ADM recording for microphone capture");
+        // Xovê: this is only for hearing.
+        runtime.set_adm_recording_enabled(false);
 
         // Enable ADM playout for platform speakers with AEC
         runtime.set_adm_playout_enabled(true);

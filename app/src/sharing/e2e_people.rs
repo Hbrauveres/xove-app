@@ -55,6 +55,9 @@ impl There {
         });
         let (asks, asked) = mpsc::unbounded_channel();
         let desk = Rc::new(Desk {
+            gate: Gate::of_a_test(),
+            news: watch::channel(Now::default()).1,
+            opened_in: RefCell::default(),
             asks,
             file: None,
             windows: Rc::default(),
@@ -172,7 +175,7 @@ fn two_quick_clicks_on_share_share_once() {
     settle();
     assert!(matches!(
         there.asked.try_recv(),
-        Ok(Ask::Share(Source::Window(WindowId(1)), ..))
+        Ok(Ask::Share(press, _)) if press.what().source == Source::Window(WindowId(1))
     ));
     assert!(there.asked.try_recv().is_err());
 }

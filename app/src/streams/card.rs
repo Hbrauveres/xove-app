@@ -607,7 +607,10 @@ pub mod tests {
     };
     use xove_share::{
         ScreenId, Share, Source,
-        testing::window::{CORNERS, TestWindow},
+        testing::{
+            pressed,
+            window::{CORNERS, TestWindow},
+        },
     };
 
     /// The graphics card, as Slint opens it. None on a computer without one.
@@ -1003,7 +1006,7 @@ pub mod tests {
         let feeds = Feeds::default();
         feeds.draw_on(Some(card));
         let mine = Which::new("ME", Kind::Screen);
-        let share = Share::start(window.source(), Choice::default(), Limits::default())
+        let share = Share::start(&pressed(window.source()), Choice::default(), Limits::default())
             .await
             .unwrap();
         feeds.mine_is(Some(mine.clone()));
