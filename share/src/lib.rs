@@ -5,6 +5,7 @@ mod card;
 mod encode;
 mod mirror;
 mod send;
+mod sound;
 mod sources;
 #[cfg(any(test, feature = "testing"))]
 pub mod testing;
@@ -12,6 +13,7 @@ pub mod testing;
 mod tests;
 
 pub use mirror::{Mirrored, Place};
+pub use sound::recorder::record_if_asked;
 pub use sources::{
     Photographer, Screen, ScreenId, Small, Source, Window, WindowId, icon, is_seen_on, screens, windows,
 };
@@ -21,6 +23,7 @@ use capture::Capture;
 use card::Card;
 use livekit::{Room, RoomEvent, track::LocalTrack};
 use send::{Asked, Common, Line, Which, lock};
+use sound::{Hearing, SOUND};
 use std::{
     sync::{
         Arc, Mutex,
@@ -28,7 +31,11 @@ use std::{
     },
     time::Instant,
 };
-use xove_core::sharing::{Choice, Connection, Ended, Limits, Making, Report};
+use xove_core::{
+    recording::Heard,
+    sharing::{Choice, Connection, Ended, Limits, Making, Note, Report},
+    sound::Sound,
+};
 
 /// My screen, while it's shared. Letting go of it stops everything.
 ///
@@ -38,6 +45,8 @@ pub struct Share {
     common: Arc<Common>,
     main: Arc<Line>,
     low: Arc<Line>,
+    /// While its sound is shared too.
+    hearing: Mutex<Option<Hearing>>,
     counted: AtomicU64,
 }
 
@@ -78,6 +87,7 @@ impl Share {
             common,
             main,
             low,
+            hearing: Mutex::default(),
             counted: AtomicU64::new(0),
         })
     }
@@ -91,7 +101,49 @@ impl Share {
             me.publish_track(LocalTrack::Video(line.track()), line.options(limits))
                 .await?;
         }
+        // Without it the picture goes all the same.
+        if let Err(e) = self.publish_sound(room).await {
+            let why = format!("not sent: {e:#}");
+            lock(&self.common.notes).push(Note::NoSound { why });
+        }
         self.connection(room).context("it isn't in the room")
+    }
+
+    /// Whether the sound of what's shared now goes with it. Only for a press of the person's own on Share: it's the one thing
+    /// that begins to record, and after a failure nothing else does so again. It never waits. Once it's in a room,
+    /// `publish_sound` puts the sound there or takes it out.
+    pub fn hear(&self, sound: Sound) {
+        let source = self.source();
+        let mut hearing = lock(&self.hearing);
+        if sound.on {
+            hearing
+                .get_or_insert_with(|| Hearing::new(&self.common))
+                .record(source);
+        } else {
+            *hearing = None;
+        }
+    }
+
+    /// Makes the room as it is here: with the sound while it's recorded, and without it when it isn't or can't be.
+    pub async fn publish_sound(&self, room: &Room) -> Result<()> {
+        let me = room.local_participant();
+        let sent = me.track_publications().into_values();
+        let sent = sent.into_iter().find(|sent| sent.name() == SOUND);
+        let track = lock(&self.hearing).as_ref().and_then(Hearing::track);
+        match (track, sent) {
+            (Some(track), None) => {
+                me.publish_track(LocalTrack::Audio(track), sound::options())
+                    .await?;
+            }
+            (None, Some(sent)) => {
+                me.unpublish_track(&sent.sid()).await?;
+            }
+            _ => {}
+        }
+        if let Some(hearing) = lock(&self.hearing).as_ref() {
+            hearing.let_go(true);
+        }
+        Ok(())
     }
 
     /// Until both tracks were taken once, or the room is over.
@@ -129,6 +181,9 @@ impl Share {
     pub fn hush(&self) {
         self.main.no_track();
         self.low.no_track();
+        if let Some(hearing) = lock(&self.hearing).as_ref() {
+            hearing.let_go(false);
+        }
     }
 
     /// Takes it out of this room. It can be sent again, there or to another.
@@ -136,10 +191,7 @@ impl Share {
         self.hush();
         let me = room.local_participant();
         for (sid, sent) in me.track_publications() {
-            if [Which::Main, Which::Low]
-                .iter()
-                .any(|which| sent.name() == which.name())
-            {
+            if [Which::Main.name(), Which::Low.name(), SOUND].contains(&sent.name().as_str()) {
                 // It's gone already when the connection is.
                 let _ = me.unpublish_track(&sid).await;
             }
@@ -215,6 +267,7 @@ impl Share {
             picture: capture.picture().as_ref().map_or((0, 0), |picture| picture.size),
             main: self.main.report(),
             low: self.low.report(),
+            sound: lock(&self.hearing).as_ref().map_or(Heard::Not, Hearing::state),
             notes: std::mem::take(&mut *lock(&self.common.notes)),
             ended: lock(&self.common.ended).clone(),
         }

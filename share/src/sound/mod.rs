@@ -1,14 +1,16 @@
-//! The sound of what I share: each program is recorded by itself, all of them are added up, and the sum goes as a track of
-//! its own beside the picture. Whose it is, and how it's added up, are rules in `core`, in `sound`.
-pub(crate) mod listen;
+//! The sound of what I share. Another program records it (`recorder.rs`), because Windows sometimes never answers whoever
+//! asks for a sound. A thread here opens that one (`opened.rs`), hears it without ever waiting, and sends what came as a
+//! track of its own beside the picture. Whose sound it is, and its pace, are rules in `core`, in `sound` and `recording`.
+mod listen;
+pub(crate) mod opened;
 pub(crate) mod programs;
+pub(crate) mod recorder;
 
 use crate::{
     send::{Common, lock},
     sources::Source,
 };
-use anyhow::Result;
-use listen::Listener;
+use anyhow::{Context as _, Result, bail};
 use livekit::{
     options::{AudioEncoding, TrackPublishOptions},
     track::{LocalAudioTrack, TrackSource},
@@ -17,101 +19,190 @@ use livekit::{
         audio_source::{AudioSourceOptions, RtcAudioSource, native::NativeAudioSource},
     },
 };
+use opened::{Opened, Program};
 use std::{
     borrow::Cow,
-    collections::HashMap,
     pin::pin,
     sync::{
         Arc, Mutex,
-        atomic::{AtomicBool, AtomicUsize, Ordering},
-        mpsc,
+        atomic::{AtomicBool, Ordering},
     },
     task::{Context, Waker},
     time::{Duration, Instant},
 };
-use windows::Win32::System::{
-    Com::{COINIT_MULTITHREADED, CoInitializeEx},
-    Threading::{GetCurrentThread, SetThreadPriority, THREAD_PRIORITY_ABOVE_NORMAL},
-};
+use windows::Win32::System::Threading::{GetCurrentThread, SetThreadPriority, THREAD_PRIORITY_ABOVE_NORMAL};
 use xove_core::{
+    recording::{Heard, Late, Limits, Patience, Word, Words},
     sharing::Note,
-    sound::{Beat, Of, PART, RATE, Sound, Voice, mix, recorded},
+    sound::{Beat, PART, RATE, Target, Voice, of_window},
 };
 
 /// The track's name. Whoever gets it knows it by its kind, a shared screen's sound.
 pub const SOUND: &str = "screen-sound";
 /// As the web app sends it: music, and not a voice.
 const BITS: u64 = 128_000;
-/// How often it's looked at which programs have sound.
-const LOOK: Duration = Duration::from_millis(300);
-/// One that can't be recorded is tried again after this.
-const AGAIN: Duration = Duration::from_secs(5);
+/// How often it looks for what came.
+const LOOK: Duration = Duration::from_millis(5);
+/// What records gets this long to let go of the sound: a little more than it gives itself.
+const GRACE: Duration = Duration::from_millis(1500);
 
-type Voices = Mutex<HashMap<u32, (Listener, Voice)>>;
-
-/// While this is there, the sound is recorded. It only goes while it's `let_go`.
-pub struct Hearing {
-    out: NativeAudioSource,
-    goes: Arc<AtomicBool>,
+/// One program that records, from its start to its end. Letting go of it never waits: a thread sees to the end.
+pub struct Recording {
     stop: Arc<AtomicBool>,
-    how: Arc<Mutex<Sound>>,
-    programs: Arc<AtomicUsize>,
-    look: mpsc::Sender<()>,
+    state: Arc<Mutex<Heard>>,
 }
 
-impl Drop for Hearing {
+impl Drop for Recording {
     fn drop(&mut self) {
-        self.goes.store(false, Ordering::Release);
         self.stop.store(true, Ordering::Release);
-        self.look_again();
     }
+}
+
+impl Recording {
+    /// `out` hears a hundredth of a second, a hundred times a second, from now on. `fails` hears why it can't be, once, when
+    /// nothing records any more.
+    pub fn start(
+        what: impl FnOnce() -> Result<(Program, Target)> + Send + 'static,
+        limits: Limits,
+        out: impl FnMut(Vec<i16>) + Send + 'static,
+        fails: impl FnOnce(String) + Send + 'static,
+    ) -> Self {
+        let recording = Self {
+            stop: Arc::default(),
+            state: Arc::new(Mutex::new(Heard::Starts)),
+        };
+        let (stop, state) = (recording.stop.clone(), recording.state.clone());
+        let thread = std::thread::Builder::new().name("my sound".into());
+        let started = thread.spawn(move || {
+            let records =
+                what().and_then(|(program, target)| run(&program, target, limits, out, &stop, &state));
+            if let Err(e) = records
+                && !stop.load(Ordering::Acquire)
+            {
+                *lock(&state) = Heard::Failed;
+                fails(format!("{e:#}"));
+            }
+        });
+        if started.is_err() {
+            *lock(&recording.state) = Heard::Failed;
+        }
+        recording
+    }
+
+    pub fn state(&self) -> Heard {
+        *lock(&self.state)
+    }
+}
+
+fn run(
+    program: &Program,
+    target: Target,
+    limits: Limits,
+    out: impl FnMut(Vec<i16>),
+    stop: &AtomicBool,
+    state: &Mutex<Heard>,
+) -> Result<()> {
+    // SAFETY: this thread, which is ours.
+    let _ = unsafe { SetThreadPriority(GetCurrentThread(), THREAD_PRIORITY_ABOVE_NORMAL) };
+    let began = Instant::now();
+    let opened = Opened::open(program, target)?;
+    let heard = follow(&opened, began, limits, out, stop, state);
+    let gone = opened.end(if heard.is_ok() { GRACE } else { Duration::ZERO });
+    if gone {
+        heard
+    } else {
+        heard.context("and Windows doesn't let what records end")
+    }
+}
+
+/// Until it's stopped, or something is wrong.
+fn follow(
+    opened: &Opened,
+    began: Instant,
+    limits: Limits,
+    mut out: impl FnMut(Vec<i16>),
+    stop: &AtomicBool,
+    state: &Mutex<Heard>,
+) -> Result<()> {
+    let (mut came, mut words, mut voice) = (Vec::new(), Words::default(), Voice::default());
+    let (mut beat, mut patience) = (Beat::default(), Patience::new(limits));
+    while !stop.load(Ordering::Acquire) {
+        std::thread::sleep(LOOK);
+        let ended = opened.hear(&mut came);
+        let now = began.elapsed();
+        let Ok(said) = words.came(&came) else {
+            bail!("what records says something else");
+        };
+        for word in said {
+            patience.hears(now, &word);
+            match word {
+                Word::Ready => *lock(state) = Heard::Goes,
+                Word::Quiet => {}
+                Word::Samples(samples) => voice.came(samples),
+                Word::Failed(why) => bail!(why),
+            }
+        }
+        ended?;
+        match patience.is_over(now) {
+            None => {}
+            Some(Late::Start) => bail!("it didn't start in time"),
+            Some(Late::Answer) => bail!("it stopped answering"),
+        }
+        for _ in 0..beat.due(now) {
+            out(voice.part());
+        }
+    }
+    Ok(())
+}
+
+/// The sound of a share, and its track. The track stays the same one while what's recorded changes.
+pub struct Hearing {
+    common: Arc<Common>,
+    out: NativeAudioSource,
+    goes: Arc<AtomicBool>,
+    now: Option<(Source, Recording)>,
 }
 
 impl Hearing {
-    pub fn start(common: &Arc<Common>, sound: Sound) -> Result<Self> {
-        let (look, asked) = mpsc::channel();
-        let hearing = Self {
+    /// It records nothing yet.
+    pub fn new(common: &Arc<Common>) -> Self {
+        Self {
+            common: common.clone(),
             out: NativeAudioSource::new(AudioSourceOptions::default(), RATE, 2, 0),
             goes: Arc::default(),
-            stop: Arc::default(),
-            how: Arc::new(Mutex::new(sound)),
-            programs: Arc::default(),
-            look,
-        };
-        let voices = Arc::new(Voices::default());
-        let (out, goes, stop, heard) = (
-            hearing.out.clone(),
-            hearing.goes.clone(),
-            hearing.stop.clone(),
-            voices.clone(),
+            now: None,
+        }
+    }
+
+    /// The sound of this from now on. What already goes isn't touched, and what failed is tried again.
+    pub fn record(&mut self, source: Source) {
+        if let Some((before, recording)) = &self.now
+            && has_the_same(*before, source)
+            && recording.state() != Heard::Failed
+        {
+            return;
+        }
+        // The one before is told to stop first.
+        self.now = None;
+        let (out, goes, common) = (self.out.clone(), self.goes.clone(), self.common.clone());
+        let recording = Recording::start(
+            move || Ok((Program::recorder()?, target(source)?)),
+            Limits::default(),
+            move |part| {
+                if goes.load(Ordering::Acquire) {
+                    send(&out, part);
+                }
+            },
+            move |why| lock(&common.notes).push(Note::NoSound { why }),
         );
-        std::thread::Builder::new()
-            .name("my sound".into())
-            .spawn(move || adds_up(&heard, &out, &goes, &stop))?;
-        let (common, how, stop, programs) = (
-            common.clone(),
-            hearing.how.clone(),
-            hearing.stop.clone(),
-            hearing.programs.clone(),
-        );
-        std::thread::Builder::new()
-            .name("whose sound".into())
-            .spawn(move || follows(&common, &how, &voices, &stop, &programs, &asked))?;
-        Ok(hearing)
+        self.now = Some((source, recording));
     }
 
-    pub fn track(&self) -> LocalAudioTrack {
-        LocalAudioTrack::create_audio_track(SOUND, RtcAudioSource::Native(self.out.clone()))
-    }
-
-    pub fn is(&self, sound: Sound) {
-        *lock(&self.how) = sound;
-        self.look_again();
-    }
-
-    /// What's shared is another thing now.
-    pub fn look_again(&self) {
-        let _ = self.look.send(());
+    /// None when there's nothing to send in it.
+    pub fn track(&self) -> Option<LocalAudioTrack> {
+        let goes = !matches!(self.state(), Heard::Not | Heard::Failed);
+        let source = RtcAudioSource::Native(self.out.clone());
+        goes.then(|| LocalAudioTrack::create_audio_track(SOUND, source))
     }
 
     /// Whether it goes to whoever has the track. When it doesn't, not even silence does.
@@ -119,10 +210,26 @@ impl Hearing {
         self.goes.store(goes, Ordering::Release);
     }
 
-    /// How many programs are recorded.
-    pub fn programs(&self) -> usize {
-        self.programs.load(Ordering::Relaxed)
+    pub fn state(&self) -> Heard {
+        self.now
+            .as_ref()
+            .map_or(Heard::Not, |(_, recording)| recording.state())
     }
+}
+
+/// Every screen has the whole PC's sound.
+fn has_the_same(one: Source, other: Source) -> bool {
+    one == other || matches!((one, other), (Source::Screen(_), Source::Screen(_)))
+}
+
+fn target(source: Source) -> Result<Target> {
+    let Source::Window(window) = source else {
+        return Ok(Target::AllButXove);
+    };
+    let all = programs::all()?;
+    let id = programs::of_window(window, &all).context("nobody knows whose window it is")?;
+    let target = of_window(id, std::process::id(), programs::desktop(), &all);
+    target.context("this program can't be recorded without Xovê")
 }
 
 /// Stereo, with nothing left out when it's quiet.
@@ -137,36 +244,6 @@ pub fn options() -> TrackPublishOptions {
     }
 }
 
-/// A hundred times a second, by the same clock as the pictures: a part of everyone's sound.
-fn adds_up(voices: &Voices, out: &NativeAudioSource, goes: &AtomicBool, stop: &AtomicBool) {
-    // SAFETY: this thread, which is ours.
-    let _ = unsafe { SetThreadPriority(GetCurrentThread(), THREAD_PRIORITY_ABOVE_NORMAL) };
-    with_com();
-    let (began, mut beat) = (Instant::now(), Beat::default());
-    while !stop.load(Ordering::Acquire) {
-        std::thread::sleep(Duration::from_millis(5));
-        let due = beat.due(began.elapsed());
-        if due == 0 {
-            continue;
-        }
-        let mut voices = lock(voices);
-        // One that fails is opened again by the other thread, which misses it.
-        voices.retain(|_, (listener, voice)| listener.read(voice).is_ok());
-        for _ in 0..due {
-            let part = mix(voices.values_mut().map(|(_, voice)| voice));
-            if goes.load(Ordering::Acquire) {
-                send(out, part);
-            }
-        }
-    }
-}
-
-/// Every thread that has a listener says this first.
-pub(crate) fn with_com() {
-    // SAFETY: a thread that has it already says so, and that's as good.
-    let _ = unsafe { CoInitializeEx(None, COINIT_MULTITHREADED) };
-}
-
 pub(crate) fn send(out: &NativeAudioSource, part: Vec<i16>) {
     let frame = AudioFrame {
         data: Cow::Owned(part),
@@ -176,69 +253,4 @@ pub(crate) fn send(out: &NativeAudioSource, part: Vec<i16>) {
     };
     // Without a queue of its own it's done when it's first asked.
     let _ = pin!(out.capture_frame(&frame)).poll(&mut Context::from_waker(Waker::noop()));
-}
-
-/// Keeps `voices` to the programs that should be heard now.
-fn follows(
-    common: &Common,
-    how: &Mutex<Sound>,
-    voices: &Voices,
-    stop: &AtomicBool,
-    count: &AtomicUsize,
-    asked: &mpsc::Receiver<()>,
-) {
-    let mut said = false;
-    let mut tell = |why: String| {
-        if !std::mem::replace(&mut said, true) {
-            lock(&common.notes).push(Note::NoSound { why });
-        }
-    };
-    with_com();
-    let mut failed: HashMap<u32, Instant> = HashMap::new();
-    while !stop.load(Ordering::Acquire) && !common.stop.load(Ordering::Acquire) {
-        let source = lock(&common.capture).source();
-        let whose = whose(source, *lock(how)).unwrap_or_else(|e| {
-            tell(format!("{e:#}"));
-            Vec::new()
-        });
-        lock(voices).retain(|id, _| whose.contains(id));
-        failed.retain(|id, at| whose.contains(id) && at.elapsed() < AGAIN);
-        for id in whose {
-            if failed.contains_key(&id) || lock(voices).contains_key(&id) {
-                continue;
-            }
-            match Listener::start(id) {
-                Ok(listener) => {
-                    lock(voices).insert(id, (listener, Voice::default()));
-                }
-                Err(e) => {
-                    failed.insert(id, Instant::now());
-                    tell(format!("{e:#}"));
-                }
-            }
-        }
-        count.store(lock(voices).len(), Ordering::Relaxed);
-        // Several asks at once are one.
-        let _ = asked.recv_timeout(LOOK);
-        while asked.try_recv().is_ok() {}
-    }
-    lock(voices).clear();
-}
-
-fn whose(source: Source, sound: Sound) -> Result<Vec<u32>> {
-    let all = programs::all()?;
-    let (of, playing) = match source {
-        Source::Window(window) => match programs::of_window(window, &all) {
-            Some(id) => (Of::Window(id), Vec::new()),
-            None => return Ok(Vec::new()),
-        },
-        Source::Screen(_) => (Of::Screen, programs::playing()?),
-    };
-    Ok(recorded(
-        of,
-        sound.without_discord,
-        programs::apart(),
-        &playing,
-        &all,
-    ))
 }

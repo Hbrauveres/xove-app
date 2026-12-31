@@ -95,6 +95,8 @@ fn setting(name: &str) -> Option<String> {
 
 fn main() -> Result<(), Box<dyn Error>> {
     watch::end_with_any_error();
+    // The one that records for a Xovê that shares does only that.
+    xove_share::record_if_asked();
     // The hidden copy only goes on after a crash.
     let ended = match watch::whose() {
         Some(watched) => match watch::wait(watched) {

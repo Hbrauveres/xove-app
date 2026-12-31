@@ -17,6 +17,7 @@ pub mod now;
 pub mod people;
 pub mod profile;
 pub mod quality;
+pub mod recording;
 pub mod room;
 pub mod rooms;
 pub mod rules;

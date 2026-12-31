@@ -1,6 +1,7 @@
 //! What needs a real graphics card, a desk to put a window on, or a video server, isn't run by `./run test`:
 //! `./run test-share` does. Everything captured here is a window of the test's own.
 mod room;
+mod sound;
 
 use crate::{
     capture::Capture,
