@@ -14,7 +14,7 @@
 - Tests are independent: each makes its own data and passes alone and in any order.
 - Colours, text styles, icons and controls come from `design/`, never written in a window ([How it looks](docs/design.md)).
 - The app shows and prints no token, cookie or key.
-- What captures, a screen, a sound, a camera or a microphone, takes a `Press` (`core/src/press.rs`), and only what the window hears pressed makes one. `share/tests/captures.rs` and `app/src/sharing/doors.rs` check it: a new way in from outside goes in the second. No test opens a real camera: they have one of their own (`share/src/testing/camera.rs`), and `the_real_camera_opens_gives_pictures_and_closes` waits for `XOVE_TEST_REAL_CAMERA=yes`.
+- What captures, a screen, a sound, a camera or a microphone, takes a `Press` (`core/src/press.rs`), and only what the window hears pressed makes one. `share/tests/captures.rs` and `app/src/sharing/doors.rs` check it: a new way in from outside goes in the second. No test opens a real camera or microphone: they have their own (`share/src/testing/camera.rs`, `app/src/sharing/speaker/tests.rs`), and `the_real_camera_opens_gives_pictures_and_closes` waits for `XOVE_TEST_REAL_CAMERA=yes`.
 - What a person sees or hears is tried on a real PC; everything else has a test, in `core` when it's a rule.
 - An ignored finding (a lint, a vulnerability, a scan's rule) has its reason written next to it.
 - No secrets, server details or personal data in code, config or docs.

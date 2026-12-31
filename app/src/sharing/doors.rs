@@ -1,5 +1,6 @@
 //! Every way into Xovê from outside, with it wired as when it's opened: none of them starts a share or
-//! turns my camera or my microphone on. The rest is made up: the API lies, and there's no video.
+//! turns my camera or my microphone on. The rest is made up:
+//! the API lies, and there's no video.
 use super::*;
 use crate::{
     Gate as Way, MicStand, MyCamera, Showing, Voice,
@@ -197,8 +198,8 @@ pub fn no_door_from_outside_starts_a_share() {
             lend.send_replace(None);
             sharing.set_can(true);
             assert!(sharing.get_stand() == SharingStand::None);
-            assert!(voice.get_mic() == MicStand::Off);
             assert!(filming.get_stand() == SharingStand::None);
+            assert!(voice.get_mic() == MicStand::Off);
             began.elapsed() > Duration::from_secs(2) && connections.load(SeqCst) >= 3
         })
         .await;

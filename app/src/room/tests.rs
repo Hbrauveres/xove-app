@@ -698,7 +698,7 @@ fn ringed(room: &Watched) -> Vec<String> {
 }
 
 #[test]
-fn the_five_controls_fit_at_the_foot_and_the_microphone_says_why_its_off() {
+fn my_controls_are_on_one_line_and_the_microphone_says_why_its_off() {
     let room = Watched::new();
     room.show(&now("BIA screen", &["BIA"]));
     let voice = Voice::get(&room.window);
@@ -714,14 +714,6 @@ fn the_five_controls_fit_at_the_foot_and_the_microphone_says_why_its_off() {
         assert!(
             row.windows(2).all(|two| two[0][0] + two[0][2] < two[1][0]),
             "{row:?}"
-        );
-        // They're spread over what's left before the way out.
-        let [camera, share] = ["Turn on camera", "Share my screen"].map(|name| among(&room.window, "PeopleColumn", name));
-        let gap = |one: &[f32; 4], next: &[f32; 4]| next[0] - one[0] - one[2];
-        let apart = [gap(&row[0], &row[1]), gap(&row[1], &camera), gap(&camera, &share)];
-        assert!(
-            apart.iter().all(|one| *one > 0.0 && (one - apart[0]).abs() < 1.5),
-            "{apart:?}"
         );
     }
     let pressed = Rc::new(Cell::new(0));

@@ -70,7 +70,7 @@ struct Kept {
 
 /// The window's side of it.
 struct Desk {
-    /// Only for what `listen` hears pressed. My camera's and my microphone's buttons have the same one.
+    /// Only for what `listen` hears pressed. My camera's button and my microphone's have the same one.
     gate: Rc<Gate>,
     news: watch::Receiver<Now>,
     /// The stay in a room that the picker was opened in. What's chosen in it is for that one.
@@ -154,6 +154,7 @@ pub fn connect(
         cameras: cameras.clone(),
         work: work.clone(),
         on: Cell::default(),
+        sends: sends.clone(),
     };
     camera::connect(window, camera, CameraDoor { stands, said }, sends.clone(), toasts.clone());
     let (asks, stands, said) = shares(Kind::Screen, "sharing.txt");

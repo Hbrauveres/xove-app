@@ -114,6 +114,18 @@ Windows captures the picture (`share/src/capture.rs`), the graphics card makes i
 - **The picker** shows the open windows, never Xovê's own, and the screens. Their pictures are taken again every second and a half, only while it's open, and stay on this PC. Before a window's picture, or without one, its program's icon is there. A window that is closed, minimised or on another desktop leaves the list, unless it's the one that's shared.
 - **What it did is in `sharing.txt`,** beside `crash.txt`: the card, which way it's encoded, the pictures and bits of a second now and then, and why something changed. It has no names, is never sent, and stays under 256 KB. How the person shared the last time is in `sharing.json`.
 
+### My camera
+
+It goes the same way as my screen, with its own copy of `sharer.rs`, so each one starts and ends by itself.
+
+- **What opens a camera is behind `Cameras`** (`share/src/camera.rs`), which takes an `Allowed`, and only a press gives one. Windows' own, through Media Foundation, is in `share/src/capture.rs`, and the tests have one that's made up. Listing the cameras opens none.
+- **It's one track,** `camera`: 720p at 30 pictures a second, within the limit the site gives (`cameraQualities`). Its pictures come to the computer's memory, and are put on the card from there, so the camera stays on when Windows takes the card away.
+- **It's opened to be shared** with other programs. From Windows 11 24H2 on, Xovê never keeps another program from the camera, and takes its pictures in the shape that one asked for. Before that, Windows gives a camera to one program at a time: when another one has it, that's said, and everything that was opened is closed.
+- **It has 5 seconds to give its first picture.** Going out of the room, or the PC's sleep, ends that wait too. One that was on and gives nothing for 10 seconds is over.
+- **Off closes it at once,** before the API and the room are told, so its light doesn't wait for them.
+- **It never turns on by itself,** by the same rule as a share. When it ends with nobody pressing, a line says so.
+- **What it did is in `camera.txt`,** as `sharing.txt`, with no names. The one I used the last time is in `camera.json`, as a number.
+
 ### My microphone
 
 `Microphone` in `share/src/capture.rs` opens it, for a `Press`, and closes it when it's let go of. `app/src/sharing/speaker.rs` keeps it in the room, and `voice.rs` beside it is its button. Who may speak is in `core/src/voice.rs`.
@@ -126,18 +138,6 @@ Windows captures the picture (`share/src/capture.rs`), the graphics card makes i
 - **The one Windows has for conversations is used,** unless I chose another, which is kept in `voice.json`. Once a second it's looked at again: one that's unplugged gives its place to the next.
 - **It's sent as a microphone,** as the site sends it, at up to 48 kbit/s in one channel, twice over so that a lost part isn't missed, and almost nothing while I'm quiet.
 - **Its tests have a microphone that's made up** (`speaker/tests.rs`). None opens this PC's.
-
-### My camera
-
-It goes the same way as my screen, with its own copy of `sharer.rs`, so each one starts and ends by itself.
-
-- **What opens a camera is behind `Cameras`** (`share/src/camera.rs`), which takes an `Allowed`, and only a press gives one. Windows' own, through Media Foundation, is in `share/src/capture.rs`, and the tests have one that's made up. Listing the cameras opens none.
-- **It's one track,** `camera`: 720p at 30 pictures a second, within the limit the site gives (`cameraQualities`). Its pictures come to the computer's memory, and are put on the card from there, so the camera stays on when Windows takes the card away.
-- **It's opened to be shared** with other programs. From Windows 11 24H2 on, Xovê never keeps another program from the camera, and takes its pictures in the shape that one asked for. Before that, Windows gives a camera to one program at a time: when another one has it, that's said, and everything that was opened is closed.
-- **It has 5 seconds to give its first picture.** Going out of the room, or the PC's sleep, ends that wait too. One that was on and gives nothing for 10 seconds is over.
-- **Off closes it at once,** before the API and the room are told, so its light doesn't wait for them.
-- **It never turns on by itself,** by the same rule as a share. When it ends with nobody pressing, a line says so.
-- **What it did is in `camera.txt`,** as `sharing.txt`, with no names. The one I used the last time is in `camera.json`, as a number.
 
 ### The screen's sound
 

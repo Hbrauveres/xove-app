@@ -1,6 +1,6 @@
 //! Xovê's screen and camera: capturing a window, a whole screen or a camera, encoding it and sending it to a room. A screen
-//! goes as two tracks and a camera as one. The rules of
-//! how much and how often are in `core`, in `sharing`. My microphone is opened here too.
+//! goes as two tracks and a camera as one. The rules of how much and how often are in `core`, in `sharing`. My microphone
+//! is opened here too.
 pub mod camera;
 mod capture;
 mod card;
@@ -15,8 +15,7 @@ pub mod testing;
 #[cfg(test)]
 mod tests;
 
-pub use capture::WindowsCameras;
-pub use capture::Microphone;
+pub use capture::{Microphone, WindowsCameras};
 pub use microphone::{Listed, NotOpen, microphones, options as voice_options};
 pub use mirror::{Mirrored, Place};
 pub use sound::recorder::record_if_asked;
