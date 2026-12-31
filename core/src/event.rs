@@ -1,7 +1,7 @@
 //! The API's events, by name: a full picture first, then one per change. The contract is xove-api's docs/events.md.
 use crate::{
     now::{Access, Me, Seat},
-    room::{Change, Code, Kind, Room},
+    room::{Change, Code, Kind, Room, known_if_any},
     rooms::MyRoom,
 };
 use serde::{Deserialize, de::DeserializeOwned};
@@ -53,6 +53,7 @@ pub enum Tell {
 pub struct Snapshot {
     pub me: Me,
     /// None for someone who isn't a member.
+    #[serde(default, deserialize_with = "known_if_any")]
     pub rooms: Option<Vec<MyRoom>>,
     /// The room I went into, or none.
     pub inside: Option<Inside>,
@@ -195,7 +196,7 @@ pub fn read(name: &str, data: &str) -> Result<Option<Event>, Unreadable> {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::now::{Link, Now};
+    use crate::now::{ColoursKind, Link, Now};
     use serde_json::{Value, json};
 
     /// The full picture as the API sends it to Ana, who has a seat: Bia shares her screen and Ana watches it.
@@ -527,6 +528,32 @@ mod tests {
         let now = picture(&newer);
         assert_eq!((now.seat, now.me.unwrap().access), (Seat::Unknown, Access::None));
         assert_eq!(now.room.unwrap().streams, []);
+    }
+
+    #[test]
+    fn a_banner_of_a_newer_kind_is_no_reason_to_lose_the_picture() {
+        let dot = json!({ "colour": "#102030", "x": 1, "y": 2, "strength": 3 });
+        let banner = |colours: Value| {
+            let mut whole = before();
+            whole["me"]["bannerColours"] = colours;
+            picture(&whole).me.unwrap().banner.colours
+        };
+        // The same colours, in a way this app doesn't know.
+        let known = banner(json!({ "type": "waves", "colours": [dot] })).unwrap();
+        assert_eq!((known.kind, known.colours.len()), (ColoursKind::Spots, 1));
+        // Something else altogether: as without any.
+        assert_eq!(banner(json!({ "type": "gradient", "from": "#102030" })), None);
+        assert_eq!(banner(Value::Null), None);
+    }
+
+    #[test]
+    fn a_room_that_cant_be_read_doesnt_take_the_others_with_it() {
+        let whole = with("/rooms/1", json!({ "code": "GAMES" }));
+        let now = picture(&whole);
+        assert_eq!(
+            now.rooms.iter().map(|room| &room.code).collect::<Vec<_>>(),
+            ["SOFA"]
+        );
     }
 
     #[test]

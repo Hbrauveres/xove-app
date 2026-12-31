@@ -322,6 +322,9 @@ async fn follow(
             pictures.try_again();
         }
         link = now.link;
+        if link == Link::SignedOut {
+            pictures.clear();
+        }
         let outside = inside.faces_outside();
         pictures.read(shown(&now).chain(outside.iter()), &work, &api, &tell);
         let Some(window) = window.upgrade() else {

@@ -245,7 +245,7 @@ fn a_new_rooms_dialog_is_whole_in_the_smallest_window() {
     new.set_name("W".repeat(32).into());
     new.set_failed("You own 10 rooms already.".into());
     RoomPicture::get(&xove.window)
-        .set_failed("This picture could not be read. Choose a PNG or a JPEG of up to 5 MB.".into());
+        .set_failed("This picture could not be read. Choose a PNG, a JPEG or a WebP of up to 5 MB.".into());
     settle();
     let close = all(&xove.window, "Close").last().unwrap();
     let create = all(&xove.window, "Create").last().unwrap();

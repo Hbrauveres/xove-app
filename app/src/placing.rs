@@ -66,7 +66,7 @@ impl Placing {
     }
 }
 
-/// A file's own bytes, sent as they are, and the photo in it.
+/// What's sent, the file's own bytes when the API takes them, and the photo in it.
 pub struct FromFile {
     pub bytes: Vec<u8>,
     pub kind: FileKind,
@@ -85,11 +85,16 @@ pub async fn from_file(
         .with_winit_window(Frame::of)
         .flatten()?;
     let path = choose_file::picture(owner.address()).await?;
-    let reading = work.spawn_blocking(move || {
-        let bytes = photo::file(&path)?;
+    let reading =
+        work.spawn_blocking(move || photo::file(&path).and_then(|bytes| FromFile::of(bytes, shape)));
+    Some(reading.await.unwrap_or(Err(photo::NOT_READ)))
+}
+
+impl FromFile {
+    fn of(bytes: Vec<u8>, shape: Shape) -> Result<Self, &'static str> {
         let opened = photo::open(&bytes)?;
-        Ok(FromFile {
-            bytes,
+        Ok(Self {
+            bytes: opened.redrawn.unwrap_or(bytes),
             kind: opened.kind,
             placing: Placing {
                 size: Framed {
@@ -100,6 +105,33 @@ pub async fn from_file(
                 view: View::START,
             },
         })
-    });
-    Some(reading.await.unwrap_or(Err(photo::NOT_READ)))
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use image::{ImageFormat, RgbImage};
+    use std::io::Cursor;
+
+    #[test]
+    fn what_goes_to_the_api_is_always_what_it_says_it_is() {
+        for (format, kind, sent) in [
+            (ImageFormat::Png, FileKind::Png, ImageFormat::Png),
+            (ImageFormat::Jpeg, FileKind::Jpeg, ImageFormat::Jpeg),
+            (ImageFormat::WebP, FileKind::Jpeg, ImageFormat::Jpeg),
+        ] {
+            let mut bytes = Cursor::new(Vec::new());
+            RgbImage::new(30, 10).write_to(&mut bytes, format).unwrap();
+            let bytes = bytes.into_inner();
+            let file = FromFile::of(bytes.clone(), Shape::Banner).unwrap();
+            assert_eq!(file.kind, kind);
+            assert_eq!(image::guess_format(&file.bytes).unwrap(), sent);
+            assert_eq!(
+                file.bytes == bytes,
+                format == sent,
+                "nothing is written again without need"
+            );
+        }
+    }
 }

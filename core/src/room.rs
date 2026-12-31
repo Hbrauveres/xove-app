@@ -87,12 +87,24 @@ pub struct Room {
 }
 
 /// The items this app understands: a newer API's new kind is left out, not the whole room.
-fn known<'de, D: Deserializer<'de>, T: DeserializeOwned>(from: D) -> Result<Vec<T>, D::Error> {
-    let items = Option::<Vec<Value>>::deserialize(from)?.unwrap_or_default();
-    Ok(items
-        .into_iter()
-        .filter_map(|item| serde_json::from_value(item).ok())
-        .collect())
+pub(crate) fn known<'de, D: Deserializer<'de>, T: DeserializeOwned>(from: D) -> Result<Vec<T>, D::Error> {
+    known_if_any(from).map(Option::unwrap_or_default)
+}
+
+/// The same, for a list that may be missing for a reason.
+pub(crate) fn known_if_any<'de, D: Deserializer<'de>, T: DeserializeOwned>(
+    from: D,
+) -> Result<Option<Vec<T>>, D::Error> {
+    let items = Option::<Vec<Value>>::deserialize(from)?;
+    let read = |item| serde_json::from_value(item).ok();
+    Ok(items.map(|items| items.into_iter().filter_map(read).collect()))
+}
+
+/// One thing that what holds it can do without.
+pub(crate) fn if_known<'de, D: Deserializer<'de>, T: DeserializeOwned>(
+    from: D,
+) -> Result<Option<T>, D::Error> {
+    Ok(serde_json::from_value(Value::deserialize(from)?).ok())
 }
 
 /// One change to the room. Each says how something is now, so hearing it twice changes nothing.

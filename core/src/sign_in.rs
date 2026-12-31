@@ -44,7 +44,8 @@ pub enum Failed {
     NotCompleted,
     EmailNotVerified,
     TooLate,
-    TooManyTries,
+    /// How long to wait, when the API says it.
+    TooManyTries(Option<Duration>),
     NotReached,
 }
 
@@ -242,7 +243,7 @@ impl<D: Door> Work<D> {
                 self.over();
             }
             Err(Problem::NotReached) => self.fail(Failed::NotReached),
-            Err(Problem::TooMany) => self.fail(Failed::TooManyTries),
+            Err(Problem::TooMany(wait)) => self.fail(Failed::TooManyTries(wait)),
             // The code was used, too old, or for another secret.
             Err(Problem::Refused(_) | Problem::SignedOut) => self.failed_in_a_tab(Failed::NotCompleted),
         }
@@ -428,12 +429,17 @@ mod tests {
 
     #[tokio::test(start_paused = true)]
     async fn each_failure_ends_it_and_says_why() {
+        let minute = Some(Duration::from_secs(60));
         for (link, answer, why) in [
             ("error=login-failed", Ok(()), Failed::NotCompleted),
             ("error=something-new", Ok(()), Failed::NotCompleted),
             ("error=email-not-verified", Ok(()), Failed::EmailNotVerified),
             ("code=", Err(Problem::NotReached), Failed::NotReached),
-            ("code=", Err(Problem::TooMany), Failed::TooManyTries),
+            (
+                "code=",
+                Err(Problem::TooMany(minute)),
+                Failed::TooManyTries(minute),
+            ),
             (
                 "code=",
                 Err(Problem::Refused("Used".into())),

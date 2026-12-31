@@ -14,7 +14,7 @@ use xove_core::{
     look::Cover,
     now::{Link, Now},
     room::{Code, Kind},
-    sharing::{Choice, Connection, Ended, Note, Report, Way},
+    sharing::{Choice, Connection, Ended, Note, Offer, Report, Way},
     view::Which,
 };
 use xove_share::{Share, Source};
@@ -89,6 +89,7 @@ pub struct Sharer {
 /// What's being shared, and with whom.
 struct Live {
     share: Share,
+    offer: Offer,
     choice: Choice,
     code: Option<Code>,
     /// None during a cut.
@@ -192,7 +193,7 @@ impl Sharer {
         let started = self.start(source, choice).await;
         match started {
             Ok(live) => {
-                self.stand.send_replace(Stand::Live(source, choice));
+                self.stand.send_replace(Stand::Live(source, live.choice));
                 Some(live)
             }
             Err(why) => {
@@ -217,9 +218,11 @@ impl Sharer {
             return Err(not(&mut self.log, "no connection to the video server".into()));
         };
         let api = self.api.clone();
-        let Some(limits) = self.unless_stopped(async move { api.share_limits().await }).await else {
+        let Some(offer) = self.unless_stopped(async move { api.share_offer().await }).await else {
             return Err(None);
         };
+        let offer = offer.unwrap_or_default();
+        let (choice, limits) = (choice.within(offer), offer.limits);
         let share = match Share::start(source, choice, limits).await {
             Ok(share) => share,
             Err(e) => return Err(not(&mut self.log, format!("{e:#}"))),
@@ -235,6 +238,7 @@ impl Sharer {
         ));
         let mut live = Live {
             share,
+            offer,
             choice,
             code: joined.code.clone(),
             joined: Some(joined),
@@ -346,6 +350,7 @@ impl Sharer {
         let Stand::Live(before, _) = *self.stand.borrow() else {
             return live;
         };
+        let choice = choice.within(live.offer);
         let mut shown = before;
         if source != before {
             self.feeds.mine_shows(None);

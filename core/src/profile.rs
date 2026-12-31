@@ -5,6 +5,7 @@ use crate::{
     live::Server,
     networks::Account,
     now::{Banner, Colours},
+    room::known,
 };
 use bytes::Bytes;
 use reqwest::{
@@ -25,7 +26,7 @@ pub struct Profile {
     pub banner: Banner,
     pub name: String,
     pub about: Option<String>,
-    #[serde(default)]
+    #[serde(default, deserialize_with = "known")]
     pub accounts: Vec<Account>,
     /// The address of their picture.
     pub picture: Option<String>,
@@ -273,6 +274,18 @@ mod tests {
     const MINE: &str = r#"{"profile":{"code":"AAAAAAAA","name":"Ana","previousNames":[],"about":null,
         "accounts":[{"network":"GITHUB","handle":"ana","url":null}],"picture":"/api/people/AAAAAAAA/picture?v=2"},
         "nameChangesLeft":3,"nextNameChangeAt":null}"#;
+
+    #[tokio::test]
+    async fn an_account_on_a_newer_network_is_left_out_of_the_profile() {
+        let mine = r#"{"profile":{"name":"Ana","about":null,"picture":null,"accounts":[
+            {"network":"ORKUT","handle":"ana","url":null},{"network":"GITHUB","handle":"ana","url":null}]}}"#;
+        let (api, _) = api(vec![("200 OK", mine)]).await;
+        let accounts = api.profile().await.unwrap().accounts;
+        assert_eq!(
+            accounts.iter().map(|one| one.network).collect::<Vec<_>>(),
+            [Network::GitHub]
+        );
+    }
 
     #[tokio::test]
     async fn each_call_says_what_the_api_expects() {
