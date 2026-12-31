@@ -735,7 +735,7 @@ fn pictures_of_the_room() {
                             let fewer = self::now("BIA screen,RAFA screen", people);
                             inside.show(&window, &fewer, &Pictures::default());
                         }
-                        "swap" => press(&window, "Watch Rafa's screen"),
+                        "swap" => watching.invoke_pick("RAFA screen".into()),
                         _ => {
                             let nobody = self::now("", people);
                             inside.show(&window, &nobody, &Pictures::default());

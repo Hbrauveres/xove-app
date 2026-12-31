@@ -176,12 +176,17 @@ pub(crate) fn say(what: &str, made: &[(Instant, Duration)]) {
         return;
     }
     let lost = gaps.iter().filter(|gap| **gap > 14.0).count();
+    let late: Vec<_> = made
+        .windows(2)
+        .filter(|two| millis(two[1].0 - two[0].0) > 14.0)
+        .map(|two| millis(two[0].0 - made[0].0).round() as u32)
+        .collect();
     let of = |all: &mut Vec<f64>| {
         all.sort_by(f64::total_cmp);
         [0.5, 0.99, 1.0].map(|part| all[((all.len() - 1) as f64 * part) as usize])
     };
     println!(
-        "{what:24} {:4} frames, {lost:3} over 14 ms. Between two, most of them, 99 in 100 and all: {:.1?}. To make one: {:.1?}",
+        "{what:24} {:4} frames, {lost:3} over 14 ms. Between two, most of them, 99 in 100 and all: {:.1?}. To make one: {:.1?}. The late ones came after {late:?}",
         made.len(),
         of(&mut gaps),
         of(&mut took),
