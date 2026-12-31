@@ -1,0 +1,11 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="-8 -8 40 40">
+  <defs>
+    <path id="sign" d="M12 11.5a4 4 0 1 0 0-8a4 4 0 1 0 0 8M4.5 20.5a7.5 6 0 0 1 15 0"/>
+    <filter id="glow" filterUnits="userSpaceOnUse" x="-8" y="-8" width="40" height="40" color-interpolation-filters="sRGB"><feGaussianBlur stdDeviation="2"/></filter>
+  </defs>
+  <g fill="none" stroke-linecap="round" stroke-linejoin="round">
+    <use href="#sign" stroke="#77757f" stroke-width="3.6" filter="url(#glow)"/>
+    <use href="#sign" stroke="#77757f" stroke-width="2.7"/>
+    <use href="#sign" stroke="#cbcbce" stroke-width="1.2" opacity=".9"/>
+  </g>
+</svg>

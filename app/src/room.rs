@@ -1,7 +1,7 @@
 //! The room I'm in: who is there, what they share, and what of it I see and hear. What it decides is in the core's
 //! `view`, `hearing`, `quality` and `people`; here it goes to the window, to the video server and to the API.
 use crate::{
-    App, AppWindow, BigStream, Floating, Moving, NextStream, PersonAt, Pressed, RoomPerson, RoomSettings,
+    App, AppWindow, BigStream, Cards, Floating, Moving, NextStream, PersonAt, Pressed, RoomPerson, RoomSettings,
     RoomSizes, RoomStand, RowPlace, Scene, SettingsPage, SmallStream, Squares, StageSays, StreamAt, TileAt,
     Watching,
     person::{initials, tag},
@@ -308,15 +308,15 @@ impl Inside {
     fn listen(&self, window: &AppWindow, core: &Core) {
         let watching = Watching::get(window);
         let pick = self.when(|state, id: SharedString| {
-            // Someone by their name: their screen, or what they have.
-            let wanted = which(&id).map(|which| {
-                let live = state.now.room.iter().flat_map(|room| &room.streams);
-                let has = live.clone().any(|stream| Which::from(stream) == which);
-                if has { which } else { which.other() }
-            });
-            if let Some(which) = wanted {
+            if let Some(which) = which(&id).map(|which| state.has_it_or_the_other(which)) {
                 state.view.pick(which);
             }
+        });
+        let this = self.clone();
+        Cards::get(window).on_may_watch(move |code| {
+            let state = this.0.state.borrow();
+            let which = state.has_it_or_the_other(Which::new(&code, Kind::Screen));
+            which.is_live(state.streams()) && state.only_one(false) != Some(which)
         });
         let (this, shown) = (self.clone(), window.as_weak());
         watching.on_pick(move |id| {
@@ -806,6 +806,8 @@ impl Inside {
         }
         fill(&self.0.models.live, live);
         fill(&self.0.models.others, others);
+        // Whoever's card is open may have gone, or have another name.
+        Cards::get(window).invoke_people_changed();
         let me = row(me);
         if !same_person(&watching.get_me(), &me) {
             watching.set_me(me);
@@ -1541,6 +1543,15 @@ impl State {
     /// What's on the page: of the room I'm in, or of the one I look into.
     fn seen(&self, looks: bool) -> &View {
         if looks { &self.outside.view } else { &self.view }
+    }
+
+    /// Someone by their name: their screen, or what they have.
+    fn has_it_or_the_other(&self, which: Which) -> Which {
+        if which.is_live(self.streams()) {
+            which
+        } else {
+            which.other()
+        }
     }
 
     fn only_one(&self, looks: bool) -> Option<Which> {

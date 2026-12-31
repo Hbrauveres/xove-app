@@ -1,0 +1,566 @@
+// The card of a person in the room's list: who they are, their role here and where else to find them. It opens beside the
+// list, over the stage, and never takes the keyboard by itself.
+import { App, Body, Button, ButtonKind, Colours, FadesIn, Floating, Hint, HintAt, Icon, Icons, Initials, Keyboard, LiveSign, LongName, Motion, NeonAccount, Press, RoleLight, RoleSign, RoomRole, Shades, Sizes, Space, TextStyle, Type, Words, WrappedWords, Brands } from "@design";
+import { CardList, Cards, PersonCard, RoomSizes, Watching } from "watching.slint";
+
+// Words that light up under the mouse, in a box a little bigger than they are.
+component LightBox inherits Rectangle {
+    in property <string> name;
+    out property <bool> near: press.pointed || press.ringed;
+    callback clicked();
+    forward-focus: press;
+    border-radius: Space.small * App.part;
+    accessible-role: button;
+    accessible-label: root.name;
+    accessible-action-default => { press.act(); }
+    Body { border-radius: root.border-radius; background: Colours.shade(Colours.clear-shades, press.pointed, press.pressed); }
+    @children
+    press := Press { corner: root.border-radius; alone: Cards.inside; done => { root.clicked(); } }
+}
+
+component PartName inherits VerticalLayout {
+    in property <string> text;
+    padding-top: RoomSizes.card-part * App.part;
+    padding-bottom: RoomSizes.card-part-under * App.part;
+    Words { text: root.text; style: Type.sized(Type.role-light, App.part); color: Colours.text-mid; horizontal-alignment: left; accessible-role: AccessibleRole.text; accessible-label: root.text; }
+}
+
+// A small list that floats over the card. It leaves with its words still in it.
+component SmallList inherits Rectangle {
+    in property <bool> on;
+    out property <bool> near: over.has-hover;
+    private property <float> shown: root.on ? 1 : 0;
+    animate shown { duration: root.on ? RoomSizes.card-comes : Motion.leave; easing: ease-out; }
+    visible: root.shown > 0;
+    opacity: root.shown;
+    Rectangle {
+        x: (root.shown - 1) * RoomSizes.card-from * App.part;
+        border-radius: RoomSizes.card-list-corner * App.part;
+        border-width: Sizes.line;
+        border-color: Colours.line;
+        background: Colours.raised;
+        drop-shadow-color: Colours.shadow;
+        drop-shadow-blur: RoomSizes.card-shadow * App.part;
+        drop-shadow-offset-y: RoomSizes.card-shadow-down * App.part;
+        over := TouchArea {
+            enabled: root.on;
+            @children
+        }
+    }
+}
+
+// The line round the card and its arrow, as one.
+component Outline inherits Path {
+    in property <length> card-width;
+    in property <length> card-height;
+    in property <length> corner;
+    in property <length> at;
+    in property <brush> ink;
+    // Half a line in, so it's exactly one point and sharp.
+    private property <length> line: Math.max(1, Math.round(Sizes.line / 1phx)) * 1phx;
+    private property <length> in: root.line / 2;
+    private property <length> arrow: RoomSizes.card-arrow * App.part;
+    private property <length> half: RoomSizes.card-arrow-half * App.part;
+    private property <length> tip: RoomSizes.card-arrow-tip * App.part;
+    private property <float> q: (root.corner - root.in) / 1px;
+    private property <float> wide: root.card-width / 1px;
+    private property <float> tall: root.card-height / 1px;
+    private property <float> n: root.in / 1px;
+    private property <float> c: root.corner / 1px;
+    // From the arrow's tip to the right edge. Slint fits what's drawn inside the line's thickness.
+    x: -root.arrow - root.in;
+    y: -root.in;
+    width: root.card-width + root.arrow + root.line;
+    height: root.card-height + root.line;
+    viewbox-x: -root.arrow / 1px;
+    viewbox-y: 0;
+    viewbox-width: (root.card-width + root.arrow) / 1px;
+    viewbox-height: root.card-height / 1px;
+    fill: Colours.none;
+    stroke: root.ink;
+    stroke-width: root.line;
+    stroke-line-join: LineJoin.round;
+    MoveTo { x: root.c; y: root.n; }
+    LineTo { x: root.wide - root.c; y: root.n; }
+    ArcTo { x: root.wide - root.n; y: root.c; radius-x: root.q; radius-y: root.q; sweep: true; }
+    LineTo { x: root.wide - root.n; y: root.tall - root.c; }
+    ArcTo { x: root.wide - root.c; y: root.tall - root.n; radius-x: root.q; radius-y: root.q; sweep: true; }
+    LineTo { x: root.c; y: root.tall - root.n; }
+    ArcTo { x: root.n; y: root.tall - root.c; radius-x: root.q; radius-y: root.q; sweep: true; }
+    LineTo { x: root.n; y: (root.at + root.half) / 1px; }
+    LineTo { x: (root.tip - root.arrow) / 1px; y: (root.at + root.tip) / 1px; }
+    QuadraticTo { x: (root.tip - root.arrow) / 1px; y: (root.at - root.tip) / 1px; control-x: -root.arrow / 1px; control-y: root.at / 1px; }
+    LineTo { x: root.n; y: (root.at - root.half) / 1px; }
+    LineTo { x: root.n; y: root.c; }
+    ArcTo { x: root.c; y: root.n; radius-x: root.q; radius-y: root.q; sweep: true; }
+    Close { }
+}
+
+component Card inherits Rectangle {
+    in property <int> nth;
+    in property <length> window-top;
+    in property <length> window-left;
+    private property <float> part: App.part;
+    private property <PersonCard> card: Cards.cards[root.nth];
+    out property <bool> on: Cards.turn == root.nth && Cards.open != "";
+    out property <bool> near: root.on && (over.has-hover || names.near || roles.near);
+    changed near => {
+        if root.on {
+            Cards.card-near = root.near;
+        }
+    }
+    private property <string> who: root.card.person.name;
+    private property <float> shown: root.on ? 1 : 0;
+    animate shown { duration: root.on ? RoomSizes.card-comes : RoomSizes.card-leaves; easing: root.on ? ease-out : ease-in; }
+    private property <float> told: root.card.told ? 1 : 0;
+    animate told { duration: Motion.arrive; easing: ease-out; }
+    private property <length> middle: Cards.places[root.nth];
+    private property <length> least: Sizes.title-bar + Sizes.rail-top * root.part;
+    private property <length> most: Floating.height - Sizes.rail-away * root.part - self.height;
+    private property <length> top: max(root.least, min(root.middle - RoomSizes.card-over * root.part, root.most));
+    private property <length> corner: RoomSizes.card-corner * root.part;
+    // The middle of the arrow, down the card.
+    private property <length> at: clamp(root.middle - root.top, root.corner + RoomSizes.card-arrow-half * root.part, root.height - root.corner - RoomSizes.card-arrow-half * root.part);
+    private property <int> enters: Cards.enters;
+    private property <bool> has-before: root.card.before.length > 0;
+    changed enters => {
+        if root.on {
+            if root.has-before {
+                before.focus();
+            } else {
+                code.focus();
+            }
+        }
+    }
+    function copy(what: string, says: string) {
+        hidden.text = what;
+        hidden.select-all();
+        hidden.copy();
+        Cards.copied(says);
+    }
+
+    // On whole points of the screen: its line is one of them, and sharp.
+    y: Math.round((root.top - root.window-top) / 1phx) * 1phx;
+    width: Math.round(RoomSizes.card * root.part / 1phx) * 1phx;
+    height: Math.round(inside.preferred-height / 1phx) * 1phx;
+    visible: root.shown > 0;
+    opacity: root.shown;
+
+    Rectangle {
+        x: (root.shown - 1) * RoomSizes.card-from * root.part;
+        width: 100%;
+        height: 100%;
+        accessible-role: groupbox;
+        accessible-label: @tr("{}'s card", root.who);
+        for shadow in [
+            { blur: RoomSizes.card-shadow, down: RoomSizes.card-shadow-down },
+            { blur: RoomSizes.card-shadow-near, down: RoomSizes.card-shadow-near-down },
+        ]: Rectangle {
+            width: root.width;
+            height: root.height;
+            border-radius: root.corner;
+            background: Colours.panel;
+            drop-shadow-color: Colours.shadow;
+            drop-shadow-blur: shadow.blur * root.part;
+            drop-shadow-offset-y: shadow.down * root.part;
+        }
+        // The arrow, of the colour that's beside it on the card.
+        Path {
+            private property <float> lower: clamp((root.at - RoomSizes.card-arrow-lit * root.part) / (RoomSizes.card-arrow-fades * root.part), 0, 1);
+            private property <color> beside: Colours.panel.mix(root.card.edge, 1 - root.told * (1 - self.lower));
+            x: -RoomSizes.card-arrow * root.part;
+            y: root.at - self.height / 2;
+            width: RoomSizes.card-arrow * root.part + Sizes.line;
+            height: 2 * RoomSizes.card-arrow-half * root.part;
+            viewbox-width: 1;
+            viewbox-height: 2;
+            commands: "M1 0L0.05 0.87Q-0.05 1 0.05 1.13L1 2Z";
+            fill: self.beside;
+        }
+        over := TouchArea {
+            // The way from the list to the card is over the card too.
+            x: -RoomSizes.card-away * root.part;
+            width: parent.width - self.x;
+            height: 100%;
+            enabled: root.on;
+            Rectangle {
+                x: RoomSizes.card-away * root.part;
+                width: root.width;
+                height: 100%;
+                Rectangle {
+                    y: 0;
+                    height: RoomSizes.card-banner * root.part;
+                    border-top-left-radius: root.corner;
+                    border-top-right-radius: root.corner;
+                    clip: true;
+                    opacity: root.told;
+                    if root.card.banner.width > 0: Image {
+                        width: 100%;
+                        height: 100%;
+                        source: root.card.banner;
+                        image-fit: cover;
+                        image-rendering: root.card.squares ? ImageRendering.pixelated : ImageRendering.smooth;
+                    }
+                    Rectangle { background: @linear-gradient(180deg, Colours.panel.with-alpha(0) RoomSizes.card-banner-fades, Colours.panel 100%); }
+                }
+                Rectangle {
+                    x: RoomSizes.card-side * root.part - RoomSizes.card-face-ring * root.part;
+                    y: (RoomSizes.card-face-top - RoomSizes.card-face-ring) * root.part;
+                    width: (RoomSizes.card-face + 2 * RoomSizes.card-face-ring) * root.part;
+                    height: self.width;
+                    border-radius: self.width / 2;
+                    background: Colours.panel;
+                    Rectangle {
+                        width: RoomSizes.card-face * root.part;
+                        height: self.width;
+                        border-radius: self.width / 2;
+                        background: Colours.face;
+                        clip: true;
+                        if root.card.person.picture.width > 0: Image { width: 100%; height: 100%; source: root.card.person.picture; image-fit: cover; }
+                        if root.card.person.picture.width == 0: Words { text: root.card.person.initials; style: Type.sized(Type.card-face, root.part); }
+                    }
+                }
+                row := HorizontalLayout {
+                    x: (RoomSizes.card-side + RoomSizes.card-face + RoomSizes.card-beside) * root.part;
+                    y: code.y - self.height;
+                    width: parent.width - self.x - Space.snug * root.part;
+                    height: RoomSizes.card-name * root.part;
+                    alignment: start;
+                    spacing: Space.hair * root.part;
+                    whole := TouchArea {
+                        width: min(name.preferred-width, parent.width - (root.has-before ? RoomSizes.card-more-names * root.part + parent.spacing : 0px) - (root.card.live ? (Sizes.live-sign-width - 1.5 * Sizes.live-sign-light) * root.part : 0px));
+                        name := LongName {
+                            width: 100%;
+                            height: 100%;
+                            text: root.who;
+                            style: Type.sized(Type.card-name, root.part);
+                            ink: Colours.text;
+                            near: whole.has-hover;
+                            accessible-role: AccessibleRole.text;
+                            accessible-label: root.who;
+                        }
+                    }
+                    if root.has-before: Rectangle { width: RoomSizes.card-more-names * root.part; }
+                    if root.card.live: Rectangle {
+                        width: (Sizes.live-sign-width - 1.5 * Sizes.live-sign-light) * root.part;
+                        LiveSign {
+                            x: Math.round(-Sizes.live-sign-light / 2 * root.part / 1phx) * 1phx;
+                            y: Math.round((parent.height - self.height) / 2 / 1phx) * 1phx;
+                        }
+                    }
+                }
+                before := Rectangle {
+                    x: row.x + whole.width + row.spacing;
+                    y: row.y;
+                    width: RoomSizes.card-more-names * root.part;
+                    height: self.width;
+                    visible: root.has-before;
+                    border-radius: Space.small * root.part;
+                    forward-focus: before-press;
+                    accessible-role: button;
+                    accessible-label: @tr("{}'s previous names", root.who);
+                    accessible-expandable: true;
+                    accessible-expanded: Cards.list == CardList.names;
+                    accessible-action-default => { before-press.act(); }
+                    Body { border-radius: parent.border-radius; background: Colours.shade(Colours.clear-shades, before-press.pointed || names.on, before-press.pressed); }
+                    Icon {
+                        shape: Icons.chevron-down;
+                        size: RoomSizes.card-side * root.part;
+                        color: before-press.pointed || names.on ? Colours.text : Colours.text-muted;
+                        transform-rotation: names.on ? 180deg : 0deg;
+                        animate transform-rotation { duration: Motion.glide; }
+                    }
+                    before-press := Press {
+                        off: !root.has-before;
+                        alone: Cards.inside;
+                        corner: parent.border-radius;
+                        done => { Cards.list = Cards.list == CardList.names ? CardList.none : CardList.names; }
+                    }
+                }
+                code := LightBox {
+                    x: row.x - RoomSizes.card-box * root.part;
+                    y: (RoomSizes.card-face-top + RoomSizes.card-face - RoomSizes.card-code) * root.part;
+                    width: tag.preferred-width + 2 * RoomSizes.card-box * root.part;
+                    height: RoomSizes.card-code * root.part;
+                    name: @tr("Copy {}'s code {}", root.who, root.card.person.tag);
+                    clicked => { root.copy(root.card.person.tag, @tr("Copied {}'s code {}", root.who, root.card.person.tag)); }
+                    tag := Words { text: root.card.person.tag; style: Type.sized(Type.code, root.part); color: code.near ? Colours.text : Colours.text-muted; }
+                }
+                inside := VerticalLayout {
+                    width: 100%;
+                    padding-left: RoomSizes.card-side * root.part;
+                    padding-right: RoomSizes.card-side * root.part;
+                    padding-bottom: RoomSizes.card-side * root.part;
+                    padding-top: (RoomSizes.card-face-top + RoomSizes.card-face) * root.part;
+                    if root.card.about != "": FadesIn {
+                        clip: false;
+                        VerticalLayout {
+                            padding-top: RoomSizes.card-gap * root.part;
+                            Text {
+                                text: root.card.about;
+                                wrap: word-wrap;
+                                font-family: self.style.family;
+                                font-size: self.style.size;
+                                font-weight: self.style.weight;
+                                line-height-factor: Type.card-text-line;
+                                private property <TextStyle> style: Type.sized(Type.card-text, root.part);
+                                color: Colours.text-mid;
+                                accessible-role: AccessibleRole.text;
+                                accessible-label: self.text;
+                            }
+                        }
+                    }
+                    if root.card.has-role: FadesIn {
+                        clip: false;
+                        VerticalLayout {
+                            PartName { text: @tr("Role"); }
+                            HorizontalLayout {
+                                alignment: start;
+                                spacing: RoomSizes.card-role-between * root.part;
+                                for role in [RoomRole.owner, RoomRole.moderator, RoomRole.member]: HorizontalLayout {
+                                    if role == root.card.role: RoleLight {
+                                        role: role;
+                                        name: root.who;
+                                        pops: root.card.given;
+                                        off: root.card.changing;
+                                        alone: Cards.inside;
+                                        takes: root.card.may-change && role == RoomRole.moderator;
+                                        takes-name: @tr("Remove Moderator from {}", root.who);
+                                        grabs: Cards.hands-over && Cards.inside && root.on;
+                                        taken => {
+                                            Cards.hands-over = Cards.inside;
+                                            Cards.give(false);
+                                        }
+                                    }
+                                }
+                                if root.card.may-change && root.card.role == RoomRole.member: add := Rectangle {
+                                    width: Math.round(Sizes.role-light * root.part / 1phx) * 1phx;
+                                    height: self.width;
+                                    border-radius: Sizes.role-light-corner * root.part;
+                                    opacity: root.card.changing ? Sizes.off : 1;
+                                    animate opacity { duration: Motion.touch; }
+                                    private property <bool> opened: roles.on;
+                                    changed opened => {
+                                        if !self.opened && Cards.inside && root.card.role == RoomRole.member {
+                                            add-press.focus();
+                                        }
+                                    }
+                                    init => {
+                                        if Cards.hands-over && Cards.inside && root.on {
+                                            add-press.focus();
+                                        }
+                                    }
+                                    accessible-role: button;
+                                    accessible-label: @tr("Add role to {}", root.who);
+                                    accessible-enabled: !root.card.changing;
+                                    accessible-expandable: true;
+                                    accessible-expanded: roles.on;
+                                    accessible-action-default => { add-press.act(); }
+                                    // Its list opens beside it.
+                                    private property <Point> place: { x: self.absolute-position.x - root.absolute-position.x, y: self.absolute-position.y - root.absolute-position.y };
+                                    changed place => { root.adds-at = self.place; }
+                                    Body {
+                                        border-radius: parent.border-radius;
+                                        border-width: Sizes.line;
+                                        border-color: add-press.pointed || roles.on ? Colours.line-lit : Colours.line;
+                                        background: Colours.shade(Colours.clear-shades, add-press.pointed || roles.on, add-press.pressed);
+                                    }
+                                    Icon { shape: Icons.plus; size: Sizes.role-light-mark * root.part; line: Sizes.neon-mark-line; color: add-press.pointed || roles.on ? Colours.text : Colours.text-mid; }
+                                    Hint { name: roles.on ? "" : @tr("Add role"); at: HintAt.right; near: add-press.pointed || add-press.ringed; pressed: add-press.pressed; }
+                                    add-press := Press {
+                                        off: root.card.changing;
+                                        alone: Cards.inside;
+                                        corner: parent.border-radius;
+                                        done => {
+                                            root.adds-at = add.place;
+                                            Cards.list = Cards.list == CardList.roles ? CardList.none : CardList.roles;
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                    }
+                    if root.card.accounts.length > 0: FadesIn {
+                        clip: false;
+                        VerticalLayout {
+                            PartName { text: @tr("Accounts"); }
+                            HorizontalLayout {
+                                alignment: start;
+                                spacing: RoomSizes.card-between * root.part;
+                                for account[index] in root.card.accounts: NeonAccount {
+                                    network: account.network;
+                                    handle: account.handle;
+                                    alone: Cards.inside;
+                                    clicked => {
+                                        if account.has-page {
+                                            Cards.go-to(index);
+                                        } else {
+                                            root.copy(account.handle, @tr("Copied {}'s {} name {}", root.who, Brands.all[account.network].title, account.handle));
+                                        }
+                                    }
+                                }
+                                if root.card.more > 0: Rectangle {
+                                    width: Sizes.neon * root.part;
+                                    height: self.width;
+                                    border-radius: Sizes.neon-corner * root.part;
+                                    border-width: Sizes.line;
+                                    border-color: Colours.line;
+                                    background: Colours.raised;
+                                    accessible-role: AccessibleRole.text;
+                                    accessible-label: @tr("{} more", root.card.more);
+                                    Words { text: "+" + root.card.more; style: Type.sized(Type.role-light, root.part); color: Colours.text-mid; }
+                                }
+                            }
+                        }
+                    }
+                    if root.card.failed: FadesIn {
+                        clip: false;
+                        VerticalLayout {
+                            padding-top: RoomSizes.card-gap * root.part;
+                            spacing: Space.snug * root.part;
+                            Words { text: @tr("Couldn't load the profile."); style: Type.sized(Type.card-text, root.part); color: Colours.text-mid; horizontal-alignment: left; accessible-role: AccessibleRole.text; accessible-label: self.text; }
+                            HorizontalLayout {
+                                alignment: start;
+                                Button { text: @tr("Try again"); off: root.card.trying; clicked => { Cards.try-again(); } }
+                            }
+                        }
+                    }
+                }
+            }
+        }
+        // One line round the card and its arrow. Until the banner is there it's the panels' own.
+        Outline { visible: root.told < 1; card-width: root.width; card-height: root.height; corner: root.corner; at: root.at; ink: Colours.line; }
+        Outline {
+            opacity: root.told;
+            visible: self.opacity > 0;
+            card-width: root.width;
+            card-height: root.height;
+            corner: root.corner;
+            at: root.at;
+            ink: @linear-gradient(90deg, root.card.line[0] 4%, root.card.line[1] 28%, root.card.line[2] 52%, root.card.line[3] 76%, root.card.line[4] 100%);
+        }
+        // A list is open: a press elsewhere on the card closes only that.
+        if root.on && Cards.list != CardList.none: TouchArea { clicked => { Cards.list = CardList.none; } }
+        names := SmallList {
+            on: root.on && Cards.list == CardList.names;
+            x: before.x - RoomSizes.card-side * root.part;
+            y: before.y + before.height + Space.tiny * root.part;
+            width: RoomSizes.card-names-wide * root.part;
+            height: named.preferred-height;
+            named := VerticalLayout {
+                padding: Space.normal * root.part;
+                spacing: Space.tiny * root.part;
+                Words { text: @tr("Previous Names"); style: Type.sized(Type.role-light, root.part); color: Colours.text-muted; horizontal-alignment: left; }
+                for one in root.card.before: Words { text: one; style: Type.sized(Type.card-text, root.part); horizontal-alignment: left; overflow: elide; accessible-role: AccessibleRole.text; accessible-label: one; }
+            }
+        }
+        roles := SmallList {
+            on: root.on && Cards.list == CardList.roles;
+            x: root.adds-at.x + (Sizes.role-light + RoomSizes.card-list-away) * root.part;
+            y: root.adds-at.y + (Sizes.role-light * root.part - self.height) / 2;
+            width: role-row.width + 2 * Space.small * root.part;
+            height: role-row.height + 2 * Space.small * root.part;
+            role-row := Rectangle {
+                width: may.x + max(may.preferred-width, called.preferred-width) + Space.snug * root.part;
+                height: RoomSizes.card-role-row * root.part;
+                border-radius: Space.small * root.part;
+                private property <bool> comes: roles.on;
+                changed comes => {
+                    if self.comes && Cards.inside {
+                        role-press.focus();
+                    }
+                }
+                accessible-role: button;
+                accessible-label: @tr("Moderator");
+                accessible-description: may.text;
+                accessible-action-default => { role-press.act(); }
+                Body { border-radius: parent.border-radius; background: Colours.shade(Colours.clear-shades, role-press.pointed, role-press.pressed); }
+                RoleSign { x: Space.snug * root.part; y: called.y + (called.height - self.height) / 2; role: RoomRole.moderator; size: Sizes.role-sign-large; }
+                called := Words { x: may.x; y: Space.small * root.part; width: self.preferred-width; text: @tr("Moderator"); style: Type.sized(Type.menu, root.part); }
+                may := Words { x: (Space.snug + Sizes.role-sign-large + Space.snug) * root.part; y: parent.height - self.height - Space.small * root.part; width: self.preferred-width; text: @tr("Invites, lets people in, stops streams"); style: Type.sized(Type.small, root.part); color: Colours.text-mid; }
+                role-press := Press {
+                    off: !roles.on;
+                    alone: Cards.inside;
+                    corner: parent.border-radius;
+                    done => {
+                        Cards.hands-over = Cards.inside;
+                        Cards.list = CardList.none;
+                        Cards.give(true);
+                    }
+                }
+            }
+        }
+        // On its way out nothing on it hears the mouse.
+        if !root.on: TouchArea { x: 0; }
+    }
+    in-out property <Point> adds-at;
+    hidden := TextInput { width: 0px; height: 0px; visible: false; read-only: true; accessible-role: none; }
+}
+
+// Over the page of the room. It decides when a card comes and when it leaves.
+export component PersonCards inherits Rectangle {
+    // Where the list ends, here.
+    in property <length> beside;
+    // What had the keyboard is gone.
+    callback strays();
+    private property <string> aim: Cards.aim;
+    // Something else is open, or being moved: no card comes, and the one there leaves.
+    private property <bool> busy: Floating.menu-open || Floating.dialog-open || Watching.taken != "" || Watching.brought != "";
+    private property <bool> stays: Cards.card-near || Cards.inside || Cards.held || Cards.list != CardList.none;
+    private property <bool> with-mouse: !Keyboard.in-use;
+
+    changed aim => {
+        if root.aim != Cards.quiet {
+            Cards.quiet = "";
+        }
+        if root.aim != "" && root.aim != Cards.open {
+            Cards.held = false;
+        }
+        // One that isn't running would start.
+        if opens.running {
+            opens.restart();
+        }
+    }
+    changed busy => {
+        if root.busy {
+            Cards.close();
+        } else if Cards.wanted != "" {
+            Cards.open-now(Cards.wanted);
+            Cards.held = Cards.open != "";
+            Cards.wanted = "";
+        }
+    }
+    // Back to the mouse, the keyboard isn't in the card any more.
+    changed with-mouse => {
+        if root.with-mouse {
+            Cards.give-back();
+        }
+    }
+    opens := Timer {
+        interval: Cards.open != "" ? RoomSizes.card-next : RoomSizes.card-waits;
+        running: root.aim != "" && root.aim != Cards.open && root.aim != Cards.quiet && !root.busy && !Cards.card-near && !Cards.inside && Cards.list == CardList.none;
+        triggered => { Cards.open-now(root.aim); }
+    }
+    leaves := Timer {
+        interval: RoomSizes.card-stays;
+        running: Cards.open != "" && root.aim != Cards.open && !root.stays;
+        triggered => { Cards.close(); }
+    }
+    // A press on anything else closes a list, then the card. It's only heard while the mouse has no other way to say so.
+    if Cards.open != "" && (Cards.held || Cards.list != CardList.none): TouchArea {
+        x: Cards.list != CardList.none ? 0px : root.beside;
+        width: parent.width - self.x;
+        pointer-event(event) => {
+            if event.kind == PointerEventKind.down {
+                Cards.escape();
+            }
+        }
+    }
+    before := FocusScope { width: 0px; height: 0px; enabled: Cards.inside; focus-on-click: false; focus-gained(reason) => { Cards.give-back(); } }
+    for nth in 2: Card {
+        nth: nth;
+        window-top: root.absolute-position.y;
+        x: Math.round((root.beside + RoomSizes.card-away * App.part) / 1phx) * 1phx;
+    }
+    after := FocusScope { width: 0px; height: 0px; enabled: Cards.inside; focus-on-click: false; focus-gained(reason) => { Cards.give-back(); } }
+}

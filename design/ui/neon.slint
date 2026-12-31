@@ -1,0 +1,160 @@
+// Small neon signs: a platform's logo in a frame of tube, and what someone is in a room. A light is one constant halo.
+// Under the mouse a second one of the same colour comes up over it, and only how much of it shows changes.
+import { App } from "app.slint";
+import { Brands } from "brands.slint";
+import { Hint, HintAt } from "hint.slint";
+import { Icon } from "icon.slint";
+import { Icons } from "icons.slint";
+import { Body, Press } from "press.slint";
+import { Colours, Motion, Sizes, Space, Type } from "tokens.slint";
+import { Words } from "words.slint";
+
+export global Neon {
+    // In the order the core has the networks.
+    out property <[{light: image, more: image}]> all: [
+        { light: @image-url("neon/x.svg"), more: @image-url("neon/x-lit.svg") },
+        { light: @image-url("neon/instagram.svg"), more: @image-url("neon/instagram-lit.svg") },
+        { light: @image-url("neon/tiktok.svg"), more: @image-url("neon/tiktok-lit.svg") },
+        { light: @image-url("neon/youtube.svg"), more: @image-url("neon/youtube-lit.svg") },
+        { light: @image-url("neon/twitch.svg"), more: @image-url("neon/twitch-lit.svg") },
+        { light: @image-url("neon/discord.svg"), more: @image-url("neon/discord-lit.svg") },
+        { light: @image-url("neon/steam.svg"), more: @image-url("neon/steam-lit.svg") },
+        { light: @image-url("neon/xbox.svg"), more: @image-url("neon/xbox-lit.svg") },
+        { light: @image-url("neon/playstation.svg"), more: @image-url("neon/playstation-lit.svg") },
+        { light: @image-url("neon/github.svg"), more: @image-url("neon/github-lit.svg") },
+        { light: @image-url("neon/reddit.svg"), more: @image-url("neon/reddit-lit.svg") },
+        { light: @image-url("neon/bluesky.svg"), more: @image-url("neon/bluesky-lit.svg") },
+    ];
+}
+
+// A drawing whose light goes past its own edges. On whole points of the screen, or its tubes would be soft.
+component Lit inherits Image {
+    // How wide what it's in is.
+    in property <length> size;
+    in property <float> part;
+    private property <length> past: root.size * root.part;
+    x: Math.round(-root.past / 1phx) * 1phx;
+    y: self.x;
+    width: root.size - 2 * self.x;
+    height: self.width;
+}
+
+// Where someone is on another platform. Its hint is their name there, and never the platform's: the logo says that.
+export component NeonAccount inherits Rectangle {
+    in property <int> network;
+    in property <string> handle;
+    in property <string> name: Brands.all[root.network].title + ": " + root.handle;
+    // Off for what the keyboard doesn't go to yet.
+    in property <bool> alone: true;
+    callback clicked();
+    width: Math.round(Sizes.neon * App.part / 1phx) * 1phx;
+    height: self.width;
+    horizontal-stretch: 0;
+    forward-focus: press;
+    accessible-role: button;
+    accessible-label: root.name;
+    accessible-action-default => { press.act(); }
+    Lit { size: root.width; part: Sizes.neon-past; source: Neon.all[root.network].light; }
+    Lit {
+        size: root.width; part: Sizes.neon-past;
+        source: Neon.all[root.network].more;
+        opacity: press.pressed ? Colours.neon-pressed : press.pointed || press.ringed ? Colours.neon-pointed : 0;
+        animate opacity { duration: Motion.glide; easing: ease-out; }
+    }
+    Hint { name: root.handle; near: press.pointed || press.ringed; pressed: press.pressed; }
+    press := Press { corner: Sizes.neon-corner * App.part; alone: root.alone; done => { root.clicked(); } }
+}
+
+export enum RoomRole { member, moderator, owner }
+
+// What someone is in a room, as a small light: a crown, a shield or a person.
+export component RoleSign inherits Rectangle {
+    in property <RoomRole> role;
+    in property <length> size: Sizes.role-sign;
+    width: root.size * App.part;
+    height: self.width;
+    Lit {
+        size: root.width;
+        part: Sizes.role-sign-past;
+        source: root.role == RoomRole.owner ? @image-url("neon/owner.svg") : root.role == RoomRole.moderator ? @image-url("neon/moderator.svg") : @image-url("neon/member.svg");
+    }
+}
+
+// The same with its name, lit in its colour. With `takes` it has a × inside.
+export component RoleLight inherits Rectangle {
+    in property <RoomRole> role;
+    // Whose, for a screen reader.
+    in property <string> name;
+    in property <bool> takes;
+    in property <string> takes-name;
+    in property <bool> off;
+    in property <bool> alone: true;
+    // It was just given: it comes up out of a little less than its size.
+    in property <bool> pops;
+    // The × takes the keyboard when it comes: what had it is gone.
+    in property <bool> grabs;
+    callback taken();
+    private property <length> cross: Sizes.role-light-cross * root.part;
+    private property <float> part: App.part;
+    private property <color> tone: root.role == RoomRole.owner ? Colours.owner : root.role == RoomRole.moderator ? Colours.neon-moderator : Colours.neon-member;
+    private property <string> says: root.role == RoomRole.owner ? @tr("Owner") : root.role == RoomRole.moderator ? @tr("Moderator") : @tr("Member");
+    private property <float> came: root.pops ? 0 : 1;
+    init => { root.came = 1; }
+    animate came { duration: Motion.arrive; easing: Motion.pops-way; }
+    opacity: root.came * (root.off ? Sizes.off : 1);
+    accessible-role: groupbox;
+    accessible-label: root.name + ": " + root.says;
+    height: Math.round(Sizes.role-light * root.part / 1phx) * 1phx;
+    width: words.x + words.width + (root.takes ? root.cross + 2 * Space.hair * root.part : Sizes.role-light-side * root.part);
+    horizontal-stretch: 0;
+
+    // The words don't change size with it: Slint cuts letters that do.
+    Rectangle {
+        width: 100%;
+        height: 100%;
+        transform-scale: Sizes.pops-from + (1 - Sizes.pops-from) * root.came;
+        Rectangle {
+            border-radius: Sizes.role-light-corner * root.part;
+            background: root.tone.mix(Colours.neon-glass, Colours.neon-in-glass);
+            drop-shadow-blur: Sizes.role-light-out * root.part;
+            drop-shadow-color: root.tone.with-alpha(Colours.neon-out);
+        }
+        Rectangle {
+            border-radius: Sizes.role-light-corner * root.part;
+            inner-shadow-blur: Sizes.role-light-in * root.part;
+            inner-shadow-color: root.tone.with-alpha(Colours.neon-in);
+        }
+        Rectangle {
+            border-radius: Sizes.role-light-corner * root.part;
+            border-width: Sizes.role-light-line * root.part;
+            border-color: root.tone.mix(Colours.pure-white, Colours.neon-line);
+        }
+    }
+    sign := RoleSign { x: Sizes.role-light-before * root.part; y: (parent.height - self.height) / 2; role: root.role; }
+    words := Words {
+        x: sign.x + sign.width + Sizes.role-light-gap * root.part;
+        width: self.preferred-width;
+        height: 100%;
+        text: root.says;
+        style: Type.sized(Type.role-light, root.part);
+    }
+    if root.takes: Rectangle {
+        x: words.x + words.width + Space.hair * root.part;
+        y: (parent.height - self.height) / 2;
+        width: root.cross;
+        height: self.width;
+        init => {
+            if root.grabs {
+                press.focus();
+            }
+        }
+        accessible-role: button;
+        accessible-label: root.takes-name;
+        accessible-enabled: !root.off;
+        accessible-action-default => { press.act(); }
+        Body { border-radius: Space.tiny * root.part; background: Colours.shade(Colours.clear-shades, press.pointed, press.pressed); }
+        Icon { shape: Icons.close; size: Sizes.role-light-mark * root.part; line: Sizes.neon-mark-line; color: press.pointed ? Colours.text : Colours.text-mid; }
+        Hint { name: @tr("Remove role"); at: HintAt.right; near: press.pointed || press.ringed; pressed: press.pressed; }
+        press := Press { off: root.off; alone: root.alone; corner: Space.tiny * root.part; done => { root.taken(); } }
+    }
+}

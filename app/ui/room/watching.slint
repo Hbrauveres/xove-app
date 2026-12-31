@@ -1,5 +1,5 @@
 // What the room's screen shows, and what it asks for. The sizes are those of the drawings at 1280 by 720.
-import { App, Sizes, Space } from "@design";
+import { App, RoomRole, Sizes, Space } from "@design";
 
 export struct RoomPerson {
     code: string,
@@ -99,12 +99,139 @@ export global PersonAt {
     in-out property <bool> is-open;
     // Goes up each time it's asked for.
     in-out property <int> asked;
+    // They're live, and not the only one on the stage.
+    in-out property <bool> can-watch;
     public function open(person: RoomPerson, from: string, x: length, y: length) {
         self.person = person;
+        self.can-watch = Cards.may-watch(person.code);
         self.from = from;
         self.x = x;
         self.y = y;
         self.asked += 1;
+    }
+}
+
+export struct CardAccount { network: int, handle: string, has-page: bool }
+
+// What a person's card shows.
+export struct PersonCard {
+    person: RoomPerson,
+    live: bool,
+    // What they say of themselves was read. Until then it's only what the room knows of them.
+    told: bool,
+    failed: bool,
+    trying: bool,
+    banner: image,
+    // It's as small as its squares, and shows them.
+    squares: bool,
+    // The colour at its left edge, and the line round the card, from left to right.
+    edge: color,
+    line: [color],
+    about: string,
+    // The names they had, the newest first.
+    before: [string],
+    accounts: [CardAccount],
+    // How many more there are.
+    more: int,
+    role: RoomRole,
+    has-role: bool,
+    // The room is mine, and they aren't its owner.
+    may-change: bool,
+    changing: bool,
+    // I just gave it.
+    given: bool,
+}
+
+export enum CardList { none, names, roles }
+
+// The card of a person in the list: whose it is, and when it comes and goes. There are two of them: the last one leaves
+// while the next one comes.
+export global Cards {
+    in property <[PersonCard]> cards;
+    in property <int> turn;
+    // Whose, or nobody's.
+    in-out property <string> open;
+    // The middle of their row in the window, for each of the two.
+    in-out property <[length]> places: [0px, 0px];
+    in-out property <CardList> list;
+    // Who the mouse is on in the list, and who the keyboard is on.
+    in-out property <string> near;
+    in-out property <string> keyed;
+    out property <string> aim: root.keyed != "" ? root.keyed : root.near;
+    // No card of theirs until the mouse and the keyboard have left them.
+    in-out property <string> quiet;
+    in-out property <bool> card-near;
+    // It was asked for by name: it doesn't wait for the mouse to come to it.
+    in-out property <bool> held;
+    // To open once the menu that asked for it has gone.
+    in-out property <string> wanted;
+    // The keyboard is in the card.
+    in-out property <bool> inside;
+    in-out property <int> enters;
+    in-out property <int> backs;
+    // Something on it that had the keyboard was replaced by something else.
+    in-out property <bool> hands-over;
+
+    // Puts them in the card. No: they aren't here.
+    callback show(code: string) -> bool;
+    // They're live, and a click on them changes what's on the stage.
+    callback may-watch(code: string) -> bool;
+    // The list has other rows, or they say something else.
+    callback people-changed();
+    callback try-again();
+    callback go-to(account: int);
+    callback give(moderator: bool);
+    callback copied(says: string);
+
+    // Whose row is gone can't say that the mouse left it.
+    public function gone(code: string) {
+        if self.near == code {
+            self.near = "";
+        }
+        if self.keyed == code {
+            self.keyed = "";
+        }
+    }
+    public function open-now(code: string) {
+        if self.show(code) {
+            self.list = CardList.none;
+            self.quiet = "";
+        }
+    }
+    // It leaves, and stays away until the mouse and the keyboard have left that person.
+    public function close-for-now() {
+        self.quiet = self.open;
+        self.close();
+    }
+    public function close() {
+        self.give-back();
+        self.open = "";
+        self.list = CardList.none;
+        self.held = false;
+        self.card-near = false;
+    }
+    // The keyboard goes to their row again.
+    public function give-back() {
+        if self.inside {
+            self.backs += 1;
+            self.inside = false;
+        }
+    }
+    public function enter() {
+        self.inside = true;
+        self.enters += 1;
+    }
+    // Whether there was something to close.
+    public function escape() -> bool {
+        if self.open == "" {
+            return false;
+        }
+        if self.list != CardList.none {
+            self.list = CardList.none;
+        } else {
+            self.close-for-now();
+        }
+        true
     }
 }
 
@@ -281,6 +408,52 @@ export global Watching {
 }
 
 export global RoomSizes {
+    // A person's card. How long the mouse rests on them before it opens, on the next one with a card open, and how long it
+    // stays once the mouse has left; how it comes and leaves, and from how far.
+    out property <duration> card-waits: 400ms;
+    out property <duration> card-next: 120ms;
+    out property <duration> card-stays: 250ms;
+    out property <duration> card-comes: 160ms;
+    out property <duration> card-leaves: 200ms;
+    out property <length> card-from: 5px;
+    // How far from the list it is, and how far over the middle of their row it begins.
+    out property <length> card: 283.33px;
+    out property <length> card-corner: 13.33px;
+    out property <length> card-away: 14px;
+    out property <length> card-over: 29.17px;
+    // Its arrow: how far out, half of how tall it is, and how round its tip.
+    out property <length> card-arrow: 11.42px;
+    out property <length> card-arrow-half: 11.42px;
+    out property <length> card-arrow-tip: 1.75px;
+    // Where the arrow has the banner's colour, and how far on it has the panel's.
+    out property <length> card-arrow-lit: 35px;
+    out property <length> card-arrow-fades: 65px;
+    out property <length> card-shadow: 17px;
+    out property <length> card-shadow-down: 4.17px;
+    out property <length> card-shadow-near: 4.17px;
+    out property <length> card-shadow-near-down: 0.83px;
+    out property <length> card-banner: 100px;
+    out property <percent> card-banner-fades: 35%;
+    out property <length> card-side: 13.33px;
+    out property <length> card-face: 63.33px;
+    out property <length> card-face-top: 68.33px;
+    out property <length> card-face-ring: 4.17px;
+    // Between the face and the name, and the room inside the light box of a name or a code.
+    out property <length> card-beside: 11.67px;
+    out property <length> card-box: 5.83px;
+    out property <length> card-name: 23.33px;
+    out property <length> card-code: 20px;
+    out property <length> card-more-names: 23.33px;
+    // Over what they say of themselves, over the name of a part, and under that name.
+    out property <length> card-gap: 13.33px;
+    out property <length> card-part: 15px;
+    out property <length> card-part-under: 7.5px;
+    out property <length> card-between: 7.5px;
+    out property <length> card-names-wide: 158.33px;
+    out property <length> card-list-corner: 10px;
+    out property <length> card-list-away: 6.67px;
+    out property <length> card-role-row: 46.67px;
+    out property <length> card-role-between: 6.67px;
     out property <length> column: 240px;
     out property <length> column-side: 15px;
     out property <length> folded: 72px;

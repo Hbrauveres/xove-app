@@ -1,0 +1,14 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="-8 -8 50 50">
+  <defs>
+    <path id="frame" d="M25 32.5A7.5 7.5 0 0 0 32.5 25V9A7.5 7.5 0 0 0 25 1.5H9A7.5 7.5 0 0 0 1.5 9V25A7.5 7.5 0 0 0 9 32.5H20.5"/>
+    <path id="logo" d="M7 1.1H17A5.9 5.9 0 0 1 22.9 7V17A5.9 5.9 0 0 1 17 22.9H7A5.9 5.9 0 0 1 1.1 17V7A5.9 5.9 0 0 1 7 1.1ZM17.1 12A5.1 5.1 0 1 1 6.9 12 5.1 5.1 0 1 1 17.1 12M18.4 5.5V5.6"/>
+    <filter id="glow" filterUnits="userSpaceOnUse" x="-8" y="-8" width="50" height="50" color-interpolation-filters="sRGB"><feGaussianBlur stdDeviation="1.7"/></filter>
+  </defs>
+  <rect x="1.5" y="1.5" width="31" height="31" rx="7.5" fill="#22121a"/>
+  <g fill="none" stroke-linecap="round" stroke-linejoin="round">
+    <g stroke="#ff4f93" filter="url(#glow)" opacity=".75"><use href="#frame" stroke-width="2.3"/><g transform="translate(7 7) scale(.8333)"><use href="#logo" stroke-width="1.9"/></g></g>
+    <g stroke="#ff4f93"><use href="#frame" stroke-width="2.3"/><g transform="translate(7 7) scale(.8333)"><use href="#logo" stroke-width="1.9"/></g></g>
+    <use href="#frame" stroke="#ffbcd6" stroke-width=".9" opacity=".75"/>
+    <g transform="translate(7 7) scale(.8333)"><use href="#logo" stroke="#ffd3e4" stroke-width=".8"/></g>
+  </g>
+</svg>

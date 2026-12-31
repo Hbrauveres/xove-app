@@ -33,6 +33,8 @@ pub enum Event {
     RoomGone(Code),
     /// Who is in one of my rooms for good, or their roles, changed.
     Members,
+    /// What someone says of themselves changed.
+    Profile,
     /// Something to say to me once.
     Tell(Tell),
     Access(Access),
@@ -142,6 +144,7 @@ pub fn read(name: &str, data: &str) -> Result<Option<Event>, Unreadable> {
         "room.updated" => return Ok(json(data).map(|of: Of<MyRoom>| Event::MyRoom(of.room))),
         "room.gone" => return Ok(json(data).map(|w: Who| Event::RoomGone(w.code))),
         "members.changed" => return Ok(Some(Event::Members)),
+        "profile.changed" => return Ok(Some(Event::Profile)),
         "room.now" => {
             return Ok(json(data).map(|o: Outside| Event::RoomNow {
                 code: o.code,

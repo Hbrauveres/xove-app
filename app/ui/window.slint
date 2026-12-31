@@ -8,7 +8,7 @@ import { Account, MyProfile, ProfileView } from "profile.slint";
 import { EnterCode, Gate, GatePage, GateStep } from "gate.slint";
 import { AskRow, InviteRow, Invites } from "invites.slint";
 import { RoomPage } from "room.slint";
-import { BigStream, Moving, PersonAt, RoomPerson, RoomSizes, RoomStand, RowPlace, NextStream, SmallStream, StageSays, TileAt, Watching } from "room/watching.slint";
+import { BigStream, CardAccount, CardList, Cards, Moving, PersonAt, PersonCard, RoomPerson, RoomSizes, RoomStand, RowPlace, NextStream, SmallStream, StageSays, TileAt, Watching } from "room/watching.slint";
 import { NewRoom, RoomDialogs } from "room-dialogs.slint";
 import { RoomPicture } from "room-picture.slint";
 import { ShareHow, Shareable, SharePicker, Sharing, SharingStand } from "sharing.slint";
@@ -19,9 +19,9 @@ import { Above, App, BarAt, Brands, ButtonKind, CardAt, Cloth, Colours, Dialog, 
 // finishing: back from the browser, and the session is on its way.
 export enum Showing { opening, no-connection, too-many, crashed, sign-in, browser, finishing, is-this-you, ask, declined, pending, profile, app }
 
-export { CodeEdit, Codes } from "@design";
+export { CodeEdit, Codes, RoomRole } from "@design";
 export { ShareHow, Shareable, Sharing, SharingStand }
-export { BigStream, Moving, NextStream, PersonAt, RoomPerson, RoomSizes, RoomStand, RowPlace, SmallStream, StageSays, TileAt, Watching }
+export { BigStream, CardAccount, CardList, Cards, Moving, PersonCard, NextStream, PersonAt, RoomPerson, RoomSizes, RoomStand, RowPlace, SmallStream, StageSays, TileAt, Watching }
 export { AskRow, Gate, GateStep, InviteRow, Invites, Account, App, BannerColour, BannerEditor, BannerKind, BannerTab, BarAt, Brands, CardAt, Floating, GoesLive, HomeAsk, HomeEvent, HomePart, HomePlan, HomeSpot, Joining, MarkMood, Member, MyProfile, NewRoom, OnStage, Person, PictureEditor, Place, Pressed, ProfileView, QuietAt, RailRoom, RecentPhoto, RoomFace, RoomPicture, RoomSettings, RoomStream, Scene, SettingsPage, Squares, ToastCard, ToastKind, Toasts, UnderLight }
 
 export component AppWindow inherits Window {
@@ -247,6 +247,11 @@ export component AppWindow inherits Window {
         // A menu of the page that left went with it, and can't say so.
         Floating.menu-open = false;
         PersonAt.is-open = false;
+        // Nor who the mouse was on in its list.
+        Cards.near = "";
+        Cards.keyed = "";
+        Cards.wanted = "";
+        Cards.close();
         // Nor can what was being dragged.
         Watching.taken = "";
         Watching.brought = "";
@@ -348,8 +353,12 @@ export component AppWindow inherits Window {
 
     keys := FillsScreen {
         on <=> root.filled;
+        holds: root.room-shows && Cards.open != "";
         // What I changed on the stage, back and forward again.
         key(event) => {
+            if event.text == Key.Escape {
+                return root.room-shows && Cards.escape() ? accept : reject;
+            }
             // What a drag of a big one does, for the keyboard.
             if (event.text == Key.LeftArrow || event.text == Key.RightArrow) && event.modifiers.control && root.room-shows && Watching.many && Watching.on-keys != "" {
                 Watching.swap-beside(Watching.on-keys, event.text == Key.LeftArrow ? -1 : 1);
