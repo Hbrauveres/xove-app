@@ -219,9 +219,20 @@ mod tests {
         }
     }
 
+    /// Everything with that name, from the left.
+    fn places(window: &AppWindow, name: &str) -> Vec<ElementHandle> {
+        let mut all: Vec<_> = ElementHandle::find_by_accessible_label(window, name).collect();
+        all.sort_by(|one, other| one.absolute_position().x.total_cmp(&other.absolute_position().x));
+        all
+    }
+
     impl Made {
+        /// Among my controls: the empty stage's has the same name, farther to the right.
         fn press(&self, name: &str, button: PointerEventButton) {
-            let piece = there(&self.window, name).expect(name);
+            self.press_on(&places(&self.window, name)[0], button);
+        }
+
+        fn press_on(&self, piece: &ElementHandle, button: PointerEventButton) {
             let (at, size) = (piece.absolute_position(), piece.size());
             let position = LogicalPosition::new(at.x + size.width / 2.0, at.y + size.height / 2.0);
             let window = self.window.window();
@@ -294,18 +305,139 @@ mod tests {
         made.click(ON);
         assert_eq!(made.asked(), Some(CameraId(0)), "none was chosen yet");
         made.is(Stand::Starting);
-        let button = there(&made.window, ON).unwrap();
+        let button = &places(&made.window, ON)[0];
         assert_eq!(button.accessible_enabled(), Some(false));
         assert_eq!(button.accessible_description().unwrap(), "Starting");
         made.click(ON);
         assert_eq!(made.asked(), None);
         made.is(live(1));
-        assert_eq!(there(&made.window, OFF).unwrap().accessible_checked(), Some(true));
+        assert_eq!(places(&made.window, OFF)[0].accessible_checked(), Some(true));
         made.click(OFF);
         assert!(matches!(made.asked.try_recv(), Ok(Ask::Stop)));
         made.is(Stand::Not);
         assert!(there(&made.window, ON).is_some());
         assert_eq!(made.cameras.opened(), 0, "that's the other side's");
+    }
+
+    #[test]
+    fn the_empty_stages_button_does_the_same_beside_share() {
+        let mut made = made();
+        let stage = |name: &str| places(&made.window, name).pop().expect(name);
+        made.press_on(&stage(ON), PointerEventButton::Left);
+        assert!(matches!(made.asked.try_recv(), Ok(Ask::Share(press, _))
+            if press.what().source == Source::Camera(CameraId(0))));
+
+        // It says that it starts in its own place, and Share stays where it was.
+        let before = stage("Share my screen").absolute_position();
+        made.is(Stand::Starting);
+        let starting = stage("Starting");
+        assert_eq!(starting.accessible_enabled(), Some(false));
+        made.press_on(&starting, PointerEventButton::Left);
+        assert!(made.asked.try_recv().is_err());
+        assert_eq!(stage("Share my screen").absolute_position(), before);
+        assert_eq!(stage("Share my screen").accessible_enabled(), Some(true));
+
+        made.is(live(1));
+        made.press_on(&stage(OFF), PointerEventButton::Left);
+        assert!(matches!(made.asked.try_recv(), Ok(Ask::Stop)));
+
+        made.is(Stand::Not);
+        let sharing = Sharing::get(&made.window);
+        sharing.set_can(false);
+        settle();
+        let waits = stage(ON);
+        assert_eq!(waits.accessible_enabled(), Some(false));
+        assert_eq!(
+            waits.accessible_description().unwrap(),
+            "Waiting for the room's video"
+        );
+        made.press_on(&waits, PointerEventButton::Left);
+        assert!(made.asked.try_recv().is_err());
+    }
+
+    #[test]
+    fn the_empty_stages_two_buttons_are_centred_and_stack_only_where_they_dont_fit() {
+        let made = made();
+        for (width, height, beside) in [
+            (1280.0, 720.0, true),
+            (1920.0, 1080.0, true),
+            (420.0, 720.0, false),
+        ] {
+            let size = slint::LogicalSize::new(width, height);
+            made.window.window().set_size(size);
+            crate::Watching::get(&made.window).set_folded(!beside);
+            settle();
+            let edges = |name: &str| {
+                let piece = places(&made.window, name).pop().expect(name);
+                let (at, size) = (piece.absolute_position(), piece.size());
+                [at.x, at.y, at.x + size.width, at.y + size.height]
+            };
+            let [title, share, camera] = ["No one is sharing", "Share my screen", ON].map(edges);
+            let middle = |left: f32, right: f32| (left + right) / 2.0;
+            let of_title = middle(title[0], title[2]);
+            let near = |one: f32, other: f32| (one - other).abs() < 1.5;
+            assert!(near(share[3] - share[1], camera[3] - camera[1]), "as tall");
+            if beside {
+                assert_eq!(share[1], camera[1], "{width}");
+                assert!(camera[2] < share[0], "in the order they have among my controls");
+                assert!(near(middle(camera[0], share[2]), of_title), "{width}");
+            } else {
+                assert!(camera[3] < share[1], "{width}");
+                assert!(
+                    near(middle(share[0], share[2]), of_title)
+                        && near(middle(camera[0], camera[2]), of_title)
+                );
+            }
+        }
+    }
+
+    #[test]
+    fn the_arrow_in_the_empty_stages_button_chooses_a_camera_and_turns_none_on() {
+        let mut made = made();
+        const ARROW: &str = "Choose the camera";
+        let looks = Rc::new(Cell::new(0));
+        let counted = looks.clone();
+        MyCamera::get(&made.window).on_look(move || counted.set(counted.get() + 1));
+        let edges = |piece: ElementHandle| {
+            let (at, size) = (piece.absolute_position(), piece.size());
+            [at.x, at.y, at.x + size.width, at.y + size.height]
+        };
+        let arrow = edges(there(&made.window, ARROW).unwrap());
+        let button = edges(places(&made.window, ON).pop().unwrap());
+        assert!(button[0] < arrow[0] && arrow[2] < button[2] && button[1] < arrow[1] && arrow[3] < button[3]);
+
+        made.click(ARROW);
+        assert_eq!(looks.get(), 1);
+        assert!(
+            made.asked.try_recv().is_err(),
+            "it's not a press on the button around it"
+        );
+        made.desk.lists(&made.window, &made.cameras.list().unwrap());
+        settle();
+        assert_eq!(made.checked(), ["Desk camera"]);
+        assert_eq!(
+            places(&made.window, "Cameras").len(),
+            1,
+            "only where it was asked for"
+        );
+        let door = edges(there(&made.window, "Door camera").unwrap());
+        assert!(
+            door[1] > button[3] && door[0] >= button[0] - 1.0,
+            "under the button"
+        );
+        made.click("Door camera");
+        assert!(made.asked.try_recv().is_err(), "choosing turns nothing on");
+        assert_eq!(made.desk.kept().camera, 2);
+        assert!(there(&made.window, "Door camera").is_none(), "it closed");
+
+        made.is(Stand::Starting);
+        assert_eq!(
+            there(&made.window, ARROW).unwrap().accessible_enabled(),
+            Some(false)
+        );
+        made.is(Stand::Not);
+        made.press_on(&places(&made.window, ON)[1], PointerEventButton::Left);
+        assert_eq!(made.asked(), Some(CameraId(2)));
     }
 
     #[test]
@@ -390,10 +522,8 @@ mod tests {
             settle();
             // The empty stage has a Share of its own, farther to the right.
             let place = |name: &str| {
-                let all = ElementHandle::find_by_accessible_label(&made.window, name);
-                let all = all.map(|piece| (piece.absolute_position(), piece.size()));
-                all.min_by(|one, other| one.0.x.total_cmp(&other.0.x))
-                    .expect(name)
+                let piece = &places(&made.window, name)[0];
+                (piece.absolute_position(), piece.size())
             };
             let buttons = || [ON, "Share my screen", "Exit room"].map(place);
             let [camera, share, out] = buttons();

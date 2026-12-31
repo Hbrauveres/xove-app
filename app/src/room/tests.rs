@@ -1582,7 +1582,8 @@ fn nobody_sharing_keeps_its_place_when_i_join() {
     room.look(&mut outside, "", &["LEO", "RAFA"], [20, 0]);
     let title = place(&room.window, "No one is sharing");
     room.show(&now("", &["LEO", "RAFA"]));
-    assert!(room.says("Share a screen to start") && room.says("Share my screen"));
+    assert!(room.says("Share a screen or a camera to start"));
+    assert!(room.says("Share my screen") && room.says("Turn on camera"));
     assert_eq!(place(&room.window, "No one is sharing"), title);
 }
 

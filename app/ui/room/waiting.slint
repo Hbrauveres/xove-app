@@ -1,7 +1,8 @@
 // What the stage says while nothing plays on it: who is live before I go in, the queue, the seat that's held for me, and
 // that nobody shares. It has no panel: the squares of the stream, or the cloth, make room for it.
 import { App, Button, ButtonKind, CalmAround, Colours, FadesIn, Hint, HintAt, Icon, Icons, Logo, Motion, Problem, Sizes, Space, Type, Words } from "@design";
-import { ShareButton, Sharing, SharingStand } from "../sharing.slint";
+import { CameraButton } from "../camera.slint";
+import { ShareButton } from "../sharing.slint";
 import { HeldRing, LiveFaces, QueueLine } from "marks.slint";
 import { RoomSizes, StageSays, Watching } from "watching.slint";
 
@@ -121,6 +122,35 @@ component Mark inherits FadesIn {
     }
 }
 
+// My camera or my screen, in the order they have among my controls: side by side, or one over the other where the stage
+// is too narrow for both.
+component Begins inherits Rectangle {
+    in property <length> most;
+    private property <length> gap: RoomSizes.says-gap * App.part;
+    private property <length> beside: camera.preferred-width + root.gap + share.preferred-width;
+    private property <bool> over: root.beside > root.most;
+    preferred-width: root.over ? max(camera.preferred-width, share.preferred-width) : root.beside;
+    preferred-height: root.over ? 2 * share.height + root.gap : share.height;
+    horizontal-stretch: 0;
+    vertical-stretch: 0;
+    camera := CameraButton {
+        x: root.over ? (root.width - self.width) / 2 : (root.width - root.beside) / 2;
+        y: 0;
+        width: self.preferred-width;
+    }
+    share := ShareButton {
+        x: root.over ? (root.width - self.width) / 2 : camera.x + camera.width + root.gap;
+        y: root.over ? camera.height + root.gap : 0;
+        width: self.preferred-width;
+        style: Type.sized(Type.button-big, App.part);
+        height: RoomSizes.says-button * App.part;
+        side: RoomSizes.says-button-side * App.part + self.mark-space / 2;
+        kind: ButtonKind.main;
+        mark-space: (RoomSizes.says-icon + Space.small) * App.part;
+        Icon { x: parent.mark-x; shape: Icons.share-screen; size: RoomSizes.says-icon * App.part; color: Colours.ink; }
+    }
+}
+
 export component StageWords inherits Rectangle {
     // The room's name.
     in property <string> name;
@@ -223,7 +253,7 @@ export component StageWords inherits Rectangle {
             Changes {
                 most: root.most;
                 text: root.says == StageSays.live ? @tr("Join the room to watch")
-                    : root.says == StageSays.start ? @tr("Share a screen to start")
+                    : root.says == StageSays.start ? @tr("Share a screen or a camera to start")
                     : root.says == StageSays.empty ? (root.who == "" ? @tr("No one is in the room") : root.many ? @tr("{} are in the room", root.who) : @tr("{} is in the room", root.who))
                     : root.says == StageSays.full ? root.queue
                     : root.says == StageSays.waiting ? @tr("A seat is offered when one becomes available")
@@ -252,15 +282,7 @@ export component StageWords inherits Rectangle {
                 if root.says == StageSays.waiting: StageButton { text: @tr("Leave queue"); off: !root.on; clicked => { Watching.go-out(); } }
                 if root.says == StageSays.offered: StageButton { text: @tr("Decline"); off: !root.on; clicked => { Watching.go-out(); } }
                 if root.says == StageSays.offered: StageButton { text: root.trying ? @tr("Joining") : @tr("Join room"); off: root.trying || !root.on; kind: ButtonKind.main; clicked => { Watching.accept(); } }
-                if root.says == StageSays.start: ShareButton {
-                    style: Type.sized(Type.button-big, App.part);
-                    height: RoomSizes.says-button * App.part;
-                    side: RoomSizes.says-button-side * App.part + self.mark-space / 2;
-                    text: Sharing.stand == SharingStand.starting ? @tr("Starting") : @tr("Share my screen");
-                    kind: ButtonKind.main;
-                    mark-space: (RoomSizes.says-icon + Space.small) * root.part;
-                    Icon { x: parent.mark-x; shape: Icons.share-screen; size: RoomSizes.says-icon * root.part; color: Colours.ink; }
-                }
+                if root.says == StageSays.start: Begins { most: root.most; }
             }
         }
     }
