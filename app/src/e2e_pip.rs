@@ -886,6 +886,26 @@ fn choosing_one_keeps_the_row_where_it_is_and_the_two_change_places() {
 }
 
 #[test]
+fn the_one_it_showed_comes_to_the_row_in_the_ripple() {
+    let Some(room) = moving("BIA screen,LEO screen") else {
+        return;
+    };
+    home(&room);
+    draws(&room, 1000);
+    goes(&room, inside(&room));
+    draws(&room, 1000);
+    let pip = Pip::get(&room.window);
+    let squares = || pip.get_row_moving().row_data(0).unwrap().squares.size().width;
+    assert_eq!((pip.get_row().row_count(), squares()), (1, 0));
+    pip.invoke_choose("LEO screen".into());
+    draws(&room, 120);
+    assert_eq!(pip.get_row().row_data(0).unwrap().id, BIA);
+    assert!(squares() > 0, "she's coming to his place");
+    draws(&room, 1000);
+    assert_eq!(squares(), 0);
+}
+
+#[test]
 fn the_row_downloads_only_while_its_looked_at_and_a_moment_more() {
     let room = room(CROWD, &MANY);
     home(&room);
