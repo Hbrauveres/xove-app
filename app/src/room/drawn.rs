@@ -154,6 +154,8 @@ fn pictures_of_the_room() {
                 "folded-me",
                 "share-off",
                 "picker",
+                "picker-chosen",
+                "picker-change",
                 "picker-title",
                 "picker-sharp",
                 "picker-loading",
@@ -298,7 +300,7 @@ fn pictures_of_the_room() {
                 let asks = name.starts_with("asks");
                 window.set_open(if asks { "" } else { "SOFA" }.into());
                 window.set_home_asks_failed(asks);
-                crate::Sharing::get(&window).set_stand(if name == "sharing" {
+                crate::Sharing::get(&window).set_stand(if ["sharing", "picker-change"].contains(&name) {
                     crate::SharingStand::Live
                 } else {
                     crate::SharingStand::None
@@ -451,16 +453,22 @@ fn pictures_of_the_room() {
                         }
                     }
                     "sharing" => press(&window, "Your share, menu"),
-                    "folded-me" | "out-folded" | "share-off" | "picker" | "picker-title" | "picker-sharp"
-                    | "picker-loading" => {
+                    "folded-me" | "out-folded" | "share-off" | "picker" | "picker-chosen"
+                    | "picker-change" | "picker-title" | "picker-sharp" | "picker-loading" => {
                         if name.starts_with("picker") {
                             crate::Sharing::get(&window).invoke_choose();
+                            if ["picker-chosen", "picker-change"].contains(&name) {
+                                crate::Sharing::get(&window).set_chosen("Elden Ring".into());
+                            } else {
+                                crate::Sharing::get(&window).set_chosen("".into());
+                            }
                             wait(900).await;
                         }
                         let what = match name {
                             "folded-me" => "Hugo, your menu",
                             "out-folded" => "Davi",
                             "share-off" => "Share my screen",
+                            "picker-chosen" | "picker-change" => "Spotify",
                             "picker-title" => LONG_TITLE,
                             "picker-sharp" => "Sharp",
                             // Nothing is chosen, so it's off.
@@ -577,7 +585,7 @@ fn pictures_of_the_room() {
                     .save(folder.join(format!("room-{name}-{size}.png")))
                     .unwrap();
                 if name.starts_with("picker") {
-                    press(&window, "Cancel");
+                    press(&window, "Close");
                 }
                 if ["back", "lift", "over"].contains(&name) {
                     window.window().dispatch_event(WindowEvent::PointerReleased {

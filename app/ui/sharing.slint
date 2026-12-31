@@ -1,5 +1,5 @@
 // Sharing my screen: the buttons in the room, and choosing what is shared and how.
-import { App, Body, Button, ButtonKind, Choice, Colours, Dialog, Entry, Fades, Icons, Loading, LongName, Motion, PopMenu, Press, Scrolls, Sizes, Stays, Space, Type, Words } from "@design";
+import { App, Body, Button, ButtonKind, Choice, Colours, Dialog, Entry, Fades, Floating, Icons, Loading, LongName, Motion, PopMenu, Press, Scrolls, Sizes, Stays, Space, Type, Words } from "@design";
 import { RoundButton } from "room/controls.slint";
 import { RoomSizes } from "room/watching.slint";
 
@@ -261,10 +261,21 @@ component Setting inherits VerticalLayout {
     in property <[string]> options;
     in property <[string]> about;
     in-out property <int> chosen <=> choice.chosen;
+    out property <length> tall: choice.height;
     spacing: Space.small * App.part;
     alignment: start;
     Words { text: root.name; style: Type.sized(Type.field-strong, App.part); color: Colours.text-mid; horizontal-alignment: left; }
     choice := Choice { name: root.name; options: root.options.length > 1 ? [{ text: root.options[0], about: root.about[0] }, { text: root.options[1], about: root.about[1] }] : [{ text: root.options[0], about: root.about[0] }]; }
+}
+
+// The keyboard starts on it.
+component FirstChoice inherits Choice {
+    init => {
+        if Floating.field-starts {
+            Floating.field-starts = false;
+            self.focus();
+        }
+    }
 }
 
 export component SharePicker inherits Rectangle {
@@ -316,10 +327,8 @@ export component SharePicker inherits Rectangle {
 
     picker := Dialog {
         title: root.live ? @tr("Change what you share") : @tr("Share my screen");
-        action: root.live ? @tr("Change") : @tr("Share");
-        kind: ButtonKind.main;
+        footless: true;
         wide: Sizes.share-dialog * App.part;
-        action-off: Sharing.chosen == "";
         private property <bool> looks: self.is-open;
         changed looks => { if !self.looks { Sharing.closed(); } }
         confirmed => { Sharing.share(); }
@@ -328,7 +337,7 @@ export component SharePicker inherits Rectangle {
             private property <int> none-left: Sharing.none-left;
             changed none-left => { which.focus(); }
             alignment: start;
-            which := Choice {
+            which := FirstChoice {
                 name: @tr("What to share");
                 options: [{ text: @tr("Windows") }, { text: @tr("Screens") }];
                 chosen <=> Sharing.part;
@@ -348,11 +357,27 @@ export component SharePicker inherits Rectangle {
         }
         Rectangle { height: Sizes.line; background: Colours.line; }
         HorizontalLayout {
-            alignment: start;
             spacing: Space.page * App.part;
             Setting { name: @tr("Quality"); options: Sharing.qualities; chosen <=> Sharing.quality; }
             Setting { name: @tr("Frame rate"); options: [@tr("30 fps"), @tr("60 fps")]; chosen <=> Sharing.rate; }
-            Setting { name: @tr("Mode"); options: [@tr("Smooth"), @tr("Sharp")]; about: [@tr("Keeps motion smooth on a slow connection"), @tr("Keeps text sharp on a slow connection")]; chosen <=> Sharing.mode; }
+            mode := Setting { name: @tr("Mode"); options: [@tr("Smooth"), @tr("Sharp")]; about: [@tr("Keeps motion smooth on a slow connection"), @tr("Keeps text sharp on a slow connection")]; chosen <=> Sharing.mode; }
+            // Level with the choices, at the right end.
+            VerticalLayout {
+                horizontal-stretch: 1;
+                alignment: end;
+                HorizontalLayout {
+                    alignment: end;
+                    Button {
+                        height: mode.tall;
+                        text: root.live ? @tr("Change") : @tr("Share");
+                        kind: ButtonKind.main;
+                        wakes: true;
+                        off: Sharing.chosen == "";
+                        why: @tr("Choose what to share");
+                        clicked => { picker.confirm(); }
+                    }
+                }
+            }
         }
     }
 }

@@ -248,13 +248,14 @@ What's drawn on the graphics card is in `scene/arrive.rs` and `arrive.wgsl`; how
 A wide dialog (`SharePicker` in `app/ui/sharing.slint`): windows, three in a row, or screens, two in a row; under them the quality, the frame rate and the mode.
 
 - **Nothing is chosen for the person,** so nobody shares the wrong window by pressing twice. While something is shared, the picker opens on it, and the same dialog changes any of it.
+- **It has no strip of buttons and no "Cancel"** (`Dialog.footless`): the action is at the right end of the settings, level with them and as tall. Until something is chosen it's dark and quiet (`Button.wakes`), and its hint says "Choose what to share"; then it turns white. The × and Escape close it. The keyboard starts on "What to share".
 - **What's chosen has a white outline and a lighter card.** It's the one place where the outline isn't the keyboard's.
 - **Tab comes to the cards once,** at what's chosen, or at the first one. The arrows, Home and End choose another, and it comes into sight. When the card that has the keyboard closes, the one now at its place gets it and isn't chosen; with none left, "What to share" does.
 - **A card never moves** while the picker is open: a new window comes last, and one that closed goes.
 - **A picture keeps its shape** inside 16 by 9, and fades in when it comes. Before it, or without one, its program's icon is there.
 - **It's reached from three places:** the button of an empty stage, the one among my controls, and "Change what you share" over my own screen, beside "Stop sharing".
 - **While I share, the button among my controls is lit and opens a small menu:** "Change what you share", and "Stop sharing" in red. So it can be stopped whoever is on the stage.
-- **Opened to change something, it shows what's shared now.** What was chosen and cancelled is gone.
+- **Opened to change something, it shows what's shared now.** What was chosen before closing it is gone.
 - **My own screen is on the stage and in the row like any other,** with no sound to change. When it's the screen this window is on, it says so instead of showing itself inside itself: "You are sharing the screen this window is on".
 - **It's as tall with one screen as with twenty windows:** only the cards scroll. In a small window it's their place that gets smaller, and everything else in it stays in sight. A card is never taller than that place, so one is always seen whole.
 - **A share that a crash ended is said, and never starts again by itself.** Back in the room, once sharing is possible, a dialog says "Your share ended", with "Share my screen", which opens the picker. It goes away during a cut and comes back after it. With another room, or none, it's forgotten.

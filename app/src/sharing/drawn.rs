@@ -253,7 +253,11 @@ fn pictures_of_the_picker() {
                 let (width, height) = (picture.width(), picture.height());
                 image::save_buffer(file, picture.as_bytes(), width, height, image::ColorType::Rgba8).unwrap();
                 if open || name == "ended" {
-                    press(&window, "Cancel");
+                    if name == "ended" {
+                        press(&window, "Cancel");
+                    } else {
+                        press(&window, "Close");
+                    }
                     wait(400).await;
                 }
             }

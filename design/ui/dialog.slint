@@ -31,6 +31,8 @@ export component Dialog inherits Rectangle {
     // Whose, or which room, it is about: the letters, and the picture that's there instead when there's one.
     in property <string> face;
     in property <string> room;
+    // Its action is among what's written inside it, and calls `confirm`: no strip with buttons, and no Cancel.
+    in property <bool> footless;
     // Wider, for one that shows pictures.
     in property <length> wide: Sizes.dialog * App.part;
     in property <image> picture;
@@ -103,7 +105,7 @@ export component Dialog inherits Rectangle {
         }
     }
 
-    function confirm() {
+    public function confirm() {
         if !root.leaving && !root.busy {
             if !root.waits {
                 root.close();
@@ -239,7 +241,8 @@ export component Dialog inherits Rectangle {
                         }
 
                         Rectangle {
-                            height: Sizes.dialog-foot * App.part;
+                            visible: !root.footless;
+                            height: root.footless ? 0px : Sizes.dialog-foot * App.part;
                             border-bottom-left-radius: Sizes.dialog-corner * App.part;
                             border-bottom-right-radius: Sizes.dialog-corner * App.part;
                             background: Colours.footer;
@@ -275,7 +278,7 @@ export component Dialog inherits Rectangle {
                 }
 
                 init => {
-                    if Floating.field-starts {
+                    if Floating.field-starts && !root.footless {
                         if root.can-be-undone {
                             action.focus();
                         } else {

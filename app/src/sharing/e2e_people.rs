@@ -138,7 +138,7 @@ fn settle() {
 #[test]
 fn whoever_changes_their_mind_shares_nothing() {
     let mut there = There::new();
-    for way in ["Cancel", "Close", "Escape"] {
+    for way in ["Close", "Escape"] {
         press(&there.window, "Share my screen");
         settle();
         there.lists(3);
@@ -251,8 +251,7 @@ fn a_change_i_cancelled_isnt_there_the_next_time() {
     };
     press(&there.window, other);
     settle();
-    press(&there.window, "Cancel");
-    settle();
+    there.key(Key::Escape);
     changes(&there);
     assert_eq!(chosen(&there.window), live);
 }
@@ -466,7 +465,7 @@ fn is_whole(there: &There, width: f32, height: f32) {
         edges(&all.last().unwrap_or_else(|| panic!("{size}: no {name}")))
     };
     for name in [
-        "Close", "Windows", "Screens", "1080p", "720p", "60 fps", "Sharp", "Cancel", "Share",
+        "Close", "Windows", "Screens", "1080p", "720p", "60 fps", "Sharp", "Share",
     ] {
         let [x, y, x_end, y_end] = last(name);
         assert!(
@@ -771,15 +770,97 @@ fn what_smooth_and_sharp_are_for_hides_nothing_of_the_dialog() {
                 .unwrap();
             let (at, size) = (hint.absolute_position(), hint.size());
             // Their label is over them.
-            for name in ["Smooth", "Sharp", "Cancel", "Share"] {
+            for name in ["Smooth", "Sharp", "Share"] {
                 let piece = there.find(name).unwrap();
                 let (its, side) = (piece.absolute_position(), piece.size());
                 let beside = at.x + size.width <= its.x || at.x >= its.x + side.width;
                 let under = at.y >= its.y + side.height;
-                let foot = ["Cancel", "Share"].contains(&name);
+                let foot = name == "Share";
                 let over = at.y + size.height <= its.y;
                 assert!(under || (foot && (beside || over)), "{word}'s is over {name}");
             }
         }
     }
+}
+
+#[test]
+fn the_action_is_level_with_the_settings_and_wakes_up_with_a_choice() {
+    let there = There::new();
+    let sharing = Sharing::get(&there.window);
+    let last = |name: &str| ElementHandle::find_by_accessible_label(&there.window, name).last();
+    for (width, height) in [(1280.0, 720.0), (1920.0, 1080.0), (720.0, 1232.0)] {
+        there.size(width, height);
+        settle();
+        for (live, action) in [(false, "Share"), (true, "Change")] {
+            for qualities in [&["1080p", "720p"][..], &["720p"]] {
+                sharing.set_qualities(ModelRc::new(VecModel::from_iter(
+                    qualities.iter().map(|one| SharedString::from(*one)),
+                )));
+                show(
+                    &there.window,
+                    if live {
+                        Stand::Live(Source::Window(WindowId(1)), Choice::default())
+                    } else {
+                        Stand::Not
+                    },
+                );
+                // As opening it does, which this window of the tests leaves out.
+                sharing.set_chosen(if live { "w1" } else { "" }.into());
+                sharing.invoke_choose();
+                settle();
+                there.lists(2);
+                let said = format!("{width} x {height}, {action}, {qualities:?}");
+                assert!(last("Cancel").is_none(), "{said}");
+                let button = last(action).unwrap();
+                assert_eq!(button.accessible_enabled(), Some(live), "{said}");
+                assert_eq!(
+                    button.accessible_description().unwrap() == "Choose what to share",
+                    !live
+                );
+                let [x, top, end, foot] = edges(&button);
+                // The Choice around it is a little more than its option.
+                let [_, option_top, option_end, option_foot] = edges(&last("Sharp").unwrap());
+                assert!(
+                    (top + foot - option_top - option_foot).abs() < 1.0,
+                    "{said}: level"
+                );
+                assert!(top <= option_top && option_top - top < 6.0, "{said}: as tall");
+                assert!(x > option_end, "{said}: after them");
+                let title = if live {
+                    "Change what you share"
+                } else {
+                    "Share my screen"
+                };
+                let [.., edge, under] = edges(&last(title).unwrap());
+                assert!(end < edge && foot < under, "{said}: inside");
+                there.click("Window 2");
+                settle();
+                assert_eq!(last(action).unwrap().accessible_enabled(), Some(true));
+                there.key(Key::Escape);
+                assert!(!there.says("What to share"));
+            }
+        }
+    }
+}
+
+#[test]
+fn the_keyboard_starts_on_what_to_share_and_ends_on_the_action() {
+    let mut there = There::new();
+    press(&there.window, "Share my screen");
+    settle();
+    there.lists(2);
+    // Enter with nothing chosen shares nothing, and the picker stays.
+    there.key(Key::Return);
+    assert!(there.says("What to share") && there.asked.try_recv().is_err());
+    there.key(Key::RightArrow);
+    assert_eq!(Sharing::get(&there.window).get_part(), 1);
+    there.key(Key::LeftArrow);
+    there.key(Key::Tab);
+    there.key(Key::RightArrow);
+    assert_ne!(there.chosen(), "");
+    // Quality, frame rate, mode, and the action.
+    (0..4).for_each(|_| there.key(Key::Tab));
+    assert!(there.asked.try_recv().is_err());
+    there.key(Key::Return);
+    assert!(!there.says("What to share") && there.asked.try_recv().is_ok());
 }

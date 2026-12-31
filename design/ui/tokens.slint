@@ -102,6 +102,8 @@ export global Colours {
     out property <float> toast-dims-after: 0.25;
 
     // One shade lighter when pointed at, one shade darker when pressed.
+    // A main button that nothing was chosen for yet.
+    out property <Shades> asleep-shades: { rest: #26262b, pointed: #26262b, pressed: #26262b };
     out property <Shades> raised-shades: { rest: #1e1e22, pointed: #323239, pressed: #17171a };
     // What someone is in a room.
     out property <color> owner: #f2b632;
