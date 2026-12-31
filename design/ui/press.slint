@@ -15,7 +15,7 @@ export global Keyboard {
     // The mouse is on a piece, at this place in the window: the person is back to it. A piece that moves under a
     // mouse that's still doesn't count.
     public function mouse-at(x: length, y: length) {
-        if x != root.mouse-x || y != root.mouse-y {
+        if abs(x - root.mouse-x) > 0.1px || abs(y - root.mouse-y) > 0.1px { // own value: less is rounding, of a piece that moves
             root.mouse-x = x;
             root.mouse-y = y;
             root.in-use = false;

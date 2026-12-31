@@ -40,7 +40,6 @@ component Placed inherits Rectangle {
     in property <length> clear-tall;
     // Where the small pictures are, from the stage's top.
     in property <length> row-y;
-    in property <length> row-space;
     private property <TileAt> at: root.stream.leaves ? root.stream.stays : Watching.tile(root.stream.place, root.room-wide, root.room-tall, RoomSizes.tiles-gap * root.part, root.clear-wide, root.clear-tall, Watching.tile-turn);
     private property <duration> way: Watching.glides ? RoomSizes.glides : 0ms;
     private property <length> to-x: root.at.x;
@@ -49,15 +48,13 @@ component Placed inherits Rectangle {
     private property <length> to-tall: root.at.height;
     animate to-x, to-y, to-wide, to-tall { duration: root.way; delay: Watching.glides-after; easing: ease-in-out-quad; }
     // From its small picture to its place.
-    private property <bool> grows: root.stream.from >= 0;
+    private property <bool> grows: root.stream.grows;
     private property <float> grown: root.grows ? 0 : 1;
     animate grown { duration: RoomSizes.glides; easing: ease-in-out-quad; }
-    private property <float> row-part: root.part * Watching.row-part(root.stream.from-of, 0, root.row-space);
-    private property <length> small-wide: RoomSizes.small-wide * root.row-part;
-    private property <length> small-tall: RoomSizes.small-tall * root.row-part;
-    private property <length> next: root.small-wide + RoomSizes.small-gap * root.row-part;
-    private property <length> small-x: Watching.row-left(root.stream.from-of * root.next - RoomSizes.small-gap * root.row-part, root.row-space, root.room-wide) + root.stream.from * root.next;
-    private property <length> small-y: root.row-y + (RoomSizes.small-tall * root.part - root.small-tall) / 2;
+    private property <length> small-wide: root.stream.grows-from.width;
+    private property <length> small-tall: root.stream.grows-from.height;
+    private property <length> small-x: root.stream.grows-from.x;
+    private property <length> small-y: root.row-y + root.stream.grows-from.y;
     x: root.small-x + (root.to-x - root.small-x) * root.grown;
     y: root.small-y + (root.to-y - root.small-y) * root.grown;
     width: root.small-wide + (root.to-wide - root.small-wide) * root.grown;
@@ -325,8 +322,6 @@ export component Stage inherits Rectangle {
     in property <length> clear-tall;
     // Where the small pictures are, or would be, from its top.
     in property <length> row-y;
-    // How wide they can be together.
-    in property <length> row-space;
     // One is taken out only over its box, in the middle, and not over all of the row.
     in property <bool> only-the-box;
     // A small stream is over it, on its way in.
@@ -449,7 +444,6 @@ export component Stage inherits Rectangle {
         clear-wide: root.clear-wide;
         clear-tall: root.clear-tall;
         row-y: root.row-y;
-        row-space: root.row-space;
     }
     for stream[index] in Watching.big: Big {
         stream: stream;
@@ -459,7 +453,6 @@ export component Stage inherits Rectangle {
         clear-wide: root.clear-wide;
         clear-tall: root.clear-tall;
         row-y: root.row-y;
-        row-space: root.row-space;
         nth: index;
         moved-to(nth) => { root.last-taken = nth; }
         awake: root.awake;
