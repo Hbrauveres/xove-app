@@ -32,6 +32,16 @@ pub struct Profile {
     pub picture: Option<String>,
 }
 
+/// Someone's profile, as the other members see it.
+#[derive(Clone, Debug, Default, PartialEq, Deserialize)]
+pub struct Person {
+    #[serde(flatten)]
+    pub profile: Profile,
+    /// The names they had, the newest first. Not the ones they hid.
+    #[serde(default, rename = "previousNames")]
+    pub previous: Vec<String>,
+}
+
 /// A picture they used before, or use now.
 #[derive(Clone, Debug, PartialEq, Eq, Deserialize)]
 #[serde(rename_all = "camelCase")]
@@ -139,6 +149,13 @@ impl Api {
     pub async fn profile(&self) -> Result<Profile, Problem> {
         let call = self.request(Method::GET, "/api/me/profile")?.timeout(PATIENCE);
         read(answered(call.send().await).await?).await.map(profile)
+    }
+
+    /// What someone says of themselves.
+    pub async fn person(&self, code: &str) -> Result<Person, Problem> {
+        let path = format!("/api/people/{code}");
+        let call = self.request(Method::GET, &path)?.timeout(PATIENCE);
+        read(answered(call.send().await).await?).await
     }
 
     /// Saves my name, my About and my accounts. Another name than the one it has counts as a rename.
@@ -285,6 +302,24 @@ mod tests {
             accounts.iter().map(|one| one.network).collect::<Vec<_>>(),
             [Network::GitHub]
         );
+    }
+
+    #[tokio::test]
+    async fn someone_elses_profile_is_read_whole_with_the_names_they_had() {
+        let leo = r##"{"code":"LE0X9T4M","name":"Leo","previousNames":["Captain Leo","leo_77"],"about":"Racing.",
+            "accounts":[{"network":"ORKUT","handle":"leo","url":null},{"network":"STEAM","handle":"leo","url":"https://steam.example.test/leo"}],
+            "picture":null,"banner":null,"bannerColours":{"type":"spots","colours":[{"colour":"#102030","x":1,"y":2,"strength":30}]},
+            "bannerShows":"colours","bannerPixels":true,"joined":"2026-09-01"}"##;
+        let (api, asked) = api(vec![("200 OK", leo), ("404 Not Found", "")]).await;
+        let person = api.person("LE0X9T4M").await.unwrap();
+        assert_eq!(person.previous, ["Captain Leo", "leo_77"]);
+        assert_eq!(
+            (person.profile.name.as_str(), person.profile.accounts.len()),
+            ("Leo", 1)
+        );
+        assert!(person.profile.banner.pixels && person.profile.banner.colours.is_some());
+        assert!(api.person("GONE").await.is_err());
+        assert!(asked.await.unwrap()[0].starts_with("get /api/people/le0x9t4m "));
     }
 
     #[tokio::test]

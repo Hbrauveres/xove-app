@@ -33,6 +33,8 @@ pub enum Event {
     RoomGone(Code),
     /// Who is in one of my rooms for good, or their roles, changed.
     Members,
+    /// What someone says of themselves changed.
+    Profile,
     /// Something to say to me once.
     Tell(Tell),
     Access(Access),
@@ -142,6 +144,7 @@ pub fn read(name: &str, data: &str) -> Result<Option<Event>, Unreadable> {
         "room.updated" => return Ok(json(data).map(|of: Of<MyRoom>| Event::MyRoom(of.room))),
         "room.gone" => return Ok(json(data).map(|w: Who| Event::RoomGone(w.code))),
         "members.changed" => return Ok(Some(Event::Members)),
+        "profile.changed" => return Ok(Some(Event::Profile)),
         "room.now" => {
             return Ok(json(data).map(|o: Outside| Event::RoomNow {
                 code: o.code,
@@ -437,6 +440,7 @@ mod tests {
             // It only says when to read the members again.
             let told = |now: Now| Now {
                 members_news: picture(&before()).members_news,
+                profile_news: picture(&before()).profile_news,
                 // What's said once is no part of the picture.
                 told: Vec::new(),
                 ..told(now, name, &data)
@@ -462,6 +466,21 @@ mod tests {
             panic!("no picture");
         };
         assert_ne!(changed.clone().after(whole).members_news, changed.members_news);
+    }
+
+    #[test]
+    fn a_profile_is_worth_reading_again_after_a_change_and_after_a_cut() {
+        let was = picture(&before());
+        let changed = told(
+            was.clone(),
+            "profile.changed",
+            &json!({ "code": "BIA", "name": "Bia" }),
+        );
+        assert_ne!(changed.profile_news, was.profile_news);
+        let Ok(Some(whole)) = read("snapshot", &before().to_string()) else {
+            panic!("no picture");
+        };
+        assert_ne!(changed.clone().after(whole).profile_news, changed.profile_news);
     }
 
     #[test]

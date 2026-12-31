@@ -25,6 +25,8 @@ Every colour, text style, icon and small piece of the app is made once, in `desi
 | `tabs.slint` | Two or more parts of a screen, one at a time (`Tabs`), and a place that opens and closes (`Opens`) |
 | `colours.slint`, `colour-picker.slint` | A banner's colours: the row of each, its dot on the banner, their locks, and the picker |
 | `brands.slint` | The marks of the other networks, in the order of `Network::ALL` in `core/` |
+| `neon.slint` | Small neon signs: where else someone is (`NeonAccount`), and what they are in a room (`RoleLight`, `RoleSign`). Their drawings are in `ui/neon/`, each with its light in it |
+| `long-name.slint` | Someone's name, cut at about 20 characters or at its place (`LongName`). A cut one says itself whole over it |
 | `scroll.slint` | What scrolls inside its own piece |
 | `marks.slint`, `faces.slint`, `typing.slint`, `logo.slint` | Chips, counts, badges and tags; people and rooms; "is typing"; the logo, its sign alone, and Xovê's name |
 | `copy.slint` | A button that copies some words, and says it did (`CopyButton`) |
@@ -42,6 +44,7 @@ The fonts are in `design/fonts/`, with their licences, and go inside the program
   - Quieter words are quieter by their colour, never by being faded or thin: `text`, then `text-mid`, then `text-muted`.
   - The name of a page or of a section has capitals, "Live Now". Buttons, menus and dialogs are sentences, "Create a room".
   - Somebody's letters are the same everywhere: the first of their first name and of their last. Someone with one name has one.
+  - A name that doesn't fit is cut with "…" and says itself whole over it, under the mouse or the keyboard. One that fits says nothing more.
   - Where it's clear whose something is, no word says it: no "you" beside me at the foot of the people.
   - `design/tests/names.rs` checks the weights and sizes. How they look is checked at 1280 × 720, up close, before a change of words is shown to anyone.
 - **One state, one look, everywhere.**
@@ -156,6 +159,13 @@ Its pieces are the app's own, in `app/ui/room/`. Their sizes are in `RoomSizes`.
 
 - **How loud each person is for me is mine alone.** It's forgotten when another account signs in, and isn't there when the first one comes back.
 - **The people column is beside the bar,** a closed box like it, with the room's own colour from its top edge down, but not when it's folded. Whoever shares comes first, me too, with "you" beside my name. My two rows show the same line at any moment. I'm always at its foot, with my controls, and a press on me opens my menu, the same as my face's in the bar (`MyMenu`). It folds to faces, with LIVE hanging from them: the same sign, as big. Two arrows fold it, and go a little to the left under the mouse; folded, the room's picture opens it, and the keyboard goes from one to the other.
+- **Someone's card** (`room/card.slint`, filled by `app/src/card.rs`) opens beside the list, over the stage, once the mouse or the keyboard rests on them.
+  - It comes after 0.4 s, or 0.12 s from one person to the next, and leaves 0.25 s after the mouse left both the row and the card. Their row stays lit meanwhile. It leaves the way it came, fading towards the list.
+  - A click on someone live watches them and closes it. On anyone else, or on who has the stage already, a click opens it at once. The mouse's other button closes it and opens their menu, which has "Watch" and "View profile" too. After either, it stays away until the mouse has left that person.
+  - It never takes the keyboard by itself. The right arrow goes into it, Tab past its end comes back to the list, and Escape closes an open list first, then the card.
+  - It opens with what the room knows. What they say of themselves comes softly, and is there at once the next time. What changes shows in place, and whoever leaves takes their card with them.
+  - One line, exactly one point thick, goes round the card and its arrow, in the banner's own colours from left to right, a little lighter. The arrow has the banner's colour beside it.
+- **What someone is in a room is a small light:** a gold crown for its owner, a purple shield for a moderator, a grey person for a member. Everyone has one. Only the owner has the + that gives a role and the × that takes it, and the light changes once the API said yes.
 - **One stream has the stage in its own shape too,** as big as it fits, with the cloth and its light around it and no bars. Going to one of another shape, the first goes in squares while the other comes in squares in its place. From outside it's 16:9, as its cover is. What's under it (the small ones, and the switch between one and many with full screen beside it) shares one middle line and never moves. The row never goes under the switch: with less room it's beside the middle, and with too many for that all of them are smaller, on the same line.
 - **The stage's light is the stream's own** (`scene/light.rs`): its colours just inside each edge, moving a little after it. It comes through the glass of the people column and of the bar on the left (`Colours.bar-glass`), under what's written there, and stays off the window's bar. The top of the people column, with the room's own colour, is solid.
 - **The streams light the room, and the cloth goes quiet** (`Squares.streams`): a third of its light, half of that again at the foot, and the squares nearest the stream take a little of its colours. Its folds are only ever behind, never on a stream, and behind glass there's little of it. The stage's settings turn it off and set its strength. Without a graphics card there is none. Side by side, the cloth makes room for each one, follows it while it glides, and takes the colours of the nearest.

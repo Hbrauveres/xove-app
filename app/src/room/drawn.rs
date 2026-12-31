@@ -5,7 +5,9 @@ use super::{
     *,
 };
 use crate::{
-    App, MarkMood, Place, Showing, Squares, made_up,
+    App, MarkMood, Place, Showing, Squares,
+    card::tests as cards,
+    made_up,
     rooms::tests::press,
     streams::{
         Feeds,
@@ -76,15 +78,31 @@ fn pictures_of_the_room() {
     let work = tokio::runtime::Runtime::new().unwrap();
     let look = Arc::new(Mutex::new(String::new()));
     let told = look.clone();
-    let (api, _) = made_up::api(move |what| match what.ends_with("/outside") {
-        true => made_up::Answer::ok(told.lock().unwrap().as_str()),
-        false => made_up::Answer::no(404),
+    let (api, _) = made_up::api(move |what| {
+        if what.ends_with("/outside") {
+            return made_up::Answer::ok(told.lock().unwrap().as_str());
+        }
+        if what == "GET /api/rooms/SOFA/members" {
+            return made_up::Answer::ok(cards::members(&["LEO"]));
+        }
+        let person = what.strip_prefix("GET /api/people/").and_then(cards::profile_of);
+        person.map_or_else(|| made_up::Answer::no(404), made_up::Answer::ok)
     });
     let (core, _following) = live(&api);
     let (wants, _wanted) = watch::channel(Wanted::default());
     let feeds = Feeds::default();
     let screen = Screen::new(&feeds);
     let inside = connect(&window, work.handle(), &api, &core, &screen, wants);
+    let mut known = now("", &[]);
+    known.rooms[0].role = xove_core::rooms::Role::Owner;
+    let (_news, heard) = watch::channel(known);
+    crate::card::connect(
+        &window,
+        work.handle(),
+        &api,
+        heard,
+        &crate::signing::toasts(&window),
+    );
     let background = xove_design::background_of!(&window);
     let drawn = screen.clone();
     let steps = screen.clone();
@@ -193,6 +211,13 @@ fn pictures_of_the_room() {
                 "sharing",
                 "asks-failed",
                 "asks-earlier",
+                "card",
+                "card-names",
+                "card-member",
+                "card-hint",
+                "card-roles",
+                "card-bare",
+                "card-menu",
             ] {
                 // That one covers the whole screen, and shows only when it's asked for.
                 if !((only.is_empty() && !name.starts_with("filled"))
@@ -364,6 +389,46 @@ fn pictures_of_the_room() {
                     }
                     "person" => press(&window, "Davi"),
                     "me" => press(&window, "Hugo, your menu"),
+                    name if name.starts_with("card") => {
+                        let (who, then) = match name {
+                            "card" => ("Leo, live", None),
+                            "card-names" => ("Leo, live", Some("Leo's previous names")),
+                            "card-hint" => ("Leo, live", Some("YouTube: Leo on track")),
+                            "card-member" => ("Davi", None),
+                            "card-roles" => ("Davi", Some("Add role to Davi")),
+                            "card-bare" => ("Nina", None),
+                            _ => ("Leo, live", Some("")),
+                        };
+                        let middle = |what: &str| {
+                            let [x, y, across, down] = place(&window, what);
+                            slint::LogicalPosition::new(x + across / 2.0, y + down / 2.0)
+                        };
+                        // Those above them may be on their way still.
+                        wait(700).await;
+                        let position = middle(who);
+                        crate::Cards::get(&window).invoke_close();
+                        let shown = window.window();
+                        shown.dispatch_event(WindowEvent::PointerMoved { position });
+                        if then == Some("") {
+                            let button = slint::platform::PointerEventButton::Right;
+                            shown.dispatch_event(WindowEvent::PointerPressed { position, button });
+                            shown.dispatch_event(WindowEvent::PointerReleased { position, button });
+                        } else {
+                            wait(1200).await;
+                        }
+                        println!(
+                            "{name}: {:?} at {position:?}",
+                            crate::Cards::get(&window).get_open()
+                        );
+                        if let Some(what) = then.filter(|what| !what.is_empty()) {
+                            let position = middle(what);
+                            shown.dispatch_event(WindowEvent::PointerMoved { position });
+                            wait(200).await;
+                            if !what.contains(": ") {
+                                press(&window, what);
+                            }
+                        }
+                    }
                     "sharing" => press(&window, "Your share, menu"),
                     "sound" | "small" | "small-sound" | "small-menu" => {
                         // Its buttons are only there once the mouse is on it.

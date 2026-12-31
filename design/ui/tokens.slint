@@ -107,6 +107,18 @@ export global Colours {
     out property <color> owner: #f2b632;
     out property <color> moderator: #8a63d9;
     out property <color> member: #8b8b94;
+    // The same as small lights: a moderator's, and the dim one of a member. The glass of a neon sign and how much of its
+    // light is in it, how much of its colour its line keeps, and its halo out and in. And how much of the second halo of a
+    // platform's shows under the mouse, and under a press.
+    out property <color> neon-moderator: #9b6dff;
+    out property <color> neon-member: #77757f;
+    out property <color> neon-glass: #0c0c0e;
+    out property <float> neon-in-glass: 0.09;
+    out property <float> neon-line: 0.82;
+    out property <float> neon-out: 0.6;
+    out property <float> neon-in: 0.32;
+    out property <float> neon-pointed: 0.9;
+    out property <float> neon-pressed: 0.3;
     out property <Shades> face-shades: { rest: #3a3a43, pointed: #4a4a54, pressed: #303038 };
     out property <Shades> panel-shades: { rest: #151518, pointed: #1a1a1e, pressed: #111113 };
     out property <Shades> high-shades: { rest: #29292e, pointed: #404048, pressed: #1f1f23 };
@@ -193,6 +205,13 @@ export global Type {
     out property <TextStyle> stage-face: { family: root.body, size: 17.5px, weight: 600 };
     out property <TextStyle> code: { family: root.body, size: 12px, weight: 500 };
     out property <TextStyle> label: { family: root.body, size: 12px, weight: 600, spacing: 0.88px };
+    out property <TextStyle> role-light: { family: root.body, size: 12px, weight: 600 };
+    // A person's card.
+    out property <TextStyle> card-name: { family: root.body, size: 16px, weight: 600 };
+    out property <TextStyle> card-text: { family: root.body, size: 12.5px, weight: 500 };
+    // How tall its lines are, as part of the font's own.
+    out property <float> card-text-line: 1.154;
+    out property <TextStyle> card-face: { family: root.body, size: 21.67px, weight: 600 };
     out property <TextStyle> chip: { family: root.body, size: 12px, weight: 500, spacing: 0.55px };
     out property <TextStyle> count: { family: root.body, size: 10px, weight: 600 };
     out property <TextStyle> badge: { family: root.body, size: 12px, weight: 600 };
@@ -231,6 +250,7 @@ export global Motion {
     // one that no longer does is gone.
     out property <duration> hint-waits: 500ms;
     out property <duration> hint-beat: 250ms;
+    out property <duration> at-once: 1ms;
     out property <duration> hint-gone: 700ms;
     // Going down under a press is quicker than coming back, so even the shortest click is seen.
     out property <duration> press: 50ms;
@@ -622,6 +642,7 @@ export global Sizes {
     out property <length> rail-plus: 15px;
     out property <length> rail-face: 34px;
     out property <length> hint: 28px;
+    out property <length> hint-arrow: 5px;
     // A room's name, which opens its menu.
     out property <length> title-menu: 24px;
     // Someone's role in a room.
@@ -630,6 +651,27 @@ export global Sizes {
     out property <length> role-arrow: 12px;
     out property <length> role-crown: 13px;
     out property <length> role-menu: 270px;
+    // The same as a small light. Its corners, its line, how far its halo goes out and in, its sign, and its ×.
+    out property <length> role-light: 21.67px;
+    out property <length> role-light-corner: 5.83px;
+    out property <length> role-light-line: 1.08px;
+    out property <length> role-light-out: 8px;
+    out property <length> role-light-in: 6px;
+    out property <length> role-light-before: 6.5px;
+    out property <length> role-light-gap: 5px;
+    out property <length> role-light-side: 8.5px;
+    out property <length> role-light-cross: 16.67px;
+    out property <length> role-light-mark: 10px;
+    out property <float> neon-mark-line: 2.2;
+    out property <length> role-sign: 12.5px;
+    out property <length> role-sign-large: 16.67px;
+    // What's given comes up from this much of its size.
+    out property <float> pops-from: 0.9;
+    // A platform's sign. Its light goes this far past it, as a part of its size, and so does a role's.
+    out property <length> neon: 28.33px;
+    out property <length> neon-corner: 7.5px;
+    out property <float> neon-past: 0.23529;
+    out property <float> role-sign-past: 0.33333;
     // A room's settings: their menu, the page's side, the column in its middle, and where a control starts in it.
     out property <length> settings-menu: 220px;
     out property <length> settings-side: 18px;

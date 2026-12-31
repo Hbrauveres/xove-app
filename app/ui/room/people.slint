@@ -1,8 +1,8 @@
 // The people of the room, on the left: who is live, everyone else, and me with my controls. Folded, only their faces.
-import { App, Body, Button, ButtonKind, Colours, Count, Entry, Icon, Icons, Initials, Keyboard, Label, LiveSign, Motion, MyMenu, OpensAt, Popover, Press, Scene, Scrolls, Sizes, Slider, Space, TitleMenu, Toggle, Type, UnderLight, Words } from "@design";
+import { App, Body, Button, ButtonKind, Colours, Count, Entry, Icon, Icons, Initials, LongName, Keyboard, Label, LiveSign, Motion, MyMenu, OpensAt, Popover, Press, Pressed, Scene, Scrolls, Sizes, Slider, Space, TitleMenu, Toggle, Type, UnderLight, Words } from "@design";
 import { InvitePanel } from "../invites.slint";
 import { ShareControl } from "../sharing.slint";
-import { PersonAt, RoomPerson, RoomSizes, RoomStand, Watching } from "watching.slint";
+import { Cards, PersonAt, RoomPerson, RoomSizes, RoomStand, Watching } from "watching.slint";
 import { FoldButton, RoundButton } from "controls.slint";
 
 // Which of my lines shows, in the list and at the foot.
@@ -51,8 +51,32 @@ component Lines inherits Rectangle {
     }
 }
 
+// One thing to do in a person's menu.
+component MenuLine inherits Rectangle {
+    in property <string> text;
+    callback clicked();
+    height: Sizes.menu-row * App.part;
+    accessible-role: button;
+    accessible-label: root.text;
+    accessible-action-default => { press.act(); }
+    forward-focus: press;
+    Body {
+        x: -Space.small * App.part;
+        width: parent.width - 2 * self.x;
+        border-radius: Space.small * App.part;
+        background: Colours.shade(Colours.clear-shades, press.pointed, press.pressed);
+    }
+    Words { width: 100%; text: root.text; style: Type.sized(Type.menu, App.part); horizontal-alignment: left; }
+    press := Press { corner: Space.small * App.part; done => { root.clicked(); } }
+}
+
 component PersonInside inherits VerticalLayout {
     in property <RoomPerson> person;
+    in property <bool> can-watch;
+    // They're in the list, which their card opens beside.
+    in property <bool> has-card;
+    callback watch();
+    callback view();
     callback measured(height: length);
     init => { root.measured(self.preferred-height); }
     changed preferred-height => { root.measured(self.preferred-height); }
@@ -71,6 +95,11 @@ component PersonInside inherits VerticalLayout {
         }
     }
     Rectangle { height: Sizes.line; background: Colours.line; }
+    if root.can-watch || root.has-card: VerticalLayout {
+        if root.can-watch: MenuLine { text: @tr("Watch"); clicked => { root.watch(); } }
+        if root.has-card: MenuLine { text: @tr("View profile"); clicked => { root.view(); } }
+    }
+    if root.can-watch || root.has-card: Rectangle { height: Sizes.line; background: Colours.line; }
     VerticalLayout {
         spacing: Space.small * root.part;
         HorizontalLayout {
@@ -121,6 +150,17 @@ export component PersonMenu inherits Rectangle {
             y: 0;
             width: RoomSizes.person-menu * App.part;
             person: PersonAt.person;
+            can-watch: PersonAt.can-watch;
+            has-card: !Watching.filled;
+            watch => {
+                pop.close();
+                Watching.pick(PersonAt.person.code + " screen");
+            }
+            // Its card comes once this has gone.
+            view => {
+                Cards.wanted = PersonAt.person.code;
+                pop.close();
+            }
             measured(height) => { root.tall = height; }
         }
     }
@@ -134,7 +174,43 @@ component PersonRow inherits Rectangle {
     private property <float> part: App.part;
     private property <bool> mine: root.person.code == Watching.me.code;
     private property <bool> menu-open: PersonAt.is-open && PersonAt.from == root.person.code;
+    private property <bool> card-open: Cards.open == root.person.code;
+    private property <bool> lit: press.pointed || root.menu-open || root.card-open;
+    // The mouse or the keyboard is on them, and their card comes after a moment.
+    private property <bool> near: press.pointed;
+    changed near => {
+        if root.near {
+            Cards.near = root.person.code;
+        } else if Cards.near == root.person.code {
+            Cards.near = "";
+        }
+    }
+    private property <bool> keyed: press.ringed;
+    changed keyed => {
+        if root.keyed {
+            Cards.keyed = root.person.code;
+        } else if Cards.keyed == root.person.code {
+            Cards.keyed = "";
+        }
+    }
+    // Where the card's arrow points.
+    private property <length> middle: root.absolute-position.y + root.height / 2;
+    function place-card() {
+        if root.card-open {
+            Cards.places[Cards.turn] = root.middle;
+        }
+    }
+    changed middle => { root.place-card(); }
+    changed card-open => { root.place-card(); }
+    private property <int> backs: Cards.backs;
+    changed backs => {
+        if root.card-open || Cards.quiet == root.person.code {
+            press.focus();
+        }
+    }
     function open-menu(x: length, y: length) {
+        // Once it closes, no card comes until the mouse has been elsewhere.
+        Cards.quiet = root.person.code;
         PersonAt.open(root.person, root.person.code, root.absolute-position.x + x, root.absolute-position.y + y);
     }
     height: (root.folded ? (root.live ? RoomSizes.live-folded : RoomSizes.person-folded) : RoomSizes.person) * root.part;
@@ -142,7 +218,17 @@ component PersonRow inherits Rectangle {
     forward-focus: press;
     // Arrives, instead of being there from one moment to the next.
     private property <float> came: 0;
-    init => { root.came = 1; }
+    init => {
+        root.came = 1;
+        // This may be them in another part of the list: the row that was there can't say that it left.
+        if Cards.near == root.person.code {
+            Cards.near = "";
+        }
+        if Cards.keyed == root.person.code {
+            Cards.keyed = "";
+        }
+        root.place-card();
+    }
     animate came { duration: Motion.arrive; easing: ease-out; }
     opacity: root.came;
     accessible-role: button;
@@ -159,7 +245,9 @@ component PersonRow inherits Rectangle {
         x: root.folded ? 0px : -Space.snug * root.part;
         width: parent.width - 2 * self.x;
         border-radius: root.border-radius;
-        background: Colours.shade(Colours.clear-shades, press.pointed || root.menu-open, press.pressed).with-alpha(press.pointed || root.menu-open ? 0.6 : 0);
+        background: Colours.shade(Colours.clear-shades, root.lit, press.pressed).with-alpha(root.lit ? 0.6 : 0);
+        // It goes out as the card leaves.
+        animate background { duration: root.lit ? Motion.touch : RoomSizes.card-leaves; }
     }
     Initials {
         x: root.folded ? (parent.width - self.width) / 2 : 0px;
@@ -181,7 +269,7 @@ component PersonRow inherits Rectangle {
         HorizontalLayout {
             alignment: start;
             spacing: Space.tiny * root.part;
-            Words { text: root.person.name; style: Type.sized(Type.subheading, root.part); horizontal-alignment: left; overflow: elide; }
+            LongName { text: root.person.name; style: Type.sized(Type.subheading, root.part); near: press.pointed || press.ringed; pressed: press.pressed; }
             if root.mine: Words { text: @tr("you"); style: Type.sized(Type.small, root.part); color: Colours.text-muted; }
         }
         if root.person.lines.length > 0: Lines { lines: root.person.lines; nth: root.nth; mine: root.mine; turns: !root.mine; }
@@ -195,12 +283,22 @@ component PersonRow inherits Rectangle {
     press := Press {
         corner: root.border-radius;
         off: Watching.looks;
+        // Whoever is live is watched at once. Of anyone else, and of who is on the stage already, there's the card.
         done => {
-            if root.live {
+            if Cards.may-watch(root.person.code) {
+                Cards.close();
+                Cards.quiet = root.person.code;
                 Watching.pick(root.person.code + " screen");
-            } else {
-                root.open-menu(root.width / 2, root.height);
+            } else if !Pressed.again {
+                Cards.open-now(root.person.code);
             }
+        }
+        key(event) => {
+            if event.text == Key.RightArrow && root.card-open {
+                Cards.enter();
+                return accept;
+            }
+            reject
         }
         // How loud they are for me.
         right(x, y) => {

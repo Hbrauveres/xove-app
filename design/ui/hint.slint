@@ -1,7 +1,11 @@
 import { App } from "app.slint";
 import { Colours, Motion, Sizes, Space, Type } from "tokens.slint";
 import { Floating } from "floating-state.slint";
+import { Keyboard } from "press.slint";
 import { Words } from "words.slint";
+
+// Where it shows. `right`: beside it, for what has something over it. `whole`: over a name that's cut, with an arrow to it.
+export enum HintAt { above, right, whole }
 
 // The name of the button that's pointed at, for the ones with only an icon.
 export global Hinting {
@@ -11,14 +15,18 @@ export global Hinting {
     out property <length> middle;
     out property <length> top;
     out property <length> bottom;
+    out property <length> right;
+    out property <HintAt> at;
     // It goes up while the button is still there: one that's gone can't say that it left.
     out property <int> beats;
 
-    public function say(name: string, x: length, y: length, width: length, height: length) {
+    public function say(name: string, x: length, y: length, width: length, height: length, at: HintAt) {
         root.name = name;
         root.middle = x + width / 2;
         root.top = y;
         root.bottom = y + height;
+        root.right = x + width;
+        root.at = at;
         root.beats += 1;
         root.on = true;
     }
@@ -30,6 +38,7 @@ export component Hint inherits Rectangle {
     in property <string> name;
     in property <bool> near;
     in property <bool> pressed;
+    in property <HintAt> at;
     // A press says enough, until the mouse is back.
     private property <bool> quiet;
     private property <bool> says;
@@ -51,11 +60,11 @@ export component Hint inherits Rectangle {
         }
     }
     Timer {
-        interval: root.says ? Motion.hint-beat : Motion.hint-waits;
+        interval: root.says ? Motion.hint-beat : root.at == HintAt.whole && Keyboard.in-use ? Motion.at-once : Motion.hint-waits;
         running: root.waits;
         triggered => {
             root.says = true;
-            Hinting.say(root.name, root.absolute-position.x, root.absolute-position.y, root.width, root.height);
+            Hinting.say(root.name, root.absolute-position.x, root.absolute-position.y, root.width, root.height, root.at);
         }
     }
 }
@@ -66,19 +75,49 @@ export component HintView inherits Rectangle {
     private property <int> seen;
     private property <float> shown: root.on ? 1 : 0;
     animate shown { duration: Motion.touch; }
-    private property <bool> above: Hinting.top - self.height - Space.small * App.part >= Sizes.title-bar;
-
-    x: max(Space.small * App.part, min(Floating.width - self.width - Space.small * App.part, Hinting.middle - self.width / 2));
-    y: (root.above ? Hinting.top - self.height - Space.small * App.part : Hinting.bottom + Space.small * App.part) + (1 - root.shown) * (root.above ? Space.tiny * App.part : -Space.tiny * App.part);
-    width: said.preferred-width + 2 * Space.normal * App.part;
+    private property <bool> right: Hinting.at == HintAt.right;
+    private property <bool> whole: Hinting.at == HintAt.whole;
+    private property <length> away: (root.whole ? Space.small + Space.hair : Space.small) * App.part;
+    private property <bool> above: Hinting.top - self.height - root.away >= Sizes.title-bar;
+    // It comes up out of what it says.
+    private property <float> popped: root.on ? 1 : Sizes.pops-from;
+    animate popped { duration: Motion.arrive; easing: Motion.pops-way; }
+    private property <length> rises: (1 - root.shown) * Space.tiny * App.part;
+    // One that leaves for another place doesn't fly there.
+    x: root.right ? Hinting.right + root.away - root.rises
+        : max(Space.small * App.part, min(Floating.width - self.width - Space.small * App.part, Hinting.middle - self.width / 2));
+    y: root.right ? (Hinting.top + Hinting.bottom - self.height) / 2
+        : root.above ? Hinting.top - self.height - root.away + root.rises : Hinting.bottom + root.away - root.rises;
+    width: min(said.preferred-width + 2 * Space.normal * App.part, Floating.width - 2 * Space.small * App.part);
     height: Sizes.hint * App.part;
     opacity: root.shown;
     visible: root.shown > 0;
-    border-radius: Sizes.list-row-corner * App.part;
-    border-width: Sizes.line;
-    border-color: Colours.line;
-    background: Colours.raised;
-    said := Words { x: Space.normal * App.part; y: (parent.height - self.height) / 2; text: Hinting.name; style: Type.sized(Type.control, App.part); }
+    // The words don't change size with it: Slint cuts letters that do.
+    Rectangle {
+        width: 100%;
+        height: 100%;
+        transform-scale: root.whole ? root.popped : 1;
+        transform-origin: { x: clamp(Hinting.middle - root.x, 0px, root.width), y: root.above ? root.height : 0px };
+        Rectangle {
+            border-radius: Sizes.list-row-corner * App.part;
+            border-width: Sizes.line;
+            border-color: Colours.line;
+            background: Colours.raised;
+        }
+        if root.whole: Path {
+            width: Sizes.hint-arrow * 2 * App.part;
+            height: Sizes.hint-arrow * App.part + Sizes.line;
+            x: clamp(Hinting.middle - root.x, Sizes.hint, root.width - Sizes.hint) - self.width / 2;
+            y: root.above ? root.height - Sizes.line : Sizes.line - self.height;
+            viewbox-width: 2;
+            viewbox-height: 1;
+            commands: root.above ? "M0 0L1 1L2 0" : "M0 1L1 0L2 1";
+            fill: Colours.raised;
+            stroke: Colours.line;
+            stroke-width: Sizes.line;
+        }
+    }
+    said := Words { x: Space.normal * App.part; y: (parent.height - self.height) / 2; width: parent.width - 2 * self.x; text: Hinting.name; style: Type.sized(Type.control, App.part); overflow: elide; }
     Timer {
         interval: Motion.hint-gone;
         running: Hinting.on;

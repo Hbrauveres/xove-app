@@ -4,6 +4,7 @@ mod asks;
 mod awake;
 mod banner;
 mod browser;
+mod card;
 mod choose_file;
 mod codes;
 mod crash;
@@ -281,6 +282,7 @@ fn app(
     slint::spawn_local(rooms::stays_known(core.clone(), window.as_weak(), back_to))?;
     let toasts = signing::toasts(&window);
     room_settings::connect(&window, work.handle(), &api, &core, &toasts);
+    card::connect(&window, work.handle(), &api, core.now(), &toasts);
     asks::connect(&window, work.handle(), &api, &core, &toasts);
     invites::connect(&window, work.handle(), &api, &core, &toasts);
     gate::connect(&window, work.handle(), &api, &core, &toasts);

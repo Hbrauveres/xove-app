@@ -1,7 +1,7 @@
 //! The people of a room and my place in it, as each person would try them: from outside, joining, the queue, the column,
 //! what I hear, and what happens when something goes away midway.
 use crate::{
-    AppWindow, Floating, RailRoom, RoomPerson, Scene, Watching, made_up,
+    AppWindow, RailRoom, RoomPerson, Scene, Watching, made_up,
     pictures::Pictures,
     room::{self, Inside, tests::now},
     rooms::tests::{press, window},
@@ -67,6 +67,7 @@ impl There {
         let (wants, wanted) = watch::channel(Wanted::default());
         let screen = Screen::new(&Feeds::default());
         let inside = room::connect(&window, work.handle(), &api, &core, &screen, wants);
+        crate::card::tests::pretend(&window);
         let (mut answers, tell) = (inside.answers().unwrap(), inside.clone());
         let hear = move || {
             let Ok(answer) = answers.try_recv() else {
@@ -176,12 +177,6 @@ fn key(window: &AppWindow, key: Key) {
         .window()
         .dispatch_event(WindowEvent::KeyPressed { text: text.clone() });
     window.window().dispatch_event(WindowEvent::KeyReleased { text });
-    settle();
-}
-
-fn close_menus(window: &AppWindow) {
-    let floating = Floating::get(window);
-    floating.set_close_menu(floating.get_close_menu() + 1);
     settle();
 }
 
@@ -306,7 +301,7 @@ fn someone_who_leaves_takes_their_menu_and_the_next_one_still_opens() {
     assert!(room.says("Mute Bia for me"));
     room.show(&now("", &["LEO"]));
     assert!(!room.says("Mute Bia for me") && !room.says("Bia"));
-    click(&room.window, "Leo", PointerEventButton::Left);
+    click(&room.window, "Leo", PointerEventButton::Right);
     settle();
     assert!(room.says("Mute Leo for me"));
     key(&room.window, Key::Escape);
@@ -314,14 +309,14 @@ fn someone_who_leaves_takes_their_menu_and_the_next_one_still_opens() {
 }
 
 #[test]
-fn a_press_on_who_only_is_there_opens_their_menu_and_on_who_is_live_shows_them() {
+fn a_press_on_who_only_is_there_opens_their_card_and_on_who_is_live_shows_them() {
     let room = There::new();
     room.show(&now("BIA screen,LEO camera", &["BIA", "LEO", "RAFA"]));
     click(&room.window, "Rafa", PointerEventButton::Left);
-    assert!(room.says("Mute Rafa for me"));
-    close_menus(&room.window);
+    assert_eq!(open(&room), "RAFA");
+    assert!(!room.says("Mute Rafa for me"));
     click(&room.window, "Leo, live", PointerEventButton::Left);
-    assert!(room.says("Leo's camera") && !room.says("Mute Leo for me"));
+    assert!(room.says("Leo's camera") && open(&room).is_empty());
     click(&room.window, "Leo, live", PointerEventButton::Right);
     assert!(room.says("Mute Leo for me"));
 }
@@ -795,4 +790,230 @@ fn a_held_seat_answers_the_press_before_the_api_does() {
     (now.accepting, now.wants, now.leaving) = (false, None, Some("SOFA".into()));
     room.show(&now);
     assert!(!room.says("Decline") && room.says("Join queue"));
+}
+
+/// Whose card is open.
+fn open(room: &There) -> String {
+    crate::Cards::get(&room.window).get_open().into()
+}
+
+fn points(room: &There, name: &str) {
+    let [x, y, wide, tall] = place(&room.window, name);
+    let position = LogicalPosition::new(x + wide / 2.0, y + tall / 2.0);
+    room.window
+        .window()
+        .dispatch_event(WindowEvent::PointerMoved { position });
+}
+
+fn passes(millis: u64) {
+    for _ in 0..millis / 10 {
+        mock_elapsed_time(Duration::from_millis(10));
+        slint::platform::update_timers_and_animations();
+    }
+}
+
+fn some_people() -> There {
+    let room = There::new();
+    room.show(&now("BIA screen,LEO camera", &["BIA", "LEO", "RAFA", "GIL"]));
+    settle();
+    room
+}
+
+#[test]
+fn a_card_comes_after_a_rest_and_the_next_one_sooner_and_leaves_a_moment_after_the_mouse() {
+    let room = some_people();
+    points(&room, "Rafa");
+    passes(350);
+    assert_eq!(open(&room), "");
+    passes(80);
+    assert_eq!(open(&room), "RAFA");
+    points(&room, "Gil");
+    passes(80);
+    assert_eq!(open(&room), "RAFA", "it may only cross them on its way");
+    passes(80);
+    assert_eq!(open(&room), "GIL");
+    // From the row to the card and back it stays.
+    points(&room, "Gil's card");
+    passes(600);
+    assert_eq!(open(&room), "GIL");
+    points(&room, "Copy Gil's code GIL");
+    passes(600);
+    assert_eq!(open(&room), "GIL", "over a button on it too");
+    room.window.window().dispatch_event(WindowEvent::PointerExited);
+    passes(200);
+    assert_eq!(open(&room), "GIL");
+    passes(100);
+    assert_eq!(open(&room), "");
+}
+
+#[test]
+fn a_card_points_at_its_row_and_stays_in_the_window() {
+    let room = There::new();
+    for (wide, tall) in [(1280.0, 720.0), (1920.0, 1080.0), (900.0, 600.0)] {
+        room.window.window().set_size(slint::LogicalSize::new(wide, tall));
+        room.show(&now("BIA screen", &["BIA", "LEO", "RAFA", "GIL", "NINA"]));
+        settle();
+        for name in ["Bia, live", "Leo", "Nina"] {
+            points(&room, name);
+            passes(700);
+            let row = place(&room.window, name);
+            let card = place(
+                &room.window,
+                &format!("{}'s card", name.trim_end_matches(", live")),
+            );
+            assert!(card[0] >= row[0] + row[2], "{name}: beside the list");
+            assert!(
+                card[1] >= 36.0 && card[1] + card[3] <= tall,
+                "{name} at {wide}: {card:?}"
+            );
+            let middle = row[1] + row[3] / 2.0;
+            assert!(
+                card[1] < middle && middle < card[1] + card[3],
+                "{name}: {row:?} {card:?}"
+            );
+            room.window.window().dispatch_event(WindowEvent::PointerExited);
+            passes(700);
+        }
+    }
+}
+
+#[test]
+fn a_click_on_who_is_live_watches_and_their_card_stays_away_until_the_mouse_has_left() {
+    let room = some_people();
+    points(&room, "Leo, live");
+    passes(500);
+    assert_eq!(open(&room), "LEO");
+    click(&room.window, "Leo, live", PointerEventButton::Left);
+    assert!(room.says("Leo's camera") && open(&room).is_empty());
+    passes(1000);
+    assert_eq!(open(&room), "");
+    points(&room, "Gil");
+    passes(20);
+    points(&room, "Leo, live");
+    passes(500);
+    assert_eq!(open(&room), "LEO");
+    // On the stage already, a click has nothing else to do.
+    room.window.window().dispatch_event(WindowEvent::PointerExited);
+    passes(600);
+    click(&room.window, "Leo, live", PointerEventButton::Left);
+    assert_eq!(open(&room), "LEO");
+}
+
+#[test]
+fn the_menu_closes_the_card_and_none_comes_over_it() {
+    let room = some_people();
+    points(&room, "Rafa");
+    passes(500);
+    click(&room.window, "Rafa", PointerEventButton::Right);
+    assert!(room.says("Mute Rafa for me") && open(&room).is_empty());
+    assert!(!room.says("Watch"), "Rafa shares nothing");
+    passes(1000);
+    assert_eq!(open(&room), "");
+    press(&room.window, "View profile");
+    passes(1000);
+    assert!(!room.says("Mute Rafa for me"));
+    assert_eq!(open(&room), "RAFA");
+    room.window.window().dispatch_event(WindowEvent::PointerExited);
+    passes(1000);
+    // Of who is live there's one more thing to do.
+    click(&room.window, "Leo, live", PointerEventButton::Right);
+    press(&room.window, "Watch");
+    settle();
+    assert!(room.says("Leo's camera") && !room.says("Mute Leo for me"));
+}
+
+#[test]
+fn the_keyboard_opens_a_card_goes_into_it_and_escape_brings_it_back() {
+    let room = some_people();
+    let cards = || crate::Cards::get(&room.window);
+    room.window.invoke_takes_the_keyboard();
+    // Down the list with Tab, until it's on Rafa.
+    let on = |code: &str| cards().get_keyed() == code;
+    for _ in 0..60 {
+        if on("RAFA") {
+            break;
+        }
+        key(&room.window, Key::Tab);
+    }
+    assert!(on("RAFA"));
+    passes(600);
+    assert_eq!(open(&room), "RAFA");
+    key(&room.window, Key::RightArrow);
+    assert!(cards().get_inside() && open(&room) == "RAFA");
+    passes(1000);
+    assert_eq!(open(&room), "RAFA");
+    // The first thing on it is the arrow of the names they had.
+    key(&room.window, Key::Return);
+    assert!(room.says("Captain"));
+    key(&room.window, Key::Escape);
+    assert_eq!(open(&room), "RAFA", "the list first");
+    key(&room.window, Key::Escape);
+    assert!(open(&room).is_empty() && !cards().get_inside() && on("RAFA"));
+    passes(1000);
+    assert_eq!(open(&room), "", "it stays away");
+    key(&room.window, Key::Tab);
+    assert!(on("GIL"));
+    passes(600);
+    assert_eq!(open(&room), "GIL");
+    key(&room.window, Key::RightArrow);
+    // Past its last piece, the keyboard is in the list again.
+    for _ in 0..6 {
+        if !cards().get_inside() {
+            break;
+        }
+        key(&room.window, Key::Tab);
+    }
+    assert!(!cards().get_inside());
+}
+
+#[test]
+fn the_owner_opens_the_roles_and_the_card_stays_meanwhile() {
+    let room = some_people();
+    let given = std::rc::Rc::new(RefCell::new(Vec::new()));
+    let heard = given.clone();
+    crate::Cards::get(&room.window).on_give(move |moderator| heard.borrow_mut().push(moderator));
+    points(&room, "Rafa");
+    passes(500);
+    click(&room.window, "Add role to Rafa", PointerEventButton::Left);
+    assert!(room.says("Moderator"));
+    room.window.window().dispatch_event(WindowEvent::PointerExited);
+    passes(1000);
+    assert_eq!(open(&room), "RAFA");
+    // A press elsewhere closes the list, and the card goes once the mouse isn't on it.
+    let position = LogicalPosition::new(1100.0, 300.0);
+    let window = room.window.window();
+    let button = PointerEventButton::Left;
+    window.dispatch_event(WindowEvent::PointerMoved { position });
+    window.dispatch_event(WindowEvent::PointerPressed { position, button });
+    window.dispatch_event(WindowEvent::PointerReleased { position, button });
+    passes(20);
+    assert_eq!(open(&room), "RAFA");
+    passes(1000);
+    assert_eq!(open(&room), "");
+    points(&room, "Rafa");
+    passes(500);
+    click(&room.window, "Add role to Rafa", PointerEventButton::Left);
+    click(&room.window, "Moderator", PointerEventButton::Left);
+    assert_eq!(*given.borrow(), [true]);
+    assert_eq!(open(&room), "RAFA");
+}
+
+#[test]
+fn nothing_opens_while_a_stream_is_being_moved_and_who_leaves_takes_their_card() {
+    let room = some_people();
+    room.watching().set_brought("LEO camera".into());
+    points(&room, "Rafa");
+    passes(1000);
+    assert_eq!(open(&room), "");
+    room.watching().set_brought("".into());
+    passes(600);
+    assert_eq!(open(&room), "RAFA");
+    room.show(&now("BIA screen,LEO camera", &["BIA", "LEO", "GIL"]));
+    passes(600);
+    assert_eq!(open(&room), "");
+    assert_eq!(
+        crate::Cards::get(&room.window).get_near(),
+        "",
+        "Rafa's row is gone"
+    );
 }

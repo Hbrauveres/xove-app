@@ -28,6 +28,21 @@ pub fn squares(from: &Picture) -> Option<Picture> {
     filling(from, SQUARES)
 }
 
+/// How many colours the line round a person's card has.
+pub const ACROSS: usize = 5;
+
+/// The banner's colours from its left edge to its right one, each of a narrow strip of its upper half.
+pub fn across(banner: &Picture) -> [Rgba8Pixel; ACROSS] {
+    let (wide, tall) = (banner.width() as usize, banner.height() as usize);
+    let strip = (wide / 24).max(1);
+    std::array::from_fn(|at| {
+        let first = at * (wide - strip) / (ACROSS - 1);
+        let [r, g, b, _] = average(banner, &(first..first + strip), &(0..(tall / 2).max(1)))
+            .map(|part| (part * 255.0).round() as u8);
+        Rgba8Pixel { r, g, b, a: 255 }
+    })
+}
+
 fn filling(from: &Picture, to: [usize; 2]) -> Option<Picture> {
     if from.as_slice().iter().all(|point| point.a == 0) {
         return None;
@@ -129,6 +144,15 @@ mod tests {
             let once = whole(&halves(wide, tall, [200, 0, 0], [0, 0, 200])).unwrap();
             assert_eq!([once.width(), once.height()], size);
             assert_eq!(whole(&once).unwrap().as_slice(), once.as_slice());
+        }
+    }
+
+    #[test]
+    fn its_colours_go_from_its_left_edge_to_its_right_one() {
+        for (wide, tall) in [(880, 264), (109, 33), (5, 1)] {
+            let all = across(&halves(wide, tall, [200, 0, 0], [0, 0, 200]));
+            assert_eq!((all[0].r, all[1].r, all[0].b), (200, 200, 0), "{wide}");
+            assert_eq!((all[3].b, all[4].b, all[4].r), (200, 200, 0));
         }
     }
 

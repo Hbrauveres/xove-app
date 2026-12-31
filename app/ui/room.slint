@@ -1,5 +1,6 @@
 // The room that's open: who is there, and what they share. Each part of it is in `room/`.
 import { InvitePanel } from "invites.slint";
+import { PersonCards } from "room/card.slint";
 import { PeopleBack, PeopleColumn, PersonMenu } from "room/people.slint";
 import { Previews, ViewSwitch } from "room/previews.slint";
 import { Stage } from "room/stage.slint";
@@ -276,6 +277,10 @@ export component RoomPage inherits Rectangle {
             self.measure();
             self.measure-place();
         }
+    }
+    cards := PersonCards {
+        beside: column.x + column.width;
+        strays => { stage.takes-the-keyboard(); }
     }
     PersonMenu { x: 0; y: 0; width: 0px; height: 0px; }
     // Under the room's name, wherever that is.
