@@ -299,6 +299,7 @@ fn app(
     let screen = Screen::new(&feeds);
     let (wants, wanted) = tokio::sync::watch::channel(Wanted::default());
     let inside = room::connect(&window, work.handle(), &api, &core, &screen, wants);
+    inside.shows_who_speaks(&feeds);
     inside.keeps(
         place
             .as_ref()

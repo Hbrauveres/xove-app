@@ -1,5 +1,5 @@
 //! Sharing my screen, from the window: choosing what, how, and changing it. The sharing itself is in `sharer.rs`, and my
-//! camera's button in `camera.rs`.
+//! camera's button in `camera.rs`. My voice, which goes behind the same gate, is in `voice.rs` and `speaker.rs`.
 mod camera;
 #[cfg(test)]
 pub mod doors;
@@ -10,6 +10,8 @@ mod e2e_people;
 mod log;
 mod pictures;
 mod sharer;
+mod speaker;
+mod voice;
 
 pub use sharer::Joined;
 
@@ -46,6 +48,7 @@ use xove_core::{
     room::{Code, Kind},
     sharing::{Choice, Mode, Offer, Quality},
     sound::{OFFERED, Sound},
+    voice::Sending,
 };
 use xove_design::ToastLine;
 use xove_share::{
@@ -67,7 +70,7 @@ struct Kept {
 
 /// The window's side of it.
 struct Desk {
-    /// Only for what `listen` hears pressed. My camera's button has the same one.
+    /// Only for what `listen` hears pressed. My camera's button and my microphone's have the same one.
     gate: Rc<Gate>,
     news: watch::Receiver<Now>,
     /// The stay in a room that the picker was opened in. What's chosen in it is for that one.
@@ -135,6 +138,13 @@ pub fn connect(
         work.spawn(sharer.run());
         (asks, stands, said)
     };
+    let (sends, sending) = watch::channel(Sending::default());
+    let follows = voice::Follows {
+        news: core.now(),
+        joined: joined.clone(),
+        sending,
+    };
+    voice::connect(window, work, follows, gate.clone(), toasts, folder.as_ref());
     let (asks, stands, said) = shares(Kind::Camera, "camera.txt");
     let camera = camera::Desk {
         gate: gate.clone(),
@@ -144,6 +154,7 @@ pub fn connect(
         cameras: cameras.clone(),
         work: work.clone(),
         on: Cell::default(),
+        sends: sends.clone(),
     };
     camera::connect(window, camera, CameraDoor { stands, said }, toasts.clone());
     let (asks, stands, said) = shares(Kind::Screen, "sharing.txt");
@@ -187,6 +198,7 @@ pub fn connect(
         let live = matches!(stand, Stand::Live(..));
         crate::watch::sharing(live);
         crate::awake::sharing(live);
+        sends.send_modify(|sends| sends.screen = live);
         let Stand::Live(Source::Screen(screen), ..) = *stand else {
             looks.stop();
             return;

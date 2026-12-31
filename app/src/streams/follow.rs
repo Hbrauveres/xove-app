@@ -50,6 +50,11 @@ impl Tracks {
             | RoomEvent::TrackUnpublished { .. }
             | RoomEvent::ParticipantDisconnected(_)
             | RoomEvent::Reconnected => true,
+            RoomEvent::ActiveSpeakersChanged { speakers } => {
+                let who = speakers.iter().map(|one| one.identity().to_string());
+                self.feeds.speak(who.collect());
+                false
+            }
             _ => false,
         }
     }

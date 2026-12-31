@@ -1,6 +1,6 @@
 // A room's settings: their menu on the left, and General or Members.
 import { InviteRow, InvitesPage, NotRead } from "invites.slint";
-import { App, Body, Button, ButtonKind, Colours, Count, Entry, EntryKind, Face, Fades, Field, IconButton, IconButtonKind, Icons, Icon, ListRow, ListRows, Loading, LongName, Pill, Press, Problem, RailRoom, RoleChip, Scrolls, Sizes, Space, Stays, Toggle, Type, Words } from "@design";
+import { App, Body, Button, ButtonKind, Choice, Colours, Count, Entry, EntryKind, Face, Fades, Field, IconButton, IconButtonKind, Icons, Icon, ListRow, ListRows, Loading, LongName, Pill, Press, Problem, RailRoom, RoleChip, Scrolls, Sizes, Space, Stays, Toggle, Type, Words } from "@design";
 
 export enum SettingsPage { none, general, members, invites }
 
@@ -22,9 +22,12 @@ export global RoomSettings {
     // As saved, and as written.
     in-out property <string> saved-name;
     in-out property <bool> saved-asking;
+    // Of the three: everyone, who streams, nobody.
+    in-out property <int> saved-voice;
     in-out property <string> name;
     in-out property <bool> asking;
-    out property <bool> changed-it: self.name != self.saved-name || self.asking != self.saved-asking;
+    in-out property <int> voice;
+    out property <bool> changed-it: self.name != self.saved-name || self.asking != self.saved-asking || self.voice != self.saved-voice;
     in-out property <bool> saving;
     in-out property <string> failed;
     // What's wrong with the name while it's written, or nothing.
@@ -165,6 +168,19 @@ component General inherits VerticalLayout {
         HorizontalLayout {
             alignment: start;
             Toggle { name: @tr("Ask to join"); on <=> RoomSettings.asking; off: RoomSettings.saving; }
+        }
+    }
+    Row {
+        name: @tr("Voice");
+        under: RoomSettings.voice == 0 ? @tr("Everyone in the room can speak.") : RoomSettings.voice == 1 ? @tr("Voices go with a screen or camera.") : @tr("Nobody can speak in the room.");
+        HorizontalLayout {
+            alignment: start;
+            Choice {
+                name: @tr("Voice");
+                options: [{ text: @tr("Everyone") }, { text: @tr("Only who's streaming") }, { text: @tr("Nobody") }];
+                chosen <=> RoomSettings.voice;
+                off: RoomSettings.saving;
+            }
         }
     }
     Row {
@@ -340,6 +356,7 @@ export component RoomSettingsPage inherits Rectangle {
                             clicked => {
                                 RoomSettings.name = RoomSettings.saved-name;
                                 RoomSettings.asking = RoomSettings.saved-asking;
+                                RoomSettings.voice = RoomSettings.saved-voice;
                                 RoomSettings.failed = "";
                             }
                         }

@@ -1045,6 +1045,24 @@ impl PlatformAudio {
     // Recording Control
     // =========================================================================
 
+    /// Xovê: whether the microphone may be opened. It's off until this says so, and with a no it's closed at once.
+    pub fn allow_recording(&self, allowed: bool) {
+        self.handle.runtime.set_adm_recording_enabled(allowed);
+    }
+
+    /// Xovê: the microphone Windows has for conversations. None: there's no microphone.
+    pub fn default_recording_device(&self) -> Option<RecordingDeviceId> {
+        // The library's own number for it. With none it answers with a made-up name.
+        let guid = self.handle.runtime.recording_device_guid(u16::MAX);
+        (!guid.starts_with("index:")).then_some(RecordingDeviceId(guid))
+    }
+
+    /// Xovê: what's heard goes to the output Windows has for conversations now. The microphone isn't touched.
+    pub fn play_again(&self) {
+        self.handle.runtime.set_adm_playout_enabled(false);
+        self.handle.runtime.set_adm_playout_enabled(true);
+    }
+
     /// Starts recording from the microphone.
     ///
     /// Recording is automatically started when a track using `RtcAudioSource::Device`

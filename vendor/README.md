@@ -12,7 +12,9 @@ Three of [LiveKit's Rust libraries](https://github.com/livekit/rust-sdks), as pu
 - **How loud each sound is played** (`libwebrtc`, `webrtc-sys`): `RtcAudioTrack::set_volume`. WebRTC has it, and the Rust side didn't show it.
 - **A stereo sound is sent as stereo** (`livekit`): `src/room/participant/local_participant.rs` says so to the server, as the JavaScript library does.
 - **A size is worked out as a size** (`webrtc-sys`): `src/vaapi/vaapi_h264_encoder_wrapper.cpp`, which only Linux builds. CodeQL found it.
-- **Hearing a room never opens the microphone** (`livekit`): `src/platform_audio/mod.rs` leaves recording off.
+- **Hearing a room never opens the microphone** (`livekit`): `src/platform_audio/mod.rs` leaves recording off until `allow_recording` says otherwise. The same file names the microphone Windows has for conversations, and moves what's heard to another output without touching the microphone.
+- **Other programs stay as loud as they are** (`webrtc-sys`): `src/adm_proxy.cpp` opens the output of conversations by its place in the list. Windows lowers the others for one that's opened as a conversation.
+- **Echo is taken out by WebRTC** (`webrtc-sys`): the same file leaves Windows' own way out.
 - **The first one is always on** (`livekit`): `src/rtc_engine/lk_runtime.rs`.
 
 Their `Cargo.toml` files also have `warnings = "allow"`: what the compiler thinks of them isn't ours to fix.

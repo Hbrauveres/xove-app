@@ -11,7 +11,7 @@ use tokio::{
     runtime::Handle,
     sync::{mpsc, watch},
 };
-use xove_core::{now::Now, press::Gate, sound::Sound};
+use xove_core::{now::Now, press::Gate, sound::Sound, voice::Sending};
 use xove_design::ToastLine;
 use xove_share::{
     CameraId, Shown, Source,
@@ -39,6 +39,8 @@ pub(super) struct Desk {
     pub work: Handle,
     /// The one that's on, while one is.
     pub on: Cell<Option<CameraId>>,
+    /// Who may speak can depend on what I stream.
+    pub sends: watch::Sender<Sending>,
 }
 
 /// The button, and what its `Sharer` says back.
@@ -110,6 +112,8 @@ impl Desk {
             Stand::Live(Source::Camera(id), ..) => Some(id),
             _ => None,
         });
+        let live = matches!(stand, Stand::Live(..));
+        self.sends.send_modify(|sends| sends.camera = live);
         MyCamera::get(window).set_stand(match stand {
             Stand::Not => SharingStand::None,
             Stand::Starting => SharingStand::Starting,
@@ -216,6 +220,7 @@ mod tests {
             cameras: cameras.clone(),
             work: work.handle().clone(),
             on: Cell::default(),
+            sends: watch::channel(Sending::default()).0,
         });
         desk.listen(&window);
         Made {
@@ -683,31 +688,76 @@ mod tests {
                 .window()
                 .set_size(slint::LogicalSize::new(width, height));
             settle();
-            // The empty stage has a Share of its own, farther to the right.
+            // The empty stage has a camera's and a Share of its own, farther to the right.
             let place = |name: &str| {
                 let piece = &places(&made.window, name)[0];
                 (piece.absolute_position(), piece.size())
             };
-            let buttons = || [ON, "Share my screen", "Exit room"].map(place);
-            let [camera, share, out] = buttons();
-            assert_eq!([camera.0.y, share.0.y], [out.0.y; 2]);
-            assert!(camera.0.x + camera.1.width < share.0.x && share.0.x + share.1.width < out.0.x);
-            // The microphone's and the headphones' come before it, as wide and as far apart.
-            let people = place("People in Sofá").0;
-            let first = camera.0.x - 2.0 * (share.0.x - camera.0.x);
-            assert!(first > people.x, "{first} in a window of {width}");
+            let all = || {
+                [
+                    "Turn on microphone",
+                    "Mute the room",
+                    ON,
+                    "Share my screen",
+                    "Exit room",
+                ]
+                .map(place)
+            };
+            let row = all();
+            assert!(row.iter().all(|one| one.0.y == row[4].0.y), "{row:?}");
+            let gaps: Vec<_> = row
+                .windows(2)
+                .map(|two| two[1].0.x - two[0].0.x - two[0].1.width)
+                .collect();
+            assert!(
+                gaps.iter().all(|gap| *gap > 4.0),
+                "{gaps:?} in a window of {width}"
+            );
+            // The way out is apart from the others, which are evenly spread.
+            assert!(
+                (gaps[0] - gaps[1]).abs() < 1.5 && (gaps[1] - gaps[2]).abs() < 1.5,
+                "{gaps:?}"
+            );
+            assert!(row[0].0.x > place("People in Sofá").0.x);
 
             crate::Watching::get(&made.window).set_folded(true);
             settle();
-            let [camera, share, out] = buttons();
-            assert_eq!([camera.0.x, share.0.x], [out.0.x; 2]);
-            assert!(camera.0.y + camera.1.height < share.0.y && share.0.y + share.1.height < out.0.y);
-            assert!(out.0.y + out.1.height <= height);
+            let row = all();
+            assert!(row.iter().all(|one| one.0.x == row[4].0.x), "{row:?}");
+            assert!(
+                row.windows(2)
+                    .all(|two| two[0].0.y + two[0].1.height < two[1].0.y),
+                "{row:?}"
+            );
+            assert!(row[4].0.y + row[4].1.height <= height);
+            // There has to be room for the room's own picture and someone over me.
             let me = place(", your menu");
-            let first = camera.0.y - 2.0 * (share.0.y - camera.0.y);
-            // I go up with them: there has to be room for the room's own picture and someone over me.
-            let up = me.0.y - (camera.0.y - first);
-            assert!(up > 4.0 * me.1.height, "{up} in a window of {height}");
+            assert!(me.0.y + me.1.height < row[0].0.y);
+            assert!(me.0.y > 4.0 * me.1.height, "{} in a window of {height}", me.0.y);
+        }
+    }
+
+    #[test]
+    fn my_camera_counts_as_streaming_for_who_may_speak_while_its_on() {
+        let made = made();
+        let screen = Sending {
+            screen: true,
+            camera: false,
+        };
+        made.desk.sends.send_replace(screen);
+        let live = Stand::Live(
+            Source::Camera(CameraId(1)),
+            Choice::default(),
+            Sound { on: false },
+        );
+        for (stand, camera) in [(Stand::Starting, false), (live, true), (Stand::Not, false)] {
+            made.is(stand);
+            // My screen's side is left as it is.
+            assert_eq!(
+                *made.desk.sends.borrow(),
+                Sending { camera, ..screen },
+                "{stand:?}"
+            );
         }
     }
 }

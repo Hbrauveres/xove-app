@@ -145,6 +145,7 @@ A window that uses any of these ends with `Above { }`, its last piece. It tells 
 - **What's asked goes with the screen it's about.** When the session ends, or another screen comes, every dialog and menu closes.
 - **A menu that stays, on the left of a page, is made of `quiet` pills:** their words start at the left, and only the one that's open has a body. "Cancel" and "Save" show at the top right only when there's something to save.
 - **A setting is a row:** its name on the left, what changes it on the right, and a line under it.
+- **"Voice" is one of three,** "Everyone", "Only who's streaming" and "Nobody", in the General page, and the line under it says what the chosen one does.
 - **`RoleChip` says a role with its colour.** The arrow is there only when it can be changed. The owner has a gold crown and not a dot: a dot looks like someone's status, and red is only for what is live.
 - **A room's picture is square,** with round corners, and a person's is round. Without one there are the first two letters of its name. A name with no letters has its first emoji.
 - **What can't be undone asks for the room's name,** written again.
@@ -166,6 +167,10 @@ Its pieces are the app's own, in `app/ui/room/`. Their sizes are in `RoomSizes`.
 
 - **How loud each person is for me is mine alone.** It's forgotten when another account signs in, and isn't there when the first one comes back.
 - **The people column is beside the bar,** a closed box like it, with the room's own colour from its top edge down, but not when it's folded. Whoever shares comes first, me too, with "you" beside my name. My two rows show the same line at any moment. I'm always at its foot, with my controls, and a press on me opens my menu, the same as my face's in the bar (`MyMenu`). It folds to faces, with LIVE hanging from them: the same sign, as big. Two arrows fold it, and go a little to the left under the mouse; folded, the room's picture opens it, and the keyboard goes from one to the other.
+- **My controls are in one row at my foot:** microphone, headphones, camera and Share, spread evenly, then a thin upright line and Exit room at the end, in red: someone going out of a door (`Icons.exit`). "Sign out" keeps its arrow. Folded, they're one over the other (`app/ui/voice.slint`, with `RoundButton`). Lit means that I'm sending it, so the headphones never are. What's off is crossed out, and one that can't be used now is dim and says why.
+  - The headphones silence everything I hear in the room, for me alone. Turned on again, each person is as loud as before. They're on when Xovê opens, and stay as I left them in another room.
+  - The microphone is off until I press it, in every room. The mouse's other button, or the menu key, lists the microphones there are, with a check on the one in use.
+- **A green ring is someone speaking** (`Colours.speaking`), and nothing else has that green: round their face in the people list, and round mine when I'm heard. It comes at once and dims slowly, so it doesn't blink between two words. Whoever I don't hear has none.
 - **Someone's card** (`room/card.slint`, filled by `app/src/card.rs`) opens beside the list, over the stage, once the mouse or the keyboard rests on them.
   - It comes after 0.4 s, or 0.12 s from one person to the next, and leaves 0.25 s after the mouse left both the row and the card. Their row stays lit meanwhile. It leaves the way it came, fading towards the list.
   - A click on someone live watches them and closes it. On anyone else, or on who has the stage already, a click opens it at once. The mouse's other button closes it and opens their menu, which has "Watch" and "View profile" too. After either, it stays away until the mouse has left that person.
@@ -199,6 +204,7 @@ Its pieces are the app's own, in `app/ui/room/`. Their sizes are in `RoomSizes`.
 - **Whatever goes to another place comes there in squares,** on the stage and in the row, however it got there: pressed, dragged, added, taken out, or from one to all. One that already played is quick (0.45 s, `Arrival::quick`), and one that takes another's place is a swap: when the stage and what's small over it change places, both ripple together.
 - **How loud a stream is, is a round button** (`Sound`). Under the mouse or the keyboard it opens into its line, and closes after.
 - **A small one's buttons are inside it,** in its upper corners: its sound at the left, and at the right the swap and multiview. The mouse's other button opens its person's menu, as in the list, and on a big one too, wherever it is on it.
+- **In a room where everyone speaks, a voice belongs to its person and not to their stream:** the button of a stream is only its own sound, and the menu of a person is both, also for who shares nothing.
 - **What's over a stream leaves with the mouse at rest,** in both views.
 - **What's over the stage doesn't cover its controls,** unless it's so big that there's no room beside it: the name, the sound and my share's buttons go beside the small one, and glide back when it's gone.
 - **In full screen the mouse's pointer goes with the controls,** and comes back with them.
