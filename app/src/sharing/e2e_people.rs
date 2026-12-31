@@ -2,8 +2,7 @@
 use super::*;
 use crate::{
     BigStream, Moving, RailRoom, RoomPerson, RoomStand, Showing, StageSays, TileAt, Watching,
-    room::tests::held,
-    rooms::tests::press,
+    room::tests::held, rooms::tests::press,
 };
 use i_slint_backend_testing::{ElementHandle, MotionPreference, mock_elapsed_time, set_motion_preference};
 use slint::{

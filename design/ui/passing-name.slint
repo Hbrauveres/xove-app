@@ -20,7 +20,7 @@ export component PassingName inherits Rectangle {
     // 0: it rests. 1: it's about to go. 2: it goes, and waits at its end. 3: it comes back.
     private property <int> step;
     private property <length> past: max(0px, words.preferred-width - root.width);
-    private property <duration> goes: root.past / (Sizes.passes * App.part) * 1s;
+    private property <duration> goes: root.past / (Sizes.passes * App.part) * Motion.passes-each;
     private property <float> along: root.step == 2 ? 1 : 0;
     animate along { duration: root.step == 2 ? root.goes : Motion.passes-back; easing: ease-in-out-quad; }
     width: min(words.preferred-width, root.most);

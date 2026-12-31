@@ -104,10 +104,7 @@ mod tests {
     fn they_keep_their_rows_until_the_edge_is_let_go() {
         let grid = Grid::default();
         grid.set(Some(vec![SHAPE; 3]));
-        let space = |size| Space {
-            size,
-            gap: 8.0,
-        };
+        let space = |size| Space { size, gap: 8.0 };
         let (wide, tall) = (space([1600.0, 500.0]), space([700.0, 900.0]));
         let tops = |space| [0, 1, 2].map(|place| grid.tile(place, space)[1].round());
         let one_row = |tops: [f32; 3]| tops.iter().all(|top| *top == tops[0]);

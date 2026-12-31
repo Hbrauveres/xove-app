@@ -228,7 +228,8 @@ fn twenty_people_scroll_inside_the_column_and_im_at_its_foot_or_folded_the_last_
         room.show(&now("", &["AAA"]));
         room.watching().invoke_set_folded(folded);
         settle();
-        let [me, exit] = ["Hugo, your menu", "Exit room"].map(|name| among(&room.window, "PeopleColumn", name));
+        let [me, exit] =
+            ["Hugo, your menu", "Exit room"].map(|name| among(&room.window, "PeopleColumn", name));
         let mic = among(&room.window, "PeopleColumn", "Turn on microphone");
         room.show(&now("", &TWENTY));
         if !folded {

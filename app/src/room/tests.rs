@@ -714,7 +714,8 @@ fn my_controls_are_on_one_line_and_the_microphone_says_why_its_off() {
             .window()
             .set_size(slint::LogicalSize::new(size[0], size[1]));
         settle();
-        let row = ["Turn on microphone", "Mute the room", "Exit room"].map(|name| among(&room.window, "PeopleColumn", name));
+        let row = ["Turn on microphone", "Mute the room", "Exit room"]
+            .map(|name| among(&room.window, "PeopleColumn", name));
         let level = |one: &[f32; 4]| (one[1] + one[3] / 2.0 - row[0][1] - row[0][3] / 2.0).abs() < 1.0;
         assert!(row.iter().all(level), "{row:?}");
         assert!(
@@ -988,11 +989,15 @@ fn those_side_by_side_leave_the_bars_line_clear_and_the_switch_ends_with_them() 
                 );
                 ends = f32::max(ends, x + w);
             }
-            let [cog, last] = ["Stream settings", "Full screen"].map(|name| among(&room.window, "ViewSwitch", name));
+            let [cog, last] =
+                ["Stream settings", "Full screen"].map(|name| among(&room.window, "ViewSwitch", name));
             let bar = among(&room.window, "RoomBar", "Exit room");
             let (apart, right) = (cog[0] - bar[0] - bar[2], last[0] + last[2]);
             assert!(right <= wide && apart > 0.0, "{count} in {wide}: over the bar");
-            assert!((right - ends).abs() < 8.0 || apart < 13.0, "{count} in {wide}: {right}, {ends}, {apart}");
+            assert!(
+                (right - ends).abs() < 8.0 || apart < 13.0,
+                "{count} in {wide}: {right}, {ends}, {apart}"
+            );
         }
     }
     room.window
@@ -1501,7 +1506,10 @@ fn the_switch_keeps_its_height_and_stands_on_the_foot_of_the_small_ones() {
     let foot = |[_, y, _, tall]: [f32; 4]| y + tall;
     let small = place(&room.window, "Watch Leo's camera");
     let switch = among(&room.window, "RoomPage", "Stream settings");
-    assert!((foot(switch) - foot(small)).abs() < 5.0, "{switch:?} and {small:?}");
+    assert!(
+        (foot(switch) - foot(small)).abs() < 5.0,
+        "{switch:?} and {small:?}"
+    );
     let watching = Watching::get(&room.window);
     for folded in [true, false] {
         watching.invoke_set_folded(folded);

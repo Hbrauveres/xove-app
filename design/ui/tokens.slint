@@ -371,6 +371,8 @@ export global Motion {
     out property <easing> bar-way: cubic-bezier(0.4, 0, 0.2, 1);
     // A name that goes by where there's little room for it: how long before it goes, at its end, and on its way back.
     out property <duration> passes-after: 900ms;
+    // And how long it takes for each `Sizes.passes`.
+    out property <duration> passes-each: 1s;
     out property <duration> passes-rests: 1400ms;
     out property <duration> passes-back: 450ms;
     // An answer that takes longer than this is waited for in words.
@@ -640,7 +642,7 @@ export global Sizes {
     out property <length> toast-above: 28px;
     // Over what's at the window's foot.
     out property <length> toast-over: 12px;
-    // How far a name that goes by gets in a second, and how much of it fades at a cut side.
+    // How far a name that goes by gets in each `Motion.passes-each`, and how much of it fades at a cut side.
     out property <length> passes: 31.67px;
     out property <length> passes-fades: 15px;
     // How far from its place something starts when it arrives.

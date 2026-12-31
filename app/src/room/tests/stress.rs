@@ -136,10 +136,7 @@ fn right(room: &Watched, now: &Now, inside: bool) {
     let gap = 8.0;
     let size = [state.places.stage[0] as f32, state.places.stage[1] as f32];
     if size[0] > 1.0 {
-        let tiles = room.inside.0.grid.lay(Space {
-            size,
-            gap,
-        });
+        let tiles = room.inside.0.grid.lay(Space { size, gap });
         for (at, [x, y, wide, tall]) in tiles.iter().enumerate() {
             assert!(
                 *x >= -1.0 && *y >= -1.0 && x + wide <= size[0] + 1.0 && y + tall <= size[1] + 1.0,
