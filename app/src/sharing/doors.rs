@@ -209,6 +209,19 @@ pub fn no_door_from_outside_starts_a_share() {
             Way::get(&window).get_step() != crate::GateStep::None
         })
         .await;
+        // The room's bar goes with me to Home, back to the room, and out of it from there.
+        for _ in 0..3 {
+            rooms::go_home(&window);
+            assert_eq!(window.get_mine().code, ROOM, "its bar is on Home");
+            window.invoke_go(ROOM.into(), crate::SettingsPage::None);
+            assert_eq!(window.get_open(), ROOM);
+            made_up::pause().await;
+        }
+        rooms::go_home(&window);
+        window.invoke_exit_mine();
+        until("I'm out of the room", || now.borrow().seated_in().is_none()).await;
+        assert!(sharing.get_stand() == SharingStand::None && filming.get_stand() == SharingStand::None);
+        assert!(voice.get_mic() == MicStand::Off);
         assert!(!file.exists(), "sharing was asked for");
         assert_eq!(sharing.get_asked(), 0, "nor the picker");
         assert!(!log.exists(), "my camera was asked for");

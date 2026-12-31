@@ -1,0 +1,69 @@
+import { App } from "app.slint";
+import { Scene } from "scene.slint";
+import { Colours, Motion, Sizes, TextStyle, Type } from "tokens.slint";
+import { Words } from "words.slint";
+
+// A name in a button with little room for it. One that's longer goes by once when it comes, and again when the mouse or
+// the keyboard comes to it: to its end, a rest, and back. In between nothing is drawn. Without Windows' animations it's
+// still.
+export component PassingName inherits Rectangle {
+    in property <string> text;
+    in property <TextStyle> style: Type.text;
+    in property <length> most;
+    // The mouse or the keyboard is on what it's in.
+    in property <bool> near;
+    // What's behind it, for its cut sides to fade into.
+    in property <color> behind: Colours.panel;
+    out property <bool> cut: words.preferred-width > root.most + 0.5px; // own value: less than one is rounding
+    // How far it has gone by.
+    out property <length> gone: root.past * root.along;
+    // 0: it rests. 1: it's about to go. 2: it goes, and waits at its end. 3: it comes back.
+    private property <int> step;
+    private property <length> past: max(0px, words.preferred-width - root.width);
+    private property <duration> goes: root.past / (Sizes.passes * App.part) * Motion.passes-each;
+    private property <float> along: root.step == 2 ? 1 : 0;
+    animate along { duration: root.step == 2 ? root.goes : Motion.passes-back; easing: ease-in-out-quad; }
+    width: min(words.preferred-width, root.most);
+    height: words.preferred-height;
+    clip: true;
+    function begin() {
+        if root.step == 0 && !Scene.still {
+            root.step = 1;
+        }
+    }
+    init => { root.begin(); }
+    changed near => {
+        if root.near {
+            root.begin();
+        }
+    }
+    // Another name comes as the first one did.
+    changed text => {
+        root.step = 0;
+        root.begin();
+    }
+    Timer { running: root.step == 1; interval: Motion.passes-after; triggered => { root.step = root.cut ? 2 : 0; } }
+    Timer { running: root.step == 2; interval: root.goes + Motion.passes-rests; triggered => { root.step = 3; } }
+    Timer { running: root.step == 3; interval: Motion.passes-back; triggered => { root.step = 0; } }
+    words := Words {
+        x: -root.gone;
+        width: self.preferred-width;
+        height: 100%;
+        text: root.text;
+        style: root.style;
+        horizontal-alignment: left;
+    }
+    private property <length> fades: Sizes.passes-fades * App.part;
+    if root.cut: Rectangle {
+        x: 0;
+        width: root.fades;
+        opacity: clamp(root.gone / root.fades, 0, 1);
+        background: @linear-gradient(90deg, root.behind 0%, root.behind.with-alpha(0) 100%);
+    }
+    if root.cut: Rectangle {
+        x: root.width - self.width;
+        width: root.fades;
+        opacity: clamp((root.past - root.gone) / root.fades, 0, 1);
+        background: @linear-gradient(90deg, root.behind.with-alpha(0) 0%, root.behind 100%);
+    }
+}

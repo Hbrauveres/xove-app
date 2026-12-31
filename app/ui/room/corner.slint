@@ -54,6 +54,8 @@ export component Corner inherits Rectangle {
     private property <float> part: App.part;
     in property <length> stage-wide;
     in property <length> stage-tall;
+    // The room's bar: this never rests on it.
+    in property <TileAt> bar;
     // It was opened from its button, and comes out of it.
     in property <bool> unfolds;
     // The keyboard opened it, and goes on here.
@@ -90,7 +92,11 @@ export component Corner inherits Rectangle {
     animate size, across, down { duration: root.steps ? Motion.flip : 0ms; easing: ease-out-quart; }
     private property <length> rest-wide: clamp(root.whole * root.size, root.least, root.most);
     private property <length> rest-x: root.away + root.across * root.way(root.rest-wide);
-    private property <length> rest-y: root.away + root.down * root.fall(root.rest-wide);
+    private property <length> rest-y: root.steps ? root.away + root.down * root.fall(root.rest-wide) : root.over-bar(root.rest-x, root.away + root.down * root.fall(root.rest-wide), root.rest-wide);
+    pure function over-bar(x: length, y: length, wide: length) -> length {
+        let ends = root.bar.y - root.away - wide / root.shape;
+        root.bar.width > 0px && x < root.bar.x + root.bar.width + root.away && x + wide > root.bar.x - root.away && y > ends && y < root.bar.y + root.bar.height ? max(root.away, ends) : y
+    }
     pure function way(wide: length) -> length { max(0px, root.stage-wide - wide - 2 * root.away) }
     pure function fall(wide: length) -> length { max(0px, root.stage-tall - wide / root.shape - 2 * root.away) }
 
@@ -119,8 +125,17 @@ export component Corner inherits Rectangle {
     function keep() {
         let across = root.way(root.wide) > 0px ? (root.left - root.away) / root.way(root.wide) : Watching.corner-across;
         let down = root.fall(root.wide) > 0px ? (root.top - root.away) / root.fall(root.wide) : Watching.corner-down;
+        let clear = root.over-bar(root.left, root.top, root.wide);
+        let size = root.wide / root.whole;
         root.steps = false;
-        Watching.set-corner(across, down, root.wide / root.whole);
+        Watching.set-corner(across, down, size);
+        if clear != root.top && root.fall(root.wide) > 0px {
+            // Let go on the room's bar, it goes up from there. Read first: only what had a value goes on from it.
+            if root.down >= 0 {
+                root.steps = true;
+            }
+            Watching.set-corner(across, max(0, (clear - root.away) / root.fall(root.wide)), size);
+        }
     }
     // While it's pulled the keyboard is here: Escape gives it its size back.
     holds := FocusScope {
@@ -143,9 +158,16 @@ export component Corner inherits Rectangle {
         }
     }
     function step(across: float, down: float, size: float) {
+        let to-across = clamp(Watching.corner-across + across, 0, 1);
+        let to-down = clamp(Watching.corner-down + down, 0, 1);
+        let to-size = clamp(Watching.corner-size + size, root.least / root.whole, root.most / root.whole);
+        let wide = clamp(root.whole * to-size, root.least, root.most);
+        let fall = root.fall(wide);
+        let y = root.over-bar(root.away + to-across * root.way(wide), root.away + to-down * fall, wide);
         root.steps = true;
-        Watching.set-corner(clamp(Watching.corner-across + across, 0, 1), clamp(Watching.corner-down + down, 0, 1), clamp(Watching.corner-size + size, root.least / root.whole, root.most / root.whole));
+        Watching.set-corner(to-across, fall > 0px ? (y - root.away) / fall : to-down, to-size);
     }
+    Timer { running: root.steps; interval: Motion.flip; triggered => { root.steps = false; } }
 
     // 0 is folded: it's where its button is, and as small.
     private property <float> open: root.unfolds ? 0 : 1;

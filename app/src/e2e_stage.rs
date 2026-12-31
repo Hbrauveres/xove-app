@@ -831,13 +831,13 @@ fn a_row_with_less_room_is_smaller_on_the_same_line_and_asked_for_at_that_size()
         wide < 160.0 && (wide / tall - 16.0 / 9.0).abs() < 0.01,
         "{wide} {tall}"
     );
-    let [_, top, _, high] = place(&room.window, "One stream");
-    assert!((y + tall / 2.0 - top - high / 2.0).abs() < 1.0);
     let small = room.sizes()[1].2;
     assert!((small[0] as f32 - wide).abs() <= 1.0 && (small[1] as f32 - tall).abs() <= 1.0);
     // With fewer they are as big as ever.
     room.show(&now("BIA screen,LEO camera,RAFA screen", &PEOPLE));
-    assert_eq!(place(&room.window, "Watch Leo's camera")[2], 160.0);
+    let [_, top, whole, high] = place(&room.window, "Watch Leo's camera");
+    assert_eq!(whole, 160.0);
+    assert!((y + tall / 2.0 - top - high / 2.0).abs() < 1.0);
 }
 
 #[test]

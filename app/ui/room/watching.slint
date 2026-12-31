@@ -96,8 +96,8 @@ export struct SmallStream {
 // One that the multi-view button would show.
 export struct NextStream { id: string, name: string }
 
-// The room for the streams of a multi-view, and its right foot, which nothing covers.
-export struct StageSpace { width: length, height: length, clear-wide: length, clear-tall: length }
+// The room for the streams of a multi-view.
+export struct StageSpace { width: length, height: length }
 
 // Whose menu is open, and what opened it. The room has one for everybody, outside its lists: one inside a row would go with
 // the row, while it gives the keyboard back.
@@ -397,19 +397,20 @@ export global Watching {
     callback set-folded(folded: bool);
     callback set-corner(across: float, down: float, size: float);
     // How big the places of the streams are now.
-    callback sized(stage-wide: length, stage-tall: length, clear-wide: length, clear-tall: length, small-wide: length, small-tall: length, corner-wide: length, corner-tall: length);
+    callback sized(stage-wide: length, stage-tall: length, small-wide: length, small-tall: length, corner-wide: length, corner-tall: length);
     // Where the stage is in the window, and how far under the window's own bar.
     callback placed(x: length, y: length, under: length);
     // How big what the stage says is, or nothing.
     callback said(wide: length, tall: length);
     // The window's edge was taken, or let go.
     callback edge-held(held: bool);
-    // Where one of them goes on the stage. The right foot of it can be taken: nothing goes over that. `turn` changes with
-    // their shapes and how many there are.
-    pure callback tile(place: int, width: length, height: length, gap: length, clear-wide: length, clear-tall: length, turn: int) -> TileAt;
+    // Where one of them goes on the stage. `turn` changes with their shapes and how many there are.
+    pure callback tile(place: int, width: length, height: length, gap: length, turn: int) -> TileAt;
+    // How far to the right they go.
+    pure callback tiles-end(width: length, height: length, gap: length, turn: int) -> length;
     in property <int> tile-turn;
     // The same, of those the multi-view button would show.
-    pure callback next-tile(place: int, width: length, height: length, gap: length, clear-wide: length, clear-tall: length, turn: int) -> TileAt;
+    pure callback next-tile(place: int, width: length, height: length, gap: length, turn: int) -> TileAt;
     // Something about how it looks was chosen, and is kept.
     callback kept();
     // Another page is open, or this one is again.
@@ -477,13 +478,12 @@ export global RoomSizes {
     out property <length> card-role-between: 6.67px;
     out property <length> column: 240px;
     out property <length> column-side: 15px;
-    out property <length> folded: 72px;
+    // As wide as the bar beside it, so the two are a pair.
+    out property <length> folded: Sizes.rail;
     out property <length> gap: 10px;
     out property <length> top: 120px;
     out property <length> room: 48px;
     out property <length> room-corner: 14px;
-    out property <length> room-folded: 40px;
-    out property <length> room-folded-corner: 12px;
     out property <length> hide: 30px;
     // The name of a part of the list, and that name with a button beside it. How many are here, in its pill.
     out property <length> part-name: 24px;
@@ -492,7 +492,7 @@ export global RoomSizes {
     out property <length> person: 46px;
     // Folded, a face, and one with LIVE hanging from it.
     out property <length> person-folded: 40px;
-    out property <length> live-folded: 52px;
+    out property <length> live-folded: 43.33px;
     out property <length> person-line: 17px;
     out property <length> face: 32px;
     // The ring of who speaks: how far out of the face it is, and how slowly it goes.
@@ -502,6 +502,73 @@ export global RoomSizes {
     // The line between my controls and the way out: how tall, and how far from both.
     out property <length> out-line: 20px;
     out property <length> out-gap: 10px;
+    // The room's bar, and how tall it is on a line of its own: its buttons, their icons, the arrows beside two of them,
+    // which each go over their button by a little, and what's between two of its parts.
+    out property <length> bar: 48.33px;
+    out property <length> bar-low: 41.67px;
+    out property <length> bar-button: 38.33px;
+    out property <length> bar-button-low: 33.33px;
+    out property <length> bar-icon: 18.33px;
+    out property <length> bar-icon-low: 16.67px;
+    out property <length> bar-arrow: 21.67px;
+    out property <length> bar-chevron: 11.67px;
+    out property <length> bar-over: 5px;
+    out property <length> bar-next: 3.33px;
+    out property <length> bar-pair: self.bar + self.bar-button + self.bar-arrow - self.bar-over + 2 * self.bar-next;
+    out property <length> bar-pair-low: self.bar-low + self.bar-button-low + self.bar-arrow - self.bar-over + 2 * self.bar-next;
+    // Exit takes what's left of two small pictures, for the bar to end where they do.
+    out property <length> bar-exit: 60px;
+    out property <length> bar-exit-low: 2 * self.small-wide + self.small-gap - 2 * self.bar-pair-low - self.bar-low - 3 * self.small-gap;
+    out property <length> bar-exit-icon: 21.67px;
+    out property <length> bar-exit-icon-low: 20px;
+    // Away from the room it's one box: how tall, its buttons with their corners, the arrows, what's between two of them, and
+    // Exit with what's after it.
+    out property <length> box: 55px;
+    out property <length> box-button: 36.67px;
+    out property <length> box-corner: 8.33px;
+    out property <length> box-arrow: 20px;
+    out property <length> box-over: 3.33px;
+    out property <length> box-next: 1.67px;
+    out property <length> box-exit: 43.33px;
+    out property <length> box-exit-icon: 19.17px;
+    out property <length> box-end: 10px;
+    // The line between two of its parts: how tall, and how far from both.
+    out property <length> box-line: 21.67px;
+    out property <length> box-line-gap: 8.33px;
+    // The room in it: its own shape, as far from the box all around, what's in that, and how wide the name can be. With less
+    // room than the least there's only its picture. Its line is as far after it, and then the first button.
+    out property <length> box-room: 45px;
+    out property <length> box-room-corner: 11.67px;
+    out property <length> box-room-in: 5px;
+    out property <length> box-room-gap: 10px;
+    out property <length> box-room-end: 11.67px;
+    out property <length> box-name: 125px;
+    out property <length> box-name-least: 40px;
+    out property <length> box-room-away: (self.box - self.box-room) / 2;
+    out property <length> box-first-gap: 9.17px;
+    // How far it is from the foot of the stream it's over, from what's over it on its own line, and from the window's: on
+    // the line of the buttons at the foot of the people.
+    out property <length> bar-inside: 20px;
+    out property <length> bar-away: 12px;
+    out property <length> bar-foot: Sizes.rail-away + self.column-side;
+    // The box's foot is level with the small picture's, where that rests until I move it. `page` is how tall the page is,
+    // which begins under the window's bar.
+    pure public function box-foot(page: length, part: float) -> length {
+        let away = self.pip-away * part;
+        away + (1 - self.pip-first-down) * (page + Sizes.rail-top * part - 2 * away - self.pip-first * 9 / 16 * part)
+    }
+    // Its second part opens, the two that go there are on their way, and how long after that they take no press. The
+    // button around each goes in the last part of its way, and the real one comes at its end.
+    out property <duration> bar-opens: 320ms;
+    out property <duration> bar-glides: 480ms;
+    out property <duration> bar-waits: 500ms;
+    out property <float> bar-melts: 0.3;
+    out property <float> bar-lands: 0.85;
+    // My controls when the people are folded, and the list of the one that shares.
+    // Folded, each is on the line of one at the foot of the bar beside it: as big, and as far apart.
+    out property <length> short: Sizes.rail-face;
+    out property <length> short-corner: 8.33px;
+    out property <length> send-menu: 210px;
     // The menu of the microphones: Windows' names for them are long.
     out property <length> microphones: 320px;
     out property <length> full-steps: 1.5px;
@@ -589,7 +656,7 @@ export global RoomSizes {
     out property <length> corner-button: 22px;
     out property <length> corner-button-glass: 24px;
     out property <length> view-wide: 34px;
-    out property <length> view-tall: 30px;
+    out property <length> view-tall: 33.67px;
     out property <length> view-line: 16px;
     out property <length> views-tall: self.view-tall + 2 * Space.tiny;
     // The cog is on its own, beside them.
@@ -735,6 +802,9 @@ export global RoomSizes {
     out property <duration> pip-shows: 160ms;
     // Its row of streams: one more for each of these of its width, from this many to that. It comes up by this much.
     out property <length> pip-away: 10px;
+    // How wide it is at first, and how much of the way down: as in `Kept::FIRST`.
+    out property <length> pip-first: 360px;
+    out property <float> pip-first-down: 0.983;
     out property <length> pip-row-each: 120px;
     out property <int> pip-row-least: 2;
     out property <int> pip-row-most: 5;

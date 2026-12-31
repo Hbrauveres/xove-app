@@ -154,6 +154,10 @@ pub struct Area {
     pub top: f32,
     /// How much bigger everything is than in a small window.
     pub part: f32,
+    /// The room's bar, which it never rests on. Nothing: there's none.
+    pub bar: Tile,
+    /// How tall the row of the others beside it is, with what's between them.
+    pub row: f32,
 }
 
 impl Area {
@@ -190,7 +194,57 @@ impl Area {
         let size = [wide, wide / shape];
         let (first, way) = self.way(size);
         let [x, y] = [0, 1].map(|side| first[side] + kept.at[side].clamp(0.0, 1.0) * way[side]);
-        [x, y, size[0], size[1]]
+        self.clear([x, y, size[0], size[1]])
+    }
+
+    /// The nearest place to this one that isn't on the room's bar, nor has its row there. In a window with no such place,
+    /// this one.
+    pub fn clear(&self, at: Tile) -> Tile {
+        let [bar_x, bar_y, bar_wide, bar_tall] = self.bar;
+        if bar_wide <= 0.0 {
+            return at;
+        }
+        let (away, [x, y, wide, tall]) = (self.away(), at);
+        let meets = |[x, y, wide, tall]: Tile| {
+            let near = away - 0.5;
+            x < bar_x + bar_wide + near
+                && x + wide > bar_x - near
+                && y < bar_y + bar_tall + near
+                && y + tall > bar_y - near
+        };
+        if !meets(self.with_row(at)) {
+            return at;
+        }
+        let up = bar_y - away - tall;
+        let ways = [
+            [bar_x - away - wide, y, wide, tall],
+            [bar_x + bar_wide + away, y, wide, tall],
+            [x, up, wide, tall],
+            [x, up - self.row, wide, tall],
+        ];
+        let far = |to: &Tile| (to[0] - x).abs() + (to[1] - y).abs();
+        let nearest = |with_row: bool| {
+            let fits = |to: &Tile| {
+                let whole = if with_row { self.with_row(*to) } else { *to };
+                let inside = self.inside(*to);
+                (inside[0] - to[0]).abs() + (inside[1] - to[1]).abs() < 0.5 && !meets(whole)
+            };
+            ways.into_iter()
+                .filter(fits)
+                .min_by(|one, other| far(one).total_cmp(&far(other)))
+        };
+        nearest(true).or_else(|| nearest(false)).unwrap_or(at)
+    }
+
+    /// With its row, which is over it, or under it when only there's room there.
+    fn with_row(&self, [x, y, wide, tall]: Tile) -> Tile {
+        let up = y - self.top - self.away();
+        let down = self.size[1] - self.away() - y - tall;
+        if up < self.row && down > up {
+            [x, y, wide, tall + self.row]
+        } else {
+            [x, y - self.row, wide, tall + self.row]
+        }
     }
 
     fn inside(&self, [x, y, wide, tall]: Tile) -> Tile {
@@ -225,7 +279,8 @@ impl Area {
     }
 
     /// What's kept of it there. Where there's no way to go, it's as it `was`.
-    pub fn kept(&self, [x, y, wide, tall]: Tile, was: Kept) -> Kept {
+    pub fn kept(&self, at: Tile, was: Kept) -> Kept {
+        let [x, y, wide, tall] = self.clear(at);
         let (first, way) = self.way([wide, tall]);
         let part = |at: f32, side: usize| {
             if way[side] > 0.0 {
@@ -412,12 +467,65 @@ mod tests {
         size: [1920.0, 1080.0],
         top: 36.0,
         part: 1.2,
+        bar: [0.0; 4],
+        row: 0.0,
     };
     const SMALL: Area = Area {
         size: [1280.0, 720.0],
         top: 36.0,
         part: 1.0,
+        bar: [0.0; 4],
+        row: 0.0,
     };
+
+    #[test]
+    fn it_never_rests_on_the_rooms_bar_and_goes_the_shortest_way() {
+        let home = Area {
+            bar: [536.0, 992.0, 628.0, 58.0],
+            ..BIG
+        };
+        let wide = [432.0, 243.0];
+        let to = |x: f32, y: f32| home.clear([x, y, wide[0], wide[1]]);
+        let is = |x: f32, y: f32| [x, y, wide[0], wide[1]];
+        assert_eq!(to(1466.0, 812.0), is(1466.0, 812.0), "it's clear there");
+        assert_eq!(to(700.0, 825.0), is(700.0, 737.0), "up");
+        assert_eq!(to(1120.0, 825.0), is(1176.0, 825.0), "to the right");
+        assert_eq!(to(110.0, 825.0), is(92.0, 825.0), "to the left");
+        // What was kept from before, or from another window, isn't there either.
+        for across in 0..=20 {
+            for down in 0..=20 {
+                for (area, bar) in [
+                    (home, home.bar),
+                    (SMALL, [320.0, 646.0, 530.0, 49.0]),
+                    (SMALL, [90.0, 646.0, 1000.0, 49.0]),
+                ] {
+                    for row in [0.0, 80.0, 140.0] {
+                        let area = Area { bar, row, ..area };
+                        let kept = Kept {
+                            size: 360.0,
+                            at: [across as f32 / 20.0, down as f32 / 20.0],
+                        };
+                        let there = area.rest(kept, SHAPE);
+                        let [x, y, wide, tall] = area.with_row(there);
+                        let apart = x + wide <= bar[0]
+                            || x >= bar[0] + bar[2]
+                            || y + tall <= bar[1]
+                            || y >= bar[1] + bar[3];
+                        assert!(apart, "{kept:?} with {row} of row in {area:?}: {there:?}");
+                        let again = area.rest(area.kept(there, kept), SHAPE);
+                        assert!(near(again, there), "it stays: {there:?} and {again:?}");
+                    }
+                }
+            }
+        }
+        // As big as the window there's no other place.
+        let tiny = Area {
+            size: [300.0, 200.0],
+            bar: [20.0, 140.0, 260.0, 49.0],
+            ..SMALL
+        };
+        assert_eq!(tiny.clear([10.0, 46.0, 250.0, 140.0]), [10.0, 46.0, 250.0, 140.0]);
+    }
 
     fn near(one: Tile, other: Tile) -> bool {
         one.iter()

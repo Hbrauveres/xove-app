@@ -1,0 +1,390 @@
+// The room's bar, at the bottom middle: my microphone and what I hear, my camera and my share, the room's options, and the
+// way out. It's over the stream that's alone, and hides with the mouse at rest; it has a line of its own under many; and
+// it follows me to the other pages as one box, with the room first. Each button is the one that's among my controls.
+import { App, Body, Colours, Entry, Hint, Icon, Icons, Keyboard, Motion, OpensAt, PassingName, PopMenu, Press, Scene, Shape, Sizes, Space, Type, Words } from "@design";
+import { CameraControl, CameraMenu, MyCamera } from "../camera.slint";
+import { InvitePanel } from "../invites.slint";
+import { ShareControl } from "../sharing.slint";
+import { HeadphonesControl, MicControl, MicMenu } from "../voice.slint";
+import { RoundButton, StreamSettings } from "controls.slint";
+import { Tile } from "people.slint";
+import { RoomSizes, TileAt, Watching } from "watching.slint";
+
+// Where the one that shows is, in its window. Nothing at the foot goes over it.
+export global RoomBarAt {
+    in-out property <TileAt> at;
+}
+
+component Group inherits Rectangle {
+    // In the box: that's around all of them.
+    in property <bool> bare;
+    border-radius: self.height / 2;
+    border-width: root.bare ? 0px : Sizes.line;
+    border-color: Colours.line;
+    background: root.bare ? Colours.none : Colours.room-bar;
+}
+
+// Beside a button: which one of them it uses.
+component Arrow inherits RoundButton {
+    icon: Icons.chevron-down;
+    height: root.tall;
+    border-radius: root.corner;
+    in property <length> tall;
+    in property <length> corner;
+}
+
+// Between two parts of the box.
+component Between inherits Rectangle {
+    in property <length> at;
+    // Where the box begins in the window: this is on a whole point of the screen, or it would be on two, both dim.
+    in property <length> left;
+    x: Math.round((root.left + root.at) / 1phx) * 1phx - root.left;
+    width: Sizes.line;
+    height: RoomSizes.box-line * App.part;
+    background: Colours.line;
+}
+
+// Back to the room, as I left it.
+component Name inherits Rectangle {
+    in property <string> name;
+    in property <string> letters;
+    in property <image> picture;
+    // Who's in it, me too.
+    in property <int> people;
+    in property <length> most;
+    callback clicked();
+    private property <float> part: App.part;
+    private property <int> others: root.people - 1;
+    // As a card on Home says it, shorter.
+    private property <string> with-me: root.others <= 0 ? @tr("Only you") : root.others == 1 ? @tr("You and 1 other") : @tr("You and {} others", root.others);
+    private property <bool> only-picture: root.most < RoomSizes.box-name-least * root.part;
+    private property <bool> says-who: !root.only-picture && who.preferred-width <= root.most;
+    out property <bool> has-focus: press.has-focus;
+    width: root.only-picture ? tile.width + 2 * tile.x : words.x + max(words.width, root.says-who ? who.preferred-width : 0px) + RoomSizes.box-room-end * root.part;
+    height: RoomSizes.box-room * root.part;
+    border-radius: RoomSizes.box-room-corner * root.part;
+    accessible-role: button;
+    accessible-label: @tr("Back to {}", root.name);
+    accessible-description: root.with-me;
+    accessible-action-default => { press.act(); }
+    private property <bool> lit: press.pointed || press.ringed;
+    // Solid, for the name to fade into.
+    private property <color> behind: press.pressed ? Colours.clear-shades.pressed : root.lit ? Colours.high : Colours.bar-glass.with-alpha(1);
+    animate behind { duration: Motion.touch; }
+    Body {
+        border-radius: root.border-radius;
+        background: root.behind;
+        transform-scale: press.scale;
+    }
+    // The same square as in the bar on the left.
+    tile := Tile {
+        x: RoomSizes.box-room-in * root.part;
+        letters: root.letters;
+        picture: root.picture;
+        size: Sizes.rail-room;
+        corner: Sizes.rail-room-corner;
+        fill: root.lit && !press.pressed ? Colours.face : Colours.raised-shades.rest;
+        style: Type.rail-room;
+        animate background { duration: Motion.touch; }
+    }
+    words := PassingName {
+        visible: !root.only-picture;
+        x: (RoomSizes.box-room-in + Sizes.rail-room + RoomSizes.box-room-gap) * root.part;
+        y: (parent.height - self.height - (root.says-who ? who.height : 0px)) / 2;
+        text: root.name;
+        style: Type.sized(Type.field-strong, root.part);
+        most: root.only-picture ? 0px : root.most;
+        near: press.near;
+        behind: root.behind;
+    }
+    who := Words {
+        visible: root.says-who;
+        x: words.x;
+        y: words.y + words.height;
+        width: self.preferred-width;
+        height: self.preferred-height;
+        text: root.with-me;
+        style: Type.sized(Type.small, root.part);
+        color: Colours.text-muted;
+        horizontal-alignment: left;
+    }
+    // With no animations the name never goes by, and with little room it isn't there, so it's said whole here.
+    Hint { name: root.only-picture || (Scene.still && words.cut) ? @tr("Back to {}", root.name) : @tr("Back to the room"); near: press.near; pressed: press.pressed; }
+    press := Press { corner: root.border-radius; done => { root.clicked(); } }
+}
+
+export component RoomBar inherits Rectangle {
+    // I'm in a room.
+    in property <bool> on;
+    // On a line of its own under the small pictures, as tall as the switch beside it, and as wide as two of them.
+    in property <bool> low;
+    // My camera and my share are here. In an empty room they're in the middle of the stage.
+    in property <bool> sends: true;
+    // They have just come here: a press isn't meant for them yet. And how much of them shows.
+    in property <bool> waits;
+    in property <float> sent: 1;
+    // It's over a stream, and nobody uses the mouse.
+    in property <bool> rests;
+    // On another page it's one box: whose bar it is, and how many are in that room.
+    in property <bool> named;
+    in property <string> name;
+    in property <string> letters;
+    in property <image> picture;
+    in property <int> people;
+    // Its middle and its foot, in what it's in, and how wide it can be.
+    in property <length> middle;
+    in property <length> lies;
+    in property <length> room;
+    // It goes to another place with everything else on the stage.
+    in property <bool> glides;
+    // What my role in it opens, and how many wait to be let in.
+    in property <bool> may-invite;
+    in property <bool> may-settings;
+    in property <int> asks;
+    callback chosen(id: string);
+    callback back();
+    callback goes-out();
+    callback manage-invites();
+    // The mouse, the keyboard or a menu of it is in it.
+    out property <bool> in-hand: root.on && (over.has-hover || mic.open || mics.is-open || camera.open || cameras.is-open || share.open || more.on || (root.has-focus && Keyboard.in-use));
+    out property <bool> has-focus: (named.has-focus && root.named) || mic.has-focus || mics-at.has-focus || headphones.has-focus || camera.has-focus || cameras-at.has-focus || share.has-focus || more.has-focus || exit.has-focus;
+    // Where those two are, in the window.
+    out property <TileAt> camera-at: { x: camera.absolute-position.x, y: camera.absolute-position.y, width: camera.width, height: camera.height };
+    out property <TileAt> share-at: { x: share.absolute-position.x, y: share.absolute-position.y, width: share.width, height: share.height };
+    // To invite people, at its own button.
+    public function invite() { inviting.open(); }
+
+    private property <float> part: App.part;
+    private property <float> lower: root.low ? 1 : 0;
+    private property <float> open: root.sends ? 1 : 0;
+    animate lower { duration: root.glides ? RoomSizes.glides : 0ms; easing: ease-in-out-quad; }
+    animate open { duration: RoomSizes.bar-opens; easing: ease-in-out-quad; }
+    pure function between(tall: length, low: length, lower: float) -> length { (tall + (low - tall) * lower) * root.part }
+    pure function tall-at(lower: float) -> length { root.named ? RoomSizes.box * root.part : root.between(RoomSizes.bar, RoomSizes.bar-low, lower) }
+    pure function pair-at(lower: float) -> length { root.named ? root.to-second + root.size : root.between(RoomSizes.bar-pair, RoomSizes.bar-pair-low, lower) }
+    pure function more-at(lower: float) -> length { root.named ? root.size : root.tall-at(lower) }
+    pure function exit-at(lower: float) -> length { root.named ? RoomSizes.box-exit * root.part : root.between(RoomSizes.bar-exit, RoomSizes.bar-exit-low, lower) }
+    // A part that isn't there takes no gap.
+    private property <length> gap: root.named ? 2 * RoomSizes.box-line-gap * root.part + Sizes.line : RoomSizes.small-gap * root.part;
+    private property <bool> looks-after: root.may-invite || root.may-settings;
+    private property <bool> has-more: root.settings || root.looks-after;
+    private property <Entry> of-streams: { id: "streams", text: @tr("Stream settings"), icon: Icons.settings };
+    private property <Entry> of-people: { id: "invite", text: @tr("Invite people"), icon: Icons.invite };
+    private property <Entry> of-room: { id: "settings", text: @tr("Room settings"), icon: Icons.settings, note: root.asks > 0 ? @tr("{} waiting", root.asks) : "" };
+    // What's before the first button.
+    private property <length> away: RoomSizes.box-room-away * root.part;
+    private property <length> after-room: Sizes.line + (RoomSizes.box-room-away + RoomSizes.box-first-gap) * root.part;
+    private property <length> begins: root.named ? root.away + named.width + root.after-room : 0px;
+    pure function buttons-at(lower: float, open: float) -> length {
+        root.pair-at(lower) + root.gap + open * (root.pair-at(lower) + root.gap) + (root.has-more ? root.more-at(lower) + root.gap : 0px)
+            + root.exit-at(lower) + (root.named ? RoomSizes.box-end * root.part : 0px)
+    }
+    pure function wide-at(lower: float, open: float) -> length { root.begins + root.buttons-at(lower, open) }
+    // What's left for the name, once the rest has its place.
+    private property <length> name-most: clamp(root.room - root.buttons-at(0, 1) - root.after-room - root.away - (RoomSizes.box-room-in + Sizes.rail-room + RoomSizes.box-room-gap + RoomSizes.box-room-end) * root.part, 0px, RoomSizes.box-name * root.part);
+    private property <length> size: root.named ? RoomSizes.box-button * root.part : root.between(RoomSizes.bar-button, RoomSizes.bar-button-low, root.lower);
+    private property <length> corner: root.named ? RoomSizes.box-corner * root.part : root.size / 2;
+    private property <length> icon: root.between(RoomSizes.bar-icon, RoomSizes.bar-icon-low, root.lower);
+    private property <length> side: root.named ? 0px : (root.height - root.size) / 2;
+    private property <length> arrow: (root.named ? RoomSizes.box-arrow : RoomSizes.bar-arrow) * root.part;
+    private property <length> next: (root.named ? RoomSizes.box-next : RoomSizes.bar-next) * root.part;
+    private property <length> to-arrow: root.size + root.next - (root.named ? RoomSizes.box-over : RoomSizes.bar-over) * root.part;
+    private property <length> to-second: root.to-arrow + root.arrow + root.next;
+    // What opens is over the bar, and as far from the box as it is from its button.
+    private property <length> menu-gap: Space.wide * root.part + (root.named ? (root.height - root.size) / 2 : 0px);
+
+    private property <length> its-middle: root.middle;
+    private property <length> its-foot: root.lies;
+    animate its-middle, its-foot { duration: root.glides ? RoomSizes.glides : 0ms; delay: root.glides ? Watching.glides-after : 0ms; easing: ease-in-out-quad; }
+    height: root.tall-at(root.lower);
+    width: root.wide-at(root.lower, root.open);
+    x: root.its-middle - self.width / 2;
+    y: root.its-foot - self.height;
+    // Hidden, it still hears the mouse and the keyboard, and comes back for them.
+    opacity: root.on && !root.rests ? 1 : 0;
+    animate opacity { duration: Motion.touch; }
+    visible: root.on || self.opacity > 0;
+    accessible-role: groupbox;
+    accessible-label: @tr("My controls");
+
+    // Where it will be, once it's there.
+    private property <length> end-tall: root.tall-at(root.low ? 1 : 0);
+    private property <length> end-wide: root.wide-at(root.low ? 1 : 0, root.sends ? 1 : 0);
+    private property <TileAt> there: root.on ? {
+        x: root.absolute-position.x - root.x + root.middle - root.end-wide / 2,
+        y: root.absolute-position.y - root.y + root.lies - root.end-tall,
+        width: root.end-wide,
+        height: root.end-tall,
+    } : { };
+    init => { RoomBarAt.at = root.there; }
+    changed there => { RoomBarAt.at = root.there; }
+
+    // They went with the keyboard on them.
+    private property <bool> here: root.sends;
+    changed here => {
+        if !root.here && (camera.has-focus || cameras-at.has-focus || share.has-focus) {
+            mic.focus();
+        }
+    }
+
+    // About what plays: from another room's page there's nothing to choose.
+    private property <bool> settings: Watching.count > 0 && !Watching.looks;
+
+    // Around all of it, so the mouse is in it wherever it is in the bar.
+    over := TouchArea {
+        width: 100%;
+        height: 100%;
+        mouse-cursor: default;
+        if root.named: Rectangle {
+            border-radius: Sizes.rail-corner * root.part;
+            border-width: Sizes.line;
+            border-color: Colours.line;
+            // As the bar on the left, but solid: there's always something behind it.
+            background: Colours.bar-glass.with-alpha(1);
+        }
+        if root.named: Between { left: root.absolute-position.x; at: root.begins - RoomSizes.box-first-gap * root.part - Sizes.line; }
+        if root.named: Between { left: root.absolute-position.x; at: second.x - RoomSizes.box-line-gap * root.part - Sizes.line; }
+        if root.named && root.has-more: Between { left: root.absolute-position.x; at: third.x - RoomSizes.box-line-gap * root.part - Sizes.line; }
+        if root.named: Between { left: root.absolute-position.x; at: exit.x - RoomSizes.box-line-gap * root.part - Sizes.line; }
+        named := Name {
+            visible: root.named;
+            x: root.away;
+            name: root.name;
+            letters: root.letters;
+            picture: root.picture;
+            people: root.people;
+            most: root.name-most;
+            clicked => { root.back(); }
+        }
+        first := Group {
+            bare: root.named;
+            x: root.begins;
+            width: root.pair-at(root.lower);
+            mic := MicControl { x: root.side; size: root.size / root.part; icon-size: root.icon / root.part; border-radius: root.corner; edge: false; }
+            mics-at := Arrow {
+                x: root.side + root.to-arrow;
+                tall: root.size;
+                size: root.arrow / root.part;
+                corner: root.named ? root.corner : self.width / 2;
+                icon-size: RoomSizes.bar-chevron;
+                name: @tr("Choose the microphone");
+                clicked => { mics.ask(); }
+                mics := MicMenu { opens-at: OpensAt.above; gap: root.menu-gap; }
+            }
+            headphones := HeadphonesControl { x: root.side + root.to-second; size: root.size / root.part; icon-size: root.icon / root.part; border-radius: root.corner; edge: false; }
+        }
+        second := Rectangle {
+            x: first.x + first.width + root.gap * root.open;
+            width: root.pair-at(root.lower) * root.open;
+            visible: root.open > 0;
+            clip: root.open < 1;
+            opacity: root.open;
+            Group {
+                bare: root.named;
+                width: 100%;
+                height: 100%;
+            }
+            camera := CameraControl { x: root.side; opacity: root.sent * (self.off ? Sizes.off : 1); waits: root.waits; size: root.size / root.part; icon-size: root.icon / root.part; border-radius: root.corner; edge: false; }
+            cameras-at := Arrow {
+                x: root.side + root.to-arrow;
+                tall: root.size;
+                size: root.arrow / root.part;
+                corner: root.named ? root.corner : self.width / 2;
+                icon-size: RoomSizes.bar-chevron;
+                waits: root.waits;
+                name: @tr("Choose the camera");
+                off: MyCamera.off;
+                why: MyCamera.why;
+                clicked => { cameras.ask(); }
+                cameras := CameraMenu { opens-at: OpensAt.above; gap: root.menu-gap; chosen(id) => { MyCamera.choose-camera(id); } }
+            }
+            share := ShareControl { x: root.side + root.to-second; opacity: root.sent * (self.off ? Sizes.off : 1); waits: root.waits; size: root.size / root.part; icon-size: root.icon / root.part; border-radius: root.corner; edge: false; }
+        }
+        third := Group {
+            bare: root.named;
+            visible: root.has-more;
+            x: first.x + first.width + root.gap + (second.width + root.gap * root.open);
+            width: root.has-more ? root.more-at(root.lower) : 0px;
+            more := RoundButton {
+                x: root.side;
+                size: root.size / root.part;
+                icon-size: root.icon / root.part;
+                border-radius: root.corner;
+                icon: Icons.more-small;
+                name: @tr("Options");
+                on: menu.is-open || settings.is-open || inviting.open-now;
+                accessible-expandable: true;
+                accessible-expanded: self.on;
+                clicked => { menu.open(); }
+                menu := PopMenu {
+                    name: @tr("Options");
+                    opens-at: OpensAt.above;
+                    gap: root.menu-gap;
+                    entries: !root.looks-after ? [root.of-streams] : root.settings ? [root.of-streams, root.of-people, root.of-room] : [root.of-people, root.of-room];
+                    chosen(id) => {
+                        if id == "streams" {
+                            settings.open();
+                        } else {
+                            root.chosen(id);
+                        }
+                    }
+                }
+                settings := StreamSettings { opens-at: OpensAt.above; gap: root.menu-gap; }
+                inviting := InvitePanel { width: 100%; height: 100%; room: root.name; opens-at: OpensAt.above; manage => { root.manage-invites(); } }
+            }
+        }
+        exit := RoundButton {
+            x: root.width - self.width - (root.named ? RoomSizes.box-end * root.part : 0px);
+            width: root.exit-at(root.lower);
+            height: root.named ? root.size : root.height;
+            border-radius: root.named ? root.corner : self.height / 2;
+            bad: true;
+            icon: Icons.exit;
+            icon-size: root.named ? RoomSizes.box-exit-icon : root.between(RoomSizes.bar-exit-icon, RoomSizes.bar-exit-icon-low, root.lower) / root.part;
+            name: @tr("Exit room");
+            clicked => { root.goes-out(); }
+        }
+    }
+}
+
+// One of the two on its way between the middle of an empty stage and the bar.
+component Flies inherits Rectangle {
+    in property <TileAt> middle;
+    in property <TileAt> bar;
+    // 0 in the middle, 1 in the bar.
+    in property <float> way;
+    in property <Shape> icon;
+    in property <color> fill;
+    in property <color> ink;
+    // It's a whole button up there, and only its icon in the bar.
+    private property <float> whole: clamp((1 - root.way) / RoomSizes.bar-melts, 0, 1);
+    pure function between(up: length, down: length) -> length { up + (down - up) * root.way }
+    x: root.between(root.middle.x, root.bar.x);
+    y: root.between(root.middle.y, root.bar.y);
+    width: root.between(root.middle.width, root.bar.width);
+    height: root.between(root.middle.height, root.bar.height);
+    border-radius: self.height / 2;
+    background: root.fill.with-alpha(root.whole);
+    Icon { shape: root.icon; size: RoomSizes.bar-icon * App.part; answers: 0ms; color: root.ink.mix(Colours.text, root.whole); }
+}
+
+// My camera and my share go down into the bar when somebody shares, and back up when nobody does. They only move: they
+// start nothing.
+export component Glide inherits Rectangle {
+    in property <TileAt> camera-middle;
+    in property <TileAt> camera-bar;
+    in property <TileAt> share-middle;
+    in property <TileAt> share-bar;
+    in property <bool> up;
+    callback moved(way: float);
+    private property <float> way;
+    animate way { duration: RoomSizes.bar-glides; easing: Motion.bar-way; }
+    init => { root.way = 1; }
+    changed way => { root.moved(root.way); }
+    private property <float> at: root.up ? 1 - root.way : root.way;
+    private property <length> left: root.absolute-position.x;
+    private property <length> top: root.absolute-position.y;
+    pure function here(at: TileAt) -> TileAt { { x: at.x - root.left, y: at.y - root.top, width: at.width, height: at.height } }
+    Flies { middle: root.here(root.camera-middle); bar: root.here(root.camera-bar); way: root.at; icon: Icons.camera; fill: Colours.raised-shades.rest; ink: Colours.text; }
+    Flies { middle: root.here(root.share-middle); bar: root.here(root.share-bar); way: root.at; icon: Icons.share-screen; fill: Colours.white-shades.rest; ink: Colours.ink; }
+}

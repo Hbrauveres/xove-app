@@ -110,6 +110,8 @@ fn area(screen: &Screen) -> Area {
         size: [screen.free.width, screen.free.height].map(|side| side as f32 / scale),
         top: 0.0,
         part: 1.0,
+        bar: [0.0; 4],
+        row: 0.0,
     }
 }
 

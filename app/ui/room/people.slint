@@ -1,11 +1,12 @@
 // The people of the room, on the left: who is live, everyone else, and me with my controls. Folded, only their faces.
-import { App, Body, Button, ButtonKind, Colours, Count, Entry, Hint, HintAt, Icon, Icons, Initials, LongName, Keyboard, Label, LiveSign, Motion, MyMenu, OpensAt, Popover, Press, Pressed, Scene, Scrolls, Sizes, Slider, Space, TitleMenu, Toggle, Type, UnderLight, Words } from "@design";
+import { App, Body, Button, ButtonKind, Colours, Count, Entry, Hint, HintAt, Icon, Icons, Initials, LongName, Keyboard, Label, LiveSign, Motion, MyMenu, OpensAt, Popover, Press, Pressed, Scene, Scrolls, Sizes, Slider, Space, TitleMenu, Toggle, Type, UnderLight, Words, TextStyle } from "@design";
 import { InvitePanel } from "../invites.slint";
 import { CameraControl } from "../camera.slint";
 import { ShareControl } from "../sharing.slint";
 import { HeadphonesControl, MicControl } from "../voice.slint";
 import { Cards, PersonAt, RoomPerson, RoomSizes, RoomStand, Watching } from "watching.slint";
 import { FoldButton, RoundButton } from "controls.slint";
+import { SendControl } from "send.slint";
 
 // Which of my lines shows, in the list and at the foot.
 global MyTurn {
@@ -279,7 +280,9 @@ component PersonRow inherits Rectangle {
     }
     if root.folded && root.live: LiveSign {
         x: Math.round((parent.width - self.width) / 2 / 1phx) * 1phx;
-        y: Math.round((parent.height - self.height + (Sizes.live-sign-light - Space.hair) * root.part) / 1phx) * 1phx;
+        // Over the foot of the face, clear of the letters.
+        size: Sizes.live-sign-small;
+        y: Math.round(((Space.hair + RoomSizes.face + Sizes.live-sign-hangs + Sizes.live-sign-light * self.size) * root.part - self.height) / 1phx) * 1phx;
         strikes: true;
         takes: Motion.strikes-small;
     }
@@ -380,18 +383,20 @@ component Me inherits Rectangle {
 }
 
 // The room's picture, or its letters.
-component Tile inherits Rectangle {
+export component Tile inherits Rectangle {
     in property <string> letters;
     in property <image> picture;
     in property <length> size;
     in property <length> corner;
+    in property <TextStyle> style: Type.subheading;
+    in property <color> fill: Colours.face;
     width: root.size * App.part;
     height: self.width;
     border-radius: root.corner * App.part;
-    background: Colours.face;
+    background: root.fill;
     clip: true;
     if root.picture.width > 0: Image { width: 100%; height: 100%; source: root.picture; image-fit: cover; }
-    if root.picture.width == 0: Words { text: root.letters; style: Type.sized(Type.subheading, App.part); }
+    if root.picture.width == 0: Words { text: root.letters; style: Type.sized(root.style, App.part); }
 }
 
 component Named inherits HorizontalLayout {
@@ -447,6 +452,15 @@ component WayIn inherits Button {
     clicked => { Way.go(); }
 }
 
+// A button of the folded column that isn't one of my controls.
+component Short inherits RoundButton {
+    size: RoomSizes.short;
+    icon-size: Sizes.rail-icon;
+    icon-line: Sizes.icon-line-bar;
+    border-radius: RoomSizes.short-corner * App.part;
+    hint-at: HintAt.right;
+}
+
 export component PeopleColumn inherits Rectangle {
     in property <string> name;
     in property <string> letters;
@@ -460,6 +474,8 @@ export component PeopleColumn inherits Rectangle {
     private property <bool> folded: Watching.folded;
     private property <length> side: (root.folded ? Space.snug : RoomSizes.column-side) * root.part;
     private property <color> tone: UnderLight.tone(root.picture);
+    private property <length> short-corner: RoomSizes.short-corner * root.part;
+    private property <bool> among: !Watching.looks && !Watching.me-live;
     // I only look, and wait for nothing.
     private property <bool> snoops: Watching.stand == RoomStand.out || Watching.stand == RoomStand.full;
     private property <string> way-in: Way.says;
@@ -498,7 +514,7 @@ export component PeopleColumn inherits Rectangle {
         padding-left: root.side;
         padding-right: root.side;
         padding-top: (root.folded ? Sizes.rail-top : RoomSizes.column-side) * root.part;
-        padding-bottom: RoomSizes.column-side * root.part;
+        padding-bottom: (root.folded ? Sizes.rail-foot : RoomSizes.column-side) * root.part;
 
         if !root.folded: Rectangle {
             height: (RoomSizes.top - RoomSizes.column-side + Space.snug) * root.part;
@@ -573,8 +589,11 @@ export component PeopleColumn inherits Rectangle {
                     }
                     letters: root.letters;
                     picture: root.picture;
-                    size: RoomSizes.room-folded;
-                    corner: RoomSizes.room-folded-corner;
+                    // The same square as in the bar beside it.
+                    size: Sizes.rail-room;
+                    corner: Sizes.rail-room-corner;
+                    fill: Colours.raised-shades.rest;
+                    style: Type.rail-room;
                     accessible-role: button;
                     accessible-label: @tr("Show the names");
                     accessible-action-default => { open-press.act(); }
@@ -627,10 +646,15 @@ export component PeopleColumn inherits Rectangle {
                         }
                     }
                     for person[index] in Watching.others: PersonRow { person: person; folded: root.folded; nth: index + Watching.live.length; }
+                    // I'm one of them. Live, I'm among those who are.
+                    if root.folded && root.among: Rectangle {
+                        height: RoomSizes.person-folded * root.part;
+                        Me { y: (parent.height - self.height) / 2; width: 100%; folded: true; sign-out => { root.sign-out(); } }
+                    }
                     if root.folded && root.may-invite: HorizontalLayout {
                         alignment: center;
                         padding-top: Space.tiny * root.part;
-                        RoundButton { size: RoomSizes.face; edge: true; icon: Icons.invite; name: @tr("Invite people"); clicked => { root.chosen("invite"); } }
+                        Short { icon: Icons.invite; name: @tr("Invite people"); clicked => { root.chosen("invite"); } }
                     }
                 }
             }
@@ -667,8 +691,8 @@ export component PeopleColumn inherits Rectangle {
         if root.folded: VerticalLayout {
             vertical-stretch: 0;
             padding-top: Space.normal * root.part;
-            spacing: Space.wide * root.part;
-            VerticalLayout {
+            spacing: (Watching.looks ? Space.wide : Sizes.rail-gap) * root.part;
+            if Watching.looks: VerticalLayout {
                 padding-bottom: RoomSizes.speaks-out * root.part;
                 Me { folded: true; dim: root.snoops; sign-out => { root.sign-out(); } }
             }
@@ -676,14 +700,13 @@ export component PeopleColumn inherits Rectangle {
                 alignment: center;
                 RoundButton { size: RoomSizes.control; edge: true; icon: root.snoops ? Icons.join : Watching.stand == RoomStand.offered ? Icons.check : Icons.close; name: root.way-in; off: Watching.trying; clicked => { root.go-in(); } }
             }
-            // One over the other.
-            if !Watching.looks: HorizontalLayout { alignment: center; MicControl { } }
-            if !Watching.looks: HorizontalLayout { alignment: center; HeadphonesControl { } }
-            if !Watching.looks: HorizontalLayout { alignment: center; CameraControl { } }
-            if !Watching.looks: HorizontalLayout { alignment: center; ShareControl { } }
+            // One over the other, with no circles: those are faces.
+            if !Watching.looks: HorizontalLayout { alignment: center; MicControl { size: RoomSizes.short; icon-size: Sizes.rail-icon; icon-line: Sizes.icon-line-bar; border-radius: root.short-corner; edge: false; hint-at: HintAt.right; } }
+            if !Watching.looks: HorizontalLayout { alignment: center; HeadphonesControl { size: RoomSizes.short; icon-size: Sizes.rail-icon; icon-line: Sizes.icon-line-bar; border-radius: root.short-corner; edge: false; hint-at: HintAt.right; } }
+            if !Watching.looks: HorizontalLayout { alignment: center; SendControl { size: RoomSizes.short; icon-size: Sizes.rail-icon; icon-line: Sizes.icon-line-bar; border-radius: root.short-corner; } }
             if !Watching.looks: HorizontalLayout {
                 alignment: center;
-                RoundButton { size: RoomSizes.control; bad: true; icon: Icons.exit; icon-size: Sizes.icon-exit; name: @tr("Exit room"); clicked => { Watching.go-out(); } }
+                Short { bad: true; icon: Icons.exit; name: @tr("Exit room"); clicked => { Watching.go-out(); } }
             }
         }
     }

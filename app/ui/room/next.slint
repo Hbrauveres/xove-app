@@ -17,7 +17,7 @@ export component NextPlaces inherits Rectangle {
     animate opacity { duration: root.on ? RoomSizes.next-takes : Watching.next-cut ? 0ms : Motion.leave; easing: ease-out; }
     visible: self.opacity > 0;
     for stream[index] in Watching.next: Rectangle {
-        private property <TileAt> at: Watching.next-tile(index, root.space.width, root.space.height, RoomSizes.tiles-gap * App.part, root.space.clear-wide, root.space.clear-tall, Watching.next-turn);
+        private property <TileAt> at: Watching.next-tile(index, root.space.width, root.space.height, RoomSizes.tiles-gap * App.part, Watching.next-turn);
         x: self.at.x;
         y: self.at.y;
         width: self.at.width;
@@ -66,7 +66,7 @@ export component MineMark inherits Rectangle {
         animate background { duration: Motion.touch; }
         transform-scale: press.scale;
         for stream[index] in Watching.next: Rectangle {
-            private property <TileAt> at: Watching.next-tile(index, root.space.width, root.space.height, RoomSizes.tiles-gap * App.part, root.space.clear-wide, root.space.clear-tall, Watching.next-turn);
+            private property <TileAt> at: Watching.next-tile(index, root.space.width, root.space.height, RoomSizes.tiles-gap * App.part, Watching.next-turn);
             private property <bool> lit: index == root.place || index == root.behind;
             x: RoomSizes.mark-side * root.part + self.at.x * root.across + root.gap / 2;
             y: RoomSizes.mark-side * root.part + self.at.y * root.down + root.gap / 2;

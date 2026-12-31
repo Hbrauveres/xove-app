@@ -614,6 +614,10 @@ export component Home inherits Rectangle {
     in property <string> problem;
     // Something else is in its place, on the same background.
     in property <bool> away;
+    // How much of its foot is taken. The rooms end over that, and all of them can still be reached.
+    in property <length> taken;
+    // How wide the rooms are.
+    out property <length> rooms-wide: root.wide;
     callback enter(code: string);
     callback create();
     callback enter-code();
@@ -729,7 +733,7 @@ export component Home inherits Rectangle {
         x: 0;
         y: Sizes.home-top * root.part;
         width: root.wide;
-        height: parent.height - self.y;
+        height: parent.height - self.y - root.taken;
         fades: Sizes.page-fades * root.part;
         Rectangle {
             height: root.tall + Sizes.page-side * root.part;
