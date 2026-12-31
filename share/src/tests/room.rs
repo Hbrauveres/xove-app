@@ -7,6 +7,7 @@ use crate::{
     sources::Source,
     testing::{
         friend::{Video, join, next},
+        pressed,
         seen::Seen,
         window::TestWindow,
     },
@@ -70,7 +71,7 @@ fn sharp720() -> Choice {
 async fn a_window_reaches_who_watches_and_nothing_is_made_for_nobody() {
     let window = TestWindow::open(WINDOW.0 as i32, WINDOW.1 as i32);
     let (me, mut friend) = (join("ME", "A").await, join("FRIEND", "A").await);
-    let share = Share::start(window.source(), Choice::default(), Limits::default())
+    let share = Share::start(&pressed(window.source()), Choice::default(), Limits::default())
         .await
         .unwrap();
     let known = share.publish(&me.room).await.unwrap();
@@ -118,7 +119,7 @@ async fn a_window_reaches_who_watches_and_nothing_is_made_for_nobody() {
 async fn who_starts_to_look_a_moment_late_sees_it_too() {
     let window = TestWindow::open(WINDOW.0 as i32, WINDOW.1 as i32);
     let (me, mut friend) = (join("ME", "F").await, join("FRIEND", "F").await);
-    let share = Share::start(window.source(), Choice::default(), Limits::default())
+    let share = Share::start(&pressed(window.source()), Choice::default(), Limits::default())
         .await
         .unwrap();
     share.publish(&me.room).await.unwrap();
@@ -146,7 +147,7 @@ async fn who_starts_to_look_a_moment_late_sees_it_too() {
 async fn everything_changes_without_the_track_changing() {
     let window = TestWindow::open(WINDOW.0 as i32, WINDOW.1 as i32);
     let (me, mut friend) = (join("ME", "B").await, join("FRIEND", "B").await);
-    let share = Share::start(window.source(), sharp720(), Limits::default())
+    let share = Share::start(&pressed(window.source()), sharp720(), Limits::default())
         .await
         .unwrap();
     let known = share.publish(&me.room).await.unwrap();
@@ -161,7 +162,7 @@ async fn everything_changes_without_the_track_changing() {
 
     // Another window, of another shape.
     let mut other = TestWindow::open(300, 300);
-    share.show(other.source()).await.unwrap();
+    share.show(&pressed(other.source())).await.unwrap();
     let end = Instant::now() + Duration::from_secs(5);
     loop {
         let seen = next(&mut video).await;
@@ -203,7 +204,7 @@ async fn everything_changes_without_the_track_changing() {
 async fn when_one_way_stops_the_next_goes_on_in_the_same_track() {
     let window = TestWindow::open(WINDOW.0 as i32, WINDOW.1 as i32);
     let (me, mut friend) = (join("ME", "C").await, join("FRIEND", "C").await);
-    let share = Share::start(window.source(), Choice::default(), Limits::default())
+    let share = Share::start(&pressed(window.source()), Choice::default(), Limits::default())
         .await
         .unwrap();
     share.publish(&me.room).await.unwrap();
@@ -243,7 +244,7 @@ async fn when_one_way_stops_the_next_goes_on_in_the_same_track() {
 async fn a_card_that_is_reset_goes_on_in_the_same_track_and_the_same_way() {
     let window = TestWindow::open(WINDOW.0 as i32, WINDOW.1 as i32);
     let (me, mut friend) = (join("ME", "H").await, join("FRIEND", "H").await);
-    let share = Share::start(window.source(), Choice::default(), Limits::default())
+    let share = Share::start(&pressed(window.source()), Choice::default(), Limits::default())
         .await
         .unwrap();
     let known = share.publish(&me.room).await.unwrap();
@@ -297,7 +298,7 @@ async fn a_minimised_window_and_another_choice_outlive_the_card() {
         panic!()
     };
     let (me, mut friend) = (join("ME", "H").await, join("FRIEND", "H").await);
-    let share = Share::start(window.source(), Choice::default(), Limits::default())
+    let share = Share::start(&pressed(window.source()), Choice::default(), Limits::default())
         .await
         .unwrap();
     share.publish(&me.room).await.unwrap();
@@ -327,7 +328,7 @@ async fn a_minimised_window_and_another_choice_outlive_the_card() {
 
     // Something else is chosen just when the card goes.
     lose();
-    share.show(other.source()).await.unwrap();
+    share.show(&pressed(other.source())).await.unwrap();
     assert_eq!(share.source(), other.source());
     let begin = Instant::now();
     while begin.elapsed() < Duration::from_millis(1500) {
@@ -343,7 +344,7 @@ async fn the_hardest_picture_stays_within_the_limit() {
     let window = TestWindow::open(640, 360);
     window.be_busy(16);
     let (me, mut friend) = (join("ME", "D").await, join("FRIEND", "D").await);
-    let share = Share::start(window.source(), Choice::default(), Limits::default())
+    let share = Share::start(&pressed(window.source()), Choice::default(), Limits::default())
         .await
         .unwrap();
     share.publish(&me.room).await.unwrap();
@@ -401,7 +402,7 @@ async fn my_own_picture_takes_little_from_what_is_sent() {
 
     let window = TestWindow::open(WINDOW.0 as i32, WINDOW.1 as i32);
     let (me, mut friend) = (join("ME", "G").await, join("FRIEND", "G").await);
-    let share = Share::start(window.source(), Choice::default(), Limits::default())
+    let share = Share::start(&pressed(window.source()), Choice::default(), Limits::default())
         .await
         .unwrap();
     share.publish(&me.room).await.unwrap();

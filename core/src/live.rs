@@ -226,6 +226,8 @@ fn start_with<S: Server>(server: S, chance: Chance) -> (Core, impl Future<Output
         app: BASE64_URL_SAFE_NO_PAD.encode(random).into(),
         number: 0,
         moved: None,
+        started: 0,
+        restarted: false,
         by_another: false,
         seen: 0,
         now: Now::default(),
@@ -277,6 +279,10 @@ struct Follower<S> {
     moved: Option<u64>,
     /// Another Xovê of mine made that move.
     by_another: bool,
+    /// When the API said it started. After a restart it knows no seat of mine, and that's none lost.
+    started: u64,
+    /// It restarted, and hasn't given my seat back yet.
+    restarted: bool,
     /// The newest move I heard of, also when only a refusal said it. Going in, that's enough to count as newer.
     seen: u64,
     now: Now,
@@ -895,6 +901,13 @@ impl<S: Server> Follower<S> {
         let newer = elsewhere && news;
         // A call from here did it, after I gave up on it: no newer one had reached the API.
         let late = news && !elsewhere;
+        if self.stands == Stands::Mine {
+            self.restarted = false;
+        }
+        if started != 0 {
+            self.restarted |= self.started != 0 && self.started != started;
+            self.started = started;
+        }
         if first {
             // The API can be another one now, or from before the marks.
             self.moved = moved.map(|moved| moved.max(started));
@@ -999,7 +1012,10 @@ impl<S: Server> Follower<S> {
                 return;
             }
             if self.asking() && was.seated_in().is_some() && now.at != now.wants {
-                // The seat shows as mine until the API answers, so the video stays.
+                // The seat shows as mine until the API answers, so the video stays. What was pressed in it doesn't.
+                if !self.restarted {
+                    self.now.stay.is_lost();
+                }
                 (now.at, now.seat, now.room) = (was.at, was.seat, was.room);
             }
         }
@@ -1285,7 +1301,11 @@ impl<S: Server> Follower<S> {
 
     /// Whoever looks hears of it only when something is different.
     fn change(&mut self, change: impl FnOnce(&mut Now)) {
+        // A new start forgets everything but this: what was pressed before it is over.
+        let stay = self.now.stay.clone();
         change(&mut self.now);
+        self.now.stay = stay;
+        self.now.follow_stay();
         self.now.before = self.back.as_ref().map(|back| back.room.clone());
         self.now.unconfirmed = self.asking() && self.now.seated_in().is_some();
         self.tell.send_if_modified(|now| {
@@ -1317,6 +1337,7 @@ pub(crate) mod tests {
     use crate::{
         event::{Snapshot, Tell},
         now::Opening,
+        press::Stay,
     };
     use bytes::Bytes;
     use std::{collections::VecDeque, sync::Mutex};
@@ -1597,6 +1618,14 @@ pub(crate) mod tests {
         Some((&problem.room, &problem.why))
     }
 
+    /// All of it but the stay, which counts on.
+    fn known(core: &Core) -> Now {
+        Now {
+            stay: Stay::default(),
+            ..core.now().borrow().clone()
+        }
+    }
+
     fn link(core: &Core) -> Link {
         core.now().borrow().link
     }
@@ -1633,7 +1662,7 @@ pub(crate) mod tests {
             }
             let (core, _work) = following(&api);
             pass(300).await;
-            assert_eq!(*core.now().borrow(), Now::signed_out(true));
+            assert_eq!(known(&core), Now::signed_out(true));
             assert_eq!(api.when(""), vec![0; if at_stream { 2 } else { 1 }]);
             core.enter(SOFA.into());
             pass(300).await;
@@ -1734,7 +1763,7 @@ pub(crate) mod tests {
                 drop(line);
             }
             pass(300).await;
-            assert_eq!(*core.now().borrow(), Now::signed_out(true));
+            assert_eq!(known(&core), Now::signed_out(true));
             assert_eq!(api.asked("me").len(), if asking { 1 } else { 2 });
         }
     }
@@ -2026,7 +2055,7 @@ pub(crate) mod tests {
             }
             core.session_ended();
             pass(300).await;
-            assert_eq!(*core.now().borrow(), Now::signed_out(true));
+            assert_eq!(known(&core), Now::signed_out(true));
             assert_eq!(api.asked("me").len(), 1);
         }
     }
@@ -3095,6 +3124,111 @@ pub(crate) mod tests {
         assert!(now.seated_in().is_some() && !now.unconfirmed);
     }
 
+    /// What I capture belongs to one stay, and whoever holds it may look late: only the last news is there then.
+    #[tokio::test(start_paused = true)]
+    async fn a_stay_lasts_through_a_cut_and_a_new_role_and_ends_with_the_seat_or_the_person() {
+        for (what, lasts) in [
+            ("nothing", true),
+            ("a cut", true),
+            ("another role", true),
+            ("another name", true),
+            ("out and in", false),
+            ("another room and back", false),
+            ("taken out and in", false),
+            ("signed in again", false),
+        ] {
+            let api = MadeUp::new();
+            let (core, line) = on_the_sofa(&api).await;
+            let before = core.now().borrow().stay.clone();
+            let mut back = None;
+            (0..3).for_each(|_| api.will_seat(Ok(Seat::In)));
+            match what {
+                "a cut" => {
+                    back = Some(api.will_connect());
+                    drop(line);
+                    pass(2).await;
+                }
+                "another role" => say(
+                    &line,
+                    "room.updated",
+                    r#"{"room":{"code":"SOFA","name":"SOFA","picture":null,"role":"MODERATOR"}}"#,
+                ),
+                "another name" => say(
+                    &line,
+                    "person.changed",
+                    r#"{"code":"AAAAAAAA","name":"Bia","picture":null}"#,
+                ),
+                "out and in" => {
+                    core.go_out(SOFA.into());
+                    core.enter(SOFA.into());
+                }
+                "another room and back" => {
+                    core.enter(GAMES.into());
+                    core.enter(SOFA.into());
+                }
+                "taken out and in" => {
+                    pass(5).await;
+                    seat(&line, SOFA, r#""status":"out""#);
+                    pass(5).await;
+                    core.enter(SOFA.into());
+                }
+                "signed in again" => {
+                    back = Some(api.will_connect());
+                    core.signed_in().await;
+                    core.enter(SOFA.into());
+                }
+                _ => {}
+            }
+            if let Some(line) = &back {
+                picture(line, 1, IN);
+            }
+            pass(5).await;
+            let now = core.now().borrow().clone();
+            assert_eq!(now.seated_in().map(String::as_str), Some(SOFA), "{what}");
+            assert_eq!(now.stay == before, lasts, "{what}");
+        }
+    }
+
+    /// It shows as mine all along, so only the stay tells.
+    #[tokio::test(start_paused = true)]
+    async fn a_seat_the_api_took_ends_the_stay_and_one_it_forgot_by_restarting_doesnt() {
+        for (what, lasts) in [
+            ("it restarted", true),
+            ("it ran out during a cut", false),
+            ("it ran out", false),
+        ] {
+            let api = MadeUp::new();
+            let (core, line) = on_the_sofa_at_20(&api).await;
+            let before = core.now().borrow().stay.clone();
+            let me = mine(&api);
+            api.takes(Duration::from_secs(5));
+            api.will_say([Done::Yes((), Some(120))]);
+            api.will_seat(Ok(Seat::In));
+            let back = api.will_connect();
+            if what == "it ran out" {
+                seat(&line, SOFA, &format!(r#""status":"out","moved":20,"by":"{me}""#));
+            } else {
+                drop(line);
+                let (moved, started) = if lasts { (0, 100) } else { (20, 5) };
+                picture_of(&back, 0, None, IN, Some((moved, started, "")));
+            }
+            pass(2).await;
+            let now = core.now().borrow().clone();
+            assert!(
+                now.unconfirmed && now.seated_in().is_some(),
+                "{what}: not answered yet"
+            );
+            assert_eq!(now.stay == before, lasts, "{what}");
+            pass(10).await;
+            let now = core.now().borrow().clone();
+            assert!(
+                !now.unconfirmed && now.seated_in().is_some(),
+                "{what}: given back"
+            );
+            assert_eq!(now.stay == before, lasts, "{what}, and given back");
+        }
+    }
+
     #[tokio::test(start_paused = true)]
     async fn back_to_the_first_at_once_whatever_the_old_news_say() {
         let api = MadeUp::new();
@@ -3294,7 +3428,7 @@ pub(crate) mod tests {
             core.settled().await;
             assert_eq!(api.asked("sign out").len(), 1, "{moment}");
             pass(100).await;
-            assert_eq!(*core.now().borrow(), Now::signed_out(false), "{moment}");
+            assert_eq!(known(&core), Now::signed_out(false), "{moment}");
             assert_eq!(api.asked("sign out").len(), 1);
             assert_eq!(api.when("").last(), Some(&0), "{moment}: nothing after it");
         }
@@ -3357,7 +3491,7 @@ pub(crate) mod tests {
         api.will_say_who(Err(Problem::SignedOut));
         let (core, _work) = following(&api);
         pass(0).await;
-        assert_eq!(*core.now().borrow(), Now::signed_out(false));
+        assert_eq!(known(&core), Now::signed_out(false));
 
         // Nor when the API's no brings a session of nobody.
         let api = MadeUp::new();
@@ -3367,7 +3501,7 @@ pub(crate) mod tests {
         api.will_say_who(Err(Problem::SignedOut));
         let (core, _work) = following(&api);
         pass(0).await;
-        assert_eq!(*core.now().borrow(), Now::signed_out(false));
+        assert_eq!(known(&core), Now::signed_out(false));
         assert_eq!(api.session(), None);
     }
 

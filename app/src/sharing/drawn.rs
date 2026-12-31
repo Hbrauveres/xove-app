@@ -14,7 +14,10 @@ use xove_core::{
     sharing::Limits,
     view::Which,
 };
-use xove_share::{Share, testing::window::TestWindow};
+use xove_share::{
+    Share,
+    testing::{pressed, window::TestWindow},
+};
 
 async fn wait(millis: u64) {
     let (tell, told) = tokio::sync::oneshot::channel();
@@ -92,7 +95,7 @@ fn now(streams: &str) -> Now {
 
 /// My screen on the stage is the test's own small window, really captured.
 async fn share_mine(window: &TestWindow, feeds: &Feeds) -> Share {
-    let share = Share::start(window.source(), Choice::default(), Limits::default())
+    let share = Share::start(&pressed(window.source()), Choice::default(), Limits::default())
         .await
         .unwrap();
     feeds.mine_is(Some(Which::new("HUGO", Kind::Screen)));

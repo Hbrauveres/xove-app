@@ -4,3 +4,20 @@ pub mod decode;
 pub mod friend;
 pub mod seen;
 pub mod window;
+
+use crate::{Looking, Shown, Source};
+use xove_core::{
+    press::{Gate, Press, Stay},
+    sound::Sound,
+};
+
+/// As if the person had pressed Share on it, without its sound.
+pub fn pressed(source: Source) -> Press<Shown> {
+    let sound = Sound { on: false };
+    Gate::of_a_test().press(Shown { source, sound }, &Stay::default())
+}
+
+/// As if they had opened the picker.
+pub fn looking() -> Press<Looking> {
+    Gate::of_a_test().press(Looking, &Stay::default())
+}

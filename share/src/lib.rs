@@ -32,10 +32,21 @@ use std::{
     time::Instant,
 };
 use xove_core::{
+    press::Press,
     recording::Heard,
     sharing::{Choice, Connection, Ended, Limits, Making, Note, Report},
     sound::Sound,
 };
+
+/// What a press on Share is for: this, with its sound or without it.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Shown {
+    pub source: Source,
+    pub sound: Sound,
+}
+
+/// What a press that opens the picker is for: small pictures of what's there, which stay on this PC.
+pub struct Looking;
 
 /// My screen, while it's shared. Letting go of it stops everything.
 ///
@@ -52,12 +63,18 @@ pub struct Share {
 
 impl Share {
     /// Begins to capture. Nobody gets it before `publish`.
-    pub async fn start(source: Source, choice: Choice, limits: Limits) -> Result<Self> {
-        Self::start_as(source, choice, limits, Making::default()).await
+    pub async fn start(press: &Press<Shown>, choice: Choice, limits: Limits) -> Result<Self> {
+        Self::start_as(press, choice, limits, Making::default()).await
     }
 
     /// The same, from a way of encoding on.
-    pub async fn start_as(source: Source, choice: Choice, limits: Limits, making: Making) -> Result<Self> {
+    pub async fn start_as(
+        press: &Press<Shown>,
+        choice: Choice,
+        limits: Limits,
+        making: Making,
+    ) -> Result<Self> {
+        let source = press.what().source;
         let (main, low) = (Line::new(Which::Main, limits), Line::new(Which::Low, limits));
         let capture =
             tokio::task::spawn_blocking(move || Capture::start(Arc::new(Card::open()?), source)).await??;
@@ -109,13 +126,13 @@ impl Share {
         self.connection(room).context("it isn't in the room")
     }
 
-    /// Whether the sound of what's shared now goes with it. Only for a press of the person's own on Share: it's the one thing
-    /// that begins to record, and after a failure nothing else does so again. It never waits. Once it's in a room,
+    /// Whether the sound of what's shared now goes with it. It's the one thing that begins to record, and after a failure
+    /// nothing else does so again. It never waits. Once it's in a room,
     /// `publish_sound` puts the sound there or takes it out.
-    pub fn hear(&self, sound: Sound) {
+    pub fn hear(&self, press: &Press<Shown>) {
         let source = self.source();
         let mut hearing = lock(&self.hearing);
-        if sound.on {
+        if press.what().sound.on {
             hearing
                 .get_or_insert_with(|| Hearing::new(&self.common))
                 .record(source);
@@ -207,8 +224,8 @@ impl Share {
     }
 
     /// Another window or screen, in the same tracks. When it can't be captured, the one before stays.
-    pub async fn show(&self, source: Source) -> Result<()> {
-        let common = self.common.clone();
+    pub async fn show(&self, press: &Press<Shown>) -> Result<()> {
+        let (common, source) = (self.common.clone(), press.what().source);
         tokio::task::spawn_blocking(move || common.show(source)).await?
     }
 

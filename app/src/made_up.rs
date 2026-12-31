@@ -37,6 +37,9 @@ impl Answer {
     }
 }
 
+/// An answer that ends in this stays open until the caller goes, as the API's events do. To them it's only a comment.
+pub const STAYS: &str = ": stays\n\n";
+
 /// `answer` hears each call by its method and path. What was changed is written down in order.
 pub fn api(answer: impl Fn(&str) -> Answer + Send + Sync + 'static) -> (Api, Arc<Mutex<Vec<Asked>>>) {
     let door = TcpListener::bind("127.0.0.1:0").unwrap();
@@ -79,13 +82,17 @@ fn serve(mut caller: TcpStream, answer: &dyn Fn(&str) -> Answer, noted: &Mutex<V
         let body = String::from_utf8_lossy(&whole[head..]).into_owned();
         noted.lock().unwrap().push(Asked { what, body });
     }
-    let size = body.len();
-    write!(
-        caller,
-        "HTTP/1.1 {status} -\r\nContent-Length: {size}\r\nConnection: close\r\n\r\n"
-    )
-    .ok()?;
-    caller.write_all(&body).ok()
+    let stays = body.ends_with(STAYS.as_bytes());
+    let size = if stays {
+        String::new()
+    } else {
+        format!("Content-Length: {}\r\n", body.len())
+    };
+    write!(caller, "HTTP/1.1 {status} -\r\n{size}Connection: close\r\n\r\n").ok()?;
+    caller.write_all(&body).ok()?;
+    // Nothing more is said on it: this ends when the caller goes.
+    while stays && caller.read(&mut part).ok()? > 0 {}
+    Some(())
 }
 
 /// Waits, with the window alive. When it never comes, it says who waited.
@@ -153,5 +160,6 @@ with_the_window_alive! {
     a_link_shows_its_room_and_waits_for_a_press in gate::tests;
     whoever_asks_is_answered_from_home in gate::tests;
     people_are_invited_and_answered in gate::tests;
+    no_door_from_outside_starts_a_share in sharing::doors;
     what_cannot_be_undone_asks_first_and_a_no_is_always_said in room_settings::tests;
 }
