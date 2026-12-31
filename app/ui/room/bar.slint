@@ -224,7 +224,7 @@ export component RoomBar inherits Rectangle {
             off: MyCamera.off;
             why: MyCamera.why;
             clicked => { cameras.ask(); }
-            cameras := CameraMenu { opens-at: OpensAt.above; gap: Space.wide * root.part; }
+            cameras := CameraMenu { opens-at: OpensAt.above; gap: Space.wide * root.part; chosen(id) => { MyCamera.choose-camera(id); } }
         }
         share := ShareControl { x: root.side + root.to-second; opacity: root.sent * (self.off ? Sizes.off : 1); waits: root.waits; size: root.size / root.part; icon-size: root.icon / root.part; edge: false; }
     }

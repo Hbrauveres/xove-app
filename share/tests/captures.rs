@@ -31,11 +31,15 @@ const HERE: [&str; 3] = [
 ];
 
 fn look(folder: &Path, seen: &mut dyn FnMut(&Path, &str)) {
+    look_for(folder, "rs", seen);
+}
+
+fn look_for(folder: &Path, what: &str, seen: &mut dyn FnMut(&Path, &str)) {
     for one in fs::read_dir(folder).unwrap() {
         let path = one.unwrap().path();
         if path.is_dir() {
-            look(&path, seen);
-        } else if path.extension().is_some_and(|kind| kind == "rs") {
+            look_for(&path, what, seen);
+        } else if path.extension().is_some_and(|kind| kind == what) {
             seen(&path, &fs::read_to_string(&path).unwrap());
         }
     }
@@ -89,10 +93,11 @@ fn a_camera_is_opened_only_with_what_a_press_gives() {
 /// The window hears a press as one of these. The program calling one itself would be a press that nobody made.
 #[test]
 fn only_the_window_presses() {
-    const PRESSES: [&str; 10] = [
+    const PRESSES: [&str; 11] = [
         "invoke_turn_on(",
         "invoke_press_camera(",
         "invoke_choose_camera(",
+        "invoke_start_with(",
         "invoke_share(",
         "invoke_opened(",
         "invoke_choose(",
@@ -124,6 +129,75 @@ fn only_the_window_presses() {
     });
     found.retain(|one| !HERE.contains(&one.as_str()));
     assert!(found.is_empty(), "{found:#?}");
+}
+
+/// In the window's own files what starts one of them is under a press: a button, a row of a menu, or the way on of a
+/// question. Nothing that opens, comes, moves or runs by the clock does it.
+#[test]
+fn only_a_button_or_a_row_starts_one_in_the_window() {
+    const STARTS: [&str; 11] = [
+        "MyCamera.turn-on(",
+        "MyCamera.press-camera(",
+        "MyCamera.start-with(",
+        "MyCamera.choose-camera(",
+        "self.turn-on(",
+        "Voice.speak(",
+        "Voice.use-microphone(",
+        "Sharing.choose(",
+        "Sharing.share(",
+        ".press-camera(",
+        ".turn-on(",
+    ];
+    const PRESSED: [&str; 3] = ["clicked", "chosen(id)", "confirmed"];
+    let top = Path::new(env!("CARGO_MANIFEST_DIR")).parent().unwrap();
+    let (mut found, mut seen) = (Vec::new(), 0);
+    look_for(&top.join("app/ui"), "slint", &mut |path, code| {
+        for (at, line) in starts_of(code, &STARTS) {
+            seen += 1;
+            // What it's in, from the inside out, up to the first handler or function.
+            let mut depth = 0;
+            let mut held = None;
+            for (back, letter) in code[..at].char_indices().rev() {
+                match letter {
+                    '}' => depth += 1,
+                    '{' if depth > 0 => depth -= 1,
+                    '{' => {
+                        let before = code[..back].trim_end();
+                        let words = before.rsplit(['\n', '{', ';', '}']).next().unwrap().trim();
+                        if let Some(handler) = words.strip_suffix("=>") {
+                            held = Some(handler.trim().to_owned());
+                            break;
+                        }
+                        if words.contains("function ") {
+                            held = Some(words.to_owned());
+                            break;
+                        }
+                    }
+                    _ => {}
+                }
+            }
+            let held = held.unwrap_or_default();
+            let the_one_rule = held.contains("function press-camera()");
+            if !PRESSED.contains(&held.as_str()) && !the_one_rule {
+                found.push(format!("{}: {line} in {held:?}", path.display()));
+            }
+        }
+    });
+    assert!(seen > 10, "it reads the window's files: {seen}");
+    assert!(found.is_empty(), "{found:#?}");
+}
+
+/// Where each of these is, once, with its line.
+fn starts_of<'a>(code: &'a str, what: &[&str]) -> Vec<(usize, &'a str)> {
+    let mut at = 0;
+    let mut all = Vec::new();
+    for line in code.split_inclusive('\n') {
+        if let Some(first) = what.iter().filter_map(|one| line.find(one)).min() {
+            all.push((at + first, line.trim()));
+        }
+        at += line.len();
+    }
+    all
 }
 
 /// What plays a room is only for hearing. A newer copy of LiveKit's library has to be changed again.

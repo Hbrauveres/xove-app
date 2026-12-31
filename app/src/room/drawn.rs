@@ -5,13 +5,13 @@ use super::{
     *,
 };
 use crate::{
-    App, MarkMood, Place, Showing, Squares,
+    App, HomePart, HomePlan, HomeSpot, MarkMood, Place, Showing, Squares, ToastKind, Toasts,
     card::tests as cards,
     made_up,
     rooms::tests::press,
     streams::{
         Feeds,
-        feed::tests::{play, unknown},
+        feed::tests::{coloured, play, unknown},
     },
 };
 use slint::{
@@ -137,7 +137,11 @@ fn pictures_of_the_room() {
         .iter()
         .enumerate()
         {
-            let Some(videos) = &videos else { break };
+            // With no videos, a small one of colours.
+            let Some(videos) = &videos else {
+                coloured(&feeds, &super::which(which).unwrap());
+                continue;
+            };
             // There are six videos: from the seventh on, each plays another one's.
             let video = [1, 2, 3, 4, 5, 6, 5, 3, 4, 1, 2][at];
             let whole = std::fs::read(videos.join(format!("{video}.h264"))).unwrap();
@@ -162,6 +166,26 @@ fn pictures_of_the_room() {
                 // Not for the picture: how evenly it goes away and back.
                 "leaves-900",
                 "comes-1200",
+                // The room's bar, everywhere it goes.
+                "bar-one",
+                "bar-alone",
+                "bar-many-1",
+                "bar-many-2",
+                "bar-many-3",
+                "bar-more",
+                "bar-mics",
+                "bar-glide-120",
+                "bar-glide-240",
+                "bar-glide-400",
+                "bar-folded",
+                "bar-folded-menu",
+                "bar-home",
+                "bar-home-long",
+                "bar-home-rooms",
+                "bar-home-end",
+                "bar-home-toast",
+                "bar-settings",
+                "bar-settings-end",
                 "one",
                 "stage",
                 "awake",
@@ -364,7 +388,14 @@ fn pictures_of_the_room() {
                 };
                 let streams = match name {
                     _ if people.len() == all.len() => some.as_str(),
-                    "one" => "BIA screen",
+                    "one" | "bar-alone" | "bar-home" | "bar-home-long" | "bar-home-rooms" | "bar-home-end" => "BIA screen",
+                    "bar-many-1" => "BIA screen,LEO camera,RAFA screen",
+                    "bar-many-2" | "bar-one" | "bar-more" | "bar-mics" | "bar-folded" | "bar-folded-menu" => {
+                        "BIA screen,LEO camera,RAFA screen,GIL screen"
+                    }
+                    "bar-many-3" => "BIA screen,LEO camera,RAFA screen,GIL screen,DAVI camera",
+                    "bar-home-toast" => "BIA screen,LEO camera,RAFA screen,GIL screen",
+                    _ if name.starts_with("bar") => "",
                     "pip-mine" | "away-mine" | "away-screen" => "HUGO screen,LEO camera",
                     _ if away => "BIA screen,LEO camera,BIA camera,RAFA screen",
                     "pip-tall" => "NINA screen,LEO camera",
@@ -387,6 +418,9 @@ fn pictures_of_the_room() {
                     _ => "BIA screen,LEO camera,RAFA screen",
                 };
                 let mut now = now(streams, people);
+                if name.starts_with("bar") {
+                    now.rooms[0].voice = Voices::Everyone;
+                }
                 let bia = Which::new("BIA", Kind::Screen);
                 if let Some(room) = now.room.as_mut().filter(|room| !room.streams.is_empty()) {
                     let some: &[&str] = match name {
@@ -516,6 +550,8 @@ fn pictures_of_the_room() {
                             watching.invoke_undo();
                         }
                     }
+                    _ if name.starts_with("bar-many") => watching.invoke_add("LEO camera".into()),
+                    "bar-folded" | "bar-folded-menu" => watching.invoke_set_folded(true),
                     "mine-back" => watching.invoke_add("NINA screen".into()),
                     "tall" => watching.invoke_pick("NINA screen".into()),
                     "filled" | "filled-lost" => watching.set_filled(true),
@@ -532,6 +568,10 @@ fn pictures_of_the_room() {
                 window.window().dispatch_event(
                     if [
                         "awake",
+                        "bar-one",
+                        "bar-alone",
+                        "bar-more",
+                        "bar-mics",
                         "corner",
                         "corner-away",
                         "filled",
@@ -665,7 +705,73 @@ fn pictures_of_the_room() {
                     }
                     wait(600).await;
                 }
+                let elsewhere = name.starts_with("bar-home") || name.starts_with("bar-settings");
+                if elsewhere {
+                    let mut mine = window.get_open_room();
+                    if name == "bar-home-long" {
+                        mine.name = "Friday games and movies with everyone".into();
+                    }
+                    window.set_mine(mine.clone());
+                    window.set_mine_may_invite(true);
+                    window.set_mine_may_settings(true);
+                    if name.starts_with("bar-home") {
+                        let mut rooms = vec![mine];
+                        let count = if ["bar-home", "bar-home-long"].contains(&name) { 5 } else { 14 };
+                        rooms.extend((1..count).map(|at| crate::RailRoom {
+                            code: format!("ROOM{at}").into(),
+                            name: format!("Room {at}").into(),
+                            letters: "Ro".into(),
+                            people: if at < 4 { 2 } else { 0 },
+                            ..Default::default()
+                        }));
+                        window.set_home_plan(xove_design::home_plan!(rooms, window.get_home_plan().turn + 1));
+                        window.set_rooms(ModelRc::new(VecModel::from(rooms)));
+                        crate::rooms::go_home(&window);
+                    } else {
+                        RoomSettings::get(&window).set_page(SettingsPage::General);
+                        RoomSettings::get(&window).set_name("Sofá da sala".into());
+                        RoomSettings::get(&window).set_saved_name("Sofá".into());
+                    }
+                    wait(1200).await;
+                    if name.ends_with("-end") {
+                        window.window().dispatch_event(WindowEvent::PointerScrolled {
+                            position: slint::LogicalPosition::new(wide * 0.5, tall * 0.5),
+                            delta_x: 0.0,
+                            delta_y: -9000.0,
+                        });
+                    }
+                    if name == "bar-home-toast" {
+                        Toasts::get(&window).set_cards(ModelRc::new(VecModel::from(vec![crate::ToastCard {
+                            id: 1,
+                            text: "Your share didn't start".into(),
+                            kind: ToastKind::Bad,
+                            place: 0,
+                        }])));
+                    }
+                    wait(900).await;
+                }
                 match name {
+                    "bar-more" => press(&window, "Options"),
+                    "bar-mics" => {
+                        let row = |name: &str, on| crate::Entry {
+                            kind: crate::EntryKind::Option,
+                            id: name.into(),
+                            text: name.into(),
+                            on,
+                            ..Default::default()
+                        };
+                        let rows = vec![row("Microphone (HyperX QuadCast S)", true), row("Headset (Bluetooth)", false)];
+                        voice.set_microphones(ModelRc::new(VecModel::from(rows)));
+                        press(&window, "Choose the microphone");
+                        voice.set_listed(voice.get_listed() + 1);
+                    }
+                    "bar-folded-menu" => press(&window, "Share a screen or a camera"),
+                    _ if name.starts_with("bar-glide") => {
+                        let after = name.rsplit('-').next().unwrap().parse().unwrap();
+                        let more = self::now("BIA screen,LEO camera,RAFA screen", people);
+                        inside.show(&window, &more, &Pictures::default());
+                        wait(after).await;
+                    }
                     "ends-near" | "ends-next" | "ends-small" => {
                         let what = match name {
                             "ends-near" => "4 more streams",
@@ -961,6 +1067,7 @@ fn pictures_of_the_room() {
                     wait(900).await;
                 }
                 RoomSettings::get(&window).set_page(SettingsPage::None);
+                Toasts::get(&window).set_cards(ModelRc::default());
                 if ["back", "lift", "over", "ends-drop"].contains(&name) {
                     window.window().dispatch_event(WindowEvent::PointerReleased {
                         position: slint::LogicalPosition::new(0.0, 0.0),

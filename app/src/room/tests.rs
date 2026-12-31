@@ -7,7 +7,7 @@ use crate::{
         feed::tests::{grey, unknown},
     },
 };
-use i_slint_backend_testing::{AccessibleRole, ElementHandle, mock_elapsed_time};
+use i_slint_backend_testing::{AccessibleRole, ElementHandle, ElementQuery, mock_elapsed_time};
 use slint::platform::{PointerEventButton, WindowEvent};
 use std::sync::{Arc, Mutex};
 use xove_core::live;
@@ -51,6 +51,21 @@ pub fn now(streams: &str, others: &[&str]) -> Now {
         .unwrap(),
         ..Now::default()
     }
+}
+
+/// Where a control is, in the window: the one in this piece of it, where two have it.
+pub(crate) fn among(window: &AppWindow, piece: &str, name: &str) -> [f32; 4] {
+    let found = held(window, piece, name).unwrap_or_else(|| panic!("{name} in {piece}"));
+    let (at, size) = (found.absolute_position(), found.size());
+    [at.x, at.y, size.width, size.height]
+}
+
+pub(crate) fn held(window: &AppWindow, piece: &str, name: &str) -> Option<ElementHandle> {
+    let there = ElementQuery::from_root(window).match_inherits(piece).find_all();
+    there.iter().find_map(|piece| {
+        let inside = piece.query_descendants();
+        inside.match_accessible_label(name).find_first()
+    })
 }
 
 fn name(code: &str) -> String {
@@ -693,7 +708,7 @@ fn the_five_controls_fit_at_the_foot_and_the_microphone_says_why_its_off() {
             .window()
             .set_size(slint::LogicalSize::new(size[0], size[1]));
         settle();
-        let row = ["Turn on microphone", "Mute the room", "Exit room"].map(|name| place(&room.window, name));
+        let row = ["Turn on microphone", "Mute the room", "Exit room"].map(|name| among(&room.window, "PeopleColumn", name));
         let level = |one: &[f32; 4]| (one[1] + one[3] / 2.0 - row[0][1] - row[0][3] / 2.0).abs() < 1.0;
         assert!(row.iter().all(level), "{row:?}");
         assert!(
@@ -701,7 +716,7 @@ fn the_five_controls_fit_at_the_foot_and_the_microphone_says_why_its_off() {
             "{row:?}"
         );
         // They're spread over what's left before the way out.
-        let [camera, share] = ["Turn on camera", "Share my screen"].map(|name| place(&room.window, name));
+        let [camera, share] = ["Turn on camera", "Share my screen"].map(|name| among(&room.window, "PeopleColumn", name));
         let gap = |one: &[f32; 4], next: &[f32; 4]| next[0] - one[0] - one[2];
         let apart = [gap(&row[0], &row[1]), gap(&row[1], &camera), gap(&camera, &share)];
         assert!(
@@ -942,7 +957,7 @@ fn one_dropped_on_another_changes_places_with_it_and_nothing_else_does() {
 }
 
 #[test]
-fn those_side_by_side_use_the_foot_and_leave_the_switch_clear() {
+fn those_side_by_side_leave_the_bars_line_clear_and_the_switch_ends_with_them() {
     let room = Watched::new();
     let watching = Watching::get(&room.window);
     let all = [
@@ -962,17 +977,24 @@ fn those_side_by_side_use_the_foot_and_leave_the_switch_clear() {
             watching.invoke_show_many(true);
             settle();
             let switch = place(&room.window, "One stream");
+            let mut ends: f32 = 0.0;
             for index in 0..count {
                 let row = watching.get_big().row_data(index).unwrap();
                 let what = if row.camera { "camera" } else { "screen" };
                 let [x, y, w, h] = place(&room.window, &format!("{}'s {what}", row.name));
                 assert!(w > 100.0 && x + w <= wide + 0.5 && y + h <= tall + 0.5);
                 assert!(
-                    x + w <= switch[0] || y + h <= switch[1],
+                    y + h <= switch[1] - 11.0,
                     "{count} in {wide}: {:?} and {switch:?}",
                     [x, y, w, h]
                 );
+                ends = f32::max(ends, x + w);
             }
+            let [cog, last] = ["Stream settings", "Full screen"].map(|name| among(&room.window, "ViewSwitch", name));
+            let bar = among(&room.window, "RoomBar", "Exit room");
+            let (apart, right) = (cog[0] - bar[0] - bar[2], last[0] + last[2]);
+            assert!(right <= wide && apart > 0.0, "{count} in {wide}: over the bar");
+            assert!((right - ends).abs() < 8.0 || apart < 13.0, "{count} in {wide}: {right}, {ends}, {apart}");
         }
     }
     room.window
@@ -1472,24 +1494,25 @@ fn my_row_opens_my_menu_with_the_names_and_without() {
 }
 
 #[test]
-fn the_switch_keeps_its_place_and_is_level_with_the_small_ones() {
+fn the_switch_keeps_its_height_and_stands_on_the_foot_of_the_small_ones() {
     let room = Watched::new();
     let one = "One stream";
     room.show(&now("BIA screen", &["BIA", "LEO"]));
     let alone = place(&room.window, one);
     room.show(&now("BIA screen,LEO camera", &["BIA", "LEO"]));
-    let middle = |[_, y, _, tall]: [f32; 4]| y + tall / 2.0;
+    let foot = |[_, y, _, tall]: [f32; 4]| y + tall;
     let small = place(&room.window, "Watch Leo's camera");
-    assert!((middle(alone) - middle(small)).abs() < 1.0);
+    let switch = among(&room.window, "RoomPage", "Stream settings");
+    assert!((foot(switch) - foot(small)).abs() < 5.0, "{switch:?} and {small:?}");
     let watching = Watching::get(&room.window);
     for folded in [true, false] {
         watching.invoke_set_folded(folded);
         settle();
-        assert_eq!(place(&room.window, one), alone, "folded: {folded}");
+        assert_eq!(place(&room.window, one)[1..], alone[1..], "folded: {folded}");
     }
     watching.invoke_show_many(true);
     settle();
-    assert_eq!(place(&room.window, one), alone, "with many");
+    assert_eq!(place(&room.window, one)[1..], alone[1..], "with many");
 }
 
 /// The button goes down at one place and up at another.

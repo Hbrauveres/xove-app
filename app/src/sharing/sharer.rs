@@ -13,7 +13,7 @@ use std::{
 use tokio::sync::{mpsc, watch};
 use xove_core::{
     api::{Api, Problem},
-    camera::NoCamera,
+    camera::{NoCamera, SENT},
     look::Cover,
     now::Now,
     press::Press,
@@ -22,7 +22,10 @@ use xove_core::{
     sound::Sound,
     view::Which,
 };
-use xove_share::{Share, Shown, Source, camera::Cameras};
+use xove_share::{
+    Share, Shown, Source,
+    camera::{Cameras, Else},
+};
 
 pub const NOT_STARTED: &str = "Couldn't start sharing your screen.";
 const NOT_CHANGED: &str = "Couldn't change what you share.";
@@ -75,6 +78,8 @@ impl<R> Clone for Joined<R> {
 pub enum Ask {
     /// This, from now on: it starts, or it takes the place of what's shared.
     Share(Press<Shown>, Choice),
+    /// This camera, and whether another one may take its place when it isn't there any more.
+    Film(Press<Shown>, Else),
     Stop,
 }
 
@@ -99,6 +104,8 @@ pub struct Sharer {
     pub kind: Kind,
     /// Those of this PC, or a test's own.
     pub cameras: Arc<dyn Cameras>,
+    /// What the last press for a camera said of another one in its place.
+    pub or: Else,
     pub api: Api,
     pub news: watch::Receiver<Now>,
     pub joined: watch::Receiver<Option<Joined>>,
@@ -181,6 +188,10 @@ impl Sharer {
     async fn does(&mut self, live: Option<Live>, ask: Ask) -> Option<Live> {
         match ask {
             Ask::Share(press, choice) => self.share(live, press, choice).await,
+            Ask::Film(press, or) => {
+                self.or = or;
+                self.share(live, press, SENT).await
+            }
             Ask::Stop => self.stop(live, "asked").await,
         }
     }
@@ -369,7 +380,7 @@ impl Sharer {
 
     /// Turns my camera on. It can take seconds, and going out of the room or a Stop ends that too: then it's closed at once.
     async fn film(&mut self, press: &Press<Shown>, limits: Limits) -> Result<Share, Option<String>> {
-        let (mut news, cameras) = (self.news.clone(), self.cameras.clone());
+        let (mut news, cameras, or) = (self.news.clone(), self.cameras.clone(), self.or);
         let left = async move {
             while press.holds(&news.borrow_and_update().stay) {
                 if news.changed().await.is_err() {
@@ -381,7 +392,7 @@ impl Sharer {
             tokio::select! {
                 biased;
                 () = left => None,
-                filmed = Share::film(press, cameras, limits) => Some(filmed),
+                filmed = Share::film(press, cameras, or, limits) => Some(filmed),
             }
         };
         match self.unless_stopped(opened).await.flatten() {
@@ -760,7 +771,7 @@ mod tests {
     use super::*;
     use crate::made_up::{self, Answer};
     use xove_core::{
-        camera::{CAMERA, SENT},
+        camera::CAMERA,
         now::{Link, Seat},
         press::{Gate, Stay},
         sharing::{MAIN, Quality},
@@ -818,6 +829,7 @@ mod tests {
         let sharer = Sharer {
             kind: Kind::Screen,
             cameras: MadeUp::with(&[]),
+            or: Else::First,
             api,
             news,
             joined,
@@ -1290,7 +1302,7 @@ mod tests {
         let file = folder.path().join("camera.txt");
         let (sharer, mut made, cameras) = camera_sharer(api, news, Log::new(Some(file.clone())));
         let runs = tokio::spawn(sharer.run());
-        let press = |id| Ask::Share(filmed(id, &now.borrow().stay), SENT);
+        let press = |id| Ask::Film(filmed(id, &now.borrow().stay), Else::First);
         let mut friend = join("FRIEND", "L").await;
         let room = Arc::new(join("ME", "L").await.room);
         let code = Some(ROOM.into());
@@ -1308,7 +1320,16 @@ mod tests {
         assert_eq!((asked(&streams), cameras.on()), (0, 0));
         *cameras.refuses.lock().unwrap() = None;
 
-        // One that isn't there any more gives its place to the first.
+        // One that was pointed out is that one or none.
+        let gone = filmed(7, &now.borrow().stay);
+        made.asks.send(Ask::Film(gone, Else::No)).unwrap();
+        assert_eq!(
+            made.said.recv().await,
+            Some(Say::Bad("No camera was found.".into()))
+        );
+        assert_eq!((asked(&streams), cameras.on()), (0, 0));
+
+        // The one of last time, gone since, gives its place to the first.
         made.asks.send(press(7)).unwrap();
         let is_live =
             |id| matches!(*made.stands.borrow(), Stand::Live(Source::Camera(on), ..) if on == CameraId(id));

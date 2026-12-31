@@ -342,7 +342,7 @@ fn two_quick_clicks_at_the_foot_of_one_fill_the_screen_with_it_and_not_with_a_sm
     let mut found = 0;
     for name in ["Leo's screen", "Gil's screen", "Nina's camera"] {
         let [x, y, wide, tall] = place(&room.window, name);
-        if y + tall < 700.0 {
+        if y + tall < 630.0 {
             continue;
         }
         found += 1;

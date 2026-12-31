@@ -37,7 +37,12 @@ export component Button inherits Rectangle {
     in property <Pose> pose;
     out property <bool> has-focus: press.has-focus;
     out property <bool> near: press.pointed || press.ringed;
+    // The mouse alone is on it, and it isn't off.
+    out property <bool> pointed: press.pointed;
     callback clicked();
+    // The keys it adds to Space and Enter.
+    callback key(event: KeyEvent) -> EventResult;
+    key(event) => { reject }
 
     private property <Shades> shades: root.asleep ? Colours.asleep-shades
         : root.kind == ButtonKind.main ? Colours.white-shades
@@ -92,6 +97,7 @@ export component Button inherits Rectangle {
         pose: root.pose;
         corner: root.border-radius;
         done => { root.clicked(); }
+        key(event) => { root.key(event) }
     }
 }
 

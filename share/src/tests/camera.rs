@@ -133,7 +133,7 @@ async fn a_camera_reaches_who_watches_and_can_become_another_one() {
     let cameras = MadeUp::with(&["Desk", "Door"]);
     let (me, mut friend) = (join("ME", "J").await, join("FRIEND", "J").await);
     let limits = Offer::usual(Kind::Camera).limits;
-    let camera = Share::film(&pressed(FIRST), cameras.clone(), limits)
+    let camera = Share::film(&pressed(FIRST), cameras.clone(), Else::First, limits)
         .await
         .unwrap();
     camera.publish(&me.room).await.unwrap();
@@ -178,7 +178,7 @@ async fn a_camera_ends_and_the_screen_beside_it_goes_on() {
     let cameras = MadeUp::with(&["Desk"]);
     let (me, mut friend) = (join("ME", "K").await, join("FRIEND", "K").await);
     let limits = Offer::usual(Kind::Camera).limits;
-    let camera = Share::film(&pressed(FIRST), cameras.clone(), limits)
+    let camera = Share::film(&pressed(FIRST), cameras.clone(), Else::First, limits)
         .await
         .unwrap();
     let screen = Share::start(&pressed(window.source()), Choice::default(), Limits::default())
@@ -204,7 +204,7 @@ async fn a_camera_ends_and_the_screen_beside_it_goes_on() {
 #[ignore = "needs a graphics card"]
 async fn a_camera_that_goes_ends_its_share_and_says_why() {
     let cameras = MadeUp::with(&["Desk"]);
-    let share = Share::film(&pressed(FIRST), cameras.clone(), Limits::default())
+    let share = Share::film(&pressed(FIRST), cameras.clone(), Else::First, Limits::default())
         .await
         .unwrap();
     *lock(&cameras.breaks) = Some(NoCamera::Taken);

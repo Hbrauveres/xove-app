@@ -97,11 +97,12 @@ impl Share {
         Self::begin(capture, None, &lines, asked)
     }
 
-    /// Turns the camera on that was pressed for, or the first there is when that one isn't there any more. Nobody gets it
-    /// before `publish`. Letting go of the answer before it comes turns it off again.
+    /// Turns the camera on that was pressed for. When it isn't there any more `or` says whether another one may take its
+    /// place. Nobody gets it before `publish`. Letting go of the answer before it comes turns it off again.
     pub async fn film(
         press: &Press<Shown>,
         cameras: Arc<dyn Cameras>,
+        or: Else,
         limits: Limits,
     ) -> Result<Self, NoCamera> {
         let wanted = Wanted::default();
@@ -109,7 +110,7 @@ impl Share {
         let failed = |e: anyhow::Error| NoCamera::Failed(format!("{e:#}"));
         let allowed = Allowed::by(press).ok_or_else(|| failed(anyhow!("it wasn't pressed for a camera")))?;
         let opened = tokio::task::spawn_blocking(move || {
-            let eye = Eye::open(allowed, its, Else::First, || !still.load(Ordering::Acquire))?;
+            let eye = Eye::open(allowed, its, or, || !still.load(Ordering::Acquire))?;
             let capture = Card::open().and_then(|card| Capture::of_camera(Arc::new(card), eye));
             capture.map_err(failed)
         });
