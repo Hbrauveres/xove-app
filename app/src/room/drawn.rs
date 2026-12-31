@@ -729,7 +729,7 @@ fn live(api: &Api) -> (Core, impl Future<Output = ()> + use<>) {
 }
 
 /// What the API would tell of this room from outside, with the covers in the folder of the videos.
-fn from_there(room: &Room, videos: &std::path::Path, name: &str) -> String {
+fn from_there(room: &xove_core::room::Room, videos: &std::path::Path, name: &str) -> String {
     let covers = room.streams.iter().enumerate().map(|(at, stream)| {
         let cover = std::fs::read_to_string(videos.join(format!("{}.cover.txt", at + 1))).ok();
         serde_json::json!({
