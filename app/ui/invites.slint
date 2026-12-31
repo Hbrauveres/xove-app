@@ -1,5 +1,5 @@
 // Bringing people into a room: the panel under its name, and the Invites page of its settings.
-import { App, Button, ButtonKind, Colours, CopyButton, Count, Dropdown, Face, ListRow, ListRows, Loading, LongName, Opens, OpensAt, Popover, Problem, RailRoom, Sizes, Space, Type, Words } from "@design";
+import { App, Body, Button, ButtonKind, Colours, CopyButton, Count, Dropdown, Face, Icon, Icons, Keyboard, ListRow, ListRows, Loading, LongName, Motion, Opens, OpensAt, Popover, Press, Problem, RailRoom, Rest, Sizes, Space, TextStyle, Type, Words } from "@design";
 
 export struct InviteRow {
     id: string,
@@ -24,7 +24,9 @@ export struct AskRow {
     tag: string,
     initials: string,
     picture: image,
+    // On one line, and as it was written.
     message: string,
+    whole: string,
     since: string,
     leaves: bool,
 }
@@ -166,6 +168,8 @@ export component NotRead inherits Opens {
 }
 
 component Group inherits VerticalLayout {
+    // The keyboard waits on its name when what it was on is gone.
+    public function rests() { title.focus(); }
     in property <string> name;
     in property <int> number;
     in property <string> none;
@@ -174,7 +178,10 @@ component Group inherits VerticalLayout {
         height: Sizes.field * App.part;
         spacing: Space.snug;
         alignment: start;
-        Words { text: root.name; style: Type.sized(Type.field-strong, App.part); accessible-role: text; accessible-label: self.text; }
+        Rectangle {
+            Words { text: root.name; style: Type.sized(Type.field-strong, App.part); accessible-role: text; accessible-label: self.text; }
+            title := Rest { }
+        }
         if root.number > 0: VerticalLayout { alignment: center; Count { number: root.number; } }
     }
     Rectangle { height: Sizes.line; background: Colours.line; }
@@ -221,11 +228,227 @@ component Who inherits HorizontalLayout {
     }
 }
 
+// The first line of what someone wrote, cut, that opens the whole of it. A screen reader hears it all on the row.
+component Written inherits Rectangle {
+    in property <string> name;
+    in property <bool> is-open;
+    in property <bool> off;
+    // The line's own height: it's pressed only there, and the keyboard's outline goes around all of it.
+    in property <length> line;
+    out property <bool> pointed: press.pointed;
+    callback clicked();
+    callback has-keyboard(has: bool);
+    accessible-role: button;
+    accessible-label: root.name;
+    accessible-enabled: !root.off;
+    accessible-expandable: true;
+    accessible-expanded: root.is-open;
+    accessible-action-default => { press.act(); }
+    forward-focus: press;
+    Body {
+        border-radius: Sizes.asked-corner * App.part;
+        background: press.pointed && !root.is-open ? Colours.veil-pointed : Colours.veil-pointed.with-alpha(0);
+    }
+    press := Press {
+        off: root.off;
+        corner: Sizes.asked-corner * App.part;
+        // The name is right over it.
+        ring-gap: 0px;
+        done => { root.clicked(); }
+        private property <bool> has: self.has-focus;
+        changed has => { root.has-keyboard(self.has); }
+    }
+    TouchArea {
+        y: root.line;
+        height: max(0px, root.height - root.line);
+    }
+}
+
+// Someone who asks to join, and the answer. What they wrote is on one line; one that's cut opens the row, in place.
+component Asked inherits ListRow {
+    in property <AskRow> ask;
+    // It's asked who's still there: whoever has the keyboard answers.
+    in property <int> asked-who;
+    callback holds(has: bool);
+    callback still-there();
+    // It opens: it wants to be in sight, this part of the way that's left.
+    callback brings(top: length, tall: length, part: float);
+    private property <float> part: App.part;
+    private property <length> first: Sizes.member-row * root.part;
+    private property <bool> plain: root.ask.message == "";
+    private property <TextStyle> style: Type.sized(root.plain ? Type.code : Type.small, root.part);
+    private property <length> side: Sizes.asked-side * root.part;
+    // What's written has this, with what's lit past its words.
+    private property <length> most: min(place.width + root.side, Sizes.asked-wide * root.part);
+    private property <bool> cut: words.preferred-width > root.most - 2 * root.side + 0.5px; // own value: less than one is rounding
+    private property <length> written-wide: root.most - 2 * root.side - (Sizes.asked-gap + Sizes.asked-arrow) * root.part;
+
+    private property <bool> asked;
+    private property <bool> on: root.asked && root.cut && !root.leaves;
+    private property <float> open: root.on ? 1 : 0;
+    animate open { duration: root.leaves ? Motion.leave : Motion.arrive; easing: ease-out; }
+    private property <length> opens: max(0px, whole.preferred-height + (Sizes.asked-under - Sizes.asked-up) * root.part);
+    more: root.open * root.opens;
+    // The cut line goes before the whole of it comes: two of the same words are never seen at once.
+    private property <float> turns: root.open * 8;
+
+    // How much of its way into sight it already went.
+    private property <float> brought: 1;
+    changed more => {
+        if root.on && root.brought < 1 {
+            root.brings(root.absolute-position.y, root.tall + root.opens, (root.open - root.brought) / (1 - root.brought));
+            root.brought = root.open;
+        }
+    }
+    function turn() {
+        // Before it changes: without animations it's open at once.
+        let from = root.open;
+        root.asked = !root.on;
+        root.brought = root.asked ? from : 1;
+    }
+
+    // Which of its buttons the keyboard is on. The one that opens it goes when the whole message fits.
+    private property <bool> on-written;
+    private property <bool> has: root.on-written || decline.has-focus || let-in.has-focus || rest.has-focus;
+    changed has => { root.holds(root.has); }
+    changed asked-who => {
+        if root.has {
+            root.still-there();
+        }
+    }
+    changed cut => {
+        if !root.cut {
+            root.asked = false;
+            root.pointed = false;
+            if root.on-written {
+                root.on-written = false;
+                rest.focus();
+            }
+        }
+    }
+
+    tall: root.first + Sizes.line;
+    accessible-role: groupbox;
+    accessible-label: root.ask.name;
+    accessible-description: (root.plain ? root.ask.tag : root.ask.message) + ". " + root.ask.since;
+    FocusScope {
+        focus-on-click: false;
+        focus-on-tab-navigation: false;
+        key-pressed(event) => {
+            if event.text == Key.Escape && root.on {
+                Keyboard.in-use = true;
+                root.asked = false;
+                return accept;
+            }
+            reject
+        }
+        HorizontalLayout {
+            y: 0;
+            height: root.first;
+            spacing: Space.normal;
+            VerticalLayout { alignment: center; Face { name: root.ask.name; initials: root.ask.initials; picture: root.ask.picture; part: root.part; } }
+            place := Rectangle {
+                horizontal-stretch: 1;
+                min-width: 0px;
+                VerticalLayout {
+                    alignment: center;
+                    LongName { text: root.ask.name; style: Type.sized(Type.field-strong, root.part); alone: true; }
+                    line := Rectangle {
+                        height: words.preferred-height;
+                        words := Words {
+                            x: 0;
+                            width: root.cut ? root.written-wide : root.most - 2 * root.side;
+                            text: root.plain ? root.ask.tag : root.ask.message;
+                            style: root.style;
+                            color: root.pointed ? Colours.text : Colours.text-muted;
+                            horizontal-alignment: left;
+                            overflow: elide;
+                            one-line: true;
+                            opacity: clamp(1 - root.turns, 0, 1);
+                        }
+                        if root.cut: Icon {
+                            x: root.written-wide + Sizes.asked-gap * root.part;
+                            shape: Icons.chevron-down;
+                            size: Sizes.asked-arrow * root.part;
+                            color: root.pointed ? Colours.text : Colours.text-muted;
+                            transform-rotation: root.on ? 180deg : 0deg;
+                            animate transform-rotation { duration: Motion.arrive; easing: ease; }
+                        }
+                        if root.cut: Written {
+                            x: -root.side;
+                            y: 0;
+                            width: root.most;
+                            line: line.height;
+                            height: line.height + root.open * (root.first - Sizes.asked-up * root.part + whole.preferred-height - line.absolute-position.y + root.absolute-position.y - line.height);
+                            name: @tr("Message from {}", root.ask.name);
+                            is-open: root.on;
+                            off: root.leaves;
+                            clicked => { root.turn(); }
+                            changed pointed => { root.pointed = self.pointed; }
+                            has-keyboard(has) => { root.on-written = has; }
+                        }
+                    }
+                }
+                rest := Rest { }
+            }
+            Words { text: root.ask.since; style: Type.sized(Type.small, root.part); color: Colours.text-muted; }
+            VerticalLayout { alignment: center; decline := Button { text: @tr("Decline"); name: @tr("Decline {}", root.ask.name); off: Invites.busy-with != "" || root.leaves; clicked => { Invites.answer(root.ask.code, false); } } }
+            VerticalLayout { alignment: center; let-in := Button { text: @tr("Let in"); name: @tr("Let in {}", root.ask.name); kind: ButtonKind.main; off: Invites.busy-with != "" || root.leaves; clicked => { Invites.answer(root.ask.code, true); } } }
+        }
+        // It's as wide as it will be from the start, and the row uncovers it.
+        Rectangle {
+            x: place.x;
+            y: root.first - Sizes.asked-up * root.part;
+            width: root.written-wide;
+            height: max(0px, root.height - Sizes.line - self.y);
+            clip: true;
+            visible: root.turns > 1;
+            opacity: clamp(root.turns - 1, 0, 1);
+            whole := Text {
+                y: 0;
+                width: 100%;
+                height: self.preferred-height;
+                text: root.ask.whole;
+                wrap: word-wrap;
+                private property <TextStyle> style: Type.sized(Type.card-text, root.part);
+                font-family: self.style.family;
+                font-size: self.style.size;
+                font-weight: self.style.weight;
+                line-height-factor: Type.card-text-line;
+                color: Colours.text-read;
+                accessible-role: none;
+            }
+        }
+    }
+    private property <bool> pointed;
+    Rectangle { y: parent.height - self.height; height: Sizes.line; background: Colours.line; }
+}
+
 export component InvitesPage inherits VerticalLayout {
     in property <RailRoom> room;
     // Asks first: it's a dialog of the window.
     callback asks-to-revoke(invite: InviteRow);
+    // A row that opens wants to be in sight: whoever scrolls the page brings it.
+    callback brings(top: length, tall: length, part: float);
     alignment: start;
+    // Whose request the keyboard is on. One that's gone can't say so: each time their number changes, all that are there
+    // are asked, and with no answer the keyboard waits on the list's name.
+    private property <string> held;
+    private property <bool> held-there;
+    private property <int> asked-who: 0;
+    private property <int> all-said: 0;
+    private property <int> many: Invites.asks.length;
+    changed many => {
+        root.held-there = false;
+        root.asked-who += 1;
+    }
+    changed asked-who => { root.all-said += 1; }
+    changed all-said => {
+        if root.held != "" && !root.held-there {
+            root.held = "";
+            asks.rests();
+        }
+    }
     // The last one that was made. It stays while its place closes.
     private property <string> link: Invites.link;
     private property <string> last-link;
@@ -305,19 +528,24 @@ export component InvitesPage inherits VerticalLayout {
     NotRead { text: Invites.not-read; above: Space.page; busy: Invites.reading; again => { Invites.read(); } }
     Loading { waits: !Invites.known && Invites.not-read == ""; above: Space.page; }
 
-    Group {
+    asks := Group {
         name: @tr("Asked to join");
         number: Invites.asks.length;
         none: @tr("No one is waiting.");
-        for one[index] in Invites.asks: Line {
+        for one[index] in Invites.asks: Asked {
             index: index;
             leaves: one.leaves;
-            name: one.name;
-            says: (one.message != "" ? one.message : one.tag) + ". " + one.since;
-            Who { horizontal-stretch: 1; name: one.name; under: one.message != "" ? one.message : one.tag; is-code: one.message == ""; initials: one.initials; picture: one.picture; }
-            Words { text: one.since; style: Type.sized(Type.small, App.part); color: Colours.text-muted; }
-            VerticalLayout { alignment: center; Button { text: @tr("Decline"); name: @tr("Decline {}", one.name); off: Invites.busy-with != "" || one.leaves; clicked => { Invites.answer(one.code, false); } } }
-            VerticalLayout { alignment: center; Button { text: @tr("Let in"); name: @tr("Let in {}", one.name); kind: ButtonKind.main; off: Invites.busy-with != "" || one.leaves; clicked => { Invites.answer(one.code, true); } } }
+            ask: one;
+            asked-who: root.asked-who;
+            holds(has) => {
+                if has {
+                    root.held = one.code;
+                } else if root.held == one.code {
+                    root.held = "";
+                }
+            }
+            still-there => { root.held-there = true; }
+            brings(top, tall, part) => { root.brings(top, tall, part); }
         }
     }
     Group {

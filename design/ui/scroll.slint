@@ -19,6 +19,15 @@ export component Scrolls inherits Rectangle {
     animate dims { duration: Motion.touch; }
     private property <bool> needed: root.whole > root.height;
 
+    // Brings what's there into sight, from its top when it doesn't fit: this part of the way that's left, for one that
+    // comes little by little. Its top is where it is in the window.
+    public function brings(top: length, tall: length, part: float) {
+        let at = top - root.absolute-position.y - root.fades;
+        let past = at + tall - (root.height - 2 * root.fades);
+        let up = at < 0 ? at : clamp(past, 0px, at);
+        page.content-y = clamp(page.content-y - up * part, min(0px, page.height - page.content-height), 0px);
+    }
+
     page := Flickable {
         width: 100%;
         height: 100%;

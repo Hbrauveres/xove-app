@@ -17,7 +17,7 @@ use slint::{
     winit_030::WinitWindowAccessor,
 };
 use std::{
-    cell::RefCell,
+    cell::{Cell, RefCell},
     path::PathBuf,
     rc::Rc,
     time::{Duration, Instant},
@@ -80,6 +80,8 @@ struct Inner {
     leaves: Timer,
     ticks: Timer,
     grid: Rc<Grid>,
+    /// The window's edge is in the person's hand.
+    held: Cell<bool>,
     /// Of what the multi-view button would show.
     next_grid: Rc<Grid>,
     shapes: RefCell<Shapes>,
@@ -211,6 +213,7 @@ pub fn connect(
         leaves: Timer::default(),
         ticks: Timer::default(),
         grid: Rc::default(),
+        held: Cell::default(),
         next_grid: Rc::default(),
         shapes: RefCell::default(),
         chosen: RefCell::default(),
@@ -293,6 +296,21 @@ impl Inside {
             }
         };
         watching.on_tile(tile(&self.0.grid));
+        let (this, shown) = (self.clone(), window.as_weak());
+        watching.on_edge_held(move |held| {
+            let Some(window) = shown.upgrade() else { return };
+            if held {
+                // What was gliding goes with the edge from now on.
+                this.0.glides.stop();
+                Watching::get(&window).set_glides(false);
+            }
+            let turn = this.0.grid.hold(held);
+            this.0.held.set(held);
+            if let Some(turn) = turn {
+                this.glide(&window, Duration::ZERO);
+                Watching::get(&window).set_tile_turn(turn);
+            }
+        });
         watching.on_next_tile(tile(&self.0.next_grid));
     }
 
@@ -565,6 +583,10 @@ impl Inside {
 
     /// Everything goes to its new place, instead of being there at once.
     fn glide(&self, window: &AppWindow, after: Duration) {
+        if self.0.held.get() {
+            // It would run after an edge that moves, and come late.
+            return;
+        }
         let watching = Watching::get(window);
         watching.set_glides_after(after.as_millis() as i64);
         watching.set_glides(true);

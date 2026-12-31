@@ -34,8 +34,40 @@ pub struct Space {
 /// Where each of these shapes goes, in their order. Every way of cutting them into rows or into columns is tried, and
 /// the one with the biggest middle size wins: a big one never pays for a tiny one.
 pub fn arrange(shapes: &[f32], space: Space) -> Vec<Tile> {
+    best(shapes, space).map_or_else(|| vec![[0.0; 4]; shapes.len()], |(_, tiles)| tiles)
+}
+
+/// How streams were cut into rows or columns, to keep it while their place changes size.
+#[derive(Clone, Debug, PartialEq)]
+pub struct Way {
+    groups: Vec<usize>,
+    rows: bool,
+    /// All of them are above the foot that nothing covers.
+    above: bool,
+}
+
+/// The one that wins here.
+pub fn way(shapes: &[f32], space: Space) -> Option<Way> {
+    best(shapes, space).map(|(way, _)| way)
+}
+
+/// The same way in another place. None: they don't fit there like that.
+pub fn arrange_as(way: &Way, shapes: &[f32], space: Space) -> Option<Vec<Tile>> {
+    if way.groups.iter().sum::<usize>() != shapes.len() {
+        return None;
+    }
+    let cut = Cut {
+        groups: &way.groups,
+        rows: way.rows,
+    };
+    let foot = if way.above { space.clear[1] } else { 0.0 };
+    let tiles = cut.lay(shapes, [space.size[0], space.size[1] - foot], space.gap)?;
+    tiles.iter().all(|tile| is_clear(tile, space)).then_some(tiles)
+}
+
+fn best(shapes: &[f32], space: Space) -> Option<(Way, Vec<Tile>)> {
     if shapes.is_empty() {
-        return vec![];
+        return None;
     }
     let above = [space.size[0], space.size[1] - space.clear[1]];
     let heights = if space.clear == [0.0; 2] {
@@ -43,10 +75,10 @@ pub fn arrange(shapes: &[f32], space: Space) -> Vec<Tile> {
     } else {
         vec![space.size, above]
     };
-    let mut best: Option<(f32, Vec<Tile>)> = None;
+    let mut best: Option<(f32, Way, Vec<Tile>)> = None;
     for groups in cuts(shapes.len()) {
         for rows in [true, false] {
-            for size in &heights {
+            for (at, size) in heights.iter().enumerate() {
                 let Some(tiles) = Cut {
                     groups: &groups,
                     rows,
@@ -58,13 +90,18 @@ pub fn arrange(shapes: &[f32], space: Space) -> Vec<Tile> {
                     continue;
                 }
                 let score = score(&tiles, &groups, rows);
-                if best.as_ref().is_none_or(|(last, _)| score > last + 1e-5) {
-                    best = Some((score, tiles));
+                if best.as_ref().is_none_or(|(last, ..)| score > last + 1e-5) {
+                    let way = Way {
+                        groups: groups.clone(),
+                        rows,
+                        above: at == 1,
+                    };
+                    best = Some((score, way, tiles));
                 }
             }
         }
     }
-    best.map_or_else(|| vec![[0.0; 4]; shapes.len()], |(_, tiles)| tiles)
+    best.map(|(_, way, tiles)| (way, tiles))
 }
 
 fn is_clear([left, top, wide, tall]: &Tile, Space { size, clear, .. }: Space) -> bool {
@@ -236,6 +273,18 @@ mod tests {
         assert_eq!(grid(4), [2, 2]);
         assert_eq!(grid(5), [2, 2, 1]);
         assert_eq!(grid(6), [2, 2, 2]);
+    }
+
+    #[test]
+    fn one_way_can_be_kept_in_another_place() {
+        let shapes = [SHAPE; 3];
+        let [wide, tall] = [space([1600.0, 500.0]), space([700.0, 900.0])];
+        let kept = way(&shapes, wide).unwrap();
+        assert_ne!(way(&shapes, tall), Some(kept.clone()), "another one wins there");
+        assert_eq!(arrange_as(&kept, &shapes, wide), Some(arrange(&shapes, wide)));
+        let there = arrange_as(&kept, &shapes, tall).unwrap();
+        assert_eq!(rows(&there), [3], "and it's still one row");
+        assert_eq!(arrange_as(&kept, &[SHAPE; 2], tall), None);
     }
 
     #[test]
