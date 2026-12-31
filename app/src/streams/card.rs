@@ -1009,13 +1009,13 @@ pub mod tests {
         let share = Share::start(&pressed(window.source()), Choice::default(), Limits::default())
             .await
             .unwrap();
-        feeds.mine_is(Some(mine.clone()));
-        feeds.mine_shows(Some(window.source()));
+        feeds.mine_is(mine.clone());
+        feeds.mine_shows(Kind::Screen, Some(window.source()));
         let (wants, takes) = (feeds.clone(), feeds.clone());
         share
             .mirror(
-                move || wants.mine_wanted(),
-                move |picture| takes.mine_came(picture.unwrap()),
+                move || wants.mine_wanted(Kind::Screen),
+                move |picture| takes.mine_came(Kind::Screen, picture.unwrap()),
             )
             .unwrap();
         tokio::time::sleep(Duration::from_millis(300)).await;
@@ -1058,14 +1058,14 @@ pub mod tests {
 
         // Of the screen the window is on it would be a tunnel.
         let screen = Source::Screen(ScreenId(1));
-        feeds.mine_shows(Some(screen));
+        feeds.mine_shows(Kind::Screen, Some(screen));
         tokio::time::sleep(Duration::from_millis(200)).await;
         assert!(feeds.take(&mine).is_none());
         feeds.cover_mine(window.source(), false);
-        assert!(feeds.mine_wanted().is_none(), "that's another source");
+        assert!(feeds.mine_wanted(Kind::Screen).is_none(), "that's another source");
         feeds.cover_mine(screen, false);
         next().await;
-        feeds.mine_is(None);
-        assert!(feeds.mine_wanted().is_none() && feeds.take(&mine).is_none());
+        feeds.mine_ends(Kind::Screen);
+        assert!(feeds.mine_wanted(Kind::Screen).is_none() && feeds.take(&mine).is_none());
     }
 }

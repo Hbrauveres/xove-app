@@ -891,7 +891,10 @@ impl Inside {
             if covered {
                 "You are sharing the screen this window is on".into()
             } else if mine {
-                "You are sharing your screen".into()
+                match which.kind {
+                    Kind::Screen => "You are sharing your screen".into(),
+                    Kind::Camera => "Your camera is on".into(),
+                }
             } else if row.cant_show {
                 format!("{their} can't be shown")
             } else {

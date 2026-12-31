@@ -1,6 +1,7 @@
 // The people of the room, on the left: who is live, everyone else, and me with my controls. Folded, only their faces.
 import { App, Body, Button, ButtonKind, Colours, Count, Entry, Hint, HintAt, Icon, Icons, Initials, LongName, Keyboard, Label, LiveSign, Motion, MyMenu, OpensAt, Popover, Press, Pressed, Scene, Scrolls, Sizes, Slider, Space, TitleMenu, Toggle, Type, UnderLight, Words } from "@design";
 import { InvitePanel } from "../invites.slint";
+import { CameraControl } from "../camera.slint";
 import { ShareControl } from "../sharing.slint";
 import { HeadphonesControl, MicControl } from "../voice.slint";
 import { Cards, PersonAt, RoomPerson, RoomSizes, RoomStand, Watching } from "watching.slint";
@@ -650,6 +651,7 @@ export component PeopleColumn inherits Rectangle {
                     alignment: space-between;
                     MicControl { }
                     HeadphonesControl { }
+                    CameraControl { }
                     ShareControl { }
                 }
                 // Out is apart from them.
@@ -677,6 +679,7 @@ export component PeopleColumn inherits Rectangle {
             // One over the other.
             if !Watching.looks: HorizontalLayout { alignment: center; MicControl { } }
             if !Watching.looks: HorizontalLayout { alignment: center; HeadphonesControl { } }
+            if !Watching.looks: HorizontalLayout { alignment: center; CameraControl { } }
             if !Watching.looks: HorizontalLayout { alignment: center; ShareControl { } }
             if !Watching.looks: HorizontalLayout {
                 alignment: center;

@@ -36,6 +36,13 @@ pub fn sharing(yes: bool) {
     }
 }
 
+/// Whether my camera is on.
+pub fn filming(yes: bool) {
+    if let Some(awake) = &mut *open() {
+        awake.needs(|needs| needs.filming = yes);
+    }
+}
+
 /// Xovê closes: nothing is asked of Windows any more.
 pub fn ends() {
     drop(open().take());
@@ -49,6 +56,7 @@ fn open() -> std::sync::MutexGuard<'static, Option<Awake<Request>>> {
 struct Needs {
     watching: bool,
     sharing: bool,
+    filming: bool,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -63,7 +71,7 @@ impl Needs {
         match what {
             Keep::Display => self.watching,
             // Windows asks for both when the display is to stay on.
-            Keep::System => self.watching || self.sharing,
+            Keep::System => self.watching || self.sharing || self.filming,
         }
     }
 }
@@ -167,7 +175,13 @@ mod tests {
         use Keep::{Display, System};
         let mut awake = Awake::new(Vec::new());
         let mut says = |watching, sharing| {
-            awake.needs(|needs| *needs = Needs { watching, sharing });
+            awake.needs(|needs| {
+                *needs = Needs {
+                    watching,
+                    sharing,
+                    filming: false,
+                }
+            });
             std::mem::take(&mut awake.windows)
         };
         assert_eq!(says(false, false), []);
@@ -179,6 +193,14 @@ mod tests {
         assert_eq!(says(true, false), [(System, true), (Display, true)]);
         assert_eq!(says(false, true), [(Display, false)]);
         assert_eq!(says(false, false), [(System, false)]);
+
+        // One of the two ends, and the other one goes on.
+        let mut awake = Awake::new(Vec::new());
+        awake.needs(|needs| (needs.sharing, needs.filming) = (true, true));
+        awake.needs(|needs| needs.sharing = false);
+        assert_eq!(awake.windows, [(System, true)]);
+        awake.needs(|needs| needs.filming = false);
+        assert_eq!(awake.windows, [(System, true), (System, false)]);
     }
 
     #[test]

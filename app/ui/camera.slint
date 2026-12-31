@@ -1,0 +1,54 @@
+// My camera: one button turns it on and off, and its other press opens the ones there are.
+import { Entry, Icons, PopMenu } from "@design";
+import { RoundButton } from "room/controls.slint";
+import { RoomSizes } from "room/watching.slint";
+import { Sharing, SharingStand } from "sharing.slint";
+
+export global MyCamera {
+    in property <SharingStand> stand;
+    // The ones there are, as the menu has them, and how often they were looked for: it opens once they're here.
+    in property <[Entry]> cameras;
+    in-out property <int> listed;
+    callback turn-on();
+    callback turn-off();
+    callback look();
+    callback choose-camera(id: string);
+}
+
+export component CameraControl inherits RoundButton {
+    private property <bool> live: MyCamera.stand == SharingStand.live;
+    private property <bool> starting: MyCamera.stand == SharingStand.starting;
+    // The menu was asked for here, and not on the other one of these.
+    private property <bool> asked;
+    private property <int> listed: MyCamera.listed;
+    size: RoomSizes.control;
+    edge: true;
+    can-be-on: true;
+    on: self.live;
+    off: self.starting || (!Sharing.can && !self.live);
+    icon: Icons.camera;
+    why: self.starting ? @tr("Starting") : Sharing.why-not;
+    name: self.live ? @tr("Turn off camera") : @tr("Turn on camera");
+    clicked => {
+        if self.live {
+            MyCamera.turn-off();
+        } else {
+            MyCamera.turn-on();
+        }
+    }
+    right => {
+        self.asked = true;
+        MyCamera.look();
+    }
+    changed listed => {
+        if self.asked {
+            self.asked = false;
+            menu.open();
+        }
+    }
+    menu := PopMenu {
+        name: @tr("Cameras");
+        entries: MyCamera.cameras;
+        chosen(id) => { MyCamera.choose-camera(id); }
+    }
+}

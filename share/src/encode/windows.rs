@@ -127,7 +127,7 @@ impl Drop for Windows {
 }
 
 /// Windows' Media Foundation, on this thread. Counted by Windows, so it may be asked for again.
-pub(super) fn start() -> Result<()> {
+pub(crate) fn start() -> Result<()> {
     // SAFETY: a thread that has it already says so, and that's as good.
     unsafe {
         let _ = CoInitializeEx(None, COINIT_MULTITHREADED);
