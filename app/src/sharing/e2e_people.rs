@@ -2,7 +2,7 @@
 use super::*;
 use crate::{
     BigStream, Moving, RailRoom, RoomPerson, RoomStand, Showing, StageSays, TileAt, Watching,
-    rooms::tests::press,
+    room::tests::held, rooms::tests::press,
 };
 use i_slint_backend_testing::{ElementHandle, MotionPreference, mock_elapsed_time, set_motion_preference};
 use slint::{
@@ -47,7 +47,7 @@ impl There {
             code: "ME".into(),
             ..Default::default()
         });
-        watching.on_tile(|_, width, height, _, _, _, _| TileAt {
+        watching.on_tile(|_, width, height, _, _| TileAt {
             x: 0.0,
             y: 0.0,
             width,
@@ -271,7 +271,8 @@ fn i_can_stop_sharing_while_someone_else_is_on_the_stage() {
     );
     there.stage("BIA");
     assert!(!there.says("Stop sharing"));
-    press(&there.window, "Your share, menu");
+    let mine = held(&there.window, "PeopleColumn", "Your share, menu").unwrap();
+    mine.invoke_accessible_default_action();
     settle();
     let stopped = std::rc::Rc::new(std::cell::Cell::new(0));
     let count = stopped.clone();

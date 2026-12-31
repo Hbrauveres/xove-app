@@ -60,6 +60,11 @@ export global Sharing {
     callback stop();
     // Why sharing can't start yet.
     out property <string> why-not: root.can ? "" : @tr("Waiting for the room's video");
+    // What its buttons go by, and why they can't be pressed.
+    out property <bool> live: root.stand == SharingStand.live;
+    out property <bool> starting: root.stand == SharingStand.starting;
+    out property <bool> off: root.starting || (!root.can && !root.live);
+    out property <string> why: root.starting ? @tr("Starting") : root.why-not;
 }
 
 component ShareCard inherits Rectangle {
@@ -426,14 +431,15 @@ export component ShareTools inherits HorizontalLayout {
 
 // Among my controls. While I share it's lit, and opens what can be done about it, whoever is on the stage.
 export component ShareControl inherits RoundButton {
-    private property <bool> live: Sharing.stand == SharingStand.live;
+    private property <bool> live: Sharing.live;
+    out property <bool> open: menu.is-open;
     size: RoomSizes.control;
     edge: true;
     can-be-on: true;
     on: self.live;
-    off: Sharing.stand == SharingStand.starting || (!Sharing.can && !self.live);
+    off: Sharing.off;
     icon: Icons.share-screen;
-    why: Sharing.stand == SharingStand.starting ? @tr("Starting") : Sharing.why-not;
+    why: Sharing.why;
     name: self.live ? @tr("Your share, menu") : @tr("Share my screen");
     accessible-expandable: self.live;
     accessible-expanded: menu.is-open;

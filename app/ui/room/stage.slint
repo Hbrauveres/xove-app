@@ -38,11 +38,9 @@ component Placed inherits Rectangle {
     in property <length> room-wide;
     in property <length> room-tall;
     in property <float> part: App.part;
-    in property <length> clear-wide;
-    in property <length> clear-tall;
     // Where the small pictures are, from the stage's top.
     in property <length> row-y;
-    private property <TileAt> at: root.stream.leaves ? root.stream.stays : Watching.tile(root.stream.place, root.room-wide, root.room-tall, RoomSizes.tiles-gap * root.part, root.clear-wide, root.clear-tall, Watching.tile-turn);
+    private property <TileAt> at: root.stream.leaves ? root.stream.stays : Watching.tile(root.stream.place, root.room-wide, root.room-tall, RoomSizes.tiles-gap * root.part, Watching.tile-turn);
     private property <duration> way: Watching.glides ? RoomSizes.glides : 0ms;
     private property <length> to-x: root.at.x;
     private property <length> to-y: root.at.y;
@@ -197,6 +195,8 @@ component Big inherits Placed {
             Watching.on-keys = "";
         }
     }
+    // The room's bar, over the one that's alone or, in full screen, over many.
+    in property <TileAt> bar;
     // What's over the one that's alone. Its controls go beside that, never under it.
     in property <TileAt> over;
     private property <length> clear: (Space.normal + RoomSizes.corner-lift) * root.part;
@@ -381,7 +381,12 @@ component Big inherits Placed {
         private property <length> aside: root.from-left(self.y, self.height + (Space.tiny + self.long + RoomSizes.pill-in) * root.part, self.height);
         animate aside { duration: Motion.flip; easing: ease-out-quart; }
         x: root.side + self.aside;
-        y: parent.height - self.height - Space.wide * root.part;
+        // Over the room's bar where the stream is too narrow for both.
+        private property <length> ends: root.x + root.side + (RoomSizes.pill + Space.tiny + self.long + RoomSizes.pill-in) * root.part;
+        private property <bool> meets: root.bar.width > 0px && self.ends + Space.snug * root.part > root.bar.x && root.x < root.bar.x + root.bar.width;
+        private property <length> lifted: self.meets ? max(0px, root.y + parent.height - root.bar.y + Space.snug * root.part - Space.wide * root.part) : 0px;
+        animate lifted { duration: Motion.flip; easing: ease-out-quart; }
+        y: parent.height - self.height - Space.wide * root.part - self.lifted;
         tall: root.alone ? RoomSizes.pill : RoomSizes.pill-small;
         long: root.alone ? RoomSizes.volume : RoomSizes.volume-short;
         opacity: root.tools;
@@ -407,9 +412,6 @@ component Big inherits Placed {
 }
 
 export component Stage inherits Rectangle {
-    // The right foot of it, which nothing covers.
-    in property <length> clear-wide;
-    in property <length> clear-tall;
     // Where the small pictures are, or would be, from its top.
     in property <length> row-y;
     // One is taken out only over its box, in the middle, and not over all of the row.
@@ -431,6 +433,9 @@ export component Stage inherits Rectangle {
         && (!root.only-the-box || abs(root.taken-x - root.absolute-position.x - root.width / 2) < (RoomSizes.small-wide / 2 + RoomSizes.box-near) * App.part);
     // How far down the window the row begins. Those side by side can be there too.
     private property <length> row-from: root.absolute-position.y + min(root.height, root.row-y);
+    // The room's bar, where it's over the one that's alone. Nothing else there goes under it.
+    in property <TileAt> bar;
+    in property <bool> bar-in-hand;
     // The mouse moved a moment ago, or it's on a control, or the keyboard is in use.
     private property <bool> moved;
     private property <bool> on-corner;
@@ -457,12 +462,12 @@ export component Stage inherits Rectangle {
     private property <TileAt> over: Watching.many || (Watching.corner == "" && !root.has-corner) ? { }
         : root.has-corner ? { x: root.one.width - root.folded-into - Space.wide * App.part, y: Space.wide * App.part, width: root.folded-into, height: root.folded-into }
         : root.corner-there;
-    private property <bool> awake: root.moved || Watching.in-hand != "" || root.on-corner || root.on-exit || Keyboard.in-use;
+    out property <bool> awake: root.moved || root.bar-in-hand || Watching.in-hand != "" || root.on-corner || root.on-exit || Keyboard.in-use;
     // The small one was opened from its button, or folded, with the keyboard.
     private property <bool> unfolds;
     private property <bool> by-keys;
     // With the stream that's in it.
-    private property <TileAt> to-one: Watching.tile(0, root.width, root.height, 0px, 0px, 0px, Watching.tile-turn);
+    private property <TileAt> to-one: Watching.tile(0, root.width, root.height, 0px, Watching.tile-turn);
     private property <length> one-x: root.to-one.x;
     private property <length> one-y: root.to-one.y;
     private property <length> one-wide: root.to-one.width;
@@ -487,7 +492,7 @@ export component Stage inherits Rectangle {
     // One that was let go nowhere, or put back, goes home from under the mouse, and grows into its place there.
     private property <bool> returns;
     private property <bool> can-return: root.returns && Watching.big[root.last-taken].id == root.taken-id && !Watching.big[root.last-taken].leaves;
-    private property <TileAt> its: Watching.tile(Watching.big[root.last-taken].place, root.width, root.height, RoomSizes.tiles-gap * App.part, root.clear-wide, root.clear-tall, Watching.tile-turn);
+    private property <TileAt> its: Watching.tile(Watching.big[root.last-taken].place, root.width, root.height, RoomSizes.tiles-gap * App.part, Watching.tile-turn);
     // The one that's under the mouse, or on its way home, and how much of that way it has gone.
     out property <int> flies: root.taken >= 0 ? root.taken : root.can-return ? root.last-taken : -1;
     out property <TileAt> home: { x: root.absolute-position.x + root.its.x, y: root.absolute-position.y + root.its.y, width: root.its.width, height: root.its.height };
@@ -550,8 +555,6 @@ export component Stage inherits Rectangle {
         moving: Watching.big-moving[index];
         room-wide: root.width;
         room-tall: root.height;
-        clear-wide: root.clear-wide;
-        clear-tall: root.clear-tall;
         row-y: root.row-y;
     }
     for stream[index] in Watching.big: Big {
@@ -559,12 +562,11 @@ export component Stage inherits Rectangle {
         moving: Watching.big-moving[index];
         room-wide: root.width;
         room-tall: root.height;
-        clear-wide: root.clear-wide;
-        clear-tall: root.clear-tall;
         row-y: root.row-y;
         nth: index;
         moved-to(nth) => { root.last-taken = nth; }
         awake: root.awake;
+        bar: root.bar;
         over: root.over;
         waits: root.waits || (root.taken >= 0 && root.taken != index && !root.over-row && !stream.leaves && root.taken-x > self.absolute-position.x && root.taken-x < self.absolute-position.x + self.width && root.taken-y > self.absolute-position.y && root.taken-y < self.absolute-position.y + self.height);
         takes-the-keyboard: root.hands-to >= 0 && root.hands-to == stream.place && !stream.leaves;
@@ -666,6 +668,7 @@ export component Stage inherits Rectangle {
         Corner {
             stage-wide: parent.width;
             stage-tall: parent.height;
+            bar: { x: root.bar.x - root.one.x, y: root.bar.y - root.one.y, width: root.bar.width, height: root.bar.height };
             unfolds: root.unfolds;
             takes-the-keyboard: root.unfolds && root.by-keys;
             came => { root.unfolds = false; }

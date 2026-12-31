@@ -182,6 +182,7 @@ mod tests {
     use super::*;
     use crate::{
         Sharing,
+        room::tests::held,
         sharing::tests::{in_a_room, settle, there},
     };
     use i_slint_backend_testing::{ElementHandle, mock_elapsed_time};
@@ -688,9 +689,9 @@ mod tests {
                 .window()
                 .set_size(slint::LogicalSize::new(width, height));
             settle();
-            // The empty stage has a camera's and a Share of its own, farther to the right.
+            // The empty stage has these too, and the room's bar.
             let place = |name: &str| {
-                let piece = &places(&made.window, name)[0];
+                let piece = held(&made.window, "PeopleColumn", name).expect(name);
                 (piece.absolute_position(), piece.size())
             };
             let all = || {
@@ -718,22 +719,28 @@ mod tests {
                 (gaps[0] - gaps[1]).abs() < 1.5 && (gaps[1] - gaps[2]).abs() < 1.5,
                 "{gaps:?}"
             );
-            assert!(row[0].0.x > place("People in Sofá").0.x);
+            assert!(row[0].0.x > places(&made.window, "People in Sofá")[0].absolute_position().x);
 
             crate::Watching::get(&made.window).set_folded(true);
             settle();
-            let row = all();
-            assert!(row.iter().all(|one| one.0.x == row[4].0.x), "{row:?}");
-            assert!(
-                row.windows(2)
-                    .all(|two| two[0].0.y + two[0].1.height < two[1].0.y),
-                "{row:?}"
-            );
-            assert!(row[4].0.y + row[4].1.height <= height);
-            // There has to be room for the room's own picture and someone over me.
+            // One button for both, and I'm among the others.
+            assert!(held(&made.window, "PeopleColumn", ON).is_none());
+            let names = [
+                "Turn on microphone",
+                "Mute the room",
+                "Share a screen or a camera",
+                "Exit room",
+            ];
+            let column = names.map(place);
+            let middle = |one: &(slint::LogicalPosition, slint::LogicalSize)| one.0.x + one.1.width / 2.0;
+            for two in column.windows(2) {
+                assert!((middle(&two[0]) - middle(&two[1])).abs() < 1.0);
+                assert!(two[0].0.y + two[0].1.height <= two[1].0.y);
+            }
+            let last = column.last().unwrap();
+            assert!(last.0.y + last.1.height <= height);
             let me = place(", your menu");
-            assert!(me.0.y + me.1.height < row[0].0.y);
-            assert!(me.0.y > 4.0 * me.1.height, "{} in a window of {height}", me.0.y);
+            assert!(me.0.y < height / 2.0, "{} in a window of {height}", me.0.y);
         }
     }
 

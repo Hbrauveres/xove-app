@@ -39,6 +39,7 @@ export component RoundButton inherits Rectangle {
     in property <string> name;
     in property <length> size: RoomSizes.hide;
     in property <length> icon-size: Sizes.icon;
+    in property <float> icon-line: Sizes.icon-line;
     in property <bool> can-be-on;
     in property <bool> on;
     in property <bool> bad;
@@ -46,6 +47,8 @@ export component RoundButton inherits Rectangle {
     in property <bool> off;
     // What it waits for, while it's off.
     in property <string> why;
+    // It has just come under the mouse: a press isn't meant for it yet.
+    in property <bool> waits;
     // Where its name shows.
     in property <HintAt> hint-at;
     // The mouse or the keyboard is on it.
@@ -76,13 +79,22 @@ export component RoundButton inherits Rectangle {
     Icon {
         shape: root.icon;
         size: root.icon-size * root.part;
+        line: root.icon-line;
         color: root.bad ? Colours.on-bad : Colours.text;
         transform-scale: press.scale;
     }
     opacity: root.off ? Sizes.off : 1;
     animate opacity { duration: Motion.touch; }
     Hint { name: root.off && root.why != "" ? root.why : root.name; at: root.hint-at; near: press.near; pressed: press.pressed; }
-    press := Press { corner: root.border-radius; off: root.off; done => { root.clicked(); } right(x, y) => { root.right(x, y); } }
+    press := Press { corner: root.border-radius; off: root.off; done => {
+            if !root.waits {
+                root.clicked();
+            }
+        } right(x, y) => {
+            if !root.waits {
+                root.right(x, y);
+            }
+        } }
 }
 
 // Folds the names. Its two arrows go a little to the left under the mouse, the first one farther.

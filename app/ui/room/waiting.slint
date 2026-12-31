@@ -4,7 +4,7 @@ import { App, Button, ButtonKind, CalmAround, Colours, FadesIn, Hint, HintAt, Ic
 import { CameraButton, CameraList } from "../camera.slint";
 import { ShareButton } from "../sharing.slint";
 import { HeldRing, LiveFaces, QueueLine } from "marks.slint";
-import { RoomSizes, StageSays, Watching } from "watching.slint";
+import { RoomSizes, StageSays, TileAt, Watching } from "watching.slint";
 
 // A line that changes: the new one comes up a little as the last one goes. Both are always there, one of them unseen.
 component Changes inherits Rectangle {
@@ -126,6 +126,9 @@ component Mark inherits FadesIn {
 // is too narrow for both.
 component Begins inherits Rectangle {
     in property <length> most;
+    // Where each is, in the window.
+    out property <TileAt> camera-at: { x: camera.absolute-position.x, y: camera.absolute-position.y, width: camera.width, height: camera.height };
+    out property <TileAt> share-at: { x: share.absolute-position.x, y: share.absolute-position.y, width: share.width, height: share.height };
     private property <length> gap: RoomSizes.says-gap * App.part;
     private property <length> beside: camera.preferred-width + root.gap + share.preferred-width;
     private property <bool> over: root.beside > root.most;
@@ -165,6 +168,10 @@ export component StageWords inherits Rectangle {
     in property <string> name;
     in property <int> people;
     in property <bool> trying;
+    // The two that begin it go to the room's bar and come back from there: how much of them shows here, and where they are.
+    in property <float> begins: 1;
+    out property <TileAt> camera-at;
+    out property <TileAt> share-at;
     private property <float> part: App.part;
     private property <bool> on: Watching.says != StageSays.nothing;
     // It keeps what it says while it goes.
@@ -291,7 +298,16 @@ export component StageWords inherits Rectangle {
                 if root.says == StageSays.waiting: StageButton { text: @tr("Leave queue"); off: !root.on; clicked => { Watching.go-out(); } }
                 if root.says == StageSays.offered: StageButton { text: @tr("Decline"); off: !root.on; clicked => { Watching.go-out(); } }
                 if root.says == StageSays.offered: StageButton { text: root.trying ? @tr("Joining") : @tr("Join room"); off: root.trying || !root.on; kind: ButtonKind.main; clicked => { Watching.accept(); } }
-                if root.says == StageSays.start: Begins { most: root.most; }
+                if root.says == StageSays.start: Begins {
+                    most: root.most;
+                    opacity: root.begins;
+                    init => {
+                        root.camera-at = self.camera-at;
+                        root.share-at = self.share-at;
+                    }
+                    changed camera-at => { root.camera-at = self.camera-at; }
+                    changed share-at => { root.share-at = self.share-at; }
+                }
             }
         }
     }

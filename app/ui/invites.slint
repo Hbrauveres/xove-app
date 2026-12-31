@@ -111,9 +111,11 @@ component PanelInside inherits VerticalLayout {
     }
 }
 
-// It hangs from the room's name.
+// It hangs from the room's name, or stands on the button in the room's bar.
 export component InvitePanel inherits Rectangle {
     in property <string> room;
+    in property <OpensAt> opens-at: OpensAt.below;
+    out property <bool> open-now: pop.is-open;
     callback manage();
     private property <length> tall;
 
@@ -127,7 +129,8 @@ export component InvitePanel inherits Rectangle {
 
     pop := Popover {
         name: @tr("Invite to {}", root.room);
-        opens-at: OpensAt.below;
+        opens-at: root.opens-at;
+        gap: root.opens-at == OpensAt.above ? Space.wide * App.part : Space.tiny;
         free: true;
         corner: Sizes.card-corner * App.part;
         wide: Sizes.invite-panel * App.part;

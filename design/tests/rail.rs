@@ -6,8 +6,8 @@ use slint::{
 };
 use std::{cell::RefCell, rc::Rc, time::Duration};
 use xove_design::{
-    GoesLive, HomeAsk, HomePart, HomePlan, HomeSpot, RailRoom, RoomStream, Roomed, Squares, home_plan,
-    lights_of_roomed,
+    GoesLive, HomeAsk, HomePart, HomePlan, HomeSpot, RailRoom, RoomStream, Roomed, Squares, glow_around,
+    home_plan, lights_of_roomed,
 };
 
 struct Open {
@@ -563,6 +563,21 @@ fn with_no_rooms_home_says_so() {
     assert!(open.there("No Rooms") && !open.there("Rooms"));
     assert!(!open.there("Activity") && !open.there("Offline"));
     assert!(open.there("Create a room") && open.there("Enter a room code"));
+}
+
+#[test]
+fn the_glow_of_the_room_im_in_is_made_as_big_as_its_shown() {
+    let open = Open::with(vec![room("Sofa")]);
+    open.window.set_open("SOFA".into());
+    open.settle();
+    let made = glow_around(None).width() as f32;
+    let glows = open
+        .piece("Sofa")
+        .query_descendants()
+        .match_inherits("Image")
+        .find_all();
+    let wide: Vec<_> = glows.iter().map(|glow| glow.size().width).collect();
+    assert!(wide.contains(&made), "{made} in {wide:?}");
 }
 
 #[test]

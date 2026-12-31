@@ -59,6 +59,15 @@ impl Grid {
         tiles.get(place).or(tiles.first()).copied().unwrap_or_default()
     }
 
+    /// How far to the right they go.
+    pub fn end(&self, space: Space) -> f32 {
+        let first = self.tile(0, space);
+        let last = self.last.borrow();
+        let tiles = last.as_ref().map(|(_, tiles)| tiles.as_slice());
+        let all = tiles.unwrap_or_default().iter().chain([&first]);
+        all.map(|[left, _, wide, _]| left + wide).fold(0.0, f32::max)
+    }
+
     /// All of them, in another measure than the window's.
     pub fn lay(&self, space: Space) -> Vec<Tile> {
         if let Some(shapes) = &*self.shapes.borrow() {
@@ -81,12 +90,13 @@ mod tests {
         let grid = Grid::default();
         let space = Space {
             size: [1600.0, 1000.0],
-            ..Space::default()
+            gap: 0.0,
         };
         assert_eq!(grid.tile(0, space), [0.0, 50.0, 1600.0, 900.0]);
         assert_eq!(grid.set(None), None);
         assert_eq!(grid.set(Some(vec![1.0])), Some(1));
         assert_eq!(grid.tile(0, space), [300.0, 0.0, 1000.0, 1000.0]);
+        assert_eq!(grid.end(space), 1300.0);
         assert_eq!(grid.set(Some(vec![1.0])), None, "nothing is new");
     }
 
@@ -94,11 +104,7 @@ mod tests {
     fn they_keep_their_rows_until_the_edge_is_let_go() {
         let grid = Grid::default();
         grid.set(Some(vec![SHAPE; 3]));
-        let space = |size| Space {
-            size,
-            gap: 8.0,
-            ..Space::default()
-        };
+        let space = |size| Space { size, gap: 8.0 };
         let (wide, tall) = (space([1600.0, 500.0]), space([700.0, 900.0]));
         let tops = |space| [0, 1, 2].map(|place| grid.tile(place, space)[1].round());
         let one_row = |tops: [f32; 3]| tops.iter().all(|top| *top == tops[0]);

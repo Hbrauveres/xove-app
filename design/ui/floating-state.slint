@@ -3,6 +3,10 @@ export global Floating {
     // The window's size, so a menu knows where it fits. `Above` keeps it.
     in-out property <length> width;
     in-out property <length> height;
+    // How much of its foot is taken, in the middle: toasts stand over that.
+    in-out property <length> foot;
+    // And how far that's from the window's own middle: they stand over the middle of it.
+    in-out property <length> foot-aside;
     in-out property <bool> menu-open;
     in-out property <bool> dialog-open;
     // Counts up to ask the open menu to close.

@@ -3,7 +3,10 @@
 use crate::{
     AppWindow, Hinting, RailRoom, RoomPerson, Scene, Watching, made_up,
     pictures::Pictures,
-    room::{self, Inside, tests::now},
+    room::{
+        self, Inside,
+        tests::{among, now},
+    },
     rooms::tests::{press, window},
     streams::{Feeds, Screen, Wanted},
 };
@@ -219,22 +222,26 @@ const TWENTY: [&str; 19] = [
 ];
 
 #[test]
-fn twenty_people_scroll_inside_the_column_and_im_always_at_its_foot() {
+fn twenty_people_scroll_inside_the_column_and_im_at_its_foot_or_folded_the_last_of_them() {
     let room = There::new();
     for folded in [false, true] {
         room.show(&now("", &["AAA"]));
         room.watching().invoke_set_folded(folded);
         settle();
-        let [me, exit] = ["Hugo, your menu", "Exit room"].map(|name| place(&room.window, name));
+        let [me, exit] =
+            ["Hugo, your menu", "Exit room"].map(|name| among(&room.window, "PeopleColumn", name));
+        let mic = among(&room.window, "PeopleColumn", "Turn on microphone");
         room.show(&now("", &TWENTY));
-        assert_eq!(place(&room.window, "Hugo, your menu"), me, "folded: {folded}");
-        assert_eq!(place(&room.window, "Exit room"), exit);
+        if !folded {
+            assert_eq!(place(&room.window, "Hugo, your menu"), me);
+        }
+        assert_eq!(among(&room.window, "PeopleColumn", "Exit room"), exit);
         assert!(exit[1] + exit[3] <= 720.0);
         let first = place(&room.window, "Aaa");
         let far = || {
             find(&room.window, "Sss").is_some_and(|_| {
                 let last = place(&room.window, "Sss");
-                last[1] >= first[1] - 1.0 && last[1] + last[3] <= me[1]
+                last[1] >= first[1] - 1.0 && last[1] + last[3] <= if folded { mic[1] } else { me[1] }
             })
         };
         assert!(!far(), "there are more than fit");
@@ -245,7 +252,13 @@ fn twenty_people_scroll_inside_the_column_and_im_always_at_its_foot() {
         });
         settle();
         assert!(far(), "the wheel brings the last one, folded: {folded}");
-        assert_eq!(place(&room.window, "Hugo, your menu"), me);
+        let me_now = place(&room.window, "Hugo, your menu");
+        if folded {
+            let last = place(&room.window, "Sss");
+            assert!(me_now[1] >= last[1] + last[3] - 1.0 && me_now[1] + me_now[3] <= mic[1]);
+        } else {
+            assert_eq!(me_now, me);
+        }
     }
 }
 
