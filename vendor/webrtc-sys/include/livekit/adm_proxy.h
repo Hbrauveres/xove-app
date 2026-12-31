@@ -1,3 +1,5 @@
+// Changed for xove-app in December 2026: vendor/README.md says what.
+
 /*
  * Copyright 2026 LiveKit, Inc.
  *
@@ -266,6 +268,10 @@ class AdmProxy : public webrtc::AudioDeviceModule {
   // state. Called when ref_count or playout_enabled changes.
   // If playout is active, stops the old mode and starts the new one.
   void SwitchPlayoutMode() RTC_RUN_ON(worker_thread_);
+
+  // Xovê: chooses the device Windows has for conversations, by its place in the list of devices and not by that role.
+  // Windows lowers other programs while a stream that was opened by the role is there.
+  void ChoosePlayoutDevice() RTC_RUN_ON(worker_thread_);
 
   // Switches recording to the correct ADM based on current state.
   // Called when ref_count or recording_enabled changes.

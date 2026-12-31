@@ -227,6 +227,8 @@ fn settings_for(window: &AppWindow, name: &str) {
     });
     settings.set_saved_name("Sofá".into());
     let changed = name == "changed";
+    settings.set_voice(if changed { 2 } else { 1 });
+    settings.set_saved_voice(1);
     settings.set_name(if changed { "Sofá da sala" } else { "Sofá" }.into());
     let person = |name: &str, tag: &str, joined: &str| Member {
         code: tag.into(),

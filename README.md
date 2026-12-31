@@ -2,7 +2,7 @@
 
 [Xovê](https://xove.app) is a private place where invited friends share their screens and cameras and watch each other. This is its desktop app: a Windows program written in Rust, with no web page inside.
 
-**It's being built, screen by screen.** You sign in with your own browser, see your rooms, look into one, join it, watch what is shared there and share your own screen.
+**It's being built, screen by screen.** You sign in with your own browser, see your rooms, look into one, join it, watch what is shared there and share your own screen and camera.
 
 ## The parts
 
@@ -10,7 +10,7 @@
 | --- | --- |
 | `core/` | What Xovê does, with no window and no Windows code: the calls to the API, the events it sends, my rooms, the one I'm in and my seat in it, and the connection that keeps all of it current |
 | `app/` | The program: its window ([Slint](https://slint.dev)) and the connection to the video server ([LiveKit](https://livekit.io)) |
-| `share/` | My screen: capturing a window or a screen, encoding it on the graphics card and sending it. AMD's own headers, under their licence, are in `share/amf/` |
+| `share/` | My screen and my camera: capturing a window, a screen or a camera, encoding it on the graphics card and sending it. AMD's own headers, under their licence, are in `share/amf/` |
 | `design/` | How it looks: the colours, text, icons and small pieces every window uses, and a page that shows them ([How it looks](docs/design.md)). |
 | `vendor/` | LiveKit's libraries with our changes ([what they are](vendor/README.md)) |
 | `tools/` | A test token for a video server on your own PC, and the server that `./run test-share` starts |
@@ -76,7 +76,10 @@ What is shown and heard is decided in `core/`, as plain functions: who is where 
 - **What I share never has the small picture in it.** Its window is left out of what's captured, only while I share a whole screen.
 - **The others see that I watch someone only once their video plays here,** and no longer when nothing has played for a second.
 - **The display stays on while someone's video plays here,** and the PC stays awake while I watch or share (`app/src/awake.rs`). Both end with it. `powercfg /requests` shows what is asked.
-- **The sound goes where Windows' does** (`app/src/streams/ears.rs`): once a second it's looked at which output Windows has for conversations, and another one, such as headphones that were plugged in, opens the sound again there.
+- **The sound goes where Windows' does** (`app/src/streams/ears.rs`): once a second it's looked at which output Windows has for conversations, and another one, such as headphones that were plugged in, goes on there. My microphone stays as it is.
+- **Who speaks is what the room's owner chose** (`core/src/voice.rs`): "everyone" is heard whatever I watch, "streams" goes with what I watch, and in "nobody" no voice is played. An API that says nothing means "streams". The headphones silence it all, and it stays ready to be heard.
+- **The voices of a whole room come at once,** when everyone speaks: each is one more track, with no video, that sends almost nothing while its person is quiet. WebRTC mixes them all.
+- **Who has the green ring** is what the video server says of who speaks (`Feeds::speak`), for those whose voice comes here, and for me.
 - **Two Direct3Ds share each picture** (`card.rs`): 11 writes it and 12 draws it. Before 11 writes over one, 12 has read it and given it back in the common state (`take_back`). Direct3D 12 also leaves it to us to keep the counters they wait on until the card is past them (`Counters`).
 - **When Windows takes the card away,** from either of the two, the app ends at once and opens again in the same room. 11 can lose it alone, so its side is looked after too (`Lookout`): without that the processor would decode everything from then on.
 - **The graphics card decodes the video,** and it never passes through the processor's memory. LiveKit's library hands it over still encoded (`vendor/`), Windows' own decoder opens it on a thread of its own (`decoder.rs`), and `card.rs` brings each picture to the card's device that draws the window. Without a graphics card the processor does both.
@@ -93,7 +96,7 @@ An invite and a room have links on Xovê's site, `/i/<code>` and `/r/<code>`. Th
 
 Windows captures the picture (`share/src/capture.rs`), the graphics card makes it the right size and encodes it as H.264 (`share/src/encode/`), and LiveKit's library sends it. It stays in the card's memory until it's encoded, unless the processor has to do that. The rules, with no Windows code, are in `core/src/sharing.rs`.
 
-- **Only a press in Xovê's own window captures** (`core/src/press.rs`). The window has the program's one `Gate`, which makes a `Press`: for one window or screen, with its sound or without, and for one stay in one room of one person. `share` captures nothing without one, and nor do the picker's small pictures. A link, a word Xovê was opened with, the API and the video server have no way to one. Another room, going out and back in, a lost seat, another sign-in, the PC's sleep, a crash or a restart need a new press. A camera and a voice will ask for one too.
+- **Only a press in Xovê's own window captures** (`core/src/press.rs`). The window has the program's one `Gate`, which makes a `Press`: for one window or screen, with its sound or without, and for one stay in one room of one person. `share` captures nothing without one, and nor do the picker's small pictures. A link, a word Xovê was opened with, the API and the video server have no way to one. Another room, going out and back in, a lost seat, another sign-in, the PC's sleep, a crash or a restart need a new press. My camera and my microphone ask for one too.
 - **Only the qualities the site lists are offered.** One chosen before that isn't there any more gives its place to the nearest.
 - **It's two tracks,** `screen` and `screen-low` (720p at 30 pictures a second), for who watches it large and for previews. Each has a thread of its own (`share/src/send.rs`). One that nobody watches isn't encoded.
 - **The card is asked in its maker's own way first,** AMD's, then through Windows, which has one way for every card. When neither works, the processor does it, at 720p and 30. One that opens and is too slow for 5 seconds first goes down to 30 pictures a second, and only then is another way tried. It never goes back up by itself: "Change" tries 60 again, but not a way that failed.
@@ -111,7 +114,32 @@ Windows captures the picture (`share/src/capture.rs`), the graphics card makes i
 - **The picker** shows the open windows, never Xovê's own, and the screens. Their pictures are taken again every second and a half, only while it's open, and stay on this PC. Before a window's picture, or without one, its program's icon is there. A window that is closed, minimised or on another desktop leaves the list, unless it's the one that's shared.
 - **What it did is in `sharing.txt`,** beside `crash.txt`: the card, which way it's encoded, the pictures and bits of a second now and then, and why something changed. It has no names, is never sent, and stays under 256 KB. How the person shared the last time is in `sharing.json`.
 
-### Its sound
+### My camera
+
+It goes the same way as my screen, with its own copy of `sharer.rs`, so each one starts and ends by itself.
+
+- **What opens a camera is behind `Cameras`** (`share/src/camera.rs`), which takes an `Allowed`, and only a press gives one. Windows' own, through Media Foundation, is in `share/src/capture.rs`, and the tests have one that's made up. Listing the cameras opens none.
+- **It's one track,** `camera`: 720p at 30 pictures a second, within the limit the site gives (`cameraQualities`). Its pictures come to the computer's memory, and are put on the card from there, so the camera stays on when Windows takes the card away.
+- **It's opened to be shared** with other programs. From Windows 11 24H2 on, Xovê never keeps another program from the camera, and takes its pictures in the shape that one asked for. Before that, Windows gives a camera to one program at a time: when another one has it, that's said, and everything that was opened is closed.
+- **It has 5 seconds to give its first picture.** Going out of the room, or the PC's sleep, ends that wait too. One that was on and gives nothing for 10 seconds is over.
+- **Off closes it at once,** before the API and the room are told, so its light doesn't wait for them.
+- **It never turns on by itself,** by the same rule as a share. When it ends with nobody pressing, a line says so.
+- **What it did is in `camera.txt`,** as `sharing.txt`, with no names. The one I used the last time is in `camera.json`, as a number.
+
+### My microphone
+
+`Microphone` in `share/src/capture.rs` opens it, for a `Press`, and closes it when it's let go of. `app/src/sharing/speaker.rs` keeps it in the room, and `voice.rs` beside it is its button. Who may speak is in `core/src/voice.rs`.
+
+- **Off is closed:** Windows doesn't show it in use, and nothing is sent. Where nobody may speak it can't be opened at all.
+- **The video server has to let me too.** The API tells it who may speak. Xovê waits up to 5 seconds for that before it opens anything, and when it's taken back the microphone closes and stays closed.
+- **It ends as a share does,** with the same `Tie`: another room, signing out, the PC's sleep, a lost seat, a cut of a minute. It's closed during a shorter cut, and goes on after it. Only a press opens it again.
+- **The owner's choice closes it at once,** and a toast says so. In a room where only who streams speaks, it also closes with my last stream.
+- **It's LiveKit's own recording,** through WebRTC, which takes out the echo and the noise and evens how loud I am. That's done to our copy. How loud the microphone is in Windows is never changed, and other programs can use it at the same time.
+- **The one Windows has for conversations is used,** unless I chose another, which is kept in `voice.json`. Once a second it's looked at again: one that's unplugged gives its place to the next.
+- **It's sent as a microphone,** as the site sends it, at up to 48 kbit/s in one channel, twice over so that a lost part isn't missed, and almost nothing while I'm quiet.
+- **Its tests have a microphone that's made up** (`speaker/tests.rs`). None opens this PC's.
+
+### The screen's sound
 
 **It's built and not offered yet** (`OFFERED` in `core/src/sound.rs`): the first version, on the one PC where it was tried, left Windows without an answer, and for some minutes no program there could open a sound. This one is built so that it can't hold Xovê, and it was never tried with a real sound. Until it's offered the picker doesn't show it, and nothing can be recorded.
 

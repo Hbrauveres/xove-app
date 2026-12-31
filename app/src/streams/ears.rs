@@ -1,5 +1,5 @@
 //! This PC's speakers, or the headphones that take their place while a room is heard.
-use livekit::PlatformAudio;
+use livekit::{AudioError, PlatformAudio};
 use std::{convert::Infallible, time::Duration};
 use tokio::{task::spawn_blocking, time::sleep};
 use windows::Win32::{
@@ -75,11 +75,13 @@ impl Ears {
     }
 }
 
-/// The last one goes first: only then does WebRTC ask Windows again which one to play on.
+/// Only when it plays again does WebRTC ask Windows which one to play on. My microphone may be open meanwhile, with the
+/// same WebRTC, and stays as it is.
 async fn open_after(last: Option<PlatformAudio>) -> Option<PlatformAudio> {
     let opening = spawn_blocking(move || {
-        drop(last);
-        PlatformAudio::new()
+        let open = last.map_or_else(PlatformAudio::new, Ok)?;
+        open.play_again();
+        Ok::<_, AudioError>(open)
     });
     let made = opening.await.ok()?;
     made.inspect_err(|error| eprintln!("The sound didn't open: {error}"))

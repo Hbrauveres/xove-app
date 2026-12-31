@@ -25,6 +25,7 @@ use xove_core::{
     room::Code,
     rooms::{Change, Member, MyRoom, Role, letters},
     rules, since,
+    voice::Voices,
 };
 use xove_design::ToastLine;
 
@@ -144,6 +145,19 @@ fn settings(
     let here = settings.clone();
     window.on_remove_room_picture(move || here.picture(async |api, room| api.no_room_picture(&room).await));
     (settings, read)
+}
+
+/// The three choices, in the page's order.
+const VOICES: [Voices; 3] = [Voices::Everyone, Voices::Streams, Voices::Nobody];
+
+fn place_of(voices: Voices) -> i32 {
+    let at = VOICES.iter().position(|one| *one == voices);
+    at.unwrap_or_default() as i32
+}
+
+fn voices_at(place: i32) -> Voices {
+    let at = usize::try_from(place).ok();
+    at.and_then(|at| VOICES.get(at)).copied().unwrap_or_default()
 }
 
 async fn send(api: &Api, room: &str, picture: ToSend) -> Result<(), Problem> {
@@ -268,6 +282,7 @@ impl Settings {
             if let Some(room) = known.filter(|_| screen.get_page() == SettingsPage::None) {
                 screen.set_saved_name(room.name.as_str().into());
                 screen.set_saved_asking(room.asking);
+                screen.set_saved_voice(place_of(room.voice));
                 screen.set_saving(false);
                 screen.set_busy_with("".into());
                 self.openings.set(self.openings.get() + 1);
@@ -276,6 +291,7 @@ impl Settings {
             }
             screen.set_name(screen.get_saved_name());
             screen.set_asking(screen.get_saved_asking());
+            screen.set_voice(screen.get_saved_voice());
             screen.set_failed("".into());
         });
     }
@@ -289,8 +305,12 @@ impl Settings {
             if screen.get_asking() == screen.get_saved_asking() {
                 screen.set_asking(room.asking);
             }
+            if screen.get_voice() == screen.get_saved_voice() {
+                screen.set_voice(place_of(room.voice));
+            }
             screen.set_saved_name(room.name.as_str().into());
             screen.set_saved_asking(room.asking);
+            screen.set_saved_voice(place_of(room.voice));
         });
     }
 
@@ -332,6 +352,7 @@ impl Settings {
         Some(Change {
             name: (screen.get_saved_name() != name).then_some(name),
             asking: (screen.get_asking() != screen.get_saved_asking()).then(|| screen.get_asking()),
+            voice: (screen.get_voice() != screen.get_saved_voice()).then(|| voices_at(screen.get_voice())),
         })
     }
 
@@ -345,6 +366,9 @@ impl Settings {
                     }
                     for set in [RoomSettings::set_asking, RoomSettings::set_saved_asking] {
                         set(screen, room.asking);
+                    }
+                    for set in [RoomSettings::set_voice, RoomSettings::set_saved_voice] {
+                        set(screen, place_of(room.voice));
                     }
                 }
                 Err(problem) => screen.set_failed(words(problem, NOT_DONE).into()),
@@ -560,7 +584,7 @@ pub mod tests {
                 Answer::ok(r#"{"code":"NEW","name":"Movies","picture":null,"asking":false}"#)
             }
             "PUT /api/rooms/NEW" => {
-                Answer::ok(r#"{"code":"NEW","name":"Films","picture":null,"asking":false}"#)
+                Answer::ok(r#"{"code":"NEW","name":"Films","picture":null,"asking":false,"voice":"nobody"}"#)
             }
             "PUT /api/rooms/NEW/picture" => Answer::no(503),
             _ => Answer::ok(""),
@@ -638,6 +662,12 @@ pub mod tests {
             assert_eq!(screen.get_name(), "NEW");
             until("the members", || screen.get_members().row_count() == 2).await;
             screen.set_name("Films".into());
+            assert_eq!(
+                voices_at(screen.get_voice()),
+                Voices::Streams,
+                "as the news have it"
+            );
+            screen.set_voice(place_of(Voices::Nobody));
             now(&|now| now.rooms[0].asking = true);
             until("the news", || screen.get_saved_asking()).await;
             assert!(screen.get_asking() && screen.get_name() == "Films");
@@ -649,9 +679,16 @@ pub mod tests {
             until("it's saved", || !screen.get_saving()).await;
             assert_eq!(
                 sent(),
-                [("PUT /api/rooms/NEW".into(), r#"{"name":"Films"}"#.into())]
+                [(
+                    "PUT /api/rooms/NEW".into(),
+                    r#"{"name":"Films","voice":"nobody"}"#.into()
+                )]
             );
             assert!(!screen.get_changed_it());
+            assert_eq!(voices_at(screen.get_voice()), Voices::Nobody);
+            now(&|now| now.rooms[0].voice = Voices::Everyone);
+            until("another PC of mine changed it", || screen.get_saved_voice() == 0).await;
+            assert!(screen.get_voice() == 0 && !screen.get_changed_it());
 
             // Members: a role is given, and a no says why and leaves them as they are.
             window.invoke_go("NEW".into(), SettingsPage::Members);

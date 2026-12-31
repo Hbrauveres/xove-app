@@ -406,7 +406,9 @@ export component SharePicker inherits Rectangle {
 
 // Where nobody shares yet.
 export component ShareButton inherits Button {
-    text: Sharing.stand == SharingStand.starting ? @tr("Starting") : @tr("Share my screen");
+    text: @tr("Share my screen");
+    doing: @tr("Starting");
+    busy: Sharing.stand == SharingStand.starting;
     off: !Sharing.can || Sharing.stand != SharingStand.none;
     // Starting is said by its own words.
     why: Sharing.stand == SharingStand.none ? Sharing.why-not : "";

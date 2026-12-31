@@ -1,4 +1,4 @@
-//! What can be shared: the open windows and the screens, with a small picture of each.
+//! What can be shared: the open windows and the screens, with a small picture of each, and a camera.
 use crate::{
     Looking,
     capture::Capture,
@@ -37,6 +37,19 @@ pub struct WindowId(pub isize);
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub struct ScreenId(pub isize);
 
+/// A camera, by a number made of Windows' own name for it and the plug it's on: it's the same the next time.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash)]
+pub struct CameraId(pub u64);
+
+impl CameraId {
+    pub(crate) fn of(name: &str) -> Self {
+        // FNV-1a. Rust's own way of making one may change with its version.
+        let mix =
+            |sum: u64, byte: u8| (sum ^ u64::from(byte.to_ascii_lowercase())).wrapping_mul(0x100_0000_01b3);
+        Self(name.bytes().fold(0xcbf2_9ce4_8422_2325, mix))
+    }
+}
+
 impl WindowId {
     pub(crate) fn handle(self) -> HWND {
         HWND(self.0 as *mut _)
@@ -61,6 +74,7 @@ impl ScreenId {
 pub enum Source {
     Window(WindowId),
     Screen(ScreenId),
+    Camera(CameraId),
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -179,7 +193,7 @@ impl Chosen {
     pub fn new(source: Source) -> Self {
         let screen = match source {
             Source::Screen(screen) => screen_name(screen),
-            Source::Window(_) => None,
+            Source::Window(_) | Source::Camera(_) => None,
         };
         Self { source, screen }
     }
@@ -192,7 +206,7 @@ impl Chosen {
 
     pub fn now(&self) -> Option<Source> {
         match self.source {
-            Source::Window(_) => Some(self.source),
+            Source::Window(_) | Source::Camera(_) => Some(self.source),
             Source::Screen(_) => self.screen.as_deref().and_then(screen_called).map(Source::Screen),
         }
     }
@@ -207,6 +221,8 @@ impl Chosen {
                 Some(now) if now != self.source => return Listed::Renumbered,
                 now => now.is_some(),
             },
+            // It says itself when it's gone.
+            Source::Camera(_) => true,
         };
         if there { Listed::There } else { Listed::Missing }
     }
@@ -476,6 +492,18 @@ mod tests {
         for (at, count) in [(2, 3), (7, 0), (0, usize::MAX), (usize::MAX, 1)] {
             assert_eq!(words(b"\0\0a\0b\0", at, count), None);
         }
+    }
+
+    #[test]
+    fn a_camera_has_the_same_number_the_next_time_and_another_ones_is_different() {
+        let link = r"\\?\usb#vid_046d&pid_0825&mi_00#6&1a2b&0&0000#{e5323777}\global";
+        assert_eq!(CameraId::of(link), CameraId::of(&link.to_uppercase()));
+        assert_ne!(CameraId::of(link), CameraId::of(&link.replace("0825", "0826")));
+        assert_eq!(
+            CameraId::of("a"),
+            CameraId(0xaf63_dc4c_8601_ec8c),
+            "for as long as files are kept"
+        );
     }
 
     #[test]

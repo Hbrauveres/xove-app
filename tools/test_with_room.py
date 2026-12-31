@@ -15,7 +15,7 @@ import time
 
 IMAGE = os.environ.get("XOVE_TEST_LIVEKIT_IMAGE", "livekit/livekit-server:v1.13.7")
 PORT, TCP, UDP = 17890, 17891, 17892
-ROOMS, PEOPLE = "ABCDEFGHI", ("ME", "FRIEND")
+ROOMS, PEOPLE = "ABCDEFGHIJKL", ("ME", "FRIEND")
 
 
 def token(key: str, secret: str, who: str, room: str) -> str:

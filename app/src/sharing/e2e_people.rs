@@ -55,7 +55,7 @@ impl There {
         });
         let (asks, asked) = mpsc::unbounded_channel();
         let desk = Rc::new(Desk {
-            gate: Gate::of_a_test(),
+            gate: Rc::new(Gate::of_a_test()),
             news: watch::channel(Now::default()).1,
             opened_in: RefCell::default(),
             asks,

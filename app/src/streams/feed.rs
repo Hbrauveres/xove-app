@@ -28,7 +28,11 @@ use tokio::{
     time::Instant,
 };
 use windows::Win32::System::Com::{COINIT_MULTITHREADED, CoInitializeEx};
-use xove_core::{quality::Freezes, view::Which};
+use xove_core::{
+    quality::Freezes,
+    room::{Code, Kind},
+    view::Which,
+};
 use xove_share::{Mirrored, Place, Source};
 
 /// After this many failures in a row it waits a little before each new try.
@@ -77,7 +81,7 @@ struct Newest {
 /// Told when there's a new picture, by the thread that decoded it.
 type Tell = Box<dyn Fn(&Which) + Send + Sync>;
 
-/// My own screen among them. It comes from this PC, and not from the video server.
+/// My own screen or camera among them. They come from this PC, and not from the video server.
 #[derive(Default)]
 struct Mine {
     which: Option<Which>,
@@ -102,9 +106,12 @@ struct Inside {
     tell: Mutex<Option<Tell>>,
     /// Where streams are shown now.
     shown: Mutex<Vec<Spot>>,
-    mine: Mutex<Mine>,
+    /// My screen and my camera, each by itself.
+    mine: Mutex<[Mine; 2]>,
     /// A track has its first picture: another one can go.
     plays: Notify,
+    /// Who speaks now, by their codes.
+    speaking: watch::Sender<HashSet<Code>>,
 }
 
 /// What the room's connection and the window share.
@@ -179,9 +186,10 @@ impl Feeds {
 
     /// Only these are still there.
     pub fn keep(&self, still: impl Fn(&Which) -> bool) {
-        let mine = open(&self.0.mine).which.clone();
+        let mine = open(&self.0.mine).each_ref().map(|mine| mine.which.clone());
         open(&self.0.cant).retain(&still);
-        open(&self.0.newest).retain(|which, _| still(which) || mine.as_ref() == Some(which));
+        open(&self.0.newest)
+            .retain(|which, _| still(which) || mine.iter().flatten().any(|mine| mine == which));
         // A stream that didn't keep up is remembered while it's there.
         let there = open(&self.0.newest);
         open(&self.0.freezes).retain(|which, _| there.contains_key(which));
@@ -189,36 +197,57 @@ impl Feeds {
 
     pub fn clear(&self) {
         self.keep(|_| false);
+        self.speak(HashSet::new());
+    }
+
+    /// As the video server says it: only of those whose voice comes here, and of me.
+    pub fn speak(&self, who: HashSet<Code>) {
+        self.0.speaking.send_if_modified(|last| {
+            let changed = *last != who;
+            *last = who;
+            changed
+        });
+    }
+
+    pub fn speaking(&self) -> watch::Receiver<HashSet<Code>> {
+        self.0.speaking.subscribe()
     }
 
     pub fn are_shown(&self, spots: Vec<Spot>) {
         *open(&self.0.shown) = spots;
     }
 
-    /// I share as this from now on, or nothing.
-    pub fn mine_is(&self, which: Option<Which>) {
-        self.mine_shows(None);
-        open(&self.0.mine).which = which;
+    /// I share this from now on.
+    pub fn mine_is(&self, which: Which) {
+        let kind = which.kind;
+        self.mine_shows(kind, None);
+        open(&self.0.mine)[kind as usize].which = Some(which);
+    }
+
+    /// It's over.
+    pub fn mine_ends(&self, kind: Kind) {
+        self.mine_shows(kind, None);
+        open(&self.0.mine)[kind as usize].which = None;
     }
 
     /// What of this PC it is. None while it changes: nothing is shown then. Of a screen, nothing is either, until
     /// `cover_mine` says that the window isn't on it.
-    pub fn mine_shows(&self, source: Option<Source>) {
-        let covered = !matches!(source, Some(Source::Window(_)));
-        open(&self.0.mine).source = source;
-        self.set_covered(covered);
+    pub fn mine_shows(&self, kind: Kind, source: Option<Source>) {
+        let covered = matches!(source, None | Some(Source::Screen(_)));
+        open(&self.0.mine)[kind as usize].source = source;
+        self.set_covered(kind, covered);
     }
 
     /// Says nothing about another source than the one that's shared by now.
     pub fn cover_mine(&self, source: Source, covered: bool) {
-        if open(&self.0.mine).source == Some(source) {
-            self.set_covered(covered);
+        if open(&self.0.mine)[Kind::Screen as usize].source == Some(source) {
+            self.set_covered(Kind::Screen, covered);
         }
     }
 
-    fn set_covered(&self, covered: bool) {
+    fn set_covered(&self, kind: Kind, covered: bool) {
         let which = {
-            let mut mine = open(&self.0.mine);
+            let mine = &mut open(&self.0.mine)[kind as usize];
             mine.covered = covered;
             mine.which.clone().filter(|_| covered)
         };
@@ -228,9 +257,9 @@ impl Feeds {
     }
 
     /// Where my own picture goes now. None: it's nowhere, or no card draws the window.
-    pub fn mine_wanted(&self) -> Option<Place> {
+    pub fn mine_wanted(&self, kind: Kind) -> Option<Place> {
         let which = {
-            let mine = open(&self.0.mine);
+            let mine = &open(&self.0.mine)[kind as usize];
             mine.which.clone().filter(|_| !mine.covered)?
         };
         let most = {
@@ -247,9 +276,9 @@ impl Feeds {
         Some(Place { device, most })
     }
 
-    pub fn mine_came(&self, picture: Mirrored) {
+    pub fn mine_came(&self, kind: Kind, picture: Mirrored) {
         let which = {
-            let mine = open(&self.0.mine);
+            let mine = &open(&self.0.mine)[kind as usize];
             mine.which.clone().filter(|_| !mine.covered)
         };
         if let Some(which) = which {

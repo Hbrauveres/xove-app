@@ -98,13 +98,13 @@ async fn share_mine(window: &TestWindow, feeds: &Feeds) -> Share {
     let share = Share::start(&pressed(window.source()), Choice::default(), Limits::default())
         .await
         .unwrap();
-    feeds.mine_is(Some(Which::new("HUGO", Kind::Screen)));
-    feeds.mine_shows(Some(window.source()));
+    feeds.mine_is(Which::new("HUGO", Kind::Screen));
+    feeds.mine_shows(Kind::Screen, Some(window.source()));
     let (wants, takes) = (feeds.clone(), feeds.clone());
     share
         .mirror(
-            move || wants.mine_wanted(),
-            move |picture| takes.mine_came(picture.unwrap()),
+            move || wants.mine_wanted(Kind::Screen),
+            move |picture| takes.mine_came(Kind::Screen, picture.unwrap()),
         )
         .unwrap();
     share

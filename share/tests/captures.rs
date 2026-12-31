@@ -2,8 +2,8 @@
 //! and asks for a `Press` as they do.
 use std::{fs, path::Path};
 
-/// Windows' own words for capturing, and LiveKit's for opening a microphone.
-const WAYS: [&str; 11] = [
+/// Windows' own words for capturing and for opening a camera, and LiveKit's for opening a microphone.
+const WAYS: [&str; 19] = [
     "GraphicsCaptureItem",
     "IDXGIOutputDuplication",
     "PrintWindow",
@@ -12,9 +12,17 @@ const WAYS: [&str; 11] = [
     "waveInOpen",
     "IMFMediaSource",
     "MediaCapture",
+    "MFEnumDeviceSources",
+    "MFCreateDeviceSource",
+    "MFCreateSourceReader",
+    "IMFSourceReader",
+    "ICaptureGraphBuilder",
     "DesktopCapturer",
     "rtc_source(",
     "start_recording(",
+    "allow_recording(",
+    "set_recording_device",
+    "switch_recording_device",
 ];
 const HERE: [&str; 3] = [
     "share/src/capture.rs",
@@ -55,20 +63,51 @@ fn nothing_captures_but_what_asks_for_a_press() {
     assert!(found.is_empty(), "{found:#?}");
 }
 
+/// What opens a camera takes an `Allowed`, and only a press gives one.
+#[test]
+fn a_camera_is_opened_only_with_what_a_press_gives() {
+    let top = Path::new(env!("CARGO_MANIFEST_DIR"));
+    let code = fs::read_to_string(top.join("src/camera.rs")).unwrap();
+    assert!(code.contains("fn by(press: &Press<Shown>) -> Option<Self>"));
+    assert!(
+        code.contains("pub struct Allowed(CameraId);"),
+        "nobody else makes one"
+    );
+    assert_eq!(
+        code.matches("Some(Self(").count(),
+        1,
+        "nor is it made in two places"
+    );
+    let windows = fs::read_to_string(top.join("src/capture.rs")).unwrap();
+    assert_eq!(windows.matches(".ActivateObject(").count(), 1);
+    let from = windows.find("impl Cameras for WindowsCameras").unwrap();
+    let opens = windows.find("fn open(&self, allowed: Allowed").unwrap();
+    let does = windows.find(".ActivateObject(").unwrap();
+    assert!(from < opens && opens < does);
+}
+
 /// The window hears a press as one of these. The program calling one itself would be a press that nobody made.
 #[test]
 fn only_the_window_presses() {
-    const PRESSES: [&str; 5] = [
+    const PRESSES: [&str; 11] = [
+        "invoke_turn_on(",
+        "invoke_press_camera(",
+        "invoke_choose_camera(",
+        "invoke_start_with(",
         "invoke_share(",
         "invoke_opened(",
         "invoke_choose(",
+        "invoke_speak(",
+        "invoke_use_microphone(",
         "set_asked(",
         "Gate::only(",
     ];
     /// Where the window's one gate is, and the tests that press.
-    const HERE: [&str; 5] = [
+    const HERE: [&str; 7] = [
+        "app/src/sharing/doors.rs: invoke_turn_on(",
         "app/src/sharing/mod.rs: Gate::only(",
         "app/src/sharing/doors.rs: invoke_share(",
+        "app/src/sharing/doors.rs: invoke_speak(",
         "app/src/sharing/e2e_people.rs: invoke_choose(",
         "app/src/room/drawn.rs: invoke_choose(",
         "app/src/e2e_rooms.rs: set_asked(",
@@ -95,4 +134,12 @@ fn hearing_a_room_leaves_the_microphone_closed() {
     let code = fs::read_to_string(top.join("vendor/livekit/src/platform_audio/mod.rs")).unwrap();
     assert!(code.contains("set_adm_recording_enabled(false)"));
     assert!(!code.contains("set_adm_recording_enabled(true)"));
+    // One other place, which `WAYS` keeps to what asks for a press.
+    assert_eq!(code.matches("set_adm_recording_enabled(").count(), 2);
+    let ours = fs::read_to_string(top.join("share/src/capture.rs")).unwrap();
+    assert_eq!(ours.matches("allow_recording(true)").count(), 1);
+    let opens = ours
+        .find("pub fn open(press: &Press<Speaks>)")
+        .expect("a press opens it");
+    assert!(opens < ours.find("allow_recording(true)").unwrap());
 }

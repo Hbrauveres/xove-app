@@ -67,7 +67,7 @@ fn go_round(
             let picture = photographer.as_ref().and_then(|it| it.picture(source, most).ok());
             let icon = match source {
                 Source::Window(window) => icon(window),
-                Source::Screen(_) => None,
+                Source::Screen(_) | Source::Camera(_) => None,
             };
             if picture.is_some() || icon.is_some() {
                 let (picture, icon) = (picture.as_ref().map(made), icon.as_ref().map(made));

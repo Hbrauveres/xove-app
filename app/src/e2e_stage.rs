@@ -1620,3 +1620,30 @@ fn ctrl_and_an_arrow_work_from_how_loud_it_is_too() {
     with_ctrl(&room, Key::RightArrow);
     assert_eq!(across("Leo's camera"), bia);
 }
+
+#[test]
+fn my_camera_is_there_as_any_other_with_no_sound_and_no_share_buttons() {
+    let room = room("HUGO camera", &["BIA"]);
+    if big(&room) != ["HUGO camera"] {
+        click(&room, of(&room, "Your camera"));
+        settle();
+    }
+    assert_eq!(big(&room), ["HUGO camera"]);
+    goes(&room, of(&room, "Your camera"));
+    settle();
+    assert!(room.says("Your camera") && room.says("Your camera is on"));
+    for not in [
+        "Mute Hugo",
+        "Turn Hugo's sound on",
+        "Stop sharing",
+        "Hugo's camera",
+        "Loading Hugo's camera",
+    ] {
+        assert!(!room.says(not), "{not}");
+    }
+    // My screen beside it: each is said by its own name.
+    room.show(&now("HUGO camera,HUGO screen", &["BIA"]));
+    settle();
+    assert!(room.says("Your camera") || room.says("Show your camera"));
+    assert!(!room.says("Hugo's camera") && !room.says("Hugo's screen"));
+}

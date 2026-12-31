@@ -2,6 +2,8 @@ import { App } from "app.slint";
 import { Slider } from "slider.slint";
 import { Colours, Motion, Sizes, Space, Type } from "tokens.slint";
 import { Initials } from "faces.slint";
+import { Panel } from "floating.slint";
+import { Floating } from "floating-state.slint";
 import { Icon } from "icon.slint";
 import { Icons, Shape } from "icons.slint";
 import { LongName } from "long-name.slint";
@@ -397,6 +399,143 @@ export component PopMenu inherits Rectangle {
             pointed(index) => { root.at = index; }
             pressing(on) => { root.pressed = on; }
             used(index) => { root.use(index); }
+        }
+    }
+}
+
+// The same rows for the mouse alone. It opens while the mouse rests on what it's over, stays while the mouse goes to it,
+// and never keeps a press from anything else. The keyboard has a `PopMenu` for the same.
+export component HoverMenu inherits Rectangle {
+    in property <string> name;
+    in property <[Entry]> entries;
+    in property <length> gap: Space.tiny * App.part;
+    in property <length> wide: Sizes.menu * App.part;
+    // The mouse is on what opens it.
+    in property <bool> near;
+    // It may not be open now.
+    in property <bool> off;
+    // Goes up each time the rows that were asked for are here.
+    in property <int> listed;
+    out property <bool> is-open;
+    // Asks for the rows.
+    callback look();
+    callback chosen(id: string);
+
+    private property <bool> asked;
+    private property <bool> here;
+    private property <bool> waited;
+    // Closed by hand: not again until the mouse has left.
+    private property <bool> quiet;
+    private property <bool> wanted: !root.off && (root.near || (root.is-open && zone.has-hover));
+    private property <int> at: -1;
+    private property <bool> pressed;
+    private property <length> tall;
+    private property <length> mark-y;
+    private property <length> mark-height;
+    private property <float> shown: root.is-open ? 1 : 0;
+    animate shown { duration: root.is-open ? Motion.arrive : Motion.leave; easing: root.is-open ? ease-out-quart : ease-in-quad; }
+    private property <bool> fits-under: root.absolute-position.y + root.height + root.gap + root.tall <= Floating.height;
+
+    public function close() {
+        root.quiet = true;
+        root.shut();
+    }
+    function shut() {
+        root.is-open = false;
+        root.asked = false;
+        root.here = false;
+        root.waited = false;
+    }
+    function opens() {
+        if root.wanted && root.here && root.waited && !root.quiet {
+            root.at = -1;
+            root.is-open = true;
+        }
+    }
+    changed wanted => {
+        if !root.wanted {
+            root.quiet = false;
+            if !root.is-open {
+                root.shut();
+            }
+        } else if !root.is-open {
+            root.asked = true;
+            root.look();
+        }
+    }
+    changed off => {
+        if root.off {
+            root.shut();
+        }
+    }
+    changed listed => {
+        if root.asked {
+            root.asked = false;
+            root.here = true;
+            root.opens();
+        }
+    }
+    Timer {
+        interval: Motion.list-waits;
+        running: root.wanted && !root.is-open && !root.waited;
+        triggered => {
+            root.waited = true;
+            root.opens();
+        }
+    }
+    Timer {
+        interval: Motion.list-stays;
+        running: root.is-open && !root.wanted;
+        triggered => { root.shut(); }
+    }
+
+    // The way to it is part of it.
+    zone := TouchArea {
+        x: root.absolute-position.x + root.wide <= Floating.width ? 0px : root.width - root.wide;
+        y: root.fits-under ? root.height : -self.height;
+        width: root.wide;
+        height: root.gap + root.tall;
+        enabled: root.is-open;
+        visible: root.shown > 0;
+        Panel {
+            x: 0;
+            y: (root.fits-under ? root.gap : 0px) + (root.fits-under ? -1 : 1) * (1 - root.shown) * Sizes.arrive-from;
+            width: root.wide;
+            height: root.tall;
+            opacity: root.shown;
+            border-radius: Sizes.menu-corner;
+            accessible-role: AccessibleRole.list;
+            accessible-label: root.name;
+            accessible-item-count: root.entries.length;
+            Mark {
+                x: Space.small * App.part + Sizes.line;
+                y: root.mark-y;
+                width: root.wide - 2 * self.x;
+                height: root.mark-height;
+                on: root.at >= 0;
+                background: Colours.shade(Colours.high-shades, false, root.pressed);
+                border-radius: Sizes.list-row-corner * App.part;
+            }
+            Rows {
+                y: 0;
+                width: root.wide;
+                height: self.preferred-height;
+                entries: root.entries;
+                at: root.at;
+                measured(height) => { root.tall = height; }
+                marked(y, height) => {
+                    root.mark-y = y;
+                    root.mark-height = height;
+                }
+                pointed(index) => { root.at = index; }
+                pressing(on) => { root.pressed = on; }
+                used(index) => {
+                    if root.is-open && !root.entries[index].off {
+                        root.close();
+                        root.chosen(root.entries[index].id);
+                    }
+                }
+            }
         }
     }
 }

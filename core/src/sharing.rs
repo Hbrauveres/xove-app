@@ -1,7 +1,8 @@
-//! Sharing my screen: what is sent, how often, and when to do it another way. The pictures and the graphics card are in
+//! Sharing my screen or my camera: what is sent, how often, and when to do it another way. The pictures and the graphics card are in
 //! `share`; every rule is here, so it's tested without them.
 use crate::{
     api::{Api, PATIENCE, Problem, answered, read},
+    camera::{self, CAMERA, NoCamera},
     now::{Link, Now},
     press::Press,
     recording::Heard,
@@ -153,6 +154,23 @@ impl Offer {
             offer
         } else {
             Self::default()
+        }
+    }
+
+    /// It has one way to go, `camera::SENT`, so only the limit is the site's.
+    fn of_a_camera(words: &str) -> Self {
+        Self {
+            full: false,
+            half: true,
+            limits: camera::limits(words),
+        }
+    }
+
+    /// What's offered when the site doesn't answer.
+    pub fn usual(kind: Kind) -> Self {
+        match kind {
+            Kind::Screen => Self::default(),
+            Kind::Camera => Self::of_a_camera(""),
         }
     }
 
@@ -657,6 +675,8 @@ pub enum Note {
 pub enum Ended {
     /// The window was closed, or the screen unplugged.
     Gone,
+    /// The camera gives no more pictures.
+    Camera(NoCamera),
     /// Nothing could encode it.
     Failed(String),
 }
@@ -680,6 +700,8 @@ pub struct Sent {
 /// The last second of a share.
 #[derive(Clone, Debug, PartialEq)]
 pub struct Report {
+    /// A camera has one track, `main`, and no sound.
+    pub kind: Kind,
     pub making: Making,
     pub captured: u32,
     pub picture: (u32, u32),
@@ -710,19 +732,25 @@ impl Report {
             )
         };
         let (width, height) = self.picture;
+        let tracks = match self.kind {
+            Kind::Screen => format!(
+                "{}; {}; {}",
+                copy(MAIN, &self.main),
+                copy(LOW, &self.low),
+                self.sound.name()
+            ),
+            Kind::Camera => copy(CAMERA, &self.main),
+        };
         format!(
-            "{}{}: {} captured at {width}x{height}; {}; {}; {}",
+            "{}{}: {} captured at {width}x{height}; {tracks}",
             self.making.way.name(),
             if self.making.halved { ", halved" } else { "" },
             self.captured,
-            copy(MAIN, &self.main),
-            copy(LOW, &self.low),
-            self.sound.name()
         )
     }
 }
 
-/// My connection to a room's video and the track my screen is there: what the API knows it by.
+/// My connection to a room's video and the track my screen or my camera is there: what the API knows it by.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Connection {
     pub participant: String,
@@ -732,29 +760,41 @@ pub struct Connection {
 impl Api {
     /// Which qualities there are, and how much of the upload each may take. None without an answer: a share never waits
     /// for it.
-    pub async fn share_offer(&self) -> Option<Offer> {
+    pub async fn share_offer(&self, kind: Kind) -> Option<Offer> {
         #[derive(Deserialize)]
         #[serde(rename_all = "camelCase")]
         struct Site {
             screen_qualities: Option<String>,
+            camera_qualities: Option<String>,
         }
         let ask = async {
             let call = self.request(Method::GET, "/config.json")?.timeout(PATIENCE / 3);
             read::<Site>(answered(call.send().await).await?).await
         };
-        let said = ask.await.ok()?.screen_qualities;
-        Some(said.map_or_else(Offer::default, |words| Offer::read(&words)))
+        let said = ask.await.ok()?;
+        Some(match kind {
+            Kind::Screen => said
+                .screen_qualities
+                .map_or_else(Offer::default, |words| Offer::read(&words)),
+            Kind::Camera => Offer::of_a_camera(&said.camera_qualities.unwrap_or_default()),
+        })
     }
 
-    /// The room sees my screen from now on. Said again for the same share, it changes nothing.
-    pub async fn start_sharing(&self, room: &str, from: &Connection, choice: Choice) -> Result<(), NotShown> {
+    /// The room sees my screen or my camera from now on. Said again for the same share, it changes nothing.
+    pub async fn start_sharing(
+        &self,
+        room: &str,
+        kind: Kind,
+        from: &Connection,
+        choice: Choice,
+    ) -> Result<(), NotShown> {
         #[derive(Deserialize)]
         struct No {
             detail: String,
             reason: Option<String>,
         }
         let body = json!({
-            "kind": "screen", "participantSid": from.participant, "trackSid": from.track,
+            "kind": kind.word(), "participantSid": from.participant, "trackSid": from.track,
             "quality": choice.quality.name(), "mode": choice.mode.name(),
         });
         let path = format!("/api/rooms/{room}/streams");
@@ -772,28 +812,28 @@ impl Api {
         }
     }
 
-    pub async fn change_sharing(&self, room: &str, choice: Choice) -> Result<(), Problem> {
+    pub async fn change_sharing(&self, room: &str, kind: Kind, choice: Choice) -> Result<(), Problem> {
         let body = json!({ "quality": choice.quality.name(), "mode": choice.mode.name() });
-        let path = format!("/api/rooms/{room}/streams/screen/settings");
+        let path = format!("/api/rooms/{room}/streams/{}/settings", kind.word());
         self.change(Method::POST, &path, |call| call.json(&body))
             .await
             .map(drop)
     }
 
-    pub async fn stop_sharing(&self, room: &str) -> Result<(), Problem> {
-        let path = format!("/api/rooms/{room}/streams/screen/stop");
+    pub async fn stop_sharing(&self, room: &str, kind: Kind) -> Result<(), Problem> {
+        let path = format!("/api/rooms/{room}/streams/{}/stop", kind.word());
         self.change(Method::POST, &path, |call| call).await.map(drop)
     }
 }
 
 impl Now {
-    /// Whether the room shows a screen of mine.
-    pub fn shares_screen(&self) -> bool {
+    /// Whether the room shows this of mine.
+    pub fn shares(&self, kind: Kind) -> bool {
         let me = self.me.as_ref().map(|me| &me.code);
         let streams = self.room.iter().flat_map(|room| &room.streams);
         streams
             .into_iter()
-            .any(|one| Some(&one.code) == me && one.kind == Kind::Screen)
+            .any(|one| Some(&one.code) == me && one.kind == kind)
     }
 }
 
@@ -1131,6 +1171,7 @@ mod tests {
             slowest_ms: 6.4,
         };
         let report = Report {
+            kind: Kind::Screen,
             making: Making::default(),
             captured: 144,
             picture: (2560, 1440),
@@ -1145,6 +1186,14 @@ mod tests {
             "AMD's interface: 144 captured at 2560x1440; screen 1920x1080 59/60 fps, 11.8 of 12.0 Mbit/s, 6 ms; \
              screen-low not watched; its sound goes"
         );
+        let camera = Report {
+            kind: Kind::Camera,
+            ..report
+        };
+        assert_eq!(
+            camera.line(),
+            "AMD's interface: 144 captured at 2560x1440; camera 1920x1080 59/60 fps, 11.8 of 12.0 Mbit/s, 6 ms"
+        );
     }
 
     #[tokio::test]
@@ -1154,7 +1203,7 @@ mod tests {
             participant: "PA_1".into(),
             track: "TR_1".into(),
         };
-        api.start_sharing("K7Q2PX9M", &from, Choice::default())
+        api.start_sharing("K7Q2PX9M", Kind::Screen, &from, Choice::default())
             .await
             .unwrap();
         let sharp = Choice {
@@ -1162,8 +1211,8 @@ mod tests {
             sixty: false,
             mode: Mode::Sharp,
         };
-        api.change_sharing("K7Q2PX9M", sharp).await.unwrap();
-        api.stop_sharing("K7Q2PX9M").await.unwrap();
+        api.change_sharing("K7Q2PX9M", Kind::Screen, sharp).await.unwrap();
+        api.stop_sharing("K7Q2PX9M", Kind::Screen).await.unwrap();
         let asked = asked.await.unwrap();
         assert!(
             asked[0].starts_with("post /api/rooms/k7q2px9m/streams "),
@@ -1203,7 +1252,9 @@ mod tests {
             NotShown::Other(Problem::NotReached),
             NotShown::Other(Problem::Refused("No room".into())),
         ] {
-            let said = api.start_sharing("K7Q2PX9M", &from, Choice::default()).await;
+            let said = api
+                .start_sharing("K7Q2PX9M", Kind::Screen, &from, Choice::default())
+                .await;
             assert_eq!(said, Err(why));
         }
     }
@@ -1298,6 +1349,32 @@ mod tests {
     }
 
     #[tokio::test]
+    async fn a_camera_is_told_to_the_api_as_one_and_has_a_limit_of_its_own() {
+        let site = (
+            "200 OK",
+            r#"{"screenQualities":"1080p:9","cameraQualities":"720p:2"}"#,
+        );
+        let (api, asked) = api(vec![site, YES, YES, YES]).await;
+        let from = Connection {
+            participant: "PA_1".into(),
+            track: "TR_1".into(),
+        };
+        let offer = api.share_offer(Kind::Camera).await.unwrap();
+        let choice = camera::SENT;
+        assert_eq!(choice.within(offer), choice);
+        assert_eq!(choice.main(offer.limits).limit, 2_000_000);
+        assert_eq!(choice.main(Offer::usual(Kind::Camera).limits).limit, 4_000_000);
+        let (room, kind) = ("K7Q2PX9M", Kind::Camera);
+        api.start_sharing(room, kind, &from, choice).await.unwrap();
+        api.change_sharing(room, kind, choice).await.unwrap();
+        api.stop_sharing(room, kind).await.unwrap();
+        let asked = asked.await.unwrap();
+        assert!(asked[1].contains(r#""kind":"camera""#) && asked[1].contains(r#""quality":"720p""#));
+        assert!(asked[2].starts_with("post /api/rooms/k7q2px9m/streams/camera/settings "));
+        assert!(asked[3].starts_with("post /api/rooms/k7q2px9m/streams/camera/stop "));
+    }
+
+    #[tokio::test]
     async fn the_sites_limits_are_asked_for_and_never_needed() {
         let (site, _) = api(vec![(
             "200 OK",
@@ -1305,14 +1382,14 @@ mod tests {
         )])
         .await;
         assert_eq!(
-            site.share_offer().await.unwrap().limits,
+            site.share_offer(Kind::Screen).await.unwrap().limits,
             Limits {
                 full: 9_000_000,
                 half: 3_000_000
             }
         );
         let (broken, _) = api(vec![("404 Not Found", "")]).await;
-        assert_eq!(broken.share_offer().await, None);
+        assert_eq!(broken.share_offer(Kind::Screen).await, None);
     }
 
     #[test]
