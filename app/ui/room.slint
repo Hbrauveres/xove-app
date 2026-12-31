@@ -135,7 +135,7 @@ export component RoomPage inherits Rectangle {
             // As its streams do, or they'd jump before they glide.
             animate y { duration: Watching.glides ? RoomSizes.glides : 0ms; delay: Watching.glides-after; easing: ease-in-out-quad; }
             visible: Watching.any && !Pip.stage-hides;
-            bar: Watching.any && !Watching.many && bar.on ? { x: bar.x - self.x, y: bar.y - self.y, width: bar.width, height: bar.height } : { };
+            bar: Watching.any && (!Watching.many || root.filled) && bar.on ? { x: bar.x - self.x, y: bar.y - self.y, width: bar.width, height: bar.height } : { };
             bar-in-hand: bar.in-hand;
             // The box that opens for one that's taken out is over the streams there.
             only-the-box: parent.to-the-foot;

@@ -198,6 +198,41 @@ fn full_screen_has_it_over_the_stream_in_both_views() {
 }
 
 #[test]
+fn in_full_screen_the_sound_of_one_of_many_opens_clear_of_it() {
+    let room = there_in("");
+    let watching = Watching::get(&room.window);
+    for wide in SIZES {
+        for count in 2..=ALL.len() {
+            watching.set_filled(false);
+            room.show(&now(&ALL[..count].join(","), &PEOPLE));
+            watching.invoke_show_many(true);
+            watching.set_filled(true);
+            size(&room, wide);
+            for one in &ALL[..count] {
+                let (who, _) = one.split_once(' ').unwrap();
+                let who = name(who);
+                points(&room, [wide[0] * 0.5, wide[1] * 0.3]);
+                settle();
+                let sound = [format!("Mute {who}"), format!("Turn {who}'s sound on")];
+                let sound = sound
+                    .iter()
+                    .find_map(|name| held(&room.window, "Stage", name))
+                    .unwrap();
+                let (at, across) = (sound.absolute_position(), sound.size());
+                points(&room, middle([at.x, at.y, across.width, across.height]));
+                settle();
+                let line = place(&room.window, &format!("{who}'s volume"));
+                assert!(line[2] > 40.0, "it's open");
+                assert!(
+                    apart(line, bar(&room.window)),
+                    "{who} of {count} in {wide:?}: {line:?}"
+                );
+            }
+        }
+    }
+}
+
+#[test]
 fn nothing_is_under_it_nor_cut_with_any_number_of_streams_folded_or_not() {
     let room = there_in("");
     let watching = Watching::get(&room.window);

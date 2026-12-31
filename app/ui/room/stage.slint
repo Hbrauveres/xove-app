@@ -195,7 +195,7 @@ component Big inherits Placed {
             Watching.on-keys = "";
         }
     }
-    // The room's bar, over the one that's alone.
+    // The room's bar, over the one that's alone or, in full screen, over many.
     in property <TileAt> bar;
     // What's over the one that's alone. Its controls go beside that, never under it.
     in property <TileAt> over;
@@ -383,7 +383,7 @@ component Big inherits Placed {
         x: root.side + self.aside;
         // Over the room's bar where the stream is too narrow for both.
         private property <length> ends: root.x + root.side + (RoomSizes.pill + Space.tiny + self.long + RoomSizes.pill-in) * root.part;
-        private property <bool> meets: root.alone && root.bar.width > 0px && self.ends + Space.snug * root.part > root.bar.x && root.x < root.bar.x + root.bar.width;
+        private property <bool> meets: root.bar.width > 0px && self.ends + Space.snug * root.part > root.bar.x && root.x < root.bar.x + root.bar.width;
         private property <length> lifted: self.meets ? max(0px, root.y + parent.height - root.bar.y + Space.snug * root.part - Space.wide * root.part) : 0px;
         animate lifted { duration: Motion.flip; easing: ease-out-quart; }
         y: parent.height - self.height - Space.wide * root.part - self.lifted;
