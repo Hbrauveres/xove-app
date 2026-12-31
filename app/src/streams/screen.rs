@@ -555,6 +555,10 @@ impl Screen {
         self.draw_again();
     }
 
+    pub fn has(&self, spot: &Spot) -> bool {
+        self.0.places.borrow().contains_key(spot)
+    }
+
     /// The same picture goes on in another place, with all it has: nothing of it comes again.
     pub fn carries(&self, from: &Spot, to: Spot) {
         let mut places = self.0.places.borrow_mut();

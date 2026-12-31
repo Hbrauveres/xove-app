@@ -361,8 +361,11 @@ fn is_plain(window: &AppWindow) -> bool {
 
 /// Where the wave to this page starts, and whether it goes before a stream on its way back to the stage.
 fn starts_at(window: &AppWindow, to: &str) -> ([f32; 2], bool) {
-    if Pip::get(window).get_on() && !to.is_empty() && to == window.get_in_room().as_str() {
-        let at = window.get_pip_at();
+    let pip = Pip::get(window);
+    let over = pip.get_back_from();
+    let comes = pip.get_on() || over.width > 0.0;
+    if comes && !to.is_empty() && to == window.get_in_room().as_str() {
+        let at = if pip.get_on() { window.get_pip_at() } else { over };
         return ([at.x + at.width / 2.0, at.y + at.height / 2.0], true);
     }
     let pressed = Pressed::get(window);
@@ -861,6 +864,12 @@ pub mod tests {
         let middle = [at.x + at.width / 2.0, at.y + at.height / 2.0];
         assert_eq!(starts_at(&window, "ONE"), (middle, true));
         assert_eq!(starts_at(&window, "TWO"), ([30.0, 90.0], false), "it stays small");
+        // Over the other programs it's the same, but only on its way back.
+        Pip::get(&window).set_on(false);
+        assert_eq!(starts_at(&window, "ONE"), ([30.0, 90.0], false), "it stays out");
+        let (x, y, width, height) = (1400.0, 700.0, 400.0, 200.0);
+        Pip::get(&window).set_back_from(crate::TileAt { x, y, width, height });
+        assert_eq!(starts_at(&window, "ONE"), ([1600.0, 800.0], true));
         assert_eq!(starts_at(&window, ""), ([30.0, 90.0], false));
     }
 

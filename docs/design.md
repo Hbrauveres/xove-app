@@ -222,6 +222,10 @@ What I was watching goes along, small, when I leave the room's page (`app/ui/pip
 - **On its way from the stage only the picture travels,** in 0.35 s. The stage's buttons, small ones and camera are gone at once, also from the copy the page's wave takes away, and the picture's own come when it lands.
 - **Back on the stage nothing grows across the room.** The small one goes in squares, and the stream comes in squares where the stage is, from where the small one was. Then come its name, its buttons and its camera. The page's wave starts from the small one too, and stays ahead of the stream's squares (`along` in `scene/page.rs`), so nothing of the page before is left where they have been.
 - **When what it shows ends, the next one takes its place** in the ripple, and the last one goes in squares.
+- **Over other programs it's the same piece** (`app/ui/over.slint`), with the same row, piles, corners and shadow, on any screen, 10 px from the edges of its free part. It goes there by itself when another program is in front, and comes back inside, or to the stage, with Xovê. A window of Xovê's own isn't another program.
+- **"Picture in picture", at the top middle of the stream,** puts it out by hand, also with Xovê in front. It then stays out until it's brought back. It goes no lower than the stage, so what's under the stream can still be used.
+- **Meanwhile the stage says where the stream is:** "Bia's screen is in picture in picture", with "Exit picture in picture" under it. In the room the small one's × does the same, and it has no "Back to the room" there. Coming back is as from another page: in squares.
+- **Between Xovê and the other programs it glides from where it was.** On another screen it fades in, because nothing can be seen going from one to the other.
 - **Its keyboard:** Tab reaches it, Space and Enter go back to the room, the arrows move it, and + and - change its size. A screen reader has its size as a slider.
 - When Windows shows no animations all of it changes at once.
 

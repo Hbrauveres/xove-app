@@ -4,6 +4,7 @@ use crate::{
     App, AppWindow, BigStream, Cards, Floating, Moving, NextStream, PersonAt, Pressed, RoomPerson,
     RoomSettings, RoomSizes, RoomStand, RowAsk, RowPlace, Rows, Scene, SettingsPage, SmallStream, Squares,
     StageSays, StreamAt, TileAt, Watcher, Watching,
+    over::{Desk, Over},
     person::{initials, tag},
     pictures::Pictures,
     rows::arrange_by,
@@ -59,7 +60,7 @@ const RESTS: Duration = Duration::from_millis(400);
 const CELL: f32 = 8.0 / 1.2;
 const WORDS: [f32; 2] = [70.0 / 1.2, 50.0 / 1.2];
 /// The piles of every row of the window, and a square of what's on top of one.
-const PILES: usize = 4;
+const PILES: usize = 6;
 const PILE_CELL: f32 = 4.0 / 1.2;
 /// A new shape is looked at this often until it counts.
 const SETTLES: Duration = Duration::from_millis(50);
@@ -101,6 +102,11 @@ struct Inner {
     /// The room I look into is asked about again when this ends.
     again: Timer,
     pip: pip::Timers,
+    /// Where the small picture may go over the other programs, until its window is made.
+    desk: RefCell<Option<Desk>>,
+    over: RefCell<Option<Rc<Over>>>,
+    /// That window has it now, or what's left of it.
+    is_over: Cell<bool>,
 }
 
 #[derive(Default)]
@@ -244,18 +250,17 @@ pub fn connect(
         settles: Timer::default(),
         again: Timer::default(),
         pip: pip::Timers::default(),
+        desk: RefCell::default(),
+        over: RefCell::default(),
+        is_over: Cell::default(),
     }));
     this.fill(window);
     this.listen(window, core);
     this.lay_rows(window);
-    let (shown, again) = (this.clone(), window.as_weak());
+    let (shown, again) = (this.clone(), this.clone());
     screen.on_show(
         move |spot, new| shown.picture(spot, new),
-        move || {
-            if let Some(window) = again.upgrade() {
-                window.window().request_redraw();
-            }
-        },
+        move || again.draw_again(),
     );
     this
 }
@@ -350,28 +355,11 @@ impl Inside {
         rows.on_room_is(move |ask, x, y| {
             *this.0.row.borrow_mut() = (ask, [x, y]);
         });
-        let (screen, shown) = (self.0.screen.clone(), window.as_weak());
+        let (this, shown) = (self.clone(), window.as_weak());
         rows.on_pile_shows(move |pile, id, wide, tall| {
             let Some(window) = shown.upgrade() else { return };
             let (scale, part) = (window.window().scale_factor(), App::get(&window).get_part());
-            let (sizes, small) = (RoomSizes::get(&window), pile >= 2);
-            let corner = if small {
-                sizes.get_pile_small_corner()
-            } else {
-                sizes.get_tile_corner()
-            } * part;
-            let top = which(&id).map(|which| {
-                let shown = Shown {
-                    room: [wide, tall].map(|side| (side * scale).round().max(0.0) as u32),
-                    covered: !small && Watching::get(&window).get_looks(),
-                    cell: PILE_CELL * part * scale,
-                    corner: corner * scale,
-                    fills: true,
-                    ..Shown::default()
-                };
-                (which, shown)
-            });
-            screen.pile(pile, top);
+            this.pile_shows(&window, pile, &id, [wide, tall], scale, part);
         });
         let piles = self.0.models.piles.clone();
         self.0.screen.on_pile(move |pile, squares| {
@@ -379,6 +367,46 @@ impl Inside {
                 piles.set_row_data(at, squares);
             }
         });
+    }
+
+    /// What's on top of a pile, and its place, in a window of this scale.
+    fn pile_shows(
+        &self,
+        window: &AppWindow,
+        pile: i32,
+        id: &str,
+        [wide, tall]: [f32; 2],
+        scale: f32,
+        part: f32,
+    ) {
+        let (sizes, small) = (RoomSizes::get(window), pile >= 2);
+        let corner = if small {
+            sizes.get_pile_small_corner()
+        } else {
+            sizes.get_tile_corner()
+        } * part;
+        let top = which(id).map(|which| {
+            let shown = Shown {
+                room: [wide, tall].map(|side| (side * scale).round().max(0.0) as u32),
+                covered: !small && Watching::get(window).get_looks(),
+                cell: PILE_CELL * part * scale,
+                corner: corner * scale,
+                fills: true,
+                ..Shown::default()
+            };
+            (which, shown)
+        });
+        self.0.screen.pile(pile, top);
+    }
+
+    /// Only squares or a light changed, which Slint can't see.
+    fn draw_again(&self) {
+        if let Some(window) = self.0.window.upgrade() {
+            window.window().request_redraw();
+        }
+        if let Some(over) = self.0.over.borrow().as_ref().filter(|over| over.is_shown()) {
+            over.window.window().request_redraw();
+        }
     }
 
     /// `then` changes what I see or hear, and the window follows.
@@ -1409,6 +1437,8 @@ impl Inside {
         let view = state.seen(looks);
         let gap = sizes.get_tiles_gap() * part * scale;
         let (mut spots, mut seen) = self.pip_places(window, state);
+        // While it's over the other programs, the room only has its small ones.
+        let is_out = state.pip.out().is_some();
         if state.shows(window) {
             let places = state.places;
             let opens = state.showed.empty && state.showed.code == window.get_open().as_str();
@@ -1451,7 +1481,7 @@ impl Inside {
                 });
             };
             let tiles = self.0.grid.lay(places.space(gap));
-            for (which, [left, top, wide, tall]) in view.big().iter().zip(tiles) {
+            for (which, [left, top, wide, tall]) in view.big().iter().zip(tiles).filter(|_| !is_out) {
                 let room = [wide, tall].map(|side| side.round() as u32);
                 add(
                     which.clone(),
@@ -1461,7 +1491,7 @@ impl Inside {
                     lit,
                 );
             }
-            if let Some(corner) = view.corner(streams).filter(|_| !looks) {
+            if let Some(corner) = view.corner(streams).filter(|_| !looks && !is_out) {
                 add(corner, false, places.corner, [0.0; 2], false);
             }
             for theirs in view.previews(streams) {
@@ -1470,7 +1500,7 @@ impl Inside {
         }
         let swap = state.showed.one.clone().zip(state.only_one(looks));
         let leaves = |one: &Which| (self.0.models.big.iter()).any(|row| row.leaves && row.id == id(one));
-        let swap = swap.filter(|(before, now)| before != now && !leaves(before));
+        let swap = swap.filter(|(before, now)| before != now && !is_out && !leaves(before));
         let swap = swap.map(|(before, now)| {
             let [left, top, wide, tall] = self.0.grid.lay(state.places.space(gap))[0];
             let [wide, tall] = [wide, tall].map(|side| side.max(1.0));

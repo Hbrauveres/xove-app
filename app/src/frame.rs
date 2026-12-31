@@ -215,6 +215,12 @@ impl Frame {
         }
     }
 
+    /// The screen with most of it, also while it's in the taskbar.
+    pub fn screen(self) -> Option<Screen> {
+        // SAFETY: a question about our own window.
+        screen(unsafe { MonitorFromWindow(self.0, MONITOR_DEFAULTTONEAREST) })
+    }
+
     /// Maximized in one step, and going back to `seen` afterwards.
     pub fn maximize(self, seen: Rect) {
         // SAFETY: calls on our own window, with room for their answers.

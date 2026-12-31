@@ -1,6 +1,6 @@
 // Picture in picture: what I was watching, small, over the pages that aren't its room's. What it shows and where it is
 // come from outside, so any window can have one.
-import { App, Button, ButtonKind, Colours, Icon, Icons, Keyboard, LongName, Motion, Press, Sizes, Type } from "@design";
+import { App, Button, ButtonKind, Colours, HintAt, Icon, Icons, Keyboard, LongName, Motion, Press, Sizes, Type } from "@design";
 import { Glass, RoundButton, Sound, Trouble } from "room/controls.slint";
 import { BigStream, Moving, RoomSizes, SmallStream, TileAt, Watching } from "room/watching.slint";
 import { StreamRow } from "room/row.slint";
@@ -62,6 +62,26 @@ export global Pip {
     in property <TileAt> stage;
     in property <length> stage-corner;
 
+    // It can go over the other programs, from the button on the stage. While it's there, the stage says so.
+    in property <bool> can-go-out;
+    in property <bool> out;
+    in property <string> out-says;
+    callback go-out();
+    // Back on the stage. In the room, while it's out, that's what its × does.
+    callback exit();
+    in property <bool> exits;
+    // In a window that has just come it waits for its first picture, and fades in.
+    in property <bool> waits;
+    in property <bool> fades;
+    // Which piles of its window are its row's.
+    in property <int> piles: 2;
+    // What's added to its place while it's dragged, when it goes to another screen on the way.
+    in property <length> aside-x;
+    in property <length> aside-y;
+
+    // It's on its way back from over the other programs: where that is, in Xovê's window.
+    in property <TileAt> back-from;
+
     // A copy of the page is being made: neither this nor what it takes along is in it.
     in property <bool> copies;
     in property <bool> comes-along;
@@ -71,6 +91,8 @@ export global Pip {
     in-out property <float> size: 360;
     in-out property <float> across: 0.993;
     in-out property <float> down: 0.983;
+    // The screen it was dragged to over the other programs, by its corner. Empty: it's on Xovê's own.
+    in-out property <string> screen;
 
     pure callback rest(space: PipSpace, shape: float, size: float, across: float, down: float) -> TileAt;
     pure callback moved(space: PipSpace, at: TileAt, x: length, y: length) -> TileAt;
@@ -167,7 +189,18 @@ export component PictureInPicture inherits Rectangle {
     // Where it is right now, in the window.
     out property <TileAt> at: Pip.travels ? root.between(Pip.from, root.rest)
         : root.pulling ? Pip.pulled(root.space, root.start, root.by-across, root.by-down, root.pulled-x, root.pulled-y)
-        : press.moving ? Pip.moved(root.space, root.rest, press.moved-x, press.moved-y) : root.rest;
+        : press.moving ? Pip.moved(root.space, root.rest, press.moved-x + Pip.aside-x, press.moved-y + Pip.aside-y) : root.rest;
+    // Being dragged, and where in the window it was taken, or pulled by a corner.
+    out property <bool> dragged: press.moving;
+    out property <length> taken-x: press.at-x - press.moved-x;
+    out property <length> taken-y: press.at-y - press.moved-y;
+    out property <bool> held: press.moving || root.pulling;
+    // Whether the mouse has something to do at a place: on the picture, a little outside it, for its corners, or on its row.
+    public pure function takes(x: length, y: length) -> bool {
+        let out = RoomSizes.pip-pull-out * root.part;
+        root.held || (Pip.on && !Pip.closes && !Pip.travels && ((x >= root.at.x - out && x < root.at.x + root.at.width + out && y >= root.at.y - out && y < root.at.y + root.at.height + out)
+            || (root.row-shown > 0 && x >= beside.x && x < beside.x + beside.width && y >= beside.y && y < beside.y + beside.height)))
+    }
     // It went with the keyboard on it.
     callback gives-the-keyboard();
 
@@ -197,7 +230,6 @@ export component PictureInPicture inherits Rectangle {
     private property <int> by-down;
     private property <length> pulled-x;
     private property <length> pulled-y;
-    private property <bool> held: press.moving || root.pulling;
 
     private property <bool> has-keyboard: press.has-focus || holds.has-focus || back.has-focus || close.has-focus || sound.has-focus || stop.has-focus || swap.has-focus || root.row-keyed;
     private property <bool> on: Pip.on && !Pip.closes;
@@ -323,8 +355,8 @@ export component PictureInPicture inherits Rectangle {
         width: root.at.width;
         height: root.at.height;
         visible: Pip.on && !Pip.copies && self.opacity > 0;
-        opacity: Pip.closes ? 0 : 1;
-        animate opacity { duration: Pip.closes ? Motion.arrive : 0ms; easing: ease; }
+        opacity: Pip.closes || Pip.waits ? 0 : 1;
+        animate opacity { duration: Pip.closes || Pip.fades ? Motion.arrive : 0ms; easing: ease; }
 
         accessible-role: groupbox;
         accessible-label: @tr("{}, picture in picture", Pip.stream.name);
@@ -442,8 +474,11 @@ export component PictureInPicture inherits Rectangle {
                 y: RoomSizes.pip-in * root.part;
                 tall: RoomSizes.pip-tall;
                 width: self.height;
-                opacity: root.shown;
-                back := RoundButton { size: RoomSizes.pip-tall; icon-size: RoomSizes.pip-icon; icon: Icons.back-to-room; name: @tr("Back to the room"); clicked => { Pip.back(); } }
+                opacity: root.shown * self.there;
+                private property <float> there: Pip.exits ? 0 : 1;
+                animate there { duration: Motion.touch; }
+                visible: self.there > 0;
+                back := RoundButton { size: RoomSizes.pip-tall; icon-size: RoomSizes.pip-icon; icon: Icons.back-to-room; hint-at: HintAt.below; off: Pip.exits; name: @tr("Back to the room"); clicked => { Pip.back(); } }
             }
             Glass {
                 x: parent.width - self.width - RoomSizes.pip-in * root.part;
@@ -451,7 +486,13 @@ export component PictureInPicture inherits Rectangle {
                 tall: RoomSizes.pip-tall;
                 width: self.height;
                 opacity: root.shown;
-                close := RoundButton { size: RoomSizes.pip-tall; icon-size: RoomSizes.pip-icon; icon: Icons.close; name: @tr("Close"); clicked => { Pip.close(); } }
+                close := RoundButton { size: RoomSizes.pip-tall; icon-size: RoomSizes.pip-icon; icon: Icons.close; hint-at: HintAt.below; name: Pip.exits ? @tr("Exit picture in picture") : @tr("Close"); clicked => {
+                    if Pip.exits {
+                        Pip.exit();
+                    } else {
+                        Pip.close();
+                    }
+                } }
             }
             sound := Sound {
                 visible: !Pip.mine;
@@ -533,7 +574,7 @@ export component PictureInPicture inherits Rectangle {
             y: beside.under ? beside.gap : 0px;
             height: self.tall;
             part: root.part;
-            piles: 2;
+            piles: Pip.piles;
             asked: {
                 count: Pip.row.length,
                 most: beside.most,
