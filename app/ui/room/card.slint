@@ -123,6 +123,8 @@ component Card inherits Rectangle {
     private property <length> at: clamp(root.middle - root.top, root.corner + RoomSizes.card-arrow-half * root.part, root.height - root.corner - RoomSizes.card-arrow-half * root.part);
     private property <int> enters: Cards.enters;
     private property <bool> has-before: root.card.before.length > 0;
+    // The arrow of the names they had, or what's between the name and LIVE without it.
+    private property <length> after-name: root.has-before ? RoomSizes.card-more-names * root.part : root.card.live ? Space.small * root.part : 0px;
     changed enters => {
         if root.on {
             if root.has-before {
@@ -228,7 +230,7 @@ component Card inherits Rectangle {
                     alignment: start;
                     spacing: Space.hair * root.part;
                     whole := TouchArea {
-                        width: min(name.preferred-width, parent.width - (root.has-before ? RoomSizes.card-more-names * root.part + parent.spacing : 0px) - (root.card.live ? (Sizes.live-sign-width - 1.5 * Sizes.live-sign-light) * root.part : 0px));
+                        width: min(name.preferred-width, parent.width - (root.after-name > 0 ? root.after-name + parent.spacing : 0px) - (root.card.live ? (Sizes.live-sign-width - 1.5 * Sizes.live-sign-light) * root.part : 0px));
                         name := LongName {
                             width: 100%;
                             height: 100%;
@@ -240,7 +242,7 @@ component Card inherits Rectangle {
                             accessible-label: root.who;
                         }
                     }
-                    if root.has-before: Rectangle { width: RoomSizes.card-more-names * root.part; }
+                    if root.after-name > 0: Rectangle { width: root.after-name; }
                     if root.card.live: Rectangle {
                         width: (Sizes.live-sign-width - 1.5 * Sizes.live-sign-light) * root.part;
                         LiveSign {
@@ -316,7 +318,6 @@ component Card inherits Rectangle {
                             PartName { text: @tr("Role"); }
                             HorizontalLayout {
                                 alignment: start;
-                                spacing: RoomSizes.card-role-between * root.part;
                                 for role in [RoomRole.owner, RoomRole.moderator, RoomRole.member]: HorizontalLayout {
                                     if role == root.card.role: RoleLight {
                                         role: role;
@@ -333,47 +334,50 @@ component Card inherits Rectangle {
                                         }
                                     }
                                 }
-                                if root.card.may-change && root.card.role == RoomRole.member: add := Rectangle {
-                                    width: Math.round(Sizes.role-light * root.part / 1phx) * 1phx;
-                                    height: self.width;
-                                    border-radius: Sizes.role-light-corner * root.part;
-                                    opacity: root.card.changing ? Sizes.off : 1;
-                                    animate opacity { duration: Motion.touch; }
-                                    private property <bool> opened: roles.on;
-                                    changed opened => {
-                                        if !self.opened && Cards.inside && root.card.role == RoomRole.member {
-                                            add-press.focus();
+                                if root.card.may-change && root.card.role == RoomRole.member: HorizontalLayout {
+                                    padding-left: RoomSizes.card-role-between * root.part;
+                                    add := Rectangle {
+                                        width: Math.round(Sizes.role-light * root.part / 1phx) * 1phx;
+                                        height: self.width;
+                                        border-radius: Sizes.role-light-corner * root.part;
+                                        opacity: root.card.changing ? Sizes.off : 1;
+                                        animate opacity { duration: Motion.touch; }
+                                        private property <bool> opened: roles.on;
+                                        changed opened => {
+                                            if !self.opened && Cards.inside && root.card.role == RoomRole.member {
+                                                add-press.focus();
+                                            }
                                         }
-                                    }
-                                    init => {
-                                        if Cards.hands-over && Cards.inside && root.on {
-                                            add-press.focus();
+                                        init => {
+                                            if Cards.hands-over && Cards.inside && root.on {
+                                                add-press.focus();
+                                            }
                                         }
-                                    }
-                                    accessible-role: button;
-                                    accessible-label: @tr("Add role to {}", root.who);
-                                    accessible-enabled: !root.card.changing;
-                                    accessible-expandable: true;
-                                    accessible-expanded: roles.on;
-                                    accessible-action-default => { add-press.act(); }
-                                    // Its list opens beside it.
-                                    private property <Point> place: { x: self.absolute-position.x - root.absolute-position.x, y: self.absolute-position.y - root.absolute-position.y };
-                                    changed place => { root.adds-at = self.place; }
-                                    Body {
-                                        border-radius: parent.border-radius;
-                                        border-width: Sizes.line;
-                                        border-color: add-press.pointed || roles.on ? Colours.line-lit : Colours.line;
-                                        background: Colours.shade(Colours.clear-shades, add-press.pointed || roles.on, add-press.pressed);
-                                    }
-                                    Icon { shape: Icons.plus; size: Sizes.role-light-mark * root.part; line: Sizes.neon-mark-line; color: add-press.pointed || roles.on ? Colours.text : Colours.text-mid; }
-                                    Hint { name: roles.on ? "" : @tr("Add role"); at: HintAt.right; near: add-press.pointed || add-press.ringed; pressed: add-press.pressed; }
-                                    add-press := Press {
-                                        off: root.card.changing;
-                                        alone: Cards.inside;
-                                        corner: parent.border-radius;
-                                        done => {
-                                            root.adds-at = add.place;
-                                            Cards.list = Cards.list == CardList.roles ? CardList.none : CardList.roles;
+                                        accessible-role: button;
+                                        accessible-label: @tr("Add role to {}", root.who);
+                                        accessible-enabled: !root.card.changing;
+                                        accessible-expandable: true;
+                                        accessible-expanded: roles.on;
+                                        accessible-action-default => { add-press.act(); }
+                                        // Its list opens beside it.
+                                        private property <Point> place: { x: self.absolute-position.x - root.absolute-position.x, y: self.absolute-position.y - root.absolute-position.y };
+                                        changed place => { root.adds-at = self.place; }
+                                        Body {
+                                            border-radius: parent.border-radius;
+                                            border-width: Sizes.line;
+                                            border-color: add-press.pointed || roles.on ? Colours.line-lit : Colours.line;
+                                            background: Colours.shade(Colours.clear-shades, add-press.pointed || roles.on, add-press.pressed);
+                                        }
+                                        Icon { shape: Icons.plus; size: Sizes.role-light-mark * root.part; line: Sizes.neon-mark-line; color: add-press.pointed || roles.on ? Colours.text : Colours.text-mid; }
+                                        Hint { name: roles.on ? "" : @tr("Add role"); at: HintAt.right; near: add-press.pointed || add-press.ringed; pressed: add-press.pressed; }
+                                        add-press := Press {
+                                            off: root.card.changing;
+                                            alone: Cards.inside;
+                                            corner: parent.border-radius;
+                                            done => {
+                                                root.adds-at = add.place;
+                                                Cards.list = Cards.list == CardList.roles ? CardList.none : CardList.roles;
+                                            }
                                         }
                                     }
                                 }

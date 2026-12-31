@@ -1,4 +1,6 @@
 // Every piece in every state, to compare with the design. For whoever builds the app: `./run pieces`.
+import { Brands } from "brands.slint";
+import { NeonAccount, RoleLight, RoomRole } from "neon.slint";
 import {
     AccountChip, AddChip, Brands, ColumnTile, ColumnTool, RecentPicture, Slider,
     Above, Badge, Button, ButtonKind, Check, Chip, Choice, Colours, Count, Dialog, Dismiss, Dropdown, Entry, EntryKind, Face, FaceSize, Field, Icon, IconButton,
@@ -105,6 +107,13 @@ component Pieces inherits HorizontalLayout {
             name: "Count, badge";
             Middle { Choice { name: "Lists"; options: [{ text: "People", count: 24 }]; } }
             Middle { Badge { number: 3; name: "3 notifications"; } }
+        }
+        Group {
+            name: "What someone is in a room, and where else they are";
+            Middle { RoleLight { role: RoomRole.owner; name: "Marina"; } }
+            Middle { RoleLight { role: RoomRole.moderator; name: "Marina"; takes: true; takes-name: "Remove Moderator from Marina"; } }
+            Middle { RoleLight { role: RoomRole.member; name: "Marina"; } }
+            for network in Brands.all.length: Middle { NeonAccount { network: network; handle: "marina"; } }
         }
         Group {
             name: "Typed tag, suggestion";

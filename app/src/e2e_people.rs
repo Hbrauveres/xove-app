@@ -180,12 +180,6 @@ fn key(window: &AppWindow, key: Key) {
     settle();
 }
 
-fn close_menus(window: &AppWindow) {
-    let floating = Floating::get(window);
-    floating.set_close_menu(floating.get_close_menu() + 1);
-    settle();
-}
-
 /// What the API said no to, and in which room.
 fn no(room: &str, why: &str) -> Option<SeatProblem> {
     let (room, why) = (room.into(), why.into());
@@ -856,20 +850,27 @@ fn a_card_comes_after_a_rest_and_the_next_one_sooner_and_leaves_a_moment_after_t
 fn a_card_points_at_its_row_and_stays_in_the_window() {
     let room = There::new();
     for (wide, tall) in [(1280.0, 720.0), (1920.0, 1080.0), (900.0, 600.0)] {
-        room.window
-            .window()
-            .set_size(slint::LogicalSize::new(wide, tall));
+        room.window.window().set_size(slint::LogicalSize::new(wide, tall));
         room.show(&now("BIA screen", &["BIA", "LEO", "RAFA", "GIL", "NINA"]));
         settle();
         for name in ["Bia, live", "Leo", "Nina"] {
             points(&room, name);
             passes(700);
             let row = place(&room.window, name);
-            let card = place(&room.window, &format!("{}'s card", name.trim_end_matches(", live")));
+            let card = place(
+                &room.window,
+                &format!("{}'s card", name.trim_end_matches(", live")),
+            );
             assert!(card[0] >= row[0] + row[2], "{name}: beside the list");
-            assert!(card[1] >= 36.0 && card[1] + card[3] <= tall, "{name} at {wide}: {card:?}");
+            assert!(
+                card[1] >= 36.0 && card[1] + card[3] <= tall,
+                "{name} at {wide}: {card:?}"
+            );
             let middle = row[1] + row[3] / 2.0;
-            assert!(card[1] < middle && middle < card[1] + card[3], "{name}: {row:?} {card:?}");
+            assert!(
+                card[1] < middle && middle < card[1] + card[3],
+                "{name}: {row:?} {card:?}"
+            );
             room.window.window().dispatch_event(WindowEvent::PointerExited);
             passes(700);
         }
@@ -1010,5 +1011,9 @@ fn nothing_opens_while_a_stream_is_being_moved_and_who_leaves_takes_their_card()
     room.show(&now("BIA screen,LEO camera", &["BIA", "LEO", "GIL"]));
     passes(600);
     assert_eq!(open(&room), "");
-    assert_eq!(crate::Cards::get(&room.window).get_near(), "", "Rafa's row is gone");
+    assert_eq!(
+        crate::Cards::get(&room.window).get_near(),
+        "",
+        "Rafa's row is gone"
+    );
 }

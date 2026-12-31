@@ -1,5 +1,5 @@
 // The people of the room, on the left: who is live, everyone else, and me with my controls. Folded, only their faces.
-import { App, Body, Button, ButtonKind, Colours, Count, Entry, Icon, Icons, Initials, Keyboard, Label, LiveSign, Motion, MyMenu, OpensAt, Popover, Press, Pressed, Scene, Scrolls, Sizes, Slider, Space, TitleMenu, Toggle, Type, UnderLight, Words } from "@design";
+import { App, Body, Button, ButtonKind, Colours, Count, Entry, Icon, Icons, Initials, LongName, Keyboard, Label, LiveSign, Motion, MyMenu, OpensAt, Popover, Press, Pressed, Scene, Scrolls, Sizes, Slider, Space, TitleMenu, Toggle, Type, UnderLight, Words } from "@design";
 import { InvitePanel } from "../invites.slint";
 import { ShareControl } from "../sharing.slint";
 import { Cards, PersonAt, RoomPerson, RoomSizes, RoomStand, Watching } from "watching.slint";
@@ -269,7 +269,7 @@ component PersonRow inherits Rectangle {
         HorizontalLayout {
             alignment: start;
             spacing: Space.tiny * root.part;
-            Words { text: root.person.name; style: Type.sized(Type.subheading, root.part); horizontal-alignment: left; overflow: elide; }
+            LongName { text: root.person.name; style: Type.sized(Type.subheading, root.part); near: press.pointed || press.ringed; pressed: press.pressed; }
             if root.mine: Words { text: @tr("you"); style: Type.sized(Type.small, root.part); color: Colours.text-muted; }
         }
         if root.person.lines.length > 0: Lines { lines: root.person.lines; nth: root.nth; mine: root.mine; turns: !root.mine; }

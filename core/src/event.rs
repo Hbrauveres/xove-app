@@ -440,6 +440,7 @@ mod tests {
             // It only says when to read the members again.
             let told = |now: Now| Now {
                 members_news: picture(&before()).members_news,
+                profile_news: picture(&before()).profile_news,
                 // What's said once is no part of the picture.
                 told: Vec::new(),
                 ..told(now, name, &data)
@@ -465,6 +466,21 @@ mod tests {
             panic!("no picture");
         };
         assert_ne!(changed.clone().after(whole).members_news, changed.members_news);
+    }
+
+    #[test]
+    fn a_profile_is_worth_reading_again_after_a_change_and_after_a_cut() {
+        let was = picture(&before());
+        let changed = told(
+            was.clone(),
+            "profile.changed",
+            &json!({ "code": "BIA", "name": "Bia" }),
+        );
+        assert_ne!(changed.profile_news, was.profile_news);
+        let Ok(Some(whole)) = read("snapshot", &before().to_string()) else {
+            panic!("no picture");
+        };
+        assert_ne!(changed.clone().after(whole).profile_news, changed.profile_news);
     }
 
     #[test]
