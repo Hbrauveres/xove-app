@@ -66,13 +66,7 @@ struct Known {
     edge: Color,
 }
 
-pub fn connect(
-    window: &AppWindow,
-    work: &Handle,
-    api: &Api,
-    news: watch::Receiver<Now>,
-    toasts: &ToastLine,
-) {
+pub fn connect(window: &AppWindow, work: &Handle, api: &Api, news: watch::Receiver<Now>, toasts: &ToastLine) {
     let (tell, mut told) = mpsc::unbounded_channel();
     let desk = Desk(Rc::new(Inner {
         window: window.as_weak(),
@@ -500,7 +494,10 @@ pub mod tests {
                 vec!["Davizao"],
                 Some("Friday nights: football, then anything."),
                 look(["#7a1f2b", "#c8553d", "#f2b632"]),
-                vec![account("PLAYSTATION", "davi_fc", false), account("DISCORD", "davi", false)],
+                vec![
+                    account("PLAYSTATION", "davi_fc", false),
+                    account("DISCORD", "davi", false),
+                ],
             ),
             "NINA" => ("Nina", vec![], None, serde_json::Value::Null, vec![]),
             _ => return None,
@@ -556,17 +553,36 @@ pub mod tests {
             });
             let work = tokio::runtime::Runtime::new().unwrap();
             let mut whole = now("BIA screen", &["BIA", "LEO", "NINA", "DAVI"]);
-            whole.rooms = vec![MyRoom { role, ..whole.rooms.remove(0) }];
+            whole.rooms = vec![MyRoom {
+                role,
+                ..whole.rooms.remove(0)
+            }];
             let (news, heard) = watch::channel(whole.clone());
             let (core, _following) = xove_core::live::start(api.clone());
             let screen = crate::streams::Screen::new(&crate::streams::Feeds::default());
             let (wants, _wanted) = watch::channel(crate::streams::Wanted::default());
             let inside = crate::room::connect(&window, work.handle(), &api, &core, &screen, wants);
-            connect(&window, work.handle(), &api, heard, &crate::signing::toasts(&window));
-            let it = Self { window, news, inside, says, asked, _work: work };
+            connect(
+                &window,
+                work.handle(),
+                &api,
+                heard,
+                &crate::signing::toasts(&window),
+            );
+            let it = Self {
+                window,
+                news,
+                inside,
+                says,
+                asked,
+                _work: work,
+            };
             it.tells("GET /api/rooms/SOFA/members", Answer::ok(members(&["LEO"])));
             for code in ["LEO", "NINA", "DAVI"] {
-                it.tells(&format!("GET /api/people/{code}"), Answer::ok(profile_of(code).unwrap()));
+                it.tells(
+                    &format!("GET /api/people/{code}"),
+                    Answer::ok(profile_of(code).unwrap()),
+                );
             }
             it.show(&whole);
             it
@@ -578,7 +594,8 @@ pub mod tests {
 
         fn show(&self, now: &Now) {
             self.news.send_replace(now.clone());
-            self.inside.show(&self.window, now, &crate::pictures::Pictures::default());
+            self.inside
+                .show(&self.window, now, &crate::pictures::Pictures::default());
         }
 
         fn card(&self) -> PersonCard {
@@ -606,7 +623,10 @@ pub mod tests {
                 let room = There::new(Role::Member);
                 room.opens("LEO");
                 let card = room.card();
-                assert_eq!((card.person.name.as_str(), card.told, card.has_role), ("Leo", false, false));
+                assert_eq!(
+                    (card.person.name.as_str(), card.told, card.has_role),
+                    ("Leo", false, false)
+                );
                 assert!(card.trying && !card.failed);
                 until("it's read", || room.card().told && room.card().has_role).await;
                 let card = room.card();
@@ -615,8 +635,15 @@ pub mod tests {
                 let accounts: Vec<_> = card.accounts.iter().collect();
                 assert_eq!((accounts.len(), card.more), (ACCOUNTS, 2));
                 assert_eq!((accounts[0].network, accounts[0].has_page), (4, true));
-                assert_eq!((accounts[3].handle.as_str(), accounts[3].has_page), ("leo.77", false));
-                assert_eq!((card.role, card.may_change), (RoomRole::Moderator, false), "I'm not the owner");
+                assert_eq!(
+                    (accounts[3].handle.as_str(), accounts[3].has_page),
+                    ("leo.77", false)
+                );
+                assert_eq!(
+                    (card.role, card.may_change),
+                    (RoomRole::Moderator, false),
+                    "I'm not the owner"
+                );
                 assert!(card.banner.size().width > 0 && card.line.row_count() == 5);
                 // Someone who wrote nothing, and then the first one again, whole at once.
                 room.opens("NINA");
@@ -679,46 +706,58 @@ pub mod tests {
 
     #[test]
     fn the_owner_gives_a_role_and_takes_it_and_a_no_puts_it_back() {
-        alone("the_owner_gives_a_role_and_takes_it_and_a_no_puts_it_back", || {
-            made_up::run(async {
-                let room = There::new(Role::Owner);
-                let give = "PUT /api/rooms/SOFA/members/DAVI";
-                room.opens("DAVI");
-                until("the role", || room.card().has_role && !room.card().trying).await;
-                assert!(room.card().may_change && room.card().role == RoomRole::Member);
-                room.tells(give, Answer { status: 409, body: r#"{"detail":"Not now."}"#.into() });
-                let cards = Cards::get(&room.window);
-                cards.invoke_give(true);
-                // A second press before the answer asks nothing more.
-                cards.invoke_give(true);
-                assert!(room.card().changing);
-                until("the no", || !room.card().changing).await;
-                assert_eq!((room.card().role, room.toast().as_str()), (RoomRole::Member, "Not now."));
-                let puts = || {
-                    let asked = room.asked.lock().unwrap();
-                    let all = asked.iter().filter(|one| one.what == give);
-                    all.map(|one| one.body.clone()).collect::<Vec<_>>()
-                };
-                assert_eq!(puts().len(), 1);
-                room.tells(give, Answer::ok(members(&["DAVI"])));
-                room.tells("GET /api/rooms/SOFA/members", Answer::ok(members(&["DAVI"])));
-                cards.invoke_give(true);
-                until("the role is theirs", || room.card().role == RoomRole::Moderator).await;
-                assert!(room.card().given && room.card().may_change);
-                assert_eq!(puts()[1], r#"{"role":"MODERATOR"}"#);
-                room.tells(give, Answer::ok(members(&[])));
-                room.tells("GET /api/rooms/SOFA/members", Answer::ok(members(&[])));
-                cards.invoke_give(false);
-                until("it's taken", || room.card().role == RoomRole::Member).await;
-                // The owner's own has nothing to change.
-                let mut now = room.news.borrow().clone();
-                now.room = crate::room::tests::now("HUGO screen", &["BIA"]).room;
-                room.show(&now);
-                room.opens("HUGO");
-                until("mine", || room.card().has_role).await;
-                assert!(room.card().role == RoomRole::Owner && !room.card().may_change);
-            });
-        });
+        alone(
+            "the_owner_gives_a_role_and_takes_it_and_a_no_puts_it_back",
+            || {
+                made_up::run(async {
+                    let room = There::new(Role::Owner);
+                    let give = "PUT /api/rooms/SOFA/members/DAVI";
+                    room.opens("DAVI");
+                    until("the role", || room.card().has_role && !room.card().trying).await;
+                    assert!(room.card().may_change && room.card().role == RoomRole::Member);
+                    room.tells(
+                        give,
+                        Answer {
+                            status: 409,
+                            body: r#"{"detail":"Not now."}"#.into(),
+                        },
+                    );
+                    let cards = Cards::get(&room.window);
+                    cards.invoke_give(true);
+                    // A second press before the answer asks nothing more.
+                    cards.invoke_give(true);
+                    assert!(room.card().changing);
+                    until("the no", || !room.card().changing).await;
+                    assert_eq!(
+                        (room.card().role, room.toast().as_str()),
+                        (RoomRole::Member, "Not now.")
+                    );
+                    let puts = || {
+                        let asked = room.asked.lock().unwrap();
+                        let all = asked.iter().filter(|one| one.what == give);
+                        all.map(|one| one.body.clone()).collect::<Vec<_>>()
+                    };
+                    assert_eq!(puts().len(), 1);
+                    room.tells(give, Answer::ok(members(&["DAVI"])));
+                    room.tells("GET /api/rooms/SOFA/members", Answer::ok(members(&["DAVI"])));
+                    cards.invoke_give(true);
+                    until("the role is theirs", || room.card().role == RoomRole::Moderator).await;
+                    assert!(room.card().given && room.card().may_change);
+                    assert_eq!(puts()[1], r#"{"role":"MODERATOR"}"#);
+                    room.tells(give, Answer::ok(members(&[])));
+                    room.tells("GET /api/rooms/SOFA/members", Answer::ok(members(&[])));
+                    cards.invoke_give(false);
+                    until("it's taken", || room.card().role == RoomRole::Member).await;
+                    // The owner's own has nothing to change.
+                    let mut now = room.news.borrow().clone();
+                    now.room = crate::room::tests::now("HUGO screen", &["BIA"]).room;
+                    room.show(&now);
+                    room.opens("HUGO");
+                    until("mine", || room.card().has_role).await;
+                    assert!(room.card().role == RoomRole::Owner && !room.card().may_change);
+                });
+            },
+        );
     }
 
     #[test]

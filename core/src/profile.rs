@@ -313,7 +313,10 @@ mod tests {
         let (api, asked) = api(vec![("200 OK", leo), ("404 Not Found", "")]).await;
         let person = api.person("LE0X9T4M").await.unwrap();
         assert_eq!(person.previous, ["Captain Leo", "leo_77"]);
-        assert_eq!((person.profile.name.as_str(), person.profile.accounts.len()), ("Leo", 1));
+        assert_eq!(
+            (person.profile.name.as_str(), person.profile.accounts.len()),
+            ("Leo", 1)
+        );
         assert!(person.profile.banner.pixels && person.profile.banner.colours.is_some());
         assert!(api.person("GONE").await.is_err());
         assert!(asked.await.unwrap()[0].starts_with("get /api/people/le0x9t4m "));

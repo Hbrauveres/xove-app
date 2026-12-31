@@ -1,7 +1,7 @@
 //! The people of a room and my place in it, as each person would try them: from outside, joining, the queue, the column,
 //! what I hear, and what happens when something goes away midway.
 use crate::{
-    AppWindow, Floating, RailRoom, RoomPerson, Scene, Watching, made_up,
+    AppWindow, RailRoom, RoomPerson, Scene, Watching, made_up,
     pictures::Pictures,
     room::{self, Inside, tests::now},
     rooms::tests::{press, window},

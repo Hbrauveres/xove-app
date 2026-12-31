@@ -1,9 +1,9 @@
 //! The room I'm in: who is there, what they share, and what of it I see and hear. What it decides is in the core's
 //! `view`, `hearing`, `quality` and `people`; here it goes to the window, to the video server and to the API.
 use crate::{
-    App, AppWindow, BigStream, Cards, Floating, Moving, NextStream, PersonAt, Pressed, RoomPerson, RoomSettings,
-    RoomSizes, RoomStand, RowPlace, Scene, SettingsPage, SmallStream, Squares, StageSays, StreamAt, TileAt,
-    Watching,
+    App, AppWindow, BigStream, Cards, Floating, Moving, NextStream, PersonAt, Pressed, RoomPerson,
+    RoomSettings, RoomSizes, RoomStand, RowPlace, Scene, SettingsPage, SmallStream, Squares, StageSays,
+    StreamAt, TileAt, Watching,
     person::{initials, tag},
     pictures::Pictures,
     rows::arrange_by,
