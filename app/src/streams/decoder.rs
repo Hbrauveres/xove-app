@@ -70,13 +70,13 @@ impl What {
                 texture: &one.texture,
                 slice: one.slice,
                 of_screen: false,
-                after: None,
+                mine: None,
             }),
             Self::Mine(one) => Some(Piece {
                 texture: &one.texture,
                 slice: 0,
                 of_screen: true,
-                after: Some((&one.made, one.count)),
+                mine: Some(one),
             }),
             Self::InMemory { .. } => None,
         }

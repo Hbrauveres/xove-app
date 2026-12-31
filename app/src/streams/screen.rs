@@ -3,7 +3,7 @@
 //! millisecond: the work itself is the graphics card's.
 use super::{
     arrival::{Around, Arrival},
-    card::{Bridge, Card, Round},
+    card::{Bridge, Card, Lookout, Round},
     decoder::{Picture, What, coloured},
     feed::Feeds,
 };
@@ -126,10 +126,12 @@ struct Drawing {
     arrivals: Arrivals,
     /// The covers, as the card has them.
     covers: HashMap<Which, wgpu::Texture>,
+    _lookout: Option<Lookout>,
 }
 
 type Show = Box<dyn Fn(&Spot, New)>;
 type Again = Box<dyn Fn()>;
+type Lost = fn(String);
 
 #[derive(Clone)]
 pub struct Screen(Rc<Inner>);
@@ -146,6 +148,7 @@ struct Inner {
     stepped: Cell<Option<Instant>>,
     show: RefCell<Option<Show>>,
     again: RefCell<Option<Again>>,
+    lost: Cell<Option<Lost>>,
     settles: Timer,
     /// Someone has said that there are new pictures, and nobody has looked yet.
     asked: Arc<AtomicBool>,
@@ -171,6 +174,7 @@ impl Screen {
             stepped: Cell::default(),
             show: RefCell::default(),
             again: RefCell::default(),
+            lost: Cell::default(),
             settles: Timer::default(),
             asked: Arc::default(),
             drew: Cell::default(),
@@ -198,6 +202,12 @@ impl Screen {
         *self.0.again.borrow_mut() = Some(Box::new(again));
     }
 
+    /// `lost` is told, from any thread, when Windows takes the decoders' side of the card away. It's said before
+    /// `draw_on`.
+    pub fn on_lost(&self, lost: Lost) {
+        self.0.lost.set(Some(lost));
+    }
+
     /// The card that draws the window. The decoders use the same one.
     pub fn draw_on(&self, card: Option<(&wgpu::Device, &wgpu::Queue)>) {
         let made = card.and_then(|(device, queue)| {
@@ -205,7 +215,15 @@ impl Screen {
             let bridge = made
                 .inspect_err(|error| eprintln!("The graphics card can't decode videos: {error}"))
                 .ok()?;
+            let lost = self.0.lost.get();
+            let lookout = lost.and_then(|lost| {
+                let looks = bridge.card().when_lost(lost);
+                looks
+                    .inspect_err(|error| eprintln!("Nobody looks after the decoders' card: {error}"))
+                    .ok()
+            });
             Some(Drawing {
+                _lookout: lookout,
                 queue: queue.clone(),
                 bridge,
                 lights: Lights::new(device, queue),
@@ -750,6 +768,25 @@ mod tests {
         screen.wants(&[(leo.clone(), shown), (leos_small, shown)], &[swap], &[]);
         screen.step();
         assert_eq!(covered.borrow().get(&leo), Some(&false));
+    }
+
+    #[test]
+    fn the_decoders_card_is_looked_after_while_it_draws() {
+        let Some((device, queue)) = drawing() else {
+            println!("no graphics card here");
+            return;
+        };
+        let screen = Screen::new(&Feeds::default());
+        OPEN.set(None);
+        screen.on_lost(|why| panic!("nothing was lost: {why}"));
+        screen.draw_on(Some((&device, &queue)));
+        let looks = || {
+            let drawing = screen.0.drawing.borrow();
+            drawing.as_ref().is_some_and(|drawing| drawing._lookout.is_some())
+        };
+        assert!(looks());
+        screen.draw_on(None);
+        assert!(!looks());
     }
 
     #[test]

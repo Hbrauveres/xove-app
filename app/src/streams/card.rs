@@ -2,7 +2,18 @@
 //! decoded by Direct3D 11, turned into colours at the size it's shown, in a texture that Direct3D 12, which draws the
 //! window, has too.
 use slint::wgpu_30::wgpu;
-use std::{collections::HashMap, mem::ManuallyDrop};
+use std::{
+    collections::HashMap,
+    mem::ManuallyDrop,
+    os::windows::io::{AsRawHandle, FromRawHandle, OwnedHandle},
+    ptr::null,
+    sync::{
+        Arc,
+        atomic::{AtomicBool, Ordering::SeqCst},
+    },
+    thread,
+    time::{Duration, Instant},
+};
 use windows::{
     Win32::{
         Foundation::{CloseHandle, GENERIC_ALL, HANDLE, HMODULE, RECT},
@@ -15,11 +26,15 @@ use windows::{
     },
     core::{Error, Interface, Result},
 };
+use windows_sys::Win32::System::Threading::{CreateEventW, INFINITE, SetEvent, WaitForSingleObject};
+use xove_share::Mirrored;
 
 type Dx12 = wgpu::hal::api::Dx12;
 
 /// Pictures of one stream that go round: one is shown while the next is made, and the last may still be on its way.
 const ROUND: usize = 3;
+/// The card finishes what it was given in far less. One that doesn't has stopped.
+const FINISHES: Duration = Duration::from_secs(2);
 
 fn wrong(what: &str) -> Error {
     Error::new(windows::Win32::Foundation::E_FAIL, what)
@@ -40,6 +55,13 @@ unsafe impl Sync for Card {}
 impl Card {
     /// On the same card that draws the window: a picture can't go from one card to another.
     pub fn of(drawing: &wgpu::Device) -> Result<Self> {
+        Self::with(
+            drawing,
+            D3D11_CREATE_DEVICE_BGRA_SUPPORT | D3D11_CREATE_DEVICE_VIDEO_SUPPORT,
+        )
+    }
+
+    fn with(drawing: &wgpu::Device, does: D3D11_CREATE_DEVICE_FLAG) -> Result<Self> {
         // SAFETY: only asks the device, which is alive, which card it's on.
         let which = unsafe {
             let hal = drawing.as_hal::<Dx12>().ok_or_else(|| wrong("not Direct3D 12"))?;
@@ -50,10 +72,10 @@ impl Card {
             let all: IDXGIFactory4 = CreateDXGIFactory1()?;
             all.EnumAdapterByLuid(which)?
         };
-        Self::on(&adapter)
+        Self::on(&adapter, does)
     }
 
-    fn on(adapter: &IDXGIAdapter1) -> Result<Self> {
+    fn on(adapter: &IDXGIAdapter1, does: D3D11_CREATE_DEVICE_FLAG) -> Result<Self> {
         let (mut device, mut context) = (None, None);
         // SAFETY: the two places are ours, and Windows fills both when it says yes.
         unsafe {
@@ -61,7 +83,7 @@ impl Card {
                 adapter,
                 D3D_DRIVER_TYPE_UNKNOWN,
                 HMODULE::default(),
-                D3D11_CREATE_DEVICE_BGRA_SUPPORT | D3D11_CREATE_DEVICE_VIDEO_SUPPORT,
+                does,
                 None,
                 D3D11_SDK_VERSION,
                 Some(&raw mut device),
@@ -77,6 +99,64 @@ impl Card {
             let _ = device.cast::<ID3D11Multithread>()?.SetMultithreadProtected(true);
         }
         Ok(Self { device, context })
+    }
+
+    /// Why Windows took it away, once it has.
+    fn lost(&self) -> Option<String> {
+        // SAFETY: only a question.
+        let why = unsafe { self.device.GetDeviceRemovedReason() };
+        why.err().map(|why| why.to_string())
+    }
+
+    /// Told when Windows takes the decoders' side away. It can go alone, and the window's side would never know: the
+    /// processor would decode everything from then on. Nobody is told once what comes back is dropped.
+    pub fn when_lost(&self, tell: impl FnOnce(String) + Send + 'static) -> Result<Lookout> {
+        // SAFETY: a new event of ours, closed by whoever has it last.
+        let event = unsafe {
+            let event = CreateEventW(null(), 1, 0, null());
+            if event.is_null() {
+                return Err(Error::from_thread());
+            }
+            Arc::new(OwnedHandle::from_raw_handle(event))
+        };
+        // SAFETY: the event lives until the thread below is done with it, and its registration ends there too.
+        let number = unsafe {
+            self.device
+                .cast::<ID3D11Device4>()?
+                .RegisterDeviceRemovedEvent(HANDLE(event.as_raw_handle()))?
+        };
+        let lookout = Lookout {
+            event,
+            over: Arc::default(),
+        };
+        let (card, event, over) = (self.clone(), lookout.event.clone(), lookout.over.clone());
+        thread::spawn(move || {
+            // SAFETY: the event is this thread's too, and the registration is the one just made.
+            unsafe {
+                WaitForSingleObject(event.as_raw_handle(), INFINITE);
+                if let Ok(device) = card.device.cast::<ID3D11Device4>() {
+                    device.UnregisterDeviceRemoved(number);
+                }
+            }
+            if !over.load(SeqCst) {
+                tell(card.lost().unwrap_or_default());
+            }
+        });
+        Ok(lookout)
+    }
+}
+
+/// While this is there, someone waits for Windows to take the card away.
+pub struct Lookout {
+    event: Arc<OwnedHandle>,
+    over: Arc<AtomicBool>,
+}
+
+impl Drop for Lookout {
+    fn drop(&mut self) {
+        self.over.store(true, SeqCst);
+        // SAFETY: the event is still open.
+        unsafe { SetEvent(self.event.as_raw_handle()) };
     }
 }
 
@@ -102,8 +182,8 @@ pub struct Piece<'a> {
     pub slice: u32,
     /// It's in a screen's colours, and not a video's.
     pub of_screen: bool,
-    /// Another device makes it, and it's whole once this counter reaches this.
-    pub after: Option<(&'a ID3D11Fence, u64)>,
+    /// Another device makes it: it's whole once its counter says so, and that device is told once it was read.
+    pub mine: Option<&'a Mirrored>,
 }
 
 /// Turns pictures of one size into colours. Each takes up to 10 MB of the card, so the streams of a size share one.
@@ -250,9 +330,9 @@ impl Bridge {
         unsafe {
             let device: ID3D11VideoDevice = self.card.device.cast()?;
             let context: ID3D11VideoContext = self.card.context.cast()?;
-            if let Some((made, count)) = picture.after {
-                let context: ID3D11DeviceContext4 = self.card.context.cast()?;
-                context.Wait(made, count)?;
+            let counts: ID3D11DeviceContext4 = self.card.context.cast()?;
+            if let Some(mine) = picture.mine {
+                counts.Wait(&mine.made, mine.count)?;
             }
             let (mut input, mut output) = (None, None);
             device.CreateVideoProcessorInputView(
@@ -292,6 +372,9 @@ impl Bridge {
             let done = context.VideoProcessorBlt(&processor, &output, 0, std::slice::from_ref(&stream));
             ManuallyDrop::drop(&mut stream.pInputSurface);
             done?;
+            if let Some(mine) = picture.mine {
+                mine.is_read(&counts)?;
+            }
         }
         Ok(shared.read.clone())
     }
@@ -311,6 +394,19 @@ impl Bridge {
     /// Forgets the converters of sizes that no stream has any more.
     pub fn keep(&mut self, sizes: &[[u32; 2]]) {
         self.converters.retain(|(size, _), _| sizes.contains(size));
+    }
+
+    /// The window's side is told once more, after everything it was asked: until it gets there it may still wait on the
+    /// counters. Direct3D 12 leaves that to us; Direct3D 11 keeps by itself what it still uses.
+    fn last(&mut self) -> Result<Counters> {
+        self.returned += 1;
+        // SAFETY: the counter only goes up.
+        unsafe { self.queue.Signal(&self.given, self.returned)? };
+        Ok(Counters {
+            awaited: self.awaited.clone(),
+            given: self.given.clone(),
+            last: self.returned,
+        })
     }
 
     fn converter(&mut self, from: [u32; 2], of_screen: bool) -> Result<Converter> {
@@ -417,6 +513,40 @@ impl Bridge {
     }
 }
 
+impl Drop for Bridge {
+    fn drop(&mut self) {
+        // Refused only once the card is gone, and then nobody waits.
+        if let Ok(counters) = self.last() {
+            thread::spawn(move || counters.let_go());
+        }
+    }
+}
+
+/// What the window's side still has to go past before it's let go of.
+struct Counters {
+    awaited: ID3D12Fence,
+    given: ID3D12Fence,
+    last: u64,
+}
+
+// SAFETY: a counter of Direct3D 12 may be used from any thread.
+unsafe impl Send for Counters {}
+
+impl Counters {
+    fn let_go(self) {
+        let until = Instant::now() + FINISHES;
+        // SAFETY: only a question. Of a card that's gone the answer is the biggest number.
+        while unsafe { self.given.GetCompletedValue() } < self.last {
+            if Instant::now() > until {
+                // The card has stopped with them in its hands: they stay.
+                std::mem::forget((self.awaited, self.given));
+                return;
+            }
+            thread::sleep(Duration::from_millis(5));
+        }
+    }
+}
+
 #[cfg(test)]
 pub mod tests {
     use super::super::decoder::{
@@ -425,9 +555,13 @@ pub mod tests {
     };
     use super::super::{Feeds, Spot};
     use super::*;
-    use std::{
-        sync::mpsc,
-        time::{Duration, Instant},
+    use std::sync::mpsc;
+    use windows::{
+        Win32::Graphics::{
+            Direct3D11on12::D3D11On12CreateDevice,
+            Direct3D12::{D3D12_FENCE_FLAG_NONE, ID3D12Device5},
+        },
+        core::IUnknown_Vtbl,
     };
     use xove_core::{
         room::Kind,
@@ -441,15 +575,24 @@ pub mod tests {
 
     /// The graphics card, as Slint opens it. None on a computer without one.
     pub fn drawing() -> Option<(wgpu::Device, wgpu::Queue)> {
-        if !xove_design::has_graphics_card() {
-            return None;
-        }
+        xove_design::has_graphics_card().then(|| drawing_with(false))?
+    }
+
+    /// Windows' own drawing, by the processor: a device to do anything to.
+    fn drawing_by_processor() -> (wgpu::Device, wgpu::Queue) {
+        drawing_with(true).expect("every Windows has it")
+    }
+
+    fn drawing_with(processor: bool) -> Option<(wgpu::Device, wgpu::Queue)> {
         let mut about = wgpu::InstanceDescriptor::new_without_display_handle();
         about.backends = wgpu::Backends::DX12;
         let work = tokio::runtime::Builder::new_current_thread().build().unwrap();
         work.block_on(async {
             let card = wgpu::Instance::new(about)
-                .request_adapter(&wgpu::RequestAdapterOptions::default())
+                .request_adapter(&wgpu::RequestAdapterOptions {
+                    force_fallback_adapter: processor,
+                    ..Default::default()
+                })
                 .await
                 .unwrap();
             card.request_device(&wgpu::DeviceDescriptor::default()).await.ok()
@@ -572,6 +715,95 @@ pub mod tests {
         queue.submit([work.finish()]);
         let _ = device.poll(wgpu::PollType::Poll);
         assert!(told.try_recv().is_ok(), "nobody was told");
+    }
+
+    /// In a program of its own, as above.
+    #[test]
+    fn decoders_that_lose_their_card_are_told_at_once() {
+        crate::e2e_rooms::alone_in(
+            "streams::card::tests",
+            "decoders_that_lose_their_card_are_told_at_once",
+            loses_the_decoders_side,
+        );
+    }
+
+    fn loses_the_decoders_side() {
+        let (drawing, _queue) = drawing_by_processor();
+        // Direct3D 11 made out of a Direct3D 12 can be taken away, and one of its own can't.
+        // SAFETY: only this test's own devices, drawn by the processor.
+        let (card, under) = unsafe {
+            let hal = drawing.as_hal::<Dx12>().unwrap();
+            let (mut device, mut context) = (None, None);
+            D3D11On12CreateDevice(
+                hal.raw_device(),
+                D3D11_CREATE_DEVICE_BGRA_SUPPORT.0 as u32,
+                None,
+                Some(&[Some(hal.raw_queue().cast().unwrap())]),
+                0,
+                Some(&raw mut device),
+                Some(&raw mut context),
+                None,
+            )
+            .unwrap();
+            let (device, context) = (device.unwrap(), context.unwrap());
+            let under: ID3D12Device5 = hal.raw_device().cast().unwrap();
+            (Card { device, context }, under)
+        };
+        let (tell, told) = mpsc::channel();
+        let looks = || {
+            let tell = tell.clone();
+            card.when_lost(move |why| tell.send(why).unwrap()).unwrap()
+        };
+        drop(looks());
+        let lookout = looks();
+        assert!(card.lost().is_none());
+        let soon = Duration::from_millis(100);
+        assert!(told.recv_timeout(soon).is_err(), "nothing was lost");
+        // SAFETY: as above.
+        unsafe { under.RemoveDevice() };
+        assert_eq!(
+            told.recv_timeout(Duration::from_secs(5)),
+            Ok(card.lost().unwrap())
+        );
+        drop(lookout);
+        assert!(told.recv_timeout(soon).is_err(), "it's said once");
+    }
+
+    #[test]
+    fn the_counters_stay_until_the_window_is_past_them() {
+        let (device, _queue) = drawing_by_processor();
+        // Windows' own drawing has no videos.
+        let card = Card::with(&device, D3D11_CREATE_DEVICE_BGRA_SUPPORT).unwrap();
+        let mut bridge = Bridge::new(card, &device).unwrap();
+        // SAFETY: the counter is of the device that waits for it.
+        let gate: ID3D12Fence = unsafe {
+            let hal = device.as_hal::<Dx12>().unwrap();
+            let gate = hal.raw_device().CreateFence(0, D3D12_FENCE_FLAG_NONE).unwrap();
+            hal.raw_queue().Wait(&gate, 1).unwrap();
+            gate
+        };
+        bridge.hand_over().unwrap();
+        let counters = [bridge.awaited.clone(), bridge.given.clone()];
+        drop(bridge);
+        std::thread::sleep(Duration::from_millis(50));
+        let held = || counters.each_ref().map(holders);
+        assert!(held().iter().all(|holders| *holders > 1), "{:?}", held());
+        // SAFETY: it only goes up.
+        unsafe { gate.Signal(1).unwrap() };
+        let until = Instant::now() + Duration::from_secs(5);
+        while held() != [1, 1] {
+            assert!(Instant::now() < until, "{:?}", held());
+            std::thread::sleep(Duration::from_millis(1));
+        }
+    }
+
+    fn holders(of: &ID3D12Fence) -> u32 {
+        // SAFETY: one more and then one less, of something that's held here all along.
+        unsafe {
+            let methods = &**of.as_raw().cast::<*const IUnknown_Vtbl>();
+            (methods.AddRef)(of.as_raw());
+            (methods.Release)(of.as_raw())
+        }
     }
 
     #[test]
