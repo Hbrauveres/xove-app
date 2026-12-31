@@ -604,12 +604,23 @@ pub mod tests {
         }
 
         fn opens(&self, code: &str) {
-            assert!(Cards::get(&self.window).invoke_show(code.into()));
+            let cards = Cards::get(&self.window);
+            assert!(cards.invoke_show(code.into()));
+            // As from the menu: with no mouse on it, it would close while its answers are on their way.
+            cards.set_held(true);
         }
 
         fn toast(&self) -> String {
             crate::Toasts::get(&self.window).get_text().into()
         }
+    }
+
+    /// It ends as soon as the test does.
+    fn run(test: impl Future<Output = ()> + 'static) {
+        made_up::run(async {
+            test.await;
+            slint::quit_event_loop().unwrap();
+        });
     }
 
     fn alone(name: &str, test: fn()) {
@@ -619,7 +630,7 @@ pub mod tests {
     #[test]
     fn it_opens_with_what_the_room_knows_and_the_rest_comes() {
         alone("it_opens_with_what_the_room_knows_and_the_rest_comes", || {
-            made_up::run(async {
+            run(async {
                 let room = There::new(Role::Member);
                 room.opens("LEO");
                 let card = room.card();
@@ -659,7 +670,7 @@ pub mod tests {
     #[test]
     fn what_changes_shows_in_place_and_whoever_leaves_takes_it() {
         alone("what_changes_shows_in_place_and_whoever_leaves_takes_it", || {
-            made_up::run(async {
+            run(async {
                 let room = There::new(Role::Owner);
                 room.opens("DAVI");
                 until("it's read", || room.card().told && room.card().has_role).await;
@@ -685,7 +696,7 @@ pub mod tests {
     #[test]
     fn one_that_cant_be_read_says_so_and_is_tried_again() {
         alone("one_that_cant_be_read_says_so_and_is_tried_again", || {
-            made_up::run(async {
+            run(async {
                 let room = There::new(Role::Member);
                 room.tells("GET /api/people/LEO", Answer::no(500));
                 room.opens("LEO");
@@ -709,7 +720,7 @@ pub mod tests {
         alone(
             "the_owner_gives_a_role_and_takes_it_and_a_no_puts_it_back",
             || {
-                made_up::run(async {
+                run(async {
                     let room = There::new(Role::Owner);
                     let give = "PUT /api/rooms/SOFA/members/DAVI";
                     room.opens("DAVI");

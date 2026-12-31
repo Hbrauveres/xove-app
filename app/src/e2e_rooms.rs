@@ -1438,3 +1438,358 @@ fn a_long_name_on_the_pages_of_a_room_is_cut_and_says_itself_whole() {
     assert!(hint.get_on());
     assert_eq!(hint.get_name(), long);
 }
+
+const LONG_ASK: &str = "Hi! I'm Caio, Rafa's friend from the Friday group. We played together last month and Rafa told me you all watch the races here on Sundays. I can bring my own screen too, I have the onboard cameras of the whole season. If it's only for people you already know, no problem at all, just tell Rafa and I'll wait for the next one. Thank you!";
+const OPENS: &str = "Message from Caio";
+
+fn asker(name: &str, message: &str) -> AskRow {
+    AskRow {
+        code: name.to_uppercase().into(),
+        name: name.into(),
+        tag: "9XWT-H3NB".into(),
+        initials: "C".into(),
+        message: message.split_whitespace().collect::<Vec<_>>().join(" ").into(),
+        whole: message.into(),
+        since: "5 minutes ago".into(),
+        ..Default::default()
+    }
+}
+
+/// The Invites page with these requests, in a window this big, and the list they're in.
+fn asked_by(size: (f32, f32), asks: Vec<AskRow>) -> (Xove, Rc<VecModel<AskRow>>) {
+    let window = window();
+    let xove = Xove::of(window, vec![mine("ONE", Role::Owner)], size.0, size.1);
+    Scene::get(&xove.window).set_still(false);
+    let screen = Invites::get(&xove.window);
+    screen.set_known(true);
+    let asks = Rc::new(VecModel::from(asks));
+    screen.set_asks(ModelRc::from(asks.clone()));
+    xove.goes("ONE", SettingsPage::Invites);
+    settle();
+    (xove, asks)
+}
+
+/// Where the piece with this name is: its top, its height and its width.
+fn place_of(xove: &Xove, name: &str) -> (f32, f32, f32) {
+    let it = all(&xove.window, name)
+        .max_by(|one, other| one.size().width.total_cmp(&other.size().width))
+        .expect(name);
+    (it.absolute_position().y, it.size().height, it.size().width)
+}
+
+/// The whole message of the first that's open.
+fn seen_whole(xove: &Xove) -> Option<ElementHandle> {
+    ElementHandle::find_by_element_id(&xove.window, "Asked::whole").next()
+}
+
+fn written(xove: &Xove) -> ElementHandle {
+    seen_whole(xove).unwrap()
+}
+
+fn is_open(xove: &Xove) -> bool {
+    all(&xove.window, OPENS)
+        .next()
+        .expect(OPENS)
+        .accessible_expanded()
+        == Some(true)
+}
+
+/// A click in the middle of the piece with this name, as a mouse does it.
+fn click_on(xove: &Xove, name: &str) {
+    let it = all(&xove.window, name).next().expect(name);
+    let (at, size) = (it.absolute_position(), it.size());
+    xove.click(at.x + size.width / 2.0, at.y + size.height.min(14.0) / 2.0);
+}
+
+#[test]
+fn a_long_request_opens_in_its_row_and_closes() {
+    let (xove, _) = asked_by((1920.0, 1080.0), vec![asker("Caio", LONG_ASK), asker("Lia", "")]);
+    let answers = Rc::new(Cell::new(0));
+    let count = answers.clone();
+    Invites::get(&xove.window).on_answer(move |_, _| count.set(count.get() + 1));
+    let places = || ["Caio", "Lia", "Decline Caio", "Let in Caio"].map(|name| place_of(&xove, name));
+    let before = places();
+    assert!(!is_open(&xove));
+    click_on(&xove, OPENS);
+    let open = places();
+    assert!(is_open(&xove));
+    // As tall as all of it, with the next one under it.
+    let text = written(&xove);
+    let ends = text.absolute_position().y + text.size().height;
+    assert!(text.size().height > 80.0, "{:?}", text.size());
+    assert!(ends + 10.0 < open[0].0 + open[0].1, "{ends} in {:?}", open[0]);
+    assert!((open[1].0 - open[0].0 - open[0].1).abs() < 0.5, "{open:?}");
+    // Its buttons stay where they are, and nothing pressed them.
+    assert_eq!(before[2..], open[2..]);
+    assert_eq!(answers.get(), 0);
+    // Under its first line it isn't pressed, and on it it closes.
+    let at = text.absolute_position();
+    xove.click(at.x + 40.0, at.y + text.size().height - 6.0);
+    assert!(is_open(&xove));
+    click_on(&xove, OPENS);
+    assert!(!is_open(&xove));
+    assert_eq!(places(), before);
+}
+
+#[test]
+fn only_a_request_thats_cut_opens() {
+    let asks = vec![
+        asker("Caio", "Rafa's friend,\nfrom the Friday group"),
+        asker("Lia", ""),
+    ];
+    let (xove, asks) = asked_by((1920.0, 1080.0), asks);
+    assert!(!xove.there(OPENS) && !xove.there("Message from Lia"));
+    asks.set_row_data(0, asker("Caio", LONG_ASK));
+    settle();
+    assert!(xove.there(OPENS));
+}
+
+#[test]
+fn a_long_request_opens_and_closes_with_the_keyboard() {
+    let (xove, _) = asked_by((1920.0, 1080.0), vec![asker("Caio", LONG_ASK)]);
+    let tall = place_of(&xove, "Caio").1;
+    let on_it = || {
+        let line = ElementHandle::find_by_element_type_name(&xove.window, "Written")
+            .next()
+            .unwrap();
+        line.query_descendants()
+            .match_type_name("Ring")
+            .find_first()
+            .is_some()
+    };
+    let tabs = (0..60).position(|_| {
+        xove.key(Key::Tab);
+        on_it()
+    });
+    assert!(tabs.is_some());
+    xove.key(Key::Space);
+    assert!(is_open(&xove));
+    assert!(place_of(&xove, "Caio").1 > tall + 50.0);
+    // Escape closes it, from its buttons too.
+    xove.key(Key::Escape);
+    assert!(!is_open(&xove));
+    xove.key(Key::Return);
+    assert!(is_open(&xove));
+    xove.key(Key::Tab);
+    xove.key(Key::Escape);
+    assert!(!is_open(&xove));
+    assert_eq!(xove.page(), SettingsPage::Invites);
+    // The keyboard is still on Decline.
+    let answers = Rc::new(Cell::new(None));
+    let said = answers.clone();
+    Invites::get(&xove.window).on_answer(move |_, in_it| said.set(Some(in_it)));
+    xove.key(Key::Return);
+    assert_eq!(answers.get(), Some(false));
+}
+
+#[test]
+fn a_screen_reader_hears_a_long_request_once() {
+    let (xove, _) = asked_by((1920.0, 1080.0), vec![asker("Caio", LONG_ASK)]);
+    for open in [false, true] {
+        assert_eq!(is_open(&xove), open);
+        let says = |one: &ElementHandle| {
+            let words = [
+                one.accessible_label(),
+                one.accessible_description(),
+                one.accessible_value(),
+            ];
+            words
+                .iter()
+                .flatten()
+                .any(|words| words.contains("the onboard cameras"))
+        };
+        let everything = ElementQuery::from_root(&xove.window).find_all();
+        // One element may be found once for each piece it's made of, always in the same place.
+        let mut places: Vec<_> = everything
+            .iter()
+            .filter(|one| says(one))
+            .map(|one| format!("{:?} {:?}", one.absolute_position(), one.accessible_description()))
+            .collect();
+        places.dedup();
+        assert_eq!(places.len(), 1, "{places:?}");
+        xove.press(OPENS);
+    }
+}
+
+#[test]
+fn a_row_opens_little_by_little_and_its_words_never_stretch() {
+    let (xove, _) = asked_by((1920.0, 1080.0), vec![asker("Caio", LONG_ASK), asker("Lia", "")]);
+    set_motion_preference(MotionPreference::NoPreference);
+    let mut words = None;
+    for opens in [true, false] {
+        let from = place_of(&xove, "Caio").1;
+        press(&xove.window, OPENS);
+        let mut seen = vec![from];
+        for _ in 0..30 {
+            mock_elapsed_time(Duration::from_millis(10));
+            let (top, tall, _) = place_of(&xove, "Caio");
+            if let Some(text) = seen_whole(&xove) {
+                assert_eq!(text.size(), *words.get_or_insert(text.size()));
+            }
+            let next = place_of(&xove, "Lia").0;
+            assert!((next - top - tall).abs() < 0.5, "{next} under {top} + {tall}");
+            seen.push(tall);
+        }
+        let steps: Vec<f32> = seen
+            .windows(2)
+            .map(|two| if opens { two[1] - two[0] } else { two[0] - two[1] })
+            .collect();
+        assert!(steps.iter().all(|step| (-0.1..40.0).contains(step)), "{seen:?}");
+        assert!(steps.iter().filter(|step| **step > 0.1).count() > 8, "{seen:?}");
+    }
+    assert!(words.is_some());
+}
+
+#[test]
+fn a_request_thats_gone_while_its_open_closes_and_the_keyboard_waits_on_the_list() {
+    let asks = vec![asker("Caio", LONG_ASK), asker("Lia", LONG_ASK)];
+    let (xove, asks) = asked_by((1920.0, 1080.0), asks);
+    set_motion_preference(MotionPreference::NoPreference);
+    let top = place_of(&xove, "Let in Caio").0;
+    // The keyboard is on it since the click.
+    click_on(&xove, OPENS);
+    assert!(is_open(&xove));
+    let gone = AskRow {
+        leaves: true,
+        ..asks.row_data(0).unwrap()
+    };
+    asks.set_row_data(0, gone);
+    let mut last = place_of(&xove, "Let in Lia").0;
+    let mut goes_up = |xove: &Xove| {
+        let now = place_of(xove, "Let in Lia").0;
+        assert!((-0.5..45.0).contains(&(last - now)), "from {last} to {now}");
+        last = now;
+    };
+    for _ in 0..15 {
+        mock_elapsed_time(Duration::from_millis(10));
+        goes_up(&xove);
+    }
+    asks.remove(0);
+    for _ in 0..30 {
+        mock_elapsed_time(Duration::from_millis(10));
+        goes_up(&xove);
+    }
+    assert!((place_of(&xove, "Let in Lia").0 - top).abs() < 0.5);
+    // The next one isn't open, and one Tab away.
+    let next = "Message from Lia";
+    let open = || all(&xove.window, next).next().unwrap().accessible_expanded();
+    assert_eq!(open(), Some(false));
+    xove.key(Key::Return);
+    assert_eq!(open(), Some(false));
+    xove.key(Key::Tab);
+    xove.key(Key::Return);
+    assert_eq!(open(), Some(true));
+}
+
+#[test]
+fn an_opened_request_is_all_in_sight_and_only_its_page_scrolls() {
+    let names = ["Ana", "Caio", "Eva"];
+    let asks = || names.iter().map(|name| asker(name, LONG_ASK)).collect::<Vec<_>>();
+    let (xove, list) = asked_by((1280.0, 720.0), asks());
+    let menu = place_of(&xove, "Members");
+    let scroll = |delta_y: f32| {
+        let position = LogicalPosition::new(700.0, 400.0);
+        let turned = WindowEvent::PointerScrolled {
+            position,
+            delta_x: 0.0,
+            delta_y,
+        };
+        xove.window.window().dispatch_event(turned);
+        mock_elapsed_time(Duration::from_millis(200));
+    };
+    for motion in [MotionPreference::Reduced, MotionPreference::NoPreference] {
+        set_motion_preference(motion);
+        list.set_vec(asks());
+        settle();
+        scroll(9000.0);
+        for name in names {
+            let opens = format!("Message from {name}");
+            // Only its first line is over the page's foot.
+            for _ in 0..60 {
+                if all(&xove.window, &opens).next().is_some() {
+                    break;
+                }
+                scroll(-50.0);
+            }
+            press(&xove.window, &opens);
+            let mut last = place_of(&xove, name).0;
+            for _ in 0..14 {
+                mock_elapsed_time(Duration::from_millis(20));
+                let now = place_of(&xove, name).0;
+                let jumps = motion == MotionPreference::NoPreference && (last - now).abs() > 60.0;
+                assert!(!jumps, "{name} from {last} to {now}");
+                last = now;
+            }
+            let (top, tall, _) = place_of(&xove, name);
+            assert!(top >= 60.0 && top + tall <= 720.0, "{name}: {top} and {tall}");
+        }
+        assert_eq!(place_of(&xove, "Members"), menu);
+        // Closed at the end of the page, it doesn't leave the page past its end.
+        scroll(-9000.0);
+        press(&xove.window, "Message from Eva");
+        settle();
+        let (top, tall, _) = place_of(&xove, "No one has used an invite yet.");
+        assert!((640.0..720.0).contains(&(top + tall)), "{top} and {tall}");
+    }
+}
+
+#[test]
+fn a_long_word_and_many_lines_stay_in_their_place_and_wrap_again() {
+    let word = "a".repeat(500);
+    let lines = "Hi!\n\nIt's Caio, from the Friday group.\n".repeat(8);
+    let (xove, asks) = asked_by((1920.0, 1080.0), vec![asker("Lia", "")]);
+    for message in [word.as_str(), lines.trim()] {
+        xove.window.window().set_size(LogicalSize::new(1920.0, 1080.0));
+        asks.remove(0);
+        asks.push(asker("Caio", message));
+        settle();
+        xove.press(OPENS);
+        let fits = || {
+            let (top, tall, _) = place_of(&xove, "Caio");
+            let text = written(&xove);
+            let (at, size) = (text.absolute_position(), text.size());
+            assert!(at.y + size.height <= top + tall, "{at:?} {size:?} in {tall}");
+            let decline = all(&xove.window, "Decline Caio").next().unwrap();
+            assert!(at.x + size.width < decline.absolute_position().x);
+            size
+        };
+        let wide = fits();
+        xove.window.window().set_size(LogicalSize::new(1280.0, 720.0));
+        settle();
+        assert!(is_open(&xove));
+        let narrow = fits();
+        assert!(narrow.width < wide.width);
+        if message == word {
+            assert!(wide.height > 60.0 && narrow.height > 60.0, "{wide:?} {narrow:?}");
+        } else {
+            // Each line that was written is one.
+            assert!(wide.height > 23.0 * 18.0, "{wide:?}");
+        }
+    }
+}
+
+#[test]
+fn a_request_that_fits_again_closes_and_the_keyboard_stays_in_its_row() {
+    let words = "I'm Caio, Rafa's friend from the Friday group. We played together last month, I think.";
+    let (xove, _) = asked_by((1080.0, 720.0), vec![asker("Caio", words)]);
+    let low = place_of(&xove, "Caio").1;
+    click_on(&xove, OPENS);
+    assert!(is_open(&xove) && place_of(&xove, "Caio").1 > low);
+    let size = |width, height| {
+        xove.window.window().set_size(LogicalSize::new(width, height));
+        settle();
+    };
+    size(1280.0, 720.0);
+    assert!(!xove.there(OPENS));
+    assert_eq!(place_of(&xove, "Caio").1, low);
+    // One Tab from what was written is its first answer.
+    let answers = Rc::new(Cell::new(None));
+    let said = answers.clone();
+    Invites::get(&xove.window).on_answer(move |_, in_it| said.set(Some(in_it)));
+    xove.key(Key::Tab);
+    xove.key(Key::Return);
+    assert_eq!(answers.get(), Some(false));
+    // It doesn't open by itself when it's cut again.
+    size(1080.0, 720.0);
+    assert!(!is_open(&xove));
+}
