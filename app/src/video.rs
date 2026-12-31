@@ -102,7 +102,15 @@ pub async fn stay_connected(
                 let _lent = Lent::new(lend, room.clone(), &pass);
                 tokio::select! {
                     ended = follow(&room, &mut events, watching.clone(), &mut tell) => {
-                        if ended == DisconnectReason::DuplicateIdentity {
+                        if matches!(ended, Over::Elsewhere) {
+                            // Nothing more goes there, and it takes a press to be in this room again.
+                            let _ = room.close().await;
+                            if let Pass::Seat(_, core, room) = &pass {
+                                core.go_out(room.clone());
+                            }
+                            return tell(Video::NotInRoom, None);
+                        }
+                        if matches!(ended, Over::Ended(DisconnectReason::DuplicateIdentity)) {
                             // Joining again would push the other one out, and it would do the same.
                             if let Pass::Seat(_, core, room) = &pass {
                                 core.taken_over(room.clone());
@@ -134,13 +142,31 @@ pub async fn stay_connected(
     }
 }
 
-/// Until the connection ends for good, and why it did.
+/// Why it's no longer followed.
+enum Over {
+    Ended(DisconnectReason),
+    /// The video server has me in another room, or as somebody else. What I share was for this one.
+    Elsewhere,
+}
+
+/// Which room this is and who I am in it, as the video server says now.
+#[derive(PartialEq)]
+struct Whose(String, String);
+
+impl Whose {
+    fn of(room: &Room) -> Self {
+        Self(room.name(), room.local_participant().identity().0)
+    }
+}
+
+/// Until the connection ends for good, or is no longer what it was.
 async fn follow(
     room: &Room,
     events: &mut UnboundedReceiver<RoomEvent>,
     mut watching: Watching,
     tell: &mut impl FnMut(Video, Option<String>),
-) -> DisconnectReason {
+) -> Over {
+    let whose = Whose::of(room);
     let mut last = None;
     // Kept while it reconnects: it often comes back as the same connection, with no news of a join.
     let id = || Some(room.local_participant().sid().to_string());
@@ -149,11 +175,13 @@ async fn follow(
     loop {
         tokio::select! {
             event = events.recv() => match event {
-                Some(RoomEvent::Disconnected { reason }) => return reason,
+                Some(RoomEvent::Disconnected { reason }) => return Over::Ended(reason),
+                // It can be said by more than one message, and by a new token after a cut.
+                Some(_) if Whose::of(room) != whose => return Over::Elsewhere,
                 Some(event) => if tracks.hear(&event) {
                     tracks.follow(room, &watching.wanted.borrow_and_update());
                 },
-                None => return DisconnectReason::UnknownReason,
+                None => return Over::Ended(DisconnectReason::UnknownReason),
             },
             Ok(()) = watching.wanted.changed() => {
                 tracks.follow(room, &watching.wanted.borrow_and_update());

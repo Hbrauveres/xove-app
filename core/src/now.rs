@@ -1,6 +1,7 @@
 //! Everything the app knows right now, in one place.
 use crate::{
     event::{Event, Tell},
+    press::Stay,
     room::{Change, Code, Room, if_known},
     rooms::MyRoom,
 };
@@ -184,6 +185,8 @@ pub struct Now {
     pub loaded: bool,
     /// Signed out because the API no longer takes the session, not because the person asked.
     pub session_ended: bool,
+    /// Who I am and the room I'm seated in, and whether that's still since the same moment. What I capture belongs to it.
+    pub stay: Stay,
 }
 
 /// How far opening Xovê has come.
@@ -360,6 +363,12 @@ impl Now {
             .as_ref()
             .filter(|room| self.at.as_ref() == Some(room) && self.seat == Seat::In)
             .filter(|room| self.leaving.as_ref() != Some(room))
+    }
+
+    /// To be called after any change to who I am or where.
+    pub fn follow_stay(&mut self) {
+        let before = std::mem::take(&mut self.stay);
+        self.stay = before.then(self.me.as_ref().map(|me| &me.code), self.seated_in());
     }
 
     /// The room I have a seat in here. While I change to another one it's still the last one, until the API lets me in.

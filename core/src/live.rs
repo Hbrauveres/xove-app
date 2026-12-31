@@ -1235,7 +1235,11 @@ impl<S: Server> Follower<S> {
 
     /// Whoever looks hears of it only when something is different.
     fn change(&mut self, change: impl FnOnce(&mut Now)) {
+        // A new start forgets everything but this: what was pressed before it is over.
+        let stay = self.now.stay.clone();
         change(&mut self.now);
+        self.now.stay = stay;
+        self.now.follow_stay();
         self.now.before = self.back.as_ref().map(|back| back.room.clone());
         self.now.unconfirmed = self.asking() && self.now.seated_in().is_some();
         self.tell.send_if_modified(|now| {
@@ -1267,6 +1271,7 @@ pub(crate) mod tests {
     use crate::{
         event::{Snapshot, Tell},
         now::Opening,
+        press::Stay,
     };
     use bytes::Bytes;
     use std::{collections::VecDeque, sync::Mutex};
@@ -1546,6 +1551,14 @@ pub(crate) mod tests {
         Some((&problem.room, &problem.why))
     }
 
+    /// All of it but the stay, which counts on.
+    fn known(core: &Core) -> Now {
+        Now {
+            stay: Stay::default(),
+            ..core.now().borrow().clone()
+        }
+    }
+
     fn link(core: &Core) -> Link {
         core.now().borrow().link
     }
@@ -1582,7 +1595,7 @@ pub(crate) mod tests {
             }
             let (core, _work) = following(&api);
             pass(300).await;
-            assert_eq!(*core.now().borrow(), Now::signed_out(true));
+            assert_eq!(known(&core), Now::signed_out(true));
             assert_eq!(api.when(""), vec![0; if at_stream { 2 } else { 1 }]);
             core.enter(SOFA.into());
             pass(300).await;
@@ -1683,7 +1696,7 @@ pub(crate) mod tests {
                 drop(line);
             }
             pass(300).await;
-            assert_eq!(*core.now().borrow(), Now::signed_out(true));
+            assert_eq!(known(&core), Now::signed_out(true));
             assert_eq!(api.asked("me").len(), if asking { 1 } else { 2 });
         }
     }
@@ -1975,7 +1988,7 @@ pub(crate) mod tests {
             }
             core.session_ended();
             pass(300).await;
-            assert_eq!(*core.now().borrow(), Now::signed_out(true));
+            assert_eq!(known(&core), Now::signed_out(true));
             assert_eq!(api.asked("me").len(), 1);
         }
     }
@@ -2867,6 +2880,71 @@ pub(crate) mod tests {
         assert!(now.seated_in().is_some() && !now.unconfirmed);
     }
 
+    /// What I capture belongs to one stay, and whoever holds it may look late: only the last news is there then.
+    #[tokio::test(start_paused = true)]
+    async fn a_stay_lasts_through_a_cut_and_a_new_role_and_ends_with_the_seat_or_the_person() {
+        for (what, lasts) in [
+            ("nothing", true),
+            ("a cut", true),
+            ("another role", true),
+            ("another name", true),
+            ("out and in", false),
+            ("another room and back", false),
+            ("taken out and in", false),
+            ("signed in again", false),
+        ] {
+            let api = MadeUp::new();
+            let (core, line) = on_the_sofa(&api).await;
+            let before = core.now().borrow().stay.clone();
+            let mut back = None;
+            (0..3).for_each(|_| api.will_seat(Ok(Seat::In)));
+            match what {
+                "a cut" => {
+                    back = Some(api.will_connect());
+                    drop(line);
+                    pass(2).await;
+                }
+                "another role" => say(
+                    &line,
+                    "room.updated",
+                    r#"{"room":{"code":"SOFA","name":"SOFA","picture":null,"role":"MODERATOR"}}"#,
+                ),
+                "another name" => say(
+                    &line,
+                    "person.changed",
+                    r#"{"code":"AAAAAAAA","name":"Bia","picture":null}"#,
+                ),
+                "out and in" => {
+                    core.go_out(SOFA.into());
+                    core.enter(SOFA.into());
+                }
+                "another room and back" => {
+                    core.enter(GAMES.into());
+                    core.enter(SOFA.into());
+                }
+                "taken out and in" => {
+                    pass(5).await;
+                    seat(&line, SOFA, r#""status":"out""#);
+                    pass(5).await;
+                    core.enter(SOFA.into());
+                }
+                "signed in again" => {
+                    back = Some(api.will_connect());
+                    core.signed_in().await;
+                    core.enter(SOFA.into());
+                }
+                _ => {}
+            }
+            if let Some(line) = &back {
+                picture(line, 1, IN);
+            }
+            pass(5).await;
+            let now = core.now().borrow().clone();
+            assert_eq!(now.seated_in().map(String::as_str), Some(SOFA), "{what}");
+            assert_eq!(now.stay == before, lasts, "{what}");
+        }
+    }
+
     #[tokio::test(start_paused = true)]
     async fn back_to_the_first_at_once_whatever_the_old_news_say() {
         let api = MadeUp::new();
@@ -3066,7 +3144,7 @@ pub(crate) mod tests {
             core.settled().await;
             assert_eq!(api.asked("sign out").len(), 1, "{moment}");
             pass(100).await;
-            assert_eq!(*core.now().borrow(), Now::signed_out(false), "{moment}");
+            assert_eq!(known(&core), Now::signed_out(false), "{moment}");
             assert_eq!(api.asked("sign out").len(), 1);
             assert_eq!(api.when("").last(), Some(&0), "{moment}: nothing after it");
         }
@@ -3129,7 +3207,7 @@ pub(crate) mod tests {
         api.will_say_who(Err(Problem::SignedOut));
         let (core, _work) = following(&api);
         pass(0).await;
-        assert_eq!(*core.now().borrow(), Now::signed_out(false));
+        assert_eq!(known(&core), Now::signed_out(false));
 
         // Nor when the API's no brings a session of nobody.
         let api = MadeUp::new();
@@ -3139,7 +3217,7 @@ pub(crate) mod tests {
         api.will_say_who(Err(Problem::SignedOut));
         let (core, _work) = following(&api);
         pass(0).await;
-        assert_eq!(*core.now().borrow(), Now::signed_out(false));
+        assert_eq!(known(&core), Now::signed_out(false));
         assert_eq!(api.session(), None);
     }
 

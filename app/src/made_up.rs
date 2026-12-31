@@ -144,5 +144,6 @@ fn with_the_window_alive() {
     crate::gate::tests::a_link_shows_its_room_and_waits_for_a_press();
     crate::gate::tests::whoever_asks_is_answered_from_home();
     crate::gate::tests::people_are_invited_and_answered();
+    crate::sharing::doors::no_door_from_outside_starts_a_share();
     crate::room_settings::tests::what_cannot_be_undone_asks_first_and_a_no_is_always_said();
 }

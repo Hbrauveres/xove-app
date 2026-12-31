@@ -1,5 +1,7 @@
 //! Sharing my screen, from the window: choosing what, how, and changing it. The sharing itself is in `sharer.rs`.
 #[cfg(test)]
+pub mod doors;
+#[cfg(test)]
 mod drawn;
 #[cfg(test)]
 mod e2e_people;
@@ -36,12 +38,13 @@ use xove_core::{
     api::Api,
     live::Core,
     now::{Link, Now},
+    press::{Gate, Stay},
     room::Code,
     sharing::{Choice, Mode, Offer, Quality},
     sound::{OFFERED, Sound},
 };
 use xove_design::ToastLine;
-use xove_share::{ScreenId, Source, WindowId, is_seen_on};
+use xove_share::{Looking, ScreenId, Shown, Source, WindowId, is_seen_on};
 
 /// How often it's asked whether this window is on the screen that's shared.
 const LOOKS: Duration = Duration::from_millis(200);
@@ -56,6 +59,11 @@ struct Kept {
 
 /// The window's side of it.
 struct Desk {
+    /// Only for what `listen` hears pressed.
+    gate: Gate,
+    news: watch::Receiver<Now>,
+    /// The stay in a room that the picker was opened in. What's chosen in it is for that one.
+    opened_in: RefCell<Stay>,
     asks: mpsc::UnboundedSender<Ask>,
     file: Option<PathBuf>,
     windows: Rc<VecModel<Shareable>>,
@@ -101,6 +109,9 @@ pub fn connect(
         .run(),
     );
     let desk = Rc::new(Desk {
+        gate: Gate::only().expect("one window shares"),
+        news: core.now(),
+        opened_in: RefCell::default(),
         asks,
         file: folder.map(|folder| folder.join("sharing.json")),
         windows: Rc::default(),
@@ -332,7 +343,8 @@ impl Desk {
                 // One that isn't offered was chosen by nobody.
                 let offered = Sharing::get(&window).get_has_sound();
                 desk.keep(choice, if offered { sound } else { desk.kept().sound });
-                let _ = desk.asks.send(Ask::Share(source, choice, sound));
+                let press = desk.gate.press(Shown { source, sound }, &desk.opened_in.borrow());
+                let _ = desk.asks.send(Ask::Share(press, choice));
             }
         });
         let desk = self.clone();
@@ -360,7 +372,9 @@ impl Desk {
             Source::Window(window) => Some(window),
             Source::Screen(_) => None,
         });
-        let (look, mut seen) = pictures::look(shared);
+        *self.opened_in.borrow_mut() = self.news.borrow().stay.clone();
+        let press = self.gate.press(Looking, &self.opened_in.borrow());
+        let (look, mut seen) = pictures::look(press, shared);
         *self.look.borrow_mut() = Some(look);
         let (desk, turn, here) = (self.clone(), self.turn.get(), window.as_weak());
         slint::spawn_local(async move {
@@ -485,6 +499,9 @@ mod tests {
     fn desk(folder: Option<PathBuf>) -> (Rc<Desk>, mpsc::UnboundedReceiver<Ask>) {
         let (asks, asked) = mpsc::unbounded_channel();
         let desk = Desk {
+            gate: Gate::of_a_test(),
+            news: watch::channel(Now::default()).1,
+            opened_in: RefCell::default(),
             asks,
             file: folder.map(|folder| folder.join("sharing.json")),
             windows: Rc::default(),
@@ -601,9 +618,10 @@ mod tests {
             sixty: false,
             mode: Mode::Sharp,
         };
-        let Ok(Ask::Share(source, choice, sound)) = asked.try_recv() else {
+        let Ok(Ask::Share(press, choice)) = asked.try_recv() else {
             panic!("nothing was asked")
         };
+        let Shown { source, sound } = *press.what();
         assert_eq!(source, Source::Screen(ScreenId(7)));
         assert_eq!((choice.quality, choice.mode), (less.quality, less.mode));
         let off = Sound { on: false };
@@ -645,10 +663,10 @@ mod tests {
         press(&window, "Window 1");
         press(&window, "Share");
         settle();
-        let Ok(Ask::Share(_, _, sound)) = asked.try_recv() else {
+        let Ok(Ask::Share(press, _)) = asked.try_recv() else {
             panic!("nothing was asked")
         };
-        assert_eq!(sound, Sound { on: false });
+        assert_eq!(press.what().sound, Sound { on: false });
     }
 
     #[test]
@@ -666,10 +684,7 @@ mod tests {
         press(&window, "Window 1");
         press(&window, "Share");
         settle();
-        assert!(matches!(
-            asked.try_recv(),
-            Ok(Ask::Share(_, _, Sound { on: false }))
-        ));
+        assert!(matches!(asked.try_recv(), Ok(Ask::Share(press, _)) if !press.what().sound.on));
         assert!(desk.kept().sound.on, "nobody turned it off");
     }
 
@@ -708,7 +723,7 @@ mod tests {
         press(&window, "Window 1");
         press(&window, "Share");
         settle();
-        let Ok(Ask::Share(_, choice, _)) = asked.try_recv() else {
+        let Ok(Ask::Share(_, choice)) = asked.try_recv() else {
             panic!("nothing was asked")
         };
         assert_eq!(choice, half);

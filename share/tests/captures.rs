@@ -1,0 +1,98 @@
+//! What captures is only here, behind a press. A new way to a picture or a sound of this PC goes in one of these files,
+//! and asks for a `Press` as they do.
+use std::{fs, path::Path};
+
+/// Windows' own words for capturing, and LiveKit's for opening a microphone.
+const WAYS: [&str; 11] = [
+    "GraphicsCaptureItem",
+    "IDXGIOutputDuplication",
+    "PrintWindow",
+    "BitBlt",
+    "IAudioCaptureClient",
+    "waveInOpen",
+    "IMFMediaSource",
+    "MediaCapture",
+    "DesktopCapturer",
+    "rtc_source(",
+    "start_recording(",
+];
+const HERE: [&str; 3] = [
+    "share/src/capture.rs",
+    "share/src/sound/listen.rs",
+    "share/src/testing/window.rs",
+];
+
+fn look(folder: &Path, seen: &mut dyn FnMut(&Path, &str)) {
+    for one in fs::read_dir(folder).unwrap() {
+        let path = one.unwrap().path();
+        if path.is_dir() {
+            look(&path, seen);
+        } else if path.extension().is_some_and(|kind| kind == "rs") {
+            seen(&path, &fs::read_to_string(&path).unwrap());
+        }
+    }
+}
+
+#[test]
+fn nothing_captures_but_what_asks_for_a_press() {
+    let top = Path::new(env!("CARGO_MANIFEST_DIR")).parent().unwrap();
+    let (mut found, mut looked) = (Vec::new(), 0);
+    for part in ["app", "core", "design", "share"] {
+        look(&top.join(part).join("src"), &mut |path, code| {
+            looked += 1;
+            let name = path
+                .strip_prefix(top)
+                .unwrap()
+                .to_string_lossy()
+                .replace('\\', "/");
+            let ways = WAYS.iter().filter(|way| code.contains(**way));
+            if !HERE.contains(&name.as_str()) {
+                found.extend(ways.map(|way| format!("{name}: {way}")));
+            }
+        });
+    }
+    assert!(looked > 50, "{looked}");
+    assert!(found.is_empty(), "{found:#?}");
+}
+
+/// The window hears a press as one of these. The program calling one itself would be a press that nobody made.
+#[test]
+fn only_the_window_presses() {
+    const PRESSES: [&str; 5] = [
+        "invoke_share(",
+        "invoke_opened(",
+        "invoke_choose(",
+        "set_asked(",
+        "Gate::only(",
+    ];
+    /// Where the window's one gate is, and the tests that press.
+    const HERE: [&str; 5] = [
+        "app/src/sharing/mod.rs: Gate::only(",
+        "app/src/sharing/doors.rs: invoke_share(",
+        "app/src/sharing/e2e_people.rs: invoke_choose(",
+        "app/src/room/drawn.rs: invoke_choose(",
+        "app/src/e2e_rooms.rs: set_asked(",
+    ];
+    let top = Path::new(env!("CARGO_MANIFEST_DIR")).parent().unwrap();
+    let mut found = Vec::new();
+    look(&top.join("app/src"), &mut |path, code| {
+        let name = path
+            .strip_prefix(top)
+            .unwrap()
+            .to_string_lossy()
+            .replace('\\', "/");
+        let presses = PRESSES.iter().filter(|press| code.contains(**press));
+        found.extend(presses.map(|press| format!("{name}: {press}")));
+    });
+    found.retain(|one| !HERE.contains(&one.as_str()));
+    assert!(found.is_empty(), "{found:#?}");
+}
+
+/// What plays a room is only for hearing. A newer copy of LiveKit's library has to be changed again.
+#[test]
+fn hearing_a_room_leaves_the_microphone_closed() {
+    let top = Path::new(env!("CARGO_MANIFEST_DIR")).parent().unwrap();
+    let code = fs::read_to_string(top.join("vendor/livekit/src/platform_audio/mod.rs")).unwrap();
+    assert!(code.contains("set_adm_recording_enabled(false)"));
+    assert!(!code.contains("set_adm_recording_enabled(true)"));
+}
