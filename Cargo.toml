@@ -14,6 +14,10 @@ publish = false
 undocumented_unsafe_blocks = "warn"
 all = "deny"
 
+# The libraries are built once and kept, and the tests spend their time in them: Slint's drawing most of all.
+[profile.dev.package."*"]
+opt-level = 2
+
 # What `./run` opens: as fast as what people get, or what's seen here isn't what they see. What only looks for mistakes
 # while it runs is left to the tests, the graphics library's too. Building again after a change stays quick.
 [profile.look]
