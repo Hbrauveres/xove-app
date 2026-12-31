@@ -16,7 +16,7 @@ use i_slint_backend_testing::{
     AccessibleRole, ElementHandle, MotionPreference, mock_elapsed_time, set_motion_preference,
 };
 use slint::{
-    ComponentHandle, Global, LogicalSize,
+    ComponentHandle, Global, LogicalSize, Model,
     platform::{Key, PointerEventButton, WindowEvent},
 };
 use std::{cell::RefCell, rc::Rc, time::Duration};
