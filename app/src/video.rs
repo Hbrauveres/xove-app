@@ -88,16 +88,16 @@ pub async fn stay_connected(
     let over = stay(&way, news, closing, tell, chance).await;
     if let Pass::Seat(_, core, room) = &pass {
         match over {
-            Over::Closed => {}
-            Over::TakenOver => core.taken_over(room.clone()),
-            Over::SignedOut => core.session_ended(),
+            Ends::Closed => {}
+            Ends::TakenOver => core.taken_over(room.clone()),
+            Ends::SignedOut => core.session_ended(),
         }
     }
 }
 
 /// Why it isn't tried any more.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-enum Over {
+enum Ends {
     Closed,
     TakenOver,
     SignedOut,
@@ -130,7 +130,7 @@ async fn stay<W: Way>(
     closing: impl Future<Output = ()>,
     mut tell: impl FnMut(Video, Option<String>),
     chance: Chance,
-) -> Over {
+) -> Ends {
     tokio::pin!(closing);
     let mut waits = Waits::new(chance);
     tell(Video::Connecting, None);
@@ -165,7 +165,7 @@ async fn stay<W: Way>(
                 tell(Video::NotReached(String::new()), None);
                 continue;
             }
-            () = &mut closing => return Over::Closed,
+            () = &mut closing => return Ends::Closed,
         };
         let why = match joined {
             Ok(mut call) => {
@@ -175,7 +175,7 @@ async fn stay<W: Way>(
                         if ended == DisconnectReason::DuplicateIdentity {
                             // Joining again would push the other one out, and it would do the same.
                             tell(Video::TakenOver, None);
-                            return Over::TakenOver;
+                            return Ends::TakenOver;
                         }
                     }
                     () = &mut slept => {
@@ -187,7 +187,7 @@ async fn stay<W: Way>(
                     }
                     () = &mut closing => {
                         let _ = timeout(GOODBYE, call.close()).await;
-                        return Over::Closed;
+                        return Ends::Closed;
                     }
                 }
                 if since.elapsed() >= WELL {
@@ -198,14 +198,14 @@ async fn stay<W: Way>(
             Err(Some(why)) => why,
             Err(None) => {
                 tell(Video::NotInRoom, None);
-                return Over::SignedOut;
+                return Ends::SignedOut;
             }
         };
         tell(Video::NotReached(why), None);
         tokio::select! {
             () = sleep(waits.after_a_failure()) => {}
             () = &mut slept => waits.start_over(),
-            () = &mut closing => return Over::Closed,
+            () = &mut closing => return Ends::Closed,
         }
     }
 }
@@ -558,7 +558,7 @@ mod tests {
         server: &MadeUp,
         news: &watch::Receiver<Now>,
         steps: impl Future<Output = ()>,
-    ) -> (Over, Vec<Video>) {
+    ) -> (Ends, Vec<Video>) {
         let said = RefCell::new(Vec::new());
         let news = Some((news.clone(), SOFA.into()));
         let tell = |video, _| said.borrow_mut().push(video);
@@ -585,7 +585,7 @@ mod tests {
             assert_eq!(server.open.get().0, 1);
         })
         .await;
-        assert_eq!(over, Over::Closed);
+        assert_eq!(over, Ends::Closed);
         let joins: Vec<_> = server
             .heard()
             .into_iter()
@@ -666,7 +666,7 @@ mod tests {
             .borrow_mut()
             .extend([no(), Err(Problem::NotReached), Err(Problem::SignedOut)]);
         let (over, said) = staying(&server, &news, pass(300)).await;
-        assert_eq!(over, Over::SignedOut);
+        assert_eq!(over, Ends::SignedOut);
         assert_eq!(server.heard(), [(0, "pass"), (1, "pass"), (3, "pass")]);
         assert_eq!(said.last(), Some(&Video::NotInRoom));
     }
@@ -680,7 +680,7 @@ mod tests {
             .send(DisconnectReason::DuplicateIdentity)
             .unwrap();
         let (over, said) = staying(&server, &news, pass(300)).await;
-        assert_eq!(over, Over::TakenOver);
+        assert_eq!(over, Ends::TakenOver);
         assert_eq!(server.heard().len(), 2);
         assert_eq!(said.last(), Some(&Video::TakenOver));
     }

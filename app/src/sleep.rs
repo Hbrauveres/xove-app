@@ -56,7 +56,9 @@ mod tests {
     fn going_to_sleep_and_waking_up_are_heard_and_nothing_else() {
         let times = Arc::new(AtomicU32::new(0));
         let count = times.clone();
-        let tell: Tell = Box::new(move || drop(count.fetch_add(1, Ordering::Relaxed)));
+        let tell: Tell = Box::new(move || {
+            count.fetch_add(1, Ordering::Relaxed);
+        });
         for (what, so_far) in [
             (PBT_APMSUSPEND, 1),
             (PBT_APMRESUMEAUTOMATIC, 2),

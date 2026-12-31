@@ -53,7 +53,9 @@ mod tests {
         let mut waits = Waits::new(|| 0.0);
         let seconds: Vec<_> = (0..8).map(|_| waits.after_a_failure().as_secs()).collect();
         assert_eq!(seconds, [1, 2, 4, 8, 16, 30, 30, 30]);
-        (0..1000).for_each(|_| drop(waits.after_a_failure()));
+        for _ in 0..1000 {
+            waits.after_a_failure();
+        }
         assert_eq!(waits.after_a_failure().as_secs(), 30);
         waits.start_over();
         assert_eq!(waits.after_a_failure().as_secs(), 1);
