@@ -194,7 +194,7 @@ component Small inherits Rectangle {
                             Watching.pick(root.stream.behind);
                         }
                     }  }
-                many := RoundButton { part: root.part; visible: root.adds; width: root.adds ? self.size * root.part : 0px; size: RoomSizes.pill-small-face; icon-size: Sizes.icon-small; icon: Icons.tiles; name: Watching.adds-to-mine ? @tr("Add {} to multi-view", root.added) : @tr("Watch {} side by side with the stage", root.added); clicked => {
+                many := RoundButton { part: root.part; visible: root.adds; width: root.adds ? self.size * root.part : 0px; size: RoomSizes.pill-small-face; icon-size: Sizes.icon-small; icon: Icons.tiles; name: Watching.adds-to-mine ? @tr("Add {} to multiview", root.added) : @tr("Watch {} side by side with the stage", root.added); clicked => {
                         root.goes();
                         // The next one is under the mouse after the first of two quick clicks.
                         if !Pressed.again {
@@ -213,7 +213,7 @@ component Small inherits Rectangle {
         // Only what's in it, of the two.
         place: root.stream.marked == root.stream.id ? root.stream.next : root.stream.next-behind;
         behind: root.adds ? -1 : root.stream.next-behind;
-        name: @tr("Take {} out of multi-view", root.inside-of(root.stream.marked == root.stream.id ? root.stream.camera : !root.stream.camera));
+        name: @tr("Take {} out of multiview", root.inside-of(root.stream.marked == root.stream.id ? root.stream.camera : !root.stream.camera));
         clicked => {
             if Pressed.again {
                 return;
@@ -378,7 +378,9 @@ component ViewButton inherits Rectangle {
     height: RoomSizes.view-tall * App.part;
     border-radius: self.height / 2;
     accessible-role: button;
-    private property <string> name: !root.many ? @tr("One stream") : Watching.next-is-all ? @tr("Multi-view: every stream") : @tr("Multi-view: my streams");
+    // Pressed again with some left in the row, it brings them all.
+    private property <string> name: !root.many ? @tr("One stream")
+        : Watching.many && Watching.next-is-all && Watching.small.length > 0 ? @tr("Show all streams") : @tr("Multiview");
     accessible-label: root.name;
     accessible-checkable: true;
     accessible-checked: root.on;

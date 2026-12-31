@@ -150,7 +150,11 @@ A window that uses any of these ends with `Above { }`, its last piece. It tells 
 - **The card of a room I'm not in grows and shrinks to what it says** (`GatePage`), with its buttons at its foot. What's wrong with a code or a message goes with the first change that isn't wrong.
 - **A button that waits for an answer says so** (`doing`): "Saving", "Creating", "Sending". It keeps the width of the longer of its words.
 - **In a menu, what opens a dialog ends in "…".** A button never does.
-- **One word for one thing:** Share my screen, Change what you share, Try again, Ask to join, picture, Copy link, can't. A sentence ends with a full stop; what goes on, such as "Trying again", doesn't.
+- **One word for one thing:** Share my screen, Change what you share, Try again, Ask to join, picture (never image), no one (never nobody), Multiview (one word), Copy link, can't. A sentence ends with a full stop; what goes on, such as "Trying again", doesn't.
+- **What can't be undone asks first:** removing someone, revoking an invite. The dialog says what happens, and the keyboard starts on "Cancel".
+- **A list on its way isn't an empty page.** It says "Loading" when it takes more than half a second, and only an answer says that there's no one.
+- **"Try again" is off while it tries,** and says "Trying again".
+- **A time is said as a person would:** "Just now", "5 minutes ago", "3 hours ago" for today, then "Yesterday" by the calendar of this PC, and days, weeks, months and years. It's counted again each minute that it's on the screen (`since.rs`).
 - **What's copied says so in its button,** for two seconds, and the button keeps its width. There's no toast for it.
 - **A list that needs an answer has its buttons at the end of the row,** the white one last.
 
@@ -176,17 +180,17 @@ Its pieces are the app's own, in `app/ui/room/`. Their sizes are in `RoomSizes`.
 - **A tile glides to its new place** when one comes or goes or another shape stays for half a second (`shapes.rs`), and never because the window changes size.
 - **One that starts comes in squares once the others made room, and one that ends goes in squares before they take its place.** From one to all, the small ones grow from the row to their places.
 - **One let go nowhere goes home** from under the mouse, big or small.
-- **Multi-view is the streams I chose, in their order** (`view.rs`), for each room, kept on this PC. Whoever stops keeps their place in it. Until I choose, it's every stream. A click on one of them watches it alone, and the button brings mine back; pressed again, it's everyone, and mine is forgotten.
+- **Multiview is the streams I chose, in their order** (`view.rs`), for each room, kept on this PC. Whoever stops keeps their place in it. Until I choose, it's every stream. A click on one of them watches it alone, and the button brings mine back; pressed again, it's everyone, and mine is forgotten.
 - **Two quick clicks on one of many fill the screen with it,** whatever comes under the mouse after the first.
-- **Before the multi-view button is pressed, the stage says what it does** (`room/next.slint`): the mouse or the keyboard on it for a moment shows each one's place with a white line, the ones in the row that go there with the same line, and the others dark. It goes at the press.
-- **A small one that's in my multi-view has it drawn in its corner** (`MineMark`), with its own place white. It's always there, and a press takes that one out.
+- **Before the multiview button is pressed, the stage says what it does** (`room/next.slint`): the mouse or the keyboard on it for a moment shows each one's place with a white line, the ones in the row that go there with the same line, and the others dark. It goes at the press. The button says "Multiview", or "Show all streams" when some are left in the row and a press brings them.
+- **A small one that's in my multiview has it drawn in its corner** (`MineMark`), with its own place white. It's always there, and a press takes that one out.
 - **What I do on the stage can be taken back,** with Ctrl+Z, and done again with Ctrl+Shift+Z or Ctrl+Y: the last 20 steps in this room. Streams that start or end are no step.
 - **One dropped on another changes places with it.** Only that: I still hear the same one, and the people stay in their order.
-- **Whoever is on the stage isn't in the row.** A click on a small one watches it alone, and two quick ones do the same as one. Dropped on one that's alone, those two are my multi-view from then on; dropped on many, it's one more. Its button adds it to mine, or begins a new one beside a stream that isn't in it.
+- **Whoever is on the stage isn't in the row.** A click on a small one watches it alone, and two quick ones do the same as one. Dropped on one that's alone, those two are my multiview from then on; dropped on many, it's one more. Its button adds it to mine, or begins a new one beside a stream that isn't in it.
 - **A stream doesn't say it's LIVE:** it's on the stage, so it is. The neon sign is for the people and Home.
 - **Whatever goes to another place comes there in squares,** on the stage and in the row, however it got there: pressed, dragged, added, taken out, or from one to all. One that already played is quick (0.45 s, `Arrival::quick`), and one that takes another's place is a swap: when the stage and what's small over it change places, both ripple together.
 - **How loud a stream is, is a round button** (`Sound`). Under the mouse or the keyboard it opens into its line, and closes after.
-- **A small one's buttons are inside it,** in its upper corners: its sound at the left, and at the right the swap and multi-view. The mouse's other button opens its person's menu, as in the list, and on a big one too, wherever it is on it.
+- **A small one's buttons are inside it,** in its upper corners: its sound at the left, and at the right the swap and multiview. The mouse's other button opens its person's menu, as in the list, and on a big one too, wherever it is on it.
 - **What's over a stream leaves with the mouse at rest,** in both views.
 - **What's over the stage doesn't cover its controls,** unless it's so big that there's no room beside it: the name, the sound and my share's buttons go beside the small one, and glide back when it's gone.
 - **In full screen the mouse's pointer goes with the controls,** and comes back with them.

@@ -398,9 +398,9 @@ fn pictures_of_the_room() {
                         let [x, y, across, down] = place(
                             &window,
                             match name {
-                                "mine-mark" => "Take Rafa's screen out of multi-view",
-                                "mine-next" => "Multi-view: my streams",
-                                _ => "Multi-view: every stream",
+                                "mine-mark" => "Take Rafa's screen out of multiview",
+                                "mine-next" => "Multiview",
+                                _ => "Show all streams",
                             },
                         );
                         let position = slint::LogicalPosition::new(x + across / 2.0, y + down / 2.0);

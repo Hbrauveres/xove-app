@@ -311,7 +311,7 @@ component Big inherits Placed {
         y: Space.wide * root.part;
         tall: RoomSizes.pill-small;
         width: self.height;
-        out-of-it := RoundButton { size: RoomSizes.pill-small-face; icon-size: Sizes.icon-small; icon: Icons.close; name: @tr("Take {} out of multi-view", root.mine ? @tr("your screen") : root.their); clicked => { Watching.take-out(root.stream.id); } }
+        out-of-it := RoundButton { size: RoomSizes.pill-small-face; icon-size: Sizes.icon-small; icon: Icons.close; name: @tr("Take {} out of multiview", root.mine ? @tr("your screen") : root.their); clicked => { Watching.take-out(root.stream.id); } }
     }
     // Something from the row is over it.
     if root.waits: FadesIn {
