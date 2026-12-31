@@ -105,8 +105,9 @@ pub fn no_door_from_outside_starts_a_share() {
     let (api, heard) = made_up::api(move |what| match what {
         "GET /api/me" => Answer::ok(format!(r#"{{"code":"{ME}","name":"Hugo","status":"MEMBER"}}"#)),
         "GET /api/events?for=app" => {
-            counted.fetch_add(1, SeqCst);
-            Answer::ok(lies())
+            // Cut twice, then it stays: a link waits until Xovê is connected, and a slow window misses an instant.
+            let cut = counted.fetch_add(1, SeqCst) < 2;
+            Answer::ok(lies() + if cut { "" } else { made_up::STAYS })
         }
         _ if what.ends_with("/enter") => Answer::ok(r#"{"status":"in"}"#),
         _ => Answer::no(404),
