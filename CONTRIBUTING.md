@@ -4,7 +4,7 @@
 2. Branch from an up-to-date `main`: `feat/…`, `fix/…`, `docs/…`, `ci/…`, `chore/…`.
 3. Make the change **with its tests**, and run `./run test` and `./run check` ([Getting started](docs/getting-started.md)).
 4. Commit with [Conventional Commits](https://www.conventionalcommits.org/) and the area in parentheses: `feat(app): say which route the video takes`.
-5. Push. **Every push runs the commit checks** on GitHub: formatting, build, tests and lints on Windows, the core's tests on Linux, a scan of the libraries and one of the code. From a fork, the checks run in your fork and not on the pull request, so the owner pushes your branch here to run them before merging. They don't open the app: say in the pull request what you tried by hand, on which PC.
+5. Push. **Every push runs the commit checks** on GitHub, each a job of its own: the build and the lints on Windows, formatting, the core's tests on Linux, a scan of the libraries and one of the code; then the tests, three jobs side by side. They start from what `main` built last, so only what a branch changed is built again. From a fork, the checks run in your fork and not on the pull request, so the owner pushes your branch here to run them before merging. They don't open the app: say in the pull request what you tried by hand, on which PC.
 6. Open a pull request. It merges only when the checks pass. It's **squash-merged**: its title becomes the one commit on `main`, so it must be a conventional commit too.
 
 ## Rules that don't bend
