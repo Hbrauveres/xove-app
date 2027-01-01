@@ -82,6 +82,13 @@ export global Sharing {
     callback searches();
     callback turn-app(id: string, on: bool);
     callback turn-apps();
+    callback turned-sound();
+    // The same for what's shared now, by itself: a press asks for its page, whoever hears it opens it, and what's pressed
+    // there counts at once. It's no way to share: with nothing shared it isn't opened.
+    callback open-sound();
+    callback sound-closed();
+    in property <int> sound-page;
+    in property <bool> sound-of-screen;
     // Of the picker. Its pictures are only taken between the two.
     callback opened();
     callback closed();
@@ -89,6 +96,8 @@ export global Sharing {
     callback stop();
     // Why sharing can't start yet.
     out property <string> why-not: root.can ? "" : @tr("Waiting for the room's video");
+    // In the menus: its speaker is crossed while the sound is off.
+    out property <Entry> of-sound: { id: "sound", text: @tr("Sound settings"), icon: root.shared-how.sound ? Icons.speaker : Icons.sound-muted };
     // What its buttons go by, and why they can't be pressed.
     out property <bool> live: root.stand == SharingStand.live;
     out property <bool> starting: root.stand == SharingStand.starting;
@@ -523,11 +532,26 @@ component EveryApp inherits Rectangle {
 component AppsPage inherits VerticalLayout {
     // As tall as a screen's card is there.
     in property <length> tall;
+    // It's for what's shared now: the sound itself is turned on and off here too, and off, the apps can't be changed.
+    in property <bool> now;
+    private property <bool> off: root.now && !Sharing.sound;
     callback done();
     private property <length> card-tall: (root.tall - (Sizes.app-rows - 1) * Sizes.app-gap * App.part) / Sizes.app-rows;
     private property <length> out: Sizes.ring + Sizes.ring-gap;
 
-    init => { search.focus(); }
+    // What it's in has come: until then nothing takes the keyboard.
+    in property <bool> here: true;
+    changed here => { root.starts(); }
+    init => { root.starts(); }
+    function starts() {
+        if root.here {
+            if root.off {
+                pill.focus();
+            } else {
+                search.focus();
+            }
+        }
+    }
 
     HorizontalLayout {
         alignment: space-between;
@@ -538,6 +562,7 @@ component AppsPage inherits VerticalLayout {
                 height: Sizes.choice-part * App.part + 2 * (Sizes.line + Sizes.toggle-gap * App.part);
                 border-radius: self.height / 2;
                 name: @tr("Search apps");
+                off: root.off;
                 style: Type.sized(Type.share-search, App.part);
                 side: Sizes.app-search-side * App.part;
                 start-space: Sizes.app-search-words * App.part;
@@ -557,9 +582,10 @@ component AppsPage inherits VerticalLayout {
                 shape: Icons.search;
                 size: Sizes.app-search-icon * App.part;
                 color: search.quiet;
+                opacity: search.opacity;
             }
         }
-        EveryApp { }
+        EveryApp { off: root.off; opacity: search.opacity; }
     }
     Rectangle { height: Sizes.share-over-cards * App.part; }
     Rectangle {
@@ -572,6 +598,7 @@ component AppsPage inherits VerticalLayout {
             gap: Sizes.app-gap * App.part;
             many: ceil(Sharing.apps.length / 2);
             out: root.out;
+            opacity: search.opacity;
             list := Rectangle {
                 private property <length> card: (rows.width - Sizes.app-across * App.part) / 2;
                 accessible-role: groupbox;
@@ -585,6 +612,7 @@ component AppsPage inherits VerticalLayout {
                         width: 100%;
                         height: 100%;
                         app: app;
+                        off: root.off;
                         changed has-focus => {
                             if self.has-focus {
                                 rows.shows(floor(at / 2));
@@ -615,9 +643,29 @@ component AppsPage inherits VerticalLayout {
     SettingName { text: " "; }
     Rectangle { height: Space.small * App.part; }
     HorizontalLayout {
-        alignment: end;
+        alignment: space-between;
+        Rectangle {
+            width: pill.width;
+            pill := SoundPill { visible: root.now; says: @tr("Screen sound"); turned => { Sharing.turned-sound(); } }
+        }
         PageButton { text: @tr("Done"); clicked => { root.done(); } }
     }
+}
+
+// The same for a window: it has only its own app's, so there's nothing else to choose.
+component WindowSound inherits HorizontalLayout {
+    callback done();
+    alignment: space-between;
+    in property <bool> here;
+    changed here => { root.starts(); }
+    init => { root.starts(); }
+    function starts() {
+        if root.here {
+            pill.focus();
+        }
+    }
+    pill := SoundPill { says: @tr("App sound"); turned => { Sharing.turned-sound(); } }
+    PageButton { text: @tr("Done"); clicked => { root.done(); } }
 }
 
 // The keyboard starts on it.
@@ -778,10 +826,12 @@ export component SharePicker inherits Rectangle {
     // The room or its video went away meanwhile.
     private property <bool> cannot: !Sharing.can && !root.live;
     changed cannot => { if root.cannot { picker.close(); } }
+    changed live => { if !root.live { stream.close(); } }
 
     // Whatever was asked goes with the screen it was asked on.
     public function close() {
         picker.close();
+        stream.close();
         Sharing.ended = false;
     }
 
@@ -795,7 +845,14 @@ export component SharePicker inherits Rectangle {
         }
     }
 
+    private property <int> sound-page: Sharing.sound-page;
+    changed sound-page => {
+        picker.close();
+        stream.open();
+    }
+
     function begins() {
+        stream.close();
         // Choosing what to share, from wherever, is an answer to it.
         Sharing.ended = false;
         // As it's shared now, and not as it was left the last time.
@@ -852,6 +909,16 @@ export component SharePicker inherits Rectangle {
             confirm => { picker.confirm(); }
         }
     }
+
+    stream := Dialog {
+        title: @tr("Stream sound");
+        footless: true;
+        wide: (Sharing.sound-of-screen ? Sizes.share-dialog : Sizes.dialog) * App.part;
+        private property <bool> looks: self.is-open;
+        changed looks => { if !self.looks { Sharing.sound-closed(); } }
+        if Sharing.sound-of-screen: AppsPage { now: true; here: stream.here; tall: root.card(2); done => { stream.close(); } }
+        if !Sharing.sound-of-screen: WindowSound { here: stream.here; done => { stream.close(); } }
+    }
 }
 
 // Where nobody shares yet.
@@ -904,13 +971,19 @@ export component ShareControl inherits RoundButton {
         opens-at: root.opens-at;
         gap: root.menu-gap;
         wide: RoomSizes.send-menu * App.part;
-        entries: [
+        entries: Sharing.has-sound ? [
+            { id: "change", text: @tr("Change source"), icon: Icons.share-screen },
+            Sharing.of-sound,
+            { id: "stop", text: @tr("Stop sharing"), icon: Icons.stop, bad: true, line: true },
+        ] : [
             { id: "change", text: @tr("Change source"), icon: Icons.share-screen },
             { id: "stop", text: @tr("Stop sharing"), icon: Icons.stop, bad: true, line: true },
         ];
         chosen(id) => {
             if id == "stop" {
                 Sharing.stop();
+            } else if id == "sound" {
+                Sharing.open-sound();
             } else {
                 Sharing.choose();
             }

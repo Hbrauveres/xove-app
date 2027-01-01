@@ -58,6 +58,8 @@ export component Dialog inherits Rectangle {
 
     // From 0, gone, to 1, in its place.
     private property <float> shown: 0;
+    // It has come, and what's in it can have the keyboard: what's behind an `if` can't before that.
+    out property <bool> here: root.shown > 0;
     animate shown {
         duration: root.leaving ? Motion.leave : Motion.arrive;
         easing: root.leaving ? ease-in-quad : ease-out-quart;

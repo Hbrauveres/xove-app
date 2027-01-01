@@ -141,5 +141,20 @@ pub fn both_windows_say_the_same_and_ask_the_same_desks() {
         until("the picker was asked for", || my_share.get_brought() == 1).await;
         assert_eq!((OPENED.get(), my_share.get_asked()), (1, 0));
         assert!(share_asked.try_recv().is_err(), "nothing is shared by that");
+        // Nor is the page of its sound there without a share, or without Xovê.
+        its_share.invoke_open_sound();
+        made_up::pause().await;
+        assert_eq!(my_share.get_sound_page(), 0);
+        let source = Source::Screen(ScreenId(1));
+        screen.shows(&window, &Stand::Live(source, Choice::default(), Sound::default()));
+        there.set(false);
+        its_share.invoke_open_sound();
+        made_up::pause().await;
+        assert_eq!(my_share.get_sound_page(), 0);
+        there.set(true);
+        its_share.invoke_open_sound();
+        until("its page was asked for", || my_share.get_sound_page() == 1).await;
+        assert_eq!((OPENED.get(), my_share.get_brought()), (1, 1), "not the picker");
+        assert!(share_asked.try_recv().is_err(), "and it changes nothing");
     });
 }

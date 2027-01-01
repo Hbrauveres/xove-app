@@ -93,6 +93,8 @@ struct Desk {
     /// What's on its way from a picker that was closed says another number.
     turn: Cell<u32>,
     sounds: Sounds,
+    /// What's shared now, and its sound.
+    live: RefCell<Option<(Source, Sound)>>,
 }
 
 /// The video of the room I'm in, as `video.rs` says it, and where its pictures go.
@@ -124,7 +126,8 @@ pub struct Controls {
 
 impl Controls {
     /// `comes_forward` puts Xovê in front, in the room I'm in, and says whether it's there.
-    pub fn are_also_in(&self, over: &OverWindow, comes_forward: impl Fn() -> bool + 'static) {
+    pub fn are_also_in(&self, over: &OverWindow, comes_forward: impl Fn() -> bool + Clone + 'static) {
+        Sharing::get(over).set_has_sound(OFFERED);
         self.voice.are_also_in(over);
         self.camera.listen(over);
         let here = over.as_weak();
@@ -138,7 +141,14 @@ impl Controls {
         let here = over.as_weak();
         follow(self.shares.clone(), move |stand| {
             if let Some(over) = here.upgrade() {
-                Sharing::get(&over).set_stand(says(stand));
+                let sharing = Sharing::get(&over);
+                sharing.set_stand(says(stand));
+                if let Stand::Live(_, _, sound) = stand {
+                    sharing.set_shared_how(ShareHow {
+                        sound: sound.on,
+                        ..sharing.get_shared_how()
+                    });
+                }
             }
         });
         let here = over.as_weak();
@@ -476,14 +486,21 @@ impl Desk {
             look: RefCell::default(),
             turn: Cell::default(),
             sounds: Sounds::new(hears),
+            live: RefCell::default(),
         }
     }
 
     fn shows(&self, window: &AppWindow, stand: &Stand) {
         show(window, stand);
-        if let Stand::Live(_, _, sound) = stand {
+        let live = match stand {
+            Stand::Live(source, _, sound) => Some((*source, sound.clone())),
+            Stand::Not | Stand::Starting => None,
+        };
+        // While I change it there, what I pressed last is on the page already, and this is an answer to one before.
+        if let (Some((_, sound)), false) = (&live, self.sounds.is_for_now()) {
             self.has_sound(window, sound);
         }
+        self.live.replace(live);
     }
 
     /// One that isn't offered was chosen by nobody.
@@ -533,10 +550,16 @@ impl Desk {
         self: &Rc<Self>,
         over: &OverWindow,
         window: Weak<AppWindow>,
-        comes_forward: impl Fn() -> bool + 'static,
+        comes_forward: impl Fn() -> bool + Clone + 'static,
         opens: fn(&Rc<Self>, &AppWindow),
     ) {
         let sharing = Sharing::get(over);
+        let (desk, here, comes) = (self.clone(), window.clone(), comes_forward.clone());
+        sharing.on_open_sound(move || {
+            if let Some(window) = here.upgrade().filter(|_| comes()) {
+                desk.open_sound(&window);
+            }
+        });
         let desk = self.clone();
         sharing.on_opened(move || {
             let Some(window) = window.upgrade().filter(|_| comes_forward()) else {
@@ -591,7 +614,9 @@ impl Desk {
     /// The pictures stay for the moment it takes to leave, and go when it's opened again.
     fn close(&self) {
         *self.look.borrow_mut() = None;
-        self.close_apps();
+        if !self.sounds.is_for_now() {
+            self.close_apps();
+        }
     }
 
     fn saw(&self, window: &AppWindow, seen: Seen) {

@@ -1,6 +1,6 @@
 //! Whose sound goes with my screen: the apps in the window to share, and what's said of them there. Choosing records
 //! nothing. Windows is only asked who can be heard, while their page is open.
-use super::Desk;
+use super::{Desk, sharer::Ask};
 use crate::{AppWindow, Sharing, SoundApp, SoundApps, rows::arrange};
 use slint::{ComponentHandle, Global, Image, ModelRc, VecModel};
 use std::{
@@ -17,7 +17,7 @@ use xove_core::{
     apps::{App, Apps},
     sound::Sound,
 };
-use xove_share::AppHeard;
+use xove_share::{AppHeard, Shown, Source};
 
 /// Says who can be heard now, or nothing when Windows doesn't. It may take long, and isn't asked on the window's thread.
 pub type Hears = Arc<dyn Fn() -> Option<Vec<AppHeard>> + Send + Sync>;
@@ -41,6 +41,8 @@ pub(super) struct Sounds {
     asks: RefCell<Option<Sender<()>>>,
     /// An answer to a page that was closed says another number.
     turn: Cell<u32>,
+    /// The page is for what's shared now: what's pressed on it counts at once.
+    for_now: Cell<bool>,
 }
 
 impl Sounds {
@@ -52,7 +54,12 @@ impl Sounds {
             chosen: RefCell::default(),
             asks: RefCell::default(),
             turn: Cell::default(),
+            for_now: Cell::default(),
         }
+    }
+
+    pub fn is_for_now(&self) -> bool {
+        self.for_now.get()
     }
 
     pub fn chosen(&self) -> Apps {
@@ -157,6 +164,20 @@ impl Desk {
             *desk.sounds.chosen.borrow_mut() = Apps::all(!all);
             desk.chose_apps(&window);
         });
+        let (desk, here) = (self.clone(), window.as_weak());
+        sharing.on_open_sound(move || {
+            if let Some(window) = here.upgrade() {
+                desk.open_sound(&window);
+            }
+        });
+        let desk = self.clone();
+        sharing.on_sound_closed(move || desk.close_apps());
+        let (desk, here) = (self.clone(), window.as_weak());
+        sharing.on_turned_sound(move || {
+            if let Some(window) = here.upgrade() {
+                desk.changes_sound(&window);
+            }
+        });
         self.says_apps(window);
     }
 
@@ -177,6 +198,37 @@ impl Desk {
 
     fn chose_apps(&self, window: &AppWindow) {
         self.says_apps(window);
+        self.changes_sound(window);
+    }
+
+    /// From the share button's menu: only the sound, of what's shared now. It looks at no window and records nothing.
+    pub(super) fn open_sound(self: &Rc<Self>, window: &AppWindow) {
+        let Some((source, sound)) = self.live.borrow().clone() else {
+            return;
+        };
+        self.has_sound(window, &sound);
+        *self.opened_in.borrow_mut() = self.news.borrow().stay.clone();
+        self.sounds.for_now.set(true);
+        let sharing = Sharing::get(window);
+        let screen = matches!(source, Source::Screen(_));
+        sharing.set_sound_of_screen(screen);
+        sharing.set_sound_page(sharing.get_sound_page() + 1);
+        if screen {
+            sharing.invoke_apps_opened();
+        }
+    }
+
+    /// Each press there is a press for what's shared now. In the window to share it waits for its button.
+    fn changes_sound(&self, window: &AppWindow) {
+        let live = self.live.borrow();
+        let Some((source, _)) = live.as_ref().filter(|_| self.sounds.is_for_now()) else {
+            return;
+        };
+        let sound = self.chosen_sound(window);
+        self.keep(self.kept().screen, sound.clone());
+        let source = *source;
+        let press = self.gate.press(Shown { source, sound }, &self.opened_in.borrow());
+        let _ = self.asks.send(Ask::Sound(press));
     }
 
     fn open_apps(self: &Rc<Self>, window: &AppWindow) {
@@ -221,6 +273,7 @@ impl Desk {
 
     pub(super) fn close_apps(&self) {
         *self.sounds.asks.borrow_mut() = None;
+        self.sounds.for_now.set(false);
         self.sounds.turn.set(self.sounds.turn.get() + 1);
     }
 

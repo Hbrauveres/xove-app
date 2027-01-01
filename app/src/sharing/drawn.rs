@@ -212,14 +212,40 @@ fn pictures_of_the_picker() {
                 .window()
                 .set_size(slint::PhysicalSize::new(pixels(wide), pixels(tall)));
             for name in [
-                "button", "windows", "few", "many", "screens", "quiet", "apps", "no-app", "nothing", "live",
-                "beside", "folded", "covered", "change", "ended",
+                "button",
+                "windows",
+                "few",
+                "many",
+                "screens",
+                "quiet",
+                "apps",
+                "no-app",
+                "nothing",
+                "live",
+                "beside",
+                "folded",
+                "covered",
+                "change",
+                "ended",
+                "its-sound",
+                "its-sound-off",
+                "window-sound",
             ] {
                 if !only.is_empty() && !only.split(',').any(|one| one == name) {
                     continue;
                 }
                 let sharing = Sharing::get(&window);
-                let live = ["live", "beside", "folded", "covered", "change"].contains(&name);
+                let live = [
+                    "live",
+                    "beside",
+                    "folded",
+                    "covered",
+                    "change",
+                    "its-sound",
+                    "its-sound-off",
+                    "window-sound",
+                ]
+                .contains(&name);
                 sharing.set_stand(if live {
                     SharingStand::Live
                 } else {
@@ -242,7 +268,7 @@ fn pictures_of_the_picker() {
                 sharing.set_part(i32::from(screen));
                 sharing.set_chosen(if screen { "s0" } else { "w0" }.into());
                 sharing.set_has_sound(true);
-                sharing.set_sound(name != "quiet");
+                sharing.set_sound(!["quiet", "its-sound-off"].contains(&name));
                 let many: Vec<_> = names.iter().cycle().copied().take(40).collect();
                 let shown = match name {
                     "nothing" => &[][..],
@@ -273,6 +299,15 @@ fn pictures_of_the_picker() {
                 }
                 sharing.set_ended(name == "ended");
                 wait(700).await;
+                let its = name.contains("-sound");
+                if its {
+                    sharing.set_apps_looked(true);
+                    sharing.set_apps(apps(&names));
+                    sharing.set_apps_many(7);
+                    sharing.set_sound_of_screen(name != "window-sound");
+                    sharing.set_sound_page(sharing.get_sound_page() + 1);
+                    wait(700).await;
+                }
                 if ["apps", "no-app"].contains(&name) {
                     press(&window, "All but Discord");
                     wait(100).await;
@@ -285,7 +320,7 @@ fn pictures_of_the_picker() {
                 let file = folder.join(format!("share-{name}-{size}.png"));
                 let (width, height) = (picture.width(), picture.height());
                 image::save_buffer(file, picture.as_bytes(), width, height, image::ColorType::Rgba8).unwrap();
-                if open || name == "ended" {
+                if open || its || name == "ended" {
                     if name == "ended" {
                         press(&window, "Cancel");
                     } else {

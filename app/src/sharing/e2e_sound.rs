@@ -679,3 +679,189 @@ fn a_click_on_who_goes_opens_their_page() {
     settle();
     assert!(!there.says("Search apps") && there.says("What to share"));
 }
+
+impl There {
+    /// It's shared, and its menu's sound is asked for.
+    fn sound_settings(&self, source: Source, sound: &Sound) {
+        let live = Stand::Live(source, Choice::default(), sound.clone());
+        self.desk.shows(&self.window, &live);
+        settle();
+        self.asks_menu("Sound settings");
+    }
+
+    fn asks_menu(&self, row: &str) {
+        press(&self.window, "Your share, menu");
+        settle();
+        press(&self.window, row);
+        settle();
+    }
+
+    /// The sounds asked for since the last time, which are of this source.
+    fn asked_sounds(&mut self, source: Source) -> Vec<Sound> {
+        let mut all = vec![];
+        while let Ok(ask) = self.asked.try_recv() {
+            let Ask::Sound(pressed) = ask else {
+                panic!("only its sound is asked for here")
+            };
+            assert_eq!(pressed.what().source, source);
+            all.push(pressed.what().sound.clone());
+        }
+        all
+    }
+}
+
+const MINE: Source = Source::Screen(ScreenId(1));
+
+#[test]
+fn while_i_share_what_i_press_counts_at_once() {
+    let mut there = There::new().sounds();
+    there.sound_settings(MINE, &Sound::default());
+    there.hears(heard(&SOME));
+    assert!(there.says("Screen sound") && there.says("Search apps"));
+    there.click("Discord");
+    there.click("All apps");
+    there.click("Turn off the sound");
+    settle();
+    let mut first = Apps::default();
+    first.turn(&Key::of("discord.exe"), "Discord", false);
+    let all = Apps::default();
+    let asked = there.asked_sounds(MINE);
+    assert_eq!(
+        asked,
+        [
+            Sound {
+                on: true,
+                apps: first
+            },
+            Sound {
+                on: true,
+                apps: all.clone()
+            },
+            Sound { on: false, apps: all },
+        ]
+    );
+    // An answer to the first of them doesn't bring it back.
+    let late = Stand::Live(MINE, Choice::default(), asked[0].clone());
+    there.desk.shows(&there.window, &late);
+    settle();
+    assert!(!Sharing::get(&there.window).get_sound());
+    press(&there.window, "Done");
+    settle();
+    assert!(!there.says("Screen sound"));
+    assert!(there.asked.try_recv().is_err(), "Done is only done");
+}
+
+#[test]
+fn while_i_share_off_greys_the_apps() {
+    let mut there = There::new().sounds();
+    there.sound_settings(MINE, &Sound::off());
+    there.hears(heard(&SOME));
+    for name in ["Discord", "Steam", "All apps"] {
+        assert_eq!(
+            there.find(name).unwrap().accessible_enabled(),
+            Some(false),
+            "{name}"
+        );
+        there.click(name);
+    }
+    settle();
+    assert_eq!(there.asked_sounds(MINE), []);
+    // The keyboard is on what can be pressed.
+    there.key(Pressed::Space);
+    assert_eq!(there.asked_sounds(MINE), [Sound::default()]);
+    assert_eq!(there.find("Discord").unwrap().accessible_enabled(), Some(true));
+}
+
+#[test]
+fn a_windows_sound_while_i_share_it_is_only_on_or_off() {
+    let mut there = There::new().sounds();
+    let window = Source::Window(WindowId(7));
+    there.sound_settings(window, &Sound::default());
+    assert!(there.says("App sound") && there.says("Done") && !there.says("Search apps"));
+    there.key(Pressed::Space);
+    assert_eq!(there.asked_sounds(window), [Sound::off()]);
+    there.key(Pressed::Escape);
+    assert!(!there.says("App sound"));
+}
+
+#[test]
+fn the_page_while_i_share_is_as_drawn() {
+    let there = There::new().sounds();
+    there.sound_settings(MINE, &Sound::default());
+    there.hears(many(14));
+    assert!((tall(there.dialog()) - 548.4).abs() < 4.0);
+    close_to("the search", there.at("Search apps"), [30.0, 83.0, 366.0, 40.0]);
+    close_to("the first", there.at("App 01"), [30.0, 145.0, 373.0, 55.8]);
+    close_to("the sound", there.at("Sound"), [30.0, 481.0, 160.0, 40.0]);
+    close_to("Done", there.at("Done"), [708.0, 481.0, 78.0, 40.0]);
+}
+
+#[test]
+fn its_page_goes_with_the_share_and_never_comes_without_one() {
+    let there = There::new().sounds();
+    let sharing = Sharing::get(&there.window);
+    sharing.invoke_open_sound();
+    settle();
+    assert!(!there.says("Screen sound") && sharing.get_sound_page() == 0);
+    there.sound_settings(MINE, &Sound::default());
+    assert!(there.says("Screen sound"));
+    there.desk.shows(&there.window, &Stand::Not);
+    settle();
+    assert!(!there.says("Screen sound") && !there.desk.sounds.is_for_now());
+    // What's chosen in the window to share waits for its button again.
+    there.picks(3, "Screens");
+    press(&there.window, "Turn off the sound");
+    settle();
+    let mut there = there;
+    assert!(there.asked.try_recv().is_err());
+}
+
+#[test]
+fn the_speaker_of_the_menu_is_crossed_while_its_off() {
+    let there = There::new().sounds();
+    let sharing = Sharing::get(&there.window);
+    let row = |sound| {
+        let live = Stand::Live(MINE, Choice::default(), sound);
+        there.desk.shows(&there.window, &live);
+        settle();
+        sharing.get_of_sound()
+    };
+    let (on, off) = (row(Sound::default()), row(Sound::off()));
+    assert_eq!((on.text.as_str(), &on.text), ("Sound settings", &off.text));
+    assert!(on.icon != off.icon);
+    sharing.set_has_sound(false);
+    press(&there.window, "Your share, menu");
+    settle();
+    assert!(there.says("Change source") && !there.says("Sound settings"));
+}
+
+/// What asks for a sound while I share is under a press, in the window's own files. Nothing that opens, moves or runs by
+/// the clock does it.
+#[test]
+fn only_a_press_changes_the_sound_of_what_i_share() {
+    let files = [
+        include_str!("../../ui/sharing.slint"),
+        include_str!("../../ui/room/send.slint"),
+        include_str!("../../ui/room/over-box.slint"),
+    ];
+    let mut seen = 0;
+    for code in files {
+        for what in [
+            "Sharing.turn-app(",
+            "Sharing.turn-apps(",
+            "Sharing.turned-sound(",
+            "Sharing.open-sound(",
+        ] {
+            for (at, _) in code.match_indices(what) {
+                seen += 1;
+                let handler = code[..at].rsplit_once("=>").unwrap().0;
+                let handler = handler.rsplit(['\n', ';', '{', '}']).next().unwrap().trim();
+                assert!(
+                    ["done", "turned", "chosen(id)"].contains(&handler),
+                    "{what} in {handler}"
+                );
+            }
+        }
+    }
+    assert_eq!(seen, 7);
+}

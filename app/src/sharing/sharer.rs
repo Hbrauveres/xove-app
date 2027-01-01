@@ -80,6 +80,9 @@ pub enum Ask {
     Share(Press<Shown>, Choice),
     /// This camera, and whether another one may take its place when it isn't there any more.
     Film(Press<Shown>, Else),
+    /// Only its sound, of what's shared now. With nothing shared, or something else by now, it does nothing: it never
+    /// starts a share.
+    Sound(Press<Shown>),
     Stop,
 }
 
@@ -192,7 +195,54 @@ impl Sharer {
                 self.or = or;
                 self.share(live, press, SENT).await
             }
+            Ask::Sound(press) => {
+                let press = self.last_of_them(press);
+                self.sounds(live, press).await
+            }
             Ask::Stop => self.stop(live, "asked").await,
+        }
+    }
+
+    /// Of several quick presses on the sound only the last one counts, when nothing else was asked in between.
+    fn last_of_them(&mut self, mut press: Press<Shown>) -> Press<Shown> {
+        while let Ok(ask) = self.asks.try_recv() {
+            self.later.push_back(ask);
+        }
+        while let Some(Ask::Sound(_)) = self.later.front() {
+            if let Some(Ask::Sound(newer)) = self.later.pop_front() {
+                press = newer;
+            }
+        }
+        press
+    }
+
+    /// The picture goes on as it is, and so does what's sent of it.
+    async fn sounds(&mut self, live: Option<Live>, press: Press<Shown>) -> Option<Live> {
+        let mut live = self.unless_over(live).await?;
+        let Stand::Live(source, choice, _) = self.stand.borrow().clone() else {
+            return Some(live);
+        };
+        if !press.holds(&self.news.borrow().stay) || press.what().source != source {
+            self.log
+                .line("its sound wasn't changed: that isn't what's shared now");
+            return Some(live);
+        }
+        live.share.hear(&press);
+        let sound = press.what().sound.clone();
+        live.tie.is_now(press);
+        self.stand.send_replace(Stand::Live(source, choice, sound));
+        self.publish_sound(&live).await;
+        Some(live)
+    }
+
+    /// The room has the sound that's recorded now, or none.
+    async fn publish_sound(&mut self, live: &Live) {
+        if let (Some(joined), true) = (&live.joined, live.sent) {
+            let sent = self.unless_stopped(live.share.publish_sound(&joined.room)).await;
+            if let Some(Err(e)) = sent {
+                self.log.line(&format!("the sound wasn't changed: {e:#}"));
+                let _ = self.say.send(Say::Bad(NOT_CHANGED.into()));
+            }
         }
     }
 
@@ -329,7 +379,7 @@ impl Sharer {
         if !self.counts(&press, joined.code.as_ref()) {
             return Err(self.not_started(ELSEWHERE));
         }
-        // This and `change` are the only two that record.
+        // This, `change` and `sounds` are the only three that record.
         share.hear(&press);
         let kind = match source {
             Source::Window(_) => "a window",
@@ -547,13 +597,7 @@ impl Sharer {
             sound = had;
         }
         self.stand.send_replace(Stand::Live(shown, choice, sound));
-        if let (Some(joined), true) = (&live.joined, live.sent) {
-            let sent = self.unless_stopped(live.share.publish_sound(&joined.room)).await;
-            if let Some(Err(e)) = sent {
-                self.log.line(&format!("the sound wasn't changed: {e:#}"));
-                let _ = self.say.send(Say::Bad(NOT_CHANGED.into()));
-            }
-        }
+        self.publish_sound(&live).await;
         if choice != live.choice {
             live.choice = choice;
             self.log.line(&format!("changed: {choice:?}"));
@@ -812,6 +856,49 @@ mod tests {
     fn share(source: Source, choice: Choice, stay: &Stay) -> Ask {
         let sound = Sound::off();
         Ask::Share(Gate::of_a_test().press(Shown { source, sound }, stay), choice)
+    }
+
+    /// Pressed there: the sound of my first screen, on or off.
+    fn heard(on: bool, screen: isize) -> Ask {
+        let source = Source::Screen(xove_share::ScreenId(screen));
+        let sound = Sound {
+            on,
+            ..Sound::default()
+        };
+        Ask::Sound(Gate::of_a_test().press(Shown { source, sound }, &in_the_room().stay))
+    }
+
+    #[tokio::test]
+    async fn a_sound_by_itself_starts_nothing() {
+        let (api, asked) = made_up::api(|_| Answer::ok("{}"));
+        let (_now, news) = watch::channel(in_the_room());
+        let folder = tempfile::tempdir().unwrap();
+        let file = folder.path().join("sharing.txt");
+        let (mut sharer, made) = sharer(api, news, Log::new(Some(file.clone())));
+        assert!(sharer.does(None, heard(true, 1)).await.is_none());
+        assert_eq!(*made.stands.borrow(), Stand::Not);
+        assert!(!made.stands.has_changed().unwrap() && asked.lock().unwrap().is_empty());
+        assert!(!file.exists(), "nor is it said that it was asked for");
+    }
+
+    #[tokio::test]
+    async fn of_quick_presses_on_the_sound_only_the_last_counts() {
+        let (api, _) = made_up::api(|_| Answer::ok("{}"));
+        let (_now, news) = watch::channel(in_the_room());
+        let (mut sharer, made) = sharer(api, news, Log::new(None));
+        for on in [true, false, true] {
+            made.asks.send(heard(on, 1)).unwrap();
+        }
+        made.asks.send(Ask::Stop).unwrap();
+        made.asks.send(heard(true, 2)).unwrap();
+        let Ask::Sound(first) = heard(false, 1) else {
+            unreachable!()
+        };
+        assert!(sharer.last_of_them(first).what().sound.on);
+        // What was asked in between keeps its place, and so does what came after it.
+        assert!(matches!(sharer.later.pop_front(), Some(Ask::Stop)));
+        assert!(matches!(sharer.later.pop_front(), Some(Ask::Sound(_))));
+        assert!(sharer.later.is_empty());
     }
 
     struct Made {
