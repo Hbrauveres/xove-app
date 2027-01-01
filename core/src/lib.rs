@@ -34,7 +34,9 @@ pub mod since;
 pub mod sound;
 pub mod status;
 pub mod tiles;
+pub mod typing;
 pub mod view;
 pub mod voice;
+pub mod written;
 
 pub use url::Url;

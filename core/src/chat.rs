@@ -2,12 +2,12 @@
 //!
 //! It's apart from [`crate::now::Now`], so a message redraws nothing but the chat. No words of a message are ever in an
 //! error, a log or what a crash writes down: [`Words`] doesn't print them.
-use crate::{api::Problem, live::Server, now::Me, room::Code};
+use crate::{api::Problem, live::Server, now::Me, room::Code, typing::LASTS};
 use jiff::Timestamp;
 use serde::Deserialize;
 use std::{collections::VecDeque, fmt};
 use tokio::{
-    sync::{mpsc, watch},
+    sync::{mpsc, oneshot, watch},
     time::Instant,
 };
 
@@ -16,6 +16,14 @@ const MOST_KEPT: usize = 500;
 
 pub const NOT_IN_IT: &str = "You aren't in this room.";
 const TOO_FAST: &str = "Too many messages. Try again in a moment.";
+const REACTS_FAST: &str = "Too many reactions. Try again in a moment.";
+const DELETES_FAST: &str = "Too many at once. Try again in a moment.";
+/// An API from before reactions, or a message it no longer remembers.
+pub(crate) const NO_REACTIONS: &str = "This message can't get reactions any more.";
+pub(crate) const NO_DELETING: &str = "This message can't be deleted any more.";
+pub(crate) const WENT: &str = "This message is gone.";
+/// How much of a message is quoted, as the API does.
+const QUOTED: usize = 200;
 const NO_ANSWER: &str = "Xovê didn't answer. Try again.";
 const SIGNED_OUT: &str = "You're signed out.";
 
@@ -54,6 +62,69 @@ pub struct Heard {
     /// Only with mine, when the app that sent it gave one.
     #[serde(default)]
     pub mark: Option<String>,
+    /// What it answers, when it does. None from an API that doesn't know of answers.
+    #[serde(default)]
+    pub answers: Option<Quoted>,
+}
+
+/// The message that one answers, as the API quotes it.
+#[derive(Clone, Debug, PartialEq, Eq, Deserialize)]
+pub struct Quoted {
+    /// Its own code.
+    pub message: String,
+    /// Who wrote it.
+    pub code: Code,
+    pub name: String,
+    /// How it begins, on one line.
+    pub text: Words,
+    /// It was deleted since: its words are no longer here.
+    #[serde(skip)]
+    pub gone: bool,
+}
+
+/// Everything a message got so far.
+#[derive(Clone, Debug, PartialEq, Eq, Deserialize)]
+pub struct Reacted {
+    pub room: Code,
+    pub message: String,
+    pub reactions: Vec<Reaction>,
+}
+
+/// One emoji, and whose it is, in the order they came.
+#[derive(Clone, Debug, PartialEq, Eq, Deserialize)]
+pub struct Reaction {
+    pub emoji: String,
+    pub people: Vec<Who>,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, Deserialize)]
+pub struct Who {
+    pub code: Code,
+    pub name: String,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, Deserialize)]
+pub struct Deleted {
+    pub room: Code,
+    pub message: String,
+}
+
+/// Someone in the room writes, or stopped. Never what.
+#[derive(Clone, Debug, PartialEq, Eq, Deserialize)]
+pub struct Types {
+    pub room: Code,
+    #[serde(flatten)]
+    pub who: Who,
+    pub on: bool,
+}
+
+/// What the API's events say of the chat.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum News {
+    Sent(Box<Heard>),
+    Reacted(Reacted),
+    Deleted(Deleted),
+    Types(Types),
 }
 
 /// The API's yes to a message: its code, and when.
@@ -88,6 +159,13 @@ pub struct Message {
     /// None until it's sent.
     pub at: Option<Timestamp>,
     pub sending: Sending,
+    pub answers: Option<Quoted>,
+    /// It was deleted for everyone: its place stays, and its words are gone.
+    pub deleted: bool,
+    /// As the API last said.
+    reactions: Vec<Reaction>,
+    /// Mine that are on their way: the emoji, and whether it's added.
+    asked: Vec<(String, bool)>,
     /// The API's, once it's sent.
     code: Option<String>,
     /// The word it's sent with, also when it's sent again: to the API it's the same message. None for what wasn't written
@@ -101,6 +179,8 @@ pub struct Chat {
     pub room: Option<Code>,
     /// The last ones, as they came. What was said while the connection was cut isn't here.
     pub messages: VecDeque<Message>,
+    /// Who is writing, in the order they began, and until when if they don't say so again.
+    typing: Vec<(Who, Instant)>,
     /// The last message's number, of all there were.
     last: u64,
 }
@@ -114,14 +194,66 @@ impl Chat {
         }
         self.room = room.cloned();
         self.messages.clear();
+        self.typing.clear();
         true
     }
 
-    /// I wrote this. It shows at once, and has to be sent.
-    pub(crate) fn write(&mut self, me: &Me, room: &Code, text: Words, mark: String) -> bool {
+    /// Who is writing now, in the order they began.
+    pub fn typing(&self) -> impl Iterator<Item = &Who> {
+        self.typing.iter().map(|(who, _)| who)
+    }
+
+    /// When the first of them is over, with no word of it.
+    pub(crate) fn typing_until(&self) -> Option<Instant> {
+        self.typing.iter().map(|(_, until)| *until).min()
+    }
+
+    pub(crate) fn typing_is_over(&mut self, now: Instant) -> bool {
+        let before = self.typing.len();
+        self.typing.retain(|(_, until)| *until > now);
+        self.typing.len() != before
+    }
+
+    /// They wrote it, stopped, or left.
+    pub(crate) fn stopped_typing(&mut self, person: &Code) -> bool {
+        let before = self.typing.len();
+        self.typing.retain(|(who, _)| who.code != *person);
+        self.typing.len() != before
+    }
+
+    fn types(&mut self, types: Types, now: Instant) -> bool {
+        if !types.on {
+            return self.stopped_typing(&types.who.code);
+        }
+        let until = now + LASTS;
+        match self.typing.iter_mut().find(|(who, _)| who.code == types.who.code) {
+            // Nobody has to look again for that.
+            Some(one) => {
+                one.1 = until;
+                false
+            }
+            None => {
+                self.typing.push((types.who, until));
+                true
+            }
+        }
+    }
+
+    /// I wrote this, and it may answer the one with that number. It shows at once, and has to be sent.
+    pub(crate) fn write(
+        &mut self,
+        me: &Me,
+        room: &Code,
+        text: Words,
+        answers: Option<u64>,
+        mark: String,
+    ) -> bool {
         if self.room.as_ref() != Some(room) {
             return false;
         }
+        let answers = answers
+            .and_then(|number| self.messages.iter().find(|one| one.number == number))
+            .and_then(Message::quoted);
         self.put(Message {
             number: 0,
             from: me.code.clone(),
@@ -130,6 +262,10 @@ impl Chat {
             text,
             at: None,
             sending: Sending::Going,
+            answers,
+            deleted: false,
+            reactions: Vec::new(),
+            asked: Vec::new(),
             code: None,
             mark: Some(mark),
         });
@@ -147,6 +283,106 @@ impl Chat {
         mark
     }
 
+    /// One of mine that wasn't sent is no longer wanted.
+    pub(crate) fn drop_failed(&mut self, number: u64) -> bool {
+        let before = self.messages.len();
+        self.messages
+            .retain(|one| one.number != number || !matches!(one.sending, Sending::Failed { .. }));
+        self.messages.len() != before
+    }
+
+    pub(crate) fn hears(&mut self, news: News) -> bool {
+        match news {
+            News::Sent(heard) => self.heard(*heard),
+            News::Reacted(now) => {
+                self.room.as_ref() == Some(&now.room)
+                    && self
+                        .with_code(&now.message)
+                        .is_some_and(|one| one.has_now(now.reactions))
+            }
+            News::Types(types) => {
+                self.room.as_ref() == Some(&types.room) && self.types(types, Instant::now())
+            }
+            News::Deleted(gone) => self.room.as_ref() == Some(&gone.room) && self.deleted(&gone.message),
+        }
+    }
+
+    fn with_code(&mut self, code: &str) -> Option<&mut Message> {
+        self.messages
+            .iter_mut()
+            .find(|one| one.code.as_deref() == Some(code))
+    }
+
+    /// Its words leave this PC's memory too, and every quote of them.
+    fn deleted(&mut self, code: &str) -> bool {
+        let mut new = false;
+        for one in &mut self.messages {
+            if one.code.as_deref() == Some(code) && !one.deleted {
+                (one.deleted, one.text, one.answers) = (true, Words::new(String::new()), None);
+                one.reactions.clear();
+                one.asked.clear();
+                new = true;
+            }
+            if let Some(quoted) = one
+                .answers
+                .as_mut()
+                .filter(|quoted| quoted.message == code && !quoted.gone)
+            {
+                (quoted.gone, quoted.text) = (true, Words::new(String::new()));
+                new = true;
+            }
+        }
+        new
+    }
+
+    /// I react, or take mine back. It shows at once. What to tell the API, for a message it knows.
+    pub(crate) fn react(&mut self, number: u64, emoji: &str, on: bool) -> Option<Touch> {
+        let room = self.room.clone()?;
+        let one = self.messages.iter_mut().find(|one| one.number == number)?;
+        let message = one.code.clone().filter(|_| !one.deleted)?;
+        one.asked.retain(|(asked, _)| asked != emoji);
+        one.asked.push((emoji.to_owned(), on));
+        Some(Touch {
+            room,
+            message,
+            what: Does::React(emoji.to_owned(), on),
+        })
+    }
+
+    /// What to tell the API for a message of this number to be deleted. It stays until the API says yes.
+    pub(crate) fn delete(&self, number: u64) -> Option<Touch> {
+        let one = self.messages.iter().find(|one| one.number == number)?;
+        Some(Touch {
+            room: self.room.clone()?,
+            message: one.code.clone().filter(|_| !one.deleted)?,
+            what: Does::Delete,
+        })
+    }
+
+    /// The API's answer to one of those. A no leaves everything as it was.
+    fn touched(&mut self, me: &Who, touch: &Touch, yes: bool) -> bool {
+        if self.room.as_ref() != Some(&touch.room) {
+            return false;
+        }
+        let Does::React(emoji, on) = &touch.what else {
+            return yes && self.deleted(&touch.message);
+        };
+        let Some(one) = self.with_code(&touch.message) else {
+            return false;
+        };
+        let asked = (emoji.clone(), *on);
+        // A newer press of the same one counts.
+        let Some(at) = one.asked.iter().position(|one| *one == asked) else {
+            return false;
+        };
+        one.asked.remove(at);
+        if yes {
+            // Its event may come later, and it would be gone until then.
+            put(&mut one.reactions, me, emoji, *on);
+        }
+        true
+    }
+
     pub(crate) fn heard(&mut self, heard: Heard) -> bool {
         if self.room.as_ref() != Some(&heard.room) {
             return false;
@@ -158,6 +394,7 @@ impl Chat {
             // Also one that failed: it got there, and only the answer was lost.
             return one.is_sent(heard.message, heard.at);
         }
+        self.stopped_typing(&heard.code);
         self.put(Message {
             number: 0,
             from: heard.code,
@@ -166,6 +403,10 @@ impl Chat {
             text: heard.text,
             at: Some(heard.at),
             sending: Sending::Sent,
+            answers: heard.answers.map(|quoted| self.still_there(quoted)),
+            deleted: false,
+            reactions: Vec::new(),
+            asked: Vec::new(),
             code: Some(heard.message),
             mark: None,
         });
@@ -192,10 +433,25 @@ impl Chat {
     }
 
     /// Where the one with this mark goes, and what it says. None once I left: then it isn't sent any more.
-    fn to_send(&self, mark: &str) -> Option<(Code, Words)> {
+    fn to_send(&self, mark: &str) -> Option<(Code, Words, Option<String>)> {
         let going = |one: &&Message| one.mark.as_deref() == Some(mark) && one.sending == Sending::Going;
         let one = self.messages.iter().find(going)?;
-        Some((self.room.clone()?, one.text.clone()))
+        let answers = one.answers.as_ref().map(|quoted| quoted.message.clone());
+        Some((self.room.clone()?, one.text.clone(), answers))
+    }
+
+    /// A quote can come after the news that what it quotes was deleted.
+    fn still_there(&self, quoted: Quoted) -> Quoted {
+        let gone = |one: &Message| one.deleted && one.code.as_ref() == Some(&quoted.message);
+        if self.messages.iter().any(gone) {
+            Quoted {
+                text: Words::new(String::new()),
+                gone: true,
+                ..quoted
+            }
+        } else {
+            quoted
+        }
     }
 
     fn put(&mut self, mut one: Message) {
@@ -211,7 +467,86 @@ impl Chat {
     }
 }
 
+/// Adds someone to an emoji, or takes them away. One that nobody has any more goes.
+fn put(reactions: &mut Vec<Reaction>, who: &Who, emoji: &str, on: bool) {
+    let at = reactions.iter().position(|one| one.emoji == emoji);
+    let at = at.unwrap_or_else(|| {
+        reactions.push(Reaction {
+            emoji: emoji.to_owned(),
+            people: Vec::new(),
+        });
+        reactions.len() - 1
+    });
+    let people = &mut reactions[at].people;
+    if !on {
+        people.retain(|one| one.code != who.code);
+    } else if people.iter().all(|one| one.code != who.code) {
+        people.push(who.clone());
+    }
+    if reactions[at].people.is_empty() {
+        reactions.remove(at);
+    }
+}
+
+/// Something done to a message that's there: on its way to the API.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub(crate) struct Touch {
+    room: Code,
+    /// Its own code.
+    message: String,
+    what: Does,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+enum Does {
+    /// Adds this emoji of mine, or takes it back.
+    React(String, bool),
+    Delete,
+}
+
+/// Who did it, what, and where the answer goes.
+pub(crate) type Touching = (Who, Touch, oneshot::Sender<Result<(), String>>);
+
 impl Message {
+    /// What everyone gave it, with mine as I last pressed it.
+    pub fn reactions(&self, me: &Who) -> Vec<Reaction> {
+        let mut all = self.reactions.clone();
+        for (emoji, on) in &self.asked {
+            put(&mut all, me, emoji, *on);
+        }
+        all
+    }
+
+    /// The API has it, and it wasn't deleted: it can be answered, and get reactions.
+    pub fn is_there(&self) -> bool {
+        self.code.is_some() && !self.deleted
+    }
+
+    /// It's the one that's quoted.
+    pub fn is_of(&self, quoted: &Quoted) -> bool {
+        self.code.as_ref() == Some(&quoted.message)
+    }
+
+    fn quoted(&self) -> Option<Quoted> {
+        // What the API would say, until it does.
+        let text: String = self.text.0.replace('\n', " ").chars().take(QUOTED).collect();
+        Some(Quoted {
+            message: self.code.clone().filter(|_| !self.deleted)?,
+            code: self.from.clone(),
+            name: self.name.clone(),
+            text: Words::new(text),
+            gone: false,
+        })
+    }
+
+    fn has_now(&mut self, reactions: Vec<Reaction>) -> bool {
+        let new = !self.deleted && self.reactions != reactions;
+        if new {
+            self.reactions = reactions;
+        }
+        new
+    }
+
     fn is_sent(&mut self, code: String, at: Timestamp) -> bool {
         let new = self.sending != Sending::Sent;
         if new {
@@ -231,14 +566,44 @@ pub(crate) async fn send_each<S: Server>(
 ) {
     while let Some(mark) = marks.recv().await {
         let to_send = chat.borrow().to_send(&mark);
-        let Some((room, text)) = to_send else { continue };
+        let Some((room, text, answers)) = to_send else {
+            continue;
+        };
         let session = server.session();
-        let answer = server.say(&room, &text, &mark).await;
+        let answer = server.say(&room, &text, &mark, answers.as_deref()).await;
         // A no to the one before says nothing about who signed in since.
         if answer == Err(Problem::SignedOut) && server.session() == session {
             ended();
         }
         chat.send_if_modified(|chat| chat.answered(&mark, answer, Instant::now()));
+    }
+}
+
+/// Tells the API what I did to messages that are there, in order. Beside what's written, which can take longer.
+pub(crate) async fn touch_each<S: Server>(
+    server: S,
+    chat: watch::Sender<Chat>,
+    mut touches: mpsc::UnboundedReceiver<Touching>,
+    ended: impl Fn(),
+) {
+    while let Some((me, touch, tell)) = touches.recv().await {
+        let session = server.session();
+        let Touch { room, message, what } = &touch;
+        let answer = match what {
+            Does::React(emoji, on) => server.react(room, message, emoji, *on).await,
+            Does::Delete => server.delete_message(room, message).await,
+        };
+        if answer == Err(Problem::SignedOut) && server.session() == session {
+            ended();
+        }
+        chat.send_if_modified(|chat| chat.touched(&me, &touch, answer.is_ok()));
+        let _ = tell.send(answer.map_err(|problem| match (problem, what) {
+            (Problem::TooMany(_), Does::React(..)) => REACTS_FAST.into(),
+            (Problem::TooMany(_), Does::Delete) => DELETES_FAST.into(),
+            (Problem::Refused(why), _) => why,
+            (Problem::NotReached, _) => NO_ANSWER.into(),
+            (Problem::SignedOut, _) => SIGNED_OUT.into(),
+        }));
     }
 }
 
@@ -273,6 +638,7 @@ mod tests {
             text: Words::new(format!("the words of {message}")),
             at: at(),
             mark: mark.map(Into::into),
+            answers: None,
         }
     }
 
@@ -284,7 +650,13 @@ mod tests {
     /// With one message of mine on its way.
     fn wrote() -> Chat {
         let mut chat = sofa();
-        assert!(chat.write(&me(), &"SOFA".into(), Words::new("bom dia".into()), MARK.into()));
+        assert!(chat.write(
+            &me(),
+            &"SOFA".into(),
+            Words::new("bom dia".into()),
+            None,
+            MARK.into()
+        ));
         assert_eq!(chat.messages[0].sending, Sending::Going);
         chat
     }
@@ -352,7 +724,13 @@ mod tests {
             ..heard("M3", None)
         };
         assert!(!chat.heard(elsewhere.clone()));
-        assert!(!chat.write(&me(), &"GAMES".into(), Words::new("bom dia".into()), MARK.into()));
+        assert!(!chat.write(
+            &me(),
+            &"GAMES".into(),
+            Words::new("bom dia".into()),
+            None,
+            MARK.into()
+        ));
         assert_eq!(chat.messages.len(), 2);
 
         assert!(!chat.is_in(Some(&"SOFA".into())));

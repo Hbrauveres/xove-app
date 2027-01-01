@@ -1,7 +1,7 @@
 //! Calls to the API.
 use crate::{
     addresses::{Addresses, is_this_pc},
-    chat::{Receipt, Words},
+    chat::{self, Receipt, Words},
     cookies::Cookies,
     live::{Done, Mark, Server},
     now::{Me, Seat},
@@ -342,14 +342,58 @@ impl Server for Api {
         })
     }
 
-    async fn say(&self, room: &str, text: &Words, mark: &str) -> Result<Receipt, Problem> {
-        let body = json!({ "text": text.as_str(), "mark": mark });
+    async fn say(
+        &self,
+        room: &str,
+        text: &Words,
+        mark: &str,
+        answers: Option<&str>,
+    ) -> Result<Receipt, Problem> {
+        let mut body = json!({ "text": text.as_str(), "mark": mark });
+        if let Some(message) = answers {
+            body["answers"] = message.into();
+        }
         read(
             self.post(&format!("/api/rooms/{room}/messages"), Some(body))
                 .await?,
         )
         .await
     }
+
+    async fn react(&self, room: &str, message: &str, emoji: &str, on: bool) -> Result<(), Problem> {
+        let path = format!("/api/rooms/{room}/messages/{message}/reactions");
+        let body = json!({ "emoji": emoji, "on": on });
+        let answer = self.send(Method::PUT, &path, |call| call.json(&body)).await?;
+        known(answer, chat::NO_REACTIONS).await
+    }
+
+    async fn typing(&self, room: &str, on: bool) -> Result<bool, Problem> {
+        let path = format!("/api/rooms/{room}/typing");
+        let body = json!({ "on": on });
+        let answer = self.send(Method::PUT, &path, |call| call.json(&body)).await?;
+        if answer.as_ref().is_ok_and(|answer| is_unknown(answer.status())) {
+            return Ok(false);
+        }
+        answered(answer).await.map(|_| true)
+    }
+
+    async fn delete_message(&self, room: &str, message: &str) -> Result<(), Problem> {
+        let path = format!("/api/rooms/{room}/messages/{message}");
+        let answer = self.send(Method::DELETE, &path, |call| call).await?;
+        known(answer, chat::NO_DELETING).await
+    }
+}
+
+/// The answer about a message. One from before it could be asked says it has no such address, in words for nobody.
+async fn known(answer: reqwest::Result<Response>, no: &str) -> Result<(), Problem> {
+    if answer.as_ref().is_ok_and(|answer| is_unknown(answer.status())) {
+        return Err(Problem::Refused(no.into()));
+    }
+    answered(answer).await.map(drop)
+}
+
+fn is_unknown(status: StatusCode) -> bool {
+    [StatusCode::NOT_FOUND, StatusCode::METHOD_NOT_ALLOWED].contains(&status)
 }
 
 async fn seat(done: Done<Response>) -> Result<Done<Seat>, Problem> {
@@ -523,6 +567,41 @@ pub(crate) mod tests {
     }
 
     #[tokio::test]
+    async fn an_answer_a_reaction_and_a_delete_say_which_message() {
+        let yes = ("204 No Content", "");
+        let (api, asked) = api(vec![
+            ("200 OK", r#"{"message":"M2","at":"2027-01-01T10:00:00Z"}"#),
+            yes,
+            yes,
+            ("404 Not Found", r#"{"detail":"No static resource."}"#),
+            (
+                "405 Method Not Allowed",
+                r#"{"detail":"Method 'DELETE' is not supported."}"#,
+            ),
+            ("403 Forbidden", r#"{"detail":"Only who looks after the room."}"#),
+        ])
+        .await;
+        api.say("SOFA", &Words::new("yes".into()), "a-mark", Some("M1"))
+            .await
+            .unwrap();
+        assert_eq!(api.react("SOFA", "M1", "🔥", true).await, Ok(()));
+        assert_eq!(api.delete_message("SOFA", "M1").await, Ok(()));
+        let no = |why: &str| Err(Problem::Refused(why.into()));
+        // An older API's own words are for nobody.
+        assert_eq!(api.react("SOFA", "M1", "🔥", false).await, no(chat::NO_REACTIONS));
+        assert_eq!(api.delete_message("SOFA", "M1").await, no(chat::NO_DELETING));
+        assert_eq!(
+            api.delete_message("SOFA", "M1").await,
+            no("Only who looks after the room.")
+        );
+        let asked = asked.await.unwrap();
+        assert!(asked[0].contains(r#""answers":"m1""#) || asked[0].contains(r#""answers":"M1""#));
+        assert!(asked[1].starts_with("put /api/rooms/sofa/messages/m1/reactions "));
+        assert!(asked[1].contains(r#""emoji":"🔥""#) && asked[1].contains(r#""on":true"#));
+        assert!(asked[2].starts_with("delete /api/rooms/sofa/messages/m1 "));
+    }
+
+    #[tokio::test]
     async fn a_message_goes_with_its_mark_and_gets_its_code() {
         let (api, asked) = api(vec![
             ("200 OK", r#"{"message":"7QK2M4XP","at":"2027-01-01T10:00:00Z"}"#),
@@ -533,11 +612,11 @@ pub(crate) mod tests {
         ])
         .await;
         let text = Words::new("oi\n<b>".into());
-        let receipt = api.say("SOFA", &text, "my-own-mark").await.unwrap();
+        let receipt = api.say("SOFA", &text, "my-own-mark", None).await.unwrap();
         assert_eq!(receipt.message, "7QK2M4XP");
         let wait = Some(Duration::from_secs(4));
         let too_many = Err(Problem::TooMany(wait));
-        assert_eq!(api.say("SOFA", &text, "my-own-mark").await, too_many);
+        assert_eq!(api.say("SOFA", &text, "my-own-mark", None).await, too_many);
         for asked in asked.await.unwrap() {
             assert!(asked.starts_with("post /api/rooms/sofa/messages "));
             assert!(asked.contains(r#""text":"oi\n<b>""#) && asked.contains(r#""mark":"my-own-mark""#));
