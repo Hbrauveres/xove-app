@@ -36,18 +36,13 @@ pub fn both_windows_say_the_same_and_ask_the_same_desks() {
         sends: watch::channel(Sending::default()).0,
     });
     let (asks, mut share_asked) = mpsc::unbounded_channel();
-    let screen = Rc::new(Desk {
+    let screen = Rc::new(Desk::new(
         gate,
-        news: watch::channel(Now::default()).1,
-        opened_in: RefCell::default(),
+        watch::channel(Now::default()).1,
         asks,
-        file: None,
-        windows: Rc::default(),
-        screens: Rc::default(),
-        seen: RefCell::default(),
-        look: RefCell::default(),
-        turn: Cell::default(),
-    });
+        None,
+        Arc::new(|| None),
+    ));
     // Xovê's own, as `connect` does it.
     buttons.are_also_in(&window);
     camera.listen(&window);

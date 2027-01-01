@@ -161,6 +161,7 @@ with_the_window_alive! {
     whoever_asks_is_answered_from_home in gate::tests;
     people_are_invited_and_answered in gate::tests;
     no_door_from_outside_starts_a_share in sharing::doors;
+    who_can_be_heard_is_asked_only_while_the_page_is_open in sharing::e2e_sound;
     both_windows_say_the_same_and_ask_the_same_desks in sharing::e2e_over;
     what_cannot_be_undone_asks_first_and_a_no_is_always_said in room_settings::tests;
 }

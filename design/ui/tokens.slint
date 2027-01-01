@@ -160,6 +160,15 @@ export global Colours {
     out property <color> veil-line: #ffffff14;
     // Under words in a list that open something, pointed at.
     out property <color> veil-pointed: #ffffff14;
+    // An app whose sound stays here: only its edge, and its words.
+    out property <Shades> app-off-shades: { rest: transparent, pointed: #1e1e22, pressed: #17171a };
+    out property <color> app-off-line: #26262b;
+    out property <color> app-off-words: #a3a1a9;
+    // The slim bar of a list, and what's dragged in it.
+    out property <color> slim-bar: #222226;
+    out property <Shades> slim-thumb-shades: { rest: #5a5962, pointed: #8e8c94, pressed: #b9b7be };
+    // The edge of a check with nothing in it, over a card.
+    out property <color> check-line: #5a5962;
     // White can't get lighter: it gets darker, and darker again.
     out property <Shades> white-shades: { rest: #f4f3f5, pointed: #dad9dc, pressed: #bebdc2 };
 
@@ -246,6 +255,11 @@ export global Type {
     out property <TextStyle> card-text: { family: root.body, size: 12.5px, weight: 500 };
     // How tall its lines are, as part of the font's own.
     out property <float> card-text-line: 1.154;
+    // What the window to share is set to: each choice, what it's called, and its button and its search.
+    out property <TextStyle> share-choice: { family: root.body, size: 12px, weight: 600 };
+    out property <TextStyle> share-name: { family: root.body, size: 12.5px, weight: 600 };
+    out property <TextStyle> share-search: { family: root.body, size: 12.5px, weight: 500 };
+    out property <TextStyle> app-letter: { family: root.body, size: 12.5px, weight: 600 };
     out property <TextStyle> card-face: { family: root.body, size: 21.67px, weight: 600 };
     out property <TextStyle> chip: { family: root.body, size: 12px, weight: 500, spacing: 0.55px };
     out property <TextStyle> count: { family: root.body, size: 10px, weight: 600 };
@@ -338,6 +352,9 @@ export global Motion {
     // For waiting on what leaves: longer than `leave`.
     out property <duration> too-long: 250ms;
     out property <duration> glide: 160ms;
+    // A dialog gets as tall as what's in it now.
+    out property <duration> grows-to: 240ms;
+    out property <easing> grows-way: cubic-bezier(0.3, 0, 0.1, 1);
     out property <duration> flip: 220ms;
     // A light in the bar coming on, growing or going out.
     out property <duration> light: 260ms;
@@ -612,10 +629,9 @@ export global Sizes {
     out property <length> menu-opens: 12px;
     out property <length> dialog: 460px;
     out property <length> dialog-corner: 20px;
-    // The one that shows what can be shared: its width, how much of the cards is in sight, and at least in a small window,
+    // The one that shows what can be shared: its width, how much of the cards is in sight at least in a small window,
     // a card's corners, the room inside it, its picture's corners, the strip with its name, and the program's icon there.
-    out property <length> share-dialog: 800px;
-    out property <length> share-cards: 366px;
+    out property <length> share-dialog: 680px;
     out property <length> share-cards-least: 100px;
     out property <length> share-card-corner: 14px;
     out property <length> share-card-in: 6px;
@@ -623,11 +639,52 @@ export global Sizes {
     out property <length> share-card-foot: 32px;
     out property <length> share-icon: 16px;
     out property <length> share-icon-large: 32px;
+    // The gaps over its cards, between them and the line, and under that.
+    out property <length> share-over-cards: 18.33px;
+    out property <length> share-over-line: 30px;
+    out property <length> share-under-line: 21.67px;
+    // Beside the words of its choices and of its button.
+    out property <length> share-choice-side: 9.17px;
+    out property <length> share-button-side: 16.67px;
+    // Whose sound goes: how wide it is, its speaker, the room beside its words, and how far its arrow goes.
+    out property <length> share-sound: 155px;
+    out property <length> share-speaker: 30px;
+    out property <length> share-says-side: 8.33px;
+    out property <length> share-says-end: 10.83px;
+    out property <length> share-arrow-goes: 1.67px;
+    // The page of the apps: its search with the magnifier, and where the words begin after that.
+    out property <length> app-search: 305px;
+    out property <length> app-search-side: 13.33px;
+    out property <length> app-search-icon: 14px;
+    out property <length> app-search-words: 22.5px;
+    out property <length> app-all-side: 13.33px;
+    // An app's card: how many rows are in sight, the gaps, its corners, and what's in it.
+    out property <int> app-rows: 4;
+    out property <length> app-gap: 6.67px;
+    out property <length> app-across: 8.33px;
+    out property <length> app-corner: 11.67px;
+    out property <length> app-left: 10.83px;
+    out property <length> app-icon: 26.67px;
+    out property <length> app-icon-corner: 6.67px;
+    out property <length> app-icon-gap: 10.83px;
+    out property <length> app-right: 13.33px;
+    out property <float> app-icon-off: 0.45;
+    // The slim bar of a list, how far it's from it, how short what's dragged gets, and how much wider the mouse finds it.
+    out property <length> slim-bar: 5px;
+    out property <length> slim-bar-gap: 10px;
+    out property <length> slim-thumb: 24px;
+    out property <length> slim-bar-beside: 5px;
+    // One notch of a mouse's wheel is at least this. What a touchpad says is less, and adds up.
+    out property <length> wheel-notch: 40px;
+    out property <length> check-line: 1.67px;
     out property <length> dialog-side: 24px;
     out property <length> dialog-top: 22px;
     out property <length> dialog-under: 20px;
     out property <length> dialog-foot: 74px;
     out property <length> dialog-gap: 14px;
+    // A page over what's in it: how far it comes, and how far its arrow goes past the edge, which its words follow.
+    out property <length> dialog-page-from: 23.33px;
+    out property <length> dialog-back-out: 11px;
     out property <length> toast: 52px;
     out property <length> toast-least: 280px;
     out property <length> toast-corner: 16px;

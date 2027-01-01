@@ -11,26 +11,26 @@ use slint::{
 };
 use xove_share::Window;
 
-struct There {
-    window: AppWindow,
-    desk: Rc<Desk>,
-    asked: mpsc::UnboundedReceiver<Ask>,
+pub(super) struct There {
+    pub window: AppWindow,
+    pub desk: Rc<Desk>,
+    pub asked: mpsc::UnboundedReceiver<Ask>,
 }
 
 impl There {
     /// Alone in a room, with a list that's never this PC's.
-    fn new() -> Self {
+    pub fn new() -> Self {
         i_slint_backend_testing::init_no_event_loop();
         Self::opened()
     }
 
-    fn moving(motion: MotionPreference) -> Self {
+    pub fn moving(motion: MotionPreference) -> Self {
         i_slint_backend_testing::init_no_event_loop();
         set_motion_preference(motion);
         Self::opened()
     }
 
-    fn opened() -> Self {
+    pub fn opened() -> Self {
         let window = AppWindow::new().unwrap();
         window.window().set_size(slint::LogicalSize::new(1280.0, 720.0));
         window.set_showing(Showing::App);
@@ -54,18 +54,13 @@ impl There {
             height,
         });
         let (asks, asked) = mpsc::unbounded_channel();
-        let desk = Rc::new(Desk {
-            gate: Rc::new(Gate::of_a_test()),
-            news: watch::channel(Now::default()).1,
-            opened_in: RefCell::default(),
+        let desk = Rc::new(Desk::new(
+            Rc::new(Gate::of_a_test()),
+            watch::channel(Now::default()).1,
             asks,
-            file: None,
-            windows: Rc::default(),
-            screens: Rc::default(),
-            seen: RefCell::default(),
-            look: RefCell::default(),
-            turn: Cell::default(),
-        });
+            None,
+            Arc::new(|| None),
+        ));
         desk.listen(&window);
         let sharing = Sharing::get(&window);
         sharing.on_opened(|| {});
@@ -75,7 +70,7 @@ impl There {
         Self { window, desk, asked }
     }
 
-    fn lists(&self, count: isize) {
+    pub fn lists(&self, count: isize) {
         let one = |number| Window {
             id: WindowId(number),
             title: format!("Window {number}"),
@@ -86,15 +81,15 @@ impl There {
         settle();
     }
 
-    fn says(&self, name: &str) -> bool {
+    pub fn says(&self, name: &str) -> bool {
         self.find(name).is_some()
     }
 
-    fn find(&self, name: &str) -> Option<ElementHandle> {
+    pub fn find(&self, name: &str) -> Option<ElementHandle> {
         ElementHandle::find_by_accessible_label(&self.window, name).next()
     }
 
-    fn click(&self, name: &str) {
+    pub fn click(&self, name: &str) {
         let piece = self.find(name).expect(name);
         let (at, size) = (piece.absolute_position(), piece.size());
         let position = LogicalPosition::new(at.x + size.width / 2.0, at.y + size.height / 2.0);
@@ -105,7 +100,7 @@ impl There {
         window.dispatch_event(WindowEvent::PointerReleased { position, button });
     }
 
-    fn key(&self, key: Key) {
+    pub fn key(&self, key: Key) {
         let text: SharedString = key.into();
         let window = self.window.window();
         window.dispatch_event(WindowEvent::KeyPressed { text: text.clone() });
@@ -113,12 +108,12 @@ impl There {
         settle();
     }
 
-    fn chosen(&self) -> SharedString {
+    pub fn chosen(&self) -> SharedString {
         Sharing::get(&self.window).get_chosen()
     }
 
     /// Whose screen is alone on the stage.
-    fn stage(&self, whose: &str) {
+    pub fn stage(&self, whose: &str) {
         let watching = Watching::get(&self.window);
         let stream = BigStream {
             id: format!("{whose} screen").into(),
@@ -134,7 +129,7 @@ impl There {
     }
 }
 
-fn settle() {
+pub(super) fn settle() {
     (0..40).for_each(|_| mock_elapsed_time(Duration::from_millis(20)));
 }
 
@@ -439,7 +434,7 @@ fn the_keyboard_reaches_the_first_window_when_none_is_chosen() {
 }
 
 impl There {
-    fn size(&self, width: f32, height: f32) {
+    pub fn size(&self, width: f32, height: f32) {
         let size = slint::LogicalSize::new(width, height);
         self.window.window().set_size(size);
         self.window.window().dispatch_event(WindowEvent::Resized { size });
@@ -452,7 +447,7 @@ impl There {
     }
 }
 
-fn edges(piece: &ElementHandle) -> [f32; 4] {
+pub(super) fn edges(piece: &ElementHandle) -> [f32; 4] {
     let (at, size) = (piece.absolute_position(), piece.size());
     [at.x, at.y, at.x + size.width, at.y + size.height]
 }

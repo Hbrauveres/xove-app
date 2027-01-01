@@ -136,6 +136,8 @@ pub fn no_door_from_outside_starts_a_share() {
     rooms::connect(&window, work.handle(), &api, &core, &inside);
     crate::gate::connect(&window, work.handle(), &api, &core, &toasts);
     let (lend, joined) = watch::channel(None);
+    let asked_who_plays = Arc::new(AtomicU32::new(0));
+    let asks = asked_who_plays.clone();
     let controls = connect(
         &window,
         work.handle(),
@@ -145,6 +147,10 @@ pub fn no_door_from_outside_starts_a_share() {
             joined,
             feeds,
             cameras: cameras.clone(),
+            hears: Arc::new(move || {
+                asks.fetch_add(1, SeqCst);
+                None
+            }),
         },
         &toasts,
         Some(folder.path().to_owned()),
@@ -243,6 +249,7 @@ pub fn no_door_from_outside_starts_a_share() {
         assert_eq!(sharing.get_asked(), 0, "nor the picker");
         assert!(its_off() && its_share.get_asked() == 0);
         assert_eq!((came.get(), sharing.get_brought()), (0, 0));
+        assert_eq!(asked_who_plays.load(SeqCst), 0, "nor who can be heard");
         assert!(!log.exists(), "my camera was asked for");
         assert_eq!((cameras.opened(), filming.get_listed()), (0, 0));
         let streams = |what: &str| what.starts_with("POST") && what.contains("/streams");

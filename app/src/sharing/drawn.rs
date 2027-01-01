@@ -167,6 +167,24 @@ fn pictures_of_the_picker() {
         });
         ModelRc::new(VecModel::from_iter(rows))
     };
+    sharing.set_sound_says("All but Discord".into());
+    sharing.set_apps_go(crate::SoundApps::Some);
+    let apps = |names: &[&str]| {
+        let rows = names.iter().enumerate().map(|(at, name)| crate::SoundApp {
+            id: at.to_string().into(),
+            name: (*name).into(),
+            // One that has no icon.
+            icon: if at == 3 {
+                Image::default()
+            } else {
+                icon(at as u32)
+            },
+            letter: name[..1].into(),
+            plays: at < 2,
+            goes: *name != "Discord",
+        });
+        ModelRc::new(VecModel::from_iter(rows))
+    };
     let names = [
         "Elden Ring",
         "A window with a very long name that never fits in its card",
@@ -194,8 +212,8 @@ fn pictures_of_the_picker() {
                 .window()
                 .set_size(slint::PhysicalSize::new(pixels(wide), pixels(tall)));
             for name in [
-                "button", "windows", "many", "screens", "nothing", "live", "beside", "folded", "covered",
-                "change", "ended",
+                "button", "windows", "few", "many", "screens", "quiet", "apps", "no-app", "nothing", "live",
+                "beside", "folded", "covered", "change", "ended",
             ] {
                 if !only.is_empty() && !only.split(',').any(|one| one == name) {
                     continue;
@@ -220,12 +238,16 @@ fn pictures_of_the_picker() {
                 }
                 sharing.set_covered(name == "covered");
                 sharing.set_looked(true);
-                sharing.set_part(i32::from(name == "screens"));
-                sharing.set_chosen(if name == "screens" { "s0" } else { "w0" }.into());
+                let screen = ["screens", "quiet", "apps", "no-app"].contains(&name);
+                sharing.set_part(i32::from(screen));
+                sharing.set_chosen(if screen { "s0" } else { "w0" }.into());
+                sharing.set_has_sound(true);
+                sharing.set_sound(name != "quiet");
                 let many: Vec<_> = names.iter().cycle().copied().take(40).collect();
                 let shown = match name {
                     "nothing" => &[][..],
                     "many" => &many[..],
+                    "few" => &names[..3],
                     _ => &names[..],
                 };
                 if name == "nothing" {
@@ -238,7 +260,7 @@ fn pictures_of_the_picker() {
                     (768, 432),
                 ));
                 wait(500).await;
-                let open = ["windows", "many", "screens", "nothing", "change"].contains(&name);
+                let open = screen || ["windows", "few", "many", "nothing", "change"].contains(&name);
                 if open {
                     press(
                         &window,
@@ -251,6 +273,14 @@ fn pictures_of_the_picker() {
                 }
                 sharing.set_ended(name == "ended");
                 wait(700).await;
+                if ["apps", "no-app"].contains(&name) {
+                    press(&window, "All but Discord");
+                    wait(100).await;
+                    sharing.set_apps_looked(true);
+                    sharing.set_apps(apps(if name == "apps" { &names } else { &[] }));
+                    sharing.set_apps_many(if name == "apps" { 7 } else { 0 });
+                    wait(700).await;
+                }
                 let picture = window.window().take_snapshot().unwrap();
                 let file = folder.join(format!("share-{name}-{size}.png"));
                 let (width, height) = (picture.width(), picture.height());

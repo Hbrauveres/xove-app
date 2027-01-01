@@ -80,6 +80,6 @@ fn go_round(
     }
 }
 
-fn made(small: &Small) -> Picture {
+pub(super) fn made(small: &Small) -> Picture {
     Picture::clone_from_slice(&small.points, small.width, small.height)
 }

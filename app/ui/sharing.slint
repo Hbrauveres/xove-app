@@ -1,5 +1,5 @@
 // Sharing my screen: the buttons in the room, and choosing what is shared and how.
-import { App, Body, Button, ButtonKind, Choice, Colours, Dialog, Entry, Fades, Floating, Icons, Loading, LongName, Motion, OpensAt, PopMenu, Press, Scrolls, Sizes, Stays, Space, Type, Words } from "@design";
+import { App, Body, Button, ButtonKind, CheckShape, Choice, Colours, Dialog, Entry, Fades, FadesIn, Field, Floating, Icon, Icons, Loading, LongName, Motion, OpensAt, PopMenu, Press, Sizes, Stays, Space, Type, WholeRows, Words } from "@design";
 import { RoundButton } from "room/controls.slint";
 import { RoomSizes } from "room/watching.slint";
 
@@ -15,7 +15,20 @@ export struct Shareable {
 }
 
 // Which one, of each choice in the picker.
-export struct ShareHow { quality: int, rate: int, mode: int, sound: int }
+export struct ShareHow { quality: int, rate: int, mode: int, sound: bool }
+
+// An app that can be heard, or that I turned on or off before, and whether its sound goes with my screen.
+export struct SoundApp {
+    id: string,
+    name: string,
+    // Without one, its first letter.
+    icon: image,
+    letter: string,
+    plays: bool,
+    goes: bool,
+}
+
+export enum SoundApps { none, some, every }
 
 export global Sharing {
     in property <SharingStand> stand;
@@ -53,9 +66,22 @@ export global Sharing {
     in-out property <int> quality;
     in-out property <int> rate;
     in-out property <int> mode;
-    // Whether there's a choice of its sound at all. 0 is with it.
+    // Whether there's a choice of its sound at all, and whether it goes.
     in property <bool> has-sound;
-    in-out property <int> sound;
+    in-out property <bool> sound: true;
+    // Whose goes with a screen: in words, how many of the apps, and each one, those that the search finds.
+    in property <string> sound-says;
+    in property <SoundApps> apps-go: SoundApps.every;
+    in property <[SoundApp]> apps;
+    in property <int> apps-many;
+    in property <bool> apps-looked;
+    in-out property <string> apps-search;
+    // Of their page: they're only asked about between the two.
+    callback apps-opened();
+    callback apps-closed();
+    callback searches();
+    callback turn-app(id: string, on: bool);
+    callback turn-apps();
     // Of the picker. Its pictures are only taken between the two.
     callback opened();
     callback closed();
@@ -199,14 +225,12 @@ component Cards inherits Rectangle {
     accessible-role: tab-list;
     accessible-label: @tr("What to share");
 
-    Scrolls {
-        x: -root.out;
-        y: -root.out;
-        width: parent.width + 2 * root.out;
-        height: parent.height + 2 * root.out;
-        behind: Colours.panel;
+    rows := WholeRows {
+        tall: root.tall;
+        gap: Space.normal * App.part;
+        many: ceil(root.list.length / root.across);
+        out: root.out;
         Rectangle {
-            height: 2 * root.out + ceil(root.list.length / root.across) * (root.tall + Space.normal * App.part) - Space.normal * App.part;
             for what[at] in root.list: card := ShareCard {
                 private property <int> place: at;
                 function mark() {
@@ -232,6 +256,7 @@ component Cards inherits Rectangle {
                 changed given => { self.take(); }
                 changed has-focus => {
                     if self.has-focus {
+                        rows.shows(floor(at / root.across));
                         Sharing.keyboard = what.id;
                     } else if Sharing.keyboard == what.id {
                         Sharing.keyboard = "";
@@ -270,6 +295,12 @@ component Cards inherits Rectangle {
     }
 }
 
+component SettingName inherits Words {
+    style: Type.sized(Type.share-name, App.part);
+    color: Colours.text-mid;
+    horizontal-alignment: left;
+}
+
 component Setting inherits VerticalLayout {
     in property <string> name;
     in property <[string]> options;
@@ -278,16 +309,314 @@ component Setting inherits VerticalLayout {
     out property <length> tall: choice.height;
     spacing: Space.small * App.part;
     alignment: start;
-    Words { text: root.name; style: Type.sized(Type.field-strong, App.part); color: Colours.text-mid; horizontal-alignment: left; }
-    choice := Choice { name: root.name; options: root.options.length > 1 ? [{ text: root.options[0], about: root.about[0] }, { text: root.options[1], about: root.about[1] }] : [{ text: root.options[0], about: root.about[0] }]; }
+    SettingName { text: root.name; }
+    choice := Choice {
+        name: root.name;
+        style: Type.sized(Type.share-choice, App.part);
+        side: Sizes.share-choice-side * App.part;
+        options: root.options.length > 1 ? [{ text: root.options[0], about: root.about[0] }, { text: root.options[1], about: root.about[1] }] : [{ text: root.options[0], about: root.about[0] }];
+    }
 }
 
-component SoundOf inherits Fades {
-    in property <string> of;
-    x: 0;
-    width: self.preferred-width;
+// Whose sound goes with a screen. It opens their page.
+component WhoGoes inherits Rectangle {
+    in property <bool> off;
+    callback clicked <=> press.done;
+    border-radius: self.height / 2;
+    forward-focus: press;
+    accessible-role: button;
+    accessible-label: Sharing.sound-says;
+    accessible-description: @tr("Whose sound goes with your screen");
+    accessible-enabled: !root.off;
+    accessible-action-default => { press.act(); }
+    Body {
+        border-radius: root.border-radius;
+        background: Colours.shade(Colours.clear-shades, press.pointed, press.pressed);
+        transform-scale: press.scale;
+    }
+    LongName {
+        x: Sizes.share-says-side * App.part;
+        width: arrow.rests - self.x - Space.tiny * App.part;
+        height: 100%;
+        text: Sharing.sound-says;
+        style: Type.sized(Type.share-choice, App.part);
+        ink: root.off ? Colours.text-muted : Colours.text;
+        whole-place: true;
+        near: press.near;
+        pressed: press.pressed;
+    }
+    arrow := Icon {
+        private property <length> rests: root.width - self.width - Sizes.share-says-side * App.part;
+        x: self.rests + (press.pointed ? Sizes.share-arrow-goes * App.part : 0px);
+        animate x { duration: Motion.touch; }
+        shape: Icons.chevron-right;
+        size: Sizes.menu-opens * App.part;
+        color: root.off ? Colours.text-muted : Colours.text;
+    }
+    press := Press { off: root.off; corner: root.border-radius; }
+}
+
+// The round speaker turns the sound on and off, and nothing else does. After it, whose sound that is: of a screen a button
+// of its own, of a window only words.
+component SoundPill inherits Rectangle {
+    in property <bool> opens;
+    in property <string> says;
+    callback opened <=> who.clicked;
+    callback turned();
+    private property <length> edge: Sizes.line + Sizes.toggle-gap * App.part;
+    height: Sizes.choice-part * App.part + 2 * root.edge;
+    width: root.opens ? Sizes.share-sound * App.part : words.x + words.width + Sizes.share-says-end * App.part + root.edge;
+    border-radius: self.height / 2;
+    border-width: Sizes.line;
+    border-color: Colours.line;
+    background: Colours.raised;
+    accessible-role: groupbox;
+    accessible-label: @tr("Sound");
+    forward-focus: speaker;
+    public function goes-to-who() { who.focus(); }
+
+    speaker := RoundButton {
+        x: root.edge;
+        width: Sizes.share-speaker * App.part;
+        height: Sizes.choice-part * App.part;
+        border-radius: self.height / 2;
+        can-be-on: true;
+        on: Sharing.sound;
+        icon: Sharing.sound ? Icons.speaker : Icons.sound-muted;
+        name: Sharing.sound ? @tr("Turn off the sound") : @tr("Turn on the sound");
+        clicked => {
+            Sharing.sound = !Sharing.sound;
+            root.turned();
+        }
+    }
+    who := WhoGoes {
+        visible: root.opens;
+        x: speaker.x + speaker.width;
+        width: root.width - self.x - root.edge;
+        height: speaker.height;
+        off: !Sharing.sound;
+    }
+    words := Words {
+        visible: !root.opens;
+        x: speaker.x + speaker.width + Sizes.share-says-side * App.part;
+        width: self.preferred-width;
+        text: root.says;
+        style: Type.sized(Type.share-choice, App.part);
+        color: Sharing.sound ? Colours.text : Colours.text-muted;
+        accessible-role: text;
+        accessible-label: root.says;
+    }
+}
+
+// The action at the right end of either page.
+component PageButton inherits Button {
+    height: Sizes.choice-part * App.part + 2 * (Sizes.line + Sizes.toggle-gap * App.part);
+    kind: ButtonKind.main;
+    style: Type.sized(Type.share-name, App.part);
+    side: Sizes.share-button-side * App.part;
+}
+
+component AppCard inherits Rectangle {
+    in property <SoundApp> app;
+    in property <bool> off;
+    out property <bool> has-focus: press.has-focus;
+    border-radius: Sizes.app-corner * App.part;
+    forward-focus: press;
+    accessible-role: checkbox;
+    accessible-label: root.app.name;
+    accessible-description: root.app.plays ? @tr("Playing") : "";
+    accessible-checkable: true;
+    accessible-checked: root.app.goes;
+    accessible-enabled: !root.off;
+    accessible-action-default => { press.act(); }
+    // "Playing" comes under its name, which makes room for it.
+    private property <float> plays: root.app.plays ? 1 : 0;
+    animate plays { duration: Motion.glide; easing: ease-out-quart; }
+
+    Body {
+        border-radius: root.border-radius;
+        border-width: root.app.goes ? 0px : Sizes.line;
+        border-color: Colours.app-off-line;
+        background: Colours.shade(root.app.goes ? Colours.raised-shades : Colours.app-off-shades, press.pointed, press.pressed);
+        transform-scale: press.scale;
+    }
+    icon := Rectangle {
+        x: Sizes.app-left * App.part;
+        width: Sizes.app-icon * App.part;
+        height: self.width;
+        border-radius: Sizes.app-icon-corner * App.part;
+        opacity: root.app.goes ? 1 : Sizes.app-icon-off;
+        animate opacity { duration: Motion.touch; }
+        background: root.app.icon.width > 0 ? Colours.none : Colours.face;
+        if root.app.icon.width > 0: Image { width: 100%; height: 100%; source: root.app.icon; image-fit: contain; }
+        if root.app.icon.width == 0: Words { text: root.app.letter; style: Type.sized(Type.app-letter, App.part); }
+    }
+    name := LongName {
+        x: icon.x + icon.width + Sizes.app-icon-gap * App.part;
+        y: (parent.height - self.height - root.plays * playing.height) / 2;
+        width: check.x - self.x - Sizes.app-icon-gap * App.part;
+        height: self.preferred-height;
+        text: root.app.name;
+        style: Type.sized(Type.field, App.part);
+        ink: root.app.goes ? Colours.text : Colours.app-off-words;
+        whole-place: true;
+        near: press.near;
+        pressed: press.pressed;
+    }
+    playing := Words {
+        x: name.x;
+        y: name.y + name.height;
+        height: self.preferred-height;
+        opacity: root.plays;
+        text: @tr("Playing");
+        style: Type.sized(Type.small, App.part);
+        color: Colours.app-off-words;
+    }
+    check := CheckShape {
+        x: parent.width - self.width - Sizes.app-right * App.part;
+        on: root.app.goes;
+        strong: true;
+        pointed: press.pointed;
+        pressed: press.pressed;
+        scale: press.scale;
+    }
+    press := Press {
+        off: root.off;
+        corner: root.border-radius;
+        done => { Sharing.turn-app(root.app.id, !root.app.goes); }
+    }
+}
+
+// All of them or none, and the apps that open later too.
+component EveryApp inherits Rectangle {
+    in property <bool> off;
+    height: Sizes.choice-part * App.part + 2 * (Sizes.line + Sizes.toggle-gap * App.part);
+    width: words.width + Sizes.check * App.part + (2 * Sizes.app-all-side + Space.normal) * App.part;
+    border-radius: self.height / 2;
+    forward-focus: press;
+    accessible-role: checkbox;
+    accessible-label: @tr("All apps");
+    accessible-description: Sharing.apps-go == SoundApps.some ? Sharing.sound-says : "";
+    accessible-checkable: true;
+    accessible-checked: Sharing.apps-go == SoundApps.every;
+    accessible-enabled: !root.off;
+    accessible-action-default => { press.act(); }
+    Body {
+        border-radius: root.border-radius;
+        background: Colours.shade(Colours.app-off-shades, press.pointed, press.pressed);
+        transform-scale: press.scale;
+    }
+    words := Words { x: Sizes.app-all-side * App.part; width: self.preferred-width; text: @tr("All apps"); style: Type.sized(Type.share-name, App.part); }
+    CheckShape {
+        x: parent.width - self.width - Sizes.app-all-side * App.part;
+        on: Sharing.apps-go == SoundApps.every;
+        some: Sharing.apps-go == SoundApps.some;
+        strong: true;
+        pointed: press.pointed;
+        pressed: press.pressed;
+        scale: press.scale;
+    }
+    press := Press { off: root.off; corner: root.border-radius; done => { Sharing.turn-apps(); } }
+}
+
+// The apps whose sound goes with my screen. Its line and its button are where the ones of the screens' page are.
+component AppsPage inherits VerticalLayout {
+    // As tall as a screen's card is there.
+    in property <length> tall;
+    callback done();
+    private property <length> card-tall: (root.tall - (Sizes.app-rows - 1) * Sizes.app-gap * App.part) / Sizes.app-rows;
+    private property <length> out: Sizes.ring + Sizes.ring-gap;
+
+    init => { search.focus(); }
+
     HorizontalLayout {
-        Setting { name: @tr("Sound"); options: [root.of, @tr("Off")]; chosen <=> Sharing.sound; }
+        alignment: space-between;
+        Rectangle {
+            width: Sizes.app-search * App.part;
+            search := Field {
+                width: 100%;
+                height: Sizes.choice-part * App.part + 2 * (Sizes.line + Sizes.toggle-gap * App.part);
+                border-radius: self.height / 2;
+                name: @tr("Search apps");
+                style: Type.sized(Type.share-search, App.part);
+                side: Sizes.app-search-side * App.part;
+                start-space: Sizes.app-search-words * App.part;
+                empty-text: Sharing.apps-many > 0 ? @tr("Search {n} app" | "Search {n} apps" % Sharing.apps-many) : @tr("Search apps");
+                text <=> Sharing.apps-search;
+                edited => {
+                    // A click outside still closes the dialog: nothing of this is lost.
+                    Floating.typed = false;
+                    // The card that had the keyboard may be one that goes.
+                    search.focus();
+                    rows.to-top();
+                    Sharing.searches();
+                }
+            }
+            Icon {
+                x: Sizes.app-search-side * App.part;
+                shape: Icons.search;
+                size: Sizes.app-search-icon * App.part;
+                color: search.quiet;
+            }
+        }
+        EveryApp { }
+    }
+    Rectangle { height: Sizes.share-over-cards * App.part; }
+    Rectangle {
+        preferred-height: root.tall;
+        min-height: min(root.tall, Sizes.share-cards-least * App.part);
+        rows := WholeRows {
+            width: 100%;
+            height: 100%;
+            tall: root.card-tall;
+            gap: Sizes.app-gap * App.part;
+            many: ceil(Sharing.apps.length / 2);
+            out: root.out;
+            list := Rectangle {
+                private property <length> card: (rows.width - Sizes.app-across * App.part) / 2;
+                accessible-role: groupbox;
+                accessible-label: @tr("Apps");
+                for app[at] in Sharing.apps: FadesIn {
+                    x: root.out + mod(at, 2) * (list.card + Sizes.app-across * App.part);
+                    y: root.out + floor(at / 2) * (root.card-tall + Sizes.app-gap * App.part);
+                    width: list.card;
+                    height: root.card-tall;
+                    card := AppCard {
+                        width: 100%;
+                        height: 100%;
+                        app: app;
+                        changed has-focus => {
+                            if self.has-focus {
+                                rows.shows(floor(at / 2));
+                            }
+                        }
+                    }
+                }
+            }
+        }
+        Loading { waits: !Sharing.apps-looked; side: TextHorizontalAlignment.center; }
+        Fades {
+            private property <string> says: Sharing.apps-many > 0 ? @tr("No apps found") : @tr("No apps with sound");
+            on: Sharing.apps-looked && Sharing.apps.length == 0;
+            Words {
+                text: parent.says;
+                style: Type.sized(Type.text, App.part);
+                color: Colours.text-muted;
+                accessible-role: text;
+                accessible-label: self.text;
+                accessible-live-region: polite;
+            }
+        }
+    }
+    Rectangle { height: Sizes.share-over-line * App.part; }
+    Rectangle { height: Sizes.line; background: Colours.line; }
+    Rectangle { height: Sizes.share-under-line * App.part; }
+    // As tall as the name of a choice, which the other page has here.
+    SettingName { text: " "; }
+    Rectangle { height: Space.small * App.part; }
+    HorizontalLayout {
+        alignment: end;
+        PageButton { text: @tr("Done"); clicked => { root.done(); } }
     }
 }
 
@@ -301,8 +630,151 @@ component FirstChoice inherits Choice {
     }
 }
 
+// What can be shared and how, and over it the page of the apps.
+component SharePages inherits Rectangle {
+    in property <bool> live;
+    in-out property <bool> on-page;
+    // How much of each of the two shows.
+    in property <float> under-page;
+    in property <float> of-page;
+    // How tall the cards' place is now, and where it goes to for each; a screen's card alone is as tall as the last.
+    in property <length> tall;
+    in property <length> windows-tall;
+    in property <length> screens-tall;
+    callback confirm();
+    private property <length> out: Sizes.ring + Sizes.ring-gap;
+    private property <bool> paged: root.on-page || root.of-page > 0;
+    preferred-height: main.preferred-height;
+    min-height: main.min-height;
+
+    changed on-page => {
+        // The menu of what's written in the search goes before it.
+        Floating.close-menu += 1;
+        if root.on-page {
+            Sharing.apps-opened();
+        } else {
+            Sharing.apps-closed();
+            all.goes-to-who();
+        }
+    }
+
+    main := VerticalLayout {
+        x: (root.under-page - 1) * Sizes.dialog-page-from * App.part;
+        y: 0;
+        width: 100%;
+        height: 100%;
+        opacity: root.under-page;
+        // At once when it comes back: what's hidden can't have the keyboard.
+        visible: root.under-page > 0 || !root.on-page;
+        HorizontalLayout {
+            private property <int> none-left: Sharing.none-left;
+            changed none-left => { which.focus(); }
+            alignment: start;
+            which := FirstChoice {
+                name: @tr("What to share");
+                options: [{ text: @tr("Windows") }, { text: @tr("Screens") }];
+                chosen <=> Sharing.part;
+            }
+        }
+        Rectangle { height: Sizes.share-over-cards * App.part; }
+        area := Rectangle {
+            // In a small window there's less than it wants.
+            private property <float> fits: min(1, self.height / root.tall);
+            preferred-height: root.tall;
+            min-height: min(root.tall, Sizes.share-cards-least * App.part);
+            // Each is as tall as it will be from the start, and comes into sight while this grows.
+            Rectangle {
+                x: -root.out;
+                y: -root.out;
+                width: parent.width + root.out + Sizes.dialog-side * App.part;
+                height: parent.height + 2 * root.out;
+                clip: true;
+                windows := Stays {
+                    x: root.out;
+                    y: root.out;
+                    width: area.width;
+                    height: root.windows-tall * area.fits;
+                    on: Sharing.part == 0;
+                    if windows.there: Cards { width: 100%; height: 100%; list: Sharing.windows; across: 3; nothing: @tr("No open windows"); }
+                }
+                screens := Stays {
+                    x: root.out;
+                    y: root.out;
+                    width: area.width;
+                    height: root.screens-tall * area.fits;
+                    on: Sharing.part == 1;
+                    if screens.there: Cards { width: 100%; height: 100%; list: Sharing.screens; across: 2; nothing: @tr("No screens"); }
+                }
+            }
+        }
+        Rectangle { height: Sizes.share-over-line * App.part; }
+        Rectangle { height: Sizes.line; background: Colours.line; }
+        Rectangle { height: Sizes.share-under-line * App.part; }
+        HorizontalLayout {
+            alignment: space-between;
+            Setting { name: @tr("Quality"); options: Sharing.qualities; chosen <=> Sharing.quality; }
+            Setting { name: @tr("Frame rate"); options: [@tr("30 fps"), @tr("60 fps")]; chosen <=> Sharing.rate; }
+            Setting { name: @tr("Mode"); options: [@tr("Smooth"), @tr("Sharp")]; about: [@tr("Keeps motion smooth on a slow connection"), @tr("Keeps text sharp on a slow connection")]; chosen <=> Sharing.mode; }
+            // As wide for a window as for a screen, so nothing beside it moves.
+            VerticalLayout {
+                width: Sizes.share-sound * App.part;
+                spacing: Space.small * App.part;
+                alignment: start;
+                SettingName { text: @tr("Sound"); visible: Sharing.has-sound; }
+                Rectangle {
+                    height: all.height;
+                    Fades {
+                        on: Sharing.has-sound && Sharing.part == 0;
+                        SoundPill { x: 0; says: @tr("App sound"); }
+                    }
+                    Fades {
+                        on: Sharing.has-sound && Sharing.part == 1;
+                        all := SoundPill { x: 0; opens: true; opened => { root.on-page = true; } }
+                    }
+                }
+            }
+            // Level with the choices, at the right end.
+            VerticalLayout {
+                alignment: end;
+                PageButton {
+                    text: root.live ? @tr("Change") : @tr("Share");
+                    wakes: true;
+                    off: Sharing.chosen == "";
+                    why: @tr("Choose what to share");
+                    clicked => { root.confirm(); }
+                }
+            }
+        }
+    }
+    if root.on-page: TouchArea { }
+    if root.paged: AppsPage {
+        x: (1 - root.of-page) * Sizes.dialog-page-from * App.part;
+        y: 0;
+        width: 100%;
+        height: 100%;
+        opacity: root.of-page;
+        tall: root.screens-tall;
+        done => { root.on-page = false; }
+    }
+    if root.paged && !root.on-page: TouchArea { }
+}
+
 export component SharePicker inherits Rectangle {
     private property <bool> live: Sharing.stand == SharingStand.live;
+    private property <bool> on-page;
+    // What's in it is this wide, and a card of a list with so many in a row this tall.
+    private property <length> across: min(Sizes.share-dialog * App.part, root.width - 2 * Space.page) - 2 * (Sizes.dialog-side * App.part + Sizes.line);
+    pure function card(many: int) -> length {
+        ((root.across - (many - 1) * Space.normal * App.part) / many - 2 * Sizes.share-card-in * App.part) * 9 / 16 + (Sizes.share-card-in + Sizes.share-card-foot) * App.part
+    }
+    pure function rows(many: float) -> length { many * (root.card(3) + Space.normal * App.part) - Space.normal * App.part }
+    // Two rows of windows at most, also until it's known how many there are, and then they scroll. Of screens, one.
+    private property <int> window-rows: !Sharing.looked && Sharing.windows.length == 0 ? 2 : clamp(ceil(Sharing.windows.length / 3), 1, 2);
+    // Both go by themselves, and not the height: nothing glides because the window changes size.
+    private property <float> rows-now: root.window-rows;
+    private property <float> part-now: Sharing.part;
+    animate rows-now, part-now { duration: picker.is-open ? Motion.grows-to : 0ms; easing: Motion.grows-way; }
+    private property <length> tall: root.rows(root.rows-now) + (root.card(2) - root.rows(root.rows-now)) * root.part-now;
     // The room or its video went away meanwhile.
     private property <bool> cannot: !Sharing.can && !root.live;
     changed cannot => { if root.cannot { picker.close(); } }
@@ -331,8 +803,8 @@ export component SharePicker inherits Rectangle {
             Sharing.quality = Sharing.shared-how.quality;
             Sharing.rate = Sharing.shared-how.rate;
             Sharing.mode = Sharing.shared-how.mode;
-            Sharing.sound = Sharing.shared-how.sound;
         }
+        root.on-page = false;
     }
     private property <int> asked: Sharing.asked;
     changed asked => {
@@ -361,61 +833,23 @@ export component SharePicker inherits Rectangle {
         title: root.live ? @tr("Change what you share") : @tr("Share my screen");
         footless: true;
         wide: Sizes.share-dialog * App.part;
+        grows: max(root.rows(2), root.card(2)) - root.tall;
+        page: @tr("Sound");
+        on-page: root.on-page;
+        went-back => { root.on-page = false; }
         private property <bool> looks: self.is-open;
         changed looks => { if !self.looks { Sharing.closed(); } }
         confirmed => { Sharing.share(); }
 
-        HorizontalLayout {
-            private property <int> none-left: Sharing.none-left;
-            changed none-left => { which.focus(); }
-            alignment: start;
-            which := FirstChoice {
-                name: @tr("What to share");
-                options: [{ text: @tr("Windows") }, { text: @tr("Screens") }];
-                chosen <=> Sharing.part;
-            }
-        }
-        Rectangle {
-            preferred-height: Sizes.share-cards * App.part;
-            min-height: Sizes.share-cards-least * App.part;
-            windows := Stays {
-                on: Sharing.part == 0;
-                if windows.there: Cards { width: 100%; height: 100%; list: Sharing.windows; across: 3; nothing: @tr("No open windows"); }
-            }
-            screens := Stays {
-                on: Sharing.part == 1;
-                if screens.there: Cards { width: 100%; height: 100%; list: Sharing.screens; across: 2; nothing: @tr("No screens"); }
-            }
-        }
-        Rectangle { height: Sizes.line; background: Colours.line; }
-        HorizontalLayout {
-            spacing: Space.page * App.part;
-            Setting { name: @tr("Quality"); options: Sharing.qualities; chosen <=> Sharing.quality; }
-            Setting { name: @tr("Frame rate"); options: [@tr("30 fps"), @tr("60 fps")]; chosen <=> Sharing.rate; }
-            mode := Setting { name: @tr("Mode"); options: [@tr("Smooth"), @tr("Sharp")]; about: [@tr("Keeps motion smooth on a slow connection"), @tr("Keeps text sharp on a slow connection")]; chosen <=> Sharing.mode; }
-            // A window has its own program's, and a screen everyone's.
-            if Sharing.has-sound: Rectangle {
-                width: max(own.width, all.width);
-                own := SoundOf { of: @tr("This app"); on: Sharing.part == 0; }
-                all := SoundOf { of: @tr("Computer"); on: Sharing.part == 1; }
-            }
-            // Level with the choices, at the right end.
-            VerticalLayout {
-                horizontal-stretch: 1;
-                alignment: end;
-                HorizontalLayout {
-                    alignment: end;
-                    Button {
-                        height: mode.tall;
-                        text: root.live ? @tr("Change") : @tr("Share");
-                        kind: ButtonKind.main;
-                        wakes: true;
-                        off: Sharing.chosen == "";
-                        why: @tr("Choose what to share");
-                        clicked => { picker.confirm(); }
-                    }
-                }
-            }
+        SharePages {
+            live: root.live;
+            on-page <=> root.on-page;
+            under-page: picker.under-page;
+            of-page: picker.of-page;
+            tall: root.tall;
+            windows-tall: root.rows(root.window-rows);
+            screens-tall: root.card(2);
+            confirm => { picker.confirm(); }
         }
     }
 }

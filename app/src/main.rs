@@ -329,6 +329,12 @@ fn app(
         joined,
         feeds,
         cameras: std::sync::Arc::new(xove_share::WindowsCameras),
+        hears: std::sync::Arc::new(|| {
+            let heard = xove_share::apps_heard();
+            heard
+                .inspect_err(|error| eprintln!("The apps that can be heard aren't known: {error:#}"))
+                .ok()
+        }),
     };
     let controls = sharing::connect(&window, work.handle(), &api, &core, video, &toasts, folder);
     inside.has_controls(controls);
