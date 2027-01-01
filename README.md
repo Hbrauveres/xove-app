@@ -142,8 +142,6 @@ It goes the same way as my screen, with its own copy of `sharer.rs`, so each one
 
 ### The screen's sound
 
-**It's built and not offered yet** (`OFFERED` in `core/src/sound.rs`): the first version, on the one PC where it was tried, left Windows without an answer, and for some minutes no program there could open a sound. This one is built so that it can't hold Xovê, and it was never tried with a real sound. Until it's offered the picker doesn't show it, and nothing can be recorded.
-
 A window sends its own program's sound, with that of the programs it opened. A screen sends everyone's but Xovê's and the apps that were turned off (`core/src/apps.rs`). It's recorded by Windows (from build 20348 on), in stereo, and sent as a third track, `screen-sound`, that goes and ends with the picture, and stays the same one when the apps change.
 
 **With an app turned off, each of the others is recorded by itself and they're added up** (`share/src/sound/desk.rs`): Windows leaves out only one program, and that's Xovê. With none turned off it's one recording.

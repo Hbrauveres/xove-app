@@ -4,10 +4,8 @@ use crate::apps::Apps;
 use serde::{Deserialize, Serialize};
 use std::{collections::VecDeque, time::Duration};
 
-/// Whether the picker offers it, and whether anything may be recorded at all. Not yet: on the one PC where recording was
-/// tried, Windows stopped answering, and for some minutes no program there could open a sound. It has been built anew since,
-/// and that one was never tried.
-pub const OFFERED: bool = false;
+/// Whether the picker offers it, and whether anything may be recorded at all. Without it nothing asks Windows for a sound.
+pub const OFFERED: bool = true;
 
 /// What's chosen in the picker. It can change while it's live.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
