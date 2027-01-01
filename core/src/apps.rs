@@ -6,8 +6,20 @@ use std::collections::BTreeMap;
 
 /// An app, by its program's file, in small letters. Where the file is says too much: a new version can be in another place.
 #[derive(Clone, Debug, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize)]
-#[serde(transparent)]
+#[serde(from = "String", into = "String")]
 pub struct Key(String);
+
+impl From<String> for Key {
+    fn from(file: String) -> Self {
+        Self::of(&file)
+    }
+}
+
+impl From<Key> for String {
+    fn from(key: Key) -> Self {
+        key.0
+    }
+}
 
 impl Key {
     pub fn of(file: &str) -> Self {
@@ -77,6 +89,20 @@ impl Apps {
         self.others && self.but.is_empty()
     }
 
+    /// The same choice, for whoever needs no names.
+    pub(crate) fn without_names(&self) -> Self {
+        Self {
+            others: self.others,
+            but: self.but.keys().map(|key| (key.clone(), String::new())).collect(),
+        }
+    }
+
+    /// Whether anything that goes now doesn't with `next`.
+    pub fn loses(&self, next: &Self) -> bool {
+        let mut named = self.but.keys().chain(next.but.keys());
+        (self.others && !next.others) || named.any(|key| self.goes(key) && !next.goes(key))
+    }
+
     /// Which programs to record, of `heard`, the ones that have a sound open. Windows records a program with everything it
     /// opened: one whose app goes stays out when that would bring Xovê or an app that doesn't go, and when it's in
     /// another's already, so that nothing is heard twice.
@@ -102,6 +128,51 @@ impl Apps {
         let inside = |id: &u32| goes.iter().any(|other| opened_by(*id, *other, all));
         goes.iter().filter(|id| !inside(id)).copied().collect()
     }
+}
+
+/// The programs that have a sound and can be chosen, once each. Not Xovê, however often it's open. Not the desktop either:
+/// it opened nearly everything, and Windows would record all of that with it.
+pub fn of_others(heard: &[u32], xove: u32, desktop: Option<u32>, all: &[Process]) -> Vec<u32> {
+    let key = |id: u32| {
+        let found = all.iter().find(|one| one.id == id);
+        found.map(|one| Key::of(&one.file))
+    };
+    let own = key(xove);
+    let mut others = heard.to_vec();
+    others.sort_unstable();
+    others.dedup();
+    others.retain(|id| {
+        let its = key(*id);
+        ![0, xove].contains(id) && Some(*id) != desktop && its.is_some() && its != own
+    });
+    others
+}
+
+/// One program that has a sound open, and whether it makes any now.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Session {
+    pub program: u32,
+    pub plays: bool,
+}
+
+/// Each app of these once, by one of its programs, and whether any of them plays.
+pub fn by_app(
+    sessions: &[Session],
+    xove: u32,
+    desktop: Option<u32>,
+    all: &[Process],
+) -> Vec<(u32, Key, bool)> {
+    let heard: Vec<_> = sessions.iter().map(|one| one.program).collect();
+    let mut apps: BTreeMap<Key, (u32, bool)> = BTreeMap::new();
+    for id in of_others(&heard, xove, desktop, all) {
+        let plays = sessions.iter().any(|one| one.program == id && one.plays);
+        for one in all.iter().filter(|one| one.id == id) {
+            apps.entry(Key::of(&one.file)).or_insert((id, false)).1 |= plays;
+        }
+    }
+    apps.into_iter()
+        .map(|(key, (id, plays))| (id, key, plays))
+        .collect()
 }
 
 #[cfg(test)]
@@ -163,6 +234,82 @@ mod tests {
             Apps::all(false)
                 .to_record(&[11, 20, 41], XOVE, &desk())
                 .is_empty()
+        );
+    }
+
+    #[test]
+    fn a_key_written_by_hand_is_still_that_app() {
+        let apps: Apps = serde_json::from_str(r#"{"others":true,"but":{"Discord.EXE":"Discord"}}"#).unwrap();
+        assert!(!apps.goes(&Key::of("discord.exe")));
+    }
+
+    #[test]
+    fn its_known_whether_a_change_takes_something_away() {
+        let all = Apps::default();
+        let (no_game, no_two) = (but(&["game.exe"], true), but(&["game.exe", "discord.exe"], true));
+        let (only_game, none) = (but(&["game.exe"], false), Apps::all(false));
+        for (from, to) in [
+            (&all, &no_game),
+            (&no_game, &no_two),
+            (&all, &only_game),
+            (&no_game, &only_game),
+            (&only_game, &none),
+        ] {
+            assert!(from.loses(to), "{from:?} {to:?}");
+            assert!(!from.loses(from));
+        }
+        for (from, to) in [
+            (&no_game, &all),
+            (&no_two, &no_game),
+            (&none, &only_game),
+            (&only_game, &all),
+        ] {
+            assert!(!from.loses(to), "{from:?} {to:?}");
+        }
+        assert!(
+            only_game.loses(&no_game),
+            "the game goes, and then everything but"
+        );
+    }
+
+    #[test]
+    fn one_that_opens_a_blocked_one_later_isnt_recorded_from_then_on() {
+        let (apps, mut all) = (but(&["game.exe"], true), desk());
+        let game = all.pop().unwrap();
+        assert_eq!(apps.to_record(&[11, 40], XOVE, &all), [11, 40]);
+        all.push(game);
+        assert_eq!(apps.to_record(&[11, 40], XOVE, &all), [11]);
+        // When only Steam goes, what it opened counts from its first sound on.
+        let only = but(&["steam.exe"], false);
+        assert_eq!(only.to_record(&[40], XOVE, &all), [40]);
+        assert!(only.to_record(&[40, 41], XOVE, &all).is_empty());
+    }
+
+    #[test]
+    fn neither_xove_nor_the_desktop_can_be_chosen() {
+        let mut all = desk();
+        all.push(process(31, 1, "Xove.exe"));
+        let heard = [0, 1, 11, 11, 20, XOVE, 31, 99];
+        assert_eq!(of_others(&heard, XOVE, Some(1), &all), [11, 20]);
+        assert_eq!(of_others(&[1], XOVE, None, &all), [1]);
+    }
+
+    #[test]
+    fn many_programs_of_one_file_are_one_app_that_plays_when_any_does() {
+        let on = |program, plays| Session { program, plays };
+        let sessions = [
+            on(10, false),
+            on(20, false),
+            on(11, true),
+            on(10, false),
+            on(XOVE, true),
+        ];
+        assert_eq!(
+            by_app(&sessions, XOVE, Some(1), &desk()),
+            [
+                (10, Key::of("chrome.exe"), true),
+                (20, Key::of("discord.exe"), false)
+            ]
         );
     }
 
