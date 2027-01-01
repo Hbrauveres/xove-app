@@ -1,4 +1,4 @@
-//! What a name, an About and an account may hold, checked while they're typed. The API checks them again and has the
+//! What a name, an About, an account and a message may hold, checked while they're typed. The API checks them again and has the
 //! last word: these are its rules (`NameRules`), in the web app's words.
 use unicode_general_category::{GeneralCategory, get_general_category};
 use unicode_segmentation::UnicodeSegmentation;
@@ -9,6 +9,9 @@ pub const ABOUT_MAX: usize = 160;
 pub const HANDLE_MAX: usize = 64;
 /// What a request to join may say.
 const MESSAGE_MAX: usize = 500;
+/// What's written to a room.
+pub const CHAT_MAX: usize = 500;
+pub const CHAT_LINES: usize = 10;
 const NAME_MIN: usize = 2;
 const LINK_MAX: usize = 512;
 /// An emoji can be made of a few. More than this for each character seen, and the API can't keep it.
@@ -29,6 +32,8 @@ pub const ABOUT_ANGLES: &str = "About can't have < or >.";
 pub const ABOUT_UNSEEN: &str =
     "About has characters Xovê can't show. Use letters, numbers, spaces, punctuation or emoji.";
 pub const MESSAGE_LONG: &str = "A message holds up to 500 characters.";
+pub const CHAT_EMPTY: &str = "A message needs some text.";
+pub const CHAT_LINES_MANY: &str = "A message holds up to 10 lines.";
 pub const HANDLE_NEEDED: &str = "Write your name there, up to 64 characters.";
 pub const HANDLE_UNSEEN: &str = "That name has characters Xovê can't show.";
 pub const LINK_HTTPS: &str = "Only https links, up to 512 characters.";
@@ -65,17 +70,49 @@ pub fn tidy_about(text: &str) -> String {
     lines.join("\n").trim().to_owned()
 }
 
-/// Something that shows nothing or turns the text around. One that's newer than this list is left for the API to judge.
-fn has_unseen(text: &str) -> bool {
+/// Shows nothing or turns the text around. One that's newer than this list is left for the API to judge.
+fn is_unseen(c: char) -> bool {
     use GeneralCategory::{Control, Format, LineSeparator, ParagraphSeparator, PrivateUse};
-    text.chars().any(|c| {
-        c != JOINER
-            && (BLANKS.contains(&c)
-                || matches!(
-                    get_general_category(c),
-                    Control | Format | PrivateUse | LineSeparator | ParagraphSeparator
-                ))
-    })
+    c != JOINER
+        && (BLANKS.contains(&c)
+            || matches!(
+                get_general_category(c),
+                Control | Format | PrivateUse | LineSeparator | ParagraphSeparator
+            ))
+}
+
+fn has_unseen(text: &str) -> bool {
+    text.chars().any(is_unseen)
+}
+
+/// Any of the ways to end a line.
+fn ends_line(c: char) -> bool {
+    matches!(c, '\n'..='\r' | '\u{85}' | '\u{2028}' | '\u{2029}')
+}
+
+/// What's written to a room, as the API passes it on, or what's wrong with it. What can't be seen is taken out, at most
+/// one empty line stays between two others, and `<` and `>` are only text.
+pub fn chat(typed: &str) -> Result<String, &'static str> {
+    let stays = |c: &char| *c == '\t' || ends_line(*c) || !is_unseen(*c);
+    let shown: String = typed.chars().filter(stays).collect();
+    let lines: Vec<_> = shown
+        .replace("\r\n", "\n")
+        .split(ends_line)
+        .map(tidy_line)
+        .collect();
+    let mut text = lines.join("\n").trim().to_owned();
+    while text.contains("\n\n\n") {
+        text = text.replace("\n\n\n", "\n\n");
+    }
+    if text.chars().all(|c| c == JOINER || c.is_whitespace()) {
+        Err(CHAT_EMPTY)
+    } else if longer(&text, CHAT_MAX) {
+        Err(MESSAGE_LONG)
+    } else if text.lines().count() > CHAT_LINES {
+        Err(CHAT_LINES_MANY)
+    } else {
+        Ok(text)
+    }
 }
 
 /// What's wrong with the message of a request to join. The API counts it in halves of a wide character, as Java does.
@@ -191,6 +228,39 @@ mod tests {
         assert_eq!(message(&format!("  {}\n", "a".repeat(500))), None);
         assert_eq!(message(&"a".repeat(501)), Some(MESSAGE_LONG));
         assert_eq!(message(&"🎮".repeat(251)), Some(MESSAGE_LONG));
+    }
+
+    #[test]
+    fn what_is_written_to_a_room_is_tidied_as_the_api_does() {
+        for (typed, kept) in [
+            ("  oi  \t gente ", "oi gente"),
+            (" a \r\n b\u{2028}c\u{B}d\n", "a\nb\nc\nd"),
+            ("a\n\n \n\n\n\nb\n\nc", "a\n\nb\n\nc"),
+            ("a\u{200B}b\u{202E}c\u{7}\u{3164}", "abc"),
+            ("a\r\u{200B}\nb", "a\nb"),
+            ("<b> 1 > 0 https://xove.app 👩‍💻", "<b> 1 > 0 https://xove.app 👩‍💻"),
+        ] {
+            assert_eq!(chat(typed).as_deref(), Ok(kept), "{typed:?}");
+        }
+        for nothing in ["", " \n\t ", "\u{200B}", "\u{200D} \u{200D}"] {
+            assert_eq!(chat(nothing), Err(CHAT_EMPTY), "{nothing:?}");
+        }
+    }
+
+    #[test]
+    fn what_is_written_to_a_room_is_counted_as_seen_and_has_ten_lines() {
+        let most = "👩‍💻".repeat(500);
+        assert_eq!(chat(&format!(" {most}\n")).as_deref(), Ok(&*most));
+        assert_eq!(chat(&"a".repeat(501)), Err(MESSAGE_LONG));
+        let heavy = format!("a{}", "\u{301}".repeat(2000));
+        assert_eq!(
+            chat(&heavy),
+            Err(MESSAGE_LONG),
+            "one character, and too much to send"
+        );
+        let lines = ["a"; 10].join("\n");
+        assert_eq!(chat(&format!("\n{lines}\n\n")).as_deref(), Ok(&*lines));
+        assert_eq!(chat(&format!("{lines}\nb")), Err(CHAT_LINES_MANY));
     }
 
     #[test]

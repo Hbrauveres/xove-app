@@ -1,5 +1,6 @@
 //! The API's events, by name: a full picture first, then one per change. The contract is xove-api's docs/events.md.
 use crate::{
+    chat::Heard,
     now::{Access, Me, Seat},
     room::{Change, Code, Kind, Room, known_if_any},
     rooms::MyRoom,
@@ -42,6 +43,8 @@ pub enum Event {
     /// Something to say to me once.
     Tell(Tell),
     Access(Access),
+    /// Someone in the room wrote it. It's told once, and never again.
+    Message(Box<Heard>),
 }
 
 /// What's said once, and is nowhere else.
@@ -197,6 +200,7 @@ pub fn read(name: &str, data: &str) -> Result<Option<Event>, Unreadable> {
                 })
             }));
         }
+        "message.sent" => return Ok(json(data).map(|heard| Event::Message(Box::new(heard)))),
         "access.updated" => return Ok(json(data).map(|s: Status| Event::Access(s.status))),
         "stream.updated" => json(data).map(Change::Stream),
         "stream.ended" => json(data).map(|e: Ended| Change::StreamEnded {
@@ -533,6 +537,27 @@ mod tests {
             let_in: true,
         };
         assert_eq!(*last, answered);
+    }
+
+    #[test]
+    fn a_message_is_read_and_changes_nothing_here() {
+        let mut data = json!({ "room": "SOFA", "message": "M1", "code": "BIA", "name": "Bia", "picture": null,
+                               "text": "a <b>\nc", "at": "2026-12-26T10:00:00Z" });
+        let Ok(Some(Event::Message(theirs))) = read("message.sent", &data.to_string()) else {
+            panic!("not read");
+        };
+        assert_eq!((theirs.text.as_str(), &theirs.mark), ("a <b>\nc", &None));
+        data["mark"] = json!("my-own-mark");
+        let Ok(Some(Event::Message(mine))) = read("message.sent", &data.to_string()) else {
+            panic!("not read");
+        };
+        assert_eq!(mine.mark.as_deref(), Some("my-own-mark"));
+        assert_eq!(
+            told(picture(&before()), "message.sent", &data),
+            picture(&before())
+        );
+        data["text"] = Value::Null;
+        assert_eq!(read("message.sent", &data.to_string()), Ok(None));
     }
 
     #[test]

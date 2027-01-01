@@ -1,6 +1,7 @@
 //! Calls to the API.
 use crate::{
     addresses::{Addresses, is_this_pc},
+    chat::{Receipt, Words},
     cookies::Cookies,
     live::{Done, Mark, Server},
     now::{Me, Seat},
@@ -340,6 +341,15 @@ impl Server for Api {
             Done::Outdated(moved) => Done::Outdated(moved),
         })
     }
+
+    async fn say(&self, room: &str, text: &Words, mark: &str) -> Result<Receipt, Problem> {
+        let body = json!({ "text": text.as_str(), "mark": mark });
+        read(
+            self.post(&format!("/api/rooms/{room}/messages"), Some(body))
+                .await?,
+        )
+        .await
+    }
 }
 
 async fn seat(done: Done<Response>) -> Result<Done<Seat>, Problem> {
@@ -510,6 +520,28 @@ pub(crate) mod tests {
         assert!(asked[0].starts_with("put /api/rooms/sofa/watching "));
         assert!(asked[0].contains(r#""sharercode":"bia""#) && asked[0].contains(r#""kind":"camera""#));
         assert!(asked[1].ends_with("{}"));
+    }
+
+    #[tokio::test]
+    async fn a_message_goes_with_its_mark_and_gets_its_code() {
+        let (api, asked) = api(vec![
+            ("200 OK", r#"{"message":"7QK2M4XP","at":"2027-01-01T10:00:00Z"}"#),
+            (
+                "429 Too Many Requests\r\nRetry-After: 4",
+                r#"{"detail":"Too many messages.","retryAt":"2027-01-01T10:00:04Z"}"#,
+            ),
+        ])
+        .await;
+        let text = Words::new("oi\n<b>".into());
+        let receipt = api.say("SOFA", &text, "my-own-mark").await.unwrap();
+        assert_eq!(receipt.message, "7QK2M4XP");
+        let wait = Some(Duration::from_secs(4));
+        let too_many = Err(Problem::TooMany(wait));
+        assert_eq!(api.say("SOFA", &text, "my-own-mark").await, too_many);
+        for asked in asked.await.unwrap() {
+            assert!(asked.starts_with("post /api/rooms/sofa/messages "));
+            assert!(asked.contains(r#""text":"oi\n<b>""#) && asked.contains(r#""mark":"my-own-mark""#));
+        }
     }
 
     #[tokio::test]

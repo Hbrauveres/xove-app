@@ -1,13 +1,14 @@
 //! What Xovê does, with no window and no Windows code: the API, events and the room.
 //!
 //! [`live::start`] follows the API and keeps one [`now::Now`]: who I am, my rooms, the one I went into, and whether the
-//! connection is good. [`sign_in::start`] signs in through the browser. Screens read it and hear when it changes; nothing is asked on a timer.
+//! connection is good. What the room writes is beside it, in a [`chat::Chat`]. [`sign_in::start`] signs in through the browser. Screens read it and hear when it changes; nothing is asked on a timer.
 #![forbid(unsafe_code)]
 pub mod addresses;
 pub mod again;
 pub mod api;
 pub mod apps;
 pub mod camera;
+pub mod chat;
 pub mod coming_in;
 pub mod cookies;
 pub mod crop;

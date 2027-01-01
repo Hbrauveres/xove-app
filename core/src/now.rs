@@ -275,6 +275,8 @@ impl Now {
                 }
             }
             Event::Seat { room, seat, .. } => self.stand(&room, seat),
+            // The chat keeps it: nothing else shows it.
+            Event::Message(_) => {}
             Event::MyRoom(room) => match self.rooms.iter_mut().find(|mine| mine.code == room.code) {
                 Some(mine) => *mine = room,
                 None => self.rooms.push(room),

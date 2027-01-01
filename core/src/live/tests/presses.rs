@@ -713,6 +713,9 @@ impl Server for Seats {
             Done::Outdated(moved) => Done::Outdated(moved),
         })
     }
+    async fn say(&self, _: &str, _: &Words, _: &str) -> Result<Receipt, Problem> {
+        unreachable!("nobody writes here")
+    }
     async fn confirm(&self) -> Result<(), Problem> {
         Ok(())
     }
