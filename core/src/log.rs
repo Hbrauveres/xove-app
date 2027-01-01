@@ -859,7 +859,14 @@ mod tests {
 
     /// What may never be in the log. Each goes into every way in, in the words that an error would have around it.
     const PRIVATE: [&str; 16] = [
-        "eyJhbGciOiJIUzI1NiJ9.eyJzdWIiOiJBTkEifQ.c2lnbmF0dXJl",
+        // Made up, and in pieces so that no scanner takes it for a real one.
+        concat!(
+            "eyJ",
+            "hbGciOiJIUzI1NiJ9.",
+            "eyJ",
+            "zdWIiOiJBTkEifQ.",
+            "c2lnbmF0dXJl"
+        ),
         "wss://calls.example.com/rtc?access_token=abc123",
         "192.168.0.17:7880",
         "Ana Souza",
