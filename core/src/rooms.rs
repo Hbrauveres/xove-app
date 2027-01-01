@@ -3,7 +3,7 @@ use crate::{
     api::{Api, PATIENCE, Problem, answered, read},
     crop::Crop,
     profile::FileKind,
-    room::Code,
+    room::{Code, Kind, known},
     rules,
     voice::Voices,
 };
@@ -64,11 +64,29 @@ pub struct Member {
     pub since: Timestamp,
 }
 
+/// Someone who is in a room now, as its members see it from outside.
+#[derive(Clone, Debug, PartialEq, Eq, Deserialize)]
+pub struct Face {
+    pub code: Code,
+    pub name: String,
+    pub picture: Option<String>,
+}
+
+/// A screen or a camera that's live in a room, and whose it is: one of those who are in it.
+#[derive(Clone, Debug, PartialEq, Eq, Deserialize)]
+pub struct Share {
+    pub code: Code,
+    pub kind: Kind,
+}
+
 /// What changes in a room. What isn't said stays.
 #[derive(Clone, Debug, Default, PartialEq, Eq, Serialize)]
 pub struct Change {
     #[serde(skip_serializing_if = "Option::is_none")]
     pub name: Option<String>,
+    /// An empty one takes it away.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub description: Option<String>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub asking: Option<bool>,
     /// An API that doesn't know it leaves it as it is.
@@ -82,6 +100,9 @@ pub struct MyRoom {
     pub code: Code,
     pub name: String,
     pub picture: Option<String>,
+    /// What its owner says it's for, in one line.
+    #[serde(default)]
+    pub description: Option<String>,
     #[serde(default)]
     pub role: Role,
     /// I marked it. Nobody else knows.
@@ -98,6 +119,12 @@ pub struct MyRoom {
     pub people: u32,
     #[serde(default)]
     pub live: bool,
+    /// Who they are, the first to arrive first. An older API says only how many.
+    #[serde(default, deserialize_with = "known")]
+    pub here: Vec<Face>,
+    /// What each one shares, the oldest first.
+    #[serde(default, deserialize_with = "known")]
+    pub streams: Vec<Share>,
     /// It grows with anything that's seen of it from outside. It starts again with the API.
     #[serde(default)]
     pub version: u64,
@@ -268,6 +295,7 @@ mod tests {
         };
         assert_eq!(api.create_room("Sofa", true).await.unwrap().role, Role::Owner);
         let change = Change {
+            description: Some("Races".into()),
             asking: Some(false),
             voice: Some(Voices::Everyone),
             ..Change::default()
@@ -288,7 +316,10 @@ mod tests {
         let asked = asked.await.unwrap();
         let expected = [
             ["post /api/rooms ", r#"{"asking":true,"name":"sofa"}"#],
-            ["put /api/rooms/sofa ", r#"{"asking":false,"voice":"everyone"}"#],
+            [
+                "put /api/rooms/sofa ",
+                r#"{"description":"races","asking":false,"voice":"everyone"}"#,
+            ],
             ["put /api/rooms/sofa/favorite ", r#"{"on":true}"#],
             ["put /api/rooms/sofa/picture ", "multipart/form-data"],
             ["delete /api/rooms/sofa/picture ", ""],

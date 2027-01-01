@@ -341,6 +341,70 @@ fn many_faces_and_long_names_never_meet_on_a_card() {
     }
 }
 
+fn face(name: &str) -> RoomFace {
+    RoomFace {
+        code: name.into(),
+        name: name.into(),
+        ..Default::default()
+    }
+}
+
+#[test]
+fn pointing_at_a_face_says_whose_it_is() {
+    let words = "A line as long as what a room is for can be, which a narrow card has no place to show whole";
+    let open = Open::with(vec![RailRoom {
+        faces: ModelRc::new(VecModel::from(vec![face("Ana"), face("Bia")])),
+        about: words.into(),
+        ..room(LONG, 6, true)
+    }]);
+    let card = sides(&open.piece(&format!("Open {LONG}")));
+    let of_the_card = |one: &ElementHandle| {
+        let at = sides(one);
+        at[0] >= card[0] && at[2] <= card[2] && at[1] >= card[1] && at[3] <= card[3]
+    };
+    let faces: Vec<_> = open
+        .kind("Initials")
+        .into_iter()
+        .filter(of_the_card)
+        .map(|one| sides(&one))
+        .collect();
+    assert_eq!(faces.len(), 2);
+    let says = |x: f32, y: f32| {
+        let position = LogicalPosition::new(x, y);
+        open.send(WindowEvent::PointerMoved { position });
+        open.settle();
+        open.window.get_hinted().to_string()
+    };
+    for (at, name) in faces.iter().zip(["Ana", "Bia"]) {
+        // Not the edge that the next one is over.
+        assert_eq!(says(at[0] + 4.0, (at[1] + at[3]) / 2.0), name);
+    }
+    assert_eq!(says(card[0] + 200.0, card[1] + 40.0), "", "its streams");
+}
+
+#[test]
+fn a_face_that_comes_pushes_the_others_little_by_little() {
+    let faces = Rc::new(VecModel::from(vec![face("Ana"), face("Bia")]));
+    let open = Open::with(vec![RailRoom {
+        faces: ModelRc::from(faces.clone()),
+        ..room("Sofa", 2, false)
+    }]);
+    let card = sides(&open.piece("Open Sofa"));
+    let first = || {
+        let all = open.kind("Initials").into_iter().map(|one| sides(&one));
+        all.filter(|at| at[0] > card[0] && at[2] < card[2] && at[1] > card[1] && at[3] < card[3])
+            .map(|at| at[0])
+            .fold(card[2], f32::min)
+    };
+    let before = first();
+    set_motion_preference(MotionPreference::NoPreference);
+    faces.push(face("Leo"));
+    mock_elapsed_time(Duration::from_millis(1));
+    assert!((first() - before).abs() < 4.0, "{before} to {}", first());
+    open.settle();
+    assert!(first() < before - 10.0, "{before} to {}", first());
+}
+
 #[test]
 fn the_keyboard_goes_on_to_the_next_one_who_asks_after_an_answer() {
     let open = Open::with(vec![room("Sofa", 0, false)]);

@@ -284,9 +284,12 @@ impl Now {
                 people,
                 live,
                 version,
+                here,
+                streams,
             } => {
                 if let Some(mine) = self.rooms.iter_mut().find(|mine| mine.code == code) {
                     (mine.people, mine.live, mine.version) = (people, live, version);
+                    (mine.here, mine.streams) = (here, streams);
                 }
             }
             Event::Members => self.members_news += 1,

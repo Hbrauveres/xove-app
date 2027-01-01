@@ -21,17 +21,21 @@ export global RoomSettings {
     in-out property <SettingsPage> page;
     // As saved, and as written.
     in-out property <string> saved-name;
+    in-out property <string> saved-description;
     in-out property <bool> saved-asking;
     // Of the three: everyone, who streams, nobody.
     in-out property <int> saved-voice;
     in-out property <string> name;
+    in-out property <string> description;
     in-out property <bool> asking;
     in-out property <int> voice;
-    out property <bool> changed-it: self.name != self.saved-name || self.asking != self.saved-asking || self.voice != self.saved-voice;
+    out property <bool> changed-it: self.name != self.saved-name || self.description != self.saved-description || self.asking != self.saved-asking || self.voice != self.saved-voice;
     in-out property <bool> saving;
     in-out property <string> failed;
-    // What's wrong with the name while it's written, or nothing.
+    // What's wrong with each while it's written, or nothing.
     pure callback name-wrong(name: string) -> string;
+    pure callback description-wrong(description: string) -> string;
+    out property <bool> wrong: self.name-wrong(self.name) != "" || self.description-wrong(self.description) != "";
     callback save();
     in property <[Member]> members;
     // The room I asked to leave, or to delete: its end is no surprise.
@@ -157,9 +161,19 @@ component General inherits VerticalLayout {
             }
             VerticalLayout {
                 alignment: center;
-                Field { name: @tr("The room's name"); text <=> RoomSettings.name; off: RoomSettings.saving; accepted => { if RoomSettings.changed-it && root.wrong == "" { RoomSettings.save(); } } }
+                Field { name: @tr("The room's name"); text <=> RoomSettings.name; off: RoomSettings.saving; accepted => { if RoomSettings.changed-it && !RoomSettings.wrong { RoomSettings.save(); } } }
                 Problem { text: root.wrong != "" ? root.wrong : RoomSettings.failed; }
             }
+        }
+    }
+    Row {
+        name: @tr("Description");
+        under: @tr("Shown with the room on Home.");
+        VerticalLayout {
+            padding-top: Space.normal;
+            padding-bottom: Space.normal;
+            Field { name: @tr("The room's description"); empty-text: @tr("A line about the room"); text <=> RoomSettings.description; off: RoomSettings.saving; accepted => { if RoomSettings.changed-it && !RoomSettings.wrong { RoomSettings.save(); } } }
+            Problem { text: RoomSettings.description-wrong(RoomSettings.description); }
         }
     }
     Row {
@@ -360,6 +374,7 @@ export component RoomSettingsPage inherits Rectangle {
                             off: RoomSettings.saving;
                             clicked => {
                                 RoomSettings.name = RoomSettings.saved-name;
+                                RoomSettings.description = RoomSettings.saved-description;
                                 RoomSettings.asking = RoomSettings.saved-asking;
                                 RoomSettings.voice = RoomSettings.saved-voice;
                                 RoomSettings.failed = "";
@@ -368,7 +383,7 @@ export component RoomSettingsPage inherits Rectangle {
                     }
                     VerticalLayout {
                         alignment: center;
-                        Button { text: @tr("Save"); doing: @tr("Saving"); busy: RoomSettings.saving; kind: ButtonKind.main; off: RoomSettings.saving || RoomSettings.name-wrong(RoomSettings.name) != ""; clicked => { if to-save.on { RoomSettings.save(); } } }
+                        Button { text: @tr("Save"); doing: @tr("Saving"); busy: RoomSettings.saving; kind: ButtonKind.main; off: RoomSettings.saving || RoomSettings.wrong; clicked => { if to-save.on { RoomSettings.save(); } } }
                     }
                 }
             }

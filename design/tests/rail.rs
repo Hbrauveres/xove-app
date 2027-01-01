@@ -481,6 +481,54 @@ fn one_stream_more_than_fit_darkens_nobody_elses() {
 }
 
 #[test]
+fn the_streams_of_a_card_make_room_and_show_little_by_little_when_one_ends() {
+    let stream = |of: &str| RoomStream {
+        of: of.into(),
+        name: of.into(),
+        ..Default::default()
+    };
+    let streams = std::rc::Rc::new(VecModel::from(vec![stream("Bia")]));
+    let open = Open::with(vec![RailRoom {
+        live: true,
+        people: 3,
+        streams: ModelRc::from(streams.clone()),
+        ..room("Games")
+    }]);
+    set_motion_preference(MotionPreference::NoPreference);
+    let first = || {
+        let tile = ElementHandle::find_by_element_type_name(&open.window, "StreamTile")
+            .next()
+            .unwrap();
+        (tile.size().width, tile.computed_opacity())
+    };
+    let (whole, _) = first();
+    let squares = Squares::get(&open.window);
+    squares.set_goes(GoesLive {
+        code: "GAMES".into(),
+        stream: 1,
+        on: false,
+    });
+    streams.push(stream("Leo"));
+    first();
+    mock_elapsed_time(Duration::from_millis(300));
+    let (between, _) = first();
+    assert!(
+        between < whole - 10.0 && between > whole / 2.0 + 10.0,
+        "{between} of {whole}"
+    );
+    open.settle();
+    assert!(first().0 < whole / 2.0);
+    squares.set_goes(GoesLive::default());
+    open.settle();
+    assert_eq!(first().1, 1.0);
+    streams.remove(1);
+    let (wide, seen) = first();
+    assert!(wide == whole && seen < 0.2, "{wide} and {seen}");
+    open.settle();
+    assert_eq!(first(), (whole, 1.0));
+}
+
+#[test]
 fn a_card_that_comes_during_the_ring_says_where_it_is() {
     let games = RailRoom {
         live: true,

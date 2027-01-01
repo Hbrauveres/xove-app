@@ -3,6 +3,7 @@
 import { App } from "app.slint";
 import { FaceSize, Initials } from "faces.slint";
 import { CodeMark, CreateMark, LiveSign } from "home-marks.slint";
+import { Hint } from "hint.slint";
 import { Icon } from "icon.slint";
 import { Icons } from "icons.slint";
 import { UnderLight } from "light.slint";
@@ -64,31 +65,60 @@ component Faces inherits HorizontalLayout {
     in property <[RoomFace]> faces;
     in property <int> people;
     in property <int> most;
+    // The mouse is on them, this far from where they begin.
+    in property <bool> near;
+    in property <length> at-x;
+    in property <bool> pressed;
     private property <float> part: App.part;
     private property <int> shown: min(root.faces.length, root.most);
+    private property <int> more: root.shown > 0 ? max(0, root.people - root.shown) : 0;
     alignment: end;
     spacing: -Sizes.home-face-over * root.part;
-    for face[index] in root.faces: Rectangle {
-        private property <bool> fits: index < root.most;
-        visible: self.fits;
-        // One that isn't there takes back what being over the last one gives.
-        width: (self.fits ? Sizes.home-face-edge : Sizes.home-face-over) * root.part;
+    // One that isn't there takes back what being over the last one gives.
+    pure function wide(seen: float) -> length {
+        (Sizes.home-face-over + seen * (Sizes.home-face-edge - Sizes.home-face-over)) * root.part
+    }
+    for face[index] in root.faces: one := Rectangle {
+        // They come and go little by little, and the others make room.
+        private property <float> comes: 0;
+        animate comes { duration: Motion.glide; easing: ease-out; }
+        init => { self.comes = 1; }
+        private property <float> stays: index < root.most && !face.leaves ? 1 : 0;
+        animate stays { duration: face.leaves ? Motion.leave : Motion.glide; easing: ease-out; }
+        private property <float> seen: self.comes * self.stays;
+        private property <bool> last: index == root.shown - 1 && root.more == 0;
+        visible: self.seen > 0;
+        opacity: self.seen;
+        width: root.wide(self.seen);
         Rectangle {
             width: Sizes.home-face-edge * root.part;
             height: self.width;
             border-radius: self.width / 2;
             background: Colours.panel;
             Initials { size: FaceSize.tiny; part: root.part; initials: face.initials; picture: face.picture; }
+            Hint {
+                name: face.name;
+                // The next one is over its edge.
+                near: root.near && one.seen > 0 && root.at-x >= one.x && root.at-x < one.x + one.width - (one.last ? 0px : Sizes.home-face-over * root.part);
+                pressed: root.pressed;
+            }
         }
     }
-    if root.shown > 0 && root.people > root.shown: Rectangle {
-        width: Sizes.home-face-edge * root.part;
+    Rectangle {
+        private property <float> seen: root.more > 0 ? 1 : 0;
+        animate seen { duration: Motion.glide; easing: ease-out; }
+        visible: self.seen > 0;
+        opacity: self.seen;
+        width: root.faces.length == 0 ? 0px : root.wide(self.seen);
         Rectangle {
-            width: Sizes.face-tiny * root.part;
-            height: self.width;
-            border-radius: self.width / 2;
-            background: Colours.raised;
-            Words { text: "+" + (root.people - root.shown); style: Type.sized(Type.face-tiny, root.part); color: Colours.text-mid; }
+            width: Sizes.home-face-edge * root.part;
+            Rectangle {
+                width: Sizes.face-tiny * root.part;
+                height: self.width;
+                border-radius: self.width / 2;
+                background: Colours.raised;
+                Words { text: "+" + max(1, root.more); style: Type.sized(Type.face-tiny, root.part); color: Colours.text-mid; }
+            }
         }
     }
 }
@@ -189,6 +219,9 @@ component RoomCard inherits Rectangle {
     pure function tall-of(index: int) -> length {
         root.many == 4 || (root.many == 3 && index > 0) ? root.half-tall : root.preview - Sizes.line
     }
+    // One that ends leaves its place at once, and the others show little by little in theirs.
+    private property <float> settled: root.many;
+    animate settled { duration: Motion.arrive; }
     private property <length> line: (root.offline ? Sizes.home-offline-line : Sizes.home-line) * root.part;
 
     border-radius: Sizes.card-corner * root.part;
@@ -198,7 +231,7 @@ component RoomCard inherits Rectangle {
     animate background, border-color { duration: Motion.touch; }
     accessible-role: button;
     accessible-label: root.in-it ? @tr("Return to {}", root.room.name) : @tr("Open {}", root.room.name);
-    accessible-description: (root.room.live ? @tr("Someone is live. ") : "") + root.who;
+    accessible-description: (root.room.live ? @tr("Someone is live. ") : "") + root.who + (root.room.about != "" ? ". " + root.room.about : "");
     accessible-action-default => { press.act(); }
 
     // How many are in it, and the others when I'm one of them.
@@ -207,6 +240,13 @@ component RoomCard inherits Rectangle {
         : root.others <= 0 ? @tr("Only you are here") : root.others == 1 ? @tr("You and 1 other are here") : @tr("You and {} others are here", root.others);
     // The faces say who's here. Without them, words do.
     private property <string> under: root.room.about != "" ? root.room.about : root.room.faces.length > 0 || root.offline ? "" : root.who;
+
+    // What the mouse is on in its line: the faces, its name or what it's for.
+    private property <length> faces-from: faces.absolute-position.x - root.absolute-position.x;
+    private property <bool> on-line: press.pointed && press.mouse-y >= root.height - root.line;
+    private property <bool> on-faces: root.on-line && press.mouse-x >= root.faces-from && press.mouse-x < root.faces-from + faces.width
+        && abs(press.mouse-y - (root.height - root.line / 2)) <= faces.height / 2;
+    private property <bool> on-about: root.on-line && !root.on-faces && root.under != "" && press.mouse-y >= root.height - root.line / 2;
 
     press := Press {
         corner: root.border-radius;
@@ -232,6 +272,7 @@ component RoomCard inherits Rectangle {
             near: press.pointed && press.mouse-x >= root.across-of(index) && press.mouse-x < root.across-of(index) + root.wide-of()
                 && press.mouse-y >= root.down-of(index) && press.mouse-y < root.down-of(index) + root.tall-of(index);
             visible: index < Sizes.home-streams && !(root.waits && (root.new-one < 0 || root.new-one == index));
+            opacity: 1 - clamp(root.settled - root.many, 0, 1);
             x: root.across-of(index);
             y: root.down-of(index);
             width: root.wide-of();
@@ -255,19 +296,26 @@ component RoomCard inherits Rectangle {
                 style: Type.sized(Type.home-name, root.part);
                 ink: root.offline && !root.lit ? Colours.text-muted : Colours.text;
                 // Over its streams, theirs are said.
-                near: press.ringed || (press.pointed && press.mouse-y >= root.height - root.line);
+                near: press.ringed || (root.on-line && !root.on-faces && !root.on-about);
             }
-            if root.under != "": Words {
+            if root.under != "": LongName {
                 text: root.under;
                 style: Type.sized(Type.field, root.part);
-                color: Colours.text-muted;
-                horizontal-alignment: left;
-                overflow: elide;
+                ink: Colours.text-muted;
+                whole-place: true;
+                near: root.on-about;
             }
         }
         VerticalLayout {
             alignment: center;
-            Faces { faces: root.room.faces; people: root.room.people; most: root.narrow ? Sizes.home-faces-few : Sizes.home-faces; }
+            faces := Faces {
+                faces: root.room.faces;
+                people: root.room.people;
+                most: root.narrow ? Sizes.home-faces-few : Sizes.home-faces;
+                near: root.on-faces;
+                at-x: press.mouse-x - root.faces-from;
+                pressed: press.pressed;
+            }
         }
     }
     if root.plays && root.place == HomePart.live: Image {
