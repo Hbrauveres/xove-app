@@ -26,7 +26,7 @@ export component SendControl inherits RoundButton {
         gap: root.menu-gap;
         wide: RoomSizes.send-menu * App.part;
         entries: Sharing.live ? [
-            { id: "share", text: @tr("Change what you share…"), icon: Icons.share-screen },
+            { id: "share", text: @tr("Change source"), icon: Icons.share-screen },
             { id: "stop", text: @tr("Stop sharing"), icon: Icons.stop },
             { id: "camera", text: MyCamera.name, icon: Icons.camera, off: MyCamera.off },
         ] : [

@@ -606,7 +606,7 @@ fn folded_i_am_among_the_others_and_one_button_has_my_screen_and_my_camera() {
     opens("Stop sharing");
     opens("Turn off camera");
     assert_eq!((stopped.get(), times.get()), (2, 2));
-    opens("Change what you share…");
+    opens("Change source");
     assert_eq!(times.get(), 3);
     watching.invoke_set_folded(false);
     settle();

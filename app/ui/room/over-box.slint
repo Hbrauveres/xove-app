@@ -119,7 +119,7 @@ export component OverBox inherits Rectangle {
 
     // What the menu has, by what's missing beside it.
     private property <Entry> of-room: { id: "hear", text: Voice.silent ? @tr("Hear the room") : @tr("Mute the room"), icon: Voice.silent ? Icons.headphones-off : Icons.headphones };
-    private property <Entry> of-share: Sharing.live ? { id: "share", text: @tr("Change what you share…"), icon: Icons.share-screen } : { id: "share", text: @tr("Share my screen"), icon: Icons.share-screen, off: Sharing.off };
+    private property <Entry> of-share: Sharing.live ? { id: "share", text: @tr("Change source"), icon: Icons.share-screen } : { id: "share", text: @tr("Share my screen"), icon: Icons.share-screen, off: Sharing.off };
     private property <Entry> of-stop: { id: "stop", text: @tr("Stop sharing"), icon: Icons.stop };
     private property <Entry> of-camera: { id: "camera", text: MyCamera.name, icon: Icons.camera, off: MyCamera.off };
     private property <Entry> of-mics: { id: "microphones", text: @tr("Microphone"), icon: Icons.mic, note: Voice.used, opens: true, line: root.level == 0 };

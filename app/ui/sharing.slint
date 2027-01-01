@@ -903,8 +903,9 @@ export component ShareControl inherits RoundButton {
         name: @tr("Your share");
         opens-at: root.opens-at;
         gap: root.menu-gap;
+        wide: RoomSizes.send-menu * App.part;
         entries: [
-            { id: "change", text: @tr("Change what you share…"), icon: Icons.share-screen },
+            { id: "change", text: @tr("Change source"), icon: Icons.share-screen },
             { id: "stop", text: @tr("Stop sharing"), icon: Icons.stop, bad: true, line: true },
         ];
         chosen(id) => {
