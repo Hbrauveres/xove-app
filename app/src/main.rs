@@ -34,6 +34,7 @@ mod e2e_smooth;
 mod e2e_stage;
 #[cfg(test)]
 mod e2e_watchers;
+mod earlier;
 mod frame;
 mod gate;
 mod invites;
@@ -321,6 +322,7 @@ fn app(
     room_settings::connect(&window, work.handle(), &api, &core, &toasts);
     card::connect(&window, work.handle(), &api, core.now(), &toasts);
     asks::connect(&window, work.handle(), &api, &core, &toasts);
+    earlier::connect(&window, work.handle(), &api, &core);
     invites::connect(&window, work.handle(), &api, &core, &toasts);
     gate::connect(&window, work.handle(), &api, &core, &toasts);
     let (lend, joined) = tokio::sync::watch::channel(None);

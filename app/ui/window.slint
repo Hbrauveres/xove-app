@@ -76,6 +76,15 @@ export component AppWindow inherits Window {
     callback let-in(id: string);
     callback decline(id: string);
     in property <[HomeEvent]> home-earlier;
+    // What happened isn't known yet.
+    in property <bool> home-earlier-loading;
+    // Counts the answers about it: how much is left in sight is said after each.
+    in property <int> home-earlier-answers;
+    callback home-near-end(near: bool);
+    // Home is the page that shows.
+    out property <bool> home-shows: root.showing == Showing.app && root.at-home;
+    callback home-comes-or-goes();
+    changed home-shows => { root.home-comes-or-goes(); }
     // The room whose page shows, and its code. Empty on Home, whatever room I'm in.
     in-out property <string> open;
     in property <RailRoom> open-room;
@@ -505,6 +514,9 @@ export component AppWindow inherits Window {
                             asks: root.home-asks;
                             asks-failed: root.home-asks-failed;
                             earlier: root.home-earlier;
+                            earlier-loading: root.home-earlier-loading;
+                            private property <{ near: bool, answers: int }> left: { near: self.near-end, answers: root.home-earlier-answers };
+                            changed left => { root.home-near-end(self.left.near); }
                             in-room: root.seated ? root.in-room : "";
                             problem: root.offline;
                             enter(code) => { root.go(code, SettingsPage.none); }

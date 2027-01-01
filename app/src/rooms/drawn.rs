@@ -52,26 +52,57 @@ fn asked(what: &[&str]) -> bool {
     only.is_empty() || only.split(',').any(|one| what.contains(&one))
 }
 
-/// One who asks, and two things that happened.
+/// One who asks, and what happened, as in the design.
 pub(crate) fn activity(window: &AppWindow) {
     window.set_home_asks(ModelRc::new(VecModel::from(vec![HomeAsk {
         id: "1".into(),
         name: "Marina".into(),
-        initials: "MA".into(),
+        initials: initials("Marina").into(),
         room: "Sofá".into(),
         ..Default::default()
     }])));
-    let happened = |name: &str, what: &str, when: &str| HomeEvent {
+    let happened = |name: &str, live: bool, room: &str, when: &str| HomeEvent {
+        id: format!("{name} {when}").into(),
         name: name.into(),
-        what: what.into(),
+        live,
+        room: room.into(),
         when: when.into(),
         initials: initials(name).into(),
         ..Default::default()
     };
     window.set_home_earlier(ModelRc::new(VecModel::from(vec![
-        happened("Nina", "was live in Racing", "2 hours ago"),
-        happened("Davi", "joined Friday games", "Yesterday"),
+        happened("Nina", true, "Racing", "2 hours ago"),
+        happened("Lia", true, "Movies", "Yesterday"),
+        happened("Davi", false, "Friday games", "Yesterday"),
+        happened("Bia", true, "Sofá", "Friday"),
     ])));
+}
+
+/// What happened, for the pictures of Home that show more or less of it: many, some with the longest names, or nothing.
+fn happened_for(window: &AppWindow, name: &str) {
+    activity(window);
+    window.set_home_earlier_loading(name == "earlier-loading");
+    if !name.starts_with("earlier") {
+        return;
+    }
+    let all = window.get_home_earlier();
+    window.set_home_asks(ModelRc::default());
+    window.set_home_earlier(ModelRc::default());
+    if name == "earlier" || name == "earlier-end" {
+        let many = (0..30).map(|at| {
+            let mut one = all.row_data(at % all.row_count()).unwrap();
+            one.id = at.to_string().into();
+            match at {
+                1 => one.name = LONG.into(),
+                2 => one.room = LONG.into(),
+                3 => (one.name, one.room) = (LONG.into(), LONG.into()),
+                _ => {}
+            }
+            one.initials = initials(&one.name).into();
+            one
+        });
+        window.set_home_earlier(ModelRc::new(VecModel::from_iter(many)));
+    }
 }
 
 fn staged() -> Staged {
@@ -339,6 +370,10 @@ fn pictures_of_rooms() {
                 "one",
                 "three",
                 "no-stills",
+                "earlier",
+                "earlier-end",
+                "earlier-loading",
+                "earlier-none",
                 "four",
                 "room",
                 "other",
@@ -425,6 +460,7 @@ fn pictures_of_rooms() {
                     _ if name.starts_with("asks") => "Sofá".into(),
                     _ => "".into(),
                 });
+                happened_for(window, name);
                 settings_for(window, name);
                 gate_for(window, name);
                 window.set_can_go_back(name == "room");
@@ -439,7 +475,8 @@ fn pictures_of_rooms() {
                     "end" => -9000.0,
                     _ => 0.0,
                 };
-                for x in [40.0, 600.0] {
+                let happened = if name == "earlier-end" { -9000.0 } else { 0.0 };
+                for (x, down) in [(40.0, down), (600.0, down), (wide - 100.0, happened)] {
                     for delta_y in [9000.0, down] {
                         window.window().dispatch_event(WindowEvent::PointerScrolled {
                             position: slint::LogicalPosition::new(x, 330.0),

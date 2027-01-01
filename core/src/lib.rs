@@ -11,6 +11,7 @@ pub mod camera;
 pub mod coming_in;
 pub mod cookies;
 pub mod crop;
+pub mod earlier;
 pub mod event;
 pub mod hearing;
 pub mod live;
