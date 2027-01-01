@@ -90,11 +90,13 @@ export component AppWindow inherits Window {
     callback exit-mine();
     private property <bool> follows: root.showing == Showing.app && root.seated && root.in-room != "" && root.mine.code == root.in-room && !(root.room-shows && root.open == root.in-room);
     private property <bool> invites-next;
+    // On the page of the room I'm in. It's another one when I was asked about what isn't saved, and may stay.
+    out property <bool> at-mine: root.room-shows && root.open == root.in-room;
+    public function invite-people() { root.invites-next = root.at-mine; }
     function of-mine(id: string) {
         if id == "invite" {
             root.back-to-the-room();
-            // Unless it was asked about what isn't saved, and I may stay.
-            root.invites-next = root.room-shows && root.open == root.in-room;
+            root.invite-people();
         } else {
             root.go(root.in-room, root.mine-may-settings ? SettingsPage.general : SettingsPage.invites);
         }

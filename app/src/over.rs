@@ -2,7 +2,7 @@
 //! for the picture and its row: nothing of it has to move or change size while they do. It's made while there's
 //! something to watch, hidden, so it's ready when it has to show.
 use crate::{
-    App, OverWindow, Pip, frame,
+    App, Floating, OverWindow, Pip, frame,
     place::{Rect, Screen},
 };
 use slint::{
@@ -25,6 +25,9 @@ pub use pane::is_another_in_use;
 
 /// How often it's looked at where the mouse is: over what isn't drawn it belongs to the program under it.
 const LOOKS: Duration = Duration::from_millis(30);
+/// An open menu goes this many looks after the mouse left all of it: a press out there is the other program's, and never
+/// heard here.
+const MENU_STAYS: u32 = 27;
 /// And, in looks, how often whether the screens are still the same.
 const SCREENS: u32 = 33;
 const FADES: Duration = Duration::from_millis(200);
@@ -63,6 +66,8 @@ pub struct Over {
     left_out: Cell<bool>,
     looks: Timer,
     looked: Cell<u32>,
+    /// For how many looks the mouse isn't on anything while a menu is open.
+    left: Cell<u32>,
     fades: Timer,
     /// I share a whole screen now.
     shares: Box<dyn Fn() -> bool>,
@@ -135,6 +140,7 @@ impl Over {
             left_out: Cell::default(),
             looks: Timer::default(),
             looked: Cell::default(),
+            left: Cell::default(),
             fades: Timer::default(),
             shares: Box::new(shares),
             tells: Box::new(tells),
@@ -248,6 +254,7 @@ impl Over {
             .find(|screen| Some([screen.whole.x, screen.whole.y]) == home);
         self.put_on(*there.unwrap_or(&xove));
         self.shown.set(true);
+        self.closes_menus();
         self.stays_out();
         self.draws_first();
         let (weak, looks) = (Rc::downgrade(self), &self.looks);
@@ -297,6 +304,7 @@ impl Over {
         self.looks.stop();
         self.shown.set(false);
         self.waits.set(false);
+        self.closes_menus();
         self.pip().set_waits(false);
         if let Some(pane) = self.pane.get() {
             pane.cover(true);
@@ -346,12 +354,35 @@ impl Over {
             && let (Some(mouse), Some(screen)) = (pane::mouse(), self.on.get())
         {
             let [x, y] = local(mouse.map(|side| side as f32), &screen);
-            pane.lets_the_mouse_past(!self.window.invoke_takes(x, y));
+            let takes = self.window.invoke_takes(x, y);
+            pane.lets_the_mouse_past(!takes);
+            self.menu_waits(takes);
             self.goes_along(mouse);
         }
         self.looked.set(self.looked.get().wrapping_add(1));
         if self.looked.get().is_multiple_of(SCREENS) {
             self.follows_the_screens();
+        }
+    }
+
+    /// A look, with the mouse on something of it or not.
+    pub fn menu_waits(&self, is_on_it: bool) {
+        let left = if is_on_it || !Floating::get(&self.window).get_menu_open() {
+            0
+        } else {
+            self.left.get() + 1
+        };
+        self.left.set(left);
+        if left >= MENU_STAYS {
+            self.left.set(0);
+            self.closes_menus();
+        }
+    }
+
+    fn closes_menus(&self) {
+        let floating = Floating::get(&self.window);
+        if floating.get_menu_open() {
+            floating.set_close_menu(floating.get_close_menu() + 1);
         }
     }
 

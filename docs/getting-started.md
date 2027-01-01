@@ -142,7 +142,7 @@ export XOVE_VIDEOS='C:\Users\you\Videos\xove' WSLENV=XOVE_PICTURES:XOVE_VIDEOS
 
 The states that begin with `voice`, my controls and who speaks, need no videos.
 
-The states that begin with `away-`, `goes-` and `exits-` have the small picture over other programs. Its window isn't shown then: what it would draw is laid over the room's picture.
+The states that begin with `away-`, `goes-`, `exits-` and `over-` have the small picture over other programs. Its window isn't shown then: what it would draw is laid over the room's picture.
 
 To try the room by hand with the same videos, run `demo_of_the_room` in place of `pictures_of_the_room`. A small window beside it has someone start or stop.
 

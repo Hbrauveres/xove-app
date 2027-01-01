@@ -18,15 +18,15 @@ use slint::{
 use std::{cell::RefCell, rc::Rc, time::Duration};
 use xove_core::{room::Kind, view::Which};
 
-const ALL: &str = "BIA screen,BIA camera,LEO camera,RAFA screen";
-const PEOPLE: [&str; 3] = ["BIA", "LEO", "RAFA"];
+pub(crate) const ALL: &str = "BIA screen,BIA camera,LEO camera,RAFA screen";
+pub(crate) const PEOPLE: [&str; 3] = ["BIA", "LEO", "RAFA"];
 const LEFT: PointerEventButton = PointerEventButton::Left;
-const POPS: &str = "Picture in picture";
-const EXIT: &str = "Exit picture in picture";
-const BACK: &str = "Back to the room";
+pub(crate) const POPS: &str = "Picture in picture";
+pub(crate) const EXIT: &str = "Exit picture in picture";
+pub(crate) const BACK: &str = "Back to the room";
 const SAYS: &str = "Bia's screen is in picture in picture";
 
-fn screen(x: i32, scale: f64) -> Screen {
+pub(crate) fn screen(x: i32, scale: f64) -> Screen {
     let whole = Rect {
         x,
         y: 0,
@@ -44,10 +44,10 @@ fn screen(x: i32, scale: f64) -> Screen {
     }
 }
 
-type Screens = Rc<RefCell<Vec<Screen>>>;
+pub(crate) type Screens = Rc<RefCell<Vec<Screen>>>;
 
 /// A room whose small picture can go over the other programs, on made-up screens.
-fn ready(room: Watched) -> (Watched, Rc<Over>, Screens) {
+pub(crate) fn ready(room: Watched) -> (Watched, Rc<Over>, Screens) {
     let screens: Screens = Rc::new(RefCell::new(vec![screen(0, 1.0)]));
     room.inside.may_go_over(Desk::Made(screens.clone()));
     settle();
@@ -59,42 +59,42 @@ fn ready(room: Watched) -> (Watched, Rc<Over>, Screens) {
     (room, over, screens)
 }
 
-fn watching() -> (Watched, Rc<Over>, Screens) {
+pub(crate) fn watching() -> (Watched, Rc<Over>, Screens) {
     ready(room(ALL, &PEOPLE))
 }
 
 /// Bia's screen is out, put there by its button.
-fn out() -> (Watched, Rc<Over>, Screens) {
+pub(crate) fn out() -> (Watched, Rc<Over>, Screens) {
     let all = watching();
     press(&all.0.window, POPS);
     settle();
     all
 }
 
-fn elsewhere(room: &Watched, yes: bool) {
+pub(crate) fn elsewhere(room: &Watched, yes: bool) {
     room.window.invoke_elsewhere(yes);
     settle();
 }
 
-fn in_it<'a>(over: &'a Over, what: &str) -> Option<ElementHandle> {
+pub(crate) fn in_it<'a>(over: &'a Over, what: &str) -> Option<ElementHandle> {
     let window: &'a OverWindow = &over.window;
     ElementHandle::find_by_accessible_label(window, what).next()
 }
 
-fn there(over: &Over, what: &str) -> [f32; 2] {
+pub(crate) fn there(over: &Over, what: &str) -> [f32; 2] {
     let piece = in_it(over, what).expect(what);
     let (at, size) = (piece.absolute_position(), piece.size());
     [at.x + size.width / 2.0, at.y + size.height / 2.0]
 }
 
-fn points(over: &Over, [x, y]: [f32; 2]) {
+pub(crate) fn points(over: &Over, [x, y]: [f32; 2]) {
     let position = LogicalPosition::new(x, y);
     over.window
         .window()
         .dispatch_event(WindowEvent::PointerMoved { position });
 }
 
-fn button(over: &Over, [x, y]: [f32; 2], down: bool) {
+pub(crate) fn button(over: &Over, [x, y]: [f32; 2], down: bool) {
     let (position, button) = (LogicalPosition::new(x, y), LEFT);
     over.window.window().dispatch_event(if down {
         WindowEvent::PointerPressed { position, button }
@@ -103,7 +103,7 @@ fn button(over: &Over, [x, y]: [f32; 2], down: bool) {
     });
 }
 
-fn clicks(over: &Over, what: &str) {
+pub(crate) fn clicks(over: &Over, what: &str) {
     points(over, inside(over));
     settle();
     let at = there(over, what);
@@ -115,22 +115,22 @@ fn clicks(over: &Over, what: &str) {
 }
 
 /// Of what it shows, where there's nothing over it.
-fn inside(over: &Over) -> [f32; 2] {
+pub(crate) fn inside(over: &Over) -> [f32; 2] {
     let [x, y, wide, tall] = over.at();
     [x + wide * 0.4, y + tall * 0.6]
 }
 
-fn near(one: [f32; 4], other: [f32; 4]) -> bool {
+pub(crate) fn near(one: [f32; 4], other: [f32; 4]) -> bool {
     one.iter()
         .zip(other)
         .all(|(one, other)| (one - other).abs() < 1.5)
 }
 
-fn is_out(over: &Over) -> bool {
+pub(crate) fn is_out(over: &Over) -> bool {
     over.is_shown() && over.pip().get_on()
 }
 
-fn is_inside(room: &Watched) -> bool {
+pub(crate) fn is_inside(room: &Watched) -> bool {
     Pip::get(&room.window).get_on()
 }
 

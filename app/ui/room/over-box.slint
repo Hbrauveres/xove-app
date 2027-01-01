@@ -1,0 +1,260 @@
+// My controls in the picture over the other programs: Home's box, small, at the picture's foot. What the picture is too
+// narrow for is in its menu. Which button does what is each button's own.
+import { App, Colours, Entry, Floating, HintAt, Icons, Keyboard, Motion, OpensAt, PopMenu, Sizes } from "@design";
+import { CameraControl, CameraMenu, MyCamera } from "../camera.slint";
+import { ShareControl, Sharing } from "../sharing.slint";
+import { HeadphonesControl, MicControl, MicMenu, Voice } from "../voice.slint";
+import { Between, Box } from "bar.slint";
+import { RoundButton } from "controls.slint";
+import { SendControl } from "send.slint";
+import { RoomSizes, TileAt } from "watching.slint";
+
+export component OverBox inherits Rectangle {
+    // The picture, in the window, and how much of its controls shows.
+    in property <TileAt> picture;
+    in property <float> shown;
+    in property <bool> on;
+    // At its foot, from its left: where what's there ends, now and with the sound closed.
+    in property <length> left-now;
+    in property <length> left-least;
+    // And where its camera begins, and how tall that is.
+    in property <bool> has-camera;
+    in property <length> camera-from;
+    in property <length> camera-tall;
+    in property <bool> may-invite;
+    callback invites();
+    callback goes-out();
+
+    // The mouse or a menu of it is in it.
+    out property <bool> in-hand: root.on && (over.has-hover || root.menu-open || (root.has-focus && Keyboard.in-use));
+    out property <bool> has-focus: mic.has-focus || headphones.has-focus || camera.has-focus || share.has-focus || both.has-focus || more.has-focus || exit.has-focus;
+    private property <bool> menu-open: mic.open || camera.open || share.open || both.open || menu.is-open || mics.is-open || cameras.is-open;
+    public pure function takes(x: length, y: length) -> bool {
+        root.visible && x >= root.x && x < root.x + root.width && y >= root.y && y < root.y + root.height
+    }
+
+    private property <float> part: App.part;
+    // 0: the fewest. 1: with the headphones, and one that shares both. 2: every one.
+    private property <int> last;
+    pure function level-at(wide: length, last: int) -> int {
+        let back = RoomSizes.over-back * root.part;
+        let every = RoomSizes.over-every * root.part;
+        let some = RoomSizes.over-some * root.part;
+        wide >= every || (last == 2 && wide >= every - back) ? 2 : wide >= some || (last >= 1 && wide >= some - back) ? 1 : 0
+    }
+    out property <int> level: root.level-at(root.picture.width, root.last);
+    init => { root.keep-level(); }
+    // Only of what was seen: it comes with what it's wide enough for.
+    function keep-level() { root.last = root.on ? root.level : 0; }
+    changed level => {
+        root.keep-level();
+        // Its button may be gone.
+        root.close-menus();
+    }
+    changed on => {
+        root.keep-level();
+        if !root.on {
+            root.close-menus();
+        }
+    }
+    function close-menus() {
+        if root.menu-open {
+            Floating.close-menu += 1;
+        }
+    }
+
+    // How much of each there is. They open and close while the box changes its width.
+    private property <float> hears: root.level >= 1 ? 1 : 0;
+    private property <float> joins: root.level == 1 ? 1 : 0;
+    private property <float> parts: root.level == 2 ? 1 : 0;
+    animate hears, joins, parts { duration: root.on && root.shown > 0 ? Motion.flip : 0ms; easing: ease-out-quart; }
+
+    private property <length> size: RoomSizes.over-button * root.part;
+    private property <length> next: RoomSizes.over-next * root.part;
+    private property <length> cut: 2 * RoomSizes.over-line-gap * root.part + Sizes.line;
+    private property <length> end: RoomSizes.over-end * root.part;
+    // Where each part begins.
+    pure function second-at(hears: float) -> length { root.end + root.size + hears * (root.next + root.size) }
+    pure function third-at(hears: float, joins: float, parts: float) -> length {
+        root.second-at(hears) + parts * (root.cut + 2 * root.size + root.next) + joins * (root.next + root.size)
+    }
+    pure function exit-at(hears: float, joins: float, parts: float) -> length {
+        root.third-at(hears, joins, parts) + parts * root.cut + (1 - parts) * root.next + root.size + RoomSizes.over-exit-gap * root.part
+    }
+    pure function wide-at(hears: float, joins: float, parts: float) -> length {
+        root.exit-at(hears, joins, parts) + RoomSizes.over-exit * root.part + root.end
+    }
+
+    // In the picture's middle, and clear of what else is at its foot. Where that leaves no room it goes over all of it.
+    private property <length> inside: RoomSizes.pip-in * root.part;
+    private property <length> clear: RoomSizes.over-clear * root.part;
+    private property <float> beside: root.has-camera ? 1 : 0;
+    animate beside { duration: root.shown > 0 ? RoomSizes.pip-cam-comes : 0ms; easing: ease; }
+    pure function right-at(beside: float) -> length {
+        root.picture.width - root.inside + beside * (root.camera-from - root.clear - root.picture.width + root.inside)
+    }
+    private property <bool> was-up;
+    private property <bool> goes-up: root.left-least + root.clear + root.wide-at(root.level >= 1 ? 1 : 0, root.level == 1 ? 1 : 0, root.level == 2 ? 1 : 0)
+        + (root.was-up ? RoomSizes.over-back * root.part : 0px) > root.right-at(root.has-camera ? 1 : 0);
+    changed goes-up => { root.was-up = root.goes-up; }
+    private property <float> up: root.goes-up ? 1 : 0;
+    animate up { duration: root.on && root.shown > 0 ? Motion.flip : 0ms; easing: ease-out-quart; }
+    private property <length> middle: (root.picture.width - root.width) / 2;
+    private property <length> last-place: root.right-at(root.beside) - root.width;
+    // The sound opens, and pushes it as far as it can go.
+    private property <length> pushed: max(min(root.middle, root.last-place), root.left-now + root.clear);
+    private property <length> low-x: min(root.pushed, root.last-place);
+    // Then it's gone before the sound is where it is.
+    private property <float> gives-way: root.up >= 1 ? 1 : max(root.up, clamp(1 - (root.pushed - root.low-x) / root.clear, 0, 1));
+    private property <length> rises: max(RoomSizes.pip-tall * root.part, root.has-camera ? root.camera-tall : 0px) + root.clear;
+
+    width: root.wide-at(root.hears, root.joins, root.parts);
+    height: RoomSizes.over-box * root.part;
+    x: root.picture.x + root.low-x + (root.middle - root.low-x) * root.up;
+    y: root.picture.y + root.picture.height - root.inside - root.height - root.rises * root.up;
+    opacity: root.shown * root.gives-way;
+    visible: root.on && root.shown > 0 && root.gives-way > 0;
+    accessible-role: groupbox;
+    accessible-label: @tr("My controls");
+
+    // What the menu has, by what's missing beside it.
+    private property <Entry> of-room: { id: "hear", text: Voice.silent ? @tr("Hear the room") : @tr("Mute the room"), icon: Voice.silent ? Icons.headphones-off : Icons.headphones };
+    private property <Entry> of-share: Sharing.live ? { id: "share", text: @tr("Change what you share…"), icon: Icons.share-screen } : { id: "share", text: @tr("Share my screen"), icon: Icons.share-screen, off: Sharing.off };
+    private property <Entry> of-stop: { id: "stop", text: @tr("Stop sharing"), icon: Icons.stop };
+    private property <Entry> of-camera: { id: "camera", text: MyCamera.name, icon: Icons.camera, off: MyCamera.off };
+    private property <Entry> of-mics: { id: "microphones", text: @tr("Microphone"), icon: Icons.mic, note: Voice.used, opens: true, line: root.level == 0 };
+    private property <Entry> of-cameras: { id: "cameras", text: @tr("Camera"), icon: Icons.camera, note: MyCamera.used, opens: true };
+    private property <Entry> of-people: { id: "invite", text: @tr("Invite people"), icon: Icons.invite, line: true };
+    private property <[Entry]> few: Sharing.live
+        ? (root.may-invite ? [root.of-room, root.of-share, root.of-stop, root.of-camera, root.of-mics, root.of-cameras, root.of-people] : [root.of-room, root.of-share, root.of-stop, root.of-camera, root.of-mics, root.of-cameras])
+        : (root.may-invite ? [root.of-room, root.of-share, root.of-camera, root.of-mics, root.of-cameras, root.of-people] : [root.of-room, root.of-share, root.of-camera, root.of-mics, root.of-cameras]);
+    private property <[Entry]> rest: root.may-invite ? [root.of-mics, root.of-cameras, root.of-people] : [root.of-mics, root.of-cameras];
+
+    // Around all of it: what's between two buttons isn't the picture, which a drag would take.
+    over := TouchArea {
+        width: 100%;
+        height: 100%;
+        mouse-cursor: default;
+        Box {
+            border-radius: RoomSizes.over-box-corner * root.part;
+            background: Colours.box-glass;
+        }
+        mic := MicControl {
+            x: root.end;
+            size: RoomSizes.over-button;
+            icon-size: RoomSizes.over-icon;
+            border-radius: RoomSizes.over-corner * root.part;
+            edge: false;
+        }
+        Rectangle {
+            x: root.second-at(root.hears) - self.width;
+            width: root.size;
+            height: root.size;
+            opacity: root.hears;
+            visible: root.hears > 0;
+            headphones := HeadphonesControl {
+                size: RoomSizes.over-button;
+                icon-size: RoomSizes.over-icon;
+                border-radius: RoomSizes.over-corner * root.part;
+                edge: false;
+                waits: root.level < 1;
+            }
+        }
+        Rectangle {
+            x: root.second-at(root.hears);
+            width: root.parts * (root.cut + 2 * root.size + root.next + root.cut);
+            opacity: root.parts;
+            visible: root.parts > 0;
+            Between { left: parent.absolute-position.x; at: RoomSizes.over-line-gap * root.part; tall: RoomSizes.over-line; }
+            camera := CameraControl {
+                x: root.parts * root.cut;
+                size: RoomSizes.over-button;
+                icon-size: RoomSizes.over-icon;
+                border-radius: RoomSizes.over-corner * root.part;
+                edge: false;
+                waits: root.level != 2;
+            }
+            share := ShareControl {
+                x: root.parts * (root.cut + root.size + root.next);
+                size: RoomSizes.over-button;
+                icon-size: RoomSizes.over-icon;
+                border-radius: RoomSizes.over-corner * root.part;
+                edge: false;
+                waits: root.level != 2;
+                opens-at: OpensAt.above;
+                menu-gap: RoomSizes.over-menu-gap * root.part;
+            }
+            Between { left: parent.absolute-position.x; at: root.parts * (root.cut + 2 * root.size + root.next) + RoomSizes.over-line-gap * root.part; tall: RoomSizes.over-line; }
+        }
+        Rectangle {
+            x: root.third-at(root.hears, root.joins, root.parts) - self.width;
+            width: root.size;
+            height: root.size;
+            opacity: root.joins;
+            visible: root.joins > 0;
+            both := SendControl {
+                size: RoomSizes.over-button;
+                icon-size: RoomSizes.over-icon;
+                border-radius: RoomSizes.over-corner * root.part;
+                waits: root.level != 1;
+                hint-at: HintAt.above;
+                opens-at: OpensAt.above;
+                menu-gap: RoomSizes.over-menu-gap * root.part;
+            }
+        }
+        more := RoundButton {
+            x: exit.x - RoomSizes.over-exit-gap * root.part - self.width;
+            size: RoomSizes.over-button;
+            icon-size: RoomSizes.over-icon;
+            border-radius: RoomSizes.over-corner * root.part;
+            icon: Icons.more-small;
+            name: @tr("Options");
+            on: menu.is-open || mics.is-open || cameras.is-open;
+            accessible-expandable: true;
+            accessible-expanded: self.on;
+            clicked => {
+                // For the names beside the two that open another one.
+                Voice.list-microphones();
+                MyCamera.look();
+                menu.open();
+            }
+            menu := PopMenu {
+                name: @tr("Options");
+                opens-at: OpensAt.above;
+                gap: RoomSizes.over-menu-gap * root.part;
+                wide: RoomSizes.over-menu * root.part;
+                entries: root.level == 0 ? root.few : root.rest;
+                chosen(id) => {
+                    if id == "hear" {
+                        Voice.silence(!Voice.silent);
+                    } else if id == "share" {
+                        Sharing.choose();
+                    } else if id == "stop" {
+                        Sharing.stop();
+                    } else if id == "camera" {
+                        MyCamera.press-camera();
+                    } else if id == "microphones" {
+                        mics.ask();
+                    } else if id == "cameras" {
+                        cameras.ask();
+                    } else {
+                        root.invites();
+                    }
+                }
+            }
+            mics := MicMenu { opens-at: OpensAt.above; gap: RoomSizes.over-menu-gap * root.part; }
+            cameras := CameraMenu { opens-at: OpensAt.above; gap: RoomSizes.over-menu-gap * root.part; chosen(id) => { MyCamera.choose-camera(id); } }
+        }
+        exit := RoundButton {
+            x: root.width - root.end - self.width;
+            width: RoomSizes.over-exit * root.part;
+            height: root.size;
+            border-radius: RoomSizes.over-corner * root.part;
+            icon-size: RoomSizes.over-exit-icon;
+            bad: true;
+            icon: Icons.exit;
+            name: @tr("Exit room");
+            clicked => { root.goes-out(); }
+        }
+    }
+}

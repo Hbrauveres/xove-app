@@ -136,7 +136,7 @@ pub fn no_door_from_outside_starts_a_share() {
     rooms::connect(&window, work.handle(), &api, &core, &inside);
     crate::gate::connect(&window, work.handle(), &api, &core, &toasts);
     let (lend, joined) = watch::channel(None);
-    connect(
+    let controls = connect(
         &window,
         work.handle(),
         &api,
@@ -149,6 +149,14 @@ pub fn no_door_from_outside_starts_a_share() {
         &toasts,
         Some(folder.path().to_owned()),
     );
+    // The window over the other programs has my controls too, and it never brings Xovê to the front by itself.
+    let over = OverWindow::new().unwrap();
+    let came = Rc::new(Cell::new(0));
+    let comes = came.clone();
+    controls.are_also_in(&over, move || {
+        comes.set(comes.get() + 1);
+        false
+    });
     // Nothing of this PC is ever looked at here.
     Sharing::get(&window).on_opened(|| panic!("the picker opened by itself"));
     let name = format!("doors {}", std::process::id());
@@ -192,6 +200,13 @@ pub fn no_door_from_outside_starts_a_share() {
             std::thread::spawn(move || links.iter().for_each(|link| hand_over(&name, link).unwrap()));
         let (sharing, filming) = (Sharing::get(&window), MyCamera::get(&window));
         let voice = Voice::get(&window);
+        let (its_share, its_camera) = (Sharing::get(&over), MyCamera::get(&over));
+        let its_voice = Voice::get(&over);
+        let its_off = || {
+            its_share.get_stand() == SharingStand::None
+                && its_camera.get_stand() == SharingStand::None
+                && its_voice.get_mic() == MicStand::Off
+        };
         // The room's video is there and gone, as after each cut, and the button can be pressed.
         let began = Instant::now();
         until("the API said it all again", || {
@@ -200,6 +215,8 @@ pub fn no_door_from_outside_starts_a_share() {
             assert!(sharing.get_stand() == SharingStand::None);
             assert!(filming.get_stand() == SharingStand::None);
             assert!(voice.get_mic() == MicStand::Off);
+            its_share.set_can(true);
+            assert!(its_off());
             began.elapsed() > Duration::from_secs(2) && connections.load(SeqCst) >= 3
         })
         .await;
@@ -224,6 +241,8 @@ pub fn no_door_from_outside_starts_a_share() {
         assert!(voice.get_mic() == MicStand::Off);
         assert!(!file.exists(), "sharing was asked for");
         assert_eq!(sharing.get_asked(), 0, "nor the picker");
+        assert!(its_off() && its_share.get_asked() == 0);
+        assert_eq!((came.get(), sharing.get_brought()), (0, 0));
         assert!(!log.exists(), "my camera was asked for");
         assert_eq!((cameras.opened(), filming.get_listed()), (0, 0));
         let streams = |what: &str| what.starts_with("POST") && what.contains("/streams");
@@ -246,5 +265,22 @@ pub fn no_door_from_outside_starts_a_share() {
             || std::fs::read_to_string(&file).is_ok_and(|log| log.contains("microphone not turned on"));
         until("the microphone was asked for", wrote).await;
         assert!(voice.get_mic() == MicStand::Off);
+
+        // The same presses in the other window get to the same places: its camera's and its microphone's. Its share asks for
+        // Xovê first, which isn't there, so there's no picker.
+        std::fs::write(&log, "").unwrap();
+        its_camera.invoke_turn_on();
+        until("it was asked for", || {
+            std::fs::read(&log).is_ok_and(|log| !log.is_empty())
+        })
+        .await;
+        std::fs::write(&file, "").unwrap();
+        its_voice.invoke_speak(true);
+        until("the microphone was asked for", wrote).await;
+        its_share.invoke_choose();
+        until("Xovê was asked for", || came.get() == 1).await;
+        assert_eq!(sharing.get_brought(), 0);
+        assert!(its_off());
+        assert_eq!(cameras.opened(), 0);
     });
 }

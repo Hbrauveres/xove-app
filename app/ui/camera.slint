@@ -10,6 +10,8 @@ export global MyCamera {
     // The ones there are, as the menu has them, and how often they were looked for: it opens once they're here.
     in property <[Entry]> cameras;
     in-out property <int> listed;
+    // The name of the one that's used, as it was then.
+    in property <string> used;
     callback turn-on();
     callback turn-off();
     callback look();

@@ -1,5 +1,5 @@
 // Sharing my screen: the buttons in the room, and choosing what is shared and how.
-import { App, Body, Button, ButtonKind, Choice, Colours, Dialog, Entry, Fades, Floating, Icons, Loading, LongName, Motion, PopMenu, Press, Scrolls, Sizes, Stays, Space, Type, Words } from "@design";
+import { App, Body, Button, ButtonKind, Choice, Colours, Dialog, Entry, Fades, Floating, Icons, Loading, LongName, Motion, OpensAt, PopMenu, Press, Scrolls, Sizes, Stays, Space, Type, Words } from "@design";
 import { RoundButton } from "room/controls.slint";
 import { RoomSizes } from "room/watching.slint";
 
@@ -36,6 +36,9 @@ export global Sharing {
     in-out property <bool> ended;
     // Goes up each time the picker is asked for, from wherever.
     in-out property <int> asked;
+    // It goes up when that was in the window over the other programs, which has no picker: it was opened here by then, and
+    // shows. By itself this looks at nothing.
+    in property <int> brought;
     public function choose() { self.asked += 1; }
     // The card that has the keyboard, and the one it goes to when that one closes. With none left, the count goes up.
     in-out property <string> keyboard;
@@ -320,8 +323,7 @@ export component SharePicker inherits Rectangle {
         }
     }
 
-    private property <int> asked: Sharing.asked;
-    changed asked => {
+    function begins() {
         // Choosing what to share, from wherever, is an answer to it.
         Sharing.ended = false;
         // As it's shared now, and not as it was left the last time.
@@ -331,7 +333,16 @@ export component SharePicker inherits Rectangle {
             Sharing.mode = Sharing.shared-how.mode;
             Sharing.sound = Sharing.shared-how.sound;
         }
+    }
+    private property <int> asked: Sharing.asked;
+    changed asked => {
+        root.begins();
         Sharing.opened();
+        picker.open();
+    }
+    private property <int> brought: Sharing.brought;
+    changed brought => {
+        root.begins();
         picker.open();
     }
 
@@ -433,6 +444,8 @@ export component ShareTools inherits HorizontalLayout {
 export component ShareControl inherits RoundButton {
     private property <bool> live: Sharing.live;
     out property <bool> open: menu.is-open;
+    in property <OpensAt> opens-at;
+    in property <length> menu-gap: Space.tiny * App.part;
     size: RoomSizes.control;
     edge: true;
     can-be-on: true;
@@ -454,6 +467,8 @@ export component ShareControl inherits RoundButton {
     }
     menu := PopMenu {
         name: @tr("Your share");
+        opens-at: root.opens-at;
+        gap: root.menu-gap;
         entries: [
             { id: "change", text: @tr("Change what you share…"), icon: Icons.share-screen },
             { id: "stop", text: @tr("Stop sharing"), icon: Icons.stop, bad: true, line: true },

@@ -4,7 +4,7 @@ import { Keyboard } from "press.slint";
 import { Floating, Panel } from "floating.slint";
 import { HintView } from "hint.slint";
 
-// below: under what it's in, or over it when there's no room, from its left edge or, near the window's right, to its right. beside: at its right, or its left, with an arrow to its middle. point: at a point of it. above: over it, on its middle.
+// below: under what it's in, or over it when there's no room, from its left edge or, near the window's right, to its right. beside: at its right, or its left, with an arrow to its middle. point: at a point of it. above: over it, on its middle, or under it when only there's room there.
 export enum OpensAt { below, beside, point, above }
 
 // A panel with rows, beside what opens it. It goes inside that, and takes its size.
@@ -52,6 +52,7 @@ export component Popover inherits Rectangle {
     private property <length> from-edge: root.opens-at == OpensAt.beside ? Sizes.rail-away * App.part : 0px;
     private property <length> arrow: root.opens-at == OpensAt.beside ? Sizes.menu-arrow : 0px;
     private property <bool> fits-under: root.from-top + root.height + root.gap + root.tall <= Floating.height;
+    private property <bool> goes-over: root.from-top - root.gap - root.tall >= 0px || !root.fits-under;
     private property <bool> fits-right: root.from-left + root.width + root.gap + root.arrow + root.wide <= Floating.width;
     private property <length> ideal-x: root.from-left + (root.opens-at == OpensAt.point ? root.point-x
         : root.opens-at == OpensAt.above ? (root.width - root.wide) / 2
@@ -59,13 +60,13 @@ export component Popover inherits Rectangle {
         : root.fits-right ? root.width + root.gap + root.arrow : -root.wide - root.gap - root.arrow);
     private property <length> ideal-y: root.from-top + (root.opens-at == OpensAt.point ? root.point-y
         : root.opens-at == OpensAt.beside ? 0px
-        : root.opens-at == OpensAt.above ? -root.tall - root.gap
+        : root.opens-at == OpensAt.above && root.goes-over ? -root.tall - root.gap
         : root.fits-under ? root.height + root.gap : -root.tall - root.gap);
     // How far from its place it starts, towards what opened it.
     private property <length> away: (1 - root.shown) * Sizes.arrive-from;
     private property <length> away-x: root.opens-at != OpensAt.beside ? 0px : root.fits-right ? -root.away : root.away;
     private property <length> away-y: root.opens-at == OpensAt.beside ? 0px
-        : root.opens-at == OpensAt.above || (root.opens-at == OpensAt.below && !root.fits-under) ? root.away : -root.away;
+        : (root.opens-at == OpensAt.above && root.goes-over) || (root.opens-at == OpensAt.below && !root.fits-under) ? root.away : -root.away;
 
     public function open() {
         if Floating.menu-open {
@@ -106,6 +107,7 @@ export component Popover inherits Rectangle {
         pop.close();
         root.leaving = false;
         Floating.menu-open = false;
+        Floating.menu-tall = 0px;
     }
 
     changed shown => {
@@ -171,6 +173,18 @@ export component Popover inherits Rectangle {
             accessible-label: root.name;
             accessible-item-count: root.count;
             accessible-delegate-focus: root.at;
+            // Only while it's open: a window that lets the mouse past has to know where this is.
+            function tell() {
+                Floating.menu-x = self.x;
+                Floating.menu-y = self.y;
+                Floating.menu-wide = self.width;
+                Floating.menu-tall = self.height;
+            }
+            init => { self.tell(); }
+            changed x => { self.tell(); }
+            changed y => { self.tell(); }
+            changed width => { self.tell(); }
+            changed height => { self.tell(); }
 
             // The panel's own edge isn't outside.
             TouchArea { }

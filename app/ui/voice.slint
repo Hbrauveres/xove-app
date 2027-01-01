@@ -14,6 +14,8 @@ export global Voice {
     // The menu of its button has the ones there are. It opens when `listed` goes up.
     in property <[Entry]> microphones;
     in-out property <int> listed;
+    // The name of the one that's used, as it was then, without what kind it is.
+    in property <string> used;
     callback list-microphones();
     callback use-microphone(id: string);
 

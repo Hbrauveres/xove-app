@@ -6,6 +6,8 @@ pub mod doors;
 #[cfg(test)]
 mod drawn;
 #[cfg(test)]
+pub mod e2e_over;
+#[cfg(test)]
 mod e2e_people;
 mod log;
 mod pictures;
@@ -16,7 +18,8 @@ mod voice;
 pub use sharer::Joined;
 
 use crate::{
-    AppWindow, ShareHow, Shareable, Sharing, SharingStand, frame::Frame, place, rows::arrange, streams::Feeds,
+    AppWindow, OverWindow, ShareHow, Shareable, Sharing, SharingStand, frame::Frame, place, rows::arrange,
+    streams::Feeds,
 };
 use log::Log;
 use pictures::{Look, Seen};
@@ -100,6 +103,46 @@ struct CameraDoor {
     said: mpsc::UnboundedReceiver<Say>,
 }
 
+/// My controls, for the window over the other programs. What's pressed there goes to the same desks as in Xovê's own, and so
+/// through the same gate: it has no other way.
+pub struct Controls {
+    window: Weak<AppWindow>,
+    voice: voice::Buttons,
+    camera: Rc<camera::Desk>,
+    films: watch::Receiver<Stand>,
+    screen: Rc<Desk>,
+    shares: watch::Receiver<Stand>,
+    joined: watch::Receiver<Option<Joined>>,
+}
+
+impl Controls {
+    /// `comes_forward` puts Xovê in front, in the room I'm in, and says whether it's there.
+    pub fn are_also_in(&self, over: &OverWindow, comes_forward: impl Fn() -> bool + 'static) {
+        self.voice.are_also_in(over);
+        self.camera.listen(over);
+        let here = over.as_weak();
+        follow(self.films.clone(), move |stand| {
+            if let Some(over) = here.upgrade() {
+                camera::says(&over, *stand);
+            }
+        });
+        self.screen
+            .listen_over(over, self.window.clone(), comes_forward, Desk::open);
+        let here = over.as_weak();
+        follow(self.shares.clone(), move |stand| {
+            if let Some(over) = here.upgrade() {
+                Sharing::get(&over).set_stand(says(*stand));
+            }
+        });
+        let here = over.as_weak();
+        follow(self.joined.clone(), move |joined| {
+            if let Some(over) = here.upgrade() {
+                Sharing::get(&over).set_can(joined.is_some());
+            }
+        });
+    }
+}
+
 /// `folder` is where this PC's files are.
 pub fn connect(
     window: &AppWindow,
@@ -113,7 +156,7 @@ pub fn connect(
     }: Video,
     toasts: &ToastLine,
     folder: Option<PathBuf>,
-) {
+) -> Controls {
     let gate = Rc::new(Gate::only().expect("one window shares"));
     let in_folder = |name: &str| folder.as_ref().map(|folder| folder.join(name));
     // My screen and my camera, each by itself: one goes on when the other one ends.
@@ -144,8 +187,8 @@ pub fn connect(
         joined: joined.clone(),
         sending,
     };
-    voice::connect(window, work, follows, gate.clone(), toasts, folder.as_ref());
-    let (asks, stands, said) = shares(Kind::Camera, "camera.txt");
+    let voice = voice::connect(window, work, follows, gate.clone(), toasts, folder.as_ref());
+    let (asks, films, said) = shares(Kind::Camera, "camera.txt");
     let camera = camera::Desk {
         gate: gate.clone(),
         news: core.now(),
@@ -156,7 +199,11 @@ pub fn connect(
         on: Cell::default(),
         sends: sends.clone(),
     };
-    camera::connect(window, camera, CameraDoor { stands, said }, toasts.clone());
+    let door = CameraDoor {
+        stands: films.clone(),
+        said,
+    };
+    let camera = camera::connect(window, camera, door, toasts.clone());
     let (asks, stands, said) = shares(Kind::Screen, "sharing.txt");
     let desk = Rc::new(Desk {
         gate,
@@ -170,6 +217,15 @@ pub fn connect(
         look: RefCell::default(),
         turn: Cell::default(),
     });
+    let controls = Controls {
+        window: window.as_weak(),
+        voice,
+        camera,
+        films,
+        screen: desk.clone(),
+        shares: stands.clone(),
+        joined: joined.clone(),
+    };
     Sharing::get(window).set_has_sound(OFFERED);
     desk.listen(window);
     let here = window.as_weak();
@@ -214,6 +270,7 @@ pub fn connect(
     });
     let saying = say_all(said, toasts.clone(), core.now(), window.as_weak());
     slint::spawn_local(saying).expect("the window's thread is this one");
+    controls
 }
 
 /// Of the screen this window is on, my own picture isn't shown in it: it would have itself inside, over and over.
@@ -286,17 +343,21 @@ async fn say_all(
     }
 }
 
+fn says(stand: Stand) -> SharingStand {
+    match stand {
+        Stand::Not => SharingStand::None,
+        Stand::Starting => SharingStand::Starting,
+        Stand::Live(..) => SharingStand::Live,
+    }
+}
+
 fn show(window: &AppWindow, stand: Stand) {
     let sharing = Sharing::get(window);
     if stand != Stand::Not {
         // I shared again before it was said that the last one ended.
         sharing.set_ended(false);
     }
-    sharing.set_stand(match stand {
-        Stand::Not => SharingStand::None,
-        Stand::Starting => SharingStand::Starting,
-        Stand::Live(..) => SharingStand::Live,
-    });
+    sharing.set_stand(says(stand));
     if let Stand::Live(source, choice, sound) = stand {
         sharing.set_shared(id(source).into());
         sharing.set_is_screen(matches!(source, Source::Screen(_)));
@@ -423,6 +484,30 @@ impl Desk {
                 let press = desk.gate.press(Shown { source, sound }, &desk.opened_in.borrow());
                 let _ = desk.asks.send(Ask::Share(press, choice));
             }
+        });
+        let desk = self.clone();
+        sharing.on_stop(move || {
+            let _ = desk.asks.send(Ask::Stop);
+        });
+    }
+
+    /// What's pressed in the window over the other programs. The picker is Xovê's own: it comes forward with it open.
+    fn listen_over(
+        self: &Rc<Self>,
+        over: &OverWindow,
+        window: Weak<AppWindow>,
+        comes_forward: impl Fn() -> bool + 'static,
+        opens: fn(&Rc<Self>, &AppWindow),
+    ) {
+        let sharing = Sharing::get(over);
+        let desk = self.clone();
+        sharing.on_opened(move || {
+            let Some(window) = window.upgrade().filter(|_| comes_forward()) else {
+                return;
+            };
+            opens(&desk, &window);
+            let sharing = Sharing::get(&window);
+            sharing.set_brought(sharing.get_brought() + 1);
         });
         let desk = self.clone();
         sharing.on_stop(move || {
