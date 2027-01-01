@@ -24,7 +24,8 @@ const FIRST_PICTURE: Duration = Duration::from_secs(20);
 /// What following needs from the API. The tests have one of their own.
 pub trait Server: Clone + Send + Sync + 'static {
     fn me(&self) -> impl Future<Output = Result<Me, Problem>> + Send;
-    fn events(&self) -> impl Future<Output = Result<Incoming, Problem>> + Send;
+    /// `run` is this run of the app: the API ends the stream it had before, which can be dead without the API knowing.
+    fn events(&self, run: &str) -> impl Future<Output = Result<Incoming, Problem>> + Send;
     /// Asks for a seat in a room, or a place in its queue, and leaves any other. `video` is my connection to its
     /// video, when I'm already in it.
     fn enter(
@@ -271,7 +272,7 @@ impl From<Problem> for End {
 
 struct Follower<S> {
     server: S,
-    /// What marks this run's calls, and the last one's number.
+    /// What marks this run's stream and its calls, and the last one's number. Never saved.
     app: Arc<str>,
     number: u64,
     /// The move that brought me where I'm shown, by the API: news of an older one is old. With it nothing has to be
@@ -503,7 +504,8 @@ impl<S: Server> Follower<S> {
             // Not in yet: following the events is being here.
             self.wait_for_who().await?;
         }
-        let parts = self.during(server.events()).await??;
+        let run = self.app.clone();
+        let parts = self.during(server.events(&run)).await??;
         let mut messages = pin!(
             tokio_stream::StreamExt::timeout(parts, SILENCE)
                 .map(|part| part.unwrap_or(Err(Problem::NotReached)))
@@ -1364,6 +1366,8 @@ pub(crate) mod tests {
         /// What each ask about a seat takes, at least.
         takes: Duration,
         streams: VecDeque<Result<Incoming, Problem>>,
+        /// Which run of the app asked for each.
+        runs: Vec<String>,
         seats: VecDeque<Result<Seat, Problem>>,
         /// What each call into a room or out of it says of when I moved. With nothing here, it's from before the marks.
         moves: VecDeque<Done<()>>,
@@ -1383,6 +1387,7 @@ pub(crate) mod tests {
                 exited: VecDeque::new(),
                 takes: Duration::ZERO,
                 streams: VecDeque::new(),
+                runs: Vec::new(),
                 seats: VecDeque::new(),
                 moves: VecDeque::new(),
                 marks: Vec::new(),
@@ -1505,9 +1510,13 @@ pub(crate) mod tests {
                 None => Ok(serde_json::from_str(ME).unwrap()),
             }
         }
-        async fn events(&self) -> Result<Incoming, Problem> {
+        async fn events(&self, run: &str) -> Result<Incoming, Problem> {
             self.note("events");
-            let next = self.0.lock().unwrap().streams.pop_front();
+            let next = {
+                let mut s = self.0.lock().unwrap();
+                s.runs.push(run.into());
+                s.streams.pop_front()
+            };
             next.unwrap_or(Err(Problem::NotReached))
         }
         async fn enter(&self, room: &str, video: Option<&str>, mark: &Mark) -> Result<Done<Seat>, Problem> {
@@ -1668,6 +1677,33 @@ pub(crate) mod tests {
             pass(300).await;
             assert!(api.asked("enter").is_empty());
         }
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn each_stream_says_which_run_of_the_app_it_is() {
+        let run_of = async || {
+            let api = MadeUp::new();
+            let first = api.will_connect();
+            let (core, _work) = following(&api);
+            picture_of(&first, 1, None, IN, Some((0, 5, "")));
+            pass(0).await;
+            drop(first);
+            let back = api.will_connect();
+            pass(1).await;
+            picture_of(&back, 1, None, IN, Some((0, 5, "")));
+            api.will_say([Done::Yes((), Some(20))]);
+            api.will_seat(Ok(Seat::In));
+            core.enter(SOFA.into());
+            pass(0).await;
+            let s = api.0.lock().unwrap();
+            assert_eq!((s.runs.len(), s.marks.len()), (2, 1));
+            assert_eq!(s.runs[0], s.runs[1], "the same after a cut");
+            assert_eq!(s.runs[0], *s.marks[0].app, "and the one its calls say");
+            s.runs[0].clone()
+        };
+        let (one, another) = (run_of().await, run_of().await);
+        assert_eq!(one.len(), 22);
+        assert_ne!(one, another);
     }
 
     fn moved_to(line: &Line, room: &str, moved: u64) {

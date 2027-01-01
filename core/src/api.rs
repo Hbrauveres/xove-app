@@ -309,9 +309,9 @@ impl Server for Api {
         read(answered(call.send().await).await?).await
     }
 
-    async fn events(&self) -> Result<Incoming, Problem> {
+    async fn events(&self, run: &str) -> Result<Incoming, Problem> {
         let call = self
-            .request(Method::GET, "/api/events?for=app")?
+            .request(Method::GET, &format!("/api/events?for=app&run={run}"))?
             .header("Accept", "text/event-stream");
         // Only its start has a limit: the answer lasts as long as the app follows it.
         let answer = timeout(PATIENCE, call.send())
@@ -390,7 +390,7 @@ pub(crate) mod tests {
     #[tokio::test]
     async fn the_apis_sign_of_life_reaches_whoever_listens_for_silence() {
         let (api, _asked) = api(vec![("200 OK", ":\n\n")]).await;
-        let mut events = api.events().await.unwrap();
+        let mut events = api.events("this-run").await.unwrap();
         assert_eq!(events.next().await.unwrap().unwrap(), ":\n\n");
     }
 
@@ -688,7 +688,7 @@ pub(crate) mod tests {
         let address = format!("http://{}", door.local_addr().unwrap());
         drop(door);
         let api = at(&address);
-        let (me, events) = tokio::join!(api.me(), api.events());
+        let (me, events) = tokio::join!(api.me(), api.events("this-run"));
         assert_eq!(
             (me, events.err()),
             (Err(Problem::NotReached), Some(Problem::NotReached))
@@ -702,9 +702,11 @@ pub(crate) mod tests {
             "event: a\ndata: 1\n\n",
         )])
         .await;
-        let mut events = api.events().await.ok().unwrap();
+        let mut events = api.events("this-run").await.ok().unwrap();
         assert_eq!(events.next().await.unwrap().unwrap(), "event: a\ndata: 1\n\n");
-        assert!(asked.await.unwrap()[0].contains("accept: text/event-stream"));
+        let asked = asked.await.unwrap();
+        assert!(asked[0].starts_with("get /api/events?for=app&run=this-run "));
+        assert!(asked[0].contains("accept: text/event-stream"));
     }
 
     #[test]

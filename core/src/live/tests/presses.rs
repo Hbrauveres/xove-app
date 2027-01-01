@@ -641,7 +641,7 @@ impl Server for Seats {
     async fn me(&self) -> Result<Me, Problem> {
         Ok(serde_json::from_str(ME).unwrap())
     }
-    async fn events(&self) -> Result<Incoming, Problem> {
+    async fn events(&self, _: &str) -> Result<Incoming, Problem> {
         let (line, mut said) = mpsc::unbounded_channel();
         self.with(|api| {
             let at = api.at.clone();
