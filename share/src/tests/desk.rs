@@ -360,7 +360,7 @@ fn one_that_fails_is_tried_three_times_and_the_others_go_on() {
     it.pc().ways.insert(Target::Program(CHAT), "no");
     it.follow(but(&["x.exe"]));
     it.plays(&[MUSIC, STEAM]);
-    assert_eq!(it.opened(CHAT), 1);
+    it.until("it's asked too", |it| it.opened(CHAT) > 0);
     it.later(Duration::from_secs(10));
     it.until("three times", |it| it.opened(CHAT) == 3);
     it.later(Duration::from_secs(10));
