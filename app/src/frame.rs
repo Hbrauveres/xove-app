@@ -1,6 +1,6 @@
 //! Windows' own frame, without its title bar: Xovê draws one in its place, and this tells Windows which part of the
 //! window is what. So moving, snapping, resizing, Alt+Space and the shadow stay Windows' work.
-use crate::place::{Rect, Screen, smallest};
+use crate::place::{Rect, Screen, seen, smallest};
 use slint::winit_030::winit::{
     raw_window_handle::{HasWindowHandle, RawWindowHandle},
     window::Window,
@@ -13,7 +13,11 @@ use std::{
 use windows_sys::Win32::{
     Foundation::{HWND, LPARAM, LRESULT, POINT, RECT, WPARAM},
     Graphics::{
-        Dwm::{DWM_BB_ENABLE, DWM_BLURBEHIND, DWMWA_CLOAK, DwmEnableBlurBehindWindow, DwmSetWindowAttribute},
+        Dwm::{
+            DWM_BB_ENABLE, DWM_BLURBEHIND, DWM_CLOAKED_SHELL, DWMWA_CLOAK, DWMWA_CLOAKED,
+            DWMWA_EXTENDED_FRAME_BOUNDS, DwmEnableBlurBehindWindow, DwmGetWindowAttribute,
+            DwmSetWindowAttribute,
+        },
         Gdi::{
             CreateSolidBrush, DeleteObject, EnumDisplayMonitors, FillRect, GetDC, GetMonitorInfoW, HDC,
             HMONITOR, MONITOR_DEFAULTTONEAREST, MONITORINFO, MonitorFromWindow, RDW_INTERNALPAINT,
@@ -28,19 +32,20 @@ use windows_sys::Win32::{
             RemoveWindowSubclass, SHAppBarMessage, SetWindowSubclass,
         },
         WindowsAndMessaging::{
-            GWL_EXSTYLE, GWL_STYLE, GetClientRect, GetForegroundWindow, GetWindowLongW, GetWindowPlacement,
-            GetWindowRect, HTBOTTOM, HTBOTTOMLEFT, HTBOTTOMRIGHT, HTCAPTION, HTCLIENT, HTCLOSE, HTLEFT,
-            HTMAXBUTTON, HTMINBUTTON, HTRIGHT, HTTOP, HTTOPLEFT, HTTOPRIGHT, IsIconic, IsZoomed, MINMAXINFO,
-            MONITORINFOF_PRIMARY, NCCALCSIZE_PARAMS, PostMessageW, SC_CLOSE, SC_MAXIMIZE, SC_MINIMIZE,
-            SC_RESTORE, SIZE_MAXIMIZED, SIZE_RESTORED, SM_CXPADDEDBORDER, SM_CXSIZEFRAME, SM_CYSIZEFRAME,
-            SW_RESTORE, SW_SHOWMAXIMIZED, SW_SHOWMINNOACTIVE, SWP_FRAMECHANGED, SWP_NOACTIVATE, SWP_NOMOVE,
-            SWP_NOSIZE, SWP_NOZORDER, SendMessageW, SetForegroundWindow, SetWindowPlacement, SetWindowPos,
-            ShowWindow, WINDOWPLACEMENT, WINDOWPOS, WM_DPICHANGED, WM_ENTERSIZEMOVE, WM_ERASEBKGND,
-            WM_EXITSIZEMOVE, WM_GETMINMAXINFO, WM_NCCALCSIZE, WM_NCDESTROY, WM_NCHITTEST, WM_NCLBUTTONDBLCLK,
-            WM_NCLBUTTONDOWN, WM_NCLBUTTONUP, WM_NCMOUSELEAVE, WM_NCMOUSEMOVE, WM_NCXBUTTONDBLCLK,
-            WM_NCXBUTTONDOWN, WM_NCXBUTTONUP, WM_SIZE, WM_SIZING, WM_SYSCOMMAND, WM_WINDOWPOSCHANGED,
-            WM_WINDOWPOSCHANGING, WM_XBUTTONDBLCLK, WM_XBUTTONDOWN, WM_XBUTTONUP, WS_CAPTION, WS_EX_TOPMOST,
-            XBUTTON1,
+            EnumWindows, GWL_EXSTYLE, GWL_STYLE, GetClientRect, GetForegroundWindow, GetWindowLongW,
+            GetWindowPlacement, GetWindowRect, GetWindowThreadProcessId, HTBOTTOM, HTBOTTOMLEFT,
+            HTBOTTOMRIGHT, HTCAPTION, HTCLIENT, HTCLOSE, HTLEFT, HTMAXBUTTON, HTMINBUTTON, HTRIGHT, HTTOP,
+            HTTOPLEFT, HTTOPRIGHT, IsIconic, IsWindowVisible, IsZoomed, MINMAXINFO, MONITORINFOF_PRIMARY,
+            NCCALCSIZE_PARAMS, PostMessageW, SC_CLOSE, SC_MAXIMIZE, SC_MINIMIZE, SC_RESTORE, SIZE_MAXIMIZED,
+            SIZE_RESTORED, SM_CXPADDEDBORDER, SM_CXSIZEFRAME, SM_CYSIZEFRAME, SW_RESTORE, SW_SHOWMAXIMIZED,
+            SW_SHOWMINNOACTIVE, SWP_FRAMECHANGED, SWP_NOACTIVATE, SWP_NOMOVE, SWP_NOSIZE, SWP_NOZORDER,
+            SendMessageW, SetForegroundWindow, SetWindowPlacement, SetWindowPos, ShowWindow, WINDOWPLACEMENT,
+            WINDOWPOS, WM_DPICHANGED, WM_ENTERSIZEMOVE, WM_ERASEBKGND, WM_EXITSIZEMOVE, WM_GETMINMAXINFO,
+            WM_NCCALCSIZE, WM_NCDESTROY, WM_NCHITTEST, WM_NCLBUTTONDBLCLK, WM_NCLBUTTONDOWN, WM_NCLBUTTONUP,
+            WM_NCMOUSELEAVE, WM_NCMOUSEMOVE, WM_NCXBUTTONDBLCLK, WM_NCXBUTTONDOWN, WM_NCXBUTTONUP, WM_SIZE,
+            WM_SIZING, WM_SYSCOMMAND, WM_WINDOWPOSCHANGED, WM_WINDOWPOSCHANGING, WM_XBUTTONDBLCLK,
+            WM_XBUTTONDOWN, WM_XBUTTONUP, WS_CAPTION, WS_EX_NOACTIVATE, WS_EX_TOOLWINDOW, WS_EX_TOPMOST,
+            WS_EX_TRANSPARENT, XBUTTON1,
         },
     },
 };
@@ -252,6 +257,36 @@ impl Frame {
         unsafe { IsIconic(self.0) != 0 }
     }
 
+    /// How much of it is in sight, from 0 to 1, whatever program is in use. None in the taskbar or on another desktop.
+    pub fn in_sight(self) -> f64 {
+        struct Over {
+            ours: HWND,
+            places: Vec<Rect>,
+        }
+        unsafe extern "system" fn add(hwnd: HWND, over: LPARAM) -> i32 {
+            // SAFETY: `over` is the one below, alive until EnumWindows is done.
+            let over = unsafe { &mut *(over as *mut Over) };
+            // They come from the front to the back: what's after ours covers nothing of it.
+            if hwnd == over.ours {
+                return 0;
+            }
+            over.places.extend(covers(hwnd).then(|| bounds(hwnd)).flatten());
+            1
+        }
+        let Some(mine) =
+            bounds(self.0).filter(|_| !self.is_minimized() && cloaked(self.0) & DWM_CLOAKED_SHELL == 0)
+        else {
+            return 0.0;
+        };
+        let mut over = Over {
+            ours: self.0,
+            places: Vec::new(),
+        };
+        // SAFETY: `add` runs only during this call.
+        unsafe { EnumWindows(Some(add), (&raw mut over) as LPARAM) };
+        seen(mine, &over.places)
+    }
+
     /// Right under the window in use, instead of over it.
     pub fn go_behind(self) {
         // SAFETY: calls on our own window, and a question about another one, which Windows answers also when it's gone.
@@ -304,6 +339,45 @@ impl Frame {
             SetForegroundWindow(self.0);
         }
     }
+}
+
+/// Something one sees instead of what's behind it: not ours, nor what programs lay over the whole screen to draw on.
+fn covers(hwnd: HWND) -> bool {
+    let mut program = 0;
+    // SAFETY: questions about a window, which Windows answers also when it's gone.
+    let style = unsafe {
+        if IsWindowVisible(hwnd) == 0 || IsIconic(hwnd) != 0 {
+            return false;
+        }
+        GetWindowThreadProcessId(hwnd, &mut program);
+        GetWindowLongW(hwnd, GWL_EXSTYLE) as u32
+    };
+    let laid_over = WS_EX_TRANSPARENT | WS_EX_TOOLWINDOW | WS_EX_NOACTIVATE;
+    program != std::process::id() && style & laid_over == 0 && cloaked(hwnd) == 0
+}
+
+/// Why Windows doesn't show it although it's there, or 0.
+fn cloaked(hwnd: HWND) -> u32 {
+    let mut why = 0u32;
+    // SAFETY: the value is one u32, as this attribute asks.
+    unsafe { DwmGetWindowAttribute(hwnd, DWMWA_CLOAKED as u32, (&raw mut why).cast(), 4) };
+    why
+}
+
+/// What one sees of it, without the edges for resizing that Windows counts in.
+fn bounds(hwnd: HWND) -> Option<Rect> {
+    let mut place = RECT::default();
+    let size = size_of::<RECT>() as u32;
+    // SAFETY: the value is one RECT, as this attribute asks.
+    let answer = unsafe {
+        DwmGetWindowAttribute(
+            hwnd,
+            DWMWA_EXTENDED_FRAME_BOUNDS as u32,
+            (&raw mut place).cast(),
+            size,
+        )
+    };
+    (answer == 0).then(|| rect(place))
 }
 
 /// Every screen of this PC.

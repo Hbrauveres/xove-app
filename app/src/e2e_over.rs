@@ -261,6 +261,24 @@ fn another_program_puts_it_out_by_itself_and_its_back_with_me() {
 }
 
 #[test]
+fn turned_off_in_the_settings_only_its_button_puts_it_out() {
+    let (room, over, _) = watching();
+    let watching = Watching::get(&room.window);
+    press(&room.window, "Stream settings");
+    settle();
+    press(&room.window, "Auto picture in picture");
+    settle();
+    assert!(!watching.get_pip_by_itself());
+    elsewhere(&room, true);
+    assert!(!is_out(&over) && !is_inside(&room));
+    assert_eq!(big(&room), ["BIA screen"], "it stays on the stage");
+    elsewhere(&room, false);
+    press(&room.window, POPS);
+    settle();
+    assert!(is_out(&over));
+}
+
+#[test]
 fn put_out_by_hand_it_stays_out_wherever_i_go() {
     let (room, over, _) = out();
     elsewhere(&room, true);

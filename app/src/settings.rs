@@ -32,6 +32,8 @@ struct Settings {
     pip_at: [u16; 2],
     /// The screen it was dragged to over the other programs, by its corner, when it isn't Xovê's.
     pip_screen: Option<[i32; 2]>,
+    /// It goes over the other programs by itself when Xovê is out of sight.
+    pip_by_itself: bool,
     /// How tall the streams come at most: 1080, 720, or 0 for the best that the connection keeps up with.
     stream_quality: u16,
 }
@@ -48,6 +50,7 @@ impl Default for Settings {
             pip_size: 360,
             pip_at: [993, 983],
             pip_screen: None,
+            pip_by_itself: true,
             stream_quality: 0,
         }
     }
@@ -93,6 +96,7 @@ pub fn follow(window: &AppWindow, file: Option<PathBuf>) {
         .map(|part| f32::from(part.min(1000)) / 1000.0);
     pip.set_across(across);
     pip.set_down(down);
+    watching.set_pip_by_itself(settings.get().pip_by_itself);
     let screen = settings.get().pip_screen;
     pip.set_screen(screen.map(|[x, y]| format!("{x},{y}")).unwrap_or_default().into());
     let quality = match settings.get().stream_quality {
@@ -131,6 +135,7 @@ pub fn follow(window: &AppWindow, file: Option<PathBuf>) {
                 .get_screen()
                 .split_once(',')
                 .and_then(|(x, y)| Some([x.parse().ok()?, y.parse().ok()?])),
+            pip_by_itself: watching.get_pip_by_itself(),
             stream_quality: watching.get_quality().parse().unwrap_or(0),
             ..settings.get()
         });
@@ -196,6 +201,8 @@ mod tests {
         );
         pip.set_size(500.0);
         pip.set_across(0.1);
+        assert!(watching.get_pip_by_itself());
+        watching.set_pip_by_itself(false);
         watching.invoke_kept();
         let (window, _) = follows(&file);
         let pip = Pip::get(&window);
@@ -203,6 +210,7 @@ mod tests {
             (pip.get_size(), pip.get_across(), pip.get_down()),
             (500.0, 0.1, 0.983)
         );
+        assert!(!Watching::get(&window).get_pip_by_itself());
         fs::write(&file, r#"{"corner_size":200}"#).unwrap();
         let (window, _) = follows(&file);
         assert_eq!(

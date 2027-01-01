@@ -5,6 +5,68 @@ use std::{
     path::{Path, PathBuf},
 };
 
+/// How much of this is in sight under these, from 0 to 1.
+pub fn seen(of: Rect, over: &[Rect]) -> f64 {
+    let sides = |start: fn(&Rect) -> i32, long: fn(&Rect) -> i32| {
+        let (least, most) = (start(&of), start(&of) + long(&of));
+        let mut all: Vec<i32> = over
+            .iter()
+            .flat_map(|one| [start(one), start(one) + long(one)])
+            .collect();
+        all.retain(|side| (least..most).contains(side));
+        all.extend([least, most]);
+        all.sort_unstable();
+        all.dedup();
+        all
+    };
+    // Between two sides next to each other, it's all covered or all in sight.
+    let (across, down) = (
+        sides(|one| one.x, |one| one.width),
+        sides(|one| one.y, |one| one.height),
+    );
+    let mut free = 0;
+    for y in down.windows(2) {
+        for x in across.windows(2) {
+            let covers = |one: &Rect| {
+                one.x <= x[0] && x[1] <= one.x + one.width && one.y <= y[0] && y[1] <= one.y + one.height
+            };
+            if !over.iter().any(covers) {
+                free += i64::from(x[1] - x[0]) * i64::from(y[1] - y[0]);
+            }
+        }
+    }
+    let whole = i64::from(of.width) * i64::from(of.height);
+    if whole > 0 {
+        free as f64 / whole as f64
+    } else {
+        0.0
+    }
+}
+
+/// Whether the window is out of sight while another program is in use. That one may be on another screen, or smaller.
+#[derive(Default)]
+pub struct Sight {
+    away: bool,
+    looks: u8,
+}
+
+impl Sight {
+    /// Says when it changed. Not from one look: a window that's dragged past covers it for a moment.
+    pub fn look(&mut self, seen: f64) -> Option<bool> {
+        // At the half itself it would go out and back.
+        let away = seen < if self.away { 0.6 } else { 0.5 };
+        if away == self.away {
+            self.looks = 0;
+            return None;
+        }
+        self.looks += 1;
+        (self.looks >= 2).then(|| {
+            (self.away, self.looks) = (away, 0);
+            away
+        })
+    }
+}
+
 /// The smallest the window gets, before the display's scale: the size the screens are drawn for.
 pub const SMALLEST: (f64, f64) = (1280.0, 720.0);
 /// How much of the screen it takes the first time.
@@ -176,6 +238,44 @@ mod tests {
 
     const fn rect(x: i32, y: i32, width: i32, height: i32) -> Rect {
         Rect { x, y, width, height }
+    }
+
+    #[test]
+    fn whats_in_sight_is_what_no_window_covers() {
+        let xove = rect(1920, 0, 1000, 1000);
+        for (over, left) in [
+            (vec![], 1.0),
+            (vec![rect(0, 0, 1920, 1080)], 1.0),
+            (vec![rect(1900, -20, 2000, 2000)], 0.0),
+            (vec![rect(1920, 0, 500, 1000)], 0.5),
+            (vec![rect(1920, 0, 500, 1000), rect(2170, 0, 500, 1000)], 0.25),
+            (vec![rect(2120, 200, 500, 500)], 0.75),
+        ] {
+            assert!((seen(xove, &over) - left).abs() < 1e-9, "{over:?}");
+        }
+        assert_eq!(seen(rect(0, 0, 0, 0), &[]), 0.0);
+    }
+
+    #[test]
+    fn its_out_of_sight_once_mostly_covered_and_never_for_one_look() {
+        let mut sight = Sight::default();
+        for (seen, says) in [
+            (1.0, None),
+            (0.5, None),
+            (0.1, None),
+            (0.9, None),
+            (0.1, None),
+            (0.1, Some(true)),
+            (0.0, None),
+            (0.55, None),
+            (0.55, None),
+            (0.7, None),
+            (0.7, Some(false)),
+            (0.55, None),
+            (0.55, None),
+        ] {
+            assert_eq!(sight.look(seen), says, "{seen}");
+        }
     }
 
     /// A screen with a taskbar of 48 at the bottom, as Windows 11 has.

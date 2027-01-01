@@ -97,15 +97,15 @@ export component RoundButton inherits Rectangle {
         } }
 }
 
-// Folds the names. Its two arrows go a little to the left under the mouse, the first one farther.
+// Folds the names. Its arrow goes a little to the left under the mouse.
 export component FoldButton inherits RoundButton {
     size: RoomSizes.hide;
     edge: true;
     name: @tr("Hide the names");
-    for arrow in [{ lines: "M17 6l-6 6 6 6", goes: RoomSizes.fold-near }, { lines: "M11 6l-6 6 6 6", goes: RoomSizes.fold-far }]: Icon {
-        x: (root.width - self.width) / 2 - (root.near ? arrow.goes * App.part : 0px);
+    Icon {
+        x: (root.width - self.width) / 2 - (root.near ? RoomSizes.fold-goes * App.part : 0px);
         animate x { duration: Motion.flip; easing: Motion.steps-way; }
-        shape: { lines: arrow.lines };
+        shape: Icons.chevron-left;
         size: Sizes.icon * App.part;
     }
 }
@@ -218,7 +218,7 @@ export component ExitFull inherits RoundButton {
 // How the streams come to me, and the light around them: for all of them, so there's one of it in either view.
 export component StreamSettings inherits PopMenu {
     name: @tr("Stream settings");
-    wide: RoomSizes.menu * App.part;
+    wide: RoomSizes.settings-menu * App.part;
     gap: Space.snug;
     entries: [
         { kind: EntryKind.option, id: "auto", text: @tr("Auto"), note: Watching.quality-now == "" ? "" : @tr("{} now", Watching.quality-now), on: Watching.quality == "auto", title: @tr("Quality, only for me") },
@@ -226,12 +226,16 @@ export component StreamSettings inherits PopMenu {
         { kind: EntryKind.option, id: "720", text: "720p", on: Watching.quality == "720" },
         { kind: EntryKind.toggle, id: "glow", text: @tr("Stage glow"), icon: Icons.glow, under: @tr("Colours around the stream"), on: Watching.glow, line: true },
         { kind: EntryKind.slider, id: "glow-level", text: @tr("Stage glow's strength"), off: !Watching.glow },
+        { kind: EntryKind.toggle, id: "pip", text: @tr("Auto picture in picture"), icon: Icons.pip, under: @tr("When Xovê is out of sight"), on: Watching.pip-by-itself, line: true },
     ];
     level: Watching.glow-level;
     asks-level(level) => { Watching.set-glow-level(level); }
     chosen(id) => {
         if id == "glow" {
             Watching.set-glow(!Watching.glow);
+        } else if id == "pip" {
+            Watching.pip-by-itself = !Watching.pip-by-itself;
+            Watching.kept();
         } else {
             Watching.set-quality(id);
             Watching.kept();
