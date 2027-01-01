@@ -119,13 +119,15 @@ export component OverBox inherits Rectangle {
 
     // What the menu has, by what's missing beside it.
     private property <Entry> of-room: { id: "hear", text: Voice.silent ? @tr("Hear the room") : @tr("Mute the room"), icon: Voice.silent ? Icons.headphones-off : Icons.headphones };
-    private property <Entry> of-share: Sharing.live ? { id: "share", text: @tr("Change what you share…"), icon: Icons.share-screen } : { id: "share", text: @tr("Share my screen"), icon: Icons.share-screen, off: Sharing.off };
+    private property <Entry> of-share: Sharing.live ? { id: "share", text: @tr("Change source"), icon: Icons.share-screen } : { id: "share", text: @tr("Share my screen"), icon: Icons.share-screen, off: Sharing.off };
     private property <Entry> of-stop: { id: "stop", text: @tr("Stop sharing"), icon: Icons.stop };
     private property <Entry> of-camera: { id: "camera", text: MyCamera.name, icon: Icons.camera, off: MyCamera.off };
     private property <Entry> of-mics: { id: "microphones", text: @tr("Microphone"), icon: Icons.mic, note: Voice.used, opens: true, line: root.level == 0 };
     private property <Entry> of-cameras: { id: "cameras", text: @tr("Camera"), icon: Icons.camera, note: MyCamera.used, opens: true };
     private property <Entry> of-people: { id: "invite", text: @tr("Invite people"), icon: Icons.invite, line: true };
-    private property <[Entry]> few: Sharing.live
+    private property <[Entry]> few: Sharing.live && Sharing.has-sound
+        ? (root.may-invite ? [root.of-room, root.of-share, Sharing.of-sound, root.of-stop, root.of-camera, root.of-mics, root.of-cameras, root.of-people] : [root.of-room, root.of-share, Sharing.of-sound, root.of-stop, root.of-camera, root.of-mics, root.of-cameras])
+        : Sharing.live
         ? (root.may-invite ? [root.of-room, root.of-share, root.of-stop, root.of-camera, root.of-mics, root.of-cameras, root.of-people] : [root.of-room, root.of-share, root.of-stop, root.of-camera, root.of-mics, root.of-cameras])
         : (root.may-invite ? [root.of-room, root.of-share, root.of-camera, root.of-mics, root.of-cameras, root.of-people] : [root.of-room, root.of-share, root.of-camera, root.of-mics, root.of-cameras]);
     private property <[Entry]> rest: root.may-invite ? [root.of-mics, root.of-cameras, root.of-people] : [root.of-mics, root.of-cameras];
@@ -229,6 +231,8 @@ export component OverBox inherits Rectangle {
                         Voice.silence(!Voice.silent);
                     } else if id == "share" {
                         Sharing.choose();
+                    } else if id == "sound" {
+                        Sharing.open-sound();
                     } else if id == "stop" {
                         Sharing.stop();
                     } else if id == "camera" {

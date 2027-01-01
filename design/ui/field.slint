@@ -30,6 +30,8 @@ component Writing inherits Rectangle {
     in property <length> end-space;
     in property <Shades> shades: Colours.raised-shades;
     in property <length> side: Sizes.field-side * App.part;
+    // Before its words, for a mark that whoever asks for it draws.
+    in property <length> start-space;
     // As many lines as it takes, from this far under the top. What doesn't fit scrolls inside it.
     in property <bool> long;
     in property <length> top;
@@ -120,8 +122,8 @@ component Writing inherits Rectangle {
             // As tall as the field with its outline: what scrolls brings all of the text's own height into sight.
             y: root.long ? Sizes.line : -Sizes.ring - Sizes.ring-gap;
             height: parent.height - 2 * self.y;
-            x: root.side;
-            width: parent.width - 2 * root.side - root.end-space;
+            x: root.side + root.start-space;
+            width: parent.width - 2 * root.side - root.start-space - root.end-space;
             clip: true;
 
             if input.text == "" && input.preedit-text == "": Words {

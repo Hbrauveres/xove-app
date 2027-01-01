@@ -101,6 +101,7 @@ export component Choice inherits Rectangle {
     in property <length> tall: Sizes.choice-part * App.part;
     in property <length> wide;
     in property <TextStyle> style: Type.sized(Type.control, App.part);
+    in property <length> side: Space.wide * App.part;
     callback changed-to(index: int);
     private property <length> mark-x;
     private property <length> mark-width;
@@ -198,7 +199,7 @@ export component Choice inherits Rectangle {
 
             label := HorizontalLayout {
                 alignment: center;
-                padding-left: root.wide > 0px ? 0px : Space.wide * App.part;
+                padding-left: root.wide > 0px ? 0px : root.side;
                 padding-right: self.padding-left;
                 spacing: Space.small * App.part;
 
@@ -309,6 +310,48 @@ export component Pick inherits Rectangle {
     }
 }
 
+// How a check looks, for one alone or in what's pressed as a whole.
+export component CheckShape inherits Rectangle {
+    in property <bool> on;
+    // Of several, only some are: a dash.
+    in property <bool> some;
+    in property <bool> pointed;
+    in property <bool> pressed;
+    in property <float> scale: 1;
+    // Over a card, where a thin edge wouldn't be seen.
+    in property <bool> strong;
+    private property <bool> full: root.on || root.some;
+
+    width: Sizes.check * App.part;
+    height: Sizes.check * App.part;
+    border-radius: Sizes.check-corner * App.part;
+
+    Body {
+        border-radius: root.border-radius;
+        border-width: root.strong ? Sizes.check-line * App.part : Sizes.line;
+        border-color: root.full ? Colours.white : root.pointed ? Colours.text-muted : root.strong ? Colours.check-line : Colours.line;
+        background: Colours.shade(root.full ? Colours.white-shades : Colours.clear-shades, root.pointed && !root.strong, root.pressed);
+        transform-scale: root.scale;
+    }
+
+    Drawn {
+        on: root.on;
+        grid: 18;
+        thickness: 2;
+        lines: "M4.05 8.71L7.59 12.24L13.95 5.88";
+        color: Colours.ink;
+        cap: LineCap.butt;
+        join: LineJoin.miter;
+    }
+    Drawn {
+        on: root.some && !root.on;
+        grid: 18;
+        thickness: 2;
+        lines: "M5.5 9h7";
+        color: Colours.ink;
+    }
+}
+
 // Yes or no. The words beside it belong to the row it's in, so it needs a name.
 export component Check inherits Rectangle {
     in property <string> name;
@@ -331,22 +374,11 @@ export component Check inherits Rectangle {
     accessible-checked: root.on;
     accessible-action-default => { press.act(); }
 
-    Body {
-        border-radius: root.border-radius;
-        border-width: Sizes.line;
-        border-color: root.on ? Colours.white : press.pointed ? Colours.text-muted : Colours.line;
-        background: Colours.shade(root.on ? Colours.white-shades : Colours.clear-shades, press.pointed, press.pressed);
-        transform-scale: press.scale;
-    }
-
-    Drawn {
+    CheckShape {
         on: root.on;
-        grid: 18;
-        thickness: 2;
-        lines: "M4.05 8.71L7.59 12.24L13.95 5.88";
-        color: Colours.ink;
-        cap: LineCap.butt;
-        join: LineJoin.miter;
+        pointed: press.pointed;
+        pressed: press.pressed;
+        scale: press.scale;
     }
 
     press := Press {

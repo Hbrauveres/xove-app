@@ -25,8 +25,13 @@ export component SendControl inherits RoundButton {
         opens-at: root.opens-at;
         gap: root.menu-gap;
         wide: RoomSizes.send-menu * App.part;
-        entries: Sharing.live ? [
-            { id: "share", text: @tr("Change what you share…"), icon: Icons.share-screen },
+        entries: Sharing.live && Sharing.has-sound ? [
+            { id: "share", text: @tr("Change source"), icon: Icons.share-screen },
+            Sharing.of-sound,
+            { id: "stop", text: @tr("Stop sharing"), icon: Icons.stop },
+            { id: "camera", text: MyCamera.name, icon: Icons.camera, off: MyCamera.off },
+        ] : Sharing.live ? [
+            { id: "share", text: @tr("Change source"), icon: Icons.share-screen },
             { id: "stop", text: @tr("Stop sharing"), icon: Icons.stop },
             { id: "camera", text: MyCamera.name, icon: Icons.camera, off: MyCamera.off },
         ] : [
@@ -38,6 +43,8 @@ export component SendControl inherits RoundButton {
                 MyCamera.press-camera();
             } else if id == "stop" {
                 Sharing.stop();
+            } else if id == "sound" {
+                Sharing.open-sound();
             } else {
                 Sharing.choose();
             }

@@ -36,28 +36,23 @@ pub fn both_windows_say_the_same_and_ask_the_same_desks() {
         sends: watch::channel(Sending::default()).0,
     });
     let (asks, mut share_asked) = mpsc::unbounded_channel();
-    let screen = Rc::new(Desk {
+    let screen = Rc::new(Desk::new(
         gate,
-        news: watch::channel(Now::default()).1,
-        opened_in: RefCell::default(),
+        watch::channel(Now::default()).1,
         asks,
-        file: None,
-        windows: Rc::default(),
-        screens: Rc::default(),
-        seen: RefCell::default(),
-        look: RefCell::default(),
-        turn: Cell::default(),
-    });
+        None,
+        Arc::new(|| None),
+    ));
     // Xovê's own, as `connect` does it.
     buttons.are_also_in(&window);
     camera.listen(&window);
     let here = window.as_weak();
     follow(filmed.clone(), move |stand| {
-        camera::says(&here.unwrap(), *stand);
+        camera::says(&here.unwrap(), stand);
     });
     screen.listen(&window);
     let here = window.as_weak();
-    follow(shared.clone(), move |stand| show(&here.unwrap(), *stand));
+    follow(shared.clone(), move |stand| show(&here.unwrap(), stand));
     Sharing::get(&window).on_opened(|| panic!("that one is Xovê's own, for a press in Xovê"));
     let controls = Controls {
         window: window.as_weak(),
@@ -97,7 +92,7 @@ pub fn both_windows_say_the_same_and_ask_the_same_desks() {
         let live = Stand::Live(
             Source::Camera(xove_share::CameraId(1)),
             Choice::default(),
-            Sound { on: false },
+            Sound::off(),
         );
         let (my_camera, its_camera) = (MyCamera::get(&window), MyCamera::get(&over));
         let (my_share, its_share) = (Sharing::get(&window), Sharing::get(&over));
@@ -106,7 +101,7 @@ pub fn both_windows_say_the_same_and_ask_the_same_desks() {
             (live, SharingStand::Live),
             (Stand::Not, SharingStand::None),
         ] {
-            films.send_replace(stand);
+            films.send_replace(stand.clone());
             until("both cameras", || {
                 my_camera.get_stand() == is && its_camera.get_stand() == is
             })
@@ -146,5 +141,20 @@ pub fn both_windows_say_the_same_and_ask_the_same_desks() {
         until("the picker was asked for", || my_share.get_brought() == 1).await;
         assert_eq!((OPENED.get(), my_share.get_asked()), (1, 0));
         assert!(share_asked.try_recv().is_err(), "nothing is shared by that");
+        // Nor is the page of its sound there without a share, or without Xovê.
+        its_share.invoke_open_sound();
+        made_up::pause().await;
+        assert_eq!(my_share.get_sound_page(), 0);
+        let source = Source::Screen(ScreenId(1));
+        screen.shows(&window, &Stand::Live(source, Choice::default(), Sound::default()));
+        there.set(false);
+        its_share.invoke_open_sound();
+        made_up::pause().await;
+        assert_eq!(my_share.get_sound_page(), 0);
+        there.set(true);
+        its_share.invoke_open_sound();
+        until("its page was asked for", || my_share.get_sound_page() == 1).await;
+        assert_eq!((OPENED.get(), my_share.get_brought()), (1, 1), "not the picker");
+        assert!(share_asked.try_recv().is_err(), "and it changes nothing");
     });
 }

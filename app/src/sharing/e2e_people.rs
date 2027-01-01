@@ -11,26 +11,26 @@ use slint::{
 };
 use xove_share::Window;
 
-struct There {
-    window: AppWindow,
-    desk: Rc<Desk>,
-    asked: mpsc::UnboundedReceiver<Ask>,
+pub(super) struct There {
+    pub window: AppWindow,
+    pub desk: Rc<Desk>,
+    pub asked: mpsc::UnboundedReceiver<Ask>,
 }
 
 impl There {
     /// Alone in a room, with a list that's never this PC's.
-    fn new() -> Self {
+    pub fn new() -> Self {
         i_slint_backend_testing::init_no_event_loop();
         Self::opened()
     }
 
-    fn moving(motion: MotionPreference) -> Self {
+    pub fn moving(motion: MotionPreference) -> Self {
         i_slint_backend_testing::init_no_event_loop();
         set_motion_preference(motion);
         Self::opened()
     }
 
-    fn opened() -> Self {
+    pub fn opened() -> Self {
         let window = AppWindow::new().unwrap();
         window.window().set_size(slint::LogicalSize::new(1280.0, 720.0));
         window.set_showing(Showing::App);
@@ -54,18 +54,13 @@ impl There {
             height,
         });
         let (asks, asked) = mpsc::unbounded_channel();
-        let desk = Rc::new(Desk {
-            gate: Rc::new(Gate::of_a_test()),
-            news: watch::channel(Now::default()).1,
-            opened_in: RefCell::default(),
+        let desk = Rc::new(Desk::new(
+            Rc::new(Gate::of_a_test()),
+            watch::channel(Now::default()).1,
             asks,
-            file: None,
-            windows: Rc::default(),
-            screens: Rc::default(),
-            seen: RefCell::default(),
-            look: RefCell::default(),
-            turn: Cell::default(),
-        });
+            None,
+            Arc::new(|| None),
+        ));
         desk.listen(&window);
         let sharing = Sharing::get(&window);
         sharing.on_opened(|| {});
@@ -75,7 +70,7 @@ impl There {
         Self { window, desk, asked }
     }
 
-    fn lists(&self, count: isize) {
+    pub fn lists(&self, count: isize) {
         let one = |number| Window {
             id: WindowId(number),
             title: format!("Window {number}"),
@@ -86,15 +81,15 @@ impl There {
         settle();
     }
 
-    fn says(&self, name: &str) -> bool {
+    pub fn says(&self, name: &str) -> bool {
         self.find(name).is_some()
     }
 
-    fn find(&self, name: &str) -> Option<ElementHandle> {
+    pub fn find(&self, name: &str) -> Option<ElementHandle> {
         ElementHandle::find_by_accessible_label(&self.window, name).next()
     }
 
-    fn click(&self, name: &str) {
+    pub fn click(&self, name: &str) {
         let piece = self.find(name).expect(name);
         let (at, size) = (piece.absolute_position(), piece.size());
         let position = LogicalPosition::new(at.x + size.width / 2.0, at.y + size.height / 2.0);
@@ -105,7 +100,7 @@ impl There {
         window.dispatch_event(WindowEvent::PointerReleased { position, button });
     }
 
-    fn key(&self, key: Key) {
+    pub fn key(&self, key: Key) {
         let text: SharedString = key.into();
         let window = self.window.window();
         window.dispatch_event(WindowEvent::KeyPressed { text: text.clone() });
@@ -113,12 +108,12 @@ impl There {
         settle();
     }
 
-    fn chosen(&self) -> SharedString {
+    pub fn chosen(&self) -> SharedString {
         Sharing::get(&self.window).get_chosen()
     }
 
     /// Whose screen is alone on the stage.
-    fn stage(&self, whose: &str) {
+    pub fn stage(&self, whose: &str) {
         let watching = Watching::get(&self.window);
         let stream = BigStream {
             id: format!("{whose} screen").into(),
@@ -134,7 +129,7 @@ impl There {
     }
 }
 
-fn settle() {
+pub(super) fn settle() {
     (0..40).for_each(|_| mock_elapsed_time(Duration::from_millis(20)));
 }
 
@@ -220,7 +215,7 @@ fn without_a_window_open_it_says_so_and_nothing_can_be_shared() {
 #[test]
 fn while_it_starts_nothing_asks_for_it_again() {
     let there = There::new();
-    show(&there.window, Stand::Starting);
+    show(&there.window, &Stand::Starting);
     settle();
     for name in ["Starting", "Share my screen"] {
         assert_eq!(
@@ -235,7 +230,7 @@ fn while_it_starts_nothing_asks_for_it_again() {
 fn changes(there: &There) {
     press(&there.window, "Your share, menu");
     settle();
-    press(&there.window, "Change what you share…");
+    press(&there.window, "Change source");
     settle();
 }
 
@@ -245,7 +240,7 @@ fn a_change_i_cancelled_isnt_there_the_next_time() {
     let live = Choice::default();
     show(
         &there.window,
-        Stand::Live(Source::Window(WindowId(1)), live, Sound::default()),
+        &Stand::Live(Source::Window(WindowId(1)), live, Sound::default()),
     );
     settle();
     changes(&there);
@@ -267,7 +262,7 @@ fn i_can_stop_sharing_while_someone_else_is_on_the_stage() {
     let there = There::new();
     show(
         &there.window,
-        Stand::Live(Source::Window(WindowId(1)), Choice::default(), Sound::default()),
+        &Stand::Live(Source::Window(WindowId(1)), Choice::default(), Sound::default()),
     );
     there.stage("BIA");
     assert!(!there.says("Stop sharing"));
@@ -288,15 +283,15 @@ fn my_shares_menu_goes_when_it_ends_by_itself() {
     let there = There::new();
     show(
         &there.window,
-        Stand::Live(Source::Window(WindowId(1)), Choice::default(), Sound::default()),
+        &Stand::Live(Source::Window(WindowId(1)), Choice::default(), Sound::default()),
     );
     settle();
     press(&there.window, "Your share, menu");
     settle();
-    assert!(there.says("Stop sharing") && there.says("Change what you share…"));
-    show(&there.window, Stand::Not);
+    assert!(there.says("Stop sharing") && there.says("Change source"));
+    show(&there.window, &Stand::Not);
     settle();
-    assert!(!there.says("Change what you share…") && there.says("Share my screen"));
+    assert!(!there.says("Change source") && there.says("Share my screen"));
 }
 
 #[test]
@@ -439,7 +434,7 @@ fn the_keyboard_reaches_the_first_window_when_none_is_chosen() {
 }
 
 impl There {
-    fn size(&self, width: f32, height: f32) {
+    pub fn size(&self, width: f32, height: f32) {
         let size = slint::LogicalSize::new(width, height);
         self.window.window().set_size(size);
         self.window.window().dispatch_event(WindowEvent::Resized { size });
@@ -452,7 +447,7 @@ impl There {
     }
 }
 
-fn edges(piece: &ElementHandle) -> [f32; 4] {
+pub(super) fn edges(piece: &ElementHandle) -> [f32; 4] {
     let (at, size) = (piece.absolute_position(), piece.size());
     [at.x, at.y, at.x + size.width, at.y + size.height]
 }
@@ -611,10 +606,10 @@ fn that_my_share_ended_waits_out_a_cut_and_goes_with_an_answer() {
     sharing.set_ended(true);
     show(
         &there.window,
-        Stand::Live(Source::Window(WindowId(1)), Choice::default(), Sound::default()),
+        &Stand::Live(Source::Window(WindowId(1)), Choice::default(), Sound::default()),
     );
     sharing.set_can(true);
-    show(&there.window, Stand::Not);
+    show(&there.window, &Stand::Not);
     settle();
     assert!(!there.says(ENDED));
 }
@@ -711,7 +706,7 @@ fn that_there_are_no_windows_fades_out_when_one_opens() {
 fn my_shares_buttons_fade_out_when_my_screen_is_one_of_many() {
     let there = There::moving(MotionPreference::NoPreference);
     let live = Stand::Live(Source::Window(WindowId(1)), Choice::default(), Sound::default());
-    show(&there.window, live);
+    show(&there.window, &live);
     there.stage("ME");
     assert_eq!(there.find("Stop sharing").unwrap().computed_opacity(), 1.0);
     Watching::get(&there.window).set_many(true);
@@ -828,7 +823,7 @@ fn the_action_is_level_with_the_settings_and_wakes_up_with_a_choice() {
                 )));
                 show(
                     &there.window,
-                    if live {
+                    &if live {
                         Stand::Live(Source::Window(WindowId(1)), Choice::default(), Sound::default())
                     } else {
                         Stand::Not

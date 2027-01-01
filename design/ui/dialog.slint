@@ -7,7 +7,7 @@ import { HintView } from "hint.slint";
 import { Icons } from "icons.slint";
 import { Keyboard } from "press.slint";
 import { Toasts, ToastView } from "toast.slint";
-import { WrappedWords } from "words.slint";
+import { Words, WrappedWords } from "words.slint";
 
 // Asks before doing something. It goes straight inside the window, and covers it.
 // What's written inside it is its content. Its first field starts with the keyboard.
@@ -35,6 +35,17 @@ export component Dialog inherits Rectangle {
     in property <bool> footless;
     // Wider, for one that shows pictures.
     in property <length> wide: Sizes.dialog * App.part;
+    // How much taller what's in it can still get. Its top is where it would be then: nothing at the top moves when it does.
+    in property <length> grows;
+    // A page over what's in it: its name, with a way back before it. What's in the dialog goes by the two that follow.
+    in property <string> page;
+    in property <bool> on-page;
+    callback went-back();
+    private property <float> turned: root.on-page ? 1 : 0;
+    animate turned { duration: root.is-open ? Motion.flip : 0ms; easing: ease-out; }
+    // How much of each shows: one goes before the other comes.
+    out property <float> under-page: clamp(1 - 2 * root.turned, 0, 1);
+    out property <float> of-page: clamp(2 * root.turned - 1, 0, 1);
     in property <image> picture;
     out property <bool> is-open: pop.is-open && !root.leaving;
     callback confirmed();
@@ -47,6 +58,8 @@ export component Dialog inherits Rectangle {
 
     // From 0, gone, to 1, in its place.
     private property <float> shown: 0;
+    // It has come, and what's in it can have the keyboard: what's behind an `if` can't before that.
+    out property <bool> here: root.shown > 0;
     animate shown {
         duration: root.leaving ? Motion.leave : Motion.arrive;
         easing: root.leaving ? ease-in-quad : ease-out-quart;
@@ -157,7 +170,11 @@ export component Dialog inherits Rectangle {
                 focus-on-tab-navigation: false;
                 key-pressed(event) => {
                     if event.text == Key.Escape {
-                        root.cancel();
+                        if root.on-page && !root.leaving {
+                            root.went-back();
+                        } else {
+                            root.cancel();
+                        }
                         return accept;
                     }
                     reject
@@ -177,18 +194,35 @@ export component Dialog inherits Rectangle {
                 }
 
                 Panel {
-                    y: (parent.height - self.height) / 2 + (1 - root.shown) * Sizes.dialog-arrive-from;
+                    private property <length> most: parent.height - 2 * Space.page;
+                    y: (parent.height - max(box.min-height, min(box.preferred-height + root.grows, self.most))) / 2 + (1 - root.shown) * Sizes.dialog-arrive-from;
                     opacity: root.shown;
                     // Never closer than this to the window's edge. When there isn't room for all of it, what can be smaller in it
                     // is, and scrolls inside its own piece.
                     width: min(root.wide, parent.width - 2 * Space.page);
-                    height: max(box.min-height, min(box.preferred-height, parent.height - 2 * Space.page));
+                    height: max(box.min-height, min(box.preferred-height, self.most));
                     border-radius: Sizes.dialog-corner * App.part;
                     accessible-role: groupbox;
-                    accessible-label: root.title;
+                    accessible-label: root.on-page ? root.page : root.title;
 
                     // A click on the panel isn't a click outside.
                     TouchArea { }
+
+                    if root.of-page > 0 || root.on-page: back := IconButton {
+                        x: (Sizes.dialog-side - Sizes.dialog-back-out) * App.part + Sizes.line + (1 - root.of-page) * Sizes.dialog-page-from * App.part;
+                        y: across.y;
+                        opacity: root.of-page;
+                        icon: Icons.chevron-left;
+                        name: @tr("Back");
+                        clicked => { root.went-back(); }
+                    }
+                    if root.of-page > 0 || root.on-page: Words {
+                        x: (Sizes.dialog-side - Sizes.dialog-back-out + Sizes.icon-button + Space.tiny) * App.part + Sizes.line + (1 - root.of-page) * Sizes.dialog-page-from * App.part;
+                        y: across.y + (across.height - self.height) / 2;
+                        text: root.page;
+                        style: Type.sized(Type.dialog-title, App.part);
+                        opacity: root.of-page;
+                    }
 
                     box := VerticalLayout {
                         width: 100%;
@@ -211,7 +245,7 @@ export component Dialog inherits Rectangle {
                                 spacing: Space.hair * App.part;
                                 horizontal-stretch: 1;
                                 // The whole question, on as many lines as it takes.
-                                question := WrappedWords { text: root.title; style: Type.sized(Type.dialog-title, App.part); }
+                                question := WrappedWords { opacity: root.under-page; text: root.title; style: Type.sized(Type.dialog-title, App.part); }
                                 if root.effect != "": Text {
                                     text: root.effect;
                                     wrap: word-wrap;
@@ -267,7 +301,7 @@ export component Dialog inherits Rectangle {
                         }
                     }
 
-                    IconButton {
+                    across := IconButton {
                         x: parent.width - self.width - Sizes.dialog-side * App.part - Sizes.line;
                         y: Sizes.dialog-top * App.part + Sizes.line + (header.height - Sizes.dialog-top * App.part - Sizes.line - Sizes.dialog-under * App.part - self.height) / 2;
                         icon: Icons.close;

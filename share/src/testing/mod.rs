@@ -14,7 +14,7 @@ use xove_core::{
 
 /// As if the person had pressed Share on it, without its sound, or turned this camera on.
 pub fn pressed(source: Source) -> Press<Shown> {
-    let sound = Sound { on: false };
+    let sound = Sound::off();
     Gate::of_a_test().press(Shown { source, sound }, &Stay::default())
 }
 

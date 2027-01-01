@@ -1,4 +1,5 @@
 import { Keyboard } from "press.slint";
+import { App } from "app.slint";
 import { Colours, Motion, Sizes } from "tokens.slint";
 
 // What doesn't fit scrolls inside its own piece, and nothing around it moves: the wheel over it, or the keyboard,
@@ -65,5 +66,127 @@ export component Scrolls inherits Rectangle {
         height: root.fades + Sizes.line;
         opacity: root.dims * clamp((page.content-height - page.height + page.content-y) / root.fades-in, 0, 1);
         background: @linear-gradient(0deg, root.behind 0%, root.behind.with-alpha(0) 100%);
+    }
+}
+
+// Where a list is, in the margin beside it. It's there for as long as there's more than what's in sight.
+export component SlimBar inherits Rectangle {
+    // How much of the list is in sight, and where that is: 0 at its first, 1 at its last.
+    in property <float> sees: 1;
+    in property <float> at;
+    callback asks(at: float);
+    callback wheel(by: length);
+
+    width: Sizes.slim-bar * App.part;
+    border-radius: self.width / 2;
+    background: Colours.slim-bar;
+    opacity: root.sees < 1 ? 1 : 0;
+    animate opacity { duration: Motion.touch; }
+    visible: self.opacity > 0;
+
+    thumb := Rectangle {
+        y: root.at * (root.height - self.height);
+        height: min(root.height, max(Sizes.slim-thumb * App.part, root.height * root.sees));
+        border-radius: self.width / 2;
+        background: Colours.shade(Colours.slim-thumb-shades, touch.has-hover, touch.pressed);
+        animate background { duration: Motion.touch; }
+    }
+
+    touch := TouchArea {
+        // Where on the thumb it was taken.
+        private property <length> taken;
+        function goes() {
+            if root.height > thumb.height {
+                root.asks(clamp((self.mouse-y - self.taken) / (root.height - thumb.height), 0, 1));
+            }
+        }
+        x: -Sizes.slim-bar-beside * App.part;
+        width: parent.width - 2 * self.x;
+        pointer-event(event) => {
+            if event.kind == PointerEventKind.down && event.button == PointerEventButton.left {
+                Keyboard.in-use = false;
+                let on-it = self.mouse-y >= thumb.y && self.mouse-y <= thumb.y + thumb.height;
+                self.taken = on-it ? self.mouse-y - thumb.y : thumb.height / 2;
+                self.goes();
+            }
+        }
+        moved => {
+            if self.pressed {
+                self.goes();
+            }
+        }
+        scroll-event(event) => {
+            root.wheel(event.delta-y);
+            accept
+        }
+    }
+}
+
+// A list of rows that are all as tall, which stops only at whole ones. Nothing is cut then to say that there's more, so a
+// slim bar does. What's written inside it measures from `out`, and says by `shows` what the keyboard came to.
+export component WholeRows inherits Rectangle {
+    in property <length> tall;
+    in property <length> gap;
+    in property <int> many;
+    // Room around the rows, for the outlines that go past them.
+    in property <length> out;
+    private property <length> step: max(Sizes.line, root.tall + root.gap);
+    // A little less than a whole one is rounding.
+    private property <int> sees: max(1, floor((root.height + root.gap) / root.step + 0.02));
+    private property <length> in-sight: root.sees * root.step - root.gap;
+    private property <int> last: max(0, root.many - root.sees);
+    private property <int> first;
+    // In rows and not in pixels, so nothing glides because the window changes size.
+    private property <float> place: min(root.first, root.last);
+    animate place { duration: Motion.glide; easing: ease-out-quart; }
+    private property <length> at: root.place * root.step;
+    private property <float> turned;
+    changed at => { root.follow(); }
+
+    function follow() { page.content-y = -root.at; }
+    function goes(to: int) { root.first = clamp(to, 0, root.last); }
+
+    public function to-top() { root.goes(0); }
+    public function shows(row: int) {
+        let from = min(root.first, root.last);
+        root.goes(row < from ? row : max(from, row - root.sees + 1));
+    }
+    function turn(by: length) {
+        let notch = abs(by) >= Sizes.wheel-notch;
+        let rows = (notch ? 0 : root.turned) - by / root.step;
+        let whole = abs(rows) >= 1 || notch ? (rows > 0 ? max(1, round(rows)) : min(-1, round(rows))) : 0;
+        root.turned = notch ? 0 : rows - whole;
+        root.goes(min(root.first, root.last) + whole);
+    }
+
+    page := Flickable {
+        x: -root.out;
+        y: -root.out;
+        width: parent.width + 2 * root.out;
+        height: root.in-sight + 2 * root.out;
+        interactive: false;
+        content-width: self.width;
+        content-height: max(self.height, root.many * root.step - root.gap + 2 * root.out);
+        // By itself it brings what has the keyboard into sight, and not to a whole row.
+        changed content-y => { root.follow(); }
+        TouchArea {
+            scroll-event(event) => {
+                if root.last == 0 {
+                    return reject;
+                }
+                root.turn(event.delta-y);
+                accept
+            }
+            @children
+        }
+    }
+    SlimBar {
+        x: parent.width + Sizes.slim-bar-gap * App.part;
+        y: 0;
+        height: root.in-sight;
+        sees: root.many > 0 ? min(1, root.sees / root.many) : 1;
+        at: root.last > 0 ? root.place / root.last : 0;
+        asks(at) => { root.goes(round(at * root.last)); }
+        wheel(by) => { root.turn(by); }
     }
 }

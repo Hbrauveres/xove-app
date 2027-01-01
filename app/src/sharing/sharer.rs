@@ -80,10 +80,13 @@ pub enum Ask {
     Share(Press<Shown>, Choice),
     /// This camera, and whether another one may take its place when it isn't there any more.
     Film(Press<Shown>, Else),
+    /// Only its sound, of what's shared now. With nothing shared, or something else by now, it does nothing: it never
+    /// starts a share.
+    Sound(Press<Shown>),
     Stop,
 }
 
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub enum Stand {
     #[default]
     Not,
@@ -192,7 +195,54 @@ impl Sharer {
                 self.or = or;
                 self.share(live, press, SENT).await
             }
+            Ask::Sound(press) => {
+                let press = self.last_of_them(press);
+                self.sounds(live, press).await
+            }
             Ask::Stop => self.stop(live, "asked").await,
+        }
+    }
+
+    /// Of several quick presses on the sound only the last one counts, when nothing else was asked in between.
+    fn last_of_them(&mut self, mut press: Press<Shown>) -> Press<Shown> {
+        while let Ok(ask) = self.asks.try_recv() {
+            self.later.push_back(ask);
+        }
+        while let Some(Ask::Sound(_)) = self.later.front() {
+            if let Some(Ask::Sound(newer)) = self.later.pop_front() {
+                press = newer;
+            }
+        }
+        press
+    }
+
+    /// The picture goes on as it is, and so does what's sent of it.
+    async fn sounds(&mut self, live: Option<Live>, press: Press<Shown>) -> Option<Live> {
+        let mut live = self.unless_over(live).await?;
+        let Stand::Live(source, choice, _) = self.stand.borrow().clone() else {
+            return Some(live);
+        };
+        if !press.holds(&self.news.borrow().stay) || press.what().source != source {
+            self.log
+                .line("its sound wasn't changed: that isn't what's shared now");
+            return Some(live);
+        }
+        live.share.hear(&press);
+        let sound = press.what().sound.clone();
+        live.tie.is_now(press);
+        self.stand.send_replace(Stand::Live(source, choice, sound));
+        self.publish_sound(&live).await;
+        Some(live)
+    }
+
+    /// The room has the sound that's recorded now, or none.
+    async fn publish_sound(&mut self, live: &Live) {
+        if let (Some(joined), true) = (&live.joined, live.sent) {
+            let sent = self.unless_stopped(live.share.publish_sound(&joined.room)).await;
+            if let Some(Err(e)) = sent {
+                self.log.line(&format!("the sound wasn't changed: {e:#}"));
+                let _ = self.say.send(Say::Bad(NOT_CHANGED.into()));
+            }
         }
     }
 
@@ -250,7 +300,7 @@ impl Sharer {
         if let Some(live) = self.unless_over(live).await {
             return Some(self.change(live, press, choice).await);
         }
-        let sound = press.what().sound;
+        let sound = press.what().sound.clone();
         self.stand.send_replace(Stand::Starting);
         let started = self.start(press, choice).await;
         match started {
@@ -317,7 +367,7 @@ impl Sharer {
             return Err(self.not_started("no connection to the video server"));
         };
         let offer = self.offer(&press, joined.code.as_ref()).await?;
-        let Shown { source, sound } = *press.what();
+        let Shown { source, sound } = press.what().clone();
         let (choice, limits) = (choice.within(offer), offer.limits);
         let share = match self.kind {
             Kind::Screen => Share::start(&press, choice, limits)
@@ -329,7 +379,7 @@ impl Sharer {
         if !self.counts(&press, joined.code.as_ref()) {
             return Err(self.not_started(ELSEWHERE));
         }
-        // This and `change` are the only two that record.
+        // This, `change` and `sounds` are the only three that record.
         share.hear(&press);
         let kind = match source {
             Source::Window(_) => "a window",
@@ -498,7 +548,7 @@ impl Sharer {
 
     /// Whoever watches sees no gap: the tracks stay.
     async fn change(&mut self, mut live: Live, press: Press<Shown>, choice: Choice) -> Live {
-        let Stand::Live(before, _, had) = *self.stand.borrow() else {
+        let Stand::Live(before, _, had) = self.stand.borrow().clone() else {
             return live;
         };
         if !press.holds(&self.news.borrow().stay) {
@@ -506,7 +556,7 @@ impl Sharer {
                 .line("not changed: it was pressed before I was in this room");
             return live;
         }
-        let Shown { source, mut sound } = *press.what();
+        let Shown { source, mut sound } = press.what().clone();
         let choice = choice.within(live.offer);
         let mut shown = before;
         if source != before {
@@ -547,13 +597,7 @@ impl Sharer {
             sound = had;
         }
         self.stand.send_replace(Stand::Live(shown, choice, sound));
-        if let (Some(joined), true) = (&live.joined, live.sent) {
-            let sent = self.unless_stopped(live.share.publish_sound(&joined.room)).await;
-            if let Some(Err(e)) = sent {
-                self.log.line(&format!("the sound wasn't changed: {e:#}"));
-                let _ = self.say.send(Say::Bad(NOT_CHANGED.into()));
-            }
-        }
+        self.publish_sound(&live).await;
         if choice != live.choice {
             live.choice = choice;
             self.log.line(&format!("changed: {choice:?}"));
@@ -639,7 +683,7 @@ impl Sharer {
     /// The same screen, under another number. A camera keeps its own.
     fn follow_the_screen(&self, share: &Share) {
         let now = share.source();
-        let stand = *self.stand.borrow();
+        let stand = self.stand.borrow().clone();
         if let Stand::Live(before, choice, sound) = stand
             && before != now
         {
@@ -705,6 +749,7 @@ impl Sharer {
                 Note::Moved { from, to, why } => format!("from {} to {}: {why}", from.name(), to.name()),
                 Note::Reset { why } => format!("Windows reset the graphics card ({why}): sent from it again"),
                 Note::NoSound { why } => format!("its sound can't be shared: {why}"),
+                Note::LeftOut { why } => format!("an app's sound can't be shared: {why}"),
             });
         }
         let behind = [report.main, report.low]
@@ -761,6 +806,8 @@ fn said(note: &Note, kind: Kind) -> Option<&'static str> {
             to: Way::Processor, ..
         } => Some(ON_THE_PROCESSOR),
         Note::NoSound { .. } => Some(WITHOUT_SOUND),
+        // The others go on. Which one it is would be one more thing to read, and is in the log.
+        Note::LeftOut { .. } => None,
         // Whoever watches saw it stand still for a moment, and that's over.
         Note::Moved { .. } | Note::Reset { .. } => None,
     }
@@ -810,8 +857,51 @@ mod tests {
 
     /// Pressed there. These are about the picture, and record nothing.
     fn share(source: Source, choice: Choice, stay: &Stay) -> Ask {
-        let sound = Sound { on: false };
+        let sound = Sound::off();
         Ask::Share(Gate::of_a_test().press(Shown { source, sound }, stay), choice)
+    }
+
+    /// Pressed there: the sound of my first screen, on or off.
+    fn heard(on: bool, screen: isize) -> Ask {
+        let source = Source::Screen(xove_share::ScreenId(screen));
+        let sound = Sound {
+            on,
+            ..Sound::default()
+        };
+        Ask::Sound(Gate::of_a_test().press(Shown { source, sound }, &in_the_room().stay))
+    }
+
+    #[tokio::test]
+    async fn a_sound_by_itself_starts_nothing() {
+        let (api, asked) = made_up::api(|_| Answer::ok("{}"));
+        let (_now, news) = watch::channel(in_the_room());
+        let folder = tempfile::tempdir().unwrap();
+        let file = folder.path().join("sharing.txt");
+        let (mut sharer, made) = sharer(api, news, Log::new(Some(file.clone())));
+        assert!(sharer.does(None, heard(true, 1)).await.is_none());
+        assert_eq!(*made.stands.borrow(), Stand::Not);
+        assert!(!made.stands.has_changed().unwrap() && asked.lock().unwrap().is_empty());
+        assert!(!file.exists(), "nor is it said that it was asked for");
+    }
+
+    #[tokio::test]
+    async fn of_quick_presses_on_the_sound_only_the_last_counts() {
+        let (api, _) = made_up::api(|_| Answer::ok("{}"));
+        let (_now, news) = watch::channel(in_the_room());
+        let (mut sharer, made) = sharer(api, news, Log::new(None));
+        for on in [true, false, true] {
+            made.asks.send(heard(on, 1)).unwrap();
+        }
+        made.asks.send(Ask::Stop).unwrap();
+        made.asks.send(heard(true, 2)).unwrap();
+        let Ask::Sound(first) = heard(false, 1) else {
+            unreachable!()
+        };
+        assert!(sharer.last_of_them(first).what().sound.on);
+        // What was asked in between keeps its place, and so does what came after it.
+        assert!(matches!(sharer.later.pop_front(), Some(Ask::Stop)));
+        assert!(matches!(sharer.later.pop_front(), Some(Ask::Sound(_))));
+        assert!(sharer.later.is_empty());
     }
 
     struct Made {
@@ -1159,7 +1249,7 @@ mod tests {
                 });
                 Answer::ok("{}")
             });
-            let sound = Sound { on: false };
+            let sound = Sound::off();
             let source = Source::Window(xove_share::WindowId(1));
             let press = Gate::of_a_test().press(Shown { source, sound }, &news.borrow().stay);
             let (mut sharer, _made) = sharer(api, news, Log::new(None));
@@ -1198,7 +1288,7 @@ mod tests {
     /// Pressed there: this camera of a test's.
     fn filmed(id: u64, stay: &Stay) -> Press<Shown> {
         let source = Source::Camera(CameraId(id));
-        let sound = Sound { on: false };
+        let sound = Sound::off();
         Gate::of_a_test().press(Shown { source, sound }, stay)
     }
 
@@ -1283,7 +1373,8 @@ mod tests {
         // Everything said before it is done when it ends.
         drop(made.asks);
         runs.await.unwrap();
-        assert_eq!((*made.stands.borrow(), cameras.opened()), (Stand::Not, 0));
+        assert_eq!(*made.stands.borrow(), Stand::Not);
+        assert_eq!(cameras.opened(), 0);
         assert!(heard.lock().unwrap().is_empty());
     }
 
@@ -1405,5 +1496,6 @@ mod tests {
             Some(WITHOUT_SOUND)
         );
         assert_eq!(said(&Note::Reset { why: "why".into() }, Kind::Screen), None);
+        assert_eq!(said(&Note::LeftOut { why: "why".into() }, Kind::Screen), None);
     }
 }
