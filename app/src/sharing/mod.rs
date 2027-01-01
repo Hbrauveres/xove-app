@@ -64,7 +64,7 @@ use xove_share::{
 const LOOKS: Duration = Duration::from_millis(200);
 
 /// How I shared the last time, on this PC.
-#[derive(Clone, Copy, Debug, Default, PartialEq, Serialize, Deserialize)]
+#[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
 #[serde(default)]
 struct Kept {
     screen: Choice,
@@ -457,6 +457,7 @@ fn chosen_sound(window: &AppWindow) -> Sound {
     let sharing = Sharing::get(window);
     Sound {
         on: sharing.get_has_sound() && sharing.get_sound() == 0,
+        ..Sound::default()
     }
 }
 
@@ -783,10 +784,10 @@ pub mod tests {
         let Ok(Ask::Share(press, choice)) = asked.try_recv() else {
             panic!("nothing was asked")
         };
-        let Shown { source, sound } = *press.what();
+        let Shown { source, sound } = press.what().clone();
         assert_eq!(source, Source::Screen(ScreenId(7)));
         assert_eq!((choice.quality, choice.mode), (less.quality, less.mode));
-        let off = Sound { on: false };
+        let off = Sound::off();
         assert_eq!(sound, off);
         assert_eq!((desk.kept().screen, desk.kept().sound), (choice, off));
         assert!(there(&window, "What to share").is_none(), "it closed");
@@ -828,7 +829,7 @@ pub mod tests {
         let Ok(Ask::Share(press, _)) = asked.try_recv() else {
             panic!("nothing was asked")
         };
-        assert_eq!(press.what().sound, Sound { on: false });
+        assert_eq!(press.what().sound, Sound::off());
     }
 
     #[test]

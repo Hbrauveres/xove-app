@@ -18,7 +18,10 @@ mod tests;
 pub use capture::{Microphone, WindowsCameras};
 pub use microphone::{Listed, NotOpen, microphones, options as voice_options};
 pub use mirror::{Mirrored, Place};
-pub use sound::recorder::record_if_asked;
+pub use sound::{
+    apps::{AppHeard, apps_heard},
+    recorder::record_if_asked,
+};
 pub use sources::{
     CameraId, Photographer, Screen, ScreenId, Small, Source, Window, WindowId, icon, is_seen_on, screens,
     windows,
@@ -48,7 +51,7 @@ use xove_core::{
 };
 
 /// What a press on Share is for: this, with its sound or without it. A camera has none.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Shown {
     pub source: Source,
     pub sound: Sound,

@@ -1,6 +1,7 @@
 //! The sound of what I share. Another program records it (`recorder.rs`), because Windows sometimes never answers whoever
 //! asks for a sound. A thread here opens that one (`opened.rs`), hears it without ever waiting, and sends what came as a
 //! track of its own beside the picture. Whose sound it is, and its pace, are rules in `core`, in `sound` and `recording`.
+mod apps;
 mod listen;
 pub(crate) mod opened;
 pub(crate) mod programs;

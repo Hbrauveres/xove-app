@@ -83,7 +83,7 @@ pub enum Ask {
     Stop,
 }
 
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub enum Stand {
     #[default]
     Not,
@@ -250,7 +250,7 @@ impl Sharer {
         if let Some(live) = self.unless_over(live).await {
             return Some(self.change(live, press, choice).await);
         }
-        let sound = press.what().sound;
+        let sound = press.what().sound.clone();
         self.stand.send_replace(Stand::Starting);
         let started = self.start(press, choice).await;
         match started {
@@ -317,7 +317,7 @@ impl Sharer {
             return Err(self.not_started("no connection to the video server"));
         };
         let offer = self.offer(&press, joined.code.as_ref()).await?;
-        let Shown { source, sound } = *press.what();
+        let Shown { source, sound } = press.what().clone();
         let (choice, limits) = (choice.within(offer), offer.limits);
         let share = match self.kind {
             Kind::Screen => Share::start(&press, choice, limits)
@@ -498,7 +498,7 @@ impl Sharer {
 
     /// Whoever watches sees no gap: the tracks stay.
     async fn change(&mut self, mut live: Live, press: Press<Shown>, choice: Choice) -> Live {
-        let Stand::Live(before, _, had) = *self.stand.borrow() else {
+        let Stand::Live(before, _, had) = self.stand.borrow().clone() else {
             return live;
         };
         if !press.holds(&self.news.borrow().stay) {
@@ -506,7 +506,7 @@ impl Sharer {
                 .line("not changed: it was pressed before I was in this room");
             return live;
         }
-        let Shown { source, mut sound } = *press.what();
+        let Shown { source, mut sound } = press.what().clone();
         let choice = choice.within(live.offer);
         let mut shown = before;
         if source != before {
@@ -639,7 +639,7 @@ impl Sharer {
     /// The same screen, under another number. A camera keeps its own.
     fn follow_the_screen(&self, share: &Share) {
         let now = share.source();
-        let stand = *self.stand.borrow();
+        let stand = self.stand.borrow().clone();
         if let Stand::Live(before, choice, sound) = stand
             && before != now
         {
@@ -810,7 +810,7 @@ mod tests {
 
     /// Pressed there. These are about the picture, and record nothing.
     fn share(source: Source, choice: Choice, stay: &Stay) -> Ask {
-        let sound = Sound { on: false };
+        let sound = Sound::off();
         Ask::Share(Gate::of_a_test().press(Shown { source, sound }, stay), choice)
     }
 
@@ -1159,7 +1159,7 @@ mod tests {
                 });
                 Answer::ok("{}")
             });
-            let sound = Sound { on: false };
+            let sound = Sound::off();
             let source = Source::Window(xove_share::WindowId(1));
             let press = Gate::of_a_test().press(Shown { source, sound }, &news.borrow().stay);
             let (mut sharer, _made) = sharer(api, news, Log::new(None));
@@ -1198,7 +1198,7 @@ mod tests {
     /// Pressed there: this camera of a test's.
     fn filmed(id: u64, stay: &Stay) -> Press<Shown> {
         let source = Source::Camera(CameraId(id));
-        let sound = Sound { on: false };
+        let sound = Sound::off();
         Gate::of_a_test().press(Shown { source, sound }, stay)
     }
 

@@ -1,5 +1,6 @@
 //! The sound of what I share: whose is recorded, and sending it at an even pace. Windows' part is in `share`, and every rule
 //! is here, so it's tested with made-up samples. `recording` has what's said between Xovê and what records.
+use crate::apps::Apps;
 use serde::{Deserialize, Serialize};
 use std::{collections::VecDeque, time::Duration};
 
@@ -9,15 +10,30 @@ use std::{collections::VecDeque, time::Duration};
 pub const OFFERED: bool = false;
 
 /// What's chosen in the picker. It can change while it's live.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(default)]
 pub struct Sound {
     pub on: bool,
+    /// Of a screen. A window has only its own app's.
+    pub apps: Apps,
+}
+
+impl Sound {
+    /// What goes with a camera, and with what's shared without its sound.
+    pub fn off() -> Self {
+        Self {
+            on: false,
+            ..Self::default()
+        }
+    }
 }
 
 impl Default for Sound {
     fn default() -> Self {
-        Self { on: true }
+        Self {
+            on: true,
+            apps: Apps::default(),
+        }
     }
 }
 
@@ -50,6 +66,11 @@ pub fn of_window(id: u32, xove: u32, desktop: Option<u32>, all: &[Process]) -> O
 /// Whether recording `program` would record `xove` too: it's the same one, or it opened it.
 pub fn brings(program: u32, xove: u32, all: &[Process]) -> bool {
     program == 0 || program == xove || above(xove, all).contains(&program)
+}
+
+/// Whether `by` opened `id`, or opened what did.
+pub(crate) fn opened_by(id: u32, by: u32, all: &[Process]) -> bool {
+    above(id, all).contains(&by)
 }
 
 /// Who opened this one, and who opened that, as far up as is known.
@@ -259,7 +280,7 @@ mod tests {
 
     #[test]
     fn what_was_chosen_is_kept_and_a_file_of_before_still_reads() {
-        let off = Sound { on: false };
+        let off = Sound::off();
         let kept = serde_json::to_string(&off).unwrap();
         assert_eq!(serde_json::from_str::<Sound>(&kept).unwrap(), off);
         assert_eq!(serde_json::from_str::<Sound>("{}").unwrap(), Sound::default());

@@ -120,7 +120,7 @@ impl Desk {
     fn asks_for(&self, camera: CameraId, or: Else) {
         let shown = Shown {
             source: Source::Camera(camera),
-            sound: Sound { on: false },
+            sound: Sound::off(),
         };
         let press = self.gate.press(shown, &self.news.borrow().stay);
         let _ = self.asks.send(Ask::Film(press, or));
@@ -331,7 +331,7 @@ mod tests {
 
     fn live(id: u64) -> Stand {
         let source = Source::Camera(CameraId(id));
-        Stand::Live(source, Choice::default(), Sound { on: false })
+        Stand::Live(source, Choice::default(), Sound::off())
     }
 
     #[test]
@@ -776,11 +776,7 @@ mod tests {
             camera: false,
         };
         made.desk.sends.send_replace(screen);
-        let live = Stand::Live(
-            Source::Camera(CameraId(1)),
-            Choice::default(),
-            Sound { on: false },
-        );
+        let live = Stand::Live(Source::Camera(CameraId(1)), Choice::default(), Sound::off());
         for (stand, camera) in [(Stand::Starting, false), (live, true), (Stand::Not, false)] {
             made.is(stand);
             // My screen's side is left as it is.

@@ -97,7 +97,7 @@ pub fn both_windows_say_the_same_and_ask_the_same_desks() {
         let live = Stand::Live(
             Source::Camera(xove_share::CameraId(1)),
             Choice::default(),
-            Sound { on: false },
+            Sound::off(),
         );
         let (my_camera, its_camera) = (MyCamera::get(&window), MyCamera::get(&over));
         let (my_share, its_share) = (Sharing::get(&window), Sharing::get(&over));
