@@ -331,6 +331,8 @@ export global Watching {
     in property <string> quality: "auto";
     in property <string> quality-now;
     in-out property <bool> glow: true;
+    // The small picture goes over the other programs by itself. Its button does it either way.
+    in-out property <bool> pip-by-itself: true;
     // How strong it is, of the most it can be.
     in-out property <float> glow-level: 0.5;
     in-out property <bool> folded;
@@ -695,6 +697,8 @@ export global RoomSizes {
     out property <duration> next-after: 150ms;
     out property <duration> next-takes: 160ms;
     out property <length> menu: 260px;
+    // Wider, for its longest words beside a switch.
+    out property <length> settings-menu: 276px;
     out property <length> person-menu: 260px;
     // As tall as it's taken to be until it has been measured.
     out property <length> person-menu-tall: 170px;
@@ -764,9 +768,8 @@ export global RoomSizes {
     out property <duration> held-second: 1s;
     // LIVE beside a name, with its light, which goes this far past the row's end.
     out property <length> live-sign-past: 1px;
-    // The two arrows that fold the names, under the mouse.
-    out property <length> fold-near: 1.25px;
-    out property <length> fold-far: 2.08px;
+    // The arrow that folds the names, under the mouse.
+    out property <length> fold-goes: 2.08px;
     // As the light is made: how many of its parts the picture has across and down, and how many are around it.
     out property <float> light-across: 128;
     out property <float> light-down: 72;

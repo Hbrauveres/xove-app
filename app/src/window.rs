@@ -3,7 +3,7 @@ use crate::{
     App, AppWindow, MarkMood, Place, Pressed, Scene, Showing, Squares, Watching, WindowButton, drawing,
     frame::{Bar, Button, Frame, News, screens},
     over::is_another_in_use,
-    place::{self, Rect, Saved},
+    place::{self, Rect, Saved, Sight},
     settings,
     streams::{Screen, card::when_lost},
     watch,
@@ -24,7 +24,7 @@ use xove_design::{Background, background_of};
 
 /// How long after it last moved its place is saved: a crash loses no more than that.
 const SETTLED: Duration = Duration::from_millis(500);
-/// Once this window isn't in use, how often it's asked which program is, until one is.
+/// Once this window isn't in use, how often it's asked which program is, and whether this one is still in sight.
 const ASKS: Duration = Duration::from_millis(100);
 
 /// A card that was reset is back within a moment. It's looked for this many times, and this long passes between two.
@@ -330,19 +330,17 @@ fn dress(
             if let Some(window) = weak.upgrade() {
                 window.set_in_use(*yes);
             }
-            let (shown, asks) = (weak.clone(), Rc::downgrade(&elsewhere));
+            let shown = weak.clone();
+            let mut sight = Sight::default();
             let tells = move || {
-                let another = if this.is_in_front() {
-                    Some(false)
-                } else {
-                    is_another_in_use()
-                };
                 // A dialog of ours, or none yet: it's asked again.
-                if another == Some(true)
-                    && let (Some(window), Some(asks)) = (shown.upgrade(), asks.upgrade())
+                if this.is_in_front() || is_another_in_use() != Some(true) {
+                    return;
+                }
+                if let Some(away) = sight.look(this.in_sight())
+                    && let Some(window) = shown.upgrade()
                 {
-                    asks.stop();
-                    window.invoke_elsewhere(true);
+                    window.invoke_elsewhere(away);
                 }
             };
             if *yes {

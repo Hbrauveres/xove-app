@@ -112,7 +112,7 @@ pub struct Way {
     beside: Beside,
     /// The row shows, or did a moment ago: only then are its videos asked for.
     near: bool,
-    /// Another program is in use.
+    /// Another program is in use, and Xovê is out of sight.
     elsewhere: bool,
 }
 
@@ -200,7 +200,7 @@ impl Inside {
         let pip = Pip::get(window);
         let this = self.clone();
         pip.on_go_out(move || this.pip_goes_out(Out::ByHand));
-        let this = self.clone();
+        let (this, by_itself) = (self.clone(), window.as_weak());
         window.on_elsewhere(move |yes| {
             {
                 let state = &mut *this.0.state.borrow_mut();
@@ -209,7 +209,11 @@ impl Inside {
                     state.pip.is_back();
                 }
             }
-            if yes {
+            if yes
+                && by_itself
+                    .upgrade()
+                    .is_some_and(|window| Watching::get(&window).get_pip_by_itself())
+            {
                 this.pip_goes_out(Out::Away);
             }
             this.follow();
