@@ -230,6 +230,7 @@ impl Mix {
         while at < PART {
             // Straight to the moment that asks for the steepest way down, so that it's quiet enough when that one comes.
             let ways = fits[at..].iter().zip(1_u16..);
+            let ways = ways.filter(|(fits, _)| **fits < 1.0);
             let ways = ways.map(|(fits, far)| ((fits - self.gain) / f32::from(far), far));
             let (way, far) = ways
                 .min_by(|one, other| one.0.total_cmp(&other.0))
