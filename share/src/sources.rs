@@ -3,6 +3,7 @@ use crate::{
     Looking,
     capture::Capture,
     card::{Card, For, Scaler},
+    sound::apps::without_exe,
 };
 use anyhow::{Context, Result, bail};
 use std::{
@@ -22,7 +23,7 @@ use windows::{
             GetCurrentProcessId, OpenProcess, PROCESS_NAME_WIN32, PROCESS_QUERY_LIMITED_INFORMATION,
             QueryFullProcessImageNameW,
         },
-        UI::WindowsAndMessaging::*,
+        UI::{Shell::ExtractIconExW, WindowsAndMessaging::*},
     },
     core::{BOOL, HSTRING, PCWSTR, PWSTR},
 };
@@ -317,11 +318,12 @@ pub(crate) fn path(process: u32) -> Option<String> {
 /// What the program calls itself, or its file's name.
 fn program(process: u32) -> Option<String> {
     let path = path(process)?;
-    let said = description(&path).filter(|name| !name.trim().is_empty());
-    said.or_else(|| {
-        let file = path.rsplit('\\').next()?;
-        Some(file.trim_end_matches(".exe").to_owned())
-    })
+    about_file(&path).or_else(|| path.rsplit('\\').next().map(without_exe))
+}
+
+/// What a program's file says it's called.
+pub(crate) fn about_file(path: &str) -> Option<String> {
+    description(path).filter(|name| !name.trim().is_empty())
 }
 
 fn description(path: &str) -> Option<String> {
@@ -367,10 +369,9 @@ pub struct Small {
 
 /// The program's icon, as its window has it.
 pub fn icon(id: WindowId) -> Option<Small> {
-    const SIDE: i32 = 32;
     let window = id.handle();
     // SAFETY: questions to a window that may be gone or not answer, which is waited for a moment only. Its icon stays the
-    // program's; everything made here is let go here.
+    // program's.
     unsafe {
         let ask = |which: u32| {
             let mut answer = 0;
@@ -393,6 +394,30 @@ pub fn icon(id: WindowId) -> Option<Small> {
         let icon = found
             .or_else(|| Some(GetClassLongPtrW(window, GCLP_HICON)).filter(|icon| *icon != 0))
             .or_else(|| Some(GetClassLongPtrW(window, GCLP_HICONSM)).filter(|icon| *icon != 0))?;
+        drawn(HICON(icon as *mut _))
+    }
+}
+
+/// The first icon in a program's file.
+pub(crate) fn file_icon(path: &str) -> Option<Small> {
+    let mut icon = HICON::default();
+    // SAFETY: the path and the place for the icon live through the call, and the icon is ours to let go of.
+    unsafe {
+        ExtractIconExW(&HSTRING::from(path), 0, Some(&mut icon), None, 1);
+        if icon.is_invalid() {
+            return None;
+        }
+        let small = drawn(icon);
+        let _ = DestroyIcon(icon);
+        small
+    }
+}
+
+/// SAFETY: it's an icon, or was one.
+unsafe fn drawn(icon: HICON) -> Option<Small> {
+    const SIDE: i32 = 32;
+    // SAFETY: everything made here is let go here.
+    unsafe {
         let about = BITMAPINFO {
             bmiHeader: BITMAPINFOHEADER {
                 biSize: size_of::<BITMAPINFOHEADER>() as u32,
@@ -409,7 +434,7 @@ pub fn icon(id: WindowId) -> Option<Small> {
         let made = CreateDIBSection(Some(page), &about, DIB_RGB_COLORS, &mut points, None, 0);
         let small = made.ok().and_then(|picture| {
             let before = SelectObject(page, picture.into());
-            let drawn = DrawIconEx(page, 0, 0, HICON(icon as *mut _), SIDE, SIDE, 0, None, DI_NORMAL);
+            let drawn = DrawIconEx(page, 0, 0, icon, SIDE, SIDE, 0, None, DI_NORMAL);
             let _ = GdiFlush();
             let bytes = std::slice::from_raw_parts(points.cast::<u8>(), (SIDE * SIDE * 4) as usize);
             let points = bytes

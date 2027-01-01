@@ -144,19 +144,27 @@ It goes the same way as my screen, with its own copy of `sharer.rs`, so each one
 
 **It's built and not offered yet** (`OFFERED` in `core/src/sound.rs`): the first version, on the one PC where it was tried, left Windows without an answer, and for some minutes no program there could open a sound. This one is built so that it can't hold Xovê, and it was never tried with a real sound. Until it's offered the picker doesn't show it, and nothing can be recorded.
 
-A window sends its own program's sound, with that of the programs it opened. A screen sends the PC's, without Xovê's own. It's one recording of Windows' (from build 20348 on), in stereo, sent as a third track, `screen-sound`, that goes and ends with the picture.
+A window sends its own program's sound, with that of the programs it opened. A screen sends everyone's but Xovê's and the apps that were turned off (`core/src/apps.rs`). It's recorded by Windows (from build 20348 on), in stereo, and sent as a third track, `screen-sound`, that goes and ends with the picture, and stays the same one when the apps change.
+
+**With an app turned off, each of the others is recorded by itself and they're added up** (`share/src/sound/desk.rs`): Windows leaves out only one program, and that's Xovê. With none turned off it's one recording.
+
+- **What's turned off is never recorded.** Windows records a program with everything it opened, so one that opened a blocked app stays out too. Who opens a sound, or a program, is looked at 5 times a second.
+- **After a change nothing more goes of what was turned off,** not even what was on its way. The others stop for some hundredths of a second then, because they were added up with it. Turning one on stops nobody.
+- **One app that can't be recorded is only that app.** Each has a thread of its own. One that fails is tried again after half a second and after 2 more; one that Windows doesn't answer isn't asked again while it waits. `sharing.txt` says which one and why. Only when none can be recorded there's no sound.
+- **Together they can be louder than a sound can be:** then all of it gets quieter for a moment (`Mix` in `core/src/sound.rs`), and nothing crackles.
+- **An app is its program's file,** whatever folder it's in. Apps that play through the same helper, as some do through Edge's WebView2, are one. The desktop can't be chosen: it opened nearly everything.
 
 **Another program records it: Xovê again, opened with `--record`** (`share/src/sound/recorder.rs`), because a call that asks Windows for a sound may never come back.
 
-- **There, one thread asks Windows** (`listen.rs`): it waits for Windows' signal, at most 200 ms at a time, and holds nothing that anyone else needs. The other thread never asks, so it always sees when it's time to end, and ends both.
-- **In Xovê, a thread hears it without ever waiting** (`mod.rs`, `opened.rs`). It has 5 seconds to be ready, and then 2 to say anything: it does so 5 times a second, however quiet it is. One that's late, that dies or that says something else is ended, the picture goes on, the sound's track is taken away, and the person is told. `sharing.txt` says why.
+- **There, a thread for each recording asks Windows** (`listen.rs`): it waits for Windows' signal, at most 200 ms at a time, and holds nothing that anyone else needs. The first thread never asks, so it always sees when it's time to end, and ends them all.
+- **In Xovê, a thread tells it what to record and hears it, without ever waiting** (`mod.rs`, `opened.rs`). What's said both ways is in `core/src/recording.rs`, and is checked by whoever reads it. It has 5 seconds to be ready, and then 2 to say anything: it does so 5 times a second, however quiet it is. One that's late, that dies or that says something else is ended, the picture goes on, the sound's track is taken away, and the person is told. `sharing.txt` says why.
 - **Only a press on Share begins to record.** After a failure nothing is tried again until the next one, and a cut or the site never starts it.
 - **It ends with Xovê, however Xovê ends:** it was given Xovê itself to watch. It has a second to let go of the sound, and then it ends itself. Xovê never waits for that.
 - **What's late is left out.** What waits between the two programs has a limit, less than half a second, and so does what waits to be sent, a tenth: after that only the newest goes. So the sound stays with the picture.
-- **Nobody else can come in.** The way between the two has no name; the new program gets its end of it, and nothing else that Xovê has open, nor its settings. It refuses when it wasn't opened by the same program as itself.
+- **Nobody else can come in.** The ways between the two have no name; the new program gets its ends of them, and nothing else that Xovê has open, nor its settings. It refuses when it wasn't opened by the same program as itself.
 - **It never records Xovê,** nor a program that opened it, such as a terminal. A folder's window has no sound for the same reason: it's the desktop's, which opened nearly everything.
-- **A program that Xovê opened counts as Xovê's own.** A browser that wasn't open before Xovê opened it to sign in may be missing from a screen's sound.
-- **Its tests record nothing and play nothing** (`share/src/tests/sound.rs`): what records is the test program itself, with made-up ears that behave, hang, die, flood or start late.
+- **A program that Xovê opened counts as Xovê's own.** A browser that wasn't open before Xovê opened it to sign in may be missing from a screen's sound while all apps go.
+- **Its tests record nothing and play nothing** (`share/src/tests/sound.rs`): what records is the test program itself, with made-up ears that behave, hang, die, flood or start late. `who_has_a_sound_here` only reads this PC's list of sounds, and only when it's asked for by its name.
 
 ## The window
 

@@ -25,6 +25,10 @@ impl Key {
     pub fn of(file: &str) -> Self {
         Self(file.to_lowercase())
     }
+
+    pub fn file(&self) -> &str {
+        &self.0
+    }
 }
 
 /// One that can be heard now.
