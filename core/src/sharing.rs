@@ -668,6 +668,10 @@ pub enum Note {
     NoSound {
         why: String,
     },
+    /// One app's sound can't be recorded. The others' go on: it's only for the log.
+    LeftOut {
+        why: String,
+    },
 }
 
 /// Why a share ended by itself.

@@ -93,7 +93,7 @@ fn a_camera_is_opened_only_with_what_a_press_gives() {
 /// The window hears a press as one of these. The program calling one itself would be a press that nobody made.
 #[test]
 fn only_the_window_presses() {
-    const PRESSES: [&str; 11] = [
+    const PRESSES: [&str; 15] = [
         "invoke_turn_on(",
         "invoke_press_camera(",
         "invoke_choose_camera(",
@@ -103,16 +103,22 @@ fn only_the_window_presses() {
         "invoke_choose(",
         "invoke_speak(",
         "invoke_use_microphone(",
+        "invoke_open_sound(",
+        "invoke_turn_app(",
+        "invoke_turn_apps(",
+        "invoke_turned_sound(",
         "set_asked(",
         "Gate::only(",
     ];
     /// Where the window's one gate is, and the tests that press.
-    const HERE: [&str; 11] = [
+    const HERE: [&str; 13] = [
         "app/src/sharing/doors.rs: invoke_turn_on(",
         "app/src/sharing/doors.rs: invoke_choose(",
         "app/src/sharing/e2e_over.rs: invoke_turn_on(",
         "app/src/sharing/e2e_over.rs: invoke_speak(",
         "app/src/sharing/e2e_over.rs: invoke_choose(",
+        "app/src/sharing/e2e_over.rs: invoke_open_sound(",
+        "app/src/sharing/e2e_sound.rs: invoke_open_sound(",
         "app/src/sharing/mod.rs: Gate::only(",
         "app/src/sharing/doors.rs: invoke_share(",
         "app/src/sharing/doors.rs: invoke_speak(",
@@ -139,7 +145,7 @@ fn only_the_window_presses() {
 /// question. Nothing that opens, comes, moves or runs by the clock does it.
 #[test]
 fn only_a_button_or_a_row_starts_one_in_the_window() {
-    const STARTS: [&str; 11] = [
+    const STARTS: [&str; 15] = [
         "MyCamera.turn-on(",
         "MyCamera.press-camera(",
         "MyCamera.start-with(",
@@ -151,7 +157,13 @@ fn only_a_button_or_a_row_starts_one_in_the_window() {
         "Sharing.share(",
         ".press-camera(",
         ".turn-on(",
+        "Sharing.open-sound(",
+        "Sharing.turn-app(",
+        "Sharing.turn-apps(",
+        "Sharing.turned-sound(",
     ];
+    /// The sound's page has a box and a round button of its own. They start nothing that isn't shared already.
+    const OF_THE_SOUND: [&str; 2] = ["done", "turned"];
     const PRESSED: [&str; 3] = ["clicked", "chosen(id)", "confirmed"];
     let top = Path::new(env!("CARGO_MANIFEST_DIR")).parent().unwrap();
     let (mut found, mut seen) = (Vec::new(), 0);
@@ -182,7 +194,8 @@ fn only_a_button_or_a_row_starts_one_in_the_window() {
             }
             let held = held.unwrap_or_default();
             let the_one_rule = held.contains("function press-camera()");
-            if !PRESSED.contains(&held.as_str()) && !the_one_rule {
+            let of_the_sound = line.contains("Sharing.turn") && OF_THE_SOUND.contains(&held.as_str());
+            if !PRESSED.contains(&held.as_str()) && !the_one_rule && !of_the_sound {
                 found.push(format!("{}: {line} in {held:?}", path.display()));
             }
         }

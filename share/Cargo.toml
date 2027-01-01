@@ -28,6 +28,7 @@ windows = { version = "0.62", features = [
     "Win32_Graphics_Dxgi_Common",
     "Win32_Graphics_Gdi",
     "Win32_Media_Audio",
+    "Win32_Media_Audio_Endpoints",
     "Win32_Media_MediaFoundation",
     "Win32_Security",
     "Win32_Storage_FileSystem",
@@ -41,6 +42,7 @@ windows = { version = "0.62", features = [
     "Win32_System_Variant",
     "Win32_System_WinRT_Direct3D11",
     "Win32_System_WinRT_Graphics_Capture",
+    "Win32_UI_Shell",
     "Win32_UI_WindowsAndMessaging",
 ] }
 # What `windows` is made of. Its way of answering Windows needs it by its own name.

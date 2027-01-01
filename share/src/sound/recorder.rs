@@ -1,15 +1,14 @@
-//! The program that records: Xovê, opened by Xovê to do only this. One thread asks Windows for the sound, and may be kept
-//! waiting for ever. The other one never does, so it always sees when it's time to end, and ends both.
-use super::{listen::Listener, programs};
-use anyhow::{Result, bail};
-use std::{
-    sync::{
-        Arc,
-        atomic::{AtomicBool, Ordering},
-        mpsc::{RecvTimeoutError, SyncSender, sync_channel},
-    },
-    time::{Duration, Instant},
+//! The program that records: Xovê, opened by Xovê to do only this. Its first thread never asks Windows for a sound, which may
+//! keep whoever does waiting for ever: it does what Xovê says, adds up what the others hear (`desk.rs`), always sees when
+//! it's time to end, and ends them all.
+use super::{
+    desk::{Desk, Ears},
+    listen::ThisPc,
+    opened::read_what_is_there,
+    programs,
 };
+use anyhow::Result;
+use std::time::{Duration, Instant};
 use windows::{
     Win32::{
         Foundation::{HANDLE, WAIT_OBJECT_0, WAIT_TIMEOUT},
@@ -19,25 +18,23 @@ use windows::{
     core::{Owned, PWSTR},
 };
 use xove_core::{
-    recording::{AT_ONCE, Word},
-    sound::{OFFERED, Process, Target, brings},
+    recording::{Orders, Word},
+    sound::{Beat, OFFERED},
 };
 
-/// The word that says it. Four more follow: its way to Xovê, Xovê, the way to be told to stop, and what to record.
+/// The word that says it. Four more follow: its way to Xovê, Xovê, the way to be told to stop, and the one on which Xovê says
+/// what to record.
 pub const RECORD: &str = "--record";
-/// The longest that Windows is waited for at once.
+/// The longest that Windows is waited for at once, and that Xovê hears nothing.
 pub const ROUND: Duration = Duration::from_millis(200);
-/// How many words can wait for Xovê, about a hundredth of a second each. When it doesn't hear them, the new ones are left
-/// out.
-const WAITING: usize = 20;
-/// How often it looks whether it's time to end.
-const LOOK: Duration = Duration::from_millis(50);
+/// How often it looks for what came, and whether it's time to end.
+const LOOK: Duration = Duration::from_millis(5);
 /// How long the sound has to be let go of.
 pub const LEAVES: Duration = Duration::from_secs(1);
 /// How it ends when it wasn't Xovê that opened it.
 const REFUSED: u32 = 2;
 
-/// Windows' side of it, or a made-up one.
+/// One sound that Windows records, or a made-up one.
 pub trait Ear {
     /// Until there may be something, and never longer than that.
     fn wait(&mut self, at_most: Duration);
@@ -54,16 +51,13 @@ pub fn record_if_asked() {
         if !OFFERED {
             end(REFUSED);
         }
-        record(given, Listener::start);
+        record(given, ThisPc);
     }
 }
 
-/// Records what the words say until it's told to stop, or Xovê ends.
-pub fn record<E: Ear>(
-    given: impl Iterator<Item = String>,
-    open: impl FnOnce(Target, &AtomicBool) -> Result<E> + Send + 'static,
-) -> ! {
-    end(Job::taken(given).map_or(REFUSED, |job| job.work(open)))
+/// Records what Xovê says until it's told to stop, or Xovê ends.
+pub fn record(given: impl Iterator<Item = String>, ears: impl Ears) -> ! {
+    end(Job::taken(given).map_or(REFUSED, |job| job.work(ears)))
 }
 
 /// At once: a thread that Windows keeps waiting isn't asked.
@@ -77,65 +71,84 @@ struct Job {
     way: Owned<HANDLE>,
     xove: Owned<HANDLE>,
     stop: Owned<HANDLE>,
-    target: Target,
+    orders: Owned<HANDLE>,
 }
 
 impl Job {
     /// None unless it's Xovê that opened this program, and gave it all of that.
     fn taken(given: impl Iterator<Item = String>) -> Option<Self> {
         let given: Vec<_> = given.take(5).collect();
-        let [way, xove, stop, target] = &given[..] else {
+        let [way, xove, stop, orders] = &given[..] else {
             return None;
         };
-        let target = Target::read(target)?;
         let handle = |number: &String| number.parse::<usize>().ok().map(|it| HANDLE(it as *mut _));
-        let (way, xove, stop) = (handle(way)?, handle(xove)?, handle(stop)?);
+        let (way, xove, stop, orders) = (handle(way)?, handle(xove)?, handle(stop)?, handle(orders)?);
         // SAFETY: only questions, and a number that isn't a handle of this program is no answer. After them they're ours: Xovê
         // gave this program its own.
         unsafe {
             let right = GetFileType(way) == FILE_TYPE_PIPE
+                && GetFileType(orders) == FILE_TYPE_PIPE
+                && way != orders
                 && WaitForSingleObject(stop, 0) == WAIT_TIMEOUT
                 && opened_this(xove);
             right.then(|| Self {
                 way: Owned::new(way),
                 xove: Owned::new(xove),
                 stop: Owned::new(stop),
-                target,
+                orders: Owned::new(orders),
             })
         }
     }
 
-    fn work<E: Ear>(self, open: impl FnOnce(Target, &AtomicBool) -> Result<E> + Send + 'static) -> u32 {
-        let (tell, told) = sync_channel(WAITING);
-        let over = Arc::new(AtomicBool::new(false));
-        let (target, stops) = (self.target, over.clone());
-        let ears = std::thread::Builder::new().name("the sound".into());
-        let ears = ears.spawn(move || {
-            if let Err(e) = listen(target, open, &tell, &stops) {
-                let _ = tell.send(Word::Failed(format!("{e:#}")));
+    fn work(self, ears: impl Ears) -> u32 {
+        // SAFETY: this thread, which is ours.
+        let _ = unsafe { SetThreadPriority(GetCurrentThread(), THREAD_PRIORITY_ABOVE_NORMAL) };
+        // What `taken` checked is that Xovê opened this program.
+        let Ok(xove) = programs::opener() else { return 1 };
+        let mut desk = Desk::new(ears, xove);
+        self.follow(&mut desk);
+        desk.let_go();
+        let leaves = Instant::now();
+        while !desk.is_gone() {
+            if leaves.elapsed() > LEAVES {
+                return 1;
             }
-        });
-        if ears.is_err() {
-            return 1;
+            std::thread::sleep(LOOK);
         }
-        let mut leaves: Option<Instant> = None;
-        loop {
-            match told.recv_timeout(LOOK) {
-                Ok(word) if leaves.is_none() => {
-                    if !self.say(&word) {
-                        leaves = Some(Instant::now());
+        0
+    }
+
+    /// Until it's told to stop, Xovê is gone, or nothing can be recorded.
+    fn follow(&self, desk: &mut Desk<impl Ears>) {
+        let (began, mut beat) = (Instant::now(), Beat::default());
+        let (mut orders, mut came, mut spoke) = (Orders::default(), Vec::new(), Duration::ZERO);
+        while !is_over(&self.stop) && !is_over(&self.xove) {
+            std::thread::sleep(LOOK);
+            let now = began.elapsed();
+            let mut says = Vec::new();
+            if read_what_is_there(&self.orders, &mut came).is_err() {
+                return;
+            }
+            match orders.came(&came) {
+                Ok(all) => {
+                    for order in all {
+                        desk.follow(order.record, now);
+                        says.push(Word::Took(order.number));
                     }
                 }
-                Ok(_) | Err(RecvTimeoutError::Timeout) => {}
-                Err(RecvTimeoutError::Disconnected) => return 0,
+                Err(_) => says.push(Word::Failed("Xovê says something else".into())),
             }
-            if is_over(&self.stop) || is_over(&self.xove) {
-                leaves.get_or_insert_with(Instant::now);
+            says.extend(desk.step(now));
+            for _ in 0..beat.due(now) {
+                says.extend(desk.part().map(Word::Samples));
             }
-            if let Some(since) = leaves {
-                over.store(true, Ordering::Release);
-                if since.elapsed() > LEAVES {
-                    return 1;
+            if says.is_empty() && now.saturating_sub(spoke) >= ROUND {
+                says.push(Word::Quiet);
+            }
+            for word in says {
+                spoke = now;
+                if !self.say(&word) || matches!(word, Word::Failed(_)) {
+                    return;
                 }
             }
         }
@@ -160,43 +173,6 @@ impl Job {
 fn is_over(what: &Owned<HANDLE>) -> bool {
     // SAFETY: a question about a handle that's open.
     unsafe { WaitForSingleObject(**what, 0) == WAIT_OBJECT_0 }
-}
-
-/// The thread that Windows may keep.
-fn listen<E: Ear>(
-    target: Target,
-    open: impl FnOnce(Target, &AtomicBool) -> Result<E>,
-    tell: &SyncSender<Word>,
-    over: &AtomicBool,
-) -> Result<()> {
-    if records_xove(target, &programs::all()?) {
-        bail!("that would record Xovê itself");
-    }
-    let mut ear = open(target, over)?;
-    // Whoever hears nothing has no room for more, and what's late is worth nothing.
-    let says = |word| drop(tell.try_send(word));
-    says(Word::Ready);
-    while !over.load(Ordering::Acquire) {
-        ear.wait(ROUND);
-        let mut quiet = true;
-        while !over.load(Ordering::Acquire)
-            && let Some(samples) = ear.read()?
-        {
-            quiet = false;
-            samples
-                .chunks(AT_ONCE)
-                .for_each(|some| says(Word::Samples(some.to_vec())));
-        }
-        if quiet {
-            says(Word::Quiet);
-        }
-    }
-    Ok(())
-}
-
-/// Xovê opened this program, so whoever has Xovê's sound opened this one too.
-fn records_xove(target: Target, all: &[Process]) -> bool {
-    matches!(target, Target::Program(id) if brings(id, std::process::id(), all))
 }
 
 /// Whether it's the program that opened this one, and the same as this one.
@@ -236,11 +212,11 @@ mod tests {
     fn words_alone_never_make_it_record() {
         for words in [
             &[][..],
-            &["all"],
-            &["0", "0", "0", "all"],
-            &["1", "2", "3", "all"],
-            &["x", "y", "z", "all"],
-            &["1", "2", "3", "all", "more"],
+            &["4"],
+            &["0", "0", "0", "0"],
+            &["1", "2", "3", "4"],
+            &["x", "y", "z", "w"],
+            &["1", "2", "3", "4", "5"],
         ] {
             assert!(!taken(words), "{words:?}");
         }
@@ -259,17 +235,5 @@ mod tests {
             assert!(!opened_this(*opener), "it's another program");
             assert!(!opened_this(HANDLE(0x7FF0 as *mut _)));
         }
-    }
-
-    #[test]
-    fn it_refuses_to_record_itself_and_who_opened_it() {
-        let all = programs::all().unwrap();
-        let own = std::process::id();
-        let opener = all.iter().find(|one| one.id == own).unwrap().parent;
-        for id in [0, own, opener] {
-            assert!(records_xove(Target::Program(id), &all), "{id}");
-        }
-        assert!(!records_xove(Target::Program(u32::MAX), &all));
-        assert!(!records_xove(Target::AllButXove, &all));
     }
 }

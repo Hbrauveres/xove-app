@@ -8,18 +8,20 @@ use windows::{
             DUPLICATE_HANDLE_OPTIONS, DuplicateHandle, HANDLE, HANDLE_FLAG_INHERIT, SetHandleInformation,
             WAIT_OBJECT_0,
         },
-        Storage::FileSystem::ReadFile,
+        Storage::FileSystem::{ReadFile, WriteFile},
         System::{
-            Pipes::{CreatePipe, PeekNamedPipe},
+            Pipes::{CreatePipe, PIPE_NOWAIT, PeekNamedPipe, SetNamedPipeHandleState},
             Threading::*,
         },
     },
     core::{HSTRING, Owned, PWSTR},
 };
-use xove_core::sound::{OFFERED, Target};
+use xove_core::sound::OFFERED;
 
 /// How much can wait between the two programs: a sixth of a second. When it's full, what records leaves out the rest.
 const FULL: u32 = 65_536;
+/// How much is told at once.
+const PIECE: usize = 4_096;
 /// How long Windows may take to end a program that's told to.
 const ENDS: Duration = Duration::from_millis(500);
 
@@ -47,44 +49,68 @@ pub struct Opened {
     process: Owned<HANDLE>,
     says: Owned<HANDLE>,
     stop: Owned<HANDLE>,
+    orders: Owned<HANDLE>,
+    /// What it was told that isn't on its way yet.
+    untold: Vec<u8>,
 }
 
 impl Opened {
     /// The way between the two has no name that a third one could open: the program is given its end of it, a way to know
-    /// that Xovê ended, and one to be told to stop. It gets nothing else that Xovê has open.
-    pub fn open(program: &Program, target: Target) -> Result<Self> {
+    /// that Xovê ended, and one to be told to stop, and one to be told what to record. It gets nothing else that Xovê has open.
+    pub fn open(program: &Program) -> Result<Self> {
         let (mut says, mut tells) = (HANDLE::default(), HANDLE::default());
+        let (mut hears, mut orders) = (HANDLE::default(), HANDLE::default());
         // SAFETY: plain calls, whose answers are checked. Each handle has one owner, and what's passed lives through each.
         unsafe {
             CreatePipe(&mut says, &mut tells, None, FULL)?;
             let (says, tells) = (Owned::new(says), Owned::new(tells));
             SetHandleInformation(*tells, HANDLE_FLAG_INHERIT.0, HANDLE_FLAG_INHERIT)?;
+            CreatePipe(&mut hears, &mut orders, None, FULL)?;
+            let (hears, orders) = (Owned::new(hears), Owned::new(orders));
+            SetHandleInformation(*hears, HANDLE_FLAG_INHERIT.0, HANDLE_FLAG_INHERIT)?;
+            // Only this end: what has no room there stays in `untold`, and isn't waited for.
+            SetNamedPipeHandleState(*orders, Some(&PIPE_NOWAIT), None, None)?;
             let stop = Owned::new(CreateEventW(None, true, false, None)?);
             let stops = to_hand(*stop, PROCESS_SYNCHRONIZE)?;
             let xove = to_hand(
                 GetCurrentProcess(),
                 PROCESS_SYNCHRONIZE | PROCESS_QUERY_LIMITED_INFORMATION,
             )?;
-            let process = start(program, target, [*tells, *xove, *stops])?;
-            Ok(Self { process, says, stop })
+            let process = start(program, [*tells, *xove, *stops, *hears])?;
+            Ok(Self {
+                process,
+                says,
+                stop,
+                orders,
+                untold: Vec::new(),
+            })
         }
     }
 
     /// What it said since the last time, at most as much as can wait. An error when it ended, or closed its end.
     pub fn hear(&self, into: &mut Vec<u8>) -> Result<()> {
-        into.clear();
-        let mut there = 0;
-        // SAFETY: only as much as is there is asked for, so it never waits, and `into` has room for it.
-        unsafe {
-            PeekNamedPipe(*self.says, None, 0, None, Some(&mut there), None).context("it ended")?;
-            if there > 0 {
-                into.resize(there.min(FULL) as usize, 0);
-                let mut came = 0;
-                ReadFile(*self.says, Some(into), Some(&mut came), None).context("it ended")?;
-                into.truncate(came as usize);
+        read_what_is_there(&self.says, into)
+    }
+
+    /// Goes after what was told before. It's on its way once `is_told`, which has to be asked until then.
+    pub fn tell(&mut self, what: &[u8]) {
+        self.untold.extend_from_slice(what);
+    }
+
+    /// Never waits. An error when it ended, or closed its end.
+    pub fn is_told(&mut self) -> Result<bool> {
+        while !self.untold.is_empty() {
+            // What doesn't fit whole doesn't go at all.
+            let some = &self.untold[..self.untold.len().min(PIECE)];
+            let mut went = 0;
+            // SAFETY: the way is ours, and the bytes live through the call.
+            unsafe { WriteFile(*self.orders, Some(some), Some(&mut went), None) }.context("it ended")?;
+            if went == 0 {
+                return Ok(false);
             }
+            self.untold.drain(..went as usize);
         }
-        Ok(())
+        Ok(true)
     }
 
     /// It gets `time` to let go of the sound as Windows asks, and then it's ended. Whether it's gone.
@@ -100,7 +126,7 @@ impl Opened {
     fn ask_to_end(self) -> Owned<HANDLE> {
         // SAFETY: the event is ours.
         let _ = unsafe { SetEvent(*self.stop) };
-        // Its way to Xovê closes here: it may be waiting to say something.
+        // The ways between the two close here: it may be waiting to say something.
         self.process
     }
 
@@ -113,6 +139,23 @@ impl Opened {
     pub fn way(&self) -> HANDLE {
         *self.says
     }
+}
+
+/// Only what's there already, and at most as much as can wait. An error when nobody is at the other end.
+pub fn read_what_is_there(way: &Owned<HANDLE>, into: &mut Vec<u8>) -> Result<()> {
+    into.clear();
+    let mut there = 0;
+    // SAFETY: only as much as is there is asked for, so it never waits, and `into` has room for it.
+    unsafe {
+        PeekNamedPipe(**way, None, 0, None, Some(&mut there), None).context("it ended")?;
+        if there > 0 {
+            into.resize(there.min(FULL) as usize, 0);
+            let mut came = 0;
+            ReadFile(**way, Some(into), Some(&mut came), None).context("it ended")?;
+            into.truncate(came as usize);
+        }
+    }
+    Ok(())
 }
 
 fn is_gone(process: &Owned<HANDLE>, time: Duration) -> bool {
@@ -142,12 +185,12 @@ unsafe fn to_hand(what: HANDLE, access: PROCESS_ACCESS_RIGHTS) -> Result<Owned<H
 }
 
 /// SAFETY: `handed` are open, and may be handed on.
-unsafe fn start(program: &Program, target: Target, handed: [HANDLE; 3]) -> Result<Owned<HANDLE>> {
+unsafe fn start(program: &Program, handed: [HANDLE; 4]) -> Result<Owned<HANDLE>> {
     let mut line = format!("\"{}\"", program.path.display());
     let numbers = handed.map(|handle| (handle.0 as usize).to_string());
     let words = program.words.iter().map(String::as_str);
     let ours = [RECORD].into_iter().chain(numbers.iter().map(String::as_str));
-    for word in words.chain(ours).chain([target.word().as_str()]) {
+    for word in words.chain(ours) {
         line.push(' ');
         line.push_str(word);
     }

@@ -1,6 +1,7 @@
 //! What's said between Xovê and the program that records a sound for it, and how long Xovê waits to hear it. That program is
 //! apart so that Windows can keep it waiting for ever, and nobody else.
-use crate::sound::Target;
+use crate::apps::Apps;
+use serde::{Deserialize, Serialize};
 use std::time::Duration;
 
 /// How recording goes, for the log.
@@ -24,20 +25,76 @@ impl Heard {
     }
 }
 
-impl Target {
-    /// As one word, for a program's start.
-    pub fn word(self) -> String {
-        match self {
-            Self::Program(id) => id.to_string(),
-            Self::AllButXove => "all".into(),
+/// Whose sound it is to record.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub enum Record {
+    /// This program's, with the ones it opened.
+    Window(u32),
+    /// Everyone's but Xovê's, as far as I let them.
+    Screen(Apps),
+}
+
+impl Record {
+    /// Whether anything of what goes now doesn't with `next`.
+    pub fn loses(&self, next: &Self) -> bool {
+        match (self, next) {
+            (Self::Screen(apps), Self::Screen(next)) => apps.loses(next),
+            _ => self != next,
         }
     }
+}
 
-    pub fn read(word: &str) -> Option<Self> {
-        match word {
-            "all" => Some(Self::AllButXove),
-            id => id.parse().ok().map(Self::Program),
+/// What Xovê says to the program that records: this, from now on.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Order {
+    /// Each has the next one. It's said back once it's followed.
+    pub number: u32,
+    pub record: Record,
+}
+
+/// Some thousands of apps.
+const LONGEST_ORDER: usize = 1 << 20;
+/// How many bytes follow.
+const ORDER_HEAD: usize = size_of::<u32>();
+
+impl Order {
+    /// None when it's longer than one may be. The apps' names stay here.
+    pub fn bytes(&self) -> Option<Vec<u8>> {
+        let record = match &self.record {
+            Record::Screen(apps) => Record::Screen(apps.without_names()),
+            window @ Record::Window(_) => window.clone(),
+        };
+        let number = self.number;
+        let what = serde_json::to_vec(&Self { number, record }).ok()?;
+        let long = (what.len() <= LONGEST_ORDER).then_some(what.len() as u32)?;
+        Some([&long.to_le_bytes()[..], &what].concat())
+    }
+}
+
+/// Makes orders again of what comes in pieces of any size.
+#[derive(Debug, Default)]
+pub struct Orders {
+    waiting: Vec<u8>,
+}
+
+impl Orders {
+    pub fn came(&mut self, bytes: &[u8]) -> Result<Vec<Order>, Nonsense> {
+        self.waiting.extend_from_slice(bytes);
+        let (mut orders, mut at) = (Vec::new(), 0);
+        while let Some(head) = self.waiting[at..].first_chunk::<ORDER_HEAD>() {
+            let long = u32::from_le_bytes(*head) as usize;
+            if long > LONGEST_ORDER {
+                return Err(Nonsense);
+            }
+            let from = at + ORDER_HEAD;
+            let Some(what) = self.waiting.get(from..from + long) else {
+                break;
+            };
+            orders.push(serde_json::from_slice(what).map_err(|_| Nonsense)?);
+            at = from + long;
         }
+        self.waiting.drain(..at);
+        Ok(orders)
     }
 }
 
@@ -52,6 +109,10 @@ pub enum Word {
     Samples(Vec<[f32; 2]>),
     /// Why it can't. It's the last one.
     Failed(String),
+    /// The order with this number is followed: nothing after this was recorded for an earlier one.
+    Took(u32),
+    /// An app that can't be recorded, and why. The others go on.
+    LeftOut(String),
 }
 
 /// The most moments in one word: a tenth of a second.
@@ -75,6 +136,8 @@ impl Word {
                 (3, sides.flat_map(|side| side.to_le_bytes()).collect())
             }
             Self::Failed(why) => (4, why.bytes().take(REASON).collect()),
+            Self::Took(number) => (5, number.to_le_bytes().to_vec()),
+            Self::LeftOut(why) => (6, why.bytes().take(REASON).collect()),
         };
         let [low, high] = (what.len() as u16).to_le_bytes();
         [&[kind, low, high], &what[..]].concat()
@@ -94,6 +157,8 @@ impl Word {
                 Some(Self::Samples(sides.as_chunks::<2>().0.to_vec()))
             }
             4 if what.len() <= REASON => Some(Self::Failed(String::from_utf8_lossy(what).into_owned())),
+            5 => Some(Self::Took(u32::from_le_bytes(what.try_into().ok()?))),
+            6 if what.len() <= REASON => Some(Self::LeftOut(String::from_utf8_lossy(what).into_owned())),
             _ => None,
         }
     }
@@ -115,7 +180,7 @@ impl Words {
         let (mut words, mut at) = (Vec::new(), 0);
         while let Some([kind, low, high]) = self.waiting[at..].first_chunk::<HEAD>() {
             let long = usize::from(u16::from_le_bytes([*low, *high]));
-            if long > LONGEST || !(1..=4).contains(kind) {
+            if long > LONGEST || !(1..=6).contains(kind) {
                 return Err(Nonsense);
             }
             let from = at + HEAD;
@@ -201,6 +266,7 @@ impl Patience {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::apps::Key;
 
     fn all() -> Vec<Word> {
         vec![
@@ -208,6 +274,8 @@ mod tests {
             Word::Samples(vec![[0.25, -0.5], [1.0, 0.0]]),
             Word::Quiet,
             Word::Samples(vec![[-1.0, 0.125]; AT_ONCE]),
+            Word::Took(70_000),
+            Word::LeftOut("música.exe: why".into()),
             Word::Failed("não".into()),
         ]
     }
@@ -238,7 +306,8 @@ mod tests {
 
     #[test]
     fn what_isnt_a_word_is_never_waited_for() {
-        let nonsense: [&[u8]; 6] = [
+        let nonsense: [&[u8]; 7] = [
+            &[5, 1, 0, 9],
             &[0, 0, 0],
             &[9, 0, 0],
             &[3, 0xFF, 0xFF],
@@ -251,12 +320,68 @@ mod tests {
         }
     }
 
-    #[test]
-    fn a_target_is_the_same_on_the_other_side() {
-        for target in [Target::Program(42), Target::AllButXove] {
-            assert_eq!(Target::read(&target.word()), Some(target));
+    /// Everyone but these many, with long names.
+    fn but(many: usize) -> Apps {
+        let mut apps = Apps::default();
+        for at in 0..many {
+            apps.turn(
+                &Key::of(&format!("{at} {}.exe", "é".repeat(100))),
+                "Its name",
+                false,
+            );
         }
-        assert_eq!((Target::read(""), Target::read("-1")), (None, None));
+        apps
+    }
+
+    #[test]
+    fn an_order_is_the_same_on_the_other_side_however_long_and_without_names() {
+        let orders = [
+            Record::Window(42),
+            Record::Screen(Apps::default()),
+            Record::Screen(but(1000)),
+        ];
+        let orders = (1..).zip(orders).map(|(number, record)| Order { number, record });
+        let orders: Vec<_> = orders.collect();
+        let said: Vec<u8> = orders.iter().flat_map(|order| order.bytes().unwrap()).collect();
+        assert!(!String::from_utf8_lossy(&said).contains("Its name"));
+        for size in [7, 4096, said.len()] {
+            let mut hears = Orders::default();
+            let came = said.chunks(size).flat_map(|piece| hears.came(piece).unwrap());
+            let came: Vec<_> = came.collect();
+            assert_eq!((came.len(), &came[..2]), (3, &orders[..2]));
+            let Record::Screen(apps) = &came[2].record else {
+                panic!("{:?}", came[2]);
+            };
+            assert_eq!(*apps, but(1000).without_names());
+        }
+    }
+
+    #[test]
+    fn what_isnt_an_order_isnt_followed() {
+        let too_long = Record::Screen(but(10_000));
+        let order = Order {
+            number: 1,
+            record: too_long,
+        };
+        assert_eq!(order.bytes(), None);
+        let with = |what: &[u8]| [&(what.len() as u32).to_le_bytes(), what].concat();
+        for bytes in [
+            vec![0xFF; 4],
+            with(b""),
+            with(b"all"),
+            with(br#"{"number":1}"#),
+            with(br#"{"number":1,"record":{"Window":-4}}"#),
+            with(br#"{"number":1,"record":{"Screen":{"others":"yes"}}}"#),
+        ] {
+            assert_eq!(Orders::default().came(&bytes), Err(Nonsense), "{bytes:?}");
+        }
+    }
+
+    #[test]
+    fn another_window_takes_the_one_before_away() {
+        let (one, all) = (Record::Window(1), Record::Screen(Apps::default()));
+        assert!(one.loses(&Record::Window(2)) && all.loses(&one) && one.loses(&all));
+        assert!(!one.loses(&one) && !all.loses(&all) && all.loses(&Record::Screen(but(1))));
     }
 
     /// Looks a hundred times a second, and hears `word` as often as said. When it's over, and how.

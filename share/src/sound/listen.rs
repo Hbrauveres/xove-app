@@ -1,6 +1,11 @@
 //! A sound, as Windows records it: one program's and the ones it opened, or everyone's but Xovê's. Only the program that
 //! records does this (`recorder.rs`): any of these calls may never come back.
-use super::recorder::{Ear, ROUND};
+use super::{
+    apps::sessions,
+    desk::Ears,
+    programs,
+    recorder::{Ear, ROUND},
+};
 use anyhow::{Context, Result, bail, ensure};
 use std::{
     mem::ManuallyDrop,
@@ -25,7 +30,7 @@ use windows::{
     },
     core::{HRESULT, Interface, Owned, Ref, implement},
 };
-use xove_core::sound::{RATE, Target};
+use xove_core::sound::{Process, RATE, Target};
 
 /// Samples as numbers from -1 to 1. It has no name in the part of Windows' list that's here.
 const FLOATS: u16 = 3;
@@ -33,6 +38,32 @@ const FLOATS: u16 = 3;
 const PATIENCE: Duration = Duration::from_secs(4);
 /// Windows keeps this much while it isn't read, in its own unit, a tenth of a millionth of a second.
 const KEPT: i64 = 2_000_000;
+
+/// The sounds of this PC.
+pub struct ThisPc;
+
+impl Ears for ThisPc {
+    type One = Listener;
+
+    fn open(&self, target: Target, over: &AtomicBool) -> Result<Listener> {
+        Listener::start(target, over)
+    }
+
+    fn heard(&self) -> Result<Vec<u32>> {
+        let mut programs: Vec<_> = sessions()?.into_iter().map(|one| one.program).collect();
+        programs.sort_unstable();
+        programs.dedup();
+        Ok(programs)
+    }
+
+    fn programs(&self) -> Result<Vec<Process>> {
+        programs::all()
+    }
+
+    fn desktop(&self) -> Option<u32> {
+        programs::desktop()
+    }
+}
 
 /// All of it stays on the thread that started it.
 pub struct Listener {
@@ -130,7 +161,7 @@ unsafe fn client(target: Target, over: &AtomicBool) -> Result<IAudioClient> {
         Target::Program(id) => (id, PROCESS_LOOPBACK_MODE_INCLUDE_TARGET_PROCESS_TREE),
         // This program was opened by Xovê, so it goes with it.
         Target::AllButXove => (
-            super::programs::opener()?,
+            programs::opener()?,
             PROCESS_LOOPBACK_MODE_EXCLUDE_TARGET_PROCESS_TREE,
         ),
     };

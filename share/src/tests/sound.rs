@@ -2,8 +2,10 @@
 //! again with made-up ears, and all the rest of it is as it is in Xovê.
 use super::wait;
 use crate::{
+    ScreenId, Source, WindowId,
     sound::{
-        Recording, SOUND,
+        Hears, Recording, SOUND, changed,
+        desk::Ears,
         opened::{Opened, Program},
         options, programs,
         recorder::{Ear, RECORD, end, record},
@@ -25,6 +27,7 @@ use std::{
     process::{Child, Command, Stdio},
     sync::{
         Arc, Mutex,
+        atomic::AtomicBool,
         mpsc::{Receiver, channel},
     },
     time::{Duration, Instant},
@@ -38,8 +41,9 @@ use windows::{
     core::Owned,
 };
 use xove_core::{
-    recording::{Heard, Limits, Word, Words},
-    sound::{Beat, PART, RATE, Target, Voice},
+    apps::{Apps, Key},
+    recording::{Heard, Limits, Order, Record, Word, Words},
+    sound::{Beat, PART, Process, RATE, Target, Voice},
 };
 
 const FOR_EVER: Duration = Duration::from_secs(3600);
@@ -49,13 +53,14 @@ const LEVEL: [f32; 2] = [0.25, -0.5];
 /// How a made-up one is, after it's opened.
 struct MadeUp {
     how: String,
+    level: [f32; 2],
     began: Instant,
     /// Moments given so far.
     gave: usize,
 }
 
 impl MadeUp {
-    fn open(how: &str) -> Result<Self> {
+    fn open(how: &str, level: [f32; 2]) -> Result<Self> {
         match how {
             "never starts" => std::thread::sleep(FOR_EVER),
             "starts late" => std::thread::sleep(Duration::from_millis(1500)),
@@ -70,6 +75,7 @@ impl MadeUp {
         }
         Ok(Self {
             how: how.to_owned(),
+            level,
             began: Instant::now(),
             gave: 0,
         })
@@ -101,13 +107,13 @@ impl Ear for MadeUp {
             "is quiet" => return Ok(None),
             "floods" => {
                 self.gave += 48_000;
-                return Ok(Some(vec![LEVEL; 48_000]));
+                return Ok(Some(vec![self.level; 48_000]));
             }
             _ => {}
         }
         let due = (self.began.elapsed().as_secs_f64() * f64::from(RATE)) as usize - self.gave;
         self.gave += due;
-        Ok((due > 0).then(|| vec![LEVEL; due]))
+        Ok((due > 0).then(|| vec![self.level; due]))
     }
 }
 
@@ -116,6 +122,68 @@ impl Drop for MadeUp {
         if self.how == "never lets go" {
             std::thread::sleep(FOR_EVER);
         }
+    }
+}
+
+/// A PC with these sounds: one for everything, or programs that are each in their own way, as in `pc behaves,never-starts`.
+/// The first one's file is `a.exe`, the next one's `b.exe`.
+struct MadeUpPc {
+    how: String,
+}
+
+/// Odd, which Windows' own never are.
+const FIRST: u32 = 4_000_000_001;
+
+/// Half as loud as the one before, so that it's known who is in a sum.
+fn level_of(at: usize) -> [f32; 2] {
+    LEVEL.map(|side| side / (1 << at) as f32)
+}
+
+impl MadeUpPc {
+    fn programs_ways(&self) -> Vec<String> {
+        let ways = self.how.strip_prefix("pc ").unwrap_or_default();
+        let ways = ways.split(',').filter(|way| !way.is_empty());
+        ways.map(|way| way.replace('-', " ")).collect()
+    }
+}
+
+impl Ears for MadeUpPc {
+    type One = MadeUp;
+
+    fn open(&self, target: Target, _: &AtomicBool) -> Result<MadeUp> {
+        let ways = self.programs_ways();
+        match target {
+            Target::Program(id) if id >= FIRST => {
+                let at = ((id - FIRST) / 2) as usize;
+                MadeUp::open(&ways[at], level_of(at))
+            }
+            // With everything in it.
+            _ if !ways.is_empty() => {
+                let all = (0..ways.len()).map(level_of);
+                let all = all.reduce(|sum, one| [sum[0] + one[0], sum[1] + one[1]]);
+                MadeUp::open("behaves", all.unwrap())
+            }
+            _ => MadeUp::open(&self.how, LEVEL),
+        }
+    }
+
+    fn heard(&self) -> Result<Vec<u32>> {
+        let many = self.programs_ways().len() as u32;
+        Ok((0..many).map(|at| FIRST + 2 * at).collect())
+    }
+
+    fn programs(&self) -> Result<Vec<Process>> {
+        let its = (0_u32..).zip(('a'..='z').take(self.programs_ways().len()));
+        let its = its.map(|(at, letter)| Process {
+            id: FIRST + 2 * at,
+            parent: 0,
+            file: format!("{letter}.exe"),
+        });
+        Ok(programs::all()?.into_iter().chain(its).collect())
+    }
+
+    fn desktop(&self) -> Option<u32> {
+        None
     }
 }
 
@@ -148,7 +216,7 @@ fn made_up_recorder() {
         std::thread::sleep(FOR_EVER);
     }
     assert_eq!(given.next().as_deref(), Some(RECORD));
-    record(given, move |_, _| MadeUp::open(&how));
+    record(given, MadeUpPc { how });
 }
 
 fn again(test: &str) -> Vec<String> {
@@ -167,32 +235,56 @@ fn that(how: &str) -> Program {
     }
 }
 
+/// It's told what to record, as Xovê would.
+fn opened(how: &str) -> Opened {
+    let mut opened = Opened::open(&that(how)).unwrap();
+    let order = Order {
+        number: 1,
+        record: all(),
+    };
+    opened.tell(&order.bytes().unwrap());
+    wait("it's told", || opened.is_told().unwrap());
+    opened
+}
+
 /// A recording, and what came of it.
 struct Tried {
     recording: Recording,
     heard: Arc<Mutex<Vec<i16>>>,
+    left_out: Arc<Mutex<Vec<String>>>,
     failed: Receiver<String>,
 }
 
-fn try_with(how: &str, target: Target, limits: Limits) -> Tried {
+fn try_with(how: &str, record: Record, limits: Limits) -> Tried {
     let heard = Arc::new(Mutex::new(Vec::new()));
     let (into, how) = (heard.clone(), how.to_owned());
     let (tell, failed) = channel();
+    let left_out = Arc::new(Mutex::new(Vec::new()));
+    let says = left_out.clone();
     let recording = Recording::start(
-        move || Ok((that(&how), target)),
+        move || Ok((that(&how), record)),
         limits,
-        move |part| into.lock().unwrap().extend(part),
-        move |why| tell.send(why).unwrap(),
+        Hears {
+            out: move |part| into.lock().unwrap().extend(part),
+            left_out: move |why| says.lock().unwrap().push(why),
+            fails: move |why| tell.send(why).unwrap(),
+        },
     );
     Tried {
         recording,
         heard,
+        left_out,
         failed,
     }
 }
 
+/// A screen, with everyone's sound.
+fn all() -> Record {
+    Record::Screen(Apps::default())
+}
+
 fn try_one(how: &str) -> Tried {
-    try_with(how, Target::AllButXove, Limits::default())
+    try_with(how, all(), Limits::default())
 }
 
 impl Tried {
@@ -259,7 +351,7 @@ fn one_that_hears_nothing_isnt_one_that_hangs() {
         silence: Duration::from_secs(1),
         ..Limits::default()
     };
-    let tried = try_with("is quiet", Target::AllButXove, limits);
+    let tried = try_with("is quiet", all(), limits);
     tried.goes();
     std::thread::sleep(Duration::from_millis(2500));
     assert_eq!(tried.recording.state(), Heard::Goes);
@@ -271,7 +363,7 @@ fn one_that_never_starts_is_given_up_on() {
         start: Duration::from_millis(400),
         ..Limits::default()
     };
-    let tried = try_with("never starts", Target::AllButXove, limits);
+    let tried = try_with("never starts", all(), limits);
     assert_eq!(tried.why(), "it didn't start in time");
 }
 
@@ -281,7 +373,7 @@ fn one_that_hangs_is_given_up_on_and_silence_goes_until_then() {
         silence: Duration::from_millis(700),
         ..Limits::default()
     };
-    let tried = try_with("hangs", Target::AllButXove, limits);
+    let tried = try_with("hangs", all(), limits);
     assert_eq!(tried.why(), "it stopped answering");
     let heard = tried.heard.lock().unwrap();
     assert!(heard[heard.len() - 2 * PART..].iter().all(|one| *one == 0));
@@ -304,11 +396,14 @@ fn one_that_dies_or_cant_says_so() {
     let recording = Recording::start(
         || {
             let path = r"C:\there is no such program.exe".into();
-            Ok((Program { path, words: vec![] }, Target::AllButXove))
+            Ok((Program { path, words: vec![] }, all()))
         },
         Limits::default(),
-        |_| {},
-        move |why| tell.send(why).unwrap(),
+        Hears {
+            out: |_| {},
+            left_out: |_| {},
+            fails: move |why| tell.send(why).unwrap(),
+        },
     );
     let why = failed.recv_timeout(Duration::from_secs(30)).unwrap();
     assert!(why.starts_with("what records can't be opened"), "{why}");
@@ -331,7 +426,7 @@ fn a_flood_is_never_kept_and_its_heard_at_the_same_pace() {
 #[test]
 fn nobody_hears_it_and_it_waits_without_keeping_more() {
     // Xovê is there, and doesn't listen: as when all of it stands still.
-    let opened = Opened::open(&that("behaves"), Target::AllButXove).unwrap();
+    let opened = opened("behaves");
     std::thread::sleep(Duration::from_secs(3));
     let (mut came, mut words, mut moments) = (Vec::new(), Words::default(), 0);
     let from = Instant::now();
@@ -348,10 +443,203 @@ fn nobody_hears_it_and_it_waits_without_keeping_more() {
     assert!(opened.end(Duration::from_secs(10)));
 }
 
+/// Everyone goes but these.
+fn but(files: &[&str]) -> Record {
+    let mut apps = Apps::default();
+    files
+        .iter()
+        .for_each(|file| apps.turn(&Key::of(file), file, false));
+    Record::Screen(apps)
+}
+
+impl Tried {
+    /// At the left, as it is from this moment on.
+    fn left_from(&self, from: usize) -> Vec<i16> {
+        let heard = self.heard.lock().unwrap();
+        heard[from..].iter().step_by(2).copied().collect()
+    }
+
+    fn so_far(&self) -> usize {
+        self.heard.lock().unwrap().len()
+    }
+
+    /// From this moment on nothing is heard but these, and none of them twice. A PC with much to do can be late with any of
+    /// them. For how many moments not all of them were.
+    fn heard_only(&self, from: usize, who: &[usize]) -> usize {
+        let some = (0..1 << who.len()).map(|some: usize| {
+            let its = who.iter().enumerate().filter(|(at, _)| some & (1 << at) != 0);
+            level_with(&its.map(|(_, who)| *who).collect::<Vec<_>>())
+        });
+        let may: Vec<_> = some.collect();
+        let left = self.left_from(from);
+        let other = left.iter().find(|one| !may.contains(one));
+        assert!(other.is_none(), "{other:?} isn't one of {may:?}");
+        left.iter().filter(|one| **one != level_with(who)).count()
+    }
+
+    /// Waits until exactly these are heard together.
+    fn hears(&self, who: &[usize]) {
+        let level = level_with(who);
+        let from = self.so_far();
+        wait("these are heard", || self.left_from(from).contains(&level));
+    }
+}
+
+fn level_with(who: &[usize]) -> i16 {
+    let sum: f32 = who.iter().map(|at| level_of(*at)[0]).sum();
+    (sum * f32::from(i16::MAX)) as i16
+}
+
+#[test]
+fn apps_are_added_up_and_one_thats_off_is_never_in_it() {
+    let tried = try_with(
+        "pc behaves,behaves,behaves",
+        but(&["b.exe", "x.exe"]),
+        Limits::default(),
+    );
+    tried.goes();
+    tried.hears(&[0, 2]);
+    std::thread::sleep(Duration::from_millis(500));
+    tried.heard_only(0, &[0, 2]);
+    assert!(tried.left_out.lock().unwrap().is_empty());
+}
+
+#[test]
+fn one_app_that_hangs_dies_or_cant_leaves_the_others_as_they_are() {
+    let how = "pc behaves,never-starts,says-no,hangs,never-lets-go,behaves";
+    let tried = try_with(how, but(&["x.exe"]), Limits::default());
+    tried.goes();
+    tried.hears(&[0, 3, 4, 5]);
+    wait("the one that can't is noted", || {
+        let left_out = tried.left_out.lock().unwrap();
+        left_out.iter().any(|why| why == "c.exe: no such sound")
+    });
+    // The one that stopped answering is left out, and the others don't stop for it.
+    wait("without it", || {
+        let from = tried.so_far();
+        std::thread::sleep(Duration::from_millis(50));
+        let left = tried.left_from(from);
+        !left.is_empty() && left.iter().all(|one| *one == level_with(&[0, 4, 5]))
+    });
+    assert_eq!(tried.recording.state(), Heard::Goes);
+    assert!(tried.failed.try_recv().is_err());
+}
+
+#[test]
+fn when_every_app_fails_its_said() {
+    let tried = try_with("pc says-no,says-no", but(&["x.exe"]), Limits::default());
+    assert_eq!(tried.why(), "no such sound");
+}
+
+/// Much longer than it takes, for a PC with much to do.
+const HARDLY: usize = RATE as usize / 4;
+
+#[test]
+fn one_turned_off_is_gone_at_once_and_the_others_hardly_stop() {
+    let tried = try_with("pc behaves,behaves,behaves", but(&["x.exe"]), Limits::default());
+    tried.goes();
+    tried.hears(&[0, 1, 2]);
+    tried.recording.change(but(&["b.exe", "x.exe"]));
+    let from = tried.so_far();
+    tried.hears(&[0, 2]);
+    std::thread::sleep(Duration::from_millis(300));
+    let without = tried.heard_only(from, &[0, 2]);
+    assert!(without < HARDLY, "{without}");
+    let from = tried.so_far();
+    tried.recording.change(but(&["x.exe"]));
+    tried.hears(&[0, 1, 2]);
+    tried.heard_only(from, &[0, 1, 2]);
+}
+
+#[test]
+fn from_everything_to_all_but_one_and_back() {
+    let tried = try_with("pc behaves,behaves", all(), Limits::default());
+    tried.goes();
+    tried.hears(&[0, 1]);
+    tried.recording.change(but(&["b.exe"]));
+    let from = tried.so_far();
+    tried.hears(&[0]);
+    let without = tried.heard_only(from, &[0]);
+    assert!(without < 2 * HARDLY, "{without}");
+    let from = tried.so_far();
+    tried.recording.change(all());
+    tried.hears(&[0, 1]);
+    tried.heard_only(from, &[0, 1]);
+}
+
+#[test]
+fn quick_changes_dont_pile_up_and_the_last_one_counts() {
+    let tried = try_with("pc behaves,behaves", all(), Limits::default());
+    for _ in 0..500 {
+        tried.recording.change(but(&["a.exe"]));
+        tried.recording.change(but(&["b.exe"]));
+    }
+    let from = tried.so_far();
+    tried.goes();
+    tried.hears(&[0]);
+    tried.heard_only(from, &[0]);
+}
+
+#[test]
+fn a_very_long_choice_gets_there_and_one_thats_too_long_is_said() {
+    let long = |many: usize| {
+        let files: Vec<_> = (0..many)
+            .map(|at| format!("{at} {}.exe", "é".repeat(100)))
+            .collect();
+        let files = files.iter().map(String::as_str).chain(["b.exe"]);
+        but(&files.collect::<Vec<_>>())
+    };
+    // Many times what has room between the two at once.
+    let tried = try_with("pc behaves,behaves", long(3000), Limits::default());
+    tried.goes();
+    tried.hears(&[0]);
+    tried.recording.change(long(3001));
+    tried.hears(&[0]);
+    tried.recording.change(long(10_000));
+    assert_eq!(tried.why(), "too many apps were chosen");
+}
+
+#[test]
+fn telling_one_that_doesnt_listen_never_waits() {
+    let mut opened = Opened::open(&that("talks nonsense")).unwrap();
+    let from = Instant::now();
+    opened.tell(&vec![7; 1 << 20]);
+    assert!(!opened.is_told().unwrap());
+    assert!(from.elapsed() < Duration::from_millis(500));
+    opened.end(Duration::ZERO);
+}
+
+#[test]
+fn what_isnt_an_order_ends_it() {
+    let mut opened = Opened::open(&that("behaves")).unwrap();
+    opened.tell(&[0xFF; 4]);
+    wait("it's told", || opened.is_told().unwrap());
+    let (mut came, mut words, mut said) = (Vec::new(), Words::default(), Vec::new());
+    wait("it says so", || {
+        // It ends right after.
+        let _ = opened.hear(&mut came);
+        said.extend(words.came(&came).unwrap());
+        said.contains(&Word::Failed("Xovê says something else".into()))
+    });
+    assert!(
+        said.iter()
+            .all(|word| !matches!(word, Word::Samples(_) | Word::Ready))
+    );
+    opened.end(Duration::from_secs(10));
+}
+
+#[test]
+fn only_a_screen_has_apps_to_choose() {
+    let apps = Apps::all(false);
+    assert_eq!(changed(Source::Window(WindowId(1)), &apps), None);
+    let screen = Source::Screen(ScreenId(1));
+    assert_eq!(changed(screen, &apps), Some(Record::Screen(apps)));
+}
+
 #[test]
 fn it_never_records_xove_itself() {
     // To what records, this test is Xovê.
-    let tried = try_with("behaves", Target::Program(std::process::id()), Limits::default());
+    let tried = try_with("behaves", Record::Window(std::process::id()), Limits::default());
     assert_eq!(tried.why(), "that would record Xovê itself");
 }
 
@@ -467,7 +755,7 @@ fn it_ends_when_its_told_to_whatever_it_does() {
         "never starts",
         "never lets go",
     ] {
-        let opened = Opened::open(&that(how), Target::AllButXove).unwrap();
+        let opened = opened(how);
         std::thread::sleep(Duration::from_millis(500));
         // By itself, and not because it was ended.
         assert!(opened.end_by_itself(Duration::from_secs(10)), "{how}");
@@ -476,7 +764,7 @@ fn it_ends_when_its_told_to_whatever_it_does() {
 
 #[test]
 fn nobody_else_can_come_in() {
-    let opened = Opened::open(&that("behaves"), Target::AllButXove).unwrap();
+    let opened = opened("behaves");
     // Its name, if Windows gave it one: how long, and then its letters.
     let mut about = [0_u32; 256];
     // SAFETY: `about` has the room it says, and is as this needs it.

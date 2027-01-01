@@ -4,10 +4,8 @@ use crate::apps::Apps;
 use serde::{Deserialize, Serialize};
 use std::{collections::VecDeque, time::Duration};
 
-/// Whether the picker offers it, and whether anything may be recorded at all. Not yet: on the one PC where recording was
-/// tried, Windows stopped answering, and for some minutes no program there could open a sound. It has been built anew since,
-/// and that one was never tried.
-pub const OFFERED: bool = false;
+/// Whether the picker offers it, and whether anything may be recorded at all. Without it nothing asks Windows for a sound.
+pub const OFFERED: bool = true;
 
 /// What's chosen in the picker. It can change while it's live.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -48,7 +46,7 @@ pub struct Process {
 }
 
 /// What Windows is asked to record. It takes one program with all the ones it opened, or everything but one and those.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
 pub enum Target {
     Program(u32),
     /// Which program is Xovê isn't said: what records knows who opened it.
@@ -69,7 +67,7 @@ pub fn brings(program: u32, xove: u32, all: &[Process]) -> bool {
 }
 
 /// Whether `by` opened `id`, or opened what did.
-pub(crate) fn opened_by(id: u32, by: u32, all: &[Process]) -> bool {
+pub fn opened_by(id: u32, by: u32, all: &[Process]) -> bool {
     above(id, all).contains(&by)
 }
 
@@ -139,16 +137,17 @@ impl Voice {
 
     /// The next hundredth of a second: left, right, left… There's always one, silent when nothing came.
     pub fn part(&mut self) -> Vec<i16> {
-        let mut part = [[0.0; 2]; PART];
-        self.fill(&mut part);
+        let part = self.moments().unwrap_or([[0.0; 2]; PART]);
         let whole = |one: f32| (one.clamp(-1.0, 1.0) * f32::from(i16::MAX)) as i16;
         part.as_flattened().iter().map(|one| whole(*one)).collect()
     }
 
-    fn fill(&mut self, part: &mut [[f32; 2]; PART]) {
+    /// The same, as it came. None when there's nothing.
+    pub fn moments(&mut self) -> Option<[[f32; 2]; PART]> {
+        let mut part = [[0.0; 2]; PART];
         if !self.goes {
             if self.waiting.len() < START {
-                return;
+                return None;
             }
             self.goes = true;
             (self.least, self.parts, self.more) = (None, 0, 0);
@@ -156,11 +155,14 @@ impl Voice {
         let takes = PART.saturating_add_signed(self.more);
         if self.waiting.len() < takes {
             // It stopped, or it's late. What there is still goes.
+            self.goes = false;
+            if self.waiting.is_empty() {
+                return None;
+            }
             for (into, one) in part.iter_mut().zip(self.waiting.drain(..)) {
                 *into = one;
             }
-            self.goes = false;
-            return;
+            return Some(part);
         }
         let last = (takes - 1) as f32;
         for (at, into) in part.iter_mut().enumerate() {
@@ -174,6 +176,7 @@ impl Voice {
         }
         self.waiting.drain(..takes);
         self.keep_pace();
+        Some(part)
     }
 
     fn keep_pace(&mut self) {
@@ -189,6 +192,55 @@ impl Voice {
             _ => 0,
         };
         (self.least, self.parts) = (None, 0);
+    }
+}
+
+/// Adds sounds up. Together they can be louder than a sound can be: then all of it gets quieter at once, as little as it has
+/// to, and comes back slowly, so that nothing crackles. One alone goes as it is.
+#[derive(Debug)]
+pub struct Mix {
+    /// How much of it goes.
+    gain: f32,
+}
+
+/// How much comes back with each moment: all of it in a third of a second.
+const COMES_BACK: f32 = 3.0 / RATE as f32;
+
+impl Default for Mix {
+    fn default() -> Self {
+        Self { gain: 1.0 }
+    }
+}
+
+impl Mix {
+    pub fn of(&mut self, parts: impl IntoIterator<Item = [[f32; 2]; PART]>) -> Vec<[f32; 2]> {
+        // One that gives nonsense, or is far too loud, doesn't spoil the others.
+        let sane = |one: f32| if one.is_nan() { 0.0 } else { one.clamp(-1.0, 1.0) };
+        let mut sum = vec![[0.0; 2]; PART];
+        for part in parts {
+            for (into, one) in sum.iter_mut().zip(part) {
+                *into = [into[0] + sane(one[0]), into[1] + sane(one[1])];
+            }
+        }
+        let fits = |one: &[f32; 2]| one[0].abs().max(one[1].abs()).max(1.0).recip();
+        let fits: Vec<f32> = sum.iter().map(fits).collect();
+        let mut at = 0;
+        while at < PART {
+            // Straight to the moment that asks for the steepest way down, so that it's quiet enough when that one comes.
+            let ways = fits[at..].iter().zip(1_u16..);
+            let ways = ways.filter(|(fits, _)| **fits < 1.0);
+            let ways = ways.map(|(fits, far)| ((fits - self.gain) / f32::from(far), far));
+            let (way, far) = ways
+                .min_by(|one, other| one.0.total_cmp(&other.0))
+                .filter(|(way, _)| *way < COMES_BACK)
+                .unwrap_or((COMES_BACK, (PART - at) as u16));
+            for one in &mut sum[at..at + usize::from(far)] {
+                self.gain = (self.gain + way).min(1.0);
+                *one = one.map(|side| (side * self.gain).clamp(-1.0, 1.0));
+            }
+            at += usize::from(far);
+        }
+        sum
     }
 }
 
@@ -371,6 +423,66 @@ mod tests {
         voice.came(count(0, 30 * PART));
         assert_eq!(voice.waits(), START);
         assert!(voice.part()[0].abs_diff((28 * PART) as i16) <= 1);
+    }
+
+    #[test]
+    fn sounds_add_up_and_one_alone_is_as_it_was() {
+        let mut mix = Mix::default();
+        assert_eq!(mix.of([[[1.0, -0.3]; PART]]), [[1.0, -0.3]; PART]);
+        assert_eq!(
+            mix.of([[[0.25, 0.5]; PART], [[0.5, -0.25]; PART]]),
+            [[0.75, 0.25]; PART]
+        );
+        assert_eq!(mix.of([]), [[0.0; 2]; PART]);
+    }
+
+    /// A note of this many turns a second, as loud as it gets.
+    fn note(turns: f32, part: usize) -> [[f32; 2]; PART] {
+        std::array::from_fn(|at| {
+            let at = (part * PART + at) as f32 / RATE as f32;
+            [(at * turns * std::f32::consts::TAU).sin(); 2]
+        })
+    }
+
+    #[test]
+    fn loud_ones_together_get_quieter_and_never_crackle() {
+        let (mut mix, mut went) = (Mix::default(), Vec::new());
+        for part in 0..100 {
+            went.extend(mix.of([note(200.0, part), note(310.0, part), note(440.0, part)]));
+        }
+        assert!(went.iter().all(|one| one[0].abs() <= 1.0));
+        // Cut flat, a third of them would be the loudest there is, many in a row. A few are, where a part begins loud.
+        let flat = went
+            .windows(3)
+            .filter(|three| three.iter().all(|one| one[0].abs() > 0.9999));
+        assert!(flat.count() < 40);
+        // No jump that isn't in the notes themselves.
+        let jump = went
+            .windows(2)
+            .map(|two| (two[1][0] - two[0][0]).abs())
+            .fold(0.0, f32::max);
+        assert!(jump < 0.13, "{jump}");
+        // It comes back, and not at once.
+        let after = mix.of([[[0.5; 2]; PART]]);
+        assert!(after[0][0] < 0.4, "{after:?}");
+        (0..40).for_each(|_| drop(mix.of([[[0.5; 2]; PART]])));
+        assert_eq!(mix.of([[[0.5; 2]; PART]])[0], [0.5; 2]);
+    }
+
+    #[test]
+    fn one_that_gives_nonsense_doesnt_spoil_the_others() {
+        let mut mix = Mix::default();
+        for bad in [f32::NAN, 0.0] {
+            assert_eq!(mix.of([[[bad; 2]; PART], [[0.5; 2]; PART]]), [[0.5; 2]; PART]);
+        }
+        let most = mix.of([[[f32::INFINITY; 2]; PART], [[0.5; 2]; PART]]);
+        assert!(most.iter().all(|one| (one[0] - 1.0).abs() < 1e-3));
+        let after = mix.of([[[0.5; 2]; PART]]);
+        assert!(
+            after[0][0] > 0.3,
+            "no quieter than two of them need: {}",
+            after[0][0]
+        );
     }
 
     #[test]

@@ -189,7 +189,8 @@ impl Share {
         self.connection(room).context("it isn't in the room")
     }
 
-    /// Whether the sound of what's shared now goes with it. It's the one thing that begins to record, and after a failure
+    /// Whether the sound of what's shared now goes with it, and which apps' of a screen's. What was turned off is in nothing
+    /// that goes after this. It's the one thing that begins to record, and after a failure
     /// nothing else does so again. It never waits. Once it's in a room,
     /// `publish_sound` puts the sound there or takes it out.
     pub fn hear(&self, press: &Press<Shown>) {
@@ -198,10 +199,11 @@ impl Share {
         }
         let source = self.source();
         let mut hearing = lock(&self.hearing);
-        if press.what().sound.on {
+        let sound = &press.what().sound;
+        if sound.on {
             hearing
                 .get_or_insert_with(|| Hearing::new(&self.common))
-                .record(source);
+                .record(source, &sound.apps);
         } else {
             *hearing = None;
         }

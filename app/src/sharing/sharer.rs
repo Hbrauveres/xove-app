@@ -749,6 +749,7 @@ impl Sharer {
                 Note::Moved { from, to, why } => format!("from {} to {}: {why}", from.name(), to.name()),
                 Note::Reset { why } => format!("Windows reset the graphics card ({why}): sent from it again"),
                 Note::NoSound { why } => format!("its sound can't be shared: {why}"),
+                Note::LeftOut { why } => format!("an app's sound can't be shared: {why}"),
             });
         }
         let behind = [report.main, report.low]
@@ -805,6 +806,8 @@ fn said(note: &Note, kind: Kind) -> Option<&'static str> {
             to: Way::Processor, ..
         } => Some(ON_THE_PROCESSOR),
         Note::NoSound { .. } => Some(WITHOUT_SOUND),
+        // The others go on. Which one it is would be one more thing to read, and is in the log.
+        Note::LeftOut { .. } => None,
         // Whoever watches saw it stand still for a moment, and that's over.
         Note::Moved { .. } | Note::Reset { .. } => None,
     }
@@ -1493,5 +1496,6 @@ mod tests {
             Some(WITHOUT_SOUND)
         );
         assert_eq!(said(&Note::Reset { why: "why".into() }, Kind::Screen), None);
+        assert_eq!(said(&Note::LeftOut { why: "why".into() }, Kind::Screen), None);
     }
 }
