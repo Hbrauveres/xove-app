@@ -486,13 +486,6 @@ impl Inside {
                 window.invoke_invite_people();
             }
         });
-        let this = self.clone();
-        over.window.on_stops(move || {
-            this.close_pip();
-            if let Some(window) = this.0.window.upgrade() {
-                Sharing::get(&window).invoke_stop();
-            }
-        });
     }
 
     fn pip_goes_out(&self, how: Out) {

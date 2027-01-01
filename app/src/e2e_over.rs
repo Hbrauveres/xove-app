@@ -431,12 +431,7 @@ fn my_own_has_stop_sharing_and_only_a_whole_screen_leaves_it_out_of_whats_captur
     sharing.set_is_screen(false);
     settle();
     assert!(!over.is_left_out());
-    let stopped = Rc::new(RefCell::new(0));
-    let count = stopped.clone();
-    sharing.on_stop(move || *count.borrow_mut() += 1);
-    clicks(&over, "Stop sharing");
-    assert_eq!(*stopped.borrow(), 1);
-    assert!(!over.is_shown());
+    assert!(in_it(&over, "Stop sharing").is_none(), "my controls have it");
 }
 
 #[test]

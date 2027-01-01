@@ -326,15 +326,18 @@ fn one_thats_in_anothers_later_has_no_hole_and_is_never_heard_twice() {
     it.plays(&[GAME]);
     it.went.clear();
     it.pc().heard = vec![GAME, STEAM];
-    it.plays(&[STEAM]);
     let (game, both) = (level(Target::Program(GAME)), level(Target::Program(STEAM)));
+    // How long the made-up ones take is this PC's business. The first never ends before the other is heard.
+    it.until("it's in the other's", |it| {
+        let ended = !it.pc().closed.is_empty();
+        assert!(!ended || it.went.contains(&both), "a hole");
+        it.went.last() == Some(&both)
+    });
     assert!(
         it.went.iter().all(|one| [0.0, game, both].contains(one)),
         "{:?}",
         it.went
     );
-    // None, unless this PC is late with one.
-    assert!(it.went.iter().filter(|one| **one == 0.0).count() < 10);
     it.until("once is enough", |it| it.pc().closed == [Target::Program(GAME)]);
 }
 
