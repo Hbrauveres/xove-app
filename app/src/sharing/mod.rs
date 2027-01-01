@@ -123,7 +123,7 @@ impl Controls {
         let here = over.as_weak();
         follow(self.films.clone(), move |stand| {
             if let Some(over) = here.upgrade() {
-                camera::says(&over, *stand);
+                camera::says(&over, stand);
             }
         });
         self.screen
@@ -131,7 +131,7 @@ impl Controls {
         let here = over.as_weak();
         follow(self.shares.clone(), move |stand| {
             if let Some(over) = here.upgrade() {
-                Sharing::get(&over).set_stand(says(*stand));
+                Sharing::get(&over).set_stand(says(stand));
             }
         });
         let here = over.as_weak();
@@ -250,7 +250,7 @@ pub fn connect(
     let looks = Timer::default();
     follow(stands, move |stand| {
         let Some(window) = here.upgrade() else { return };
-        show(&window, *stand);
+        show(&window, stand);
         let live = matches!(stand, Stand::Live(..));
         crate::watch::sharing(live);
         crate::awake::sharing(live);
@@ -343,7 +343,7 @@ async fn say_all(
     }
 }
 
-fn says(stand: Stand) -> SharingStand {
+fn says(stand: &Stand) -> SharingStand {
     match stand {
         Stand::Not => SharingStand::None,
         Stand::Starting => SharingStand::Starting,
@@ -351,20 +351,20 @@ fn says(stand: Stand) -> SharingStand {
     }
 }
 
-fn show(window: &AppWindow, stand: Stand) {
+fn show(window: &AppWindow, stand: &Stand) {
     let sharing = Sharing::get(window);
-    if stand != Stand::Not {
+    if *stand != Stand::Not {
         // I shared again before it was said that the last one ended.
         sharing.set_ended(false);
     }
     sharing.set_stand(says(stand));
     if let Stand::Live(source, choice, sound) = stand {
-        sharing.set_shared(id(source).into());
+        sharing.set_shared(id(*source).into());
         sharing.set_is_screen(matches!(source, Source::Screen(_)));
         if matches!(source, Source::Window(_)) {
             sharing.set_covered(false);
         }
-        choose(window, choice, sound);
+        choose(window, *choice, sound);
         sharing.set_shared_how(ShareHow {
             quality: sharing.get_quality(),
             rate: sharing.get_rate(),
@@ -431,7 +431,7 @@ fn offers(window: &AppWindow, offer: Offer) {
     });
 }
 
-fn choose(window: &AppWindow, choice: Choice, sound: Sound) {
+fn choose(window: &AppWindow, choice: Choice, sound: &Sound) {
     let sharing = Sharing::get(window);
     sharing.set_quality(place_of(&sharing, choice.quality));
     sharing.set_rate(i32::from(choice.sixty));
@@ -481,7 +481,7 @@ impl Desk {
             if let Some(source) = source(&Sharing::get(&window).get_chosen()) {
                 // One that isn't offered was chosen by nobody.
                 let offered = Sharing::get(&window).get_has_sound();
-                desk.keep(choice, if offered { sound } else { desk.kept().sound });
+                desk.keep(choice, if offered { sound.clone() } else { desk.kept().sound });
                 let press = desk.gate.press(Shown { source, sound }, &desk.opened_in.borrow());
                 let _ = desk.asks.send(Ask::Share(press, choice));
             }
@@ -521,7 +521,7 @@ impl Desk {
         let live = sharing.get_stand() == SharingStand::Live;
         if !live {
             let kept = self.kept();
-            choose(window, kept.screen, kept.sound);
+            choose(window, kept.screen, &kept.sound);
         }
         sharing.set_chosen(sharing.get_shared());
         if live {
@@ -873,7 +873,7 @@ pub mod tests {
             let work = tokio::runtime::Runtime::new().unwrap();
             work.block_on(api.share_offer(Kind::Screen)).unwrap()
         };
-        choose(&window, desk.kept().screen, Sound::default());
+        choose(&window, desk.kept().screen, &Sound::default());
         press(&window, "Share my screen");
         settle();
         assert!(there(&window, "1080p").is_some());
@@ -893,7 +893,7 @@ pub mod tests {
         // Both again: what was chosen is still what it was.
         offers(&window, site("1080p:9,720p:3"));
         assert_eq!(chosen(&window), half);
-        choose(&window, Choice::default(), Sound::default());
+        choose(&window, Choice::default(), &Sound::default());
         offers(&window, site("1080p:9"));
         assert_eq!(chosen(&window), Choice::default());
     }
@@ -954,7 +954,7 @@ pub mod tests {
         desk.listen(&window);
         let sharing = Sharing::get(&window);
         assert!(there(&window, "Share my screen").is_some() && there(&window, "Stop sharing").is_none());
-        show(&window, Stand::Starting);
+        show(&window, &Stand::Starting);
         settle();
         assert_eq!(
             there(&window, "Starting").unwrap().accessible_enabled(),
@@ -966,7 +966,7 @@ pub mod tests {
         };
         show(
             &window,
-            Stand::Live(Source::Window(WindowId(5)), choice, Sound::default()),
+            &Stand::Live(Source::Window(WindowId(5)), choice, Sound::default()),
         );
         stage(&window, "BIA");
         settle();
@@ -980,7 +980,7 @@ pub mod tests {
         );
         press(&window, "Stop sharing");
         assert!(matches!(asked.try_recv(), Ok(Ask::Stop)));
-        show(&window, Stand::Not);
+        show(&window, &Stand::Not);
         Watching::get(&window).set_any(false);
         sharing.set_can(false);
         settle();
@@ -1047,7 +1047,7 @@ pub mod tests {
         let window = in_a_room();
         let sharing = Sharing::get(&window);
         let screen = Stand::Live(Source::Screen(ScreenId(3)), Choice::default(), Sound::default());
-        show(&window, screen);
+        show(&window, &screen);
         // A window whose place isn't known, as in this test, counts as being there.
         cover(&window, &Feeds::default(), ScreenId(3));
         stage(&window, "ME");
@@ -1056,13 +1056,13 @@ pub mod tests {
         assert!(there(&window, covered).is_some() && there(&window, "Stop sharing").is_some());
         show(
             &window,
-            Stand::Live(Source::Window(WindowId(5)), Choice::default(), Sound::default()),
+            &Stand::Live(Source::Window(WindowId(5)), Choice::default(), Sound::default()),
         );
         settle();
         assert!(!sharing.get_covered() && there(&window, covered).is_none());
-        show(&window, screen);
+        show(&window, &screen);
         cover(&window, &Feeds::default(), ScreenId(3));
-        show(&window, Stand::Not);
+        show(&window, &Stand::Not);
         assert!(!sharing.get_covered());
     }
 

@@ -1283,7 +1283,8 @@ mod tests {
         // Everything said before it is done when it ends.
         drop(made.asks);
         runs.await.unwrap();
-        assert_eq!((*made.stands.borrow(), cameras.opened()), (Stand::Not, 0));
+        assert_eq!(*made.stands.borrow(), Stand::Not);
+        assert_eq!(cameras.opened(), 0);
         assert!(heard.lock().unwrap().is_empty());
     }
 

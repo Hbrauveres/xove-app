@@ -51,7 +51,7 @@ pub(super) fn connect(window: &AppWindow, desk: Desk, door: CameraDoor, toasts: 
     let (here, its) = (window.as_weak(), desk.clone());
     follow(stands, move |stand| {
         if let Some(window) = here.upgrade() {
-            its.shows(&window, *stand);
+            its.shows(&window, stand);
         }
         crate::awake::filming(matches!(stand, Stand::Live(..)));
     });
@@ -69,7 +69,7 @@ pub(super) fn connect(window: &AppWindow, desk: Desk, door: CameraDoor, toasts: 
 }
 
 /// The button of one window. Both have the same.
-pub(super) fn says<W>(window: &W, stand: Stand)
+pub(super) fn says<W>(window: &W, stand: &Stand)
 where
     W: ComponentHandle,
     for<'a> MyCamera<'a>: Global<'a, W>,
@@ -126,9 +126,9 @@ impl Desk {
         let _ = self.asks.send(Ask::Film(press, or));
     }
 
-    pub fn shows(&self, window: &AppWindow, stand: Stand) {
+    pub fn shows(&self, window: &AppWindow, stand: &Stand) {
         self.on.set(match stand {
-            Stand::Live(Source::Camera(id), ..) => Some(id),
+            Stand::Live(Source::Camera(id), ..) => Some(*id),
             _ => None,
         });
         let live = matches!(stand, Stand::Live(..));
@@ -306,7 +306,7 @@ mod tests {
         }
 
         fn is(&self, stand: Stand) {
-            self.desk.shows(&self.window, stand);
+            self.desk.shows(&self.window, &stand);
             settle();
         }
 
@@ -778,7 +778,7 @@ mod tests {
         made.desk.sends.send_replace(screen);
         let live = Stand::Live(Source::Camera(CameraId(1)), Choice::default(), Sound::off());
         for (stand, camera) in [(Stand::Starting, false), (live, true), (Stand::Not, false)] {
-            made.is(stand);
+            made.is(stand.clone());
             // My screen's side is left as it is.
             assert_eq!(
                 *made.desk.sends.borrow(),
