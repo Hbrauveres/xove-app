@@ -14,6 +14,7 @@ pub mod crop;
 pub mod event;
 pub mod hearing;
 pub mod live;
+pub mod log;
 pub mod look;
 pub mod networks;
 pub mod now;

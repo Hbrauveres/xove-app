@@ -1,8 +1,7 @@
 //! Keeps my screen, or my camera, in the room: there's one of these for each.
 //!
 //! It starts it, says it to the API, sends it again after a cut, and notices when it ends.
-use super::log::Log;
-use crate::{join::words, streams::Feeds};
+use crate::{join::words, log::Log, streams::Feeds};
 use livekit::{ConnectionState, Room};
 use std::{
     collections::VecDeque,
@@ -14,6 +13,7 @@ use tokio::sync::{mpsc, watch};
 use xove_core::{
     api::{Api, Problem},
     camera::{NoCamera, SENT},
+    log::{CardName, Entry, Pace, Second, Share as Did, What, Why},
     look::Cover,
     now::Now,
     press::Press,
@@ -48,8 +48,6 @@ const AGAIN: Duration = Duration::from_secs(3);
 const NOES: u32 = 3;
 /// The others are told that it ended before its track goes, unless the API takes longer than this.
 const GOODBYE: Duration = Duration::from_secs(1);
-/// How often a share that goes well is written in the log.
-const WELL: u32 = 30;
 
 /// For the log.
 const ELSEWHERE: &str = "it was pressed in another room, before I was in this one, or before the PC slept";
@@ -141,6 +139,8 @@ struct Live {
     noes: u32,
     again: Option<Instant>,
     seconds: u32,
+    /// Which of them are in the log.
+    pace: Pace,
     /// When its cover was last made, and the one the API has.
     covered: Option<Instant>,
     cover: Arc<Mutex<Option<Cover>>>,
@@ -199,7 +199,7 @@ impl Sharer {
                 let press = self.last_of_them(press);
                 self.sounds(live, press).await
             }
-            Ask::Stop => self.stop(live, "asked").await,
+            Ask::Stop => self.stop(live, Why::ours("asked")).await,
         }
     }
 
@@ -223,8 +223,7 @@ impl Sharer {
             return Some(live);
         };
         if !press.holds(&self.news.borrow().stay) || press.what().source != source {
-            self.log
-                .line("its sound wasn't changed: that isn't what's shared now");
+            self.writes(Did::SoundNotChanged(Why::ours("that isn't what's shared now")));
             return Some(live);
         }
         live.share.hear(&press);
@@ -240,7 +239,7 @@ impl Sharer {
         if let (Some(joined), true) = (&live.joined, live.sent) {
             let sent = self.unless_stopped(live.share.publish_sound(&joined.room)).await;
             if let Some(Err(e)) = sent {
-                self.log.line(&format!("the sound wasn't changed: {e:#}"));
+                self.writes(Did::SoundNotChanged(Why::of(&format!("{e:#}"))));
                 let _ = self.say.send(Say::Bad(NOT_CHANGED.into()));
             }
         }
@@ -280,7 +279,7 @@ impl Sharer {
     /// Nobody pressed Stop.
     async fn end(&mut self, live: Live, over: Over) -> Option<Live> {
         let room = live.tie.press().room().cloned();
-        let live = self.stop(Some(live), over.why()).await;
+        let live = self.stop(Some(live), Why::ours(over.why())).await;
         self.say_over(room, over);
         live
     }
@@ -335,8 +334,8 @@ impl Sharer {
     }
 
     /// What to say of one that isn't in the room.
-    fn not_started(&mut self, why: &str) -> Option<String> {
-        self.log.line(&format!("not started: {why}"));
+    fn not_started(&self, why: Why) -> Option<String> {
+        self.writes(Did::NotStarted(why));
         Some(self.not_started_words().to_owned())
     }
 
@@ -348,7 +347,7 @@ impl Sharer {
             .await;
         let offer = offer.ok_or(None)?;
         if !self.counts(press, room) {
-            return Err(self.not_started(ELSEWHERE));
+            return Err(self.not_started(Why::ours(ELSEWHERE)));
         }
         Ok(offer.unwrap_or_else(|| Offer::usual(kind)))
     }
@@ -356,15 +355,15 @@ impl Sharer {
     /// Otherwise why not, when there's something to say.
     async fn start(&mut self, press: Press<Shown>, choice: Choice) -> Result<Live, Option<String>> {
         if !press.holds(&self.news.borrow().stay) {
-            return Err(self.not_started(ELSEWHERE));
+            return Err(self.not_started(Why::ours(ELSEWHERE)));
         }
         if matches!(press.what().source, Source::Camera(_)) != (self.kind == Kind::Camera) {
-            return Err(self.not_started("that isn't shared here"));
+            return Err(self.not_started(Why::ours("that isn't shared here")));
         }
         // This is the news too: there's nothing to send again.
         let joined = self.joined.borrow_and_update().clone();
         let Some(joined) = joined else {
-            return Err(self.not_started("no connection to the video server"));
+            return Err(self.not_started(Why::ours("no connection to the video server")));
         };
         let offer = self.offer(&press, joined.code.as_ref()).await?;
         let Shown { source, sound } = press.what().clone();
@@ -372,25 +371,27 @@ impl Sharer {
         let share = match self.kind {
             Kind::Screen => Share::start(&press, choice, limits)
                 .await
-                .map_err(|e| self.not_started(&format!("{e:#}")))?,
+                .map_err(|e| self.not_started(Why::of(&format!("{e:#}"))))?,
             Kind::Camera => self.film(&press, limits).await?,
         };
         // The card took a while too. What's let go of here was seen by nobody.
         if !self.counts(&press, joined.code.as_ref()) {
-            return Err(self.not_started(ELSEWHERE));
+            return Err(self.not_started(Why::ours(ELSEWHERE)));
         }
         // This, `change` and `sounds` are the only three that record.
         share.hear(&press);
-        let kind = match source {
-            Source::Window(_) => "a window",
-            Source::Screen(_) => "a screen",
-            Source::Camera(_) => "a camera",
-        };
-        self.log.line(&format!(
-            "started: Xovê {}, {}, {kind}, {choice:?}, {sound:?}, {limits:?}",
-            env!("CARGO_PKG_VERSION"),
-            share.card()
-        ));
+        self.writes(Did::Started {
+            version: env!("CARGO_PKG_VERSION"),
+            card: CardName::of(&share.card()),
+            what: match source {
+                Source::Window(_) => What::Window,
+                Source::Screen(_) => What::Screen,
+                Source::Camera(_) => What::Camera,
+            },
+            choice,
+            sound: (&sound).into(),
+            limits,
+        });
         let mut live = Live {
             share,
             offer,
@@ -404,6 +405,7 @@ impl Sharer {
             noes: 0,
             again: None,
             seconds: 0,
+            pace: Pace::default(),
             covered: None,
             cover: Arc::default(),
         };
@@ -448,11 +450,11 @@ impl Sharer {
         match self.unless_stopped(opened).await.flatten() {
             Some(Ok(share)) => Ok(share),
             Some(Err(why)) => {
-                self.log.line(&format!("not started: {why}"));
+                self.writes(Did::NotStarted((&why).into()));
                 Err(Some(no_camera(&why, NOT_ON).into()))
             }
             None => {
-                self.not_started("it wasn't wanted any more");
+                self.not_started(Why::ours("it wasn't wanted any more"));
                 Err(None)
             }
         }
@@ -479,7 +481,7 @@ impl Sharer {
             },
         );
         if let Err(e) = mirrored {
-            self.log.line(&format!("not shown to me: {e:#}"));
+            self.writes(Did::NotShownToMe(Why::of(&format!("{e:#}"))));
         }
     }
 
@@ -494,7 +496,7 @@ impl Sharer {
             // A try before this one may have left one of its two tracks.
             live.share.unpublish(&joined.room).await;
             if let Err(e) = live.share.publish(&joined.room).await {
-                self.log.line(&format!("not sent: {e:#}"));
+                self.writes(Did::NotSent(Why::of(&format!("{e:#}"))));
                 return Err(Not::Sent);
             }
             live.sent = true;
@@ -507,7 +509,7 @@ impl Sharer {
             let answer =
                 self.unless_stopped(async move { api.start_sharing(&code, kind, &from, choice).await });
             answer.await.ok_or(Not::Wanted)?.map_err(|why| {
-                self.log.line(&format!("the API said no: {why:?}"));
+                self.writes(Did::Refused((&why).into()));
                 Not::Let(why)
             })?;
         }
@@ -530,7 +532,7 @@ impl Sharer {
             Err(Not::Sent) => Some(self.no_longer_words().to_owned()),
             Err(Not::Let(NotShown::Full(why))) => {
                 let _ = self.say.send(Say::Bad(why));
-                return self.stop(Some(live), "every place was taken").await;
+                return self.stop(Some(live), Why::ours("every place was taken")).await;
             }
             Err(Not::Let(NotShown::Other(Problem::Refused(why)))) => Some(why),
             // It isn't there now, or I'm on my way back in. The others go on seeing what's sent.
@@ -543,7 +545,8 @@ impl Sharer {
             return Some(live);
         }
         let _ = self.say.send(Say::Bad(why));
-        self.stop(Some(live), "it couldn't be sent again").await
+        self.stop(Some(live), Why::ours("it couldn't be sent again"))
+            .await
     }
 
     /// Whoever watches sees no gap: the tracks stay.
@@ -552,8 +555,9 @@ impl Sharer {
             return live;
         };
         if !press.holds(&self.news.borrow().stay) {
-            self.log
-                .line("not changed: it was pressed before I was in this room");
+            self.writes(Did::NotChanged(Why::ours(
+                "it was pressed before I was in this room",
+            )));
             return live;
         }
         let Shown { source, mut sound } = press.what().clone();
@@ -571,7 +575,7 @@ impl Sharer {
                     live.covered = None;
                 }
                 Err(e) => {
-                    self.log.line(&format!("not changed: {e:#}"));
+                    self.writes(Did::NotChanged(Why::of(&format!("{e:#}"))));
                     let words = match self.kind {
                         Kind::Screen => NOT_CHANGED,
                         Kind::Camera => e
@@ -600,7 +604,7 @@ impl Sharer {
         self.publish_sound(&live).await;
         if choice != live.choice {
             live.choice = choice;
-            self.log.line(&format!("changed: {choice:?}"));
+            self.writes(Did::Changed(choice));
             if let (Some(code), Some(_)) = (live.code.clone(), &live.told) {
                 // It only says how it's sent. What's sent has changed already.
                 let (api, kind) = (self.api.clone(), self.kind);
@@ -635,7 +639,7 @@ impl Sharer {
         if let Some(over) = live.tie.received(false, Instant::now()) {
             return self.end(live, over).await;
         }
-        self.log.line("sent again, after a cut");
+        self.writes(Did::SentAgain);
         (live.sent, live.told, live.noes, live.again) = (false, None, 0, None);
         self.send_again(live).await
     }
@@ -645,7 +649,7 @@ impl Sharer {
         let mut live = self.unless_over(live).await?;
         let report = live.share.report();
         live.seconds += 1;
-        self.write(&report, live.seconds);
+        self.write(&report, &mut live.pace);
         for note in &report.notes {
             if let Some(say) = said(note, self.kind) {
                 let _ = self.say.send(Say::Note(say.into()));
@@ -656,7 +660,7 @@ impl Sharer {
             // Whoever watches has no sound to turn up any more. It isn't recorded again until the person shares again.
             let gone = self.unless_stopped(live.share.publish_sound(&joined.room)).await;
             if let Some(Err(e)) = gone {
-                self.log.line(&format!("its sound wasn't taken away: {e:#}"));
+                self.writes(Did::SoundNotTakenAway(Why::of(&format!("{e:#}"))));
             }
         }
         self.follow_the_screen(&live.share);
@@ -666,7 +670,7 @@ impl Sharer {
                 Ended::Camera(why) => Say::Bad(no_camera(why, CAMERA_NO_LONGER).into()),
                 Ended::Failed(_) => Say::Bad(self.no_longer_words().into()),
             });
-            return self.stop(Some(live), &format!("{ended:?}")).await;
+            return self.stop(Some(live), ended.into()).await;
         }
         let joined = live.joined.as_ref();
         let connected = joined.is_some_and(|it| it.room.connection_state() == ConnectionState::Connected);
@@ -742,29 +746,28 @@ impl Sharer {
     }
 
     /// The first seconds, what isn't well, and now and then what is.
-    fn write(&mut self, report: &Report, seconds: u32) {
+    fn write(&self, report: &Report, pace: &mut Pace) {
         for note in &report.notes {
-            self.log.line(&match note {
-                Note::Halved => "it couldn't keep up at 60: 30 pictures a second".to_owned(),
-                Note::Moved { from, to, why } => format!("from {} to {}: {why}", from.name(), to.name()),
-                Note::Reset { why } => format!("Windows reset the graphics card ({why}): sent from it again"),
-                Note::NoSound { why } => format!("its sound can't be shared: {why}"),
-                Note::LeftOut { why } => format!("an app's sound can't be shared: {why}"),
-            });
+            self.writes(note.into());
         }
-        let behind = [report.main, report.low]
-            .iter()
-            .any(|one| one.due > 20 && one.sent * 10 < one.due * 9);
-        if seconds <= 5 || behind || seconds.is_multiple_of(WELL) {
-            self.log.line(&report.line());
+        let second = Second::from(report);
+        if pace.writes(&second) {
+            self.writes(Did::Second(second));
         }
     }
 
-    async fn stop(&mut self, live: Option<Live>, why: &str) -> Option<Live> {
+    fn writes(&self, did: Did) {
+        self.log.add(Entry::Share(self.kind, did));
+    }
+
+    async fn stop(&mut self, live: Option<Live>, why: Why) -> Option<Live> {
         let live = live?;
         self.stand.send_replace(Stand::Not);
         self.feeds.mine_ends(self.kind);
-        self.log.line(&format!("stopped after {} s: {why}", live.seconds));
+        self.writes(Did::Stopped {
+            seconds: live.seconds,
+            why,
+        });
         self.take_away(&live).await;
         None
     }
@@ -881,6 +884,7 @@ mod tests {
         assert!(sharer.does(None, heard(true, 1)).await.is_none());
         assert_eq!(*made.stands.borrow(), Stand::Not);
         assert!(!made.stands.has_changed().unwrap() && asked.lock().unwrap().is_empty());
+        crate::log::written();
         assert!(!file.exists(), "nor is it said that it was asked for");
     }
 
@@ -956,6 +960,7 @@ mod tests {
         assert_eq!(*made.stands.borrow(), Stand::Not);
         drop(made.asks);
         runs.await.unwrap();
+        crate::log::written();
         assert!(!file.exists() && heard.lock().unwrap().is_empty());
     }
 
@@ -1075,6 +1080,7 @@ mod tests {
         soon("it stopped", || *stands.borrow() == Stand::Not).await;
         assert!(said.try_recv().is_err());
 
+        crate::log::written();
         let log = std::fs::read_to_string(file).unwrap();
         for part in [
             "not started: no connection",
@@ -1225,6 +1231,7 @@ mod tests {
         drop(made.asks);
         runs.await.unwrap();
         assert_eq!(*made.stands.borrow(), Stand::Not);
+        crate::log::written();
         let log = std::fs::read_to_string(file).unwrap();
         assert_eq!(log.matches("pressed in another room").count(), 2, "{log}");
         assert!(heard.lock().unwrap().is_empty());
@@ -1469,6 +1476,7 @@ mod tests {
         }
         assert_eq!(cameras.opened(), opened, "it never starts again by itself");
 
+        crate::log::written();
         let log = std::fs::read_to_string(file).unwrap();
         for name in [ROOM, "PA_", "TR_", "Desk", "Door"] {
             assert!(!log.contains(name), "{name}: {log}");

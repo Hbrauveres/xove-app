@@ -1,4 +1,5 @@
 //! This PC's speakers, or the headphones that take their place while a room is heard.
+use crate::log;
 use livekit::{AudioError, PlatformAudio};
 use std::{convert::Infallible, time::Duration};
 use tokio::{task::spawn_blocking, time::sleep};
@@ -9,6 +10,8 @@ use windows::Win32::{
         CLSCTX_ALL, COINIT_MULTITHREADED, CoCreateInstance, CoInitializeEx, CoTaskMemFree, CoUninitialize,
     },
 };
+
+use xove_core::log::{Ears as Said, Entry, Why};
 
 const BETWEEN_LOOKS: Duration = Duration::from_secs(1);
 
@@ -55,8 +58,11 @@ impl Ears {
     pub async fn open() -> Self {
         let now = output().await;
         let open = match now {
-            Output::Nowhere => None,
-            _ => open_after(None).await,
+            Output::Nowhere => {
+                log::note(Entry::Ears(Said::Nowhere));
+                None
+            }
+            _ => open_after(None, Said::Open).await,
         };
         Self {
             open,
@@ -68,8 +74,12 @@ impl Ears {
     pub async fn stay_where_windows_plays(&mut self) -> Infallible {
         loop {
             sleep(BETWEEN_LOOKS).await;
-            if self.on.moves_to(output().await) {
-                self.open = open_after(self.open.take()).await;
+            let now = output().await;
+            if now == Output::Nowhere && self.on.0 != now {
+                log::note(Entry::Ears(Said::Nowhere));
+            }
+            if self.on.moves_to(now) {
+                self.open = open_after(self.open.take(), Said::Moved).await;
             }
         }
     }
@@ -77,13 +87,17 @@ impl Ears {
 
 /// Only when it plays again does WebRTC ask Windows which one to play on. My microphone may be open meanwhile, with the
 /// same WebRTC, and stays as it is.
-async fn open_after(last: Option<PlatformAudio>) -> Option<PlatformAudio> {
+async fn open_after(last: Option<PlatformAudio>, said: Said) -> Option<PlatformAudio> {
     let opening = spawn_blocking(move || {
         let open = last.map_or_else(PlatformAudio::new, Ok)?;
         open.play_again();
         Ok::<_, AudioError>(open)
     });
     let made = opening.await.ok()?;
+    log::note(Entry::Ears(match &made {
+        Ok(_) => said,
+        Err(error) => Said::NotOpen(Why::of(&error.to_string())),
+    }));
     made.inspect_err(|error| eprintln!("The sound didn't open: {error}"))
         .ok()
 }

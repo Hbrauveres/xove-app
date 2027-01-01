@@ -3,6 +3,7 @@ use super::{
     feed::{Decoding, Feeds, decode},
     orders::{Order, Sent, Wanted, orders},
 };
+use crate::log;
 use livekit::{
     ConnectionState, Room, RoomEvent,
     publication::RemoteTrackPublication,
@@ -10,6 +11,7 @@ use livekit::{
 };
 use std::collections::HashMap;
 use tokio::time::Instant;
+use xove_core::log::{Entry, Why};
 
 /// What's asked for now, of one connection.
 pub struct Tracks {
@@ -128,7 +130,10 @@ impl Tracks {
                         Ok(decoding) => {
                             self.decoding.insert(sent.track.clone(), decoding);
                         }
-                        Err(error) => eprintln!("A video can't be decoded: {error}"),
+                        Err(error) => {
+                            eprintln!("A video can't be decoded: {error}");
+                            log::note(Entry::NotDecoded(Why::of(&error.to_string())));
+                        }
                     }
                 }
             }

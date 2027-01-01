@@ -11,7 +11,6 @@ pub mod e2e_over;
 mod e2e_people;
 #[cfg(test)]
 pub mod e2e_sound;
-mod log;
 mod pictures;
 mod sharer;
 mod sounds;
@@ -22,10 +21,13 @@ pub use sharer::Joined;
 pub use sounds::Hears;
 
 use crate::{
-    AppWindow, OverWindow, ShareHow, Shareable, Sharing, SharingStand, frame::Frame, place, rows::arrange,
+    AppWindow, OverWindow, ShareHow, Shareable, Sharing, SharingStand,
+    frame::Frame,
+    log::{self, Log},
+    place,
+    rows::arrange,
     streams::Feeds,
 };
-use log::Log;
 use pictures::{Look, Seen};
 use serde::{Deserialize, Serialize};
 use sharer::{Ask, Say, Sharer, Stand};
@@ -206,7 +208,7 @@ pub fn connect(
         sending,
     };
     let voice = voice::connect(window, work, follows, gate.clone(), toasts, folder.as_ref());
-    let (asks, films, said) = shares(Kind::Camera, "camera.txt");
+    let (asks, films, said) = shares(Kind::Camera, log::CAMERA);
     let camera = camera::Desk {
         gate: gate.clone(),
         news: core.now(),
@@ -222,7 +224,7 @@ pub fn connect(
         said,
     };
     let camera = camera::connect(window, camera, door, toasts.clone());
-    let (asks, stands, said) = shares(Kind::Screen, "sharing.txt");
+    let (asks, stands, said) = shares(Kind::Screen, log::SHARING);
     let desk = Rc::new(Desk::new(
         gate,
         core.now(),

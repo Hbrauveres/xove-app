@@ -2,6 +2,7 @@
 use crate::{
     App, AppWindow, MarkMood, Place, Pressed, Scene, Showing, Squares, Watching, WindowButton, drawing,
     frame::{Bar, Button, Frame, News, screens},
+    log,
     over::is_another_in_use,
     place::{self, Rect, Saved, Sight},
     settings,
@@ -20,6 +21,7 @@ use slint::{
     },
 };
 use std::{cell::Cell, path::PathBuf, rc::Rc, time::Duration};
+use xove_core::log::Entry;
 use xove_design::{Background, background_of};
 
 /// How long after it last moved its place is saved: a crash loses no more than that.
@@ -40,6 +42,7 @@ pub fn pick_drawing(how: Opens, had_card: bool) -> Result<(), slint::PlatformErr
     if card {
         watch::drawn_by_card();
     }
+    log::note(Entry::Drawn { by_card: card });
     drawn_by(card)
         .with_winit_window_attributes_hook(move |window| window.with_active(active.take()))
         .select()

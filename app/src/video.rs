@@ -1,5 +1,6 @@
 //! The connection to the video server.
 use crate::{
+    log,
     sharing::Joined,
     streams::{Ears, Feeds, Tracks, Wanted},
 };
@@ -13,6 +14,7 @@ use xove_core::{
     again::{Chance, Waits, chance},
     api::{Api, Problem, VideoPass},
     live::Core,
+    log::{Call as Logged, Entry},
     now::{Link, Now},
     room::Code,
     status::{Route, Video, without_token},
@@ -193,7 +195,7 @@ async fn stay<W: Way>(
                             tell(Video::TakenOver, None);
                             return Ends::TakenOver;
                         }
-                        Gone::Ended(_) => {}
+                        Gone::Ended(reason) => log::note(Entry::Video(Logged::Ended(reason.as_str_name()))),
                     },
                     () = &mut slept => {
                         // It can look alive for a while yet, and nobody hears it.

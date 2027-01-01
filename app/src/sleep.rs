@@ -8,11 +8,18 @@ use windows_sys::Win32::{
     UI::WindowsAndMessaging::{DEVICE_NOTIFY_CALLBACK, PBT_APMRESUMEAUTOMATIC, PBT_APMSUSPEND},
 };
 
-type Tell = Box<dyn Fn() + Send + Sync>;
+/// What the PC does.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Does {
+    Sleeps,
+    Wakes,
+}
+
+type Tell = Box<dyn Fn(Does) + Send + Sync>;
 
 /// `tell` runs at both moments, on a thread of Windows' own, until the program ends. Before it sleeps, Windows gives a
 /// program about two seconds.
-pub fn follow(tell: impl Fn() + Send + Sync + 'static) -> io::Result<()> {
+pub fn follow(tell: impl Fn(Does) + Send + Sync + 'static) -> io::Result<()> {
     let tell: Tell = Box::new(tell);
     // It's never stopped, so both live as long as the program.
     let what = Box::leak(Box::new(DEVICE_NOTIFY_SUBSCRIBE_PARAMETERS {
@@ -35,10 +42,15 @@ pub fn follow(tell: impl Fn() + Send + Sync + 'static) -> io::Result<()> {
 
 /// That someone is at the PC again comes later, or never, and changes nothing.
 unsafe extern "system" fn hear(tell: *const c_void, what: u32, _: *const c_void) -> u32 {
-    if matches!(what, PBT_APMSUSPEND | PBT_APMRESUMEAUTOMATIC) {
+    let does = match what {
+        PBT_APMSUSPEND => Some(Does::Sleeps),
+        PBT_APMRESUMEAUTOMATIC => Some(Does::Wakes),
+        _ => None,
+    };
+    if let Some(does) = does {
         // SAFETY: it's the `Tell` given in `follow`, which is never freed and can be called from any thread.
         let tell = unsafe { &*tell.cast::<Tell>() };
-        tell();
+        tell(does);
     }
     ERROR_SUCCESS
 }
@@ -46,32 +58,27 @@ unsafe extern "system" fn hear(tell: *const c_void, what: u32, _: *const c_void)
 #[cfg(test)]
 mod tests {
     use super::*;
-    use std::sync::{
-        Arc,
-        atomic::{AtomicU32, Ordering},
-    };
+    use std::sync::{Arc, Mutex};
     use windows_sys::Win32::UI::WindowsAndMessaging::PBT_APMRESUMESUSPEND;
 
     #[test]
     fn going_to_sleep_and_waking_up_are_heard_and_nothing_else() {
-        let times = Arc::new(AtomicU32::new(0));
-        let count = times.clone();
-        let tell: Tell = Box::new(move || {
-            count.fetch_add(1, Ordering::Relaxed);
-        });
+        let heard = Arc::new(Mutex::new(Vec::new()));
+        let hears = heard.clone();
+        let tell: Tell = Box::new(move |does| hears.lock().unwrap().push(does));
         for (what, so_far) in [
-            (PBT_APMSUSPEND, 1),
-            (PBT_APMRESUMEAUTOMATIC, 2),
-            (PBT_APMRESUMESUSPEND, 2),
+            (PBT_APMSUSPEND, &[Does::Sleeps][..]),
+            (PBT_APMRESUMEAUTOMATIC, &[Does::Sleeps, Does::Wakes]),
+            (PBT_APMRESUMESUSPEND, &[Does::Sleeps, Does::Wakes]),
         ] {
             // SAFETY: as Windows calls it, with a `Tell` that lives until the end of this test.
             let answer = unsafe { hear((&raw const tell).cast(), what, std::ptr::null()) };
-            assert_eq!((answer, times.load(Ordering::Relaxed)), (ERROR_SUCCESS, so_far));
+            assert_eq!((answer, &heard.lock().unwrap()[..]), (ERROR_SUCCESS, so_far));
         }
     }
 
     #[test]
     fn windows_takes_what_is_asked() {
-        follow(|| {}).unwrap();
+        follow(|_| {}).unwrap();
     }
 }
