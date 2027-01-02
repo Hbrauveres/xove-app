@@ -713,6 +713,18 @@ impl Server for Seats {
             Done::Outdated(moved) => Done::Outdated(moved),
         })
     }
+    async fn say(&self, _: &str, _: &Words, _: &str, _: Option<&str>) -> Result<Receipt, Problem> {
+        unreachable!("nobody writes here")
+    }
+    async fn react(&self, _: &str, _: &str, _: &str, _: bool) -> Result<(), Problem> {
+        unreachable!("nor reacts")
+    }
+    async fn typing(&self, _: &str, _: bool) -> Result<bool, Problem> {
+        unreachable!("nor says so")
+    }
+    async fn delete_message(&self, _: &str, _: &str) -> Result<(), Problem> {
+        unreachable!("nor deletes")
+    }
     async fn confirm(&self) -> Result<(), Problem> {
         Ok(())
     }

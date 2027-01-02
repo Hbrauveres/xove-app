@@ -149,7 +149,7 @@ fn what_doesnt_exist_yet_says_so_and_does_nothing() {
     open.window.set_admin(false);
     open.settle();
     assert!(!open.there("Admin"));
-    for row in ["Create a room…", "Enter a room code…"] {
+    for row in ["Create a room", "Enter a room code"] {
         open.click(&open.piece("Add a room"));
         open.click(&open.piece(row));
     }
@@ -219,8 +219,8 @@ fn a_room_that_leaves_loses_its_name_and_its_light_and_the_next_one_under_the_mo
 fn my_face_has_the_way_out() {
     let open = Open::with(vec![]);
     open.click(&open.piece("Hugo"));
-    assert!(open.there("Profile") && open.there("Sign out…"));
-    open.click(&open.piece("Sign out…"));
+    assert!(open.there("Profile") && open.there("Sign out"));
+    open.click(&open.piece("Sign out"));
     assert_eq!(*open.did.borrow(), ["sign out"]);
 }
 

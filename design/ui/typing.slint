@@ -1,70 +1,148 @@
-import { Colours, Sizes, Space, Type } from "tokens.slint";
+import { App } from "app.slint";
+import { FittedName } from "fitted-name.slint";
+import { LongName } from "long-name.slint";
+import { Colours, Motion, Sizes, Type } from "tokens.slint";
 import { Words } from "words.slint";
 
-// One strip: it lights up at its own moments, as keys being hit, and fades.
+// One press of a strip: how bright, how long it takes to fade, and how long until the next one.
+export struct Strike { top: float, fades: duration, next: duration }
+
+// When they light, by chance. Made in Rust; without it they stay dark.
+export global TypingLights {
+    // The two below are made.
+    in property <bool> given;
+    // Until the first press of a strip.
+    callback first(strip: int) -> duration;
+    callback strike(strip: int) -> Strike;
+}
+
+// One strip: a dark tube that lights as a pressed key does, at once, and fades. Each has a clock of its own.
 component Strip {
-    // The moments, as parts of one turn, and how long each takes to fade.
-    in property <[float]> hits;
-    in property <float> fade;
-    in property <duration> turn;
-    // Where in its turn it begins, so two people typing never move together.
-    in property <float> start;
-    private property <float> clock: 0;
-    private property <float> now: mod(root.clock + root.start, 1);
-    private property <float> light: root.clock >= 1 ? 0 : max(root.lit(0), root.lit(1), root.lit(2), root.lit(3));
+    in property <int> nth;
+    in property <bool> on;
+    in property <length> wide;
+    in property <length> base;
+    private property <bool> goes: root.on && TypingLights.given;
+    private property <duration> wait;
+    private property <duration> fades;
+    private property <bool> rises;
+    private property <float> light: 0;
+    animate light { duration: root.rises ? Motion.key-lights : root.fades; easing: root.rises ? ease-out : Motion.key-fades; }
 
-    pure function lit(index: int) -> float {
-        let since = root.now - root.hits[index];
-        index < root.hits.length && since >= 0 && since < root.fade ? pow(1 - since / root.fade, 2) : 0
+    function begin() {
+        root.rises = false;
+        root.light = 0;
+        root.wait = root.goes ? TypingLights.first(root.nth) : 0ms;
     }
-
-    // It never arrives. When Windows shows no animations it's there at once, and dark.
-    init => { root.clock = 1; }
-    animate clock { duration: root.turn; iteration-count: -1; }
-
-    width: Sizes.typing-strip;
-    height: Sizes.typing-tall;
-
-    Rectangle {
-        width: Sizes.typing-glow;
-        opacity: root.light;
-        background: @linear-gradient(0deg, Colours.live.with-alpha(0.95) 0%, Colours.live.with-alpha(0.35) 45%, Colours.live.with-alpha(0) 100%);
+    init => { root.begin(); }
+    changed goes => { root.begin(); }
+    Timer {
+        running: root.goes && root.wait > 0ms;
+        interval: root.wait;
+        triggered => {
+            let strike = TypingLights.strike(root.nth);
+            root.fades = strike.fades;
+            root.rises = true;
+            root.light = strike.top;
+            root.wait = strike.next;
+        }
+    }
+    Timer {
+        running: root.rises;
+        interval: Motion.key-lights;
+        triggered => {
+            root.rises = false;
+            root.light = 0;
+        }
     }
 
     Rectangle {
         y: parent.height - self.height;
-        height: Sizes.line;
-        opacity: 0.4 + 0.6 * root.light;
-        background: Colours.live;
+        height: root.base;
+        background: Colours.typing-tube;
+    }
+    // All of its light is drawn once. Only how much of it shows changes.
+    Rectangle {
+        opacity: root.light;
+        Rectangle {
+            background: @linear-gradient(0deg, Colours.neon-bad 0%, Colours.neon-bad 12%, Colours.neon-bad.with-alpha(0.62) 34%, Colours.neon-bad.with-alpha(0.2) 68%, Colours.neon-bad.with-alpha(0) 100%);
+        }
+        Rectangle {
+            x: -Sizes.typing-edge;
+            y: parent.height - root.base - Sizes.typing-edge;
+            width: parent.width + 2 * Sizes.typing-edge;
+            height: root.base + 2 * Sizes.typing-edge;
+            background: Colours.neon-bad.with-alpha(0.5);
+            drop-shadow-color: Colours.neon-bad.with-alpha(0.8);
+            drop-shadow-blur: Sizes.typing-halo * App.part;
+        }
+        Rectangle {
+            y: parent.height - self.height;
+            height: root.base;
+            background: Colours.typing-lit;
+        }
     }
 }
 
-export component Typing {
+// Who is writing: the strips, then one name, two, or how many. It keeps its place while nobody is, and its last words
+// while it goes.
+export component Typing inherits Rectangle {
     in property <string> name;
-    // Any number: it moves where each strip begins.
-    in property <float> start;
-    height: Sizes.typing-row;
-    preferred-width: Sizes.typing-wide + Space.normal + words.preferred-width;
+    in property <string> other;
+    in property <int> many: 1;
+    in property <bool> on: true;
+    // It can be seen, and things move here.
+    in property <bool> moves: true;
+    // The room there is for it: a long name takes less than half of that.
+    in property <length> space: 10 * Sizes.typing-wide * App.part;
+    private property <float> part: App.part;
+    private property <length> point: 1phx; // own value: one of the screen's points, so that a strip's edges are sharp
+    pure function whole(size: length) -> length { max(1, round(size / root.point)) * root.point }
+    private property <length> strip: root.whole(Sizes.typing-strip * root.part);
+    private property <length> gap: root.whole(Sizes.typing-gap * root.part);
+    private property <length> lane: Sizes.typing-wide * root.part;
+    height: Sizes.typing-row * root.part;
+    preferred-width: root.lane + Sizes.typing-away * root.part + said.preferred-width;
     horizontal-stretch: 0;
+    opacity: root.on ? 1 : 0;
+    animate opacity { duration: Motion.arrive; }
+    visible: self.opacity > 0;
     accessible-role: AccessibleRole.text;
-    accessible-label: words.text;
+    accessible-label: root.many == 1 ? @tr("{} is typing", root.name) : root.many == 2 ? @tr("{} and {} are typing", root.name, root.other) : @tr("{} people are typing", root.many);
     accessible-live-region: polite;
 
-    HorizontalLayout {
-        x: (Sizes.typing-wide - self.width) / 2;
-        y: -Sizes.line;
-        width: self.preferred-width;
-        height: Sizes.typing-tall;
-        spacing: Sizes.typing-gap;
-        Strip { turn: 2900ms; fade: 0.09; hits: [0.03, 0.31, 0.40, 0.74]; start: mod(root.start + 0.3, 1); } // own value: each strip has a pace of its own
-        Strip { turn: 3700ms; fade: 0.07; hits: [0.14, 0.22, 0.58, 0.86]; start: mod(root.start * 1.7 + 0.35, 1); } // own value: each strip has a pace of its own
-        Strip { turn: 2300ms; fade: 0.11; hits: [0.08, 0.47, 0.63]; start: mod(root.start * 2.3 + 0.2, 1); } // own value: each strip has a pace of its own
-    }
-
-    words := Words {
-        x: Sizes.typing-wide + Space.normal;
-        text: @tr("{} is typing", root.name);
-        style: Type.small;
-        color: Colours.text-muted;
+    Rectangle {
+        y: root.on ? 0px : Sizes.typing-from * root.part;
+        animate y { duration: Motion.grows-to; easing: ease-out-quart; }
+        strips := Rectangle {
+            // On whole points of the screen, wherever the line is.
+            private property <length> ideal-x: parent.absolute-position.x + (root.lane - self.width) / 2;
+            private property <length> ideal-y: root.absolute-position.y + root.whole(Sizes.typing-foot * root.part) - self.height;
+            x: round(self.ideal-x / root.point) * root.point - parent.absolute-position.x;
+            y: round(self.ideal-y / root.point) * root.point - root.absolute-position.y;
+            width: 3 * root.strip + 2 * root.gap;
+            height: root.whole(Sizes.typing-tall * root.part);
+            for nth in 3: Strip {
+                x: nth * (root.strip + root.gap);
+                width: root.strip;
+                height: 100%;
+                nth: nth;
+                base: root.whole(Sizes.typing-base * root.part);
+                on: root.on && root.moves;
+            }
+        }
+        // What comes after a name is right after what's seen of it, cut or not.
+        one := FittedName { x: 0; y: 0; name: root.name; style: Type.sized(Type.typing-name, root.part); room: (root.space - said.x) * 0.4; }
+        two := FittedName { x: 0; y: 0; name: root.other; style: Type.sized(Type.typing-name, root.part); room: one.room; }
+        said := HorizontalLayout {
+            x: root.lane + Sizes.typing-away * root.part;
+            width: self.preferred-width;
+            alignment: start;
+            if root.many <= 2: LongName { width: one.wide; text: root.name; style: Type.sized(Type.typing-name, root.part); ink: Colours.text-mid; }
+            if root.many == 2: Words { text: @tr(" and "); style: Type.sized(Type.small, root.part); color: Colours.quiet; }
+            if root.many == 2: LongName { width: two.wide; text: root.other; style: Type.sized(Type.typing-name, root.part); ink: Colours.text-mid; }
+            if root.many > 2: Words { text: @tr("{} people", root.many); style: Type.sized(Type.typing-name, root.part); color: Colours.text-mid; }
+            Words { text: root.many == 1 ? @tr(" is typing") : @tr(" are typing"); style: Type.sized(Type.small, root.part); color: Colours.quiet; }
+        }
     }
 }

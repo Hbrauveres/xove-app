@@ -2,9 +2,12 @@
 use crate::{
     again::{Chance, Waits, chance},
     api::{Incoming, Problem},
+    chat::{self, Chat, Receipt, Touching, Who, Words},
     event::{self, Event},
     now::{Access, Banner, Link, Me, Now, Seat, SeatProblem},
-    room::Code,
+    room::{Change, Code},
+    rules,
+    typing::{self, Knows, Typed},
 };
 use base64::{Engine, prelude::BASE64_URL_SAFE_NO_PAD};
 use eventsource_stream::Eventsource;
@@ -37,6 +40,26 @@ pub trait Server: Clone + Send + Sync + 'static {
     fn accept(&self, room: &str, mark: &Mark) -> impl Future<Output = Result<Done<Seat>, Problem>> + Send;
     /// Out of a room: the seat, the place in the queue or the offer.
     fn exit(&self, room: &str, mark: &Mark) -> impl Future<Output = Result<Done<()>, Problem>> + Send;
+    /// Writes to everyone with a seat in a room. The same `mark` again is the same message.
+    fn say(
+        &self,
+        room: &str,
+        text: &Words,
+        mark: &str,
+        // The code of the message it answers.
+        answers: Option<&str>,
+    ) -> impl Future<Output = Result<Receipt, Problem>> + Send;
+    /// Adds an emoji of mine to a message, or takes it back.
+    fn react(
+        &self,
+        room: &str,
+        message: &str,
+        emoji: &str,
+        on: bool,
+    ) -> impl Future<Output = Result<(), Problem>> + Send;
+    fn delete_message(&self, room: &str, message: &str) -> impl Future<Output = Result<(), Problem>> + Send;
+    /// I'm writing in a room, or I stopped. False from an API that doesn't know of it.
+    fn typing(&self, room: &str, on: bool) -> impl Future<Output = Knows> + Send;
     /// "It's me", when the API asks.
     fn confirm(&self) -> impl Future<Output = Result<(), Problem>> + Send;
     /// Ends the session: here at once, and at the API when what it gives back is done. Out of these rooms first: another
@@ -81,6 +104,9 @@ pub enum Done<T> {
     Outdated(u64),
 }
 
+/// Why it wasn't done, safe to show.
+type Answer = oneshot::Sender<Result<(), String>>;
+
 enum Ask {
     Enter(Code),
     Accept(Code),
@@ -100,6 +126,15 @@ enum Ask {
     MyBanner(Code, Banner),
     /// I asked to join, and the API took it.
     AskedToJoin,
+    /// And the number of the one it answers.
+    Say(Code, Words, Option<u64>),
+    /// The one with this number, which failed.
+    SayAgain(u64),
+    /// It failed, and isn't wanted any more.
+    Unsay(u64),
+    /// This emoji on the one with this number: mine is there, or not.
+    React(u64, String, bool, Answer),
+    Delete(u64, Answer),
     SignOut,
     /// Answered once what was asked before it is done.
     Settled(oneshot::Sender<()>),
@@ -113,13 +148,64 @@ enum Ask {
 #[derive(Clone)]
 pub struct Core {
     now: watch::Receiver<Now>,
+    chat: watch::Receiver<Chat>,
     asks: mpsc::UnboundedSender<Ask>,
+    typed: mpsc::UnboundedSender<Typed>,
 }
 
 impl Core {
     /// What is known now, and every change after it.
     pub fn now(&self) -> watch::Receiver<Now> {
         self.now.clone()
+    }
+
+    /// What's written in the room I'm in. A message changes only this.
+    pub fn chat(&self) -> watch::Receiver<Chat> {
+        self.chat.clone()
+    }
+
+    /// Writes to everyone in the room I'm in. It shows in the chat at once, which then says if it was sent. Why not, when
+    /// it can't even be tried. It may answer the message with that number.
+    pub fn say(&self, room: Code, typed: &str, answers: Option<u64>) -> Result<(), &'static str> {
+        let text = rules::chat(typed)?;
+        if self.chat.borrow().room.as_ref() != Some(&room) {
+            return Err(chat::NOT_IN_IT);
+        }
+        let _ = self.typed.send(Typed::Sent);
+        self.ask(Ask::Say(room, Words::new(text), answers));
+        Ok(())
+    }
+
+    /// What I'm writing changed, and there's something in it or not. The others hear only that.
+    pub fn typed(&self, something: bool) {
+        let typed = if something { Typed::Letters } else { Typed::Nothing };
+        let _ = self.typed.send(typed);
+    }
+
+    /// Sends the message with this number again. Only one that failed.
+    pub fn say_again(&self, number: u64) {
+        self.ask(Ask::SayAgain(number));
+    }
+
+    /// Takes the message with this number out of the chat. Only one that failed: nobody else ever saw it.
+    pub fn unsay(&self, number: u64) {
+        self.ask(Ask::Unsay(number));
+    }
+
+    /// Puts this emoji of mine on a message, or takes it back. It shows at once, and goes again when the API says no:
+    /// then this says why.
+    pub async fn react(&self, number: u64, emoji: &str, on: bool) -> Result<(), String> {
+        let (tell, told) = oneshot::channel();
+        self.ask(Ask::React(number, emoji.into(), on, tell));
+        // No answer: it's another room by now.
+        told.await.unwrap_or(Ok(()))
+    }
+
+    /// Deletes a message for everyone. Why not, when the API says no.
+    pub async fn delete(&self, number: u64) -> Result<(), String> {
+        let (tell, told) = oneshot::channel();
+        self.ask(Ask::Delete(number, tell));
+        told.await.unwrap_or(Ok(()))
     }
 
     /// Goes into this room, out of any other, and asks again if the API forgets it. Nothing else takes a seat.
@@ -237,11 +323,26 @@ fn start_with<S: Server>(server: S, chance: Chance) -> (Core, impl Future<Output
 fn starting<S: Server>(server: S, chance: Chance, away: bool) -> (Core, impl Future<Output = ()> + Send) {
     let (tell, now) = watch::channel(Now::default());
     let (asks, asked) = mpsc::unbounded_channel();
-    let mut random = [0; 16];
-    getrandom::fill(&mut random).expect("Windows gives random numbers");
+    let (tell_chat, chat) = watch::channel(Chat::default());
+    let (to_send, marks) = mpsc::unbounded_channel();
+    let (to_touch, touches) = mpsc::unbounded_channel();
+    // It's no reason to go on following when nobody else is interested.
+    let asks_too = asks.downgrade();
+    let ended = move || {
+        if let Some(asks) = asks_too.upgrade() {
+            let _ = asks.send(Ask::SessionEnded);
+        }
+    };
+    let sending = chat::send_each(server.clone(), tell_chat.clone(), marks, ended.clone());
+    let touching = chat::touch_each(server.clone(), tell_chat.clone(), touches, ended);
+    let (tell_typed, typed) = mpsc::unbounded_channel();
+    let (connections, connection) = watch::channel(0);
+    let typing = typing::tell(server.clone(), chat.clone(), connection, typed);
+    let forgetting = typing::forget(tell_chat.clone());
     let follower = Follower {
         server,
-        app: BASE64_URL_SAFE_NO_PAD.encode(random).into(),
+        connections,
+        app: random_word().into(),
         number: 0,
         moved: None,
         started: 0,
@@ -250,6 +351,9 @@ fn starting<S: Server>(server: S, chance: Chance, away: bool) -> (Core, impl Fut
         seen: 0,
         now: Now::default(),
         tell,
+        chat: tell_chat,
+        to_send,
+        to_touch,
         asked,
         held: VecDeque::new(),
         pressed: false,
@@ -267,7 +371,29 @@ fn starting<S: Server>(server: S, chance: Chance, away: bool) -> (Core, impl Fut
         had_none: false,
         away,
     };
-    (Core { now, asks }, follower.run())
+    let work = async move {
+        tokio::select! {
+            () = follower.run() => {}
+            () = sending => {}
+            () = touching => {}
+            () = typing => {}
+            () = forgetting => {}
+        }
+    };
+    let core = Core {
+        now,
+        chat,
+        asks,
+        typed: tell_typed,
+    };
+    (core, work)
+}
+
+/// Nobody else's, ever: 22 letters, digits, `-` and `_`.
+fn random_word() -> String {
+    let mut random = [0; 16];
+    getrandom::fill(&mut random).expect("Windows gives random numbers");
+    BASE64_URL_SAFE_NO_PAD.encode(random)
 }
 
 /// Why following stopped.
@@ -308,6 +434,12 @@ struct Follower<S> {
     seen: u64,
     now: Now,
     tell: watch::Sender<Now>,
+    chat: watch::Sender<Chat>,
+    /// The marks of the messages to send, in order.
+    to_send: mpsc::UnboundedSender<String>,
+    to_touch: mpsc::UnboundedSender<Touching>,
+    /// How many times the API was connected to.
+    connections: watch::Sender<u64>,
     asked: mpsc::UnboundedReceiver<Ask>,
     /// Asked during a call, and looked at after it: its answer can be older than what they say.
     held: VecDeque<Ask>,
@@ -414,6 +546,17 @@ impl<S: Server> Follower<S> {
                     }
                 }
             }
+        }
+    }
+
+    fn touch(&self, touch: Option<chat::Touch>, tell: Answer) {
+        let me = self.now.me.as_ref().map(|me| Who {
+            code: me.code.clone(),
+            name: me.name.clone(),
+        });
+        match me.zip(touch) {
+            Some((me, touch)) => drop(self.to_touch.send((me, touch, tell))),
+            None => drop(tell.send(Err(chat::WENT.into()))),
         }
     }
 
@@ -551,8 +694,19 @@ impl<S: Server> Follower<S> {
                     };
                     let heard = event::read(&message.event, &message.data);
                     if let Some(event) = heard.map_err(|_| Problem::NotReached)? {
+                        let event = match event {
+                            Event::Chat(news) => {
+                                // Nothing else is different, so nothing else looks.
+                                self.chat.send_if_modified(|chat| chat.hears(news));
+                                continue;
+                            }
+                            event => event,
+                        };
                         if matches!(event, Event::Snapshot(_)) {
                             self.waits.start_over();
+                            if !has_picture {
+                                self.connections.send_modify(|count| *count += 1);
+                            }
                             has_picture = true;
                         }
                         self.hear(event);
@@ -560,7 +714,19 @@ impl<S: Server> Follower<S> {
                 }
                 ask = self.next_ask() => {
                     // Something new is asked at once, whatever the last one waits for.
-                    if !matches!(ask, Some(Ask::Video(..) | Ask::TryNow(_))) {
+                    let apart = matches!(
+                        ask,
+                        Some(
+                            Ask::Video(..)
+                                | Ask::TryNow(_)
+                                | Ask::Say(..)
+                                | Ask::SayAgain(_)
+                                | Ask::Unsay(_)
+                                | Ask::React(..)
+                                | Ask::Delete(..)
+                        )
+                    );
+                    if !apart {
                         asked.start_over();
                         ask_again = None;
                     }
@@ -905,6 +1071,13 @@ impl<S: Server> Follower<S> {
     }
 
     fn hear(&mut self, event: Event) {
+        if let Event::Room {
+            change: Change::Left(code),
+            ..
+        } = &event
+        {
+            self.chat.send_if_modified(|chat| chat.stopped_typing(code));
+        }
         let was = self.now.clone();
         // The first picture of a connection is how things are, never older than an answer.
         let first = was.link != Link::Live;
@@ -1244,6 +1417,42 @@ impl<S: Server> Follower<S> {
                     me.access = Access::Pending;
                 }
             }),
+            Ask::Unsay(number) => {
+                self.chat.send_if_modified(|chat| chat.drop_failed(number));
+            }
+            Ask::React(number, emoji, on, tell) => {
+                let mut touch = None;
+                self.chat.send_if_modified(|chat| {
+                    touch = chat.react(number, &emoji, on);
+                    touch.is_some()
+                });
+                self.touch(touch, tell);
+            }
+            Ask::Delete(number, tell) => {
+                let touch = self.chat.borrow().delete(number);
+                self.touch(touch, tell);
+            }
+            Ask::Say(room, text, answers) => {
+                if let Some(me) = &self.now.me {
+                    let mark = random_word();
+                    let wrote = self
+                        .chat
+                        .send_if_modified(|chat| chat.write(me, &room, text, answers, mark.clone()));
+                    if wrote {
+                        let _ = self.to_send.send(mark);
+                    }
+                }
+            }
+            Ask::SayAgain(number) => {
+                let mut mark = None;
+                self.chat.send_if_modified(|chat| {
+                    mark = chat.again(number);
+                    mark.is_some()
+                });
+                if let Some(mark) = mark {
+                    let _ = self.to_send.send(mark);
+                }
+            }
             // For a wait that's already over, or a question already answered.
             Ask::TryNow(_) | Ask::ItsMe | Ask::BeenAway => {}
             Ask::Settled(tell) => drop(tell.send(())),
@@ -1343,6 +1552,8 @@ impl<S: Server> Follower<S> {
         self.now.follow_stay();
         self.now.before = self.back.as_ref().map(|back| back.room.clone());
         self.now.unconfirmed = self.asking() && self.now.seated_in().is_some();
+        // First, so that whoever hears where I am finds its chat.
+        self.chat.send_if_modified(|chat| chat.is_in(self.now.mine()));
         self.tell.send_if_modified(|now| {
             let new = *now != self.now;
             now.clone_from(&self.now);
@@ -1378,6 +1589,8 @@ pub(crate) mod tests {
     use std::{collections::VecDeque, sync::Mutex};
 
     mod presses;
+    mod types;
+    mod writes;
 
     pub(crate) type Line = mpsc::UnboundedSender<Result<Bytes, Problem>>;
 
@@ -1405,6 +1618,16 @@ pub(crate) mod tests {
         /// What each call into a room or out of it says of when I moved. With nothing here, it's from before the marks.
         moves: VecDeque<Done<()>>,
         marks: Vec<Mark>,
+        /// The answers to what's written. With nothing here, it's sent.
+        said: VecDeque<Result<(), Problem>>,
+        /// How long each takes.
+        says_in: Duration,
+        /// The answers to reactions and deletes, and how long each takes. With nothing here, it's done.
+        touched: VecDeque<Result<(), Problem>>,
+        touches_in: Duration,
+        types: VecDeque<Result<bool, Problem>>,
+        /// The marks they came with.
+        said_as: Vec<String>,
     }
 
     impl MadeUp {
@@ -1424,7 +1647,22 @@ pub(crate) mod tests {
                 seats: VecDeque::new(),
                 moves: VecDeque::new(),
                 marks: Vec::new(),
+                said: VecDeque::new(),
+                says_in: Duration::ZERO,
+                touched: VecDeque::new(),
+                touches_in: Duration::ZERO,
+                types: VecDeque::new(),
+                said_as: Vec::new(),
             })))
+        }
+
+        async fn touch(&self) -> Result<(), Problem> {
+            let (answer, takes) = {
+                let mut s = self.0.lock().unwrap();
+                (s.touched.pop_front(), s.touches_in)
+            };
+            tokio::time::sleep(takes).await;
+            answer.unwrap_or(Ok(()))
         }
 
         fn note(&self, what: &str) {
@@ -1569,6 +1807,38 @@ pub(crate) mod tests {
             self.takes_its_time().await;
             let problem = self.0.lock().unwrap().exited.pop_front();
             self.moves(mark, || problem.map_or(Ok(()), Err))
+        }
+        async fn react(&self, room: &str, message: &str, emoji: &str, on: bool) -> Result<(), Problem> {
+            self.note(&format!("react {room} {message} {emoji} {on}"));
+            self.touch().await
+        }
+        async fn typing(&self, room: &str, on: bool) -> Result<bool, Problem> {
+            self.note(&format!("typing {room} {on}"));
+            self.0.lock().unwrap().types.pop_front().unwrap_or(Ok(true))
+        }
+        async fn delete_message(&self, room: &str, message: &str) -> Result<(), Problem> {
+            self.note(&format!("delete {room} {message}"));
+            self.touch().await
+        }
+        async fn say(
+            &self,
+            room: &str,
+            text: &Words,
+            mark: &str,
+            answers: Option<&str>,
+        ) -> Result<Receipt, Problem> {
+            let answers = answers.map_or(String::new(), |message| format!(" to {message}"));
+            self.note(&format!("say {room} {}{answers}", text.as_str()));
+            let (answer, takes, count) = {
+                let mut s = self.0.lock().unwrap();
+                s.said_as.push(mark.into());
+                (s.said.pop_front(), s.says_in, s.said_as.len())
+            };
+            tokio::time::sleep(takes).await;
+            answer.unwrap_or(Ok(())).map(|()| Receipt {
+                message: format!("M{count}"),
+                at: "2027-01-01T10:00:00Z".parse().unwrap(),
+            })
         }
         async fn confirm(&self) -> Result<(), Problem> {
             self.note("confirm");

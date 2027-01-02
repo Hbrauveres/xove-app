@@ -1,5 +1,6 @@
 //! The API's events, by name: a full picture first, then one per change. The contract is xove-api's docs/events.md.
 use crate::{
+    chat::News,
     now::{Access, Me, Seat},
     room::{Change, Code, Kind, Room, known, known_if_any},
     rooms::{Face, MyRoom, Share},
@@ -46,6 +47,8 @@ pub enum Event {
     /// Something to say to me once.
     Tell(Tell),
     Access(Access),
+    /// Something was written in the room, got reactions or was deleted. It's told once, and never again.
+    Chat(News),
 }
 
 /// What's said once, and is nowhere else.
@@ -208,6 +211,10 @@ pub fn read(name: &str, data: &str) -> Result<Option<Event>, Unreadable> {
                 })
             }));
         }
+        "message.sent" => return Ok(json(data).map(|heard| Event::Chat(News::Sent(heard)))),
+        "message.reacted" => return Ok(json(data).map(|now| Event::Chat(News::Reacted(now)))),
+        "message.deleted" => return Ok(json(data).map(|gone| Event::Chat(News::Deleted(gone)))),
+        "person.typing" => return Ok(json(data).map(|types| Event::Chat(News::Types(types)))),
         "access.updated" => return Ok(json(data).map(|s: Status| Event::Access(s.status))),
         "stream.updated" => json(data).map(Change::Stream),
         "stream.ended" => json(data).map(|e: Ended| Change::StreamEnded {
@@ -593,6 +600,70 @@ mod tests {
             let_in: true,
         };
         assert_eq!(*last, answered);
+    }
+
+    #[test]
+    fn reactions_and_a_deleted_message_are_read() {
+        let data = json!({ "room": "SOFA", "message": "M1",
+                           "reactions": [{ "emoji": "🔥", "people": [{ "code": "BIA", "name": "Bia" }] }] });
+        let Ok(Some(Event::Chat(News::Reacted(now)))) = read("message.reacted", &data.to_string()) else {
+            panic!("not read");
+        };
+        assert_eq!((&*now.message, &*now.reactions[0].emoji), ("M1", "🔥"));
+        assert_eq!(&*now.reactions[0].people[0].name, "Bia");
+        let Ok(Some(Event::Chat(News::Deleted(gone)))) = read("message.deleted", &data.to_string()) else {
+            panic!("not read");
+        };
+        assert_eq!((&*gone.room, &*gone.message), ("SOFA", "M1"));
+        for name in ["message.reacted", "message.deleted"] {
+            assert_eq!(read(name, r#"{"room":"SOFA"}"#), Ok(None));
+            assert_eq!(told(picture(&before()), name, &data), picture(&before()));
+        }
+    }
+
+    #[test]
+    fn who_types_is_read_and_changes_nothing_here() {
+        let data = json!({ "room": "SOFA", "code": "BIA", "name": "Bia", "on": true });
+        let Ok(Some(Event::Chat(News::Types(types)))) = read("person.typing", &data.to_string()) else {
+            panic!("not read");
+        };
+        assert_eq!((&*types.room, &*types.who.name, types.on), ("SOFA", "Bia", true));
+        assert_eq!(read("person.typing", r#"{"room":"SOFA","on":true}"#), Ok(None));
+        assert_eq!(
+            told(picture(&before()), "person.typing", &data),
+            picture(&before())
+        );
+    }
+
+    #[test]
+    fn a_message_is_read_and_changes_nothing_here() {
+        let mut data = json!({ "room": "SOFA", "message": "M1", "code": "BIA", "name": "Bia", "picture": null,
+                               "text": "a <b>\nc", "at": "2026-12-26T10:00:00Z" });
+        let Ok(Some(Event::Chat(News::Sent(theirs)))) = read("message.sent", &data.to_string()) else {
+            panic!("not read");
+        };
+        assert_eq!((theirs.text.as_str(), &theirs.mark), ("a <b>\nc", &None));
+        data["mark"] = json!("my-own-mark");
+        let Ok(Some(Event::Chat(News::Sent(mine)))) = read("message.sent", &data.to_string()) else {
+            panic!("not read");
+        };
+        assert_eq!(mine.mark.as_deref(), Some("my-own-mark"));
+        assert_eq!(
+            told(picture(&before()), "message.sent", &data),
+            picture(&before())
+        );
+        assert!(mine.answers.is_none());
+        data["answers"] = json!({ "message": "M0", "code": "LEO", "name": "Leo", "text": "how it began" });
+        let Ok(Some(Event::Chat(News::Sent(answer)))) = read("message.sent", &data.to_string()) else {
+            panic!("not read");
+        };
+        let quoted = answer.answers.unwrap();
+        assert_eq!(
+            (&*quoted.message, &*quoted.code, quoted.gone),
+            ("M0", "LEO", false)
+        );
+        data["text"] = Value::Null;
+        assert_eq!(read("message.sent", &data.to_string()), Ok(None));
     }
 
     #[test]

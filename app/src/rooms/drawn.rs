@@ -604,7 +604,7 @@ fn pictures_of_rooms() {
                     "transfer" | "leave" => {
                         let (menu, row) = match name {
                             "leave" => ("Sofá, room menu", "Remove from my rooms"),
-                            _ => ("Rafa's role: Moderator", "Transfer ownership…"),
+                            _ => ("Rafa's role: Moderator", "Transfer ownership"),
                         };
                         press(window, menu);
                         wait(300).await;

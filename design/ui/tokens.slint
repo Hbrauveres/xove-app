@@ -175,6 +175,23 @@ export global Colours {
     out property <Shades> slim-thumb-shades: { rest: #5a5962, pointed: #8e8c94, pressed: #b9b7be };
     // The edge of a check with nothing in it, over a card.
     out property <color> check-line: #5a5962;
+    // A strip of "someone is typing": its tube, dark, and how it burns. Its light is `neon-bad`'s.
+    out property <color> typing-tube: #5c1a20;
+    out property <color> typing-lit: #ff8a7a;
+    // What's quieter than words beside it, and still read.
+    out property <color> quiet: #a3a1a9;
+    // The chat. A message under the mouse, and one just gone to; what stands out of it: its edge and its shadow; a
+    // reaction that's mine; and the box to write in.
+    out property <color> chat-pointed: #ffffff0d;
+    // Over the glass: as dark as that is where nothing plays.
+    out property <color> chat-fades: #101012;
+    out property <color> chat-looked: #ffffff24;
+    out property <color> float-line: #3a3a40;
+    out property <color> near-shadow: #00000066;
+    out property <Shades> reaction-mine-shades: { rest: #43434b, pointed: #52525c, pressed: #37373e };
+    out property <color> reaction-mine-line: #5d5d68;
+    out property <Shades> chat-box-shades: { rest: #1a1a1d, pointed: #1a1a1d, pressed: #17171a };
+    out property <Shades> chat-new-shades: { rest: #2a2a2f, pointed: #3a3a40, pressed: #232327 };
     // White can't get lighter: it gets darker, and darker again.
     out property <Shades> white-shades: { rest: #f4f3f5, pointed: #dad9dc, pressed: #bebdc2 };
 
@@ -271,6 +288,23 @@ export global Type {
     out property <TextStyle> share-search: { family: root.body, size: 12.5px, weight: 500 };
     out property <TextStyle> app-letter: { family: root.body, size: 12.5px, weight: 600 };
     out property <TextStyle> card-face: { family: root.body, size: 21.67px, weight: 600 };
+    out property <TextStyle> typing-name: { family: root.body, size: 12px, weight: 600 };
+    // The chat: its name, who wrote, what, a few emojis alone, and what was deleted. How tall a line is, as part of the
+    // font's own.
+    out property <TextStyle> chat-title: { family: root.body, size: 15.83px, weight: 600 };
+    out property <TextStyle> chat-name: { family: root.body, size: 13.33px, weight: 600 };
+    out property <TextStyle> chat-text: { family: root.body, size: 13.33px, weight: 500 };
+    out property <float> chat-text-line: 1.1;
+    // Windows' emojis are smaller in their square than letters, and their lines taller.
+    out property <float> chat-big-line: 0.916;
+    out property <TextStyle> chat-big: { family: root.body, size: 31.67px, weight: 500 };
+    out property <TextStyle> chat-deleted: { family: root.body, size: 12.5px, weight: 500 };
+    // A reaction and how many gave it, a button under a message, one in the picker, and how many are new.
+    out property <TextStyle> chat-reaction: { family: root.body, size: 15px, weight: 500 };
+    out property <TextStyle> chat-count: { family: root.body, size: 12px, weight: 600 };
+    out property <TextStyle> chat-button: { family: root.body, size: 12px, weight: 600 };
+    out property <TextStyle> chat-emoji: { family: root.body, size: 20px, weight: 500 };
+    out property <TextStyle> chat-badge: { family: root.body, size: 12px, weight: 600 };
     out property <TextStyle> chip: { family: root.body, size: 12px, weight: 500, spacing: 0.55px };
     out property <TextStyle> count: { family: root.body, size: 10px, weight: 600 };
     // How many streams wait in a pile, in the room's row and in the small picture's.
@@ -353,6 +387,9 @@ export global Motion {
         on ? root.strike(way) : fades
     }
     out property <duration> types: 180ms;
+    // A strip of "someone is typing" lights, as a key that's hit, and how it fades.
+    out property <duration> key-lights: 30ms;
+    out property <easing> key-fades: cubic-bezier(0.3, 0, 0.6, 1);
     // The bar's logo comes in.
     out property <duration> sign-comes: 550ms;
     // A check grows in from this.
@@ -934,10 +971,17 @@ export global Sizes {
     // The icons of the left bar are a little bigger, so their line is thinner.
     out property <float> icon-line-bar: 1.5;
 
-    out property <length> typing-wide: 32px;
-    out property <length> typing-tall: 14px;
-    out property <length> typing-strip: 4px;
-    out property <length> typing-gap: 3px;
-    out property <length> typing-glow: 6px;
-    out property <length> typing-row: 17px;
+    // The strips have a face's width, and are this far from the words. How tall their light is, and the tube under it.
+    out property <length> typing-wide: 31.67px;
+    out property <length> typing-away: 8.33px;
+    out property <length> typing-tall: 12.5px;
+    out property <length> typing-base: 1.67px;
+    out property <length> typing-strip: 4.17px;
+    out property <length> typing-gap: 2.5px;
+    // The tube's edge, its halo, where its foot is in the line, and from how far under it the line comes.
+    out property <length> typing-edge: 1px;
+    out property <length> typing-halo: 5px;
+    out property <length> typing-foot: 12.5px;
+    out property <length> typing-from: 4.17px;
+    out property <length> typing-row: 16.67px;
 }

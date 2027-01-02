@@ -10,8 +10,9 @@ import {
 export { Behind, Bench, Coded, Colouring, Columned, Kit, Placing, Roomed, Sleeping, Topped } from "bench.slint";
 export { HomeAsk, HomeEvent, HomePart, HomePlan, HomeSpot, RailRoom, RoomFace, RoomStream } from "design.slint";
 export { Floats } from "floats.slint";
+import { Scene } from "scene.slint";
 export { MarkMood, Place, Scene } from "scene.slint";
-export { App, BarAt, CardAt, GoesLive, QuietAt, Squares } from "design.slint";
+export { App, BarAt, CardAt, GoesLive, QuietAt, Squares, Strike, TypingLights } from "design.slint";
 export { CodeEdit, Codes, Names, ToastCard, ToastKind, Toasts, UnderLight } from "design.slint";
 
 component Group inherits VerticalLayout {
@@ -124,7 +125,7 @@ component Pieces inherits HorizontalLayout {
     Sheet {
         Group {
             name: "Someone is typing";
-            Typing { name: "Marina"; }
+            Typing { moves: !Scene.still; name: "Marina"; }
         }
         Group {
             name: "Xovê, awake and asleep";
@@ -310,7 +311,7 @@ component WhatFloats inherits HorizontalLayout {
                     wide: 200px;
                     entries: [
                         { id: "copy", text: "Copy text", icon: Icons.copy },
-                        { id: "delete", text: "Delete…", icon: Icons.trash, bad: true },
+                        { id: "delete", text: "Delete", icon: Icons.trash, bad: true },
                     ];
                     chosen(id) => {
                         if id == "copy" { root.say("Text copied", ToastKind.good); } else { root.ask(2); }
@@ -332,8 +333,8 @@ component WhatFloats inherits HorizontalLayout {
                         { id: "mic", text: "Turn off mic", icon: Icons.mic-off, note: "everyone", line: true, title: "Moderation" },
                         { id: "stream", text: "Mute their stream", icon: Icons.sound-muted, note: "everyone" },
                         { id: "stop", text: "Stop their stream", icon: Icons.stop, off: true },
-                        { id: "time-out", text: "Time out…", icon: Icons.clock },
-                        { id: "ban", text: "Ban from Sofá…", icon: Icons.block, bad: true },
+                        { id: "time-out", text: "Time out", icon: Icons.clock },
+                        { id: "ban", text: "Ban from Sofá", icon: Icons.block, bad: true },
                     ];
                     chosen(id) => { if id == "ban" { root.ask(1); } }
                 }
@@ -373,7 +374,7 @@ component WhatFloats inherits HorizontalLayout {
                     entries: [
                         { id: "profile", text: "Profile", icon: Icons.person },
                         { id: "settings", text: "Settings", icon: Icons.settings },
-                        { id: "out", text: "Sign out…", icon: Icons.sign-out, line: true },
+                        { id: "out", text: "Sign out", icon: Icons.sign-out, line: true },
                     ];
                     chosen(id) => { if id == "out" { root.ask(3); } }
                 }

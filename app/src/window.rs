@@ -1,6 +1,6 @@
 //! The window on the screen: Windows' frame with Xovê's bar, its place, full screen, and coming forward.
 use crate::{
-    App, AppWindow, MarkMood, Place, Pressed, Scene, Showing, Squares, Watching, WindowButton, drawing,
+    App, AppWindow, Chat, MarkMood, Place, Pressed, Scene, Showing, Squares, Watching, WindowButton, drawing,
     frame::{Bar, Button, Frame, News, screens},
     log,
     over::is_another_in_use,
@@ -287,6 +287,7 @@ fn dress(
                 let now = this.is_minimized();
                 if minimized.replace(now) != now {
                     watch::minimized(now);
+                    Chat::get(&window).set_seen(!now);
                 }
                 let save = later.clone();
                 timer.start(TimerMode::SingleShot, SETTLED, move || save());
@@ -359,6 +360,7 @@ fn dress(
                     && let Some(window) = shown.upgrade()
                 {
                     window.invoke_elsewhere(away);
+                    Chat::get(&window).set_seen(!away);
                 }
             };
             if *yes {
@@ -369,6 +371,7 @@ fn dress(
                     if let Some(window) = shown.upgrade() {
                         window.invoke_elsewhere(false);
                         window.invoke_is_used();
+                        Chat::get(&window).set_seen(true);
                     }
                 });
             } else {

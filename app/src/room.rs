@@ -108,6 +108,7 @@ struct Inner {
     desk: RefCell<Option<Desk>>,
     over: RefCell<Option<Rc<Over>>>,
     controls: RefCell<Option<Controls>>,
+    chat: RefCell<Option<chat::Desk>>,
     /// That window has it now, or what's left of it.
     is_over: Cell<bool>,
 }
@@ -256,6 +257,7 @@ pub fn connect(
         desk: RefCell::default(),
         over: RefCell::default(),
         controls: RefCell::default(),
+        chat: RefCell::default(),
         is_over: Cell::default(),
     }));
     this.fill(window);
@@ -699,13 +701,28 @@ impl Inside {
             // It would run after an edge that moves, and come late.
             return;
         }
+        Watching::get(window).set_glides_for_chat(false);
+        self.glides_for(window, after, GLIDES);
+    }
+
+    /// The chat opens or hides, and the streams go with it, in the same movement.
+    fn glide_for_chat(&self, window: &AppWindow, after: Duration, takes: Duration) -> bool {
+        if self.0.held.get() {
+            return false;
+        }
+        Watching::get(window).set_glides_for_chat(true);
+        self.glides_for(window, after, takes);
+        true
+    }
+
+    fn glides_for(&self, window: &AppWindow, after: Duration, takes: Duration) {
         let watching = Watching::get(window);
         watching.set_glides_after(after.as_millis() as i64);
         watching.set_glides(true);
         let shown = window.as_weak();
         self.0
             .glides
-            .start(TimerMode::SingleShot, GLIDES + after, move || {
+            .start(TimerMode::SingleShot, takes + after, move || {
                 if let Some(window) = shown.upgrade() {
                     Watching::get(&window).set_glides(false);
                 }
@@ -773,6 +790,9 @@ impl Inside {
         *self.0.pictures.borrow_mut() = pictures.clone();
         self.tells_over(window);
         self.follow();
+        if let Some(chat) = self.0.chat.borrow().clone() {
+            chat.news();
+        }
     }
 
     /// Shows everything as it is now, and asks for it.
@@ -1855,6 +1875,7 @@ impl State {
     }
 }
 
+pub mod chat;
 mod chosen;
 mod grid;
 mod outside;

@@ -309,7 +309,7 @@ export component MyMenu inherits PopMenu {
     entries: [
         { kind: EntryKind.action, id: "profile", text: @tr("Profile"), icon: Icons.person, note: @tr("Soon"), off: true },
         { kind: EntryKind.action, id: "settings", text: @tr("Settings"), icon: Icons.settings },
-        { kind: EntryKind.action, id: "sign-out", text: @tr("Sign out…"), icon: Icons.sign-out, line: true },
+        { kind: EntryKind.action, id: "sign-out", text: @tr("Sign out"), icon: Icons.sign-out, line: true },
     ];
     chosen(id) => {
         if id == "sign-out" {
@@ -508,8 +508,8 @@ export component Rail inherits Rectangle {
             opens-at: OpensAt.beside;
             gap: Space.wide * root.part;
             entries: [
-                { kind: EntryKind.action, id: "create", text: @tr("Create a room…"), icon: Icons.plus },
-                { kind: EntryKind.action, id: "enter", text: @tr("Enter a room code…"), icon: Icons.invite },
+                { kind: EntryKind.action, id: "create", text: @tr("Create a room"), icon: Icons.plus },
+                { kind: EntryKind.action, id: "enter", text: @tr("Enter a room code"), icon: Icons.invite },
             ];
             chosen(id) => {
                 if id == "create" {

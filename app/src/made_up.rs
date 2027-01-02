@@ -173,4 +173,5 @@ with_the_window_alive! {
     older_ones_come_when_its_scrolled in earlier::tests;
     an_api_without_it_leaves_home_without_it in earlier::tests;
     what_cannot_be_undone_asks_first_and_a_no_is_always_said in room_settings::tests;
+    all_of_it_goes_to_the_api_and_back in room::chat::tests;
 }

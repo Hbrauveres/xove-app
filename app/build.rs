@@ -8,7 +8,12 @@ fn main() {
         // The fonts go inside the program.
         .embed_resources(slint_build::EmbedResourcesKind::EmbedFiles)
         // The tests find a piece by its name. The version people get has none of it.
-        .with_debug_info(std::env::var_os("CARGO_CFG_DEBUG_ASSERTIONS").is_some());
+        .with_debug_info(
+            // Asked for by its name, also where it's measured as people get it.
+            ["CARGO_CFG_DEBUG_ASSERTIONS", "SLINT_EMIT_DEBUG_INFO"]
+                .iter()
+                .any(|one| std::env::var_os(one).is_some()),
+        );
     slint_build::compile_with_config("ui/window.slint", config).expect("ui/window.slint");
     // What Windows and the browsers call the program, as in "Open Xovê?". Without it they say "xove.exe".
     if std::env::var_os("CARGO_CFG_WINDOWS").is_some() {
