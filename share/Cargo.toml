@@ -17,7 +17,7 @@ anyhow = "1"
 futures-util = { version = "0.3", default-features = false, optional = true }
 livekit = { version = "0.15.0", features = ["rustls-tls-webpki-roots"] }
 tokio = { version = "1", features = ["rt", "sync", "time"] }
-windows = { version = "0.62", features = [
+windows = { version = "0.101", features = [
     "Foundation",
     "Graphics_Capture",
     "Graphics_DirectX_Direct3D11",
@@ -46,14 +46,14 @@ windows = { version = "0.62", features = [
     "Win32_UI_WindowsAndMessaging",
 ] }
 # What `windows` is made of. Its way of answering Windows needs it by its own name.
-windows-core = "0.62"
+windows-core = "0.101"
 xove-core = { path = "../core" }
 
 [dev-dependencies]
 futures-util = { version = "0.3", default-features = false }
 tokio = { version = "1", features = ["macros", "rt-multi-thread"] }
 xove-core = { path = "../core", features = ["testing"] }
-windows = { version = "0.62", features = ["Win32_Graphics_Direct3D11on12", "Win32_Graphics_Direct3D12"] }
+windows = { version = "0.101", features = ["Win32_Graphics_Direct3D11on12", "Win32_Graphics_Direct3D12"] }
 
 [build-dependencies]
 cc = "1"

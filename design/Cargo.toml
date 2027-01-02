@@ -22,7 +22,7 @@ unicode-segmentation = "1"
 
 [target.'cfg(windows)'.dependencies]
 # Whether there's a graphics card. Slint's drawing already brings it.
-windows = { version = "0.62", features = ["Win32_Graphics_Direct3D", "Win32_Graphics_Direct3D12", "Win32_Graphics_Dxgi", "Win32_Graphics_Dxgi_Common"] }
+windows = { version = "0.101", features = ["Win32_Graphics_Direct3D", "Win32_Graphics_Direct3D12", "Win32_Graphics_Dxgi", "Win32_Graphics_Dxgi_Common"] }
 
 [build-dependencies]
 slint-build = "1.19.1"
