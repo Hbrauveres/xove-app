@@ -177,8 +177,6 @@ export global Cards {
     in-out property <bool> card-near;
     // It was asked for by name: it doesn't wait for the mouse to come to it.
     in-out property <bool> held;
-    // To open once the menu that asked for it has gone.
-    in-out property <string> wanted;
     // The keyboard is in the card.
     in-out property <bool> inside;
     in-out property <int> enters;
@@ -595,6 +593,7 @@ export global RoomSizes {
     out property <length> card-name: 23.33px;
     out property <length> card-code: 20px;
     out property <length> card-more-names: 23.33px;
+    out property <length> card-live-lower: 0.6px;
     // Over what they say of themselves, over the name of a part, and under that name.
     out property <length> card-gap: 13.33px;
     out property <length> card-part: 15px;

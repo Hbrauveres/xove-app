@@ -36,6 +36,7 @@ mod e2e_stage;
 #[cfg(test)]
 mod e2e_watchers;
 mod earlier;
+mod emojis;
 mod frame;
 mod gate;
 mod invites;
@@ -55,6 +56,7 @@ mod pictures;
 mod place;
 mod placing;
 mod profile;
+mod profile_page;
 mod restricted;
 mod room;
 mod room_picture;
@@ -424,7 +426,7 @@ fn app(
     slint::spawn_local(rooms::stays_known(core.clone(), window.as_weak(), back_to))?;
     let toasts = signing::toasts(&window);
     room_settings::connect(&window, work.handle(), &api, &core, &toasts);
-    card::connect(&window, work.handle(), &api, core.now(), &toasts);
+    let read = card::connect(&window, work.handle(), &api, core.now(), &toasts);
     asks::connect(&window, work.handle(), &api, &core, &toasts);
     earlier::connect(&window, work.handle(), &api, &core);
     invites::connect(&window, work.handle(), &api, &core, &toasts);
@@ -477,6 +479,7 @@ fn app(
         tray.says_it_was_lost();
     }
     inside.has_controls(controls);
+    emojis::connect(&window);
     room::chat::connect(
         &window,
         work.handle(),
@@ -489,7 +492,15 @@ fn app(
     let form = profile::Form::new(api.clone());
     profile::connect(&window, work.handle(), &form, &core);
     let desk_of_images = picture::connect(&window, work.handle(), &api, &core, &toasts);
-    banner::connect(&window, &desk_of_images);
+    let banners = banner::connect(&window, &desk_of_images);
+    let around = profile_page::Around {
+        read,
+        desk_of_images,
+        banners,
+        toasts: toasts.clone(),
+        news: core.now(),
+    };
+    profile_page::connect(&window, work.handle(), &api, &core, around);
     let ready = signing::connect(&window, &work, &api, &core, &desk, to_do, mine, form, toasts);
     work.spawn(opening::follow(
         core.now(),

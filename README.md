@@ -2,7 +2,7 @@
 
 [Xovê](https://xove.app) is a private place where invited friends share their screens and cameras and watch each other. This is its desktop app: a Windows program written in Rust, with no web page inside.
 
-**It's being built, screen by screen.** You sign in with your own browser, see your rooms, look into one, join it, watch what is shared there and share your own screen and camera.
+**It's being built, screen by screen.** You sign in with your own browser, see your rooms, look into one, join it, watch what is shared there, share your own screen and camera, and read and write on people's pages.
 
 ## The parts
 
@@ -112,6 +112,16 @@ What is shown and heard is decided in `core/`, as plain functions: who is where 
 ### A link to a room
 
 An invite and a room have links on Xovê's site, `/i/<code>` and `/r/<code>`. Their page is the API's, and opens `xove://invite?code=…` or `xove://room?code=…`. Any site can open such a link, so the app takes only a code from it, shows the room on the same card, and waits for a press, also for a room the person is in. It's kept while they sign in, and used once. Someone who isn't a member yet finds an invite's code in their request for access. Any other link only brings the window forward.
+
+## Someone's page
+
+`app/src/profile_page.rs` is anyone's page, mine too: opened from my face, a person's card, their menu or their name over a comment, and a place to go back to like a room or Home.
+
+- **What's known shows at once,** the name and the picture from a room, or all of it when a card has read it, and the rest is asked for. An answer that comes late for another page changes nothing. Everything a card or a page reads is kept in one place (`Read`, `app/src/card.rs`).
+- **The comments are asked for apart** (`profile_page/comments.rs`, `core/src/comments.rs`), again when an event says they changed. They can fail alone, and what was read stays. The first 40 are made, and a few more each time the end is near, so a long list scrolls evenly. One that's turned off while I write keeps my words.
+- **Changing mine is one save** (`profile_page/edit.rs`, `core/src/whole_profile.rs`): only what's different goes, the picture and the banner in the same call, so it's all saved or nothing is. When it isn't, everything written stays. A previous name is taken away at once, as it can't come back.
+- **Live is only said from rooms of mine.** Nobody else's page says it. Its card has what anyone outside that room sees of the stream, its colours and since when, asked for when the page opens and then once a minute. It takes me to the room as anyone outside sees it, or to the stream when I have a seat there.
+- **An API without the rooms in common or the comments** leaves the page without the first, and says the second couldn't be read.
 
 ## Sharing my screen
 

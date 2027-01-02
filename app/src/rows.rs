@@ -1,10 +1,15 @@
 //! Lists on the screen that follow the news without being made again.
-use crate::{AnyRoom, AskRow, HomeAsk, HomeEvent, InviteRow, Member, RailRoom, RoomFace, Sanctioned};
+use crate::{
+    AnyRoom, AskRow, HomeAsk, HomeEvent, InviteRow, Member, PageAccount, PageComment, PageName, PageRoom,
+    RailRoom, RoomFace, Sanctioned,
+};
 use slint::{Model, ModelRc, SharedString, Timer, VecModel};
 use std::time::Duration;
 
 /// A little more than `Motion.leave`.
 const LEAVES: Duration = Duration::from_millis(150);
+/// The same for `PageSizes.sinks`.
+const SINKS: Duration = Duration::from_millis(220);
 
 /// Makes the list these rows, touching only what's different: a row that stays keeps its place on the screen, and the
 /// keyboard.
@@ -44,10 +49,12 @@ pub fn arrange_by<T: Clone + 'static>(
 pub trait Row: Clone + 'static {
     fn key(&self) -> &SharedString;
     fn leaves(&mut self) -> &mut bool;
+    /// How long it's on its way out.
+    const LASTS: Duration = LEAVES;
 }
 
 macro_rules! rows_that_leave {
-    ($($row:ty: $key:ident),*) => {$(
+    ($($row:ty: $key:ident $(for $lasts:expr)?),*) => {$(
         impl Row for $row {
             fn key(&self) -> &SharedString {
                 &self.$key
@@ -55,10 +62,12 @@ macro_rules! rows_that_leave {
             fn leaves(&mut self) -> &mut bool {
                 &mut self.leaves
             }
+            $(const LASTS: Duration = $lasts;)?
         }
     )*};
 }
-rows_that_leave!(AnyRoom: code, HomeAsk: id, HomeEvent: id, Member: code, AskRow: code, InviteRow: id, RailRoom: code, RoomFace: code, Sanctioned: code);
+rows_that_leave!(AnyRoom: code, HomeAsk: id, HomeEvent: id, Member: code, AskRow: code, InviteRow: id, RailRoom: code, RoomFace: code,
+    Sanctioned: code, PageComment: code for SINKS, PageRoom: code, PageAccount: id, PageName: name);
 
 /// These rows, with those that were in the list and aren't any more still where they were, on their way out. They're
 /// taken from it once they're out of sight, unless they're back by then. `still`: nothing moves, so they're gone at once.
@@ -77,7 +86,7 @@ pub fn and_who_leaves<T: Row>(list: &ModelRc<T>, mut rows: Vec<T>, still: bool) 
     }
     if !begin.is_empty() {
         let list = list.clone();
-        Timer::single_shot(LEAVES, move || {
+        Timer::single_shot(T::LASTS, move || {
             let list = made_here(&list);
             for at in (0..list.row_count()).rev() {
                 let row = list.row_data(at);

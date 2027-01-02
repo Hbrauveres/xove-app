@@ -262,6 +262,7 @@ pub fn stage(made_by: impl AsyncFnOnce(Stage) + 'static) {
         chat: hears_chat,
     };
     let toasts = signing_toasts(&window);
+    crate::emojis::connect(&window);
     let (desk, mut later) = Desk::new(&window, work.handle(), &api, &core, hears, &inside, &toasts);
     xove_design::typing_lights!(&window, xove_design::Strikes::new(3));
     let background = xove_design::background_of!(&window);

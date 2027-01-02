@@ -5,6 +5,7 @@ use crate::{
     chat::{self, Chat, Receipt, Touching, Who, Words},
     event::{self, Event},
     now::{Access, Banner, Link, Me, Now, Seat, SeatProblem},
+    profile::Profile,
     room::{Change, Code},
     rules,
     talk::{self, Talk},
@@ -138,6 +139,7 @@ enum Ask {
     SetUp(String),
     /// The banner of the one who has this code, as the API has it now.
     MyBanner(Code, Banner),
+    MyProfile(Code, Box<Profile>),
     /// I asked to join, and the API took it.
     AskedToJoin,
     /// And the number of the one it answers.
@@ -298,6 +300,11 @@ impl Core {
     /// I changed my banner, and this is what the API answered.
     pub fn my_banner(&self, whose: Code, banner: Banner) {
         self.ask(Ask::MyBanner(whose, banner));
+    }
+
+    /// The same, for all that's said of me everywhere: my name, my picture and my banner.
+    pub fn my_profile(&self, whose: Code, mine: Profile) {
+        self.ask(Ask::MyProfile(whose, Box::new(mine)));
     }
 
     /// The API has my request. Its event says the same, and may come before or after.
@@ -1113,6 +1120,7 @@ impl<S: Server> Follower<S> {
                         ask @ (Ask::ItsMe
                         | Ask::SetUp(_)
                         | Ask::MyBanner(..)
+                        | Ask::MyProfile(..)
                         | Ask::AskedToJoin
                         | Ask::Settled(_)
                         | Ask::TryNow(_)),
@@ -1481,6 +1489,7 @@ impl<S: Server> Follower<S> {
                 }
             }),
             Ask::MyBanner(whose, banner) => self.change(|now| now.with_banner(&whose, banner)),
+            Ask::MyProfile(whose, mine) => self.change(|now| now.with_profile(&whose, *mine)),
             Ask::AskedToJoin => self.change(|now| {
                 if let Some(me) = &mut now.me
                     && matches!(me.access, Access::None | Access::Declined)
@@ -4218,5 +4227,30 @@ pub(crate) mod tests {
         core.my_banner(hers, Banner::default());
         pass(0).await;
         assert_eq!(me().banner, mine);
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn what_i_saved_on_my_profile_is_how_im_known_from_then_on() {
+        let api = MadeUp::new();
+        let line = api.will_connect();
+        let (core, _work) = following(&api);
+        whole(&line, "MEMBER", true);
+        pass(0).await;
+        let saved = |name: &str| -> Profile {
+            let profile = serde_json::json!({ "code": "AAAAAAAA", "name": name, "picture": "/api/p3", "bannerPixels": true });
+            serde_json::from_value(profile).unwrap()
+        };
+        let me = || core.now().borrow().me.clone().unwrap();
+        core.my_profile(serde_json::from_str("\"AAAAAAAA\"").unwrap(), saved("Ana Lu"));
+        pass(0).await;
+        assert_eq!(
+            (me().name.as_str(), me().picture.as_deref()),
+            ("Ana Lu", Some("/api/p3"))
+        );
+        assert!(me().banner.pixels);
+        // An answer that comes once someone else is there isn't theirs.
+        core.my_profile(serde_json::from_str("\"BBBBBBBB\"").unwrap(), saved("Bea"));
+        pass(0).await;
+        assert_eq!(me().name, "Ana Lu");
     }
 }

@@ -176,9 +176,20 @@ impl Watched {
     fn tells(&self, now: &mut Now) {
         now.rooms[0].version += 1;
         self.show(now);
-        let answer = self.answers.borrow_mut().blocking_recv().unwrap();
+        let answer = self.next_look();
         self.inside.answered(answer);
         self.show(now);
+    }
+
+    /// The next answer about a room from outside. Who belongs to it may come before.
+    fn next_look(&self) -> Answer {
+        loop {
+            let answer = self.answers.borrow_mut().blocking_recv().unwrap();
+            if matches!(answer, Answer::Look(..)) {
+                return answer;
+            }
+            self.inside.answered(answer);
+        }
     }
 
     pub(crate) fn says(&self, words: &str) -> bool {
@@ -548,7 +559,7 @@ fn a_full_room_shows_my_place_and_then_the_seat() {
     assert!(room.says("Sofá is full") && room.says("1 person is in the queue"));
     assert!(room.says("Join queue") && !room.says("Decline"));
     // Out of the queue, it asked again how many are in it.
-    room.answers.borrow_mut().blocking_recv().unwrap();
+    room.next_look();
     // A seat is free, and held for whoever waits first: I'd still go in the queue.
     now.at = None;
     room.look(&mut now, "BIA screen", &["BIA", "LEO"], [3, 1]);

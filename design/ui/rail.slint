@@ -322,10 +322,11 @@ component Place { in-out property <BarAt> at <=> Squares.bar; }
 
 // What opens from my face, wherever it is.
 export component MyMenu inherits PopMenu {
+    callback profile();
     callback settings();
     callback sign-out();
     entries: [
-        { kind: EntryKind.action, id: "profile", text: @tr("Profile"), icon: Icons.person, note: @tr("Soon"), off: true },
+        { kind: EntryKind.action, id: "profile", text: @tr("Profile"), icon: Icons.person },
         { kind: EntryKind.action, id: "settings", text: @tr("Settings"), icon: Icons.settings },
         { kind: EntryKind.action, id: "sign-out", text: @tr("Sign out"), icon: Icons.sign-out, line: true },
     ];
@@ -334,6 +335,8 @@ export component MyMenu inherits PopMenu {
             root.sign-out();
         } else if id == "settings" {
             root.settings();
+        } else if id == "profile" {
+            root.profile();
         }
     }
 }
@@ -356,6 +359,10 @@ export component Rail inherits Rectangle {
     // Xovê's own. Their page is a place as Home is.
     in property <bool> in-settings;
     callback settings();
+    // Someone's profile is the page, and whether it's mine.
+    in property <bool> in-profile;
+    in property <bool> in-mine;
+    callback profile();
     // Xovê's admins have a page too.
     in property <bool> in-admin;
     callback administration();
@@ -433,7 +440,7 @@ export component Rail inherits Rectangle {
 
     logo := Spot {
         name: @tr("Home");
-        current: root.open == "" && !root.in-settings && !root.in-admin;
+        current: root.open == "" && !root.in-settings && !root.in-admin && !root.in-profile;
         y: Sizes.rail-top * root.part;
         width: Sizes.logo * root.part;
         corner: Sizes.tile-corner-medium * root.part;
@@ -555,6 +562,7 @@ export component Rail inherits Rectangle {
             alignment: center;
             face := Spot {
                 name: root.me;
+                current: root.in-mine;
                 width: Sizes.rail-face * root.part;
                 accessible-expandable: true;
                 accessible-expanded: menu.is-open;
@@ -562,6 +570,12 @@ export component Rail inherits Rectangle {
                 clicked => {
                     root.says.on = false;
                     menu.open();
+                }
+                EdgeLight {
+                    x: -(Sizes.rail * root.part - parent.width) / 2;
+                    open: face.current;
+                    near: face.current && face.lit;
+                    tone: UnderLight.tone(root.my-picture);
                 }
                 Body { border-radius: face.width / 2; background: Colours.shade(Colours.face-shades, face.pointed, face.pressed); transform-scale: face.scale; }
                 if root.my-picture.width > 0: Rectangle {
@@ -579,6 +593,7 @@ export component Rail inherits Rectangle {
                     opens-at: OpensAt.beside;
                     // Clear of the bar, which ends past my face.
                     gap: (Sizes.rail - Sizes.rail-face) / 2 * root.part + Space.snug;
+                    profile => { root.profile(); }
                     settings => { root.settings(); }
                     sign-out => { root.sign-out(); }
                 }

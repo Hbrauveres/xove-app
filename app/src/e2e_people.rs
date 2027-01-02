@@ -17,6 +17,7 @@ use slint::{
 };
 use std::{
     cell::RefCell,
+    rc::Rc,
     sync::{
         Arc, Mutex,
         atomic::{AtomicUsize, Ordering},
@@ -953,6 +954,9 @@ fn a_click_on_who_is_live_watches_and_their_card_stays_away_until_the_mouse_has_
 #[test]
 fn the_menu_closes_the_card_and_none_comes_over_it() {
     let room = some_people();
+    let went = Rc::new(RefCell::new(String::new()));
+    let to = went.clone();
+    crate::ProfilePage::get(&room.window).on_opens(move |code| *to.borrow_mut() = code.into());
     points(&room, "Rafa");
     passes(500);
     click(&room.window, "Rafa", PointerEventButton::Right);
@@ -962,8 +966,8 @@ fn the_menu_closes_the_card_and_none_comes_over_it() {
     assert_eq!(open(&room), "");
     press(&room.window, "View profile");
     passes(1000);
-    assert!(!room.says("Mute Rafa for me"));
-    assert_eq!(open(&room), "RAFA");
+    assert!(!room.says("Mute Rafa for me") && open(&room).is_empty());
+    assert_eq!(*went.borrow(), "RAFA", "to their page");
     room.window.window().dispatch_event(WindowEvent::PointerExited);
     passes(1000);
     // Of who is live there's one more thing to do.

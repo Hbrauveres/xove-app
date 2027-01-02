@@ -51,6 +51,22 @@ pub fn since(then: Timestamp, now: Timestamp, ahead: i64) -> String {
     format!("{many} {what}{} ago", if many == 1 { "" } else { "s" })
 }
 
+/// When it is, such as "21:40", on a clock that's so many seconds ahead of UTC.
+pub fn clock(at: Timestamp, ahead: i64) -> String {
+    let minutes = (at.as_second() + ahead).div_euclid(60).rem_euclid(24 * 60);
+    format!("{:02}:{:02}", minutes / 60, minutes % 60)
+}
+
+/// How long something has been going on, shortly: "12 min", "1 h 5 min".
+pub fn lasted(since: Timestamp, now: Timestamp) -> String {
+    let minutes = (now.as_second() - since.as_second()).max(0) / 60;
+    match (minutes / 60, minutes % 60) {
+        (0, minutes) => format!("{} min", minutes.max(1)),
+        (hours, 0) => format!("{hours} h"),
+        (hours, minutes) => format!("{hours} h {minutes} min"),
+    }
+}
+
 /// "1 January, 21:07", of two times by this PC's clock, as its files have them: "2027-01-01 21:07:09". One of another year
 /// says which.
 pub fn recorded(then: &str, now: &str) -> Option<String> {
@@ -112,6 +128,28 @@ mod tests {
             ("2027-01-04T11:59:00Z", "7 days"),
         ] {
             assert_eq!(left(then.parse().unwrap(), now), words, "{then}");
+        }
+    }
+
+    #[test]
+    fn it_says_when_and_how_long_something_has_been_going_on() {
+        let at = |when: &str| when.parse::<Timestamp>().unwrap();
+        for (when, ahead, says) in [
+            ("2026-12-28T09:05:59Z", 0, "09:05"),
+            ("2026-12-28T00:10:00Z", -3 * 3600, "21:10"),
+            ("2026-12-28T23:30:00Z", 3600, "00:30"),
+        ] {
+            assert_eq!(clock(at(when), ahead), says);
+        }
+        let now = at("2026-12-28T12:00:00Z");
+        for (since, says) in [
+            ("2026-12-28T12:00:09Z", "1 min"),
+            ("2026-12-28T11:59:30Z", "1 min"),
+            ("2026-12-28T11:00:01Z", "59 min"),
+            ("2026-12-28T10:00:00Z", "2 h"),
+            ("2026-12-28T10:48:00Z", "1 h 12 min"),
+        ] {
+            assert_eq!(lasted(at(since), now), says, "{since}");
         }
     }
 

@@ -1,5 +1,29 @@
 //! The emojis there are to choose from, by what they're of, with the words that find each.
-use crate::{EmojiCell, EmojiPart};
+use crate::{AppWindow, EmojiCell, EmojiPart, EmojiPicker};
+use slint::{ComponentHandle, Model, ModelRc, VecModel};
+use std::{cell::RefCell, rc::Rc};
+
+/// Fills the picker: the chat's, and a comment's. The last ones used are kept until Xovê closes, and are first in both.
+pub fn connect(window: &AppWindow) {
+    let last = Rc::new(RefCell::new(Vec::new()));
+    let picker = window.global::<EmojiPicker>();
+    let (known, shown) = (last.clone(), window.as_weak());
+    picker.on_search(move |words| {
+        let Some(window) = shown.upgrade() else { return };
+        let found = self::shown(&words, &known.borrow());
+        let picker = window.global::<EmojiPicker>();
+        picker.set_emojis(ModelRc::new(VecModel::from(found.cells)));
+        picker.set_parts(ModelRc::new(VecModel::from(found.parts)));
+        picker.set_rows(found.rows as i32);
+    });
+    let shown = window.as_weak();
+    picker.on_beside(move |at, across, down| {
+        let Some(window) = shown.upgrade() else { return -1 };
+        let cells: Vec<_> = window.global::<EmojiPicker>().get_emojis().iter().collect();
+        beside(&cells, at, across, down)
+    });
+    picker.on_used(move |emoji| used(&mut last.borrow_mut(), &emoji));
+}
 
 /// How many in a row, as in the window's sizes.
 pub const COLUMNS: usize = 7;

@@ -1,4 +1,4 @@
-//! Where "Find me on" can say a person is. Nothing connects to them: a name there, and maybe a link.
+//! Where a person's accounts can be. Nothing connects to them: a name there, and maybe a link.
 use serde::{Deserialize, Serialize};
 
 /// How many accounts a profile holds, one for each network.
