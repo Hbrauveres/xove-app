@@ -449,6 +449,11 @@ component List inherits Rectangle {
                 padding-bottom: RoomSizes.chat-list-foot * root.part;
                 alignment: start;
                 for row[index] in Chat.rows: ChatMessage {
+                    // One that's far from sight isn't drawn.
+                    private property <length> sight: page.content-y + messages.y + self.y;
+                    visible: self.sight + self.height > -RoomSizes.chat-out-of-sight * root.part && self.sight < page.height + RoomSizes.chat-out-of-sight * root.part;
+                    // And one that stays as it was isn't drawn again, letter by letter, in each frame of the window.
+                    cache-rendering-hint: true;
                     of: row;
                     index: index;
                     still: root.sliding;

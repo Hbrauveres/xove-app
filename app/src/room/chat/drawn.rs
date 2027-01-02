@@ -221,6 +221,7 @@ fn stage(made_by: impl AsyncFnOnce(Stage) + 'static) {
     window.set_in_room("SOFA".into());
     crate::Sharing::get(&window).set_can(true);
     crate::rooms::lights(&window);
+    crate::rooms::names(&window);
     let work = tokio::runtime::Runtime::new().unwrap();
     let (api, _) = made_up::api(move |what| {
         let face = what.strip_prefix("GET /api/made-up/").map(str::to_lowercase);

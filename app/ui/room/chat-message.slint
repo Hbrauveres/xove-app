@@ -311,7 +311,7 @@ export component ChatMessage inherits Rectangle {
                         y: 0;
                         name: root.of.name;
                         style: Type.sized(Type.chat-name, root.part);
-                        room: head.width - when.width - Space.small * root.part;
+                        room: min(who.preferred-width, head.width - when.width - Space.small * root.part);
                     }
                     who := LongName {
                         x: 0;
