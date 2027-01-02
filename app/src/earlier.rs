@@ -156,7 +156,7 @@ impl Ways {
         let (list, rooms) = (self.kept.list.borrow(), self.kept.rooms.borrow());
         let mut faces = self.kept.faces.borrow_mut();
         let shown = list.shown(&rooms).filter_map(|(entry, _)| entry.picture.as_ref());
-        faces.read(shown, &self.work, &self.api, &self.kept.tell);
+        faces.read(shown, &self.work, &self.api, &self.kept.tell, |one| one);
         let (now, ahead) = (self.clock.today)();
         let rows = list.shown(&rooms).map(|(entry, room)| HomeEvent {
             id: entry.id().into(),

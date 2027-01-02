@@ -158,7 +158,7 @@ A window that uses any of these ends with `Above { }`, its last piece. It tells 
 - **Going anywhere with something not saved asks first,** and signing out says that it's lost. What's already being saved isn't lost, so nothing asks: if it fails, a toast says so. Closing the window doesn't ask yet, and what isn't saved is lost.
 - **The card of a room I'm not in grows and shrinks to what it says** (`GatePage`), with its buttons at its foot. What's wrong with a code or a message goes with the first change that isn't wrong.
 - **A button that waits for an answer says so** (`doing`): "Saving", "Creating", "Sending". It keeps the width of the longer of its words.
-- **In a menu, what opens a dialog ends in "…".** A button never does, nor do the short rows of the share button's menu: "Change source", "Sound settings", "Stop sharing".
+- **No row of a menu, and no button, ends in "…",** also when it opens a dialog: "Remove from my rooms", "Delete". The dialog says the rest.
 - **One word for one thing:** Share my screen, Change what you share, Try again, Ask to join, picture (never image), no one (never nobody), Multiview (one word), Copy link, can't. A sentence ends with a full stop; what goes on, such as "Trying again", doesn't.
 - **What can't be undone asks first:** removing someone, revoking an invite. The dialog says what happens, and the keyboard starts on "Cancel".
 - **A list on its way isn't an empty page.** It says "Loading" when it takes more than half a second, and only an answer says that there's no one.
@@ -231,6 +231,21 @@ Its pieces are the app's own, in `app/ui/room/`. Their sizes are in `RoomSizes`.
 - **The small one over the stage** (`room/corner.slint`) goes anywhere on it, at any size, and never past its edge. Any side or corner pulls it, the opposite one stays where it is, and its shape never changes. Under the mouse it rises a little, with a shadow, a thin line, its two buttons and a grip cut into its lower left; without it there's only the picture. Folded, it glides into a round button in the stage's corner, isn't downloaded, and opens again where it was. The arrows move it. Its place and size are kept, as parts of the stage.
 - **A small one can be dragged to the stage,** and a tile back to the row. Only the stage takes it, wherever the mouse is on it, and Escape puts back what's being dragged. So it does with the size of the one over the stage. What takes it says so before it's let go: in the row a place in dashes opens where it will be, the others move aside, and it lights up when the tile is over the row. When the streams are there too, only the place itself takes it.
 - **With nobody sharing** there's the logo asleep, over the same cloth as Home's. It's calm around the words or the card (`CalmAround`), and fades when a stream takes the stage.
+
+### A room's chat
+
+- **It's the people's pair,** at the other side: the same glass, corners and top, and nothing of it is ever over a stream. Its sizes are in `RoomSizes`, as the room's others.
+- **Opening, the streams make room and then it comes down from its top; hiding, it folds up and then they grow.** The two overlap a little, so nothing stops between them. It's laid out once at its full size, and only the edge that it's cut at moves: its words are never wrapped again on the way. What follows the streams' edge (the switch, the small ones, the words of an empty stage) goes with it. Nothing bounces.
+- **Hidden, a button stays** at the top right with how many came, in a line of its own over the streams. With the chat there one stream is at the top of the page, and the small ones right under it.
+- **A name has the main colour of its picture,** always as light (`app/src/room/chat/ink.rs`). With no picture it's one of four, the person's own. A grey picture leaves it plain.
+- **What one person writes in one minute is one block,** with one face and one name.
+- **A message that stays as it was is kept as a picture,** and one far from sight isn't drawn: the whole window is drawn again for every small movement, and its words would cost the most of it.
+- **An emoji alone begins where words do,** and has the height of a line: Windows' have some nothing around them, which is taken out.
+- **What can be done with a message is over its corner,** only under the mouse or the keyboard, and only on one while its menu or its emojis are open.
+- **Reactions are squares,** each on its own, half out under the message. Those that don't fit aren't squeezed: four whole ones and an arrow, which slides the next four in and, at the end, turns and goes back to the first. Mine are lit. A hint says who, me first.
+- **Who is typing has a line of its own over the box,** always there, so nothing moves when it comes (`Typing`). Three short strips come first, in the faces' column, and then the words, where every message starts. Each strip is a dark red tube; lit, its foot is almost white with the red around it, and a beam goes up from it. That contrast is what makes it light, not how far it glows. They light at once and fade, by chance: each on its own clock, in short bursts with a rest after (`design/src/typing.rs`). Where Windows shows no animations they're dark and still.
+- **Emojis are Windows' own,** in colour. Alone in a message, up to six are big.
+- **A link is as light as the words, with a line under it,** and it always shows where it goes.
 
 ### Picture in picture
 
@@ -376,7 +391,6 @@ Nothing in the app uses these yet. Each stays for a screen that's planned, and g
 
 | Piece | Waits for |
 | --- | --- |
-| `Typing` | A room's chat |
 | `Badge` | The bell: how much is new |
 | `NumberField` | Admin's rules: how many rooms, people and streams |
 | `Pick` | Admin's lists, and a room's bans and time-outs: which of them show |
@@ -384,7 +398,7 @@ Nothing in the app uses these yet. Each stays for a screen that's planned, and g
 | `Colours.ok`, `Colours.warning`, `Colours.away` | Someone's status, and who is talking |
 | `Tag`, `Suggestion` | A room's events, after the first release: their tags |
 | `Check` | Roles that a room makes for itself, after the first release |
-| `IconButton`, `square` | The chat's tools, after the first release |
+| `IconButton`, `square` | Nothing yet: the chat's tools are smaller, and have their own |
 
 ## Adding a piece
 

@@ -594,7 +594,7 @@ fn signing_out_says_what_isnt_saved_too() {
     xove.general("ONE");
     RoomSettings::get(&xove.window).set_name("Films".into());
     xove.press("Hugo");
-    xove.press("Sign out…");
+    xove.press("Sign out");
     assert!(xove.there("Sign out?"));
     assert!(xove.there(LOST));
 }
@@ -952,7 +952,7 @@ fn a_room_that_goes_away_with_its_menu_open_leaves_nothing_stuck() {
             "{way}"
         );
         xove.press("Add a room");
-        xove.press("Create a room…");
+        xove.press("Create a room");
         assert!(xove.there(OWNER_OF_IT), "{way}");
         xove.key(Key::Escape);
         assert!(!xove.there(OWNER_OF_IT), "{way}");
@@ -1266,9 +1266,9 @@ fn news_dont_close_what_is_open_on_home() {
     settle();
     assert_eq!(xove.window.get_open(), "");
     xove.press("Add a room");
-    assert!(xove.there("Create a room…"));
+    assert!(xove.there("Create a room"));
     xove.news(|now| now.rooms[0].people += 1);
-    assert!(xove.there("Create a room…"));
+    assert!(xove.there("Create a room"));
 }
 
 #[test]

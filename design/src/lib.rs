@@ -8,6 +8,7 @@ mod home;
 pub mod name;
 mod scene;
 mod toasts;
+mod typing;
 
 pub use ambilight::{Grid, Picture, ambilight};
 pub use banner::{Hsv, Kept, MOST, Palette, Random, Spot, colour, drawn, from_code, written};
@@ -21,6 +22,7 @@ pub use scene::{
     has_graphics_card, whole_banner,
 };
 pub use toasts::{Card, ToastLine, follow};
+pub use typing::{Press as KeyPress, Strikes};
 
 slint::include_modules!();
 
@@ -152,6 +154,11 @@ macro_rules! home_plan {
             turn: $turn,
         }
     }};
+}
+
+/// The strips of "someone is typing" on the page.
+pub fn typing_of_page(window: &Page) {
+    typing_lights!(window, Strikes::default());
 }
 
 /// The background of the page with every piece.

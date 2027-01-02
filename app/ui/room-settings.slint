@@ -257,7 +257,7 @@ component Members inherits VerticalLayout {
                             entries: one.owner ? [] : [
                                 { kind: EntryKind.option, id: "moderator", text: @tr("Moderator"), under: @tr("Invites, lets people in, stops streams"), on: one.moderator },
                                 { kind: EntryKind.option, id: "member", text: @tr("Member"), under: @tr("Watches, shares and chats"), on: !one.moderator },
-                                { kind: EntryKind.action, id: "hand-over", text: @tr("Transfer ownership…"), icon: Icons.crown-solid, line: true },
+                                { kind: EntryKind.action, id: "hand-over", text: @tr("Transfer ownership"), icon: Icons.crown-solid, line: true },
                             ];
                             chosen(id) => {
                                 if id == "hand-over" {

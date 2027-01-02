@@ -142,12 +142,12 @@ fn every_piece_and_screen_uses_only_the_named_values() {
 fn every_icon_of_the_design_is_there() {
     // The design's icon sheet, then what the left bar adds, then the menus, the toasts and a picture's editor.
     let sheet = "all arrow-right attach bell bell-off block calendar camera check chevron-down chevron-left \
-        chevron-right chevron-up chevrons-left chevrons-right chevrons-up chevrons-up-tight clip clock close copy dot-ring \
+        chevron-right chevron-up clip clock close copy dot-ring \
         edit emoji eye first-stream fullscreen glow go-live grid headphones home house invite join link mail message mic \
         mic-off monitor moon more-small panel people person picture plus poll reply screen search settings share \
         share-screen shield side-panel sliders sound sound-muted speaker star stop swap theatre tiles \
         coffee crown-solid star-solid \
-        alert done failed note sign-out trash zoom-in zoom-out";
+        arrow-down arrow-up alert done failed note sign-out trash zoom-in zoom-out";
     let icons = fs::read_to_string(ui().join("icons.slint")).unwrap();
     for name in sheet.split_whitespace() {
         assert!(

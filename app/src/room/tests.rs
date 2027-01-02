@@ -84,7 +84,9 @@ pub(crate) struct Watched {
     /// What it tells of a room from outside.
     look: Arc<Mutex<made_up::Answer>>,
     answers: RefCell<mpsc::UnboundedReceiver<Answer>>,
-    _work: tokio::runtime::Runtime,
+    pub(crate) api: Api,
+    pub(crate) core: Core,
+    pub(crate) work: tokio::runtime::Runtime,
 }
 
 impl Watched {
@@ -127,7 +129,9 @@ impl Watched {
             told,
             look,
             answers,
-            _work: work,
+            api,
+            core,
+            work,
         }
     }
 
@@ -1488,10 +1492,10 @@ fn my_row_opens_my_menu_with_the_names_and_without() {
     for folded in [false, true] {
         Watching::get(&room.window).invoke_set_folded(folded);
         settle();
-        assert!(!room.says("Sign out…"));
+        assert!(!room.says("Sign out"));
         press(&room.window, "Hugo, your menu");
         settle();
-        assert!(room.says("Sign out…"), "folded: {folded}");
+        assert!(room.says("Sign out"), "folded: {folded}");
         let floating = crate::Floating::get(&room.window);
         floating.set_close_menu(floating.get_close_menu() + 1);
         settle();

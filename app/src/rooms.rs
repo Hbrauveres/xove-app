@@ -347,7 +347,7 @@ async fn follow(
             pictures.clear();
         }
         let outside = inside.faces_outside();
-        pictures.read(shown(&now).chain(outside.iter()), &work, &api, &tell);
+        pictures.read(shown(&now).chain(outside.iter()), &work, &api, &tell, |one| one);
         let Some(window) = window.upgrade() else {
             return;
         };
@@ -1587,7 +1587,7 @@ pub mod tests {
             assert_eq!(
                 shows_a_picture(
                     "Rafa's role: Member",
-                    "Transfer ownership…",
+                    "Transfer ownership",
                     "Transfer Sofá to Rafa?"
                 ),
                 with

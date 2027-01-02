@@ -40,6 +40,9 @@ component Writing inherits Rectangle {
     in property <bool> off;
     in property <Pose> pose;
     out property <bool> has-focus: input.has-focus;
+    // Where the caret is, and the other end of what's selected.
+    out property <int> caret: input.cursor-position-byte-offset;
+    out property <int> anchor: input.anchor-position-byte-offset;
     callback accepted();
     callback edited();
     callback left();
@@ -70,6 +73,11 @@ component Writing inherits Rectangle {
         input.focus();
         // Further than any text, so it stops at its end.
         input.set-selection-offsets(1000000, 1000000);
+    }
+
+    public function caret-to(at: int) {
+        input.focus();
+        input.set-selection-offsets(at, at);
     }
 
     function show-menu(x: length, y: length) {

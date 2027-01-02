@@ -57,12 +57,13 @@ impl Pictures {
     }
 
     /// Reads those that show and nobody has asked for yet, away from the window.
-    pub fn read<'a>(
+    pub fn read<'a, T: Send + 'static>(
         &mut self,
         shown: impl Iterator<Item = &'a String>,
         work: &Handle,
         api: &Api,
-        tell: &mpsc::UnboundedSender<Read>,
+        tell: &mpsc::UnboundedSender<T>,
+        says: fn(Read) -> T,
     ) {
         for path in self.missing(shown) {
             let (api, tell, address) = (api.clone(), tell.clone(), path.clone());
@@ -70,7 +71,7 @@ impl Pictures {
                 let bytes = until_it_comes(|| api.picture(&address)).await;
                 // It takes a few milliseconds, away from what answers the network.
                 let made = spawn_blocking(move || decoded(&bytes?, Some(FACE[0])));
-                let _ = tell.send((address, made.await.ok().flatten()));
+                let _ = tell.send(says((address, made.await.ok().flatten())));
             });
             if let Some(one) = self.all.get_mut(&path) {
                 one.reading = Some(reading.abort_handle());
