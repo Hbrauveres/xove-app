@@ -27,6 +27,7 @@ Every colour, text style, icon and small piece of the app is made once, in `desi
 | `colours.slint`, `colour-picker.slint` | A banner's colours: the row of each, its dot on the banner, their locks, and the picker |
 | `brands.slint` | The marks of the other networks, in the order of `Network::ALL` in `core/` |
 | `neon.slint` | Small neon signs: where else someone is (`NeonAccount`, and only its tile, `NeonTile`), and what they are in a room (`RoleLight`, `RoleSign`). Their drawings are in `ui/neon/`, each with its light in it |
+| `achievements.slint` | `AchievementSign`: an achievement as a neon sign, off, lit, or with its frame filled as far as it is |
 | `long-name.slint` | Someone's name, cut at about 20 characters or at its place (`LongName`), or only at its place for an email or a window's title (`whole-place`). A cut one says itself whole over it, with the mouse or the keyboard on what it's in, or with the mouse on it when it's in nothing (`alone`) |
 | `fitted-name.slint` | How wide a name is once it's cut, for what comes right after it (`FittedName`). Slint doesn't say |
 | `passing-name.slint` | A name with little room that goes by once, to its end and back (`PassingName`) |
@@ -351,7 +352,11 @@ What's drawn on the graphics card is in `scene/arrive.rs` and `arrive.wgsl`; how
 - **The header is their banner, whole and solid,** and its foot fades into the page's ground: nothing behind the page comes through a picture. On it is who they are, each thing on a line of its own: the name, the code, what they say of themselves and since when they're here. Only the face has a ring, of the ground's colour.
 - **The cloth is behind it at 0.4 of Home's** (`BEHIND_A_PERSON`, `scene/page.rs`), seen only between the panels. It's calm around the words on the banner (`CalmAroundPerson`). Panels are solid, so no word has squares under it.
 - **The wave into it has the banner's colours.** From one person to another there's one too. A page that comes with no wave rises 8 px and fades in.
-- **At the left where else they are and our rooms, each as tall as it needs,** and what's written to them beside, 560 px wide at most: a longer line isn't read well. What's between them waits for what it will show, and nothing stands in for it.
+- **At the left where else they are and our rooms, each as tall as it needs,** what they did in the middle, and what's written to them at the right. When there's nothing of it that I may see, there's no empty panel and no reason: the comments come beside the left column, 560 px wide at most, because a longer line isn't read well.
+- **Statistics are one big number and three small boxes,** each with a sign in its colour. The numbers count up as the page opens, in 0.75 s. Less than an hour is written in minutes, and nothing is ever rounded up.
+- **Achievements are neon signs** (`AchievementSign`, `achievements.slint`, drawn in `ui/achievements/`), a colour for what each is about: purple for streaming, blue for watching, gold for rooms, pink for talking. The founder's is red, the one red here that isn't live. They're all there from the start, switched off. Then the earned ones light one after the other, 70 ms apart, each with a short flicker of 0.55 s. Once the last is on, the frames of those on their way fill clockwise to where they are, and so do the two bars under "Closest": 0.8 s, 45 ms apart. All of it is worked out from one clock that stops, so nothing is drawn at rest. It waits 0.42 s for the page's wave.
+- **What an achievement asks for is over it when it's pointed at,** with the day it was earned or how far along it is. "Closest" isn't there when the window has no room for it.
+- **Founder and Admin are at the banner's top right,** each a neon sign like a role's.
 - **What someone hasn't filled in isn't there,** but on mine, where a dashed button adds it.
 - **Another network is a row** with its neon tile, the name there and the network's. Pointed at, the tile's light comes up (`NeonTile`), as a neon sign's in the card does.
 - **A name has the main colour of its picture,** as in the chat. It opens that person's page.

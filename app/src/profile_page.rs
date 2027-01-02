@@ -38,6 +38,7 @@ use xove_core::{
 use xove_design::{Picture, ToastLine, drawn, lost, tones_of};
 
 mod comments;
+mod does;
 #[cfg(test)]
 mod drawn;
 mod edit;
@@ -99,6 +100,9 @@ struct Inner {
     /// The colour of each name, by their picture: it's worked out once.
     inks: RefCell<HashMap<String, Color>>,
     talk: RefCell<comments::Talk>,
+    /// Counts how often it was asked what they did.
+    counted: Cell<u32>,
+    did: RefCell<does::Did>,
     edit: RefCell<Option<edit::Edit>>,
 }
 
@@ -143,6 +147,8 @@ pub(crate) fn connect(window: &AppWindow, work: &Handle, api: &Api, core: &Core,
         talks: Cell::default(),
         inks: RefCell::default(),
         talk: RefCell::default(),
+        counted: Cell::default(),
+        did: RefCell::default(),
         edit: RefCell::default(),
     }));
     let page = ProfilePage::get(window);
@@ -180,6 +186,7 @@ pub(crate) fn connect(window: &AppWindow, work: &Handle, api: &Api, core: &Core,
         here.draw();
         here.ask();
         here.ask_for_comments();
+        here.ask_what_they_did();
     });
     let toasts = desk.0.toasts.clone();
     page.on_copied(move |says| toasts.good(says));
@@ -196,6 +203,7 @@ pub(crate) fn connect(window: &AppWindow, work: &Handle, api: &Api, core: &Core,
             window.invoke_go("".into(), SettingsPage::None);
         }
     });
+    desk.counts(window);
     desk.writes(&page);
     desk.edits(&page);
     slint::spawn_local(desk.follow(told)).expect("the window's thread is this one");
@@ -253,6 +261,10 @@ impl Desk {
                         if back || now.people != last.people || now.rooms != last.rooms {
                             self.ask();
                         }
+                        // The last room we both were in may have ended.
+                        if back || now.people[0] != last.people[0] || now.rooms != last.rooms {
+                            self.ask_what_they_did();
+                        }
                         if back || now.comments != last.comments || now.people[1] != last.people[1] {
                             self.ask_for_comments();
                         }
@@ -309,6 +321,7 @@ impl Desk {
         *inner.talk.borrow_mut() = comments::Talk::default();
         *inner.rooms.borrow_mut() = None;
         *inner.looked.borrow_mut() = Looked::default();
+        self.forget_what_they_did();
         inner.trying.set(false);
         inner.next_name.set(None);
         if code.is_empty() {
@@ -348,6 +361,7 @@ impl Desk {
         });
         self.ask();
         self.ask_for_comments();
+        self.ask_what_they_did();
     }
 
     /// Their name and their picture, wherever they were seen last.
@@ -502,6 +516,7 @@ impl Desk {
             );
             page.set_joined(profile.and_then(|one| one.joined_on()).unwrap_or_default().into());
             page.set_admin(profile.is_some_and(|one| one.admin));
+            page.set_founder(profile.is_some_and(|one| one.founder));
             let previous = known.iter().flat_map(|known| &known.person.previous);
             let previous = previous.map(|name| PageName {
                 name: name.as_str().into(),

@@ -1,0 +1,378 @@
+// What someone did on Xovê: their numbers, and their achievements. As it opens the numbers count up, what was earned lights
+// one after the other, and then what's on its way fills as far as it is. One clock moves all of it, and stops.
+import { PageAchievement, PageNumber, ProfilePage } from "state.slint";
+import { PagePanel, PageTitle, PageUnder } from "parts.slint";
+import { AchievementSign, Achievements, App, Colours, FadesIn, Icon, Motion, PageSizes, Scene, Shape, Icons, Sizes, Space, TextStyle, Type, Words } from "@design";
+
+component Number inherits Rectangle {
+    in property <PageNumber> is;
+    in property <float> counted;
+    in property <TextStyle> style;
+    in property <TextStyle> unit-style;
+    in property <length> unit-lower;
+    height: number.preferred-height;
+    number := Words {
+        x: 0;
+        text: ProfilePage.short(floor(root.is.count * root.counted));
+        style: root.style;
+        horizontal-alignment: left;
+    }
+    if root.is.unit != "": Words {
+        x: number.preferred-width + PageSizes.number-unit * App.part;
+        y: number.y + (number.height - self.height) / 2 + root.unit-lower;
+        text: root.is.unit;
+        style: root.unit-style;
+        color: Colours.page-quiet;
+    }
+}
+
+component Quiet inherits Words {
+    style: Type.sized(Type.small, App.part);
+    color: Colours.page-quiet;
+    horizontal-alignment: left;
+}
+
+// One of the three beside the big one.
+component NumberBox inherits Rectangle {
+    in property <bool> small;
+    in property <string> title;
+    in property <PageNumber> is;
+    in property <float> counted;
+    in property <image> sign;
+    private property <float> part: App.part;
+    private property <length> mark: (root.small ? PageSizes.number-mark-small : PageSizes.number-mark) * root.part;
+    private property <length> words: (root.small ? PageSizes.number-words-small : PageSizes.number-words) * root.part;
+    border-radius: PageSizes.number-corner * root.part;
+    background: Colours.does-box;
+    accessible-role: AccessibleRole.text;
+    accessible-label: root.title + ": " + ProfilePage.short(root.is.count) + (root.is.unit == "" ? "" : " " + root.is.unit);
+    Image {
+        x: (root.small ? PageSizes.number-side-small : PageSizes.number-side) * root.part - (self.width - root.mark) / 2;
+        y: (parent.height - self.height) / 2;
+        width: root.mark * PageSizes.number-mark-all;
+        height: self.width;
+        source: root.sign;
+    }
+    Quiet {
+        x: root.words;
+        y: (root.small ? PageSizes.number-title-small : PageSizes.number-title) * root.part - self.height / 2;
+        text: root.title;
+    }
+    Number {
+        x: root.words;
+        y: (root.small ? PageSizes.number-line-small : PageSizes.number-line) * root.part - self.height / 2;
+        width: parent.width - self.x;
+        is: root.is;
+        counted: root.counted;
+        style: Type.sized(Type.page-number, root.part);
+        unit-style: Type.sized(Type.page-number-unit, root.part);
+        unit-lower: PageSizes.number-unit-lower * root.part;
+    }
+}
+
+// How far along something is.
+component Along inherits Rectangle {
+    in property <float> part;
+    in property <color> tone;
+    height: PageSizes.along * App.part;
+    border-radius: self.height / 2;
+    background: Colours.page-row-near;
+    clip: true;
+    Rectangle {
+        x: 0;
+        width: parent.width * clamp(root.part, 0, 1);
+        border-radius: self.height / 2;
+        background: root.tone;
+    }
+}
+
+component Close inherits Rectangle {
+    in property <bool> small;
+    in property <PageAchievement> of;
+    in property <float> filled;
+    private property <float> part: App.part;
+    private property <float> seen: root.of.part;
+    animate seen { duration: Motion.glide; }
+    private property <length> right: (root.small ? PageSizes.close-right-small : PageSizes.close-right) * root.part;
+    border-radius: PageSizes.number-corner * root.part;
+    background: Colours.does-box;
+    accessible-role: AccessibleRole.text;
+    accessible-label: root.of.name + ", " + root.of.progress;
+    mark := Icon {
+        x: (root.small ? PageSizes.close-side-small : PageSizes.close-side) * root.part;
+        y: (parent.height - self.height) / 2;
+        shape: Achievements.all[root.of.what].icon;
+        size: PageSizes.close-mark * root.part;
+        color: Achievements.all[root.of.what].tone;
+    }
+    line := Rectangle {
+        x: mark.x + mark.width + PageSizes.close-gap * root.part;
+        y: (root.small ? PageSizes.close-line-small : PageSizes.close-line) * root.part - self.height / 2;
+        width: parent.width - self.x - root.right;
+        height: PageSizes.line * root.part;
+        Words {
+            x: 0;
+            width: parent.width - far.width - PageSizes.does-gap * root.part;
+            text: root.of.name;
+            style: Type.sized(Type.page-comment-name, root.part);
+            horizontal-alignment: left;
+            overflow: elide;
+        }
+        far := Quiet { x: parent.width - self.width; text: root.of.progress; }
+    }
+    Along {
+        x: line.x;
+        y: (root.small ? PageSizes.close-along-small : PageSizes.close-along) * root.part;
+        width: line.width;
+        part: root.seen * root.filled;
+        tone: Achievements.all[root.of.what].tone;
+    }
+}
+
+// What an achievement asks for, over it: when it was earned, or how far along it is.
+component AchievementTip inherits Rectangle {
+    in property <PageAchievement> of;
+    in property <bool> on;
+    private property <float> part: App.part;
+    private property <bool> counts: !root.of.earned && root.of.progress != "";
+    width: PageSizes.tip * root.part;
+    height: all.preferred-height;
+    opacity: root.on ? 1 : 0;
+    animate opacity { duration: Motion.touch; }
+    visible: self.opacity > 0;
+    Rectangle {
+        y: root.on ? 0px : Space.tiny * root.part;
+        animate y { duration: Motion.touch; }
+        height: parent.height;
+        border-radius: PageSizes.number-corner * root.part;
+        border-width: Sizes.line;
+        border-color: Colours.does-tip-line;
+        background: Colours.page-tip;
+        drop-shadow-blur: PageSizes.tip-shadow * root.part;
+        drop-shadow-offset-y: PageSizes.tip-shadow-down * root.part;
+        drop-shadow-color: Colours.page-cover;
+        all := VerticalLayout {
+            padding-left: (PageSizes.tip-side * root.part) + Sizes.line;
+            padding-right: self.padding-left;
+            padding-top: PageSizes.tip-over * root.part + Sizes.line;
+            padding-bottom: PageSizes.tip-foot * root.part + Sizes.line;
+            Words {
+                height: PageSizes.tip-title * root.part;
+                text: root.of.name;
+                style: Type.sized(Type.page-tip, root.part);
+                color: root.of.earned ? Achievements.all[root.of.what].tone : Colours.text;
+                horizontal-alignment: left;
+            }
+            Text {
+                text: root.of.rule;
+                wrap: word-wrap;
+                private property <TextStyle> style: Type.sized(Type.small, root.part);
+                font-family: self.style.family;
+                font-size: self.style.size;
+                font-weight: self.style.weight;
+                line-height-factor: Type.page-tip-line;
+                color: Colours.page-soft;
+                accessible-role: none;
+            }
+            if root.counts: Rectangle {
+                height: (PageSizes.tip-along + PageSizes.along) * root.part;
+                Along { y: parent.height - self.height; part: root.of.part; tone: Achievements.all[root.of.what].tone; }
+            }
+            if root.of.earned || root.counts: Rectangle {
+                height: (PageSizes.tip-last + PageSizes.tip-line) * root.part;
+                Quiet { x: 0; y: PageSizes.tip-last * root.part; height: PageSizes.tip-line * root.part; text: root.of.earned ? root.of.earned-on : root.of.progress; }
+            }
+        }
+    }
+}
+
+export component PageDoes inherits Rectangle {
+    in property <bool> small;
+    in property <bool> off;
+    // How much of itself what's in the panels is.
+    in property <float> shows: 1;
+    private property <float> part: App.part;
+    private property <length> side: PageSizes.header-side * root.part + Sizes.line;
+    private property <length> inside: root.width - 2 * root.side;
+
+    // How long ago it opened, in seconds. Everything is worked out from it.
+    private property <float> at: 0;
+    private property <float> later;
+    private property <int> first;
+    private property <float> fills: root.later + (root.first > 0 ? root.first * PageSizes.lights-each + PageSizes.lights-then : PageSizes.fills-alone);
+    private property <float> lasts: root.fills + (ProfilePage.achievements.length - root.first) * PageSizes.fills-each + PageSizes.fills-for;
+    animate at { duration: Scene.still ? 0s : root.lasts * 1s; } // own value: seconds as a number, turned into a time
+    init => {
+        root.later = ProfilePage.does-later;
+        root.first = ProfilePage.earned;
+        root.at = root.lasts;
+    }
+    private property <float> counting: clamp((root.at - root.later) / PageSizes.counts-for, 0, 1);
+    private property <float> counted: 1 - (1 - root.counting) * (1 - root.counting) * (1 - root.counting);
+    pure function filled(after: float) -> float {
+        PageSizes.fills((root.at - root.fills - after) / PageSizes.fills-for)
+    }
+
+    numbers := Rectangle {
+        y: 0;
+        height: (root.small ? PageSizes.numbers-small : PageSizes.numbers) * root.part;
+        accessible-role: groupbox;
+        accessible-label: @tr("Statistics");
+        PageUnder { visible: root.shows < 1; }
+        Rectangle {
+            opacity: root.shows;
+            PagePanel { }
+            PageTitle { x: root.side; y: PageSizes.does-title * root.part; height: PageSizes.list-title * root.part; text: @tr("Statistics"); }
+            boxes := Rectangle {
+                private property <length> gap: PageSizes.does-gap * root.part;
+                private property <length> own: 2 * (root.small ? PageSizes.number-side-small : PageSizes.number-side) * root.part;
+                // The big one gets a little more of what the others don't need.
+                private property <length> each: (self.width - 3 * self.gap - 3 * self.own) / (3 + PageSizes.number-big-part);
+                private property <length> box: self.own + self.each;
+                x: root.side;
+                y: (root.small ? PageSizes.boxes-y-small : PageSizes.boxes-y) * root.part;
+                width: root.inside;
+                height: (root.small ? PageSizes.boxes-small : PageSizes.boxes) * root.part;
+                Rectangle {
+                    x: 0;
+                    y: 0;
+                    width: parent.each * PageSizes.number-big-part;
+                    height: 100%;
+                    accessible-role: AccessibleRole.text;
+                    accessible-label: @tr("Streamed for friends") + ": " + ProfilePage.short(ProfilePage.streamed.count) + " " + ProfilePage.streamed.unit;
+                    Number {
+                        y: (root.small ? PageSizes.number-big-y-small : PageSizes.number-big-y) * root.part - self.height / 2;
+                        is: ProfilePage.streamed;
+                        counted: root.counted;
+                        style: Type.sized(root.small ? Type.page-number-big-small : Type.page-number-big, root.part);
+                        unit-style: Type.sized(root.small ? Type.page-number-big-unit-small : Type.page-number-big-unit, root.part);
+                        unit-lower: (root.small ? PageSizes.number-big-unit-small : PageSizes.number-big-unit) * root.part;
+                    }
+                    Quiet {
+                        x: 0;
+                        y: (root.small ? PageSizes.number-big-says-small : PageSizes.number-big-says) * root.part - self.height / 2;
+                        text: @tr("Streamed for friends");
+                    }
+                }
+                NumberBox {
+                    x: parent.width - 3 * self.width - 2 * parent.gap;
+                    width: parent.box;
+                    small: root.small;
+                    title: @tr("Watched");
+                    is: ProfilePage.watched;
+                    counted: root.counted;
+                    sign: @image-url("marks/watched.svg");
+                }
+                NumberBox {
+                    x: parent.width - 2 * self.width - parent.gap;
+                    width: parent.box;
+                    small: root.small;
+                    title: @tr("Streams");
+                    is: ProfilePage.streams;
+                    counted: root.counted;
+                    sign: @image-url("marks/streams.svg");
+                }
+                NumberBox {
+                    x: parent.width - self.width;
+                    width: parent.box;
+                    small: root.small;
+                    title: @tr("Messages");
+                    is: ProfilePage.messages;
+                    counted: root.counted;
+                    sign: @image-url("marks/messages.svg");
+                }
+            }
+        }
+    }
+
+    achieved := Rectangle {
+        private property <length> grid-y: (root.small ? PageSizes.signs-y-small : PageSizes.signs-y) * root.part;
+        private property <length> gap: (root.small ? PageSizes.signs-gap-small : PageSizes.signs-gap) * root.part;
+        private property <int> rows: ceil(ProfilePage.achievements.length / PageSizes.signs-across);
+        // Never taller than the panel.
+        private property <length> sign: min((root.inside - (PageSizes.signs-across - 1) * self.gap) / PageSizes.signs-across,
+            max(0px, (self.height - self.grid-y - root.side - (self.rows - 1) * self.gap) / max(1, self.rows)));
+        private property <length> signs: PageSizes.signs-across * self.sign + (PageSizes.signs-across - 1) * self.gap;
+        private property <length> signs-end: self.grid-y + self.rows * self.sign + (self.rows - 1) * self.gap;
+        private property <length> close-tall: (root.small ? PageSizes.close-small : PageSizes.close) * root.part;
+        private property <length> close-head: (root.small ? PageSizes.close-head-small : PageSizes.close-head) * root.part;
+        private property <length> close-foot: (root.small ? PageSizes.close-foot-small : PageSizes.close-foot) * root.part + Sizes.line;
+        private property <bool> has-close: ProfilePage.closest.length > 0
+            && self.signs-end + self.close-head + self.close-tall + self.close-foot + PageSizes.signs-under * root.part <= self.height;
+        // Which one is pointed at. It stays while its words go.
+        private property <int> near: -1;
+        private property <int> last: 0;
+        y: numbers.height + Space.wide * root.part;
+        height: root.height - self.y;
+        accessible-role: groupbox;
+        accessible-label: @tr("Achievements");
+        PageUnder { visible: root.shows < 1; }
+        Rectangle {
+            opacity: root.shows;
+            PagePanel { }
+            PageTitle { x: root.side; y: PageSizes.does-title * root.part; height: PageSizes.list-title * root.part; text: @tr("Achievements"); }
+            Quiet {
+                x: parent.width - self.width - root.side;
+                y: PageSizes.does-title * root.part;
+                height: PageSizes.list-title * root.part;
+                text: @tr("{0} of {1}", ProfilePage.earned, ProfilePage.achievements.length);
+                accessible-role: AccessibleRole.text;
+                accessible-label: self.text;
+            }
+            for one[at] in ProfilePage.achievements: AchievementSign {
+                private property <float> seen: one.part;
+                animate seen { duration: Motion.glide; }
+                private property <bool> is-near: self.near;
+                x: (parent.width - achieved.signs) / 2 + mod(at, PageSizes.signs-across) * (achieved.sign + achieved.gap);
+                y: achieved.grid-y + floor(at / PageSizes.signs-across) * (achieved.sign + achieved.gap);
+                width: achieved.sign;
+                what: one.what;
+                name: one.earned ? one.name + ", " + one.earned-on : @tr("{0}, not yet: {1}", one.name, one.rule);
+                earned: one.earned;
+                off: root.off;
+                light: at >= root.first ? 1 : PageSizes.lights((root.at - root.later - PageSizes.lights-after - at * PageSizes.lights-each) / PageSizes.lights-for);
+                part: one.earned ? 0 : self.seen * root.filled(max(0, at - root.first) * PageSizes.fills-each);
+                changed is-near => {
+                    if self.is-near {
+                        achieved.last = at;
+                        achieved.near = at;
+                    } else if achieved.near == at {
+                        achieved.near = -1;
+                    }
+                }
+            }
+            if achieved.has-close: FadesIn {
+                x: root.side;
+                y: parent.height - self.height - achieved.close-foot;
+                width: root.inside;
+                height: achieved.close-head + achieved.close-tall;
+                Words {
+                    x: 0;
+                    y: 0;
+                    height: PageSizes.close-title * root.part;
+                    text: @tr("Closest");
+                    style: Type.sized(Type.role-light, root.part);
+                    color: Colours.page-quiet;
+                }
+                for one[at] in ProfilePage.closest: Close {
+                    x: at * (self.width + PageSizes.signs-gap * root.part);
+                    y: achieved.close-head;
+                    width: (parent.width - PageSizes.signs-gap * root.part) / 2;
+                    height: achieved.close-tall;
+                    small: root.small;
+                    of: one;
+                    filled: root.filled(0);
+                }
+            }
+        }
+        if ProfilePage.achievements.length > 0: AchievementTip {
+            private property <length> middle: (parent.width - parent.signs) / 2 + mod(parent.last, PageSizes.signs-across) * (parent.sign + parent.gap) + parent.sign / 2;
+            private property <length> top: parent.grid-y + floor(parent.last / PageSizes.signs-across) * (parent.sign + parent.gap);
+            private property <length> over: self.top - self.height - PageSizes.does-gap * root.part;
+            x: clamp(self.middle - self.width / 2, PageSizes.tip-away * root.part, parent.width - self.width - PageSizes.tip-away * root.part);
+            y: self.over < -PageSizes.tip-past * root.part ? self.top + parent.sign + PageSizes.does-gap * root.part : self.over;
+            of: ProfilePage.achievements[parent.last];
+            on: parent.near >= 0 && !root.off;
+        }
+    }
+}

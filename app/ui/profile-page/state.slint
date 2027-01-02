@@ -10,6 +10,12 @@ export enum PageTool { nothing, picture, banner }
 // There's at most one on each network. `says`: its link, as it's read. `leaves`: it's on its way out.
 export struct PageAccount { id: string, network: int, handle: string, link: string, says: string, has-page: bool, leaves: bool }
 
+// So many, and of what: hours, or nothing.
+export struct PageNumber { count: int, unit: string }
+
+// `what`: its place among all there are. `part`: how far along it is, while it isn't earned.
+export struct PageAchievement { what: int, name: string, rule: string, earned: bool, earned-on: string, progress: string, part: float }
+
 export struct PageName { name: string, leaves: bool }
 
 export struct PageRoom { code: string, name: string, letters: string, picture: image, role: RoomRole, leaves: bool }
@@ -71,6 +77,24 @@ export global ProfilePage {
     in property <image> banner;
     in property <bool> pixels;
     in property <bool> admin;
+    in property <bool> founder;
+    // What they did is there to be shown, or may still come.
+    in property <bool> does;
+    // One for each page that has it, so that it starts from the beginning on each.
+    in property <[int]> does-runs;
+    in property <bool> may-do: true;
+    // The comments glide when that changes, but not as one page becomes another.
+    in property <bool> does-moves;
+    // How long what moves in it waits for the page's wave, in seconds.
+    in property <float> does-later;
+    in property <PageNumber> streamed;
+    in property <PageNumber> watched;
+    in property <PageNumber> streams;
+    in property <PageNumber> messages;
+    in property <[PageAchievement]> achievements;
+    in property <int> earned;
+    in property <[PageAchievement]> closest;
+    pure callback short(number: int) -> string;
     in property <bool> is-live;
     in property <PageLive> live;
     in property <[PageName]> before;

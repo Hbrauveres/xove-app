@@ -5,9 +5,10 @@ import { PageHeader } from "header.slint";
 import { EditAccounts, PageAccounts } from "accounts.slint";
 import { PageRooms } from "rooms.slint";
 import { PageComments } from "comments.slint";
+import { PageDoes } from "does.slint";
 import { PageTools } from "tools.slint";
 import { PagePanel, PageSays, PageTitle, PageUnder } from "parts.slint";
-import { App, Button, CalmAroundPerson, Colours, Dashes, FadesIn, Motion, PageSizes, Sizes, Space, Type, Words } from "@design";
+import { App, Button, CalmAroundPerson, Colours, Dashes, Fades, FadesIn, Motion, PageSizes, Sizes, Space, Type, Words } from "@design";
 
 // A name over what's in it.
 component Listed inherits Rectangle {
@@ -220,22 +221,33 @@ export component PersonPage inherits Rectangle {
             }
         }
 
-        PageUnder {
-            x: root.left-wide + root.gap;
+        // What they did is between the two. With nothing of it to show, the comments come beside the left column, no wider
+        // than what's read well.
+        talk := Rectangle {
+            private property <bool> apart: ProfilePage.does || (ProfilePage.may-do && ProfilePage.stand != PageStand.failed);
+            x: self.apart ? parent.width - self.width : root.left-wide + root.gap;
             y: whole.head + root.gap;
-            width: min(PageSizes.comments-alone * root.part, parent.width - self.x);
+            width: self.apart ? (root.small ? PageSizes.comments-small : PageSizes.comments) * root.part : min(PageSizes.comments-alone * root.part, parent.width - root.left-wide - root.gap);
             height: whole.tall;
-            visible: root.dims < 1;
+            animate x, width { duration: ProfilePage.does-moves ? Motion.arrive : 0ms; easing: ease-out; }
+            PageUnder { visible: root.dims < 1; }
+            if ProfilePage.stand != PageStand.failed: PageComments {
+                opacity: root.dims;
+                off: root.edits;
+                who(code) => { root.goes-person(code); }
+            }
         }
-        // What I've been doing goes between the two. Until then this one isn't wider than what's read well.
-        if ProfilePage.stand != PageStand.failed: PageComments {
+        Fades {
+            on: root.here && ProfilePage.does;
             x: root.left-wide + root.gap;
             y: whole.head + root.gap;
-            width: min(PageSizes.comments-alone * root.part, parent.width - self.x);
+            width: parent.width - self.x - root.gap - (root.small ? PageSizes.comments-small : PageSizes.comments) * root.part;
             height: whole.tall;
-            opacity: root.dims;
-            off: root.edits;
-            who(code) => { root.goes-person(code); }
+            for _ in ProfilePage.does-runs: PageDoes {
+                small: root.small;
+                shows: root.dims;
+                off: root.edits;
+            }
         }
 
         PageTools { z: 2; header: whole.head; visible: root.edits; }

@@ -7,13 +7,15 @@ import { OverBanner, OverBannerSays, PageFace, PressedWords } from "parts.slint"
 import { App, Body, Button, ButtonKind, CalmAroundPerson, Colours, Crop, Dashes, Dismiss, Fades, FadesIn, Field, FittedName, Icon, Icons, LongName, Motion, OpensAt, PageSizes, Popover, Press, Sizes, Space, TextStyle, Type, Words } from "@design";
 
 // A small light, drawn as a role's is.
-component AdminLight inherits Rectangle {
+component BadgeLight inherits Rectangle {
+    in property <string> text;
+    in property <image> sign;
+    in property <color> tone;
     private property <float> part: App.part;
-    private property <color> tone: Colours.page-admin;
     width: words.x + words.width + PageSizes.badge-side * root.part;
     height: Math.round(PageSizes.badge * root.part / 1phx) * 1phx;
     accessible-role: AccessibleRole.text;
-    accessible-label: @tr("Admin");
+    accessible-label: root.text;
     Rectangle {
         border-radius: Sizes.role-light-corner * root.part;
         background: root.tone.mix(Colours.neon-glass, Colours.neon-in-glass);
@@ -30,17 +32,21 @@ component AdminLight inherits Rectangle {
         border-width: Sizes.role-light-line * root.part;
         border-color: root.tone.mix(Colours.pure-white, Colours.neon-line);
     }
-    mark := Icon {
+    mark := Rectangle {
         x: PageSizes.badge-before * root.part;
         y: (parent.height - self.height) / 2;
-        shape: Icons.shield;
-        size: PageSizes.badge-mark * root.part;
-        line: Sizes.neon-mark-line;
-        color: Colours.glass(root.tone);
+        width: PageSizes.badge-mark * root.part;
+        height: self.width;
+        // Its light goes past it.
+        Image {
+            width: parent.width * (1 + 2 * Sizes.role-sign-past);
+            height: self.width;
+            source: root.sign;
+        }
     }
     words := Words {
         x: mark.x + mark.width + Space.small * root.part;
-        text: @tr("Admin");
+        text: root.text;
         style: Type.sized(Type.role-light, root.part);
     }
 }
@@ -543,12 +549,13 @@ export component PageHeader inherits Rectangle {
         }
     }
 
-    if ProfilePage.admin && !root.edits: FadesIn {
+    if (ProfilePage.admin || ProfilePage.founder) && !root.edits: FadesIn {
         x: parent.width - self.width - PageSizes.header-side * root.part;
         y: PageSizes.header-over * root.part;
-        width: badge.width;
-        height: badge.height;
-        badge := AdminLight { }
+        width: (ProfilePage.founder ? founder.width : 0px) + (ProfilePage.admin ? admin.width : 0px) + (ProfilePage.founder && ProfilePage.admin ? PageSizes.badge-gap * root.part : 0px);
+        height: admin.height;
+        founder := BadgeLight { x: 0; visible: ProfilePage.founder; text: @tr("Founder"); sign: @image-url("marks/founder.svg"); tone: Colours.does-founds; }
+        admin := BadgeLight { x: parent.width - self.width; visible: ProfilePage.admin; text: @tr("Admin"); sign: @image-url("marks/admin.svg"); tone: Colours.page-admin; }
     }
     if root.edits: FadesIn {
         takes: Motion.arrive;

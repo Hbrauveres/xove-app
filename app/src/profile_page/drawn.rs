@@ -1,7 +1,7 @@
 //! The page as it's really drawn, beside its design: each state, and each movement on its way. It needs a screen, so it
 //! only runs by hand. `XOVE_PICTURES` is where they go, `XOVE_FACES` has the design's own pictures.
 use super::{
-    staged::{DAVI, LEO, ME, NINA, Stage, comments, mine, outside, seated},
+    staged::{DAVI, LEO, ME, NINA, Stage, comments, every_one, mine, outside, seated},
     *,
 };
 use crate::{
@@ -226,10 +226,11 @@ impl Drawn {
                 && page.get_whole()
                 && page.get_comments_known()
                 && page.get_rooms_known()
+                && (page.get_does() || !page.get_may_do())
         })
         .await;
-        // Its wave, and the pictures in it.
-        wait(1400).await;
+        // Its wave, the pictures in it, and what lights up in it.
+        wait(4200).await;
     }
 
     async fn editing(&self) {
@@ -288,6 +289,26 @@ impl Drawn {
                     page.get_accounts().row_count() == 0 && page.get_count() == 0
                 })
                 .await;
+            }
+            // Everything there is, earned.
+            "all" => {
+                stage.tells(&format!("GET /api/people/{LEO}/statistics"), every_one());
+                self.page(LEO).await;
+            }
+            // With nothing of it to show.
+            "none" => {
+                stage.tells(&format!("GET /api/people/{LEO}/statistics"), Answer::no(204));
+                self.page(LEO).await;
+            }
+            // What's said of one that's earned, one on its way and one that either happens or not.
+            "tip" | "tipway" | "tipno" => {
+                self.page(ME).await;
+                let what = match state {
+                    "tip" => "Night owl, 2 November 2026",
+                    "tipway" => "Well wisher, not yet: Comment on ten profiles",
+                    _ => "Trusted, not yet: Become a moderator",
+                };
+                self.points(what, [0.5, 0.5]);
             }
             "room" => {
                 stage.news(|now| *now = seated(now));
@@ -473,7 +494,7 @@ fn on_the_screen(test: impl AsyncFnOnce(Drawn) + 'static) {
 const LIVE: &str = "Live in Sofá, for 1 h 12 min. Go there";
 
 /// Those who nobody has read yet are first.
-const STATES: [&str; 29] = [
+const STATES: [&str; 34] = [
     "load",
     "nonet",
     "nocom",
@@ -482,6 +503,11 @@ const STATES: [&str; 29] = [
     "live",
     "nina",
     "blank",
+    "all",
+    "none",
+    "tip",
+    "tipway",
+    "tipno",
     "room",
     "write",
     "emoji",
@@ -533,7 +559,8 @@ fn pictures_of_each_state() {
 /// Where the page's pieces are at 1920 × 1080.
 const HEAD: [f32; 4] = [90.0, 30.0, 1100.0, 320.0];
 const LEFT: [f32; 4] = [90.0, 330.0, 380.0, 740.0];
-const TALK: [f32; 4] = [440.0, 330.0, 820.0, 620.0];
+const TALK: [f32; 4] = [1420.0, 330.0, 490.0, 740.0];
+const DID: [f32; 4] = [440.0, 330.0, 1000.0, 745.0];
 /// Start, a third, two thirds and the end of something that takes so long, and a little after.
 fn thirds(takes: u64) -> [u64; 5] {
     [0, takes / 3, takes * 2 / 3, takes, takes + 80]
@@ -581,6 +608,49 @@ fn pictures_of_each_movement() {
                 page.set_open(LEO.into());
                 page.invoke_comes(LEO.into());
             });
+        }
+        // The whole of it, from when it comes: off, then the lights one by one, then what's on its way.
+        if named("M7") {
+            for (who, step) in [(ME, "1-mine"), (LEO, "2-theirs")] {
+                drawn.again().await;
+                stage.opens(who);
+                so("all of it", || page.get_whole() && page.get_does()).await;
+                let from = Instant::now();
+                for after in [0, 150, 330, 520, 700, 900, 1100, 1350, 1600, 1900, 2300, 3200] {
+                    wait(u64::saturating_sub(after, from.elapsed().as_millis() as u64)).await;
+                    let now = from.elapsed().as_millis();
+                    drawn.save(&format!("move-M7-{step}-{now:04}"), DID);
+                }
+            }
+        }
+        // One light on its way, by a held clock: the third.
+        if named("M7b") {
+            drawn.again().await;
+            stage.opens(ME);
+            so("all of it", || page.get_whole() && page.get_does()).await;
+            let moments = [0, 560, 720, 760, 800, 870, 930, 980, 1100, 1300];
+            drawn.film("M7b", "1", &moments, [450.0, 500.0, 560.0, 190.0], || {});
+        }
+        if named("M8") {
+            drawn.again().await;
+            drawn.page(ME).await;
+            let around = [450.0, 330.0, 620.0, 360.0];
+            drawn.film("M8", "1-points", &[0, 47, 93, 140, 200], around, || {
+                drawn.points("Night owl, 2 November 2026", [0.5, 0.5]);
+            });
+            drawn.film("M8", "2-leaves", &[0, 47, 93, 140, 200], around, || drawn.away());
+        }
+        // The last room in common ends while I look: the comments come beside the accounts.
+        if named("M9") {
+            drawn.again().await;
+            drawn.page(LEO).await;
+            stage.tells(&format!("GET /api/people/{LEO}/statistics"), Answer::no(204));
+            // Held from the moment it's known.
+            let gone = || {
+                page.set_does(false);
+                page.set_may_do(false);
+            };
+            drawn.film("M9", "1", &thirds(200), ALL, gone);
         }
         if named("M6") {
             stage.opens(DAVI);
@@ -888,6 +958,16 @@ fn how_evenly_it_moves() {
             counted("mine, at rest", 3000).await;
             stage.opens(LEO);
             counted("opens another", 1300).await;
+            stage.opens(ME);
+            counted("mine lights up", 3500).await;
+            counted("it's all lit, at rest", 2000).await;
+            stage.tells(&format!("GET /api/people/{LEO}/statistics"), every_one());
+            stage.opens(LEO);
+            counted("all 24 light up", 3500).await;
+            counted("all 24 lit, at rest", 2000).await;
+            drawn.points("Night owl, 2 January 2027", [0.5, 0.5]);
+            counted("one is pointed at", 400).await;
+            drawn.away();
             page.invoke_write();
             counted("the box opens", 400).await;
             page.invoke_shut();

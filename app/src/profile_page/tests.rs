@@ -1,6 +1,6 @@
 //! What the page does with the API's answers and with what's pressed.
 use super::{
-    staged::{DAVI, LEO, ME, NINA, Stage, comments, on_leos, on_mine, outside, own, seated},
+    staged::{DAVI, LEO, ME, NINA, Stage, comments, did, on_leos, on_mine, outside, own, said, seated},
     *,
 };
 use crate::{
@@ -787,5 +787,99 @@ pub fn the_name_never_touches_the_top_of_the_banner() {
             page.invoke_stop();
             pause().await;
         }
+    });
+}
+
+/// Whether something with this name is on the page.
+fn is_there(window: &AppWindow, name: &str) -> bool {
+    ElementHandle::find_by_accessible_label(window, name)
+        .next()
+        .is_some()
+}
+
+/// Where the comments start, across.
+fn comments_at(window: &AppWindow) -> f32 {
+    let title = ElementHandle::find_by_accessible_label(window, "Comments").next();
+    title.expect("the comments").absolute_position().x
+}
+
+pub fn what_they_did_is_between_the_accounts_and_the_comments() {
+    run(async {
+        let stage = stage();
+        let (window, page) = (&stage.window, stage.page());
+        here(&stage, LEO).await;
+        until("what he did", || page.get_does()).await;
+        pause().await;
+        for name in [
+            "Streamed for friends: 231 h",
+            "Watched: 96 h",
+            "Streams: 164",
+            "Messages: 870",
+            "11 of 24",
+            "First stream, 4 September 2026",
+            "Night owl, not yet: Stream past 3 in the morning, five times",
+            "Chatterbox, 870 of 1,000",
+            "Regular, 26 of 30",
+            "Founder",
+        ] {
+            assert!(is_there(window, name), "{name}");
+        }
+        assert!(!is_there(window, "Admin"));
+        let numbers = ElementHandle::find_by_accessible_label(window, "Statistics").next();
+        assert!(comments_at(window) > numbers.unwrap().absolute_position().x + 300.0);
+        // It's all asked again once someone came or went, and what's earned now lights where it is.
+        let before = page.get_achievements().row_data(15).unwrap();
+        let mut earned = vec![("FIRST_STREAM", "2026-09-04")];
+        earned.push(("EARLY_BIRD", "2027-01-02"));
+        stage.tells(
+            &format!("GET /api/people/{LEO}/statistics"),
+            said([3600, 120, 1, 0], &earned, &[]),
+        );
+        stage.news(|now| now.members_news += 1);
+        until("the new ones", || page.get_earned() == 2).await;
+        assert_eq!(page.get_watched().unit, "min");
+        let after = page.get_achievements();
+        let after: Vec<_> = after.iter().collect();
+        assert_eq!(after[15].name, before.name, "nothing moved");
+        assert!(page.get_closest().row_count() == 0);
+    });
+}
+
+pub fn with_nothing_to_show_the_page_is_as_it_was_and_says_nothing() {
+    run(async {
+        let stage = stage();
+        let (window, page) = (&stage.window, stage.page());
+        let what = format!("GET /api/people/{LEO}/statistics");
+        // No room in common, which the API doesn't say; one that failed; and one that doesn't know the question.
+        for status in [204, 500, 404] {
+            stage.tells(&what, Answer::no(status));
+            here(&stage, LEO).await;
+            until("the answer", || !page.get_may_do()).await;
+            let beside = page.get_accounts().row_count();
+            assert!(beside > 0 && !page.get_does());
+            until("no panel", || {
+                !is_there(window, "Statistics") && !is_there(window, "Achievements")
+            })
+            .await;
+            until("the comments are beside them", || comments_at(window) < 520.0).await;
+            stage.tells(&what, did(LEO));
+            page.invoke_try_again();
+            until("what he did", || page.get_does()).await;
+            until("the comments make room", || comments_at(window) > 700.0).await;
+            stage.opens(NINA);
+            until("Nina", || page.get_name() == "Nina" && page.get_does()).await;
+        }
+        // Only this page's is there, and not the last one's too.
+        let runs = page.get_does_runs();
+        here(&stage, LEO).await;
+        until("what he did", || page.get_does()).await;
+        assert_eq!(runs.row_count(), 1);
+        // The last room we shared has ended while I look.
+        here(&stage, LEO).await;
+        until("what he did", || page.get_does()).await;
+        stage.tells(&what, Answer::no(204));
+        stage.news(|now| now.members_news += 1);
+        until("nothing of it", || !page.get_does()).await;
+        until("the comments are beside them", || comments_at(window) < 520.0).await;
     });
 }

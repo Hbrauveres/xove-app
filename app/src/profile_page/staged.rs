@@ -115,7 +115,7 @@ fn profile(code: &str, pictures: bool) -> Value {
     let has_image = code == ME && pictures;
     json!({
         "code": code, "name": name_of(code), "previousNames": before, "about": if about.is_empty() { Value::Null } else { json!(about) },
-        "accounts": accounts, "picture": picture(code, pictures), "joined": joined, "admin": code == ME,
+        "accounts": accounts, "picture": picture(code, pictures), "joined": joined, "admin": code == ME, "founder": code == ME || code == LEO,
         "banner": if has_image { json!("/api/people/HUG05R2W/banner?v=1") } else { Value::Null },
         "bannerColours": { "type": "spots", "colours": dots },
         "bannerShows": if has_image { "image" } else { "colours" }, "bannerPixels": false,
@@ -162,6 +162,9 @@ fn as_it_begins(pictures: bool) -> HashMap<String, Answer> {
             ),
         ]);
     }
+    for code in [ME, LEO, NINA] {
+        says.insert(format!("GET /api/people/{code}/statistics"), did(code));
+    }
     for code in [LEO, NINA, GIL, RAFA, DAVI] {
         let what = format!("GET /api/people/{code}");
         says.insert(what.clone(), Answer::ok(profile(code, pictures).to_string()));
@@ -175,6 +178,120 @@ fn as_it_begins(pictures: bool) -> HashMap<String, Answer> {
         }
     }
     says
+}
+
+/// What an achievement counts to, in the API's order.
+const GOALS: [(&str, u64); 24] = [
+    ("FIRST_STREAM", 1),
+    ("HUNDRED_HOURS", 360_000),
+    ("NIGHT_OWL", 5),
+    ("FULL_HOUSE", 1),
+    ("ROOM_BUILDER", 1),
+    ("CHATTERBOX", 1000),
+    ("FOUNDER", 1),
+    ("MULTI_VIEWER", 3600),
+    ("FRONT_ROW", 900_000),
+    ("FACE_TO_FACE", 1),
+    ("MARATHON", 21_600),
+    ("DOUBLE_FEATURE", 1),
+    ("MOVIE_NIGHT", 10_800),
+    ("BIG_SCREEN", 36_000),
+    ("SIDE_BY_SIDE", 1),
+    ("EARLY_BIRD", 10),
+    ("HOST", 10),
+    ("REGULAR", 30),
+    ("TRUSTED", 1),
+    ("NEIGHBOUR", 5),
+    ("GOOD_ANSWER", 100),
+    ("CROWD_PLEASER", 10),
+    ("ON_THE_AIR", 36_000),
+    ("WELL_WISHER", 10),
+];
+
+/// The four numbers, what was earned and its day, and what's on its way.
+pub fn said(numbers: [u64; 4], earned: &[(&str, &str)], on_the_way: &[(&str, u64)]) -> Answer {
+    let all = GOALS.iter().map(|(what, goal)| {
+        let day = earned.iter().find(|(one, _)| one == what).map(|(_, day)| day);
+        let have = on_the_way.iter().find(|(one, _)| one == what);
+        let have = have.map_or(if day.is_some() { *goal } else { 0 }, |(_, have)| *have);
+        let mut one = json!({ "what": what, "goal": goal, "have": have });
+        if let Some(day) = day {
+            one["earnedAt"] = json!(format!("{day}T12:00:00Z"));
+        }
+        one
+    });
+    let [streamed, watched, streams, messages] = numbers;
+    let said = json!({
+        "streamedSeconds": streamed, "watchedSeconds": watched, "streams": streams, "messages": messages,
+        "achievements": Value::from_iter(all),
+    });
+    Answer::ok(said.to_string())
+}
+
+/// All of them, earned.
+pub fn every_one() -> Answer {
+    let all: Vec<_> = GOALS.iter().map(|(what, _)| (*what, "2027-01-02")).collect();
+    said([461_000, 771_300, 96, 3400], &all, &[])
+}
+
+pub fn did(code: &str) -> Answer {
+    const HOUR: u64 = 3600;
+    match code {
+        ME => said(
+            [128 * HOUR, 214 * HOUR, 96, 3400],
+            &[
+                ("FIRST_STREAM", "2026-10-12"),
+                ("HUNDRED_HOURS", "2026-12-09"),
+                ("NIGHT_OWL", "2026-11-02"),
+                ("FULL_HOUSE", "2026-11-20"),
+                ("ROOM_BUILDER", "2026-10-12"),
+                ("CHATTERBOX", "2026-11-15"),
+                ("FOUNDER", "2026-10-12"),
+            ],
+            &[
+                ("MULTI_VIEWER", 42 * 60),
+                ("FRONT_ROW", 214 * HOUR),
+                ("MOVIE_NIGHT", 2 * HOUR),
+                ("EARLY_BIRD", 4),
+                ("HOST", 6),
+                ("REGULAR", 22),
+                ("NEIGHBOUR", 3),
+                ("GOOD_ANSWER", 61),
+                ("CROWD_PLEASER", 4),
+                ("ON_THE_AIR", 7 * HOUR),
+                ("WELL_WISHER", 3),
+                ("BIG_SCREEN", 5 * HOUR),
+            ],
+        ),
+        LEO => said(
+            [231 * HOUR, 96 * HOUR, 164, 870],
+            &[
+                ("FIRST_STREAM", "2026-09-04"),
+                ("FACE_TO_FACE", "2026-09-04"),
+                ("MARATHON", "2026-09-19"),
+                ("FULL_HOUSE", "2026-10-03"),
+                ("ROOM_BUILDER", "2026-09-05"),
+                ("TRUSTED", "2026-10-14"),
+                ("FOUNDER", "2026-09-03"),
+                ("HUNDRED_HOURS", "2026-10-30"),
+                ("DOUBLE_FEATURE", "2026-09-11"),
+                ("CROWD_PLEASER", "2026-12-01"),
+                ("ON_THE_AIR", "2026-09-20"),
+            ],
+            &[
+                ("MULTI_VIEWER", 20 * 60),
+                ("NIGHT_OWL", 4),
+                ("CHATTERBOX", 870),
+                ("REGULAR", 26),
+                ("FRONT_ROW", 96 * HOUR),
+            ],
+        ),
+        _ => said(
+            [0, 6 * HOUR, 0, 35],
+            &[("SIDE_BY_SIDE", "2026-12-29")],
+            &[("FRONT_ROW", 6 * HOUR), ("CHATTERBOX", 35)],
+        ),
+    }
 }
 
 /// My own, changed.

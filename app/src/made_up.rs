@@ -226,6 +226,8 @@ with_the_window_alive! {
     live_is_only_from_my_rooms_and_goes_there in profile_page::tests;
     the_keyboard_comes_to_everything_on_a_page in profile_page::tests;
     the_name_never_touches_the_top_of_the_banner in profile_page::tests;
+    what_they_did_is_between_the_accounts_and_the_comments in profile_page::tests;
+    with_nothing_to_show_the_page_is_as_it_was_and_says_nothing in profile_page::tests;
     lives_card_has_the_streams_colours_and_since_when_from_outside in profile_page::tests;
     an_admin_acts_on_a_whole_room_and_a_no_is_said in admin::tests;
     home_asks_for_its_pictures_only_while_its_seen in stills::tests;
