@@ -12,10 +12,11 @@ use crate::{
 use base64::{Engine, prelude::BASE64_URL_SAFE_NO_PAD};
 use eventsource_stream::Eventsource;
 use futures_util::StreamExt;
+use jiff::Timestamp;
 use std::{collections::VecDeque, fmt, pin::pin, sync::Arc, time::Duration};
 use tokio::{
     sync::{mpsc, oneshot, watch},
-    time::{Instant, sleep_until},
+    time::{Instant, sleep, sleep_until},
 };
 
 /// The API says something at least every 25 seconds: two missed and the connection is dead.
@@ -390,6 +391,14 @@ fn starting<S: Server>(server: S, chance: Chance, away: bool) -> (Core, impl Fut
 }
 
 /// Nobody else's, ever: 22 letters, digits, `-` and `_`.
+/// How long until then, by this PC's clock, which may be put right meanwhile: it's looked at again after a minute.
+fn until_or_soon(then: Timestamp) -> Duration {
+    let left = then.duration_since(Timestamp::now());
+    Duration::try_from(left)
+        .unwrap_or_default()
+        .min(Duration::from_secs(60))
+}
+
 fn random_word() -> String {
     let mut random = [0; 16];
     getrandom::fill(&mut random).expect("Windows gives random numbers");
@@ -687,6 +696,7 @@ impl<S: Server> Follower<S> {
         let mut ask_again = None;
         loop {
             let doubted = self.settles.filter(|_| self.doubt.is_some());
+            let ends = self.now.next_end().map(until_or_soon);
             tokio::select! {
                 message = messages.next() => {
                     let Some(Ok(message)) = message else {
@@ -734,6 +744,9 @@ impl<S: Server> Follower<S> {
                 }
                 () = sleep_until(ask_again.unwrap_or_else(Instant::now)), if ask_again.is_some() => {
                     ask_again = None;
+                }
+                () = sleep(ends.unwrap_or_default()), if ends.is_some() => {
+                    self.change(|now| now.end_what_is_over(Timestamp::now()));
                 }
                 () = sleep_until(doubted.unwrap_or_else(Instant::now)), if doubted.is_some() => {
                     self.believe();
@@ -1120,14 +1133,32 @@ impl<S: Server> Follower<S> {
         }
         self.seen = self.seen.max(self.moved.unwrap_or_default());
         let gone = match &event {
-            Event::RoomGone(room) => Some(room.clone()),
+            Event::RoomGone { code, .. } => Some(code.clone()),
             _ => None,
+        };
+        let put_out = match &event {
+            Event::Seat {
+                room, disconnected, ..
+            } => *disconnected && [&was.at, &was.wants].iter().all(|is| is.as_ref() == Some(room)),
+            _ => false,
         };
         self.doubt = self.doubt.take().map(|doubt| doubt.after(event.clone()));
         let mut now = was.clone().after(event);
         if old {
             (now.at, now.seat, now.room) = (was.at, was.seat, was.room);
             self.change(|then| *then = now);
+            return;
+        }
+        if put_out {
+            // Somebody chose it, so this doesn't go in again by itself.
+            self.change(|then| *then = now);
+            self.step_back();
+            return;
+        }
+        if now.wants.as_ref().is_some_and(|room| now.is_closed(room)) && now.at != now.wants {
+            // It closed: there's nothing to ask for, also once it's open again.
+            self.change(|then| *then = now);
+            self.step_back();
             return;
         }
         if let Some(room) = gone {
@@ -1463,6 +1494,9 @@ impl<S: Server> Follower<S> {
     }
 
     fn choose(&mut self, room: Code) {
+        if self.now.is_closed(&room) {
+            return;
+        }
         // As its page shows it, whatever the news is about to say.
         let there = self.now.at.as_ref() == Some(&room) && self.now.leaving.as_ref() != Some(&room);
         // Another Xovê of mine may be going into it, unheard of yet, and this is the newer choice. The API orders the two
@@ -2544,6 +2578,136 @@ pub(crate) mod tests {
     }
 
     #[tokio::test(start_paused = true)]
+    async fn put_out_of_the_room_by_someone_it_doesnt_go_in_again_by_itself() {
+        let api = MadeUp::new();
+        let (core, line) = on_the_sofa(&api).await;
+        let before = core.now().borrow().stay.clone();
+        seat(&line, SOFA, r#""status":"out","moved":9,"disconnected":true"#);
+        pass(1).await;
+        // The full picture comes right after.
+        in_room(&line, 0, None, r#""status":"out""#);
+        pass(30).await;
+        let now = core.now().borrow().clone();
+        assert_eq!((&now.wants, &now.at), (&None, &None));
+        assert_eq!(api.asked("enter").len(), 1);
+        assert!(matches!(&now.told[..], [(_, Tell::Disconnected { room, by_admin: false })] if room == SOFA));
+        assert_ne!(now.stay, before, "nothing pressed in it counts any more");
+        // I may come back.
+        api.will_seat(Ok(Seat::In));
+        core.enter(SOFA.into());
+        pass(1).await;
+        assert_eq!(core.now().borrow().seated_in().map(String::as_str), Some(SOFA));
+    }
+
+    fn restricted(line: &Line, kind: &str, until: Option<Timestamp>) {
+        let until = until.map_or("null".into(), |until| format!("\"{until}\""));
+        let restriction = format!(r#"{{"kind":"{kind}","until":{until},"reason":"A film"}}"#);
+        let room = format!(r#"{{"code":"SOFA","name":"Sofa","picture":null,"restriction":{restriction}}}"#);
+        say(line, "room.updated", &format!(r#"{{"room":{room}}}"#));
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn a_room_that_closes_puts_me_out_and_isnt_asked_for_until_its_open() {
+        let api = MadeUp::new();
+        let (core, line) = on_the_sofa(&api).await;
+        restricted(&line, "closed", None);
+        seat(
+            &line,
+            SOFA,
+            r#""status":"out","moved":9,"disconnected":true,"byAdmin":true"#,
+        );
+        pass(30).await;
+        let now = core.now().borrow().clone();
+        assert_eq!((&now.wants, &now.at), (&None, &None));
+        assert!(
+            matches!(&now.told[..], [(_, Tell::Restricted { room, .. })] if room == SOFA),
+            "told once, and not as if it were only me: {:?}",
+            now.told
+        );
+        core.enter(SOFA.into());
+        pass(1).await;
+        assert_eq!(
+            (core.now().borrow().wants.clone(), api.asked("enter").len()),
+            (None, 1)
+        );
+        // Open again, nothing goes in by itself.
+        let room = r#"{"room":{"code":"SOFA","name":"Sofa","picture":null}}"#;
+        say(&line, "room.updated", room);
+        pass(30).await;
+        assert!(matches!(
+            core.now().borrow().told.last(),
+            Some((_, Tell::Lifted { .. }))
+        ));
+        assert_eq!(api.asked("enter").len(), 1);
+        api.will_seat(Ok(Seat::In));
+        core.enter(SOFA.into());
+        pass(1).await;
+        assert_eq!(core.now().borrow().seated_in().map(String::as_str), Some(SOFA));
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn closed_while_nothing_was_heard_its_not_asked_for_again() {
+        let api = MadeUp::new();
+        let (core, line) = on_the_sofa(&api).await;
+        restricted(&line, "closed", None);
+        in_room(&line, 0, None, r#""status":"out""#);
+        restricted(&line, "closed", None);
+        pass(30).await;
+        assert_eq!(core.now().borrow().wants, None);
+        assert_eq!(api.asked("enter").len(), 1);
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn a_restriction_thats_over_by_this_pcs_clock_is_over_and_told_once() {
+        let api = MadeUp::new();
+        let (core, line) = on_the_sofa(&api).await;
+        let hour = jiff::SignedDuration::from_hours(1);
+        restricted(&line, "sharing", Some(Timestamp::now() + hour));
+        pass(1).await;
+        assert!(core.now().borrow().no_sharing().is_some());
+        restricted(&line, "sharing", Some(Timestamp::now() - hour));
+        pass(1).await;
+        assert!(core.now().borrow().no_sharing().is_none());
+        // And the API's own word of it, later.
+        let room = r#"{"room":{"code":"SOFA","name":"Sofa","picture":null}}"#;
+        say(&line, "room.updated", room);
+        pass(1).await;
+        let now = core.now().borrow().clone();
+        let lifted = now
+            .told
+            .iter()
+            .filter(|(_, what)| matches!(what, Tell::Lifted { .. }));
+        assert_eq!(lifted.count(), 1);
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn a_time_out_thats_over_by_this_pcs_clock_is_over() {
+        let api = MadeUp::new();
+        let (core, line) = on_the_sofa(&api).await;
+        let times_out = |until: Timestamp| {
+            let data = format!(r#"{{"room":"SOFA","until":"{until}","reason":null}}"#);
+            say(&line, "time-out.updated", &data);
+        };
+        let hour = jiff::SignedDuration::from_hours(1);
+        times_out(Timestamp::now() + hour);
+        pass(1).await;
+        assert!(core.now().borrow().timed_out().is_some());
+        // A change of it, and the clock is past it.
+        times_out(Timestamp::now() - hour);
+        pass(1).await;
+        assert!(core.now().borrow().timed_out().is_none());
+        // And the API's word ends one before its time.
+        times_out(Timestamp::now() + hour);
+        say(
+            &line,
+            "time-out.updated",
+            r#"{"room":"SOFA","until":null,"reason":null}"#,
+        );
+        pass(1).await;
+        assert!(core.now().borrow().timed_out().is_none());
+    }
+
+    #[tokio::test(start_paused = true)]
     async fn a_room_that_is_gone_is_not_asked_for_again() {
         let api = MadeUp::new();
         let (core, line) = on_the_sofa(&api).await;
@@ -2558,6 +2722,7 @@ pub(crate) mod tests {
         let whole = Snapshot {
             me: now.me.clone().unwrap(),
             rooms: Some(vec![]),
+            bans: vec![],
             inside: None,
             moved: None,
             by: None,
@@ -2566,6 +2731,7 @@ pub(crate) mod tests {
         let not_a_member = Snapshot {
             me: whole.me.clone(),
             rooms: None,
+            bans: vec![],
             inside: None,
             moved: None,
             by: None,

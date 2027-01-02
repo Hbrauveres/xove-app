@@ -133,15 +133,7 @@ impl Api {
             return Err(Problem::NotReached);
         }
         let call = self.request(Method::GET, path)?.timeout(patience);
-        let mut answer = answered(call.send().await).await?;
-        let mut whole = Vec::new();
-        while let Some(part) = answer.chunk().await.map_err(|_| Problem::NotReached)? {
-            if whole.len() + part.len() > largest {
-                return Err(Problem::NotReached);
-            }
-            whole.extend_from_slice(&part);
-        }
-        Ok(whole.into())
+        whole(answered(call.send().await).await?, largest).await
     }
 
     /// The way into a room's video, for the next two minutes. Only for someone with a seat in it.
@@ -423,8 +415,20 @@ pub(crate) async fn answered(answer: reqwest::Result<Response>) -> Result<Respon
     }
 }
 
+/// What came, when it's no more than `largest`.
+pub(crate) async fn whole(mut answer: Response, largest: usize) -> Result<Bytes, Problem> {
+    let mut whole = Vec::new();
+    while let Some(part) = answer.chunk().await.map_err(|_| Problem::NotReached)? {
+        if whole.len() + part.len() > largest {
+            return Err(Problem::NotReached);
+        }
+        whole.extend_from_slice(&part);
+    }
+    Ok(whole.into())
+}
+
 /// `Retry-After`, in seconds: the API never says it as a date.
-fn how_long(answer: &Response) -> Option<Duration> {
+pub(crate) fn how_long(answer: &Response) -> Option<Duration> {
     let said = answer.headers().get("Retry-After")?.to_str().ok()?;
     said.trim().parse().ok().map(Duration::from_secs)
 }

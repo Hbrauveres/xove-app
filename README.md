@@ -62,9 +62,24 @@ Someone new asks to join, with a message or none, and waits for an admin's answe
 
 `app/src/room_settings.rs` makes a room, and has what its Owner changes: the picture, the name and the description, who can ask to join, and its people. It asks the API away from the window and says a no where it was asked, or in a toast. What someone else changes meanwhile shows, except over what's being written. `room_picture.rs` is the square a room's picture is placed in; `placing.rs` is what it shares with my own picture and banner. `rows.rs` keeps a list on the screen as the news say, touching only what changed.
 
+`app/src/admin.rs` is the page of Xovê's admins, with every room: whose it is, how many people and streams are in it and never who, and what it's kept from. A whole room is restricted, emptied, given to someone else or deleted from there (`core/src/admin.rs`). The list is read when the page opens, after everything that's done or refused, and every 30 seconds while it's looked at. The API says who is an admin; whoever stops being one is taken to Home, and what was read is forgotten.
+
 `app/src/invites.rs` is how its Owner and Moderators bring people in: an invite for one person, the room's own link, and who asks to join. `app/src/asks.rs` shows those who ask at any of my rooms on Home, with the answer right there. `app/src/earlier.rs` shows what happened in them, who was live and who joined: what it asks for, and when, is `core/src/earlier.rs`. It asks only while Home shows: the newest ones when it opens and after a change, at most once every 2 seconds, and older ones while it's scrolled. What was read stays until something newer comes. `app/src/gate.rs` is the other side: a code or a link shows its room first, on a card in Home's place, and then the person goes in, asks, or reads why it can't be used, in the API's own words. What the API says once, that someone asks or that I was answered, is `Now.told`. A code is only read here: what it opens is the API's answer.
+`app/src/moderate.rs` is how they keep it in order: a time-out, out of the room, or banned, from a person's menu or from a message of theirs, and the page with who is timed out or banned. `core/src/moderation.rs` has who may act on whom, the calls and the words for a time. What's offered follows my role and theirs, and the API has the last word: after every answer, a no included, the room is read again.
+
+- **A time-out counts down by this PC's clock** and ends by itself, mine too. The API says when one is given or ended early; of one that runs out it says nothing.
+- **Being timed out ends what goes out of this PC, and never starts anything.** My microphone, my camera and my share end, every press from before it is dead (`core/src/press.rs`), and nothing comes back by itself when it's over.
+- **Put out of a room, the app doesn't go back in by itself.** I see it from outside, and may.
+- **A ban from while Xovê was closed is told once,** when it opens: a card for each, one at a time. The API says each one again until it hears that it was shown.
+
+`app/src/restricted.rs` has the words of a whole room that Xovê restricts: no sharing, no new people, or closed. They come with the room itself (`MyRoom::restriction`), with until when and why, and everything that follows is asked of `Now`: whether I may share, whether anyone may be in it. It ends by this PC's clock too. A share or a wait that it ended needs a new press, and nobody is taken back into a room that opens again. Someone outside who uses its code, its link or an invite reads that it takes nobody, and until when, never why (`gate.rs`); the card asks again when that time comes and when the window is looked at again. Who restricted, gave away or deleted a room is only ever "a Xovê admin".
 
 Someone new can put an invite in their request for access. After their profile, the room it was for opens by itself.
+
+**The pictures of streams on Home** (`core/src/stills.rs`, `app/src/stills.rs`) are asked for only while Home is on the screen, each stream's at its own moment, and asking is what makes whoever shares send them. Closed, hidden or in the taskbar, the API is told, and they're forgotten. They're only ever in memory. A stream without one shows its cover, read from outside when its room's `version` changes, at most once every 5 seconds.
+
+- **Whoever shares makes them** (`app/src/sharing/sharer.rs`, `still.rs`): from the picture that's being sent, made small on the graphics card, and only after the API says that someone looks. It never starts a share nor a look at the screen. At most 640 px and 200 KB.
+- **"Home preview" off** (`app/src/sharing/preview.rs`), none is made. The API is told with each stream, also when it's registered again because the API started again, which would otherwise show it.
 
 Choosing a room shows its page without going in; "Join room" there does. Home, or another room, shows over the room I'm in, and doesn't leave it.
 
@@ -187,7 +202,7 @@ The window's × leaves Xovê in Windows' tray. What the icon says, what closing 
 - **Closing the window when I only watch leaves the room,** and the seat is free at once. With my microphone, my camera or my screen on, I stay. The seat is also free when my last share ends while the window is closed. Windows says each once, and every time while I share (`closing`).
 - **What's important is what changes what I may do in a room:** for now a new role. `Notice` is the one place to add to.
 - **Exit ends everything,** and takes the icon away. Without an icon, as when Windows gives none, the × exits too.
-- **"This computer", in Settings (`app/ui/my-settings.slint`), has two choices.** "Start with Windows" is Windows' own list of what it starts, read again each time the page opens, so it says what's true also when it was turned off in Windows. It starts with `--tray`, which opens no window and isn't a visit: after 3 days without one, Xovê asks who's there before it goes on. "Close to tray" is in `tray.json`, beside what Windows has said already.
+- **"This computer", in Settings (`app/ui/my-settings.slint`), has two choices.** "Start with Windows" is Windows' own list of what it starts, read again each time the page opens, so it says what's true also when it was turned off in Windows. It starts with `--tray`, which opens no window and isn't a visit: after 3 days without one, Xovê asks who's there before it goes on. "Close to tray" is in `tray.json`, beside what Windows has said already. Once Xovê crashed, a third row is there, ["Crash logs"](#when-it-crashes).
 - **What Windows says comes from the icon,** with a title, a line and a picture. `Icon::says` is its only way out. Buttons in it, and Xovê's own name and sign over it, need a program that's installed.
 - **Out of sight, it also says what happens in my rooms:** someone is live, a seat is mine, someone asks to join, my request was accepted. `core/src/notify.rs` decides what is said, its words, what a press does and until when it's true; `app/src/tray/notify.rs` finds the picture and carries it out. The same person live again within 10 minutes isn't said. What's no longer true is taken away, and a press on it only opens Xovê.
 - **A press on one does what the same press in the window would,** and never turns on my microphone, my camera or a share: `no_door_from_outside_starts_a_share` tries each. Windows doesn't say which one was pressed, so it's taken as the last.
@@ -202,7 +217,7 @@ A card that was reset can be away for a moment, and what draws the window is cho
 
 A program that crashed can't do any of that, so a second, hidden copy of Xovê waits for the first one to end (`app/src/watch.rs`). It takes about 4 MB and no processor. When Xovê ended by an error, that copy becomes the new Xovê. It has heard which room I was in, or was on the way back to, whether I was sharing and whether a card drew the window, and keeps that only in its memory. Closing Xovê, or ending it from the Task Manager, brings nothing back, not even when it crashes while it closes.
 
-Each crash is written on the PC, in `crash.txt`, and sent to nobody (`app/src/crash.rs`): the time, the error, and where in the code. The last 20 are kept. That it crashed, with what's known of why, is in [the log](#the-log) too. An error in any thread ends the program, so there's never a window that looks alive and isn't.
+Each crash is written on the PC, in `crash.txt`, and sent to nobody (`app/src/crash.rs`): the time, the error, and where in the code. The last 20 are kept. In Settings, under "This computer", "Crash logs" says when the last one was, copies it with what the log says around it, and opens the folder. The row is there only once there was a crash. What's copied, there and on the crash screen, has no name, message or window's title: of an error, only the words of `Why` are in it (`to_hand_over`). The file keeps the error's own text. That it crashed, with what's known of why, is in [the log](#the-log) too. An error in any thread ends the program, so there's never a window that looks alive and isn't.
 
 ## The log
 
@@ -218,7 +233,7 @@ What Xovê did is written on the PC, for whoever helps with a problem, in `%LOCA
 - **An error's text is never kept.** Windows, the video server and the API can put anything in theirs. `Why` looks in it for the words in its list, and for Windows' number for the error, and only those are written. A new error of ours goes in that list, and a test says when it's missing.
 - **It never grows.** Each part is two files of 64 KB at most, such as `xove.txt` and `xove.old.txt`: a full one takes the older one's place. Nothing that was written is written again, so a crash or a power cut can only break the last line, which is then left out. The last lines before a power cut may be missing.
 - **Nobody waits for it.** One thread writes (`app/src/log.rs`), and whoever says something only hands it over. Nothing is written for each picture: a share writes its first five seconds, then one every 30, and up to three more in between while it falls behind.
-- **`log::text` gives all of it in order.** The crash screen copies the part around the crash.
+- **`log::text` gives all of it in order.** The crash screen and "Crash logs", in Settings, copy the part around the crash.
 
 ## Run it
 

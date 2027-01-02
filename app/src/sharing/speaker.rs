@@ -215,7 +215,7 @@ impl<W: Way> Speaker<W> {
             .as_ref()
             .is_some_and(|now| Arc::ptr_eq(&now.room, &joined.room));
         let press = tie.press();
-        same && press.holds(&self.news.borrow().stay)
+        same && press.holds_for_a_voice(&self.news.borrow().stay)
             && press.is_for(joined.code.as_ref())
             && self.may_speak()
     }
@@ -223,7 +223,7 @@ impl<W: Way> Speaker<W> {
     async fn speak(&mut self, live: Option<Live<W>>, press: Press<Speaks>) -> Option<Live<W>> {
         if let Some(mut live) = self.follow(live, false).await {
             // It's on already: with another microphone, perhaps.
-            if press.holds(&self.news.borrow().stay) {
+            if press.holds_for_a_voice(&self.news.borrow().stay) {
                 live.tie.is_now(press);
             }
             return self.follow_the_microphone(live).await;

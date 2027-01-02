@@ -1,0 +1,267 @@
+//! Every room, for Xovê's admins: how many are in each and not who, and what's done to a whole one from outside (ADR-0164).
+//! The API has the last word on who is an admin. Why a room is restricted is for its members and for them: it's never logged.
+use crate::{
+    api::{Api, PATIENCE, Problem, answered, read},
+    moderation,
+    room::{Code, known},
+    rooms::{Face, letters},
+};
+use jiff::Timestamp;
+use reqwest::Method;
+use serde::{Deserialize, Serialize};
+use serde_json::json;
+use std::fmt;
+
+/// What a whole room is kept from.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Deserialize, Serialize)]
+#[serde(rename_all = "lowercase")]
+pub enum Kept {
+    Sharing,
+    /// Nobody new joins.
+    People,
+    Closed,
+    /// A newer API's. It can still be changed or lifted.
+    #[serde(other)]
+    Other,
+}
+
+impl Kept {
+    pub const ALL: [Self; 3] = [Self::Sharing, Self::People, Self::Closed];
+
+    pub fn name(self) -> &'static str {
+        match self {
+            Self::Sharing => "No sharing",
+            Self::People => "No new people",
+            Self::Closed => "Closed",
+            Self::Other => "Restricted",
+        }
+    }
+
+    /// Nobody new comes in, and nobody is invited.
+    pub fn keeps_people_out(self) -> bool {
+        matches!(self, Self::People | Self::Closed)
+    }
+}
+
+#[derive(Clone, PartialEq, Eq, Deserialize)]
+pub struct Restriction {
+    pub kind: Kept,
+    /// None until it's lifted.
+    #[serde(default)]
+    pub until: Option<Timestamp>,
+    #[serde(default)]
+    pub reason: Option<String>,
+}
+
+impl Restriction {
+    /// After what it's kept from: "until January 8 at 21:13". `ahead` is as [`moderation::until`]'s.
+    pub fn until(&self, now: Timestamp, ahead: i64) -> String {
+        match self.until {
+            Some(until) => format!("until {}", moderation::until(until, now, ahead)),
+            None => "until it's lifted".into(),
+        }
+    }
+
+    pub fn lasts(&self, now: Timestamp) -> bool {
+        self.until.is_none_or(|until| until > now)
+    }
+}
+
+impl fmt::Debug for Restriction {
+    fn fmt(&self, f: &mut fmt::Formatter) -> fmt::Result {
+        write!(f, "{:?} until {:?}", self.kind, self.until)
+    }
+}
+
+/// A room as an admin sees it, a member of it or not.
+#[derive(Clone, Debug, PartialEq, Eq, Deserialize)]
+pub struct AnyRoom {
+    pub code: Code,
+    pub name: String,
+    pub picture: Option<String>,
+    #[serde(default)]
+    pub owner: Option<Face>,
+    #[serde(default)]
+    pub people: u32,
+    #[serde(default)]
+    pub streams: u32,
+    pub created: Timestamp,
+    #[serde(default)]
+    pub restriction: Option<Restriction>,
+    /// Who would get it. None with nobody else in it.
+    #[serde(default)]
+    pub next: Option<Face>,
+}
+
+impl AnyRoom {
+    pub fn letters(&self) -> String {
+        letters(&self.name)
+    }
+
+    /// One that's over is no restriction any more, also before the list is read again.
+    pub fn restricted(&self, now: Timestamp) -> Option<&Restriction> {
+        self.restriction.as_ref().filter(|one| one.lasts(now))
+    }
+}
+
+#[derive(Deserialize)]
+struct Counted {
+    count: u32,
+}
+
+#[derive(Deserialize)]
+#[serde(transparent)]
+struct Rooms(#[serde(deserialize_with = "known")] Vec<AnyRoom>);
+
+impl Api {
+    /// The newest first, as the API has them.
+    pub async fn every_room(&self) -> Result<Vec<AnyRoom>, Problem> {
+        let call = self.request(Method::GET, "/api/admin/rooms")?.timeout(PATIENCE);
+        let Rooms(all) = read(answered(call.send().await).await?).await?;
+        Ok(all)
+    }
+
+    /// It replaces one that's there already. None is until it's lifted.
+    pub async fn restrict(
+        &self,
+        room: &str,
+        kind: Kept,
+        until: Option<Timestamp>,
+        reason: &str,
+    ) -> Result<(), Problem> {
+        let body = json!({ "kind": kind, "until": until, "reason": reason });
+        let path = format!("/api/admin/rooms/{room}/restriction");
+        let call = self.change(Method::PUT, &path, |call| call.json(&body));
+        call.await.map(drop)
+    }
+
+    pub async fn lift(&self, room: &str) -> Result<(), Problem> {
+        let path = format!("/api/admin/rooms/{room}/restriction");
+        self.change(Method::DELETE, &path, |call| call).await.map(drop)
+    }
+
+    /// Everyone's but my own. How many that was.
+    pub async fn stop_every_stream(&self, room: &str) -> Result<u32, Problem> {
+        self.counted(format!("/api/admin/rooms/{room}/streams/stop"))
+            .await
+    }
+
+    /// Everyone in it or waiting for a seat, but me. How many that was.
+    pub async fn disconnect_everyone(&self, room: &str) -> Result<u32, Problem> {
+        self.counted(format!("/api/admin/rooms/{room}/disconnect")).await
+    }
+
+    async fn counted(&self, path: String) -> Result<u32, Problem> {
+        let answer = self.change(Method::POST, &path, |call| call).await?;
+        read(answer).await.map(|Counted { count }| count)
+    }
+
+    /// To the one the list said. If that's someone else by now the API says no, and nothing changes.
+    pub async fn transfer(&self, room: &str, to: &str) -> Result<(), Problem> {
+        let path = format!("/api/admin/rooms/{room}/transfer");
+        let body = json!({ "to": to });
+        let call = self.change(Method::POST, &path, |call| call.json(&body));
+        call.await.map(drop)
+    }
+
+    /// As its owner would.
+    pub async fn delete_any_room(&self, room: &str) -> Result<(), Problem> {
+        let path = format!("/api/admin/rooms/{room}");
+        self.change(Method::DELETE, &path, |call| call).await.map(drop)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::api::tests::api;
+
+    const ROOMS: &str = r#"[
+        {"code":"SOFA0000","name":"Sofá","picture":"/api/admin/rooms/SOFA0000/picture?v=1",
+         "owner":{"code":"BIA","name":"Bia","picture":null},"people":7,"streams":4,"created":"2026-08-20T10:00:00Z",
+         "restriction":{"kind":"sharing","until":"2027-01-08T21:13:00Z","reason":"A film"},
+         "next":{"code":"LEO","name":"Leo","picture":null}},
+        {"code":"NEWER000","name":"Newer","picture":null,"owner":{"code":"BIA","name":"Bia","picture":null},
+         "created":"2026-08-19T10:00:00Z"}]"#;
+
+    #[tokio::test]
+    async fn every_room_comes_with_counts_and_without_who() {
+        let (api, asked) = api(vec![("200 OK", ROOMS)]).await;
+        let rooms = api.every_room().await.unwrap();
+        assert!(asked.await.unwrap()[0].starts_with("get /api/admin/rooms "));
+        let [sofa, newer] = &rooms[..] else {
+            panic!("{rooms:?}")
+        };
+        assert_eq!((sofa.people, sofa.streams), (7, 4));
+        assert_eq!(sofa.next.as_ref().unwrap().name, "Leo");
+        let restriction = sofa.restriction.as_ref().unwrap();
+        assert_eq!(
+            (restriction.kind, restriction.reason.as_deref()),
+            (Kept::Sharing, Some("A film"))
+        );
+        let said = format!("{rooms:?}");
+        assert!(!said.contains("A film"), "why is never in a log: {said}");
+        assert_eq!((newer.people, &newer.restriction, &newer.next), (0, &None, &None));
+    }
+
+    #[test]
+    fn a_restriction_thats_over_isnt_one() {
+        let mut room: AnyRoom = serde_json::from_str::<Vec<AnyRoom>>(ROOMS).unwrap().remove(0);
+        let at = |time: &str| time.parse::<Timestamp>().unwrap();
+        assert!(room.restricted(at("2027-01-08T21:12:59Z")).is_some());
+        assert!(room.restricted(at("2027-01-08T21:13:00Z")).is_none());
+        room.restriction.as_mut().unwrap().until = None;
+        assert!(room.restricted(at("2099-01-01T00:00:00Z")).is_some());
+    }
+
+    #[test]
+    fn a_kind_from_a_newer_api_is_still_a_restriction() {
+        let one: Restriction = serde_json::from_str(r#"{"kind":"quiet","until":null}"#).unwrap();
+        assert_eq!((one.kind, one.kind.name()), (Kept::Other, "Restricted"));
+    }
+
+    #[tokio::test]
+    async fn each_thing_an_admin_does_has_its_own_address() {
+        let no = ("409 Conflict", r#"{"detail":"Someone else would get it now."}"#);
+        let (api, asked) = api(vec![
+            ("204 No Content", ""),
+            ("204 No Content", ""),
+            ("204 No Content", ""),
+            ("200 OK", r#"{"count":4}"#),
+            ("200 OK", r#"{"count":0}"#),
+            no,
+            ("204 No Content", ""),
+        ])
+        .await;
+        let until = "2027-01-08T21:13:00Z".parse().unwrap();
+        api.restrict("SOFA", Kept::People, Some(until), "Why")
+            .await
+            .unwrap();
+        api.restrict("SOFA", Kept::Closed, None, "Why").await.unwrap();
+        api.lift("SOFA").await.unwrap();
+        assert_eq!(api.stop_every_stream("SOFA").await.unwrap(), 4);
+        assert_eq!(api.disconnect_everyone("SOFA").await.unwrap(), 0);
+        let refused = api.transfer("SOFA", "LEO").await.unwrap_err();
+        assert!(matches!(refused, Problem::Refused(why) if why == "Someone else would get it now."));
+        api.delete_any_room("SOFA").await.unwrap();
+        let asked = asked.await.unwrap();
+        for (asked, (line, body)) in asked.iter().zip([
+            (
+                "put /api/admin/rooms/sofa/restriction ",
+                r#"{"kind":"people","reason":"why","until":"2027-01-08t21:13:00z"}"#,
+            ),
+            (
+                "put /api/admin/rooms/sofa/restriction ",
+                r#"{"kind":"closed","reason":"why","until":null}"#,
+            ),
+            ("delete /api/admin/rooms/sofa/restriction ", ""),
+            ("post /api/admin/rooms/sofa/streams/stop ", ""),
+            ("post /api/admin/rooms/sofa/disconnect ", ""),
+            ("post /api/admin/rooms/sofa/transfer ", r#"{"to":"leo"}"#),
+            ("delete /api/admin/rooms/sofa ", ""),
+        ]) {
+            assert!(asked.starts_with(line), "{asked}");
+            assert_eq!(asked.split_once("\r\n\r\n").unwrap().1, body, "{line}");
+        }
+    }
+}
