@@ -105,7 +105,9 @@ impl Edit {
         let tidy = rules::tidy_about(about);
         let refused = self.refused_about.as_ref().filter(|(what, _)| *what == tidy);
         let wrong = rules::about(about).map(str::to_owned);
-        wrong.or_else(|| refused.map(|(_, why)| why.clone())).unwrap_or_default()
+        wrong
+            .or_else(|| refused.map(|(_, why)| why.clone()))
+            .unwrap_or_default()
     }
 }
 
@@ -136,7 +138,9 @@ impl Desk {
         let here = self.clone();
         page.on_set_account(move |network, handle, link| {
             here.changes_accounts(|all| {
-                let Some(network) = network_at(network) else { return };
+                let Some(network) = network_at(network) else {
+                    return;
+                };
                 let link = link.trim();
                 let new = Account {
                     network,
@@ -168,11 +172,13 @@ impl Desk {
         let here = self.clone();
         page.on_tool_cancel(move || here.ends_tool(false));
         let here = self.clone();
-        page.on_tool_removes(move || here.page(|_, page| match page.get_tool() {
-            PageTool::Picture => here.0.desk_of_images.take_away(),
-            PageTool::Banner => here.0.banners.take_away(),
-            PageTool::Nothing => {}
-        }));
+        page.on_tool_removes(move || {
+            here.page(|_, page| match page.get_tool() {
+                PageTool::Picture => here.0.desk_of_images.take_away(),
+                PageTool::Banner => here.0.banners.take_away(),
+                PageTool::Nothing => {}
+            })
+        });
     }
 
     fn edit(&self) {
@@ -265,7 +271,9 @@ impl Desk {
         let mut networks = Vec::new();
         self.page(|_, page| networks.extend(page.get_new_accounts().iter().map(|one| one.network)));
         let at = |index: i32| networks.get(usize::try_from(index).ok()?).copied();
-        let Some((from, to)) = at(from).zip(at(to)) else { return };
+        let Some((from, to)) = at(from).zip(at(to)) else {
+            return;
+        };
         self.changes_accounts(|all| {
             let at = |network: i32| all.iter().position(|one| place(one.network) == network);
             if let Some((from, to)) = at(from).zip(at(to)) {
@@ -341,18 +349,22 @@ impl Desk {
             page.set_tool(PageTool::Banner);
         });
         let shown = self.0.window.clone();
-        self.0.banners.start_on_page(&banner, &code, kept, was, move |image, pixels| {
-            if let Some(window) = shown.upgrade() {
-                let page = ProfilePage::get(&window);
-                page.set_new_banner(image);
-                page.set_new_pixels(pixels);
-            }
-        });
+        self.0
+            .banners
+            .start_on_page(&banner, &code, kept, was, move |image, pixels| {
+                if let Some(window) = shown.upgrade() {
+                    let page = ProfilePage::get(&window);
+                    page.set_new_banner(image);
+                    page.set_new_pixels(pixels);
+                }
+            });
     }
 
     /// The tool that's over the page closes. `keeps`: what was done there is part of what's saved later.
     fn ends_tool(&self, keeps: bool) {
-        let Some(window) = self.0.window.upgrade() else { return };
+        let Some(window) = self.0.window.upgrade() else {
+            return;
+        };
         let page = ProfilePage::get(&window);
         let tool = page.get_tool();
         if let Some(edit) = self.0.edit.borrow_mut().as_mut() {
@@ -364,7 +376,10 @@ impl Desk {
                         let taken_away = desk.is_taken_away();
                         let open = desk.kept().filter(Open::changed);
                         edit.face = match &open {
-                            Some(open) => open.cut().map(Image::from_rgba8_premultiplied).unwrap_or_default(),
+                            Some(open) => open
+                                .cut()
+                                .map(Image::from_rgba8_premultiplied)
+                                .unwrap_or_default(),
                             None if taken_away => Image::default(),
                             None => page.get_picture(),
                         };
@@ -398,7 +413,10 @@ impl Desk {
         let Some((had, changes)) = what else { return };
         self.draw_edit();
         let (api, sent) = (self.0.api.clone(), changes.clone());
-        let saving = self.0.work.spawn(async move { api.save_whole(&had, &sent).await });
+        let saving = self
+            .0
+            .work
+            .spawn(async move { api.save_whole(&had, &sent).await });
         let here = self.clone();
         let answer = async move {
             let lost = || Err(NotSaved::from(Problem::NotReached));

@@ -12,7 +12,8 @@ use xove_core::{
     profile::{Kind, Look, Shows},
 };
 use xove_design::{
-    Hsv, MOST, Palette, Picture, Random, Spot, banner_squares, colour, drawn, from_code, whole_banner, written,
+    Hsv, MOST, Palette, Picture, Random, Spot, banner_squares, colour, drawn, from_code, whole_banner,
+    written,
 };
 
 /// The person's own colours, or their code's.

@@ -1,5 +1,8 @@
 //! Lists on the screen that follow the news without being made again.
-use crate::{AskRow, HomeAsk, HomeEvent, InviteRow, Member, PageAccount, PageComment, PageName, PageRoom, RailRoom, RoomFace};
+use crate::{
+    AskRow, HomeAsk, HomeEvent, InviteRow, Member, PageAccount, PageComment, PageName, PageRoom, RailRoom,
+    RoomFace,
+};
 use slint::{Model, ModelRc, SharedString, Timer, VecModel};
 use std::time::Duration;
 

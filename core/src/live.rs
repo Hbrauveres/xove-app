@@ -4015,7 +4015,10 @@ pub(crate) mod tests {
         let me = || core.now().borrow().me.clone().unwrap();
         core.my_profile(serde_json::from_str("\"AAAAAAAA\"").unwrap(), saved("Ana Lu"));
         pass(0).await;
-        assert_eq!((me().name.as_str(), me().picture.as_deref()), ("Ana Lu", Some("/api/p3")));
+        assert_eq!(
+            (me().name.as_str(), me().picture.as_deref()),
+            ("Ana Lu", Some("/api/p3"))
+        );
         assert!(me().banner.pixels);
         // An answer that comes once someone else is there isn't theirs.
         core.my_profile(serde_json::from_str("\"BBBBBBBB\"").unwrap(), saved("Bea"));

@@ -124,7 +124,11 @@ impl Stands {
         } else {
             0.0
         };
-        let eye = if self.eye > 0.0 { covers(far, EYE * self.eye) } else { 0.0 };
+        let eye = if self.eye > 0.0 {
+            covers(far, EYE * self.eye)
+        } else {
+            0.0
+        };
         let (asks, light) = if self.lit > 0.0 {
             let out = from_question([x, y]);
             let light = LIGHT * (-out.max(0.0) / LIGHT_REACHES).exp();
@@ -184,7 +188,11 @@ pub fn lost(wide: u32, now: f64) -> Picture {
         };
         let last = x % point == point - 1 || y % point == point - 1;
         let edge = solid * GAP;
-        let solid = if last { edge } else { 1.0 - (1.0 - solid) * (1.0 - edge) };
+        let solid = if last {
+            edge
+        } else {
+            1.0 - (1.0 - solid) * (1.0 - edge)
+        };
         let [r, g, b] = colour.map(|part| (part * solid).round() as u8);
         *drawn = Rgba8Pixel {
             r,
@@ -209,7 +217,12 @@ mod tests {
 
     /// Its four corners, which never move, and nothing touches them.
     fn has_its_corners(now: f64) {
-        for (column, row, colour) in [(16, -16, "red"), (-16, -16, "white"), (-16, 16, "white"), (16, 16, "white")] {
+        for (column, row, colour) in [
+            (16, -16, "red"),
+            (-16, -16, "white"),
+            (-16, 16, "white"),
+            (16, 16, "white"),
+        ] {
             assert_eq!(is(now, column, row), Some(colour), "{column} {row} at {now}");
         }
         assert_eq!(is(now, 13, 13), None, "at {now}");
@@ -231,7 +244,10 @@ mod tests {
         assert_eq!(is(1.0, 11, 0), None, "its ring is smaller");
         assert_eq!(is(1.0, 3, -2), Some("white"));
         // From the lens to its handle: the lens, nothing, and the handle.
-        assert_eq!([2, 3, 7].map(|at| is(1.0, at, at)), [Some("white"), None, Some("white")]);
+        assert_eq!(
+            [2, 3, 7].map(|at| is(1.0, at, at)),
+            [Some("white"), None, Some("white")]
+        );
     }
 
     #[test]

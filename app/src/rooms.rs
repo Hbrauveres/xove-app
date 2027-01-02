@@ -1,7 +1,7 @@
 //! The bar on the left and the page beside it: my rooms and who I am, with their pictures.
 use crate::{
-    AppWindow, Floating, GoesLive, HomePart, HomePlan, HomeSpot, Names, NewRoom, Pip, Pressed, ProfilePage, RailRoom,
-    RoomFace, RoomSettings, RoomStream, Scene, SettingsPage, Squares, UnderLight,
+    AppWindow, Floating, GoesLive, HomePart, HomePlan, HomeSpot, Names, NewRoom, Pip, Pressed, ProfilePage,
+    RailRoom, RoomFace, RoomSettings, RoomStream, Scene, SettingsPage, Squares, UnderLight,
     person::{initials, tag},
     pictures::Pictures,
     room::Inside,

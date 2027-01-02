@@ -228,7 +228,8 @@ impl Page {
         wanted.home
             && (self.came < 1.0
                 || (self.held - f32::from(u8::from(wanted.person))).abs() > 0.01
-                || (self.calm - calm).abs() > 0.01 || self.streams.iter().any(still_goes))
+                || (self.calm - calm).abs() > 0.01
+                || self.streams.iter().any(still_goes))
     }
 
     /// Behind a wave Home is whole from the start.
@@ -786,7 +787,9 @@ mod tests {
                 })
                 .await
                 .unwrap();
-            card.request_device(&wgpu::DeviceDescriptor::default()).await.unwrap()
+            card.request_device(&wgpu::DeviceDescriptor::default())
+                .await
+                .unwrap()
         })
     }
 
@@ -813,7 +816,12 @@ mod tests {
         device.poll(wgpu::PollType::wait_indefinitely()).unwrap();
         let bytes = to.slice(..).get_mapped_range().unwrap();
         let covered = |line: &[u8]| {
-            let all: u32 = line[..wide as usize * 4].iter().skip(3).step_by(4).map(|solid| u32::from(*solid)).sum();
+            let all: u32 = line[..wide as usize * 4]
+                .iter()
+                .skip(3)
+                .step_by(4)
+                .map(|solid| u32::from(*solid))
+                .sum();
             all as f32 / (wide * 255) as f32
         };
         bytes.chunks_exact(row as usize).map(covered).collect()
@@ -835,12 +843,15 @@ mod tests {
         let passes = |before: Picture| -> Vec<[f32; 2]> {
             let mut card = PageCard::new(&device, &queue);
             let red = Color::from_rgb_u8(255, 0, 0);
-            let mut wave = Wave::new(before, [5.0, 350.0], [red; 2], false);
+            let mut wave = Wave::new(before, [5.0, 350.0], [red; 2], false, false);
             let steps = (0..STEPS).map(|step| {
                 wave.since = f32::from(step) * WAVE / f32::from(STEPS);
                 card.draw(size, 1.0, &wanted, &Page::default(), Some(&mut wave));
                 let rows = rows(&device, &queue, card.wave.2.picture().unwrap());
-                assert!(rows[..TITLE].iter().all(|row| *row == 0.0), "the title bar stays clean");
+                assert!(
+                    rows[..TITLE].iter().all(|row| *row == 0.0),
+                    "the title bar stays clean"
+                );
                 let square = |from: usize| rows[from..from + 10].iter().sum::<f32>() / 10.0;
                 [square(40), square(TITLE + EDGE_TALL)]
             });
@@ -857,7 +868,10 @@ mod tests {
             .make_mut_slice()
             .fill(slint::Rgba8Pixel::new(200, 200, 200, 255));
         let first: Vec<_> = passes(before).into_iter().map(|now| now[0]).collect();
-        assert!(first[0] > 0.99 && first[STEPS as usize / 3] > 0.99, "solid until the wave comes");
+        assert!(
+            first[0] > 0.99 && first[STEPS as usize / 3] > 0.99,
+            "solid until the wave comes"
+        );
         assert!(first.windows(2).all(|two| two[1] <= two[0] + 0.02), "{first:?}");
         let on_its_way = first.iter().filter(|now| (0.1..0.9).contains(*now)).count();
         assert!(on_its_way >= 3, "its squares shrink: {first:?}");

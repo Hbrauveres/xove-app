@@ -27,8 +27,8 @@ use tokio::{
 use xove_core::{
     api::{Api, Problem},
     live::Core,
-    now::{Banner, Link, Now},
     networks::Account,
+    now::{Banner, Link, Now},
     profile::{MyOwn, Person, SharedRoom},
     room::{Code, Kind},
     rooms::{MyRoom, Role},
@@ -135,9 +135,7 @@ pub(crate) fn connect(window: &AppWindow, work: &Handle, api: &Api, core: &Core,
     page.set_before(rows());
     page.set_accounts(rows());
     page.set_rooms(rows());
-    page.on_lost(|at, points| {
-        Image::from_rgba8_premultiplied(lost(points.max(1).unsigned_abs(), at.into()))
-    });
+    page.on_lost(|at, points| Image::from_rgba8_premultiplied(lost(points.max(1).unsigned_abs(), at.into())));
     let shown = window.as_weak();
     page.on_opens(move |code| {
         if let Some(window) = shown.upgrade() {
@@ -207,7 +205,11 @@ fn numbers(now: &Now) -> Numbers {
         people: [now.members_news, now.profile_news],
         comments: now.comments_news,
         live: now.link == Link::Live,
-        rooms: now.rooms.iter().map(|room| (room.code.clone(), room.role)).collect(),
+        rooms: now
+            .rooms
+            .iter()
+            .map(|room| (room.code.clone(), room.role))
+            .collect(),
     }
 }
 
@@ -302,7 +304,11 @@ impl Desk {
         }
         *inner.whose.borrow_mut() = Some(code.to_owned());
         let known = inner.read.borrow().contains_key(code);
-        inner.stand.set(if known { PageStand::Here } else { PageStand::Loading });
+        inner.stand.set(if known {
+            PageStand::Here
+        } else {
+            PageStand::Loading
+        });
         self.page(|_, page| {
             page.set_slow(false);
             page.set_writes(false);
@@ -356,7 +362,10 @@ impl Desk {
                     Some(api.my_own().await?)
                 } else {
                     let person = api.find_person(&asked).await?;
-                    person.map(|person| MyOwn { person, next_name: None })
+                    person.map(|person| MyOwn {
+                        person,
+                        next_name: None,
+                    })
                 };
                 let Some(own) = own else { return Ok(None) };
                 let banner = banner_of(&api, &own.person.profile.banner, &asked).await;
@@ -431,13 +440,10 @@ impl Desk {
         let all = all.chain(rooms.iter().flatten().filter_map(|room| room.picture.as_ref()));
         let all = all.chain(here.filter_map(|face| face.picture.as_ref()));
         let all = all.chain(talk.pictures());
-        self.0.pictures.borrow_mut().read(
-            all,
-            &self.0.work,
-            &self.0.api,
-            &self.0.tell,
-            Told::Read,
-        );
+        self.0
+            .pictures
+            .borrow_mut()
+            .read(all, &self.0.work, &self.0.api, &self.0.tell, Told::Read);
     }
 
     /// The page as it all is now. What's the same isn't touched.
@@ -471,7 +477,13 @@ impl Desk {
                 None => page.set_banner(Image::default()),
             }
             let profile = known.map(|known| &known.person.profile);
-            page.set_about(profile.and_then(|one| one.about.as_deref()).unwrap_or_default().trim().into());
+            page.set_about(
+                profile
+                    .and_then(|one| one.about.as_deref())
+                    .unwrap_or_default()
+                    .trim()
+                    .into(),
+            );
             page.set_joined(profile.and_then(|one| one.joined_on()).unwrap_or_default().into());
             page.set_admin(profile.is_some_and(|one| one.admin));
             let previous = known.iter().flat_map(|known| &known.person.previous);
@@ -487,10 +499,12 @@ impl Desk {
             let shared = inner.rooms.borrow();
             let rooms: Vec<_> = if mine {
                 let all = xove_core::rooms::in_order(&now.rooms).into_iter();
-                all.map(|room| (&room.code, &room.name, room.picture.as_ref(), room.role)).collect()
+                all.map(|room| (&room.code, &room.name, room.picture.as_ref(), room.role))
+                    .collect()
             } else {
                 let all = shared.iter().flatten();
-                all.map(|room| (&room.code, &room.name, room.picture.as_ref(), room.role)).collect()
+                all.map(|room| (&room.code, &room.name, room.picture.as_ref(), room.role))
+                    .collect()
             };
             page.set_rooms_known(mine || shared.is_some());
             let rooms = rooms.into_iter().map(|(code, name, picture, role)| PageRoom {
@@ -508,7 +522,10 @@ impl Desk {
             let list = page.get_rooms();
             let rooms = and_who_leaves(&list, rooms.collect(), still);
             arrange(made_here(&list), rooms, |room| &room.code);
-            match self.live_in(&now).filter(|_| inner.stand.get() != PageStand::Gone) {
+            match self
+                .live_in(&now)
+                .filter(|_| inner.stand.get() != PageStand::Gone)
+            {
                 Some((room, streams)) => {
                     let live = self::live(room, &streams, &now, &pictures);
                     if !same_live(&page.get_live(), &live) {
@@ -571,7 +588,11 @@ impl Desk {
         let page = self.whose().and_then(|code| {
             let read = self.0.read.borrow();
             let accounts = &read.get(&code)?.person.profile.accounts;
-            page(accounts.iter().find(|account| place(account.network) == network)?)
+            page(
+                accounts
+                    .iter()
+                    .find(|account| place(account.network) == network)?,
+            )
         });
         if let Some(page) = page {
             let tell = self.0.tell.clone();
@@ -596,31 +617,33 @@ fn account(account: &Account) -> PageAccount {
     }
 }
 
-fn live(
-    room: &MyRoom,
-    streams: &[(Kind, Option<Timestamp>)],
-    now: &Now,
-    pictures: &Pictures,
-) -> PageLive {
+fn live(room: &MyRoom, streams: &[(Kind, Option<Timestamp>)], now: &Now, pictures: &Pictures) -> PageLive {
     let inside = now.room.as_ref().filter(|_| now.mine() == Some(&room.code));
     let here: Vec<_> = match inside {
         Some(inside) => {
             let here = inside.here.iter();
-            here.map(|one| (&one.code, &one.name, one.picture.as_ref())).collect()
+            here.map(|one| (&one.code, &one.name, one.picture.as_ref()))
+                .collect()
         }
         None => {
             let here = room.here.iter();
-            here.map(|one| (&one.code, &one.name, one.picture.as_ref())).collect()
+            here.map(|one| (&one.code, &one.name, one.picture.as_ref()))
+                .collect()
         }
     };
-    let people = inside.map_or(room.people as usize, |inside| inside.here.len()).max(here.len());
-    let faces = here.into_iter().take(FACES).map(|(code, name, picture)| RoomFace {
-        code: code.as_str().into(),
-        name: name.as_str().into(),
-        initials: initials(name).into(),
-        picture: pictures.get(picture),
-        leaves: false,
-    });
+    let people = inside
+        .map_or(room.people as usize, |inside| inside.here.len())
+        .max(here.len());
+    let faces = here
+        .into_iter()
+        .take(FACES)
+        .map(|(code, name, picture)| RoomFace {
+            code: code.as_str().into(),
+            name: name.as_str().into(),
+            initials: initials(name).into(),
+            picture: pictures.get(picture),
+            leaves: false,
+        });
     let time = |since: &Option<Timestamp>| since.map(|since| since::lasted(since, Timestamp::now()));
     let said = |since: &Option<Timestamp>| time(since).unwrap_or_default().into();
     PageLive {
@@ -631,11 +654,13 @@ fn live(
         picture: pictures.get(room.picture.as_ref()),
         people: people as i32,
         faces: ModelRc::new(VecModel::from(faces.collect::<Vec<_>>())),
-        streams: ModelRc::new(VecModel::from_iter(streams.iter().map(|(kind, since)| PageStream {
-            camera: *kind == Kind::Camera,
-            // Nobody sends its colours yet (#456).
-            still: Image::default(),
-            time: said(since),
+        streams: ModelRc::new(VecModel::from_iter(streams.iter().map(|(kind, since)| {
+            PageStream {
+                camera: *kind == Kind::Camera,
+                // Nobody sends its colours yet (#456).
+                still: Image::default(),
+                time: said(since),
+            }
         }))),
     }
 }
@@ -648,7 +673,5 @@ fn same_live(one: &PageLive, other: &PageLive) -> bool {
         streams: other.streams.clone(),
         ..one.clone()
     };
-    apart == *other
-        && one.faces.iter().eq(other.faces.iter())
-        && one.streams.iter().eq(other.streams.iter())
+    apart == *other && one.faces.iter().eq(other.faces.iter()) && one.streams.iter().eq(other.streams.iter())
 }

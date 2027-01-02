@@ -4,7 +4,8 @@ pub(crate) mod ink;
 
 use super::{Inside, window_shows_a_room};
 use crate::{
-    AppWindow, Chat as Shown, ChatReaction, ChatRow, EmojiPicker, Strike, TypingLights, Watching, browser, clock,
+    AppWindow, Chat as Shown, ChatReaction, ChatRow, EmojiPicker, Strike, TypingLights, Watching, browser,
+    clock,
     person::initials,
     pictures::Pictures,
     rows::{arrange, arrange_by},
