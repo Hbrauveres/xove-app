@@ -543,6 +543,8 @@ export component PeopleColumn inherits Rectangle {
     // Where the parts of the list are in it, with the names.
     private property <length> live-tall: Watching.live.length > 0 ? RoomSizes.part-name + Watching.live.length * RoomSizes.person : 0px;
     private property <length> head-tall: root.closed ? 0px : RoomSizes.part-head;
+    // It's first in a closed room.
+    private property <length> away-head: root.closed ? RoomSizes.part-name : RoomSizes.part-head;
     private property <length> here-tall: root.live-tall + root.head-tall + Watching.others.length * RoomSizes.person;
     // 0 is nowhere.
     pure function in-points(at: length) -> float { at / 1px + 1 }
@@ -734,8 +736,8 @@ export component PeopleColumn inherits Rectangle {
                     if !root.folded && Watching.away.length > 0: Glides {
                         of: "away";
                         stands: root.in-points(root.here-tall);
-                        height: RoomSizes.part-head * root.part;
-                        FadesIn { y: parent.slide; height: 100%; AwayTitle { } }
+                        height: root.away-head * root.part;
+                        FadesIn { y: parent.slide; height: 100%; AwayTitle { first: root.closed; } }
                     }
                     if !root.folded && Watching.away.length > 0: belongs := Rectangle {
                         private property <float> opened: Watching.away-folded ? 0 : 1;
@@ -751,7 +753,7 @@ export component PeopleColumn inherits Rectangle {
                             for person[index] in Watching.away: Glides {
                                 of: person.code;
                                 // Folded, they're all in its title.
-                                stands: root.in-points(root.here-tall + (Watching.away-folded ? 0px : RoomSizes.part-head + index * RoomSizes.person));
+                                stands: root.in-points(root.here-tall + (Watching.away-folded ? 0px : root.away-head + index * RoomSizes.person));
                                 rests: belongs.opened < 1;
                                 height: gone.height;
                                 gone := PersonRow { y: parent.slide; width: 100%; person: person; away: true; nth: index; known: parent.known; }

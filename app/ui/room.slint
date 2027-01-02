@@ -1,7 +1,7 @@
 // The room that's open: who is there, and what they share. Each part of it is in `room/`.
 import { Sharing } from "sharing.slint";
 import { InvitePanel } from "invites.slint";
-import { Glide, RoomBar } from "room/bar.slint";
+import { Glide, RoomBar, RoomBarAt } from "room/bar.slint";
 import { PersonCards } from "room/card.slint";
 import { PeopleBack, PeopleColumn, PersonMenu } from "room/people.slint";
 import { Previews, ViewSwitch } from "room/previews.slint";
@@ -258,6 +258,9 @@ export component RoomPage inherits Rectangle {
             y: parent.height - self.height - parent.bar-foot;
             width: views.width;
             height: views.height;
+            private property <TileAt> there: self.visible && self.on ? { x: self.absolute-position.x, y: self.absolute-position.y, width: self.width, height: self.height } : { };
+            init => { RoomBarAt.views = self.there; }
+            changed there => { RoomBarAt.views = self.there; }
             views := ViewSwitch { away: root.filled; takes-the-keyboard: root.was-filled && Keyboard.in-use; came => { root.was-filled = false; } }
         }
         private property <length> streams-now: self.streams-end;

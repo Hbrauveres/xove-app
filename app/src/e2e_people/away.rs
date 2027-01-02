@@ -12,6 +12,11 @@ const BELONG: [(&str, &str); 6] = [
     ("Zoe", "OWNER"),
 ];
 
+/// These are in the room now.
+fn are_in(now: &mut Now, streams: &str, people: &[&str]) {
+    now.room = room::tests::now(streams, people).room;
+}
+
 impl There {
     /// Everyone who belongs to it is read again.
     fn belong(&self, now: &mut Now, all: &[(&'static str, &'static str)]) {
@@ -50,10 +55,10 @@ fn who_belongs_to_the_room_and_isnt_in_it_is_the_last_part_of_the_list() {
     assert_eq!(role.unwrap(), "Moderator");
 
     // Whoever comes in goes up, and whoever leaves goes down.
-    among(&mut now, "BIA screen", &["BIA", "LEO"]);
+    are_in(&mut now, "BIA screen", &["BIA", "LEO"]);
     room.show(&now);
     assert_eq!(room.away(), ["Zoe", "Ana", "Nina"]);
-    among(&mut now, "", &["LEO"]);
+    are_in(&mut now, "", &["LEO"]);
     room.show(&now);
     assert_eq!(room.away(), ["Zoe", "Ana", "Bia", "Nina"]);
 
@@ -91,10 +96,10 @@ fn the_menu_of_who_isnt_here_has_nothing_to_hear() {
     click(&room.window, "Nina", PointerEventButton::Right);
     assert!(room.says("View profile") && !room.says("Nina's volume") && !room.says("Mute Nina for me"));
     // They come in while it's open.
-    among(&mut now, "", &["BIA", "NINA"]);
+    are_in(&mut now, "", &["BIA", "NINA"]);
     room.show(&now);
     assert!(room.says("Nina's volume") && room.says("View profile"));
-    among(&mut now, "", &["BIA"]);
+    are_in(&mut now, "", &["BIA"]);
     room.show(&now);
     assert!(room.says("View profile") && !room.says("Nina's volume"));
     // Out of the room for good.
@@ -108,9 +113,10 @@ fn people_glide_from_one_part_of_the_list_to_another() {
     let mut now = now("", &["BIA"]);
     room.belong(&mut now, &BELONG);
     set_motion_preference(MotionPreference::NoPreference);
+    crate::Scene::get(&room.window).set_still(false);
     let at = |name: &str| place(&room.window, name)[1];
     let (was, title) = (at("Nina"), at("Not here"));
-    among(&mut now, "", &["BIA", "NINA"]);
+    are_in(&mut now, "", &["BIA", "NINA"]);
     room.inside.show(&room.window, &now, &Pictures::default());
     mock_elapsed_time(Duration::from_millis(1));
     slint::platform::update_timers_and_animations();
@@ -120,10 +126,31 @@ fn people_glide_from_one_part_of_the_list_to_another() {
         at("Nina")
     );
     assert!((at("Not here") - title).abs() < 20.0);
-    settle();
-    assert!(at("Nina") < title && at("Not here") > title);
+    crate::e2e_stage::rests();
+    let (now_at, title_at) = (at("Nina"), at("Not here"));
+    assert!(
+        now_at < was && now_at < title_at && title_at > title,
+        "{now_at} {title_at} from {was} {title}"
+    );
     let rests = at("Nina");
     settle();
     assert_eq!(at("Nina"), rests);
     set_motion_preference(MotionPreference::Reduced);
+}
+
+#[test]
+fn in_a_closed_room_everyone_isnt_here() {
+    let room = There::new();
+    let mut now = now("BIA screen", &["BIA", "LEO"]);
+    room.belong(&mut now, &BELONG);
+    now.rooms[0].restriction = Some(crate::restricted::tests::kept("closed", None, None));
+    (now.room, now.seat, now.wants, now.at) = (None, Seat::Out, None, None);
+    room.show(&now);
+    assert_eq!(room.away(), ["Zoe", "Leo", "Ana", "Bia", "Nina"]);
+    assert!(room.says("Not here") && !room.says("In this room") && !room.says("Invite people"));
+    let gap = place(&room.window, "Zoe")[1] - place(&room.window, "Not here")[1];
+    assert!(gap > 0.0 && gap < 60.0, "the title is the list's first: {gap}");
+    press(&room.window, "Not here");
+    settle();
+    assert!(!room.says("Zoe"));
 }

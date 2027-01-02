@@ -158,6 +158,18 @@ impl Stage {
         Shown::get(&self.window).invoke_comes();
     }
 
+    /// What the API says of the room from outside, and of who belongs to it, is heard from here on.
+    pub fn answers(&self) {
+        let (mut answers, hears) = (self.inside.answers().unwrap(), self.inside.clone());
+        slint::spawn_local(async move {
+            while let Some(answer) = answers.recv().await {
+                hears.answered(answer);
+                hears.follow();
+            }
+        })
+        .unwrap();
+    }
+
     pub fn point(&self, what: &str) {
         let [x, y, wide, tall] = place(&self.window, what);
         let position = LogicalPosition::new(x + wide / 2.0, y + tall / 2.0);

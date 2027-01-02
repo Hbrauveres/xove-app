@@ -13,6 +13,9 @@ import { ChatWays, RoomSizes, TileAt, Watching } from "watching.slint";
 // Where the one that shows is, in its window. Nothing at the foot goes over it.
 export global RoomBarAt {
     in-out property <TileAt> at;
+    // And the buttons at the foot's right: the cog and the views, or what full screen has in their place.
+    in-out property <TileAt> views;
+    in-out property <TileAt> full;
 }
 
 component Group inherits Rectangle {

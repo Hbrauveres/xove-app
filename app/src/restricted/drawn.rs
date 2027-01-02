@@ -111,6 +111,7 @@ fn pictures_of_a_restricted_room() {
     stage(async |stage| {
         let only = crate::setting("XOVE_ONLY").unwrap_or_default();
         let window = stage.window.clone_strong();
+        stage.answers();
         let gate = Gate::get(&window);
         let home = window.as_weak();
         window.on_go_home(move || home.unwrap().set_open("".into()));

@@ -3,7 +3,7 @@
 use crate::{
     App, AppWindow, BigStream, Cards, Floating, Moving, NextStream, PersonAt, Pressed, RoomPerson,
     RoomSettings, RoomSizes, RoomStand, RowAsk, RowPlace, Rows, Scene, SettingsPage, SmallStream, Squares,
-    StageSays, StreamAt, TileAt, Voice, Stood, Watcher, Watching,
+    StageSays, Stood, StreamAt, TileAt, Voice, Watcher, Watching,
     over::{Desk, Over},
     person::{initials, tag},
     pictures::Pictures,
@@ -833,7 +833,11 @@ impl Inside {
             state.outside.ask(&state.now);
         }
         state.outside.count_me(&state.now);
-        let shows = if page.is_empty() { state.room.clone() } else { Some(page.as_str().into()) };
+        let shows = if page.is_empty() {
+            state.room.clone()
+        } else {
+            Some(page.as_str().into())
+        };
         if let Some(room) = shows {
             state.away.ask(&state.now, &room);
         }
@@ -1069,7 +1073,11 @@ impl Inside {
             let floats = Floating::get(window);
             floats.set_close_menu(floats.get_close_menu() + 1);
         }
-        let shows: HashSet<Code> = [&live, &others, &away].into_iter().flatten().map(|row| row.code.clone()).collect();
+        let shows: HashSet<Code> = [&live, &others, &away]
+            .into_iter()
+            .flatten()
+            .map(|row| row.code.clone())
+            .collect();
         {
             let mut stood = self.0.stood.borrow_mut();
             let page = window.get_open();
@@ -1080,7 +1088,9 @@ impl Inside {
             }
             // The titles are never anyone's code.
             let is_title = |of: &str| of.chars().any(char::is_lowercase);
-            stood.1.retain(|of, _| is_title(of) || shows.contains(of.as_str()));
+            stood
+                .1
+                .retain(|of, _| is_title(of) || shows.contains(of.as_str()));
         }
         fill(&self.0.models.live, live);
         fill(&self.0.models.others, others);

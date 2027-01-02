@@ -181,6 +181,12 @@ export component AppWindow inherits Window {
     changed foot => { Floating.foot = root.foot; }
     private property <length> foot-aside: root.foot > 0px ? RoomBarAt.at.x + RoomBarAt.at.width / 2 - root.width / 2 : 0px;
     changed foot-aside => { Floating.foot-aside = root.foot-aside; }
+    // A toast that would reach the buttons at the foot's right stands over them.
+    private property <TileAt> beside: !root.has-bar ? { } : Watching.filled ? RoomBarAt.full : RoomBarAt.views;
+    private property <length> side-foot: root.beside.width > 0px ? root.height - root.beside.y : 0px;
+    private property <length> side-from: root.beside.x;
+    changed side-foot => { Floating.side-foot = root.side-foot; }
+    changed side-from => { Floating.side-from = root.side-from; }
     callback choose-room(code: string);
     // What my role in the open one allows.
     in property <bool> may-invite;

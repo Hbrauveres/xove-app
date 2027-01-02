@@ -17,6 +17,8 @@ use slint::{
 use xove_core::moderation::{Banned, TimeOut};
 
 const PEOPLE: &[&str] = &["BIA", "LEO", "RAFA", "GIL", "NINA", "DAVI"];
+/// They belong to the room and aren't in it.
+const AWAY: &[&str] = &["JOAO", "HANA", "IRIS", "TEO"];
 /// On the clock of whoever looks at the pictures.
 const NOW: &str = "2027-01-01T21:13:00Z";
 
@@ -38,10 +40,10 @@ pub fn known(what: &str) -> Option<String> {
         "GET /api/rooms/SOFA/members" => {
             let role = |code: &str| match code {
                 "HUGO" => "OWNER",
-                "LEO" => "MODERATOR",
+                "LEO" | "HANA" => "MODERATOR",
                 _ => "MEMBER",
             };
-            let all = ["HUGO"].iter().chain(PEOPLE).map(|code| {
+            let all = ["HUGO"].iter().chain(PEOPLE).chain(AWAY).map(|code| {
                 json!({
                     "code": code, "name": name(code), "picture": face(code), "role": role(code),
                     "since": "2026-10-01T10:00:00Z",
@@ -54,6 +56,7 @@ pub fn known(what: &str) -> Option<String> {
             json!({
                 "timeOuts": [
                     sanction("NINA", "HUGO", "2027-01-01T21:00:00Z", why, Some("2027-01-02T02:13:00Z")),
+                    sanction("JOAO", "LEO", "2027-01-01T20:10:00Z", None, Some("2027-01-01T23:10:00Z")),
                     sanction("DAVI", "LEO", "2027-01-01T20:40:00Z", None, Some("2027-01-01T21:58:00Z")),
                 ],
                 "bans": [
@@ -78,6 +81,18 @@ fn right_click(window: &AppWindow, what: &str) {
     ] {
         window.window().dispatch_event(event);
     }
+}
+
+/// To the end of the people's list.
+fn scrolls(window: &AppWindow) {
+    let [x, y, wide, tall] = place(window, "Gil");
+    let position = LogicalPosition::new(x + wide / 2.0, y + tall / 2.0);
+    window.window().dispatch_event(WindowEvent::PointerScrolled {
+        position,
+        delta_x: 0.0,
+        delta_y: -900.0,
+    });
+    window.window().dispatch_event(WindowEvent::PointerExited);
 }
 
 fn who(code: &str) -> Moderated {
@@ -109,6 +124,7 @@ fn pictures_of_moderation() {
             &stage.toasts,
             Rc::new(at),
         );
+        stage.answers();
         window.set_mine(window.get_open_room());
         let goes = window.as_weak();
         window.on_go_home(move || goes.unwrap().set_open("".into()));
@@ -119,6 +135,11 @@ fn pictures_of_moderation() {
             for name in [
                 "list",
                 "hint",
+                "away-pointed",
+                "away-scrolled",
+                "away-menu",
+                "away-folded",
+                "away-gliding",
                 "menu",
                 "menu-two",
                 "menu-timed-out",
@@ -154,6 +175,23 @@ fn pictures_of_moderation() {
                 };
                 match name {
                     "hint" => stage.point("Nina"),
+                    "away-pointed" => stage.point("Hana"),
+                    "away-scrolled" => scrolls(&window),
+                    "away-menu" => {
+                        scrolls(&window);
+                        wait(300).await;
+                        right_click(&window, "Iris");
+                    }
+                    "away-folded" => press(&window, "Not here"),
+                    "away-gliding" => {
+                        let more: Vec<_> = PEOPLE.iter().copied().chain(["IRIS"]).collect();
+                        let more = now("BIA screen,LEO camera,RAFA screen", &more);
+                        stage.inside.show(&window, &more, &Pictures::default());
+                        wait(90).await;
+                        stage.save(&format!("{name}-{size}"));
+                        stage.inside.show(&window, &everyone(), &Pictures::default());
+                        continue;
+                    }
                     "menu" => right_click(&window, "Bia, live"),
                     "menu-two" => {
                         let both = || now("BIA screen,BIA camera,LEO camera,RAFA screen", PEOPLE);
@@ -249,6 +287,7 @@ fn pictures_of_moderation() {
                 settings.set_page(SettingsPage::None);
                 Gate::get(&window).set_step(GateStep::None);
                 window.set_open("SOFA".into());
+                crate::Watching::get(&window).set_away_folded(false);
                 window.set_seated(true);
                 is_timed_out("");
                 stage.inside.show(&window, &everyone(), &Pictures::default());

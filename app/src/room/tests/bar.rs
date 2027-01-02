@@ -1368,3 +1368,88 @@ fn the_keyboard_reaches_every_piece_of_it() {
     }
     assert!(reached >= 8, "{reached}");
 }
+
+#[test]
+fn a_line_that_would_reach_the_cog_goes_over_it() {
+    let room = there_in("");
+    everywhere(&room, "", "Sofá", 3);
+    room.window.set_open("SOFA".into());
+    room.show(&now(&ALL[..1].join(","), &PEOPLE));
+    let watching = Watching::get(&room.window);
+    crate::Chat::get(&room.window).set_of("SOFA".into());
+    let says = |text: &str| {
+        let card = crate::ToastCard {
+            id: 1,
+            text: text.into(),
+            ..Default::default()
+        };
+        Toasts::get(&room.window).set_cards(ModelRc::new(VecModel::from(vec![card])));
+        settle();
+        toast_at(&room)
+    };
+    let longest = format!(
+        "{}'s microphone is off for everyone",
+        "Wilhelmina ".repeat(3).trim()
+    );
+    for wide in SIZES {
+        let part = size(&room, wide);
+        for open in [false, true] {
+            crate::Chat::get(&room.window).set_open(open);
+            watching.set_filled(false);
+            rests();
+            let cog = among(&room.window, "ViewSwitch", "Stream settings")[0];
+            assert_eq!(cog < wide[0] * 0.75, open, "the chat takes its place: {cog}");
+            let short = says("Saved");
+            for text in [
+                "Gil's microphone is off for everyone",
+                &longest,
+                &"Long ".repeat(60),
+            ] {
+                let at = says(text);
+                let cog = among(&room.window, "ViewSwitch", "Stream settings");
+                let what = format!("{at:?} and {cog:?}: {text} in {wide:?}, chat: {open}");
+                let aside = at[0] + at[2] + 11.0 * part <= cog[0];
+                assert!(aside || foot(at) + 11.0 * part <= cog[1], "{what}");
+                assert!(at[0] >= 0.0 && at[0] + at[2] <= wide[0], "{what}");
+            }
+            assert_eq!(says("Saved"), short, "back down");
+            watching.set_filled(true);
+            rests();
+            let at = says(&"Long ".repeat(60));
+            let cog = among(&room.window, "Stage", "Stream settings");
+            assert!(
+                foot(at) + 11.0 * part <= cog[1],
+                "{at:?} and {cog:?} in full screen"
+            );
+        }
+    }
+}
+
+#[test]
+fn a_line_glides_over_the_cog_and_never_jumps() {
+    let room = there_in("");
+    room.show(&now(&ALL[..1].join(","), &PEOPLE));
+    size(&room, SIZES[0]);
+    let cards = |text: &str| {
+        let card = crate::ToastCard {
+            id: 1,
+            text: text.into(),
+            ..Default::default()
+        };
+        Toasts::get(&room.window).set_cards(ModelRc::new(VecModel::from(vec![card])));
+    };
+    cards("Saved");
+    rests();
+    let low = toast_at(&room)[1];
+    set_motion_preference(MotionPreference::NoPreference);
+    cards(&"Long ".repeat(60));
+    let mut last = low;
+    for _ in 0..40 {
+        mock_elapsed_time(Duration::from_millis(16));
+        slint::platform::update_timers_and_animations();
+        let at = toast_at(&room)[1];
+        assert!(at <= last + 0.1 && last - at < 30.0, "{last} to {at}");
+        last = at;
+    }
+    assert!(last < low - 20.0, "{low} to {last}");
+}

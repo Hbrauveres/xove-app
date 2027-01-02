@@ -96,7 +96,11 @@ impl Away {
     pub fn of(&self, here: &People) -> Vec<Row> {
         let here = here.live.iter().chain(&here.others).chain([&here.me]);
         let here: HashSet<&Code> = here.map(|row| &row.code).collect();
-        let mut away: Vec<&Member> = self.members.iter().filter(|one| !here.contains(&one.code)).collect();
+        let mut away: Vec<&Member> = self
+            .members
+            .iter()
+            .filter(|one| !here.contains(&one.code))
+            .collect();
         away.sort_by_cached_key(|one| (first(one.role), one.name.to_lowercase(), one.code.clone()));
         let row = |one: &Member| Row {
             code: one.code.clone(),

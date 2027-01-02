@@ -56,7 +56,9 @@ export component Glides inherits Rectangle {
 
 // Its title, which folds it.
 export component AwayTitle inherits Rectangle {
-    height: RoomSizes.part-head * App.part;
+    // Nothing is over it in the list.
+    in property <bool> first;
+    height: (root.first ? RoomSizes.part-name : RoomSizes.part-head) * App.part;
     accessible-role: button;
     accessible-label: @tr("Not here");
     accessible-description: @tr("{} people", Watching.away.length);
@@ -65,7 +67,7 @@ export component AwayTitle inherits Rectangle {
     accessible-action-default => { press.act(); }
     forward-focus: press;
     title := Rectangle {
-        y: Space.normal * App.part;
+        y: root.first ? 0px : Space.normal * App.part;
         height: RoomSizes.part-name * App.part;
         HorizontalLayout {
             alignment: start;

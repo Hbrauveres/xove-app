@@ -8,8 +8,8 @@ use xove_core::{
     look::{Cover, Look, names},
     now::{Link, Now, Seat},
     people::{People, Row},
-    rooms::Member,
     room::{Code, Room, Seats, Settings, Stream},
+    rooms::Member,
     view::{View, Which},
 };
 
