@@ -9,7 +9,7 @@ use crate::{
     made_up::{Answer, STAYS},
     rooms::{drawn::say, tests::press},
 };
-use i_slint_backend_testing::{ElementHandle};
+use i_slint_backend_testing::ElementHandle;
 use i_slint_core::{
     animations::{CURRENT_ANIMATION_DRIVER, Instant as Moment},
     properties::ChangeTracker,
@@ -112,7 +112,8 @@ impl Drawn {
         let picture = window.take_snapshot().unwrap();
         let scale = window.scale_factor();
         let whole =
-            image::RgbaImage::from_raw(picture.width(), picture.height(), picture.as_bytes().to_vec()).unwrap();
+            image::RgbaImage::from_raw(picture.width(), picture.height(), picture.as_bytes().to_vec())
+                .unwrap();
         let [x, y] = [left, top].map(|side| (side.max(0.0) * scale) as u32);
         let wide = ((wide * scale) as u32).min(whole.width() - x);
         let tall = ((tall * scale) as u32).min(whole.height() - y);
@@ -132,7 +133,10 @@ impl Drawn {
     fn points(&self, name: &str, [across, down]: [f32; 2]) -> LogicalPosition {
         let [x, y, wide, tall] = self.place(name);
         let position = LogicalPosition::new(x + wide * across, y + tall * down);
-        self.stage.window.window().dispatch_event(WindowEvent::PointerMoved { position });
+        self.stage
+            .window
+            .window()
+            .dispatch_event(WindowEvent::PointerMoved { position });
         position
     }
 
@@ -153,7 +157,10 @@ impl Drawn {
 
     fn away(&self) {
         let position = LogicalPosition::new(700.0, 3.0);
-        self.stage.window.window().dispatch_event(WindowEvent::PointerMoved { position });
+        self.stage
+            .window
+            .window()
+            .dispatch_event(WindowEvent::PointerMoved { position });
     }
 
     /// The window as it moves, at these moments after what `does`. Nothing else happens meanwhile.
@@ -184,13 +191,18 @@ impl Drawn {
         // A menu or a question that's still open.
         for _ in 0..2 {
             let text: SharedString = slint::platform::Key::Escape.into();
-            window.window().dispatch_event(WindowEvent::KeyPressed { text: text.clone() });
+            window
+                .window()
+                .dispatch_event(WindowEvent::KeyPressed { text: text.clone() });
             window.window().dispatch_event(WindowEvent::KeyReleased { text });
             wait(250).await;
         }
         while page.invoke_escape() {
             wait(50).await;
-            if ElementHandle::find_by_accessible_label(window, "Discard").next().is_some() {
+            if ElementHandle::find_by_accessible_label(window, "Discard")
+                .next()
+                .is_some()
+            {
                 press(window, "Discard");
             }
             wait(50).await;
@@ -210,7 +222,10 @@ impl Drawn {
         let page = self.stage.page();
         self.stage.opens(code);
         so("all of it", || {
-            page.get_stand() == PageStand::Here && page.get_whole() && page.get_comments_known() && page.get_rooms_known()
+            page.get_stand() == PageStand::Here
+                && page.get_whole()
+                && page.get_comments_known()
+                && page.get_rooms_known()
         })
         .await;
         // Its wave, and the pictures in it.
@@ -242,42 +257,71 @@ impl Drawn {
             "leo" => self.page(LEO).await,
             "nina" => self.page(NINA).await,
             "blank" => {
-                stage.tells("GET /api/me/profile", mine(true, |mine| {
-                    for (what, is) in [("about", json!(null)), ("accounts", json!([])), ("previousNames", json!([]))] {
-                        mine[what] = is;
-                    }
-                    mine["bannerShows"] = json!("colours");
-                    mine["bannerColours"]["colours"] = json!([
-                        { "colour": "#2fc1c9", "x": 18, "y": 60, "strength": 50 },
-                        { "colour": "#3f9f6a", "x": 78, "y": 40, "strength": 50 },
-                    ]);
-                }));
-                stage.tells(&format!("GET /api/people/{ME}/comments"), Answer::ok(comments(true, &[], true, true)));
+                stage.tells(
+                    "GET /api/me/profile",
+                    mine(true, |mine| {
+                        for (what, is) in [
+                            ("about", json!(null)),
+                            ("accounts", json!([])),
+                            ("previousNames", json!([])),
+                        ] {
+                            mine[what] = is;
+                        }
+                        mine["bannerShows"] = json!("colours");
+                        mine["bannerColours"]["colours"] = json!([
+                            { "colour": "#2fc1c9", "x": 18, "y": 60, "strength": 50 },
+                            { "colour": "#3f9f6a", "x": 78, "y": 40, "strength": 50 },
+                        ]);
+                    }),
+                );
+                stage.tells(
+                    &format!("GET /api/people/{ME}/comments"),
+                    Answer::ok(comments(true, &[], true, true)),
+                );
                 stage.news(|now| {
                     now.profile_news += 1;
                     now.comments_news += 1;
                 });
                 wait(300).await;
                 self.page(ME).await;
-                so("it's empty", || page.get_accounts().row_count() == 0 && page.get_count() == 0).await;
+                so("it's empty", || {
+                    page.get_accounts().row_count() == 0 && page.get_count() == 0
+                })
+                .await;
             }
             "room" => {
                 stage.news(|now| *now = seated(now));
                 window.set_in_room("SOFA".into());
                 self.page(ME).await;
             }
+            // With LIVE's own card.
+            "live" => {
+                self.page(LEO).await;
+                self.points("Live in Sofá. Go there", [0.5, 0.5]);
+                wait(600).await;
+            }
             "write" | "emoji" | "shut" => {
                 self.page(LEO).await;
                 page.invoke_write();
-                self.writes(if state == "emoji" { "Great race 🏆" } else { "Good luck on Friday. Save me a seat." });
+                self.writes(if state == "emoji" {
+                    "Great race 🏆"
+                } else {
+                    "Good luck on Friday. Save me a seat."
+                });
                 wait(400).await;
                 if state == "emoji" {
                     self.clicks("Emojis");
                 }
                 if state == "shut" {
-                    let no = Answer { status: 409, body: r#"{"message":"Comments are off."}"#.into() };
+                    let no = Answer {
+                        status: 409,
+                        body: r#"{"message":"Comments are off."}"#.into(),
+                    };
                     stage.tells(&format!("POST /api/people/{LEO}/comments"), no);
-                    stage.tells(&format!("GET /api/people/{LEO}/comments"), Answer::ok(comments(false, &[], false, false)));
+                    stage.tells(
+                        &format!("GET /api/people/{LEO}/comments"),
+                        Answer::ok(comments(false, &[], false, false)),
+                    );
                     page.invoke_post();
                     so("it's said", || !page.get_wrong().is_empty()).await;
                 }
@@ -321,7 +365,13 @@ impl Drawn {
                 page.invoke_edited();
                 let next = Timestamp::from_second(Timestamp::now().as_second() + 600).unwrap();
                 let no = json!({ "field": "name", "message": "No.", "retryAt": next.to_string() });
-                stage.tells("PATCH /api/me/profile", Answer { status: 429, body: no.to_string().into() });
+                stage.tells(
+                    "PATCH /api/me/profile",
+                    Answer {
+                        status: 429,
+                        body: no.to_string().into(),
+                    },
+                );
                 page.invoke_save();
                 so("it's said", || !page.get_name_wrong().is_empty()).await;
             }
@@ -349,7 +399,9 @@ impl Drawn {
                 self.clicks("Twitch");
                 wait(400).await;
                 for letter in "hugoplays".chars() {
-                    window.window().dispatch_event(WindowEvent::KeyPressed { text: letter.into() });
+                    window
+                        .window()
+                        .dispatch_event(WindowEvent::KeyPressed { text: letter.into() });
                 }
             }
             "names" => {
@@ -388,6 +440,7 @@ impl Drawn {
                 stage.tells(&format!("GET /api/people/{LEO}/comments"), Answer::no(500));
                 stage.opens(LEO);
                 so("they failed", || page.get_comments_failed()).await;
+                wait(1400).await;
             }
             "gone" => {
                 stage.opens(DAVI);
@@ -416,10 +469,36 @@ fn on_the_screen(test: impl AsyncFnOnce(Drawn) + 'static) {
 }
 
 /// Those who nobody has read yet are first.
-const STATES: [&str; 28] = [
-    "load", "nonet", "nocom",
-    "mine", "leo", "nina", "blank", "room", "write", "emoji", "reply", "menu", "del", "offmine", "offtheirs", "shut",
-    "edit", "changed", "name", "pic", "ban", "banpic", "accedit", "add", "names", "leave", "failed", "memenu",
+const STATES: [&str; 29] = [
+    "load",
+    "nonet",
+    "nocom",
+    "mine",
+    "leo",
+    "nina",
+    "blank",
+    "room",
+    "write",
+    "emoji",
+    "reply",
+    "menu",
+    "del",
+    "offmine",
+    "offtheirs",
+    "shut",
+    "edit",
+    "changed",
+    "name",
+    "pic",
+    "ban",
+    "banpic",
+    "accedit",
+    "add",
+    "names",
+    "leave",
+    "failed",
+    "memenu",
+    "live",
 ];
 
 #[test]
@@ -428,7 +507,8 @@ fn pictures_of_each_state() {
     on_the_screen(async |drawn| {
         for (size, sides) in SIZES {
             // What was read stays known: each size has a program of its own.
-            if crate::setting("XOVE_SIZE").as_deref() != Some(if size.is_empty() { "full" } else { "small" }) {
+            if crate::setting("XOVE_SIZE").as_deref() != Some(if size.is_empty() { "full" } else { "small" })
+            {
                 continue;
             }
             drawn.size(sides);
@@ -464,7 +544,10 @@ fn pictures_of_each_movement() {
         wait(500).await;
         // From the press of a name or a place in the bar: its colours are whose page it goes to.
         if named("M1") {
-            drawn.page(ME).await;
+            // Whose banner was seen before.
+            for who in [LEO, NINA, ME] {
+                drawn.page(who).await;
+            }
             let to_room = || window.invoke_go("SOFA".into(), SettingsPage::None);
             let home = || window.invoke_go("".into(), SettingsPage::None);
             let steps: [(&str, [f32; 2], &dyn Fn()); 4] = [
@@ -497,11 +580,18 @@ fn pictures_of_each_movement() {
         if named("M6") {
             stage.opens(DAVI);
             so("him", || page.get_whole()).await;
+            wait(1500).await;
             stage.tells(&format!("GET /api/people/{DAVI}"), Answer::no(404));
             page.invoke_try_again();
             so("nobody", || page.get_stand() == PageStand::Gone).await;
-            let middle = [820.0, 320.0, 340.0, 420.0];
-            drawn.film("M6", "1", &[0, 500, 700, 1200, 1430, 1850, 2280, 2950, 3300, 3700], middle, || {});
+            let middle = [906.0, 367.0, 180.0, 180.0];
+            drawn.film(
+                "M6",
+                "1",
+                &[0, 500, 700, 1200, 1430, 1850, 2280, 2950, 3300, 3700],
+                middle,
+                || {},
+            );
             drawn.save("gone-still", ALL);
         }
         if ["L1", "L2", "L3", "L4"].iter().any(|line| named(line)) {
@@ -525,7 +615,10 @@ fn pictures_of_each_movement() {
             drawn.again().await;
             drawn.page(ME).await;
             drawn.film("C1", "1", &thirds(140), TALK, || {
-                drawn.points("Gil, Yesterday: Thank you for the help with the second boss.", [0.5, 0.7]);
+                drawn.points(
+                    "Gil, Yesterday: Thank you for the help with the second boss.",
+                    [0.5, 0.7],
+                );
             });
             drawn.film("C1", "2-goes", &thirds(140), TALK, || drawn.away());
         }
@@ -564,7 +657,10 @@ fn pictures_of_each_movement() {
             all.insert(0, (ME, 0, "Good luck on Friday. Save me a seat.", vec![]));
             let path = format!("/api/people/{LEO}/comments");
             for how in ["GET", "POST"] {
-                stage.tells(&format!("{how} {path}"), Answer::ok(comments(true, &all, false, true)));
+                stage.tells(
+                    &format!("{how} {path}"),
+                    Answer::ok(comments(true, &all, false, true)),
+                );
             }
             page.invoke_post();
             so("it's there", || page.get_count() == 7).await;
@@ -575,7 +671,13 @@ fn pictures_of_each_movement() {
             drawn.page(ME).await;
             let mut all = super::staged::on_mine();
             all.remove(1);
-            stage.tells("DELETE /api/comments/C1", Answer { status: 204, body: vec![] });
+            stage.tells(
+                "DELETE /api/comments/C1",
+                Answer {
+                    status: 204,
+                    body: vec![],
+                },
+            );
             let left = Answer::ok(comments(true, &all, true, true));
             stage.tells(&format!("GET /api/people/{ME}/comments"), left);
             page.invoke_delete("C1".into());
@@ -604,26 +706,38 @@ fn pictures_of_each_movement() {
         if ["E1", "E4"].iter().any(|line| named(line)) {
             drawn.again().await;
             drawn.page(ME).await;
-            drawn.film("E1", "1-in", &[0, 65, 130, 195, 260, 340], ALL, || page.invoke_edit());
+            drawn.film("E1", "1-in", &[0, 65, 130, 195, 260, 340], ALL, || {
+                page.invoke_edit()
+            });
             wait(500).await;
-            drawn.film("E1", "2-out", &[0, 65, 130, 195, 260, 340], ALL, || page.invoke_stop());
+            drawn.film("E1", "2-out", &[0, 65, 130, 195, 260, 340], ALL, || {
+                page.invoke_stop()
+            });
         }
         if named("E5") {
             drawn.again().await;
             drawn.editing().await;
-            drawn.film("E5", "1-picture", &thirds(200), HEAD, || page.invoke_change_picture());
+            drawn.film("E5", "1-picture", &thirds(200), HEAD, || {
+                page.invoke_change_picture()
+            });
             wait(900).await;
             drawn.film("E5", "2-goes", &thirds(200), HEAD, || page.invoke_tool_cancel());
             wait(500).await;
             let top = [90.0, 30.0, 1820.0, 640.0];
-            drawn.film("E6", "1-banner", &[0, 70, 140, 200, 250, 330], top, || page.invoke_change_banner());
+            drawn.film("E6", "1-banner", &[0, 70, 140, 200, 250, 330], top, || {
+                page.invoke_change_banner()
+            });
             wait(900).await;
-            drawn.film("E6", "2-goes", &[0, 70, 140, 200, 250, 330], top, || page.invoke_tool_cancel());
+            drawn.film("E6", "2-goes", &[0, 70, 140, 200, 250, 330], top, || {
+                page.invoke_tool_cancel()
+            });
         }
         if named("E7") {
             drawn.again().await;
             drawn.editing().await;
-            drawn.film("E7", "1-opens", &thirds(260), LEFT, || drawn.clicks("Change Discord"));
+            drawn.film("E7", "1-opens", &thirds(260), LEFT, || {
+                drawn.clicks("Change Discord")
+            });
             wait(300).await;
             drawn.film("E7", "2-closes", &thirds(260), LEFT, || page.set_account(-1));
             wait(300).await;
@@ -635,19 +749,27 @@ fn pictures_of_each_movement() {
             let at = drawn.points("Move Steam, 1 of 4", [0.5, 0.5]);
             drawn.film("E8", "1-lifts", &[0, 60, 120, 180], LEFT, || {
                 drawn.button(at, true);
-                let position = LogicalPosition::new(at.x, at.y + 6.0);
-                window.window().dispatch_event(WindowEvent::PointerMoved { position });
+                let position = LogicalPosition::new(at.x, at.y + 14.0);
+                window
+                    .window()
+                    .dispatch_event(WindowEvent::PointerMoved { position });
             });
             let to = LogicalPosition::new(at.x, at.y + 125.0);
             drawn.film("E8", "2-makes-room", &[0, 70, 140, 200], LEFT, || {
-                window.window().dispatch_event(WindowEvent::PointerMoved { position: to });
+                window
+                    .window()
+                    .dispatch_event(WindowEvent::PointerMoved { position: to });
             });
-            drawn.film("E8", "3-lands", &[0, 70, 140, 200, 280], LEFT, || drawn.button(to, false));
+            drawn.film("E8", "3-lands", &[0, 70, 140, 200, 280], LEFT, || {
+                drawn.button(to, false)
+            });
         }
         if named("E9") {
             drawn.again().await;
             drawn.editing().await;
-            drawn.film("E9", "1", &[0, 45, 90, 130, 200], LEFT, || drawn.clicks("Remove Discord"));
+            drawn.film("E9", "1", &[0, 45, 90, 130, 200], LEFT, || {
+                drawn.clicks("Remove Discord")
+            });
         }
         if named("E10") {
             drawn.again().await;
@@ -687,15 +809,21 @@ fn pictures_of_each_movement() {
             let head = [800.0, 340.0, 440.0, 80.0];
             let at = drawn.points("Leave a comment", [0.5, 0.5]);
             drawn.film("R1", "2-button", &[0, 47, 93, 140], head, || {});
-            drawn.film("R1", "3-pressed", &[0, 70, 140, 200], head, || drawn.button(at, true));
+            drawn.film("R1", "3-pressed", &[0, 70, 140, 200], head, || {
+                drawn.button(at, true)
+            });
             drawn.button(LogicalPosition::new(700.0, 3.0), false);
         }
         if named("R3") {
             drawn.again().await;
             drawn.page(LEO).await;
-            drawn.film("R3", "1-opens", &thirds(200), HEAD, || drawn.clicks("Leo's previous names"));
+            drawn.film("R3", "1-opens", &thirds(200), HEAD, || {
+                drawn.clicks("Leo's previous names")
+            });
             wait(300).await;
-            drawn.film("R3", "2-closes", &thirds(200), HEAD, || drawn.clicks("Leo's previous names"));
+            drawn.film("R3", "2-closes", &thirds(200), HEAD, || {
+                drawn.clicks("Leo's previous names")
+            });
         }
         if named("R4") {
             drawn.again().await;
@@ -768,6 +896,7 @@ fn how_evenly_it_moves() {
             counted("an account closes", 400).await;
             page.invoke_change_banner();
             counted("the banner's tools", 500).await;
+            counted("their pictures come", 1500).await;
             counted("the banner's tools, at rest", 1500).await;
             page.invoke_tool_cancel();
             counted("the tools go", 500).await;
@@ -775,9 +904,19 @@ fn how_evenly_it_moves() {
             counted("stops changing it", 500).await;
             // As many comments as there can be a whole evening of.
             let many: Vec<_> = (0..500)
-                .map(|at| (if at % 3 == 0 { NINA } else { LEO }, at, "Great race last night. Same track on Tuesday?", vec![]))
+                .map(|at| {
+                    (
+                        if at % 3 == 0 { NINA } else { LEO },
+                        at,
+                        "Great race last night. Same track on Tuesday?",
+                        vec![],
+                    )
+                })
                 .collect();
-            stage.tells(&format!("GET /api/people/{LEO}/comments"), Answer::ok(comments(true, &many, false, true)));
+            stage.tells(
+                &format!("GET /api/people/{LEO}/comments"),
+                Answer::ok(comments(true, &many, false, true)),
+            );
             stage.news(|now| now.comments_news += 1);
             drawn.page(LEO).await;
             so("all of them", || page.get_count() == 500).await;

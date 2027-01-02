@@ -53,7 +53,11 @@ fn name_of(code: &str) -> &'static str {
 
 /// Where the picture of someone is, when there are pictures.
 fn picture(code: &str, pictures: bool) -> Value {
-    if pictures { json!(format!("/api/people/{code}/picture?v=1")) } else { Value::Null }
+    if pictures {
+        json!(format!("/api/people/{code}/picture?v=1"))
+    } else {
+        Value::Null
+    }
 }
 
 fn profile(code: &str, pictures: bool) -> Value {
@@ -82,7 +86,11 @@ fn profile(code: &str, pictures: bool) -> Value {
                 account("STEAM", "leo", "https://steam.example.test/leo"),
                 account("DISCORD", "leo.77", ""),
                 account("XBOX", "Leo 77", ""),
-                account("INSTAGRAM", "leo.and.the.dog", "https://instagram.example.test/leo"),
+                account(
+                    "INSTAGRAM",
+                    "leo.and.the.dog",
+                    "https://instagram.example.test/leo",
+                ),
             ],
         ),
         GIL => (
@@ -126,9 +134,9 @@ fn as_it_begins(pictures: bool) -> HashMap<String, Answer> {
         of(LEO, &on_leos()),
     ]);
     let rooms = |all: &[(&str, &str, &str)]| {
-        let all = all.iter().map(
-            |(code, name, role)| json!({ "code": code, "name": name, "picture": null, "role": role }),
-        );
+        let all = all
+            .iter()
+            .map(|(code, name, role)| json!({ "code": code, "name": name, "picture": null, "role": role }));
         Answer::ok(Value::from_iter(all).to_string())
     };
     if pictures {
@@ -144,8 +152,14 @@ fn as_it_begins(pictures: bool) -> HashMap<String, Answer> {
         ]);
         let banners = json!([recent("banner", "sea", "banner", [0, 110, 1280, 384], true)]);
         says.extend([
-            ("GET /api/me/picture/recent".to_owned(), Answer::ok(faces.to_string())),
-            ("GET /api/me/banner/recent".to_owned(), Answer::ok(banners.to_string())),
+            (
+                "GET /api/me/picture/recent".to_owned(),
+                Answer::ok(faces.to_string()),
+            ),
+            (
+                "GET /api/me/banner/recent".to_owned(),
+                Answer::ok(banners.to_string()),
+            ),
         ]);
     }
     for code in [LEO, NINA, GIL, RAFA, DAVI] {
@@ -186,6 +200,13 @@ pub fn comments(on: bool, all: &[Wrote], on_mine: bool, pictures: bool) -> Strin
             "at": ago(minutes), "canDelete": on_mine || who == ME, "replies": replies,
         })
     };
+    // Each keeps its code when another one comes or goes.
+    let place = |at: usize, text: &str| {
+        let known = [self::on_mine(), on_leos()]
+            .iter()
+            .find_map(|all| all.iter().position(|one| one.2 == text));
+        known.map_or_else(|| format!("N{at}"), |known| format!("C{known}"))
+    };
     let count: usize = all.iter().map(|one| 1 + one.3.len()).sum();
     // The API has the oldest first.
     let all: Vec<_> = all
@@ -193,9 +214,10 @@ pub fn comments(on: bool, all: &[Wrote], on_mine: bool, pictures: bool) -> Strin
         .enumerate()
         .rev()
         .map(|(at, (who, minutes, text, answers))| {
+            let code = place(at, text);
             let answers = answers.iter().enumerate();
-            let answers = answers.map(|(answer, said)| one(format!("C{at}R{answer}"), *said, vec![]));
-            one(format!("C{at}"), (who, *minutes, text), answers.collect())
+            let answers = answers.map(|(answer, said)| one(format!("{code}R{answer}"), *said, vec![]));
+            one(code.clone(), (who, *minutes, text), answers.collect())
         })
         .collect();
     json!({ "on": on, "count": count, "comments": all }).to_string()
@@ -203,7 +225,12 @@ pub fn comments(on: bool, all: &[Wrote], on_mine: bool, pictures: bool) -> Strin
 
 pub fn on_mine() -> Vec<Wrote<'static>> {
     vec![
-        (NINA, 20, "That last jump took you forty tries. I counted.", vec![]),
+        (
+            NINA,
+            20,
+            "That last jump took you forty tries. I counted.",
+            vec![],
+        ),
         (
             GIL,
             DAY,
@@ -250,10 +277,15 @@ pub fn on_leos() -> Vec<Wrote<'static>> {
 
 /// My rooms: I own Sofá, where Leo is live with others, and I'm not in any.
 fn world(pictures: bool) -> Now {
-    let face = |code: &str| json!({ "code": code, "name": name_of(code), "picture": picture(code, pictures) });
+    let face =
+        |code: &str| json!({ "code": code, "name": name_of(code), "picture": picture(code, pictures) });
     let room = |code: &str, name: &str, role: &str, people: u32, here: &[&str], live: bool| {
         let here: Vec<_> = here.iter().map(|code| face(code)).collect();
-        let streams = if live { json!([{ "code": LEO, "kind": "camera" }]) } else { json!([]) };
+        let streams = if live {
+            json!([{ "code": LEO, "kind": "camera" }])
+        } else {
+            json!([])
+        };
         serde_json::from_value(json!({
             "code": code, "name": name, "picture": null, "role": role, "people": people, "live": live, "here": here,
             "streams": streams,
