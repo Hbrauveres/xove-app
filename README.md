@@ -187,7 +187,7 @@ The window's × leaves Xovê in Windows' tray. What the icon says, what closing 
 - **Closing the window when I only watch leaves the room,** and the seat is free at once. With my microphone, my camera or my screen on, I stay. The seat is also free when my last share ends while the window is closed. Windows says each once, and every time while I share (`closing`).
 - **What's important is what changes what I may do in a room:** for now a new role. `Notice` is the one place to add to.
 - **Exit ends everything,** and takes the icon away. Without an icon, as when Windows gives none, the × exits too.
-- **"This computer", in Settings (`app/ui/my-settings.slint`), has two choices.** "Start with Windows" is Windows' own list of what it starts, read again each time the page opens, so it says what's true also when it was turned off in Windows. It starts with `--tray`, which opens no window and isn't a visit: after 3 days without one, Xovê asks who's there before it goes on. "Close to tray" is in `tray.json`, beside what Windows has said already.
+- **"This computer", in Settings (`app/ui/my-settings.slint`), has two choices.** "Start with Windows" is Windows' own list of what it starts, read again each time the page opens, so it says what's true also when it was turned off in Windows. It starts with `--tray`, which opens no window and isn't a visit: after 3 days without one, Xovê asks who's there before it goes on. "Close to tray" is in `tray.json`, beside what Windows has said already. Once Xovê crashed, a third row is there, ["Crash logs"](#when-it-crashes).
 - **What Windows says comes from the icon,** with a title, a line and a picture. `Icon::says` is its only way out. Buttons in it, and Xovê's own name and sign over it, need a program that's installed.
 - **Out of sight, it also says what happens in my rooms:** someone is live, a seat is mine, someone asks to join, my request was accepted. `core/src/notify.rs` decides what is said, its words, what a press does and until when it's true; `app/src/tray/notify.rs` finds the picture and carries it out. The same person live again within 10 minutes isn't said. What's no longer true is taken away, and a press on it only opens Xovê.
 - **A press on one does what the same press in the window would,** and never turns on my microphone, my camera or a share: `no_door_from_outside_starts_a_share` tries each. Windows doesn't say which one was pressed, so it's taken as the last.
@@ -202,7 +202,7 @@ A card that was reset can be away for a moment, and what draws the window is cho
 
 A program that crashed can't do any of that, so a second, hidden copy of Xovê waits for the first one to end (`app/src/watch.rs`). It takes about 4 MB and no processor. When Xovê ended by an error, that copy becomes the new Xovê. It has heard which room I was in, or was on the way back to, whether I was sharing and whether a card drew the window, and keeps that only in its memory. Closing Xovê, or ending it from the Task Manager, brings nothing back, not even when it crashes while it closes.
 
-Each crash is written on the PC, in `crash.txt`, and sent to nobody (`app/src/crash.rs`): the time, the error, and where in the code. The last 20 are kept. That it crashed, with what's known of why, is in [the log](#the-log) too. An error in any thread ends the program, so there's never a window that looks alive and isn't.
+Each crash is written on the PC, in `crash.txt`, and sent to nobody (`app/src/crash.rs`): the time, the error, and where in the code. The last 20 are kept. In Settings, under "This computer", "Crash logs" says when the last one was, copies it with what the log says around it, and opens the folder. The row is there only once there was a crash. What's copied, there and on the crash screen, has no name, message or window's title: of an error, only the words of `Why` are in it (`to_hand_over`). The file keeps the error's own text. That it crashed, with what's known of why, is in [the log](#the-log) too. An error in any thread ends the program, so there's never a window that looks alive and isn't.
 
 ## The log
 
@@ -218,7 +218,7 @@ What Xovê did is written on the PC, for whoever helps with a problem, in `%LOCA
 - **An error's text is never kept.** Windows, the video server and the API can put anything in theirs. `Why` looks in it for the words in its list, and for Windows' number for the error, and only those are written. A new error of ours goes in that list, and a test says when it's missing.
 - **It never grows.** Each part is two files of 64 KB at most, such as `xove.txt` and `xove.old.txt`: a full one takes the older one's place. Nothing that was written is written again, so a crash or a power cut can only break the last line, which is then left out. The last lines before a power cut may be missing.
 - **Nobody waits for it.** One thread writes (`app/src/log.rs`), and whoever says something only hands it over. Nothing is written for each picture: a share writes its first five seconds, then one every 30, and up to three more in between while it falls behind.
-- **`log::text` gives all of it in order.** The crash screen copies the part around the crash.
+- **`log::text` gives all of it in order.** The crash screen and "Crash logs", in Settings, copy the part around the crash.
 
 ## Run it
 

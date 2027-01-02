@@ -4,75 +4,21 @@ import { SaysLink } from "says.slint";
 import { Motion } from "tokens.slint";
 import { Words } from "words.slint";
 
-export component CopyButton inherits Rectangle {
-    in property <string> text: @tr("Copy");
-    // As a button's.
-    in property <string> name: root.text;
-    in property <string> copies;
-    in property <ButtonKind> kind: ButtonKind.plain;
-    private property <bool> did;
-    horizontal-stretch: 0;
-    // The longer of what it says: nothing beside it moves when the words change.
-    preferred-width: max(before.preferred-width, after.preferred-width) + 2 * button.side;
-    min-width: self.preferred-width;
-    height: button.preferred-height;
-
-    public function copy() {
-        hidden.text = root.copies;
-        hidden.select-all();
-        hidden.copy();
-        root.did = true;
-    }
-
-    button := Button {
-        width: 100%;
-        text: root.did ? @tr("Copied") : root.text;
-        name: root.did ? self.text : root.name;
-        kind: root.kind;
-        clicked => { root.copy(); }
-    }
-    before := Words { visible: false; text: root.text; style: button.style; }
-    after := Words { visible: false; text: @tr("Copied"); style: button.style; }
-    hidden := TextInput {
-        width: 0px;
-        height: 0px;
-        visible: false;
-        read-only: true;
-        accessible-role: none;
-    }
-    Timer {
-        interval: Motion.said;
-        running: root.did;
-        triggered => { root.did = false; }
-    }
-}
-
 // What was asked for, to copy. Another number each time, also for the same words.
 export struct Copies { turn: int, words: string }
 
-// The same as words to press. What it copies is only asked for at the press: it may take a moment to read.
-export component CopyLink inherits Rectangle {
-    in property <string> text: @tr("Copy");
-    in property <bool> off;
-    in property <Copies> copies;
-    callback asks();
-    private property <bool> did;
-    preferred-height: link.preferred-height;
-    changed copies => {
-        if root.copies.words != "" {
-            hidden.text = root.copies.words;
-            hidden.select-all();
-            hidden.copy();
-            // It can be a lot, and nobody needs it here any more.
-            hidden.text = "";
-            root.did = true;
-        }
-    }
-    link := SaysLink {
-        width: 100%;
-        text: root.did ? @tr("Copied") : root.text;
-        off: root.off;
-        clicked => { root.asks(); }
+component Copier inherits Rectangle {
+    out property <bool> did;
+    width: 0px;
+    height: 0px;
+    visible: false;
+    public function copy(words: string) {
+        hidden.text = words;
+        hidden.select-all();
+        hidden.copy();
+        // It can be a lot, and nobody needs it here any more.
+        hidden.text = "";
+        root.did = true;
     }
     hidden := TextInput {
         width: 0px;
@@ -87,4 +33,66 @@ export component CopyLink inherits Rectangle {
         running: root.did;
         triggered => { root.did = false; }
     }
+}
+
+export component CopyButton inherits Rectangle {
+    in property <string> text: @tr("Copy");
+    // As a button's.
+    in property <string> name: root.text;
+    in property <string> copies;
+    // What takes a moment to read is only asked for at the press, and then given here.
+    in property <bool> asks-first;
+    in property <Copies> given;
+    callback asks();
+    in property <ButtonKind> kind: ButtonKind.plain;
+    changed given => {
+        if root.given.words != "" {
+            copier.copy(root.given.words);
+        }
+    }
+    horizontal-stretch: 0;
+    // The longer of what it says: nothing beside it moves when the words change.
+    preferred-width: max(before.preferred-width, after.preferred-width) + 2 * button.side;
+    min-width: self.preferred-width;
+    height: button.height;
+
+    public function copy() {
+        if root.asks-first {
+            root.asks();
+        } else {
+            copier.copy(root.copies);
+        }
+    }
+
+    button := Button {
+        width: 100%;
+        text: copier.did ? @tr("Copied") : root.text;
+        name: copier.did ? self.text : root.name;
+        kind: root.kind;
+        clicked => { root.copy(); }
+    }
+    before := Words { visible: false; text: root.text; style: button.style; }
+    after := Words { visible: false; text: @tr("Copied"); style: button.style; }
+    copier := Copier { }
+}
+
+// The same as words to press. What it copies is only asked for at the press: it may take a moment to read.
+export component CopyLink inherits Rectangle {
+    in property <string> text: @tr("Copy");
+    in property <bool> off;
+    in property <Copies> copies;
+    callback asks();
+    preferred-height: link.preferred-height;
+    changed copies => {
+        if root.copies.words != "" {
+            copier.copy(root.copies.words);
+        }
+    }
+    link := SaysLink {
+        width: 100%;
+        text: copier.did ? @tr("Copied") : root.text;
+        off: root.off;
+        clicked => { root.asks(); }
+    }
+    copier := Copier { }
 }

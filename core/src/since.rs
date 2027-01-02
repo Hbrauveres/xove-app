@@ -1,6 +1,8 @@
 //! How long ago something was, in words. Exact enough for a list of people.
 pub use jiff::Timestamp;
 
+use jiff::civil::DateTime;
+
 const DAY: i64 = 24 * 60 * 60;
 
 /// Until this moment. `ahead` is how many seconds this person's clock is ahead of UTC.
@@ -49,6 +51,19 @@ pub fn since(then: Timestamp, now: Timestamp, ahead: i64) -> String {
     format!("{many} {what}{} ago", if many == 1 { "" } else { "s" })
 }
 
+/// "1 January, 21:07", of two times by this PC's clock, as its files have them: "2027-01-01 21:07:09". One of another year
+/// says which.
+pub fn recorded(then: &str, now: &str) -> Option<String> {
+    let [then, now] = [then, now].map(|time| time.trim().parse::<DateTime>().ok());
+    let (then, now) = (then?, now?);
+    let form = if then.year() == now.year() {
+        "%-d %B, %H:%M"
+    } else {
+        "%-d %B %Y, %H:%M"
+    };
+    Some(then.strftime(form).to_string())
+}
+
 /// How long until something ends, from now.
 pub fn left_from_now(then: Timestamp) -> String {
     left(then, Timestamp::now())
@@ -72,6 +87,18 @@ pub fn left(then: Timestamp, now: Timestamp) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_record_says_its_day_and_its_year_only_when_its_another_one() {
+        let now = "2027-01-02 10:00:00";
+        for (then, says) in [
+            ("2027-01-01 21:07:09", Some("1 January, 21:07")),
+            ("2026-12-31 23:59:59", Some("31 December 2026, 23:59")),
+            ("soon", None),
+        ] {
+            assert_eq!(recorded(then, now).as_deref(), says);
+        }
+    }
 
     #[test]
     fn it_says_how_long_is_left() {
