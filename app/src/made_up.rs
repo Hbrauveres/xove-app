@@ -224,4 +224,5 @@ with_the_window_alive! {
     leaving_with_changes_asks_and_back_is_cancel_meanwhile in profile_page::tests;
     back_and_forward_go_over_people_rooms_and_home in profile_page::tests;
     live_is_only_from_my_rooms_and_goes_there in profile_page::tests;
+    the_keyboard_comes_to_everything_on_a_page in profile_page::tests;
 }

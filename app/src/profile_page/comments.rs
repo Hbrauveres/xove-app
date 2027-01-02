@@ -19,8 +19,10 @@ use xove_core::{
 };
 
 const NOT_REACHED: &str = "Couldn't reach Xovê. Try again.";
-/// How many are on the page before it's gone down, and how many more each time its end is near.
+/// How many are on the page before it's gone down.
 const SEVERAL: usize = 40;
+/// And how many more each time its end is near: few, as all of them are made between two frames.
+const A_FEW: usize = 6;
 
 /// What's known of them for the page that's open.
 #[derive(Default)]
@@ -59,8 +61,14 @@ impl Talk {
     fn has(&mut self, new: Comments) {
         if self.all.is_some() {
             let had: HashSet<&Code> = self.each().map(|one| &one.code).collect();
-            let each = new.all.iter().flat_map(|one| std::iter::once(one).chain(&one.replies));
-            let came = each.map(|one| &one.code).filter(|code| !had.contains(code)).cloned();
+            let each = new
+                .all
+                .iter()
+                .flat_map(|one| std::iter::once(one).chain(&one.replies));
+            let came = each
+                .map(|one| &one.code)
+                .filter(|code| !had.contains(code))
+                .cloned();
             let came: Vec<_> = came.collect();
             self.came.extend(came);
         }
@@ -72,7 +80,11 @@ impl Talk {
     /// Without this one, and without its answers.
     fn forget(&mut self, code: &str) {
         let Some(all) = &mut self.all else { return };
-        let answers = all.all.iter().find(|one| one.code == code).map_or(0, |one| one.replies.len());
+        let answers = all
+            .all
+            .iter()
+            .find(|one| one.code == code)
+            .map_or(0, |one| one.replies.len());
         let before: usize = all.all.iter().map(|one| 1 + one.replies.len()).sum();
         all.all.retain(|one| one.code != code);
         for one in &mut all.all {
@@ -177,7 +189,7 @@ impl Desk {
             if there <= SEVERAL + talk.more {
                 return;
             }
-            talk.more += SEVERAL;
+            talk.more += A_FEW;
         }
         self.draw_comments();
     }
@@ -357,11 +369,13 @@ impl Desk {
             }
         };
         let all = talk.all.iter().flat_map(|all| all.all.iter().rev());
-        let all = all.take(if here { SEVERAL + talk.more } else { 0 }).flat_map(|one| {
-            let answers = one.replies.iter().enumerate();
-            let answers = answers.map(|(at, answer)| row(answer, one, at + 1 == one.replies.len()));
-            std::iter::once(row(one, one, one.replies.is_empty())).chain(answers)
-        });
+        let all = all
+            .take(if here { SEVERAL + talk.more } else { 0 })
+            .flat_map(|one| {
+                let answers = one.replies.iter().enumerate();
+                let answers = answers.map(|(at, answer)| row(answer, one, at + 1 == one.replies.len()));
+                std::iter::once(row(one, one, one.replies.is_empty())).chain(answers)
+            });
         let rows: Vec<_> = all.collect();
         self.page(|_, page| {
             page.set_comments_known(talk.all.is_some());

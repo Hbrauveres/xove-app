@@ -9,8 +9,10 @@ use crate::{
     made_up::{Answer, pause, run, until},
     rooms::tests::press,
 };
+use i_slint_backend_testing::ElementHandle;
 use serde_json::{Value, json};
-use slint::Model;
+use slint::{Model, platform::WindowEvent};
+use std::collections::HashSet;
 
 fn stage() -> Stage {
     let window = AppWindow::new().unwrap();
@@ -25,11 +27,19 @@ fn sent(stage: &Stage) -> Vec<(String, Value)> {
         let said = body.lines().find(|line| line.starts_with(['{', '[']));
         said.map_or(Value::Null, |said| serde_json::from_str(said).unwrap())
     };
-    asked.iter().map(|one| (one.what.clone(), read(&one.body))).collect()
+    asked
+        .iter()
+        .map(|one| (one.what.clone(), read(&one.body)))
+        .collect()
 }
 
 fn words(stage: &Stage) -> Vec<String> {
-    stage.page().get_comments().iter().map(|one| one.text.into()).collect()
+    stage
+        .page()
+        .get_comments()
+        .iter()
+        .map(|one| one.text.into())
+        .collect()
 }
 
 async fn here(stage: &Stage, code: &str) {
@@ -47,9 +57,15 @@ pub fn it_opens_with_whats_known_and_the_rest_comes() {
         let page = stage.page();
         stage.opens(LEO);
         // Leo is in a room of mine, so his name is there at once.
-        assert_eq!((page.get_stand(), page.get_name().as_str()), (PageStand::Loading, "Leo"));
+        assert_eq!(
+            (page.get_stand(), page.get_name().as_str()),
+            (PageStand::Loading, "Leo")
+        );
         assert!(!page.get_mine() && !page.get_slow() && !page.get_whole());
-        until("all of it", || page.get_whole() && page.get_rooms_known() && page.get_comments_known()).await;
+        until("all of it", || {
+            page.get_whole() && page.get_rooms_known() && page.get_comments_known()
+        })
+        .await;
         assert!(page.get_about().starts_with("Racing"));
         assert_eq!(page.get_tag(), "LE0X-9T4M");
         assert_eq!(page.get_joined(), "3 September 2026");
@@ -57,13 +73,37 @@ pub fn it_opens_with_whats_known_and_the_rest_comes() {
         let before: Vec<_> = page.get_before().iter().map(|one| one.name).collect();
         assert_eq!(before, ["Leozin", "leo_77", "Captain Leo"]);
         let accounts: Vec<_> = page.get_accounts().iter().collect();
-        assert_eq!((accounts.len(), accounts[0].handle.as_str(), accounts[0].has_page), (6, "leoplays", true));
+        assert_eq!(
+            (accounts.len(), accounts[0].handle.as_str(), accounts[0].has_page),
+            (6, "leoplays", true)
+        );
         assert!(!accounts[3].has_page, "a name alone is only copied");
-        let rooms: Vec<_> = page.get_rooms().iter().map(|room| (room.code, room.role)).collect();
-        assert_eq!(rooms, [("SOFA".into(), RoomRole::Moderator), ("FRI".into(), RoomRole::Owner)]);
+        let rooms: Vec<_> = page
+            .get_rooms()
+            .iter()
+            .map(|room| (room.code, room.role))
+            .collect();
+        assert_eq!(
+            rooms,
+            [
+                ("SOFA".into(), RoomRole::Moderator),
+                ("FRI".into(), RoomRole::Owner)
+            ]
+        );
         // The newest comment first, and under each its answers in their order.
-        let all: Vec<_> = page.get_comments().iter().map(|one| (one.name, one.under, one.last)).collect();
-        assert_eq!(all[..3], [("Nina".into(), false, true), ("Hugo".into(), false, false), ("Leo".into(), true, true)]);
+        let all: Vec<_> = page
+            .get_comments()
+            .iter()
+            .map(|one| (one.name, one.under, one.last))
+            .collect();
+        assert_eq!(
+            all[..3],
+            [
+                ("Nina".into(), false, true),
+                ("Hugo".into(), false, false),
+                ("Leo".into(), true, true)
+            ]
+        );
         let mine: Vec<_> = page.get_comments().iter().map(|one| one.can_delete).collect();
         assert_eq!(mine[..3], [false, true, false]);
         assert_eq!(page.get_count(), 6);
@@ -116,12 +156,21 @@ pub fn what_cant_be_read_is_said_apart_and_tried_again() {
         stage.tells(&person, whole);
         page.invoke_try_again();
         assert!(page.get_trying());
-        until("he's there", || page.get_stand() == PageStand::Here && !page.get_trying()).await;
+        until("he's there", || {
+            page.get_stand() == PageStand::Here && !page.get_trying()
+        })
+        .await;
         // Only the comments are still missing.
         until("they failed", || page.get_comments_failed()).await;
-        stage.tells(&format!("{person}/comments"), Answer::ok(comments(true, &on_leos(), false, false)));
+        stage.tells(
+            &format!("{person}/comments"),
+            Answer::ok(comments(true, &on_leos(), false, false)),
+        );
         page.invoke_comments_again();
-        until("they're there", || page.get_comments_known() && !page.get_comments_failed()).await;
+        until("they're there", || {
+            page.get_comments_known() && !page.get_comments_failed()
+        })
+        .await;
         // What was read stays when it can't be read again.
         stage.tells(&person, Answer::no(500));
         stage.news(|now| now.profile_news += 1);
@@ -137,7 +186,10 @@ pub fn an_older_api_has_no_rooms_and_no_comments_and_the_page_is_there() {
         stage.tells(&format!("GET /api/people/{LEO}/rooms"), Answer::no(404));
         stage.tells(&format!("GET /api/people/{LEO}/comments"), Answer::no(404));
         stage.opens(LEO);
-        until("he's there", || page.get_stand() == PageStand::Here && page.get_comments_failed()).await;
+        until("he's there", || {
+            page.get_stand() == PageStand::Here && page.get_comments_failed()
+        })
+        .await;
         assert!(!page.get_rooms_known());
     });
 }
@@ -162,17 +214,32 @@ pub fn a_comment_is_written_answered_and_deleted() {
         let mut all = on_leos();
         all.insert(0, (ME, 0, "Save me a seat.", vec![]));
         let path = format!("/api/people/{LEO}/comments");
-        stage.tells(&format!("POST {path}"), Answer::ok(comments(true, &all, false, false)));
-        stage.tells(&format!("GET {path}"), Answer::ok(comments(true, &all, false, false)));
+        stage.tells(
+            &format!("POST {path}"),
+            Answer::ok(comments(true, &all, false, false)),
+        );
+        stage.tells(
+            &format!("GET {path}"),
+            Answer::ok(comments(true, &all, false, false)),
+        );
         page.invoke_post();
         assert!(page.get_posting());
         until("it's there", || words(&stage)[0] == "Save me a seat.").await;
         assert!(!page.get_writes() && !page.get_posting() && page.get_count() == 7);
         let first = sent(&stage).remove(0);
-        assert_eq!(first, (format!("POST {path}"), json!({ "text": "Save me a seat.", "replyTo": null })));
+        assert_eq!(
+            first,
+            (
+                format!("POST {path}"),
+                json!({ "text": "Save me a seat.", "replyTo": null })
+            )
+        );
         // An answer says to which.
         page.invoke_answer("C2".into(), "Hugo".into());
-        assert_eq!((page.get_answers().as_str(), page.get_text().as_str()), ("C2", ""));
+        assert_eq!(
+            (page.get_answers().as_str(), page.get_text().as_str()),
+            ("C2", "")
+        );
         page.set_text("Good dog.".into());
         page.invoke_written();
         page.invoke_post();
@@ -184,11 +251,23 @@ pub fn a_comment_is_written_answered_and_deleted() {
         until("it's said", || stage.toast() == "Couldn't reach Xovê. Try again.").await;
         assert!(words(&stage).contains(&"How is the dog?".to_owned()));
         all.remove(2);
-        stage.tells("DELETE /api/comments/C2", Answer { status: 204, body: vec![] });
-        stage.tells(&format!("GET {path}"), Answer::ok(comments(true, &all, false, false)));
+        stage.tells(
+            "DELETE /api/comments/C2",
+            Answer {
+                status: 204,
+                body: vec![],
+            },
+        );
+        stage.tells(
+            &format!("GET {path}"),
+            Answer::ok(comments(true, &all, false, false)),
+        );
         page.invoke_delete("C2".into());
         let gone = ["How is the dog?", "Asleep on my keyboard."];
-        until("they're gone", || !words(&stage).iter().any(|one| gone.contains(&one.as_str()))).await;
+        until("they're gone", || {
+            !words(&stage).iter().any(|one| gone.contains(&one.as_str()))
+        })
+        .await;
         assert_eq!(page.get_count(), 5);
     });
 }
@@ -202,14 +281,26 @@ pub fn turned_off_while_i_write_my_words_stay_and_it_says_so() {
         page.invoke_write();
         page.set_text("Save me a seat.".into());
         page.invoke_written();
-        stage.tells(&format!("GET {path}"), Answer::ok(comments(false, &[], false, false)));
+        stage.tells(
+            &format!("GET {path}"),
+            Answer::ok(comments(false, &[], false, false)),
+        );
         stage.news(|now| now.comments_news += 1);
         pause().await;
-        assert!(page.get_takes_comments() && words(&stage).len() == 6, "what there was stays meanwhile");
-        let no = Answer { status: 409, body: r#"{"message":"Comments are off."}"#.into() };
+        assert!(
+            page.get_takes_comments() && words(&stage).len() == 6,
+            "what there was stays meanwhile"
+        );
+        let no = Answer {
+            status: 409,
+            body: r#"{"message":"Comments are off."}"#.into(),
+        };
         stage.tells(&format!("POST {path}"), no);
         page.invoke_post();
-        until("it's said", || page.get_wrong() == "Leo turned comments off. This wasn't posted.").await;
+        until("it's said", || {
+            page.get_wrong() == "Leo turned comments off. This wasn't posted."
+        })
+        .await;
         assert!(page.get_writes() && page.get_text() == "Save me a seat." && !page.get_can_post());
         page.invoke_shut();
         until("they're off", || !page.get_takes_comments()).await;
@@ -223,13 +314,22 @@ pub fn my_comments_are_turned_off_and_on() {
         let page = stage.page();
         here(&stage, ME).await;
         assert_eq!(page.get_count(), 8);
-        stage.tells("PUT /api/me/comments", Answer::ok(comments(false, &[], true, false)));
+        stage.tells(
+            "PUT /api/me/comments",
+            Answer::ok(comments(false, &[], true, false)),
+        );
         page.invoke_take_comments(false);
         assert!(page.get_taking());
         until("they're off", || !page.get_takes_comments() && !page.get_taking()).await;
-        stage.tells("PUT /api/me/comments", Answer::ok(comments(true, &on_mine(), true, false)));
+        stage.tells(
+            "PUT /api/me/comments",
+            Answer::ok(comments(true, &on_mine(), true, false)),
+        );
         page.invoke_take_comments(true);
-        until("they're back", || page.get_takes_comments() && page.get_count() == 8).await;
+        until("they're back", || {
+            page.get_takes_comments() && page.get_count() == 8
+        })
+        .await;
         let on: Vec<_> = sent(&stage).into_iter().map(|one| one.1["on"].clone()).collect();
         assert_eq!(on, [json!(false), json!(true)]);
     });
@@ -239,11 +339,14 @@ pub fn many_comments_come_as_they_are_read() {
     run(async {
         let stage = stage();
         let page = stage.page();
-        let many: Vec<_> = (0..100).map(|at| (NINA, at, "Hello", vec![])).collect();
-        stage.tells(&format!("GET /api/people/{LEO}/comments"), Answer::ok(comments(true, &many, false, false)));
+        let many: Vec<_> = (0..50).map(|at| (NINA, at, "Hello", vec![])).collect();
+        stage.tells(
+            &format!("GET /api/people/{LEO}/comments"),
+            Answer::ok(comments(true, &many, false, false)),
+        );
         here(&stage, LEO).await;
-        assert_eq!((page.get_comments().row_count(), page.get_count()), (40, 100));
-        for there in [80, 100, 100] {
+        assert_eq!((page.get_comments().row_count(), page.get_count()), (40, 50));
+        for there in [46, 50, 50] {
             page.invoke_near_the_end();
             assert_eq!(page.get_comments().row_count(), there);
         }
@@ -260,13 +363,19 @@ pub fn only_what_i_changed_is_saved_at_once_and_then_its_everywhere() {
         here(&stage, ME).await;
         page.invoke_edit();
         assert!(page.get_edits() && !page.get_changed_it() && !page.get_can_save());
-        assert_eq!((page.get_new_name().as_str(), page.get_name_letters()), ("Hugo", 4));
+        assert_eq!(
+            (page.get_new_name().as_str(), page.get_name_letters()),
+            ("Hugo", 4)
+        );
         let writes = |name: &str, about: &str| {
             page.set_new_name(name.into());
             page.set_new_about(about.into());
             page.invoke_edited();
         };
-        for (name, wrong) in [("H", "At least 2 characters."), (&"x".repeat(33), "Up to 32 characters.")] {
+        for (name, wrong) in [
+            ("H", "At least 2 characters."),
+            (&"x".repeat(33), "Up to 32 characters."),
+        ] {
             writes(name, "");
             assert_eq!(page.get_name_wrong(), wrong);
             assert!(!page.get_can_save());
@@ -280,8 +389,16 @@ pub fn only_what_i_changed_is_saved_at_once_and_then_its_everywhere() {
         assert!(!page.get_can_save());
         page.set_account(-1);
         // Another name of one there, a new one, one taken away, and another order.
-        page.invoke_set_account(place(xove_core::networks::Network::Steam), " hugo ".into(), "".into());
-        page.invoke_set_account(place(xove_core::networks::Network::Twitch), "hugoplays".into(), "https://twitch.tv/hugoplays".into());
+        page.invoke_set_account(
+            place(xove_core::networks::Network::Steam),
+            " hugo ".into(),
+            "".into(),
+        );
+        page.invoke_set_account(
+            place(xove_core::networks::Network::Twitch),
+            "hugoplays".into(),
+            "https://twitch.tv/hugoplays".into(),
+        );
         page.invoke_remove_account(place(xove_core::networks::Network::Discord));
         until("it's out of sight", || page.get_new_accounts().row_count() == 4).await;
         page.invoke_move_account(3, 0);
@@ -291,7 +408,10 @@ pub fn only_what_i_changed_is_saved_at_once_and_then_its_everywhere() {
         stage.tells("PATCH /api/me/profile", Answer::no(500));
         page.invoke_save();
         assert!(page.get_saving() && !page.get_can_save());
-        until("it's said", || stage.toast() == "Couldn't save your profile. Try again.").await;
+        until("it's said", || {
+            stage.toast() == "Couldn't save your profile. Try again."
+        })
+        .await;
         assert!(page.get_edits() && page.get_can_save() && page.get_new_name() == "Hugo Rocha");
         let saved = own(|mine| {
             mine["name"] = json!("Hugo Rocha");
@@ -301,12 +421,18 @@ pub fn only_what_i_changed_is_saved_at_once_and_then_its_everywhere() {
         page.invoke_save();
         until("it's saved", || !page.get_edits()).await;
         assert!(stage.says("Profile saved"));
-        assert_eq!((page.get_name().as_str(), page.get_about().as_str()), ("Hugo Rocha", "Old films."));
+        assert_eq!(
+            (page.get_name().as_str(), page.get_about().as_str()),
+            ("Hugo Rocha", "Old films.")
+        );
         let (what, body) = sent(&stage).pop().unwrap();
         assert_eq!(what, "PATCH /api/me/profile");
         assert_eq!(body["name"], "Hugo Rocha");
         assert_eq!(body["accounts"][0]["network"], "TWITCH");
-        assert!(body.get("bannerLook").is_none() && body.get("picture").is_none(), "{body}");
+        assert!(
+            body.get("bannerLook").is_none() && body.get("picture").is_none(),
+            "{body}"
+        );
     });
 }
 
@@ -320,7 +446,13 @@ pub fn a_new_name_too_soon_says_when_the_next_can_be() {
         page.invoke_edited();
         let next = Timestamp::from_second(Timestamp::now().as_second() + 600).unwrap();
         let no = json!({ "field": "name", "message": "No.", "retryAt": next.to_string() });
-        stage.tells("PATCH /api/me/profile", Answer { status: 429, body: no.to_string().into() });
+        stage.tells(
+            "PATCH /api/me/profile",
+            Answer {
+                status: 429,
+                body: no.to_string().into(),
+            },
+        );
         page.invoke_save();
         until("it's said", || !page.get_name_wrong().is_empty()).await;
         let at = since::clock(next, ahead());
@@ -346,7 +478,10 @@ pub fn a_previous_name_is_hidden_right_away() {
         page.invoke_hide_name("Huguinho".into());
         until("it's gone", || page.get_before().row_count() == 1).await;
         assert_eq!(sent(&stage)[0].1, json!({ "name": "Huguinho" }));
-        assert!(page.get_edits() && page.get_new_about() == "Old films.", "nothing else is lost");
+        assert!(
+            page.get_edits() && page.get_new_about() == "Old films.",
+            "nothing else is lost"
+        );
     });
 }
 
@@ -378,7 +513,10 @@ pub fn my_banner_is_changed_on_the_page_and_saved_with_the_rest() {
         assert!(banner.get_pixels());
         page.invoke_tool_cancel();
         assert!(page.get_new_pixels() && page.get_can_save());
-        stage.tells("PATCH /api/me/profile", own(|mine| mine["bannerPixels"] = json!(true)));
+        stage.tells(
+            "PATCH /api/me/profile",
+            own(|mine| mine["bannerPixels"] = json!(true)),
+        );
         page.invoke_save();
         until("it's saved", || !page.get_edits()).await;
         let body = sent(&stage).pop().unwrap().1;
@@ -459,9 +597,15 @@ pub fn live_is_only_from_my_rooms_and_goes_there() {
         here(&stage, LEO).await;
         let live = page.get_live();
         assert!(page.get_is_live());
-        assert_eq!((live.name.as_str(), live.people, live.faces.row_count()), ("Sofá", 7, 4));
+        assert_eq!(
+            (live.name.as_str(), live.people, live.faces.row_count()),
+            ("Sofá", 7, 4)
+        );
         let stream = live.streams.row_data(0).unwrap();
-        assert!(stream.camera && stream.time.is_empty(), "how long isn't known from outside");
+        assert!(
+            stream.camera && stream.time.is_empty(),
+            "how long isn't known from outside"
+        );
         let picked = Rc::new(RefCell::new(String::new()));
         let pick = picked.clone();
         Watching::get(window).on_pick(move |id| *pick.borrow_mut() = id.into());
@@ -475,7 +619,9 @@ pub fn live_is_only_from_my_rooms_and_goes_there() {
         stage.news(|now| *now = seated(now));
         until("how long", || {
             let live = page.get_live();
-            live.streams.row_data(0).is_some_and(|stream| stream.time == "1 h 12 min")
+            live.streams
+                .row_data(0)
+                .is_some_and(|stream| stream.time == "1 h 12 min")
         })
         .await;
         page.invoke_goes_live();
@@ -491,5 +637,78 @@ pub fn live_is_only_from_my_rooms_and_goes_there() {
         stage.opens(LEO);
         until("his page", || page.get_open() == LEO && page.get_whole()).await;
         assert!(!page.get_is_live());
+    });
+}
+
+/// Tab goes to each of these, and its outline is around it.
+async fn reaches(window: &AppWindow, wanted: &[&str]) {
+    let mut left: HashSet<&str> = wanted.iter().copied().collect();
+    for _ in 0..90 {
+        let text: slint::SharedString = slint::platform::Key::Tab.into();
+        window
+            .window()
+            .dispatch_event(WindowEvent::KeyPressed { text: text.clone() });
+        window.window().dispatch_event(WindowEvent::KeyReleased { text });
+        let rings: Vec<_> = ElementHandle::find_by_element_type_name(window, "Ring")
+            .map(|ring| (ring.absolute_position(), ring.size()))
+            .map(|(at, size)| [at.x + size.width / 2.0, at.y + size.height / 2.0])
+            .collect();
+        left.retain(|label| {
+            !ElementHandle::find_by_accessible_label(window, label).any(|one| {
+                let (at, size) = (one.absolute_position(), one.size());
+                let middle = [at.x + size.width / 2.0, at.y + size.height / 2.0];
+                rings
+                    .iter()
+                    .any(|ring| (ring[0] - middle[0]).abs() < 2.0 && (ring[1] - middle[1]).abs() < 2.0)
+            })
+        });
+        if left.is_empty() {
+            return;
+        }
+        tokio::task::yield_now().await;
+    }
+    panic!("the keyboard never came to {left:?}");
+}
+
+pub fn the_keyboard_comes_to_everything_on_a_page() {
+    run(async {
+        let stage = stage();
+        let window = &stage.window;
+        window
+            .window()
+            .dispatch_event(WindowEvent::WindowActiveChanged(true));
+        here(&stage, LEO).await;
+        pause().await;
+        let theirs = [
+            "Leo's previous names",
+            "Live in Sofá. Go there",
+            "Copy Leo's code LE0X-9T4M",
+            "Twitch: leoplays",
+            "Sofá, Moderator",
+            "Leave a comment",
+            "Nina's profile",
+            "Reply to Nina",
+        ];
+        reaches(window, &theirs).await;
+        here(&stage, ME).await;
+        pause().await;
+        reaches(
+            window,
+            &["Edit profile", "Comment options", "Delete Gil's comment"],
+        )
+        .await;
+        stage.page().invoke_edit();
+        pause().await;
+        let mine = [
+            "Change your picture",
+            "Change your banner",
+            "Your previous names",
+            "Move Steam, 1 of 4",
+            "Change Steam",
+            "Remove Steam",
+            "Add an account",
+            "Cancel",
+        ];
+        reaches(window, &mine).await;
     });
 }
