@@ -4,12 +4,14 @@
 //! connection is good. What the room writes is beside it, in a [`chat::Chat`]. [`sign_in::start`] signs in through the browser. Screens read it and hear when it changes; nothing is asked on a timer.
 #![forbid(unsafe_code)]
 pub mod addresses;
+pub mod admin;
 pub mod again;
 pub mod api;
 pub mod apps;
 pub mod camera;
 pub mod chat;
 pub mod coming_in;
+pub mod comments;
 pub mod cookies;
 pub mod crop;
 pub mod earlier;
@@ -18,6 +20,7 @@ pub mod hearing;
 pub mod live;
 pub mod log;
 pub mod look;
+pub mod moderation;
 pub mod networks;
 pub mod notify;
 pub mod now;
@@ -36,6 +39,8 @@ pub mod sign_in;
 pub mod since;
 pub mod sound;
 pub mod status;
+pub mod stills;
+pub mod talk;
 pub mod tiles;
 pub mod tray;
 pub mod typing;
@@ -43,6 +48,7 @@ pub mod update;
 pub mod version;
 pub mod view;
 pub mod voice;
+pub mod whole_profile;
 pub mod written;
 
 pub use url::Url;

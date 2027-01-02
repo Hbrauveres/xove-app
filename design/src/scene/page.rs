@@ -28,6 +28,8 @@ const WAVE_ALONG: f32 = 0.36;
 /// How long the cloth takes to make room for a stage, and its light to come on it.
 const OPENS: f32 = 0.6;
 const LIGHTS: f32 = 0.8;
+/// How much of the cloth is behind a person's page.
+const BEHIND_A_PERSON: f32 = 0.4;
 /// The middle of LIVE on a card, where the ring always begins.
 const LIVE: [f32; 2] = [32.0, 19.0];
 
@@ -36,6 +38,8 @@ const LIVE: [f32; 2] = [32.0, 19.0];
 pub struct PageWanted {
     /// Home is what's shown.
     pub home: bool,
+    /// It's behind a person's page, and there's less of it.
+    pub person: bool,
     /// `App.part`.
     pub part: f32,
     /// Where the live cards are: left, top, right and bottom. None: nobody is live.
@@ -141,6 +145,8 @@ pub struct PageDrawn {
 pub(super) struct Page {
     time: f32,
     came: f32,
+    /// How much of it is held back: a person's page is in front.
+    held: f32,
     calm: f32,
     quiet: Option<[f32; 4]>,
     fades: f32,
@@ -181,6 +187,9 @@ impl Page {
         } else {
             self.came = 0.0;
         }
+        let held = f32::from(u8::from(wanted.person));
+        // What has just come is as it stays.
+        self.held += (held - self.held) * if self.came < 0.5 { 1.0 } else { nearer(6.3) };
         self.calm += (f32::from(u8::from(wanted.quiet.is_some())) - self.calm) * nearer(3.7);
         if let Some(to) = wanted.quiet {
             let last = self.quiet.filter(|_| self.calm > 0.01);
@@ -217,7 +226,10 @@ impl Page {
             stream.open != to(one.is_some()) || stream.lit != to(one.is_some_and(|one| one.lit))
         };
         wanted.home
-            && (self.came < 1.0 || (self.calm - calm).abs() > 0.01 || self.streams.iter().any(still_goes))
+            && (self.came < 1.0
+                || (self.held - f32::from(u8::from(wanted.person))).abs() > 0.01
+                || (self.calm - calm).abs() > 0.01
+                || self.streams.iter().any(still_goes))
     }
 
     /// Behind a wave Home is whole from the start.
@@ -391,7 +403,7 @@ impl PageCard {
             time: page.time,
             quiet: page.quiet.unwrap_or_default().map(drawn),
             calm: page.calm,
-            came: page.came,
+            came: page.came * (1.0 - page.held * (1.0 - BEHIND_A_PERSON)),
             fades: page.fades(wanted.part),
             // The cloth begins under the title bar, and so does the bar.
             bar: sides(wanted.bar),
@@ -419,7 +431,7 @@ impl PageCard {
             size,
             scale: first.scale,
             time: page.time,
-            parts: [page.came, page.calm]
+            parts: [page.came, page.calm, page.held]
                 .into_iter()
                 .chain(page.streams.iter().flat_map(|stream| [stream.open, stream.lit]))
                 .collect(),
@@ -663,6 +675,9 @@ impl Values {
 mod tests {
     use super::*;
 
+    /// As `EDGE` in the shader.
+    const EDGE_TALL: usize = 64;
+
     #[test]
     fn the_program_is_right() {
         let program = wgpu::naga::front::wgsl::parse_str(
@@ -748,6 +763,137 @@ mod tests {
         wanted.goes = None;
         page.advance(&wanted, frame, false);
         assert_eq!(page.since, None);
+    }
+
+    /// Windows' own drawing, by the processor: every computer has it, and it always draws the same.
+    fn by_processor() -> (wgpu::Device, wgpu::Queue) {
+        fn now<T>(what: impl Future<Output = T>) -> T {
+            let mut what = std::pin::pin!(what);
+            let mut all = std::task::Context::from_waker(std::task::Waker::noop());
+            loop {
+                if let std::task::Poll::Ready(done) = what.as_mut().poll(&mut all) {
+                    return done;
+                }
+                std::thread::yield_now();
+            }
+        }
+        let mut about = wgpu::InstanceDescriptor::new_without_display_handle();
+        about.backends = wgpu::Backends::DX12;
+        now(async {
+            let card = wgpu::Instance::new(about)
+                .request_adapter(&wgpu::RequestAdapterOptions {
+                    force_fallback_adapter: true,
+                    ..Default::default()
+                })
+                .await
+                .unwrap();
+            card.request_device(&wgpu::DeviceDescriptor::default())
+                .await
+                .unwrap()
+        })
+    }
+
+    /// How much of each row of the window is covered.
+    fn rows(device: &wgpu::Device, queue: &wgpu::Queue, from: &wgpu::Texture) -> Vec<f32> {
+        let (wide, tall) = (from.width(), from.height());
+        let row = (wide * 4).next_multiple_of(wgpu::COPY_BYTES_PER_ROW_ALIGNMENT);
+        let to = device.create_buffer(&wgpu::BufferDescriptor {
+            label: None,
+            size: u64::from(row * tall),
+            usage: wgpu::BufferUsages::COPY_DST | wgpu::BufferUsages::MAP_READ,
+            mapped_at_creation: false,
+        });
+        let mut orders = device.create_command_encoder(&wgpu::CommandEncoderDescriptor::default());
+        let layout = wgpu::TexelCopyBufferLayout {
+            offset: 0,
+            bytes_per_row: Some(row),
+            rows_per_image: None,
+        };
+        let buffer = wgpu::TexelCopyBufferInfo { buffer: &to, layout };
+        orders.copy_texture_to_buffer(from.as_image_copy(), buffer, from.size());
+        queue.submit([orders.finish()]);
+        to.slice(..).map_async(wgpu::MapMode::Read, |done| done.unwrap());
+        device.poll(wgpu::PollType::wait_indefinitely()).unwrap();
+        let bytes = to.slice(..).get_mapped_range().unwrap();
+        let covered = |line: &[u8]| {
+            let all: u32 = line[..wide as usize * 4]
+                .iter()
+                .skip(3)
+                .step_by(4)
+                .map(|solid| u32::from(*solid))
+                .sum();
+            all as f32 / (wide * 255) as f32
+        };
+        bytes.chunks_exact(row as usize).map(covered).collect()
+    }
+
+    #[test]
+    fn a_wave_shrinks_to_nothing_under_the_title_bar_and_is_never_cut_there() {
+        const TITLE: usize = 36;
+        const STEPS: u8 = 120;
+        let (device, queue) = by_processor();
+        let wanted = PageWanted {
+            part: DRAWN,
+            bar: [-9.0, TITLE as f32, 1.0, 300.0],
+            ..PageWanted::default()
+        };
+        // One square wide, so a row is a square.
+        let size = [10, 360];
+        // How much of the first row of squares under the title is covered as it passes, and of the first whole one.
+        let passes = |before: Picture| -> Vec<[f32; 2]> {
+            let mut card = PageCard::new(&device, &queue);
+            let red = Color::from_rgb_u8(255, 0, 0);
+            let mut wave = Wave::new(before, [5.0, 350.0], [red; 2], false, false);
+            let steps = (0..STEPS).map(|step| {
+                wave.since = f32::from(step) * WAVE / f32::from(STEPS);
+                card.draw(size, 1.0, &wanted, &Page::default(), Some(&mut wave));
+                let rows = rows(&device, &queue, card.wave.2.picture().unwrap());
+                assert!(
+                    rows[..TITLE].iter().all(|row| *row == 0.0),
+                    "the title bar stays clean"
+                );
+                let square = |from: usize| rows[from..from + 10].iter().sum::<f32>() / 10.0;
+                [square(40), square(TITLE + EDGE_TALL)]
+            });
+            steps.collect()
+        };
+        // Nothing of the page before: only the wave.
+        let most = passes(Picture::new(1, 1))
+            .into_iter()
+            .reduce(|most, now| [most[0].max(now[0]), most[1].max(now[1])])
+            .unwrap();
+        assert!(most[0] < 0.02 && most[1] > 0.5, "{most:?}");
+        let mut before = Picture::new(size[0], size[1]);
+        before
+            .make_mut_slice()
+            .fill(slint::Rgba8Pixel::new(200, 200, 200, 255));
+        let first: Vec<_> = passes(before).into_iter().map(|now| now[0]).collect();
+        assert!(
+            first[0] > 0.99 && first[STEPS as usize / 3] > 0.99,
+            "solid until the wave comes"
+        );
+        assert!(first.windows(2).all(|two| two[1] <= two[0] + 0.02), "{first:?}");
+        let on_its_way = first.iter().filter(|now| (0.1..0.9).contains(*now)).count();
+        assert!(on_its_way >= 3, "its squares shrink: {first:?}");
+        assert!(*first.last().unwrap() < 0.01);
+    }
+
+    #[test]
+    fn behind_a_person_theres_less_of_the_cloth() {
+        let frame = Duration::from_millis(16);
+        let mut page = Page::default();
+        let mut wanted = PageWanted {
+            home: true,
+            person: true,
+            ..PageWanted::default()
+        };
+        page.advance(&wanted, frame, false);
+        assert_eq!(page.held, 1.0, "it comes as it stays");
+        page.is_whole();
+        wanted.person = false;
+        page.advance(&wanted, frame, false);
+        assert!(page.held > 0.8 && page.held < 1.0, "and goes on little by little");
+        assert!(page.settles(&wanted));
     }
 
     #[test]

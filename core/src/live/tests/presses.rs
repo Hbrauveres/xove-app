@@ -728,7 +728,14 @@ impl Server for Seats {
     async fn confirm(&self) -> Result<(), Problem> {
         Ok(())
     }
-    fn sign_out(&self, _: Vec<(Code, Mark)>) -> impl Future<Output = ()> + Send + 'static {
+    async fn talked(&self, _: &str, _: u64) -> Result<(), Problem> {
+        Ok(())
+    }
+    fn sign_out(
+        &self,
+        _: Option<(Code, u64)>,
+        _: Vec<(Code, Mark)>,
+    ) -> impl Future<Output = ()> + Send + 'static {
         std::future::ready(())
     }
     fn session(&self) -> Option<String> {

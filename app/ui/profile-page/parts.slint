@@ -1,0 +1,202 @@
+// The small pieces of a profile's page.
+import { App, Body, Button, Colours, FadesIn, Hint, Icon, Motion, PageSizes, Press, Shape, Sizes, Space, TextStyle, Type, Words } from "@design";
+
+// A person's picture, or their letters, in any size.
+export component PageFace inherits Rectangle {
+    in property <string> initials;
+    in property <image> picture;
+    in property <TextStyle> style: Type.page-face-small;
+    height: self.width;
+    border-radius: self.width / 2;
+    background: Colours.face;
+    if root.picture.width > 0: Rectangle {
+        border-radius: root.border-radius;
+        clip: true;
+        Image { width: 100%; height: 100%; source: root.picture; image-fit: cover; }
+    }
+    if root.picture.width == 0: Words { text: root.initials; style: Type.sized(root.style, App.part); }
+}
+
+// A room's picture, or its letters.
+export component PageTile inherits Rectangle {
+    in property <string> letters;
+    in property <image> picture;
+    width: PageSizes.room-tile * App.part;
+    height: self.width;
+    border-radius: Space.tiny * App.part;
+    background: Colours.raised;
+    if root.picture.width > 0: Rectangle {
+        border-radius: root.border-radius;
+        clip: true;
+        Image { width: 100%; height: 100%; source: root.picture; image-fit: cover; }
+    }
+    if root.picture.width == 0: Words { text: root.letters; style: Type.sized(Type.rail-room, App.part); color: Colours.text; }
+}
+
+export component PagePanel inherits Rectangle {
+    border-radius: PageSizes.corner * App.part;
+    border-width: Sizes.line;
+    border-color: Colours.line;
+    background: Colours.panel;
+}
+
+// Keeps a panel solid over the cloth while what's in it goes dark. It goes right under the panel.
+export component PageUnder inherits Rectangle {
+    border-radius: PageSizes.corner * App.part;
+    background: Colours.ground;
+}
+
+export component PageTitle inherits Words {
+    style: Type.sized(Type.page-title, App.part);
+    horizontal-alignment: left;
+    accessible-role: AccessibleRole.text;
+    accessible-label: self.text;
+}
+
+// Words that light up in a box of their own when they can be pressed: a code, a name.
+export component PressedWords inherits Rectangle {
+    in property <string> text;
+    in property <string> name: root.text;
+    in property <TextStyle> style: Type.sized(Type.page-code, App.part);
+    in property <color> ink: Colours.text-mid;
+    in property <bool> off;
+    callback clicked();
+    private property <bool> near: press.pointed || press.ringed;
+    private property <length> side: PageSizes.words-side * App.part;
+    width: words.preferred-width + 2 * root.side;
+    height: PageSizes.line * App.part;
+    border-radius: PageSizes.words-corner * App.part;
+    forward-focus: press;
+    accessible-role: button;
+    accessible-label: root.name;
+    accessible-enabled: !root.off;
+    accessible-action-default => { press.act(); }
+    Body { border-radius: root.border-radius; background: Colours.shade(Colours.clear-shades, press.pointed, press.pressed); }
+    words := Words { text: root.text; style: root.style; color: root.near ? Colours.text : root.ink; }
+    press := Press { off: root.off; corner: root.border-radius; done => { root.clicked(); } }
+}
+
+// A button as small as what's in a panel, with a mark before its words if it has one.
+export component PageButton inherits Button {
+    in property <Shape> icon;
+    in property <bool> has-icon;
+    height: PageSizes.button * App.part;
+    side: PageSizes.button-side * App.part;
+    style: Type.sized(Type.page-button, App.part);
+    mark-space: root.has-icon ? (PageSizes.button-icon + Space.small) * App.part : 0px;
+    width: self.preferred-width + self.mark-space;
+    if root.has-icon: Icon {
+        x: root.mark-x;
+        y: (parent.height - self.height) / 2;
+        shape: root.icon;
+        size: PageSizes.button-icon * App.part;
+    }
+}
+
+component SaysLine inherits Text {
+    in property <TextStyle> style;
+    wrap: word-wrap;
+    horizontal-alignment: center;
+    line-height-factor: PageSizes.says-tall;
+    font-family: root.style.family;
+    font-size: root.style.size;
+    font-weight: root.style.weight;
+    accessible-role: AccessibleRole.text;
+}
+
+// What a panel says instead of what it would have.
+export component PageSays inherits Rectangle {
+    in property <string> title;
+    in property <string> line;
+    in property <string> action;
+    in property <bool> trying;
+    callback clicked();
+    min-height: all.preferred-height;
+    FadesIn {
+        takes: Motion.says;
+        all := VerticalLayout {
+            alignment: center;
+            padding-top: PageSizes.says-over * App.part;
+            padding-left: PageSizes.says-side * App.part;
+            padding-right: self.padding-left;
+            padding-bottom: PageSizes.says-under * App.part;
+            if root.title != "": SaysLine { text: root.title; style: Type.sized(Type.button-big, App.part); color: Colours.text; }
+            if root.line != "": SaysLine { text: root.line; style: Type.sized(Type.text, App.part); color: Colours.text-mid; }
+            if root.action != "": Rectangle {
+                height: button.height + ((root.line == "" ? PageSizes.says-button-over : PageSizes.says-button-under-line) + PageSizes.says-button-foot) * App.part;
+                button := PageButton {
+                    y: parent.height - self.height - PageSizes.says-button-foot * App.part;
+                    text: root.action;
+                    off: root.trying;
+                    clicked => { root.clicked(); }
+                }
+            }
+        }
+    }
+}
+
+// Over someone's banner: dark glass, round.
+export component OverBanner inherits Rectangle {
+    in property <Shape> icon;
+    in property <string> name;
+    in property <bool> off;
+    callback clicked();
+    width: PageSizes.pen * App.part;
+    height: self.width;
+    border-radius: self.width / 2;
+    forward-focus: press;
+    accessible-role: button;
+    accessible-label: root.name;
+    accessible-enabled: !root.off;
+    accessible-action-default => { press.act(); }
+    Body {
+        border-radius: root.border-radius;
+        border-width: Sizes.line;
+        border-color: press.pointed ? Colours.page-glass-lit : Colours.page-glass-line;
+        background: press.pointed ? Colours.raised-shades.pointed : Colours.page-glass;
+        transform-scale: press.scale;
+    }
+    Icon { shape: root.icon; size: PageSizes.pen-icon * App.part; transform-scale: press.scale; }
+    Hint { name: root.name; near: press.near; pressed: press.pressed; }
+    press := Press { off: root.off; corner: root.border-radius; done => { root.clicked(); } }
+}
+
+// What's wrong with something over the banner, in a dark strip that opens under it.
+export component OverBannerSays inherits Rectangle {
+    in property <string> text;
+    // It keeps its words while it closes.
+    private property <string> says;
+    private property <string> now: root.text;
+    init => { root.says = root.text; }
+    changed now => {
+        if root.now != "" {
+            root.says = root.now;
+        }
+    }
+    private property <float> open: root.text != "" ? 1 : 0;
+    animate open { duration: Motion.arrive; easing: ease-out; }
+    height: root.open * (strip.height + 2 * PageSizes.strip-over * App.part);
+    visible: root.open > 0;
+    opacity: root.open;
+    clip: true;
+    strip := Rectangle {
+        x: 0;
+        y: PageSizes.strip-over * App.part;
+        width: min(root.width, words.preferred-width + 2 * PageSizes.strip-side * App.part);
+        height: PageSizes.strip * App.part;
+        border-radius: PageSizes.strip-corner * App.part;
+        background: Colours.page-strip;
+        words := Words {
+            x: PageSizes.strip-side * App.part;
+            width: parent.width - 2 * self.x;
+            text: root.says;
+            style: Type.sized(Type.small, App.part);
+            color: Colours.page-strip-ink;
+            overflow: elide;
+            horizontal-alignment: left;
+            accessible-role: AccessibleRole.text;
+            accessible-label: root.text;
+            accessible-live-region: assertive;
+        }
+    }
+}

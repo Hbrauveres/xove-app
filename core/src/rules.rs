@@ -7,12 +7,15 @@ use url::Url;
 pub const NAME_MAX: usize = 32;
 pub const ABOUT_MAX: usize = 160;
 pub const DESCRIPTION_MAX: usize = 80;
+pub const REASON_MAX: usize = 200;
 pub const HANDLE_MAX: usize = 64;
 /// What a request to join may say.
 const MESSAGE_MAX: usize = 500;
 /// What's written to a room.
 pub const CHAT_MAX: usize = 500;
 pub const CHAT_LINES: usize = 10;
+/// What's written on a profile.
+pub const COMMENT_MAX: usize = 500;
 const NAME_MIN: usize = 2;
 const LINK_MAX: usize = 512;
 /// An emoji can be made of a few. More than this for each character seen, and the API can't keep it.
@@ -33,12 +36,18 @@ pub const ABOUT_ANGLES: &str = "About can't have < or >.";
 pub const ABOUT_UNSEEN: &str =
     "About has characters Xovê can't show. Use letters, numbers, spaces, punctuation or emoji.";
 pub const DESCRIPTION_LONG: &str = "A description holds up to 80 characters.";
+pub const REASON_LONG: &str = "A reason holds up to 200 characters.";
 pub const DESCRIPTION_ANGLES: &str = "A description can't have < or >.";
 pub const DESCRIPTION_UNSEEN: &str =
     "That description has characters Xovê can't show. Use letters, numbers, spaces, punctuation or emoji.";
 pub const MESSAGE_LONG: &str = "A message holds up to 500 characters.";
 pub const CHAT_EMPTY: &str = "A message needs some text.";
 pub const CHAT_LINES_MANY: &str = "A message holds up to 10 lines.";
+pub const COMMENT_EMPTY: &str = "A comment needs some text.";
+pub const COMMENT_LONG: &str = "A comment holds up to 500 characters.";
+pub const COMMENT_ANGLES: &str = "A comment can't have < or >.";
+pub const COMMENT_UNSEEN: &str =
+    "That comment has characters Xovê can't show. Use letters, numbers, spaces, punctuation or emoji.";
 pub const HANDLE_NEEDED: &str = "Write your name there, up to 64 characters.";
 pub const HANDLE_UNSEEN: &str = "That name has characters Xovê can't show.";
 pub const LINK_HTTPS: &str = "Only https links, up to 512 characters.";
@@ -137,6 +146,25 @@ pub fn name(typed: &str) -> Option<&'static str> {
     }
 }
 
+/// What's wrong with a comment.
+pub fn comment(typed: &str) -> Option<&'static str> {
+    let comment = tidy_about(typed);
+    if comment.is_empty() {
+        Some(COMMENT_EMPTY)
+    } else if comment.contains(['<', '>']) {
+        Some(COMMENT_ANGLES)
+    } else if has_unseen(&comment.replace('\n', "")) {
+        Some(COMMENT_UNSEEN)
+    } else {
+        longer(&comment, COMMENT_MAX).then_some(COMMENT_LONG)
+    }
+}
+
+/// How long an About or a comment is as it's kept.
+pub fn about_length(typed: &str) -> usize {
+    seen(&tidy_about(typed))
+}
+
 /// What's wrong with an About. It may be empty.
 pub fn about(typed: &str) -> Option<&'static str> {
     let about = tidy_about(typed);
@@ -159,6 +187,12 @@ pub fn description(typed: &str) -> Option<&'static str> {
     } else {
         longer(&description, DESCRIPTION_MAX).then_some(DESCRIPTION_LONG)
     }
+}
+
+/// What's wrong with why someone is timed out or banned. It may be empty, and what can't be seen in it is taken out by the
+/// API.
+pub fn reason(typed: &str) -> Option<&'static str> {
+    longer(&tidy_line(typed), REASON_MAX).then_some(REASON_LONG)
 }
 
 /// What's wrong with the name of an account somewhere else.
@@ -235,6 +269,14 @@ mod tests {
     }
 
     #[test]
+    fn a_reason_may_be_empty_and_holds_two_hundred() {
+        for good in ["", "Spoilers <3", &"🎮".repeat(200)] {
+            assert_eq!(reason(good), None, "{good}");
+        }
+        assert_eq!(reason(&"a".repeat(201)), Some(REASON_LONG));
+    }
+
+    #[test]
     fn an_account_needs_a_name_and_takes_only_an_https_link() {
         assert_eq!(handle("veres"), None);
         assert_eq!(handle("  "), Some(HANDLE_NEEDED));
@@ -301,5 +343,21 @@ mod tests {
         assert_eq!(name(&heavy), Some(NAME_LENGTH));
         assert_eq!(about(&heavy.repeat(4)), Some(ABOUT_LONG));
         assert_eq!(handle(&heavy.repeat(2)), Some(HANDLE_NEEDED));
+    }
+
+    #[test]
+    fn a_comment_needs_text_and_counts_an_emoji_as_one() {
+        for good in ["ok", "two\nlines", &"👩‍💻".repeat(500)] {
+            assert_eq!(comment(good), None);
+        }
+        for (typed, wrong) in [
+            (" \n ", COMMENT_EMPTY),
+            ("a <b>", COMMENT_ANGLES),
+            ("a\u{202E}b", COMMENT_UNSEEN),
+            (&"a".repeat(501), COMMENT_LONG),
+        ] {
+            assert_eq!(comment(typed), Some(wrong));
+        }
+        assert_eq!(about_length(" 👩‍💻  a \n"), 3);
     }
 }

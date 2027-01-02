@@ -70,15 +70,20 @@ impl People {
 
 const HANGING_AROUND: &str = "Hanging around";
 
-fn lines(room: &Room, code: &str, watched: Option<&str>) -> Vec<String> {
-    let shares = |kind| Which::new(code, kind).is_live(&room.streams);
-    let shares = match (shares(Kind::Screen), shares(Kind::Camera)) {
+/// What someone who shares these does.
+pub fn shares(kinds: &[Kind]) -> Option<&'static str> {
+    match (kinds.contains(&Kind::Screen), kinds.contains(&Kind::Camera)) {
         (true, true) => Some("Sharing a screen and a camera"),
         (true, false) => Some("Sharing a screen"),
         (false, true) => Some("Sharing a camera"),
         (false, false) => None,
-    };
-    let mut lines: Vec<String> = shares.map(str::to_owned).into_iter().collect();
+    }
+}
+
+fn lines(room: &Room, code: &str, watched: Option<&str>) -> Vec<String> {
+    let mut kinds = vec![Kind::Screen, Kind::Camera];
+    kinds.retain(|kind| Which::new(code, *kind).is_live(&room.streams));
+    let mut lines: Vec<String> = shares(&kinds).map(str::to_owned).into_iter().collect();
     let many = room
         .watching
         .iter()

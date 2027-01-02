@@ -55,6 +55,9 @@ export global Squares {
     in-out property <bool> away;
     in-out property <QuietAt> quiet;
     in-out property <QuietAt> words;
+    // Someone's profile is in front of it: there's less of it, and it's calm around their words.
+    in-out property <bool> in-person;
+    in-out property <QuietAt> person;
     in-out property <OnStage> stage;
     // A room's page shows. What `stage` says stays after it's gone, and by then it's about nothing.
     in-out property <bool> in-room;
@@ -82,19 +85,30 @@ export component CalmAround {
     changed at => { Squares.words = root.at; }
 }
 
-// Behind everything on Home, and in a room with no stream on its stage: folds of cloth in squares, slowly on their way.
+// The same for a person's page.
+export component CalmAroundPerson {
+    in property <QuietAt> at;
+    init => { Squares.person = root.at; }
+    changed at => { Squares.person = root.at; }
+}
+
+// Behind everything on Home and on a person's page, and in a room with no stream on its stage: folds of cloth in squares, slowly on their way.
 export component Cloth inherits Rectangle {
     in property <bool> on;
     // It's a room's.
     in property <bool> away;
+    // It's behind a person's page.
+    in property <bool> person;
     private property <float> shown: root.on ? 1 : 0;
     animate shown { duration: root.on ? 0ms : Motion.arrive; easing: ease-out; }
     changed on => { self.tell(); }
     changed away => { self.tell(); }
+    changed person => { self.tell(); }
     init => { self.tell(); }
     function tell() {
         Squares.home = root.on;
         Squares.away = root.away;
+        Squares.in-person = root.person;
     }
     if root.shown > 0: Image {
         opacity: root.shown;

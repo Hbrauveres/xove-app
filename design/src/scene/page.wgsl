@@ -213,6 +213,9 @@ fn soft(at: f32) -> f32 {
     return smoothstep(0.0, 1.0, at);
 }
 
+// How far under the title bar both the wave and the page before it have their whole squares.
+const EDGE = 64.0;
+
 // Going to another page: the one before it is still there, and a wave of squares takes it away from where the press was.
 @fragment
 fn paint_wave(@builtin(position) place: vec4f) -> @location(0) vec4f {
@@ -231,14 +234,20 @@ fn paint_wave(@builtin(position) place: vec4f) -> @location(0) vec4f {
     let front = page.since * (length(window) + 140.0) - 60.0;
     let far = (distance((cell + 0.5) * side / page.scale, page.middle) - front + (noise(cell * 0.22) - 0.5) * 56.0) / 74.0;
     let light = exp(-far * far);
+    // Towards the title bar its squares shrink to nothing instead of being cut, and so do those of the page before, unless
+    // the wave is still far from them.
+    let near = smoothstep(page.bar.y, page.bar.y + EDGE, (cell.y + 0.5) * side / page.scale);
+    let kept = near + (1.0 - near) * far / 0.9;
     var under = vec4f(0.0);
     // A window that has grown since then has more than that page did.
     let there = vec2u(place.xy) < textureDimensions(before);
     if far >= 0.0 && there.x && there.y { under = vec4f(textureLoad(before, vec2i(place.xy), 0).rgb, 1.0); }
+    if kept < 1.0 { under.a *= covered(place.xy, side, side * 0.5 * max(kept, 0.0)) * step(1.0, side * kept); }
     if light < 0.03 { return vec4f(under.rgb, under.a * seen); }
     let tone = mix(page.one.rgb, page.other.rgb, soft(clamp(noise(cell * 0.05) * 2.0 - 0.5, 0.0, 1.0)))
         * (0.62 + 0.3 * noise(cell * 0.3 + vec2f(9.0, 0.0)));
-    let square = covered(place.xy, side, side * 0.5 * (0.14 + 0.72 * sqrt(light))) * min(0.85, 0.1 + light);
+    let reach = side * 0.5 * (0.14 + 0.72 * sqrt(light)) * near;
+    let square = covered(place.xy, side, reach) * step(0.5, reach) * min(0.85, 0.1 + light);
     let solid = square + under.a * (1.0 - square);
     if solid < 0.002 { return vec4f(0.0); }
     return vec4f((tone * square + under.rgb * under.a * (1.0 - square)) / solid, solid * seen);

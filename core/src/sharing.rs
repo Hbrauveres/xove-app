@@ -461,11 +461,15 @@ pub enum Over {
     Slept,
     NoSeat,
     Cut,
+    /// Whoever timed me out did it, and that's said already.
+    TimedOut,
+    /// Nobody can share in the room for now, and that's said already.
+    Restricted,
 }
 
 impl Over {
     pub fn is_said(self) -> bool {
-        self != Self::Left
+        !matches!(self, Self::Left | Self::TimedOut | Self::Restricted)
     }
 
     /// For the log.
@@ -474,6 +478,8 @@ impl Over {
             Self::Left => "the room was left",
             Self::Slept => "the PC slept",
             Self::NoSeat => "the seat was lost",
+            Self::TimedOut => "a time-out",
+            Self::Restricted => "nobody can share in the room",
             Self::Cut => "nobody could receive it for too long",
         }
     }
@@ -525,13 +531,17 @@ pub enum NotShown {
     Full(String),
     /// It has no seat of mine, as after it restarts: that comes first.
     NoSeat(String),
+    /// Whoever looks after the room stopped this very one. It's over, and the person may share again.
+    Stopped(String),
     Other(Problem),
 }
 
 impl From<NotShown> for Problem {
     fn from(why: NotShown) -> Self {
         match why {
-            NotShown::Full(words) | NotShown::NoSeat(words) => Self::Refused(words),
+            NotShown::Full(words) | NotShown::NoSeat(words) | NotShown::Stopped(words) => {
+                Self::Refused(words)
+            }
             NotShown::Other(problem) => problem,
         }
     }
@@ -754,32 +764,37 @@ impl Api {
         })
     }
 
-    /// The room sees my screen or my camera from now on. Said again for the same share, it changes nothing.
+    /// The room sees my screen or my camera from now on. Said again for the same share, it changes nothing. One the API
+    /// doesn't know starts with its preview on Home, unless this says otherwise.
     pub async fn start_sharing(
         &self,
         room: &str,
         kind: Kind,
         from: &Connection,
         choice: Choice,
+        preview: bool,
     ) -> Result<(), NotShown> {
         #[derive(Deserialize)]
         struct No {
             detail: String,
             reason: Option<String>,
         }
-        let body = json!({
+        let mut body = json!({
             "kind": kind.word(), "participantSid": from.participant, "trackSid": from.track,
             "quality": choice.quality.name(), "mode": choice.mode.name(),
         });
+        if !preview {
+            body["preview"] = false.into();
+        }
         let path = format!("/api/rooms/{room}/streams");
         let answer = self.send(Method::POST, &path, |call| call.json(&body)).await;
         match answer.map_err(NotShown::Other)? {
             Ok(no) if no.status() == StatusCode::CONFLICT => {
                 let No { detail, reason } = read(no).await.map_err(NotShown::Other)?;
-                Err(if reason.as_deref() == Some("full") {
-                    NotShown::Full(detail)
-                } else {
-                    NotShown::NoSeat(detail)
+                Err(match reason.as_deref() {
+                    Some("full") => NotShown::Full(detail),
+                    Some("stopped") => NotShown::Stopped(detail),
+                    _ => NotShown::NoSeat(detail),
                 })
             }
             answer => answered(answer).await.map(drop).map_err(NotShown::Other),
@@ -1177,7 +1192,7 @@ mod tests {
             participant: "PA_1".into(),
             track: "TR_1".into(),
         };
-        api.start_sharing("K7Q2PX9M", Kind::Screen, &from, Choice::default())
+        api.start_sharing("K7Q2PX9M", Kind::Screen, &from, Choice::default(), true)
             .await
             .unwrap();
         let sharp = Choice {
@@ -1201,20 +1216,23 @@ mod tests {
         ] {
             assert!(asked[0].contains(part), "{part}: {}", asked[0]);
         }
+        assert!(!asked[0].contains("preview"), "it's on by itself");
         assert!(asked[1].starts_with("post /api/rooms/k7q2px9m/streams/screen/settings "));
         assert!(asked[1].contains(r#""quality":"720p""#) && asked[1].contains(r#""mode":"sharp""#));
         assert!(asked[2].starts_with("post /api/rooms/k7q2px9m/streams/screen/stop "));
     }
 
     #[tokio::test]
-    async fn the_two_noes_to_a_share_are_told_apart() {
+    async fn the_noes_to_a_share_are_told_apart() {
         let from = Connection {
             participant: "PA_1".into(),
             track: "TR_1".into(),
         };
         let full = r#"{"detail":"The room already has 6 streams.","reason":"full"}"#;
+        let stopped = r#"{"detail":"Someone stopped this stream.","reason":"stopped"}"#;
         let (api, _) = api(vec![
             ("409 Conflict", full),
+            ("409 Conflict", stopped),
             ("409 Conflict", r#"{"detail":"Enter the room first."}"#),
             ("502 Bad Gateway", ""),
             ("404 Not Found", r#"{"detail":"No room"}"#),
@@ -1222,12 +1240,13 @@ mod tests {
         .await;
         for why in [
             NotShown::Full("The room already has 6 streams.".into()),
+            NotShown::Stopped("Someone stopped this stream.".into()),
             NotShown::NoSeat("Enter the room first.".into()),
             NotShown::Other(Problem::NotReached),
             NotShown::Other(Problem::Refused("No room".into())),
         ] {
             let said = api
-                .start_sharing("K7Q2PX9M", Kind::Screen, &from, Choice::default())
+                .start_sharing("K7Q2PX9M", Kind::Screen, &from, Choice::default(), true)
                 .await;
             assert_eq!(said, Err(why));
         }
@@ -1339,11 +1358,15 @@ mod tests {
         assert_eq!(choice.main(offer.limits).limit, 2_000_000);
         assert_eq!(choice.main(Offer::usual(Kind::Camera).limits).limit, 4_000_000);
         let (room, kind) = ("K7Q2PX9M", Kind::Camera);
-        api.start_sharing(room, kind, &from, choice).await.unwrap();
+        api.start_sharing(room, kind, &from, choice, false).await.unwrap();
         api.change_sharing(room, kind, choice).await.unwrap();
         api.stop_sharing(room, kind).await.unwrap();
         let asked = asked.await.unwrap();
         assert!(asked[1].contains(r#""kind":"camera""#) && asked[1].contains(r#""quality":"720p""#));
+        assert!(
+            asked[1].contains(r#""preview":false"#),
+            "its colours are all Home shows"
+        );
         assert!(asked[2].starts_with("post /api/rooms/k7q2px9m/streams/camera/settings "));
         assert!(asked[3].starts_with("post /api/rooms/k7q2px9m/streams/camera/stop "));
     }

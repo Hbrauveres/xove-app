@@ -41,7 +41,7 @@ use xove_core::{
     shapes::{Shapes, are_near},
     status::{Video, video_line},
     tiles::{SHAPE, Space, Tile},
-    view::{Next, View, Which},
+    view::{Next, Playing, View, Which},
     voice::Voices,
 };
 
@@ -133,9 +133,11 @@ struct Models {
     watchers: RefCell<HashMap<SharedString, Rc<VecModel<Watcher>>>>,
 }
 
-/// What the API is told: the room I'm in, and what's on my stage there.
-type Told = (Code, Option<Which>);
+/// What the API is told: the room I'm in, and what plays here of it.
+type Told = (Code, Option<Playing>);
 
+/// The API takes no more than these beside the one on the stage.
+const MOST_BESIDE: usize = 20;
 /// How long nothing has to play before the API hears it: another stream takes a moment to come.
 const STILL: Duration = Duration::from_secs(1);
 
@@ -833,6 +835,9 @@ impl Inside {
                 .keep(state.whose.as_deref(), room, mine);
         }
         let looks = !inside && !page.is_empty();
+        if state.now.is_closed(&page) {
+            state.outside.empties();
+        }
         let streams = if looks {
             let room = state.outside.room.as_ref();
             let streams = room.map_or_else(Vec::new, |room| room.streams.clone());
@@ -922,6 +927,7 @@ impl Inside {
         let about = now.at.as_deref() == Some(page.as_str()) && !leaving;
         let stand = match now.seat {
             Seat::In if state.room.as_deref() == Some(page.as_str()) => RoomStand::Inside,
+            _ if now.is_closed(&page) => RoomStand::Closed,
             Seat::Waiting { place } if about => {
                 watching.set_queue(place as i32);
                 RoomStand::Waiting
@@ -1011,6 +1017,7 @@ impl Inside {
                 RoomStand::Waiting => format!("Position {} in queue", watching.get_queue()),
                 _ if watching.get_trying() => "Joining".into(),
                 RoomStand::Offered => "A seat is available".into(),
+                RoomStand::Closed => String::new(),
                 _ => "Snooping".into(),
             };
             outside::people(now, room, &line)
@@ -1056,6 +1063,7 @@ impl Inside {
     fn say(&self, watching: &Watching, state: &State, people: &People, looks: bool, goes: bool) {
         let live = !people.live.is_empty();
         let says = match watching.get_stand() {
+            RoomStand::Closed => StageSays::Closed,
             RoomStand::Waiting => StageSays::Waiting,
             RoomStand::Offered => StageSays::Offered,
             RoomStand::Full => StageSays::Full,
@@ -1659,11 +1667,7 @@ impl Inside {
             .clone()
             .filter(|_| state.now.link == Link::Live && !state.now.unconfirmed)
         {
-            let mine = |which: &Which| which.code == state.my_code();
-            let plays = state
-                .main()
-                .filter(|which| mine(which) || self.0.screen.size(which).is_some())
-                .cloned();
+            let plays = self.plays(state);
             let news = news(
                 state.told.as_ref(),
                 (room, plays),
@@ -1676,6 +1680,36 @@ impl Inside {
                 let _ = self.0.tell.send(news);
             }
         }
+    }
+
+    /// Only what really plays here. Of my own stream the API hears that it's on my stage, and nothing else.
+    fn plays(&self, state: &State) -> Option<Playing> {
+        let comes = |which: &Which| self.0.screen.size(which).is_some();
+        let main = state.main()?;
+        if main.code == state.my_code() {
+            return Some(Playing {
+                main: main.clone(),
+                also: vec![],
+                full_screen: false,
+                over: false,
+            });
+        }
+        let window = self.0.window.upgrade().filter(|_| comes(main))?;
+        let inside = state.room.as_deref() == Some(window.get_open().as_str());
+        let on_page = Self::is_on_stage(&window, inside) && state.shows(&window);
+        let wants = self.0.wants.borrow();
+        let plays_big = |which: &Which| wants.seen.iter().any(|seen| seen.big && seen.which == *which);
+        // In the room's order: two that change places are the same ones.
+        let others = state.streams().iter().map(Which::from);
+        let also =
+            others.filter(|one| one != main && one.code != state.my_code() && plays_big(one) && comes(one));
+        let over = self.0.is_over.get() && state.pip.shown().is_some();
+        Some(Playing {
+            main: main.clone(),
+            also: also.take(MOST_BESIDE).collect(),
+            full_screen: on_page && !over && Watching::get(&window).get_filled(),
+            over,
+        })
     }
 
     /// The time it has been live, the seconds a seat is held, and a window that comes back from the taskbar.

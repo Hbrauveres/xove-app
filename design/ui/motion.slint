@@ -3,19 +3,28 @@ import { Colours, Motion } from "tokens.slint";
 // Fades in as soon as it's there. `at-once`: it was there already, in another piece.
 export component FadesIn inherits Rectangle {
     in property <bool> at-once;
+    in property <duration> takes: Motion.touch;
+    // It waits this long first.
+    in property <duration> after: 0ms;
     private property <float> shown: 0;
     opacity: root.at-once ? 1 : root.shown;
     init => { root.shown = 1; }
-    animate shown { duration: Motion.touch; easing: ease-out; }
+    animate shown { delay: root.after; duration: root.takes; easing: ease-out; }
 }
 
 // Fades in when it's on and out when it isn't. It keeps its place, and nothing in it can be used once it's gone.
 export component Fades inherits Rectangle {
     in property <bool> on;
+    in property <duration> takes: Motion.touch;
+    in property <duration> after: 0ms;
     // It's just there, or gone: something else brings it.
     in property <bool> at-once;
     opacity: root.on ? 1 : 0;
-    animate opacity { duration: root.at-once ? 0ms : root.on ? Motion.touch : Motion.leave; easing: ease-out; }
+    animate opacity {
+        delay: root.on && !root.at-once ? root.after : 0ms;
+        duration: root.at-once ? 0ms : root.on ? root.takes : Motion.leave;
+        easing: ease-out;
+    }
     visible: self.opacity > 0;
 }
 

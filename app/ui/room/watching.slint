@@ -247,10 +247,11 @@ export global Cards {
     }
 }
 
-export enum RoomStand { out, waiting, offered, full, inside }
+// `closed`: nobody can be in it.
+export enum RoomStand { out, waiting, offered, full, inside, closed }
 
 // What the stage says, with its mark. `start`: I'm in, and nobody shares. `count`: nobody told more than how many there are.
-export enum StageSays { nothing, live, empty, full, waiting, offered, start, count }
+export enum StageSays { nothing, live, empty, full, waiting, offered, start, count, closed }
 
 // Where one taken off the stage goes in the row: before this one, or, when it `joins`, together with it.
 export struct RowPlace { at: int, joins: bool }
@@ -589,6 +590,7 @@ export global RoomSizes {
     out property <length> card-name: 23.33px;
     out property <length> card-code: 20px;
     out property <length> card-more-names: 23.33px;
+    out property <length> card-live-lower: 0.6px;
     // Over what they say of themselves, over the name of a part, and under that name.
     out property <length> card-gap: 13.33px;
     out property <length> card-part: 15px;
@@ -713,7 +715,7 @@ export global RoomSizes {
     // Folded, each is on the line of one at the foot of the bar beside it: as big, and as far apart.
     out property <length> short: Sizes.rail-face;
     out property <length> short-corner: 8.33px;
-    out property <length> send-menu: 183.33px;
+    out property <length> send-menu: 200px;
     // The menu of the microphones: Windows' names for them are long.
     out property <length> microphones: 320px;
     out property <length> full-steps: 1.5px;
@@ -820,9 +822,22 @@ export global RoomSizes {
     out property <length> menu: 260px;
     // Wider, for its longest words beside a switch.
     out property <length> settings-menu: 276px;
+    // How long something lasts: a choice as tall as a field's words need, and how fast what's written opens under it.
+    out property <length> how-long: 33.33px;
+    out property <duration> how-long-opens: 200ms;
+    // Several people to choose from: each row, the one for everyone, its sides, and how much of the list shows.
+    out property <length> several-row: 46.67px;
+    out property <length> several-all: 36.67px;
+    out property <length> several-side: 11.67px;
+    out property <length> several-most: 280px;
+    // What's in the place of the chat's box: around its words, and its icon.
+    out property <length> note-in: 8.33px;
+    out property <length> note-side: 10px;
+    out property <length> note-icon: 13.33px;
     out property <length> person-menu: 260px;
     // As tall as it's taken to be until it has been measured.
     out property <length> person-menu-tall: 170px;
+    out property <length> person-menu-title: 20px;
     // What the stage says: the space around it, between its lines, over its buttons and under each mark.
     // How much of me shows while I only look.
     out property <float> snoops: 0.55;
@@ -830,6 +845,9 @@ export global RoomSizes {
     out property <length> says-side: 40px;
     out property <length> says-foot: 31.67px;
     out property <length> says-gap: 8.33px;
+    // Between two lines of one thing, and the widest that why a room is restricted gets.
+    out property <length> says-under: 1px;
+    out property <length> says-reason: 560px;
     out property <length> says-buttons: 15px;
     out property <length> says-rises: 4.17px;
     out property <length> says-button: 39.17px;

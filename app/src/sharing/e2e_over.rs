@@ -55,6 +55,7 @@ pub fn both_windows_say_the_same_and_ask_the_same_desks() {
     follow(shared.clone(), move |stand| show(&here.unwrap(), stand));
     Sharing::get(&window).on_opened(|| panic!("that one is Xovê's own, for a press in Xovê"));
     let controls = Controls {
+        preview: super::Preview::kept_in(None),
         window: window.as_weak(),
         voice: buttons,
         camera,

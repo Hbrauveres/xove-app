@@ -229,7 +229,7 @@ fn a_menu_opens_at_the_pointer_and_stays_in() {
 
     open.click_at(LogicalPosition::new(1275.0, 715.0), right);
     let (x, y, wide, tall) = open.panel("Here");
-    assert_eq!((x + wide, y + tall), (1280.0, 720.0));
+    assert_eq!((x + wide, y + tall), (1272.0, 712.0), "never on the edge");
 }
 
 #[test]
