@@ -4,8 +4,8 @@
     <filter id="glow" filterUnits="userSpaceOnUse" x="-8" y="-8" width="40" height="40" color-interpolation-filters="sRGB"><feGaussianBlur stdDeviation="2"/></filter>
   </defs>
   <g fill="none" stroke-linecap="round" stroke-linejoin="round">
-    <use href="#sign" stroke="#ff4a4a" stroke-width="2.8" opacity=".75" filter="url(#glow)"/>
-    <use href="#sign" stroke="#ff4a4a" stroke-width="2.1"/>
-    <use href="#sign" stroke="#ffbaba" stroke-width="1" opacity=".9"/>
+    <use href="#sign" stroke="#ff4a4a" stroke-width="2.7" opacity=".75" filter="url(#glow)"/>
+    <use href="#sign" stroke="#ff4a4a" stroke-width="2.7"/>
+    <use href="#sign" stroke="#ffbaba" stroke-width="1.2" opacity=".9"/>
   </g>
 </svg>

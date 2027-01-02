@@ -37,9 +37,12 @@ component BadgeLight inherits Rectangle {
         y: (parent.height - self.height) / 2;
         width: PageSizes.badge-mark * root.part;
         height: self.width;
-        // Its light goes past it.
+        // Its light goes past it. On whole pixels, or its lines are smeared over two.
         Image {
-            width: parent.width * (1 + 2 * Sizes.role-sign-past);
+            private property <length> past: (self.width - parent.width) / 2;
+            x: Math.round((mark.absolute-position.x - self.past) / 1phx) * 1phx - mark.absolute-position.x;
+            y: Math.round((mark.absolute-position.y - self.past) / 1phx) * 1phx - mark.absolute-position.y;
+            width: Math.round(parent.width * (1 + 2 * Sizes.role-sign-past) / 1phx) * 1phx;
             height: self.width;
             source: root.sign;
         }
