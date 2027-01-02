@@ -640,7 +640,7 @@ fn xoves_own_settings_are_a_page_and_what_is_chosen_there_counts_at_once() {
     let stays = all(&xove.window, "Close to tray").next().unwrap();
     assert_eq!(
         stays.accessible_description().unwrap(),
-        "The X exits Xovê, and ends a share."
+        "Closing the window exits Xovê and ends any active share."
     );
     assert!(!xove.there("Save"));
     // It's no room's, so nothing that happens to one closes it.

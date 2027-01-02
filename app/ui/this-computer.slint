@@ -45,8 +45,9 @@ export component ThisComputerPage inherits Rectangle {
             VerticalLayout {
                 alignment: start;
                 starts := Row {
+                    words: Sizes.settings-words;
                     name: @tr("Start with Windows");
-                    under: @tr("Opens in the tray, without a window.");
+                    under: @tr("Opens in the tray when you sign in to Windows.");
                     HorizontalLayout {
                         alignment: start;
                         // Once Windows answered, it shows what's there, and not what was asked.
@@ -59,8 +60,9 @@ export component ThisComputerPage inherits Rectangle {
                     }
                 }
                 stays := Row {
+                    words: Sizes.settings-words;
                     name: @tr("Close to tray");
-                    under: ThisComputer.stays ? @tr("The X hides Xovê in the tray.") : @tr("The X exits Xovê, and ends a share.");
+                    under: ThisComputer.stays ? @tr("Closing the window keeps Xovê running in the tray.") : @tr("Closing the window exits Xovê and ends any active share.");
                     HorizontalLayout {
                         alignment: start;
                         Toggle {

@@ -59,10 +59,12 @@ export enum Asks { picture, delete, remove, hand-over }
 export component Row inherits VerticalLayout {
     in property <string> name;
     in property <string> under;
+    // How wide both are: what changes it begins after them.
+    in property <length> words: Sizes.settings-control;
     HorizontalLayout {
         min-height: Sizes.settings-row * App.part;
         VerticalLayout {
-            width: Sizes.settings-control * App.part;
+            width: root.words * App.part;
             alignment: center;
             spacing: Space.hair;
             Words { text: root.name; style: Type.sized(Type.field-strong, App.part); horizontal-alignment: left; }
