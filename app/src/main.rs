@@ -97,6 +97,7 @@ use xove_core::{
     room::Code,
     sign_in,
     status::{self, Video},
+    talk::say_last,
     update::Updater,
     version::{self, Standing},
 };
@@ -206,7 +207,7 @@ fn main() -> Result<(), Box<dyn Error>> {
         return crash_screen(only, place, how, name, addresses.api.as_str(), back_to, crash);
     }
     // After a crash it opens again by itself. It only says that my share ended, if there was one: the rest is in the file.
-    let api = Api::new(&addresses)?;
+    let api = Api::new(&addresses)?.knows_the_time(clock::ahead);
     if let Some(session) = setting("XOVE_SESSION") {
         api.use_test_session(&session)?;
     }
@@ -503,7 +504,7 @@ fn app(
         },
     ));
     let (close, closing) = tokio::sync::watch::channel(false);
-    let leaving = core.clone();
+    let (leaving, last) = (core.clone(), api.clone());
     let video = match setting("XOVE_LIVEKIT_TOKEN") {
         Some(token) => {
             let address = addresses.livekit.to_string();
@@ -533,8 +534,9 @@ fn app(
     watch::closed();
     // The video server is told we left, instead of finding out by itself.
     let _ = close.send(true);
-    // And the API of a sign out that was just asked.
-    let left = async { tokio::join!(video, leaving.settled()) };
+    // And the API of a sign out that was just asked, or for how long I talked since it last heard.
+    let talk = leaving.talk();
+    let left = async { tokio::join!(video, leaving.settled(), say_last(&last, &talk)) };
     let _ = work.block_on(async { tokio::time::timeout(LEAVING, left).await });
     work.shutdown_background();
     log::note(Logged::Closed);

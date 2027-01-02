@@ -39,6 +39,7 @@ pub mod since;
 pub mod sound;
 pub mod status;
 pub mod stills;
+pub mod talk;
 pub mod tiles;
 pub mod tray;
 pub mod typing;

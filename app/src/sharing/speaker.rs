@@ -20,6 +20,7 @@ use xove_core::{
     log::{Entry, Microphone as Did, Why},
     now::Now,
     press::Press,
+    room::Code,
     sharing::{Over, Tie},
     voice::{Sending, Speaks, Voices},
 };
@@ -140,6 +141,8 @@ pub struct Speaker<W: Way> {
     pub sending: watch::Receiver<Sending>,
     pub asks: mpsc::UnboundedReceiver<Ask>,
     pub stand: watch::Sender<Stand>,
+    /// The room that gets my voice now. None while it's off, or in a cut.
+    pub heard_in: watch::Sender<Option<Code>>,
     pub say: mpsc::UnboundedSender<Say>,
     pub log: Log,
     /// What was asked while the last one was on its way. Only the newest counts.
@@ -200,7 +203,26 @@ impl<W: Way> Speaker<W> {
                 Some(Ask::Off) => self.stop(live, "asked").await,
                 None => self.follow(live, looks).await,
             };
+            self.says_where(live.as_ref());
         }
+    }
+
+    fn says_where(&self, live: Option<&Live<W>>) {
+        let open = live.and_then(|live| live.open.as_ref());
+        let joined = self.joined.borrow();
+        let room = open
+            .zip(joined.as_ref())
+            .filter(|(open, joined)| Arc::ptr_eq(&open.room, &joined.room) && self.way.receives(&open.room))
+            .and_then(|(_, joined)| joined.code.clone());
+        self.is_heard_in(room);
+    }
+
+    fn is_heard_in(&self, room: Option<Code>) {
+        self.heard_in.send_if_modified(|last| {
+            let changed = *last != room;
+            *last = room;
+            changed
+        });
     }
 
     fn may_speak(&self) -> bool {
@@ -486,6 +508,8 @@ impl<W: Way> Speaker<W> {
     }
 
     async fn close(&self, open: Option<Open<W>>) {
+        // At once: closing it takes a moment.
+        self.is_heard_in(None);
         let Some(Open { mic, room }) = open else { return };
         close(mic).await;
         let _ = timeout(GOODBYE, self.way.take_back(&room)).await;

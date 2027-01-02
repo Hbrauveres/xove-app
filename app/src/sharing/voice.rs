@@ -19,6 +19,7 @@ use tokio::{
 use xove_core::{
     now::Now,
     press::{Gate, Stay},
+    room::Code,
     voice::{Sending, Speaks, Voices},
 };
 use xove_design::ToastLine;
@@ -83,6 +84,7 @@ pub fn connect(
     gate: Rc<Gate>,
     toasts: &ToastLine,
     folder: Option<&PathBuf>,
+    heard_in: watch::Sender<Option<Code>>,
 ) -> Buttons {
     let (asks, asked) = mpsc::unbounded_channel();
     let (stand, stands) = watch::channel(Stand::default());
@@ -100,6 +102,7 @@ pub fn connect(
             sending,
             asks: asked,
             stand,
+            heard_in,
             say,
             log: Log::new(folder.map(|folder| folder.join(log::SHARING))),
             later: None,

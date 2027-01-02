@@ -272,7 +272,18 @@ pub fn connect(
         joined: joined.clone(),
         sending,
     };
-    let voice = voice::connect(window, work, follows, gate.clone(), toasts, folder.as_ref());
+    let (hears_me, heard_in) = watch::channel(None);
+    // Who is shown as speaking, and nothing of any sound.
+    work.spawn(core.counts_my_talk(feeds.speaking(), heard_in));
+    let voice = voice::connect(
+        window,
+        work,
+        follows,
+        gate.clone(),
+        toasts,
+        folder.as_ref(),
+        hears_me,
+    );
     let (asks, films, said) = shares(Kind::Camera, log::CAMERA);
     let camera = camera::Desk {
         gate: gate.clone(),

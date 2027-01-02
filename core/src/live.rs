@@ -7,13 +7,20 @@ use crate::{
     now::{Access, Banner, Link, Me, Now, Seat, SeatProblem},
     room::{Change, Code},
     rules,
+    talk::{self, Talk},
     typing::{self, Knows, Typed},
 };
 use base64::{Engine, prelude::BASE64_URL_SAFE_NO_PAD};
 use eventsource_stream::Eventsource;
 use futures_util::StreamExt;
 use jiff::Timestamp;
-use std::{collections::VecDeque, fmt, pin::pin, sync::Arc, time::Duration};
+use std::{
+    collections::{HashSet, VecDeque},
+    fmt,
+    pin::pin,
+    sync::Arc,
+    time::Duration,
+};
 use tokio::{
     sync::{mpsc, oneshot, watch},
     time::{Instant, sleep, sleep_until},
@@ -63,9 +70,15 @@ pub trait Server: Clone + Send + Sync + 'static {
     fn typing(&self, room: &str, on: bool) -> impl Future<Output = Knows> + Send;
     /// "It's me", when the API asks.
     fn confirm(&self) -> impl Future<Output = Result<(), Problem>> + Send;
+    /// For how many seconds I talked in a room, since I last said so.
+    fn talked(&self, room: &str, seconds: u64) -> impl Future<Output = Result<(), Problem>> + Send;
     /// Ends the session: here at once, and at the API when what it gives back is done. Out of these rooms first: another
-    /// Xovê of mine can be open, and would keep my seat.
-    fn sign_out(&self, rooms: Vec<(Code, Mark)>) -> impl Future<Output = ()> + Send + 'static;
+    /// Xovê of mine can be open, and would keep my seat. Before that, what I `talked` and wasn't said.
+    fn sign_out(
+        &self,
+        talked: Option<(Code, u64)>,
+        rooms: Vec<(Code, Mark)>,
+    ) -> impl Future<Output = ()> + Send + 'static;
     /// The session everything is asked with. It's who I am: never printed or shown.
     fn session(&self) -> Option<String>;
     /// Drops a session the API no longer takes.
@@ -152,6 +165,7 @@ pub struct Core {
     chat: watch::Receiver<Chat>,
     asks: mpsc::UnboundedSender<Ask>,
     typed: mpsc::UnboundedSender<Typed>,
+    talk: Talk,
 }
 
 impl Core {
@@ -163,6 +177,20 @@ impl Core {
     /// What's written in the room I'm in. A message changes only this.
     pub fn chat(&self) -> watch::Receiver<Chat> {
         self.chat.clone()
+    }
+
+    /// Counts for how long I talk: while I'm in `speaking`, who is shown as such, and a room gets my microphone.
+    pub fn counts_my_talk(
+        &self,
+        speaking: watch::Receiver<HashSet<Code>>,
+        heard_in: watch::Receiver<Option<Code>>,
+    ) -> impl Future<Output = ()> + Send + 'static {
+        talk::count(self.talk.clone(), self.now(), speaking, heard_in)
+    }
+
+    /// What I talked and wasn't said yet, for when Xovê closes.
+    pub fn talk(&self) -> Talk {
+        self.talk.clone()
     }
 
     /// Writes to everyone in the room I'm in. It shows in the chat at once, which then says if it was sent. Why not, when
@@ -340,9 +368,12 @@ fn starting<S: Server>(server: S, chance: Chance, away: bool) -> (Core, impl Fut
     let (connections, connection) = watch::channel(0);
     let typing = typing::tell(server.clone(), chat.clone(), connection, typed);
     let forgetting = typing::forget(tell_chat.clone());
+    let talk = Talk::default();
+    let saying = talk::say_each_minute(server.clone(), talk.clone());
     let follower = Follower {
         server,
         connections,
+        talk: talk.clone(),
         app: random_word().into(),
         number: 0,
         moved: None,
@@ -379,6 +410,7 @@ fn starting<S: Server>(server: S, chance: Chance, away: bool) -> (Core, impl Fut
             () = touching => {}
             () = typing => {}
             () = forgetting => {}
+            () = saying => {}
         }
     };
     let core = Core {
@@ -386,6 +418,7 @@ fn starting<S: Server>(server: S, chance: Chance, away: bool) -> (Core, impl Fut
         chat,
         asks,
         typed: tell_typed,
+        talk,
     };
     (core, work)
 }
@@ -449,6 +482,7 @@ struct Follower<S> {
     to_touch: mpsc::UnboundedSender<Touching>,
     /// How many times the API was connected to.
     connections: watch::Sender<u64>,
+    talk: Talk,
     asked: mpsc::UnboundedReceiver<Ask>,
     /// Asked during a call, and looked at after it: its answer can be older than what they say.
     held: VecDeque<Ask>,
@@ -533,7 +567,7 @@ impl<S: Server> Follower<S> {
                 Some(End::SignedOut) => {
                     // Whoever hears of it finds no session any more.
                     let rooms = self.my_rooms();
-                    let goodbye = self.server.sign_out(rooms);
+                    let goodbye = self.server.sign_out(self.talk.take(), rooms);
                     self.change(|now| *now = Now::signed_out(false));
                     goodbye.await;
                     if !self.wait_for_a_session().await {
@@ -642,6 +676,7 @@ impl<S: Server> Follower<S> {
     }
 
     fn start_over(&mut self, tell: oneshot::Sender<()>) {
+        self.talk.forget();
         (self.settles, self.doubt, self.back) = (None, None, None);
         self.exits.clear();
         self.late.clear();
@@ -792,6 +827,11 @@ impl<S: Server> Follower<S> {
     /// Asks the API what it hasn't answered yet. A no is an answer; anything else is asked again later.
     async fn speak(&mut self) -> Result<(), End> {
         loop {
+            // While the API still has me there.
+            if self.talk.is_of_another(self.now.wants.as_ref()) {
+                let (server, talk) = (self.server.clone(), self.talk.clone());
+                self.during(talk::say_last(&server, &talk)).await?;
+            }
             // Only what's still wanted after every press is asked.
             while let Ok(ask) = self.asked.try_recv() {
                 self.keep_or_end(Some(ask))?;
@@ -1623,6 +1663,7 @@ pub(crate) mod tests {
     use std::{collections::VecDeque, sync::Mutex};
 
     mod presses;
+    mod talks;
     mod types;
     mod writes;
 
@@ -1660,6 +1701,9 @@ pub(crate) mod tests {
         touched: VecDeque<Result<(), Problem>>,
         touches_in: Duration,
         types: VecDeque<Result<bool, Problem>>,
+        /// The answers to how long I talked, and how long each takes. With nothing here, it's counted.
+        talks: VecDeque<Result<(), Problem>>,
+        talks_in: Duration,
         /// The marks they came with.
         said_as: Vec<String>,
     }
@@ -1686,6 +1730,8 @@ pub(crate) mod tests {
                 touched: VecDeque::new(),
                 touches_in: Duration::ZERO,
                 types: VecDeque::new(),
+                talks: VecDeque::new(),
+                talks_in: Duration::ZERO,
                 said_as: Vec::new(),
             })))
         }
@@ -1874,14 +1920,30 @@ pub(crate) mod tests {
                 at: "2027-01-01T10:00:00Z".parse().unwrap(),
             })
         }
+        async fn talked(&self, room: &str, seconds: u64) -> Result<(), Problem> {
+            self.note(&format!("talked {room} {seconds}"));
+            let (answer, takes) = {
+                let mut s = self.0.lock().unwrap();
+                (s.talks.pop_front(), s.talks_in)
+            };
+            tokio::time::sleep(takes).await;
+            answer.unwrap_or(Ok(()))
+        }
         async fn confirm(&self) -> Result<(), Problem> {
             self.note("confirm");
             self.0.lock().unwrap().confirmed.pop_front().map_or(Ok(()), Err)
         }
-        fn sign_out(&self, rooms: Vec<(Code, Mark)>) -> impl Future<Output = ()> + Send + 'static {
+        fn sign_out(
+            &self,
+            talked: Option<(Code, u64)>,
+            rooms: Vec<(Code, Mark)>,
+        ) -> impl Future<Output = ()> + Send + 'static {
             self.forget();
             let api = self.clone();
             async move {
+                if let Some((room, seconds)) = talked {
+                    api.note(&format!("talked {room} {seconds}"));
+                }
                 rooms
                     .iter()
                     .for_each(|(room, _)| api.note(&format!("exit {room}")));
