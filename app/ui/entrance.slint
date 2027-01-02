@@ -7,10 +7,20 @@ import { BannerEditor, PlaceBanner } from "banner-editor.slint";
 import { Person } from "person.slint";
 import { PictureEditor, PlacePicture } from "picture-editor.slint";
 import { MyProfile, ProfileForm, ProfileView } from "profile.slint";
-import { ButtonKind, Column, ColumnActions, ColumnButton, ColumnFoot, ColumnPerson, ColumnSmallButton, ColumnWords, GoogleButton, MarkMood, Motion, Place, Sizes } from "@design";
+import { ButtonKind, Column, ColumnActions, ColumnButton, ColumnFoot, ColumnPerson, ColumnSmallButton, ColumnWords, Copies, CopyLink, GoogleButton, MarkMood, MarkSays, Motion, Place, SaysButton, SaysLink, SaysNote, SaysWords, Sizes, WaitBar, WaitCounts } from "@design";
 
 // finishing: back from the browser, waiting for the answer.
-export enum Step { opening, sign-in, browser, finishing, is-this-you, ask, pending, profile, picture, banner, account, stopped }
+export enum Step { opening, sign-in, browser, finishing, is-this-you, ask, pending, profile, picture, banner, account, stopped, crashed, too-old, updating, update-failed }
+
+// A version that's too old, and how its update is going.
+export struct Updating {
+    mine: string,
+    oldest: string,
+    // There's something to update it with. Without that nothing offers it.
+    can: bool,
+    // How much of it is done, from 0 to 1.
+    part: float,
+}
 
 // Why it can't go on, and what the button does about it.
 export struct Stop {
@@ -63,6 +73,13 @@ export component Entrance inherits Column {
     callback cancel();
     callback its-me();
     callback unstop();
+    callback reopen();
+    // The crash and the log around it, once they were asked for.
+    in property <Copies> crash-log;
+    callback asks-for-crash-log();
+    in property <Updating> update;
+    callback updates();
+    callback downloads();
 
     // What's in the column. It leaves before the next step comes; the cloth and the logo change at once.
     private property <Step> shown;
@@ -73,12 +90,19 @@ export component Entrance inherits Column {
         : root.step == Step.ask ? Place.ask : root.step == Step.pending ? Place.pending
         : root.theirs(root.step) ? Place.profile : Place.stopped;
     // Its corners move only while Xovê itself works. In the browser it's the person who does.
-    mood: root.step == Step.opening || root.step == Step.finishing ? MarkMood.working : root.step == Step.stopped ? root.stop.mood : MarkMood.calm;
+    mood: root.step == Step.opening || root.step == Step.finishing ? MarkMood.working : root.step == Step.stopped ? root.stop.mood
+        : root.step == Step.crashed || root.step == Step.update-failed ? MarkMood.out : MarkMood.calm;
     banner-of: root.step == Step.banner ? BannerEditor.shown : root.person.banner;
+    says-so: root.says-something(root.shown);
+    stays-so: root.says-something(root.step);
+    says: root.step == Step.crashed || root.step == Step.update-failed ? MarkSays.failed : MarkSays.update;
+    works: root.step == Step.updating;
+    counts: root.step == Step.updating ? WaitCounts.update : WaitCounts.nothing;
+    done: root.update.part;
     headed: root.shown == Step.is-this-you || root.theirs(root.shown);
     stays-headed: root.step == Step.is-this-you || root.theirs(root.step);
-    marked: !root.headed;
-    stays-marked: !root.stays-headed;
+    marked: !root.headed && !root.says-so;
+    stays-marked: !root.stays-headed && !root.stays-so;
     face-initials: root.person.initials;
     face-picture: root.person.picture;
     // While the picture is placed the banner is whole, and the face as big as its circle. The banner's own screen shows
@@ -93,6 +117,11 @@ export component Entrance inherits Column {
     // The screens about their own profile.
     pure function theirs(step: Step) -> bool {
         step == Step.profile || step == Step.picture || step == Step.banner || step == Step.account
+    }
+
+    // The logo itself says what happened.
+    pure function says-something(step: Step) -> bool {
+        step == Step.crashed || step == Step.too-old || step == Step.updating || step == Step.update-failed
     }
 
     function follow() {
@@ -284,5 +313,65 @@ export component Entrance inherits Column {
         private property <bool> ready: root.ready && !root.stop.off;
         changed ready => { if self.ready { again.focus(); } }
         init => { if root.on { again.focus(); } }
+    }
+    if root.shown == Step.crashed: VerticalLayout {
+        alignment: start;
+        SaysWords { title: @tr("Something went wrong"); text: @tr("Xovê closed unexpectedly."); }
+        ColumnActions {
+            reopens := SaysButton {
+                text: @tr("Reopen Xovê");
+                off: !root.ready;
+                clicked => { root.reopen(); }
+            }
+        }
+        CopyLink {
+            text: @tr("Copy the crash log");
+            off: !root.ready;
+            copies: root.crash-log;
+            asks => { root.asks-for-crash-log(); }
+        }
+        private property <bool> ready: root.ready;
+        changed ready => { if self.ready { reopens.focus(); } }
+        init => { if root.on { reopens.focus(); } }
+    }
+    if root.shown == Step.too-old: VerticalLayout {
+        alignment: start;
+        SaysWords { title: @tr("Update Xovê"); text: @tr("This version is no longer supported."); }
+        if root.update.can: ColumnActions {
+            now := SaysButton {
+                text: @tr("Update and restart");
+                off: !root.ready;
+                clicked => { root.updates(); }
+            }
+            private property <bool> ready: root.ready;
+            changed ready => { if self.ready { now.focus(); } }
+            init => { if root.on { now.focus(); } }
+        }
+        SaysNote { text: @tr("Installed version: {}. Required: {} or later.", root.update.mine, root.update.oldest); }
+    }
+    if root.shown == Step.updating: VerticalLayout {
+        alignment: start;
+        SaysWords { title: @tr("Updating Xovê"); announced: true; }
+        WaitBar { name: @tr("Updating Xovê"); }
+    }
+    if root.shown == Step.update-failed: VerticalLayout {
+        alignment: start;
+        SaysWords { title: @tr("Update failed"); text: @tr("The download could not be completed."); announced: true; }
+        ColumnActions {
+            once-more := SaysButton {
+                text: @tr("Try again");
+                kind: ButtonKind.plain;
+                off: !root.ready;
+                clicked => { root.updates(); }
+            }
+        }
+        SaysLink {
+            text: @tr("Download in the browser");
+            off: !root.ready;
+            clicked => { root.downloads(); }
+        }
+        private property <bool> ready: root.ready;
+        changed ready => { if self.ready { once-more.focus(); } }
+        init => { if root.on { once-more.focus(); } }
     }
 }

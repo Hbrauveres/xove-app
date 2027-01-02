@@ -90,16 +90,19 @@ pub(super) struct Wave {
     pub since: f32,
     /// It goes before a stream.
     along: bool,
+    /// The bar isn't left out.
+    whole: bool,
 }
 
 impl Wave {
-    pub fn new(before: Picture, from: [f32; 2], tones: [Color; 2], along: bool) -> Self {
+    pub fn new(before: Picture, from: [f32; 2], tones: [Color; 2], along: bool, whole: bool) -> Self {
         Self {
             before: Some(before),
             from,
             tones,
             since: 0.0,
             along,
+            whole,
         }
     }
 
@@ -516,7 +519,11 @@ impl PageCard {
                 });
             }
             if let Some(part) = &self.waves {
-                let [left, top, wide, tall] = wanted.bar;
+                // Out of the window, a bar with no size leaves out nothing. Its top is still where the title bar ends.
+                let [left, top, wide, tall] = match wanted.bar {
+                    [_, top, ..] if wave.whole => [-100.0, top, 0.0, 0.0],
+                    bar => bar,
+                };
                 let tone = |of: Color| {
                     let [r, g, b] = [of.red(), of.green(), of.blue()].map(|part| f32::from(part) / 255.0);
                     [r, g, b, 1.0]
@@ -527,7 +534,7 @@ impl PageCard {
                     since: wave.gone(),
                     middle: wave.from.map(drawn),
                     cell: 10.0,
-                    corner: drawn(wanted.bar_corner),
+                    corner: if wave.whole { 0.0 } else { drawn(wanted.bar_corner) },
                     bar: [left, top, left + wide, top + tall].map(drawn),
                     tones: wave.tones.map(tone),
                     ..first
@@ -688,7 +695,7 @@ mod tests {
     #[test]
     fn the_wave_before_a_stream_is_ahead_of_it_until_both_have_been_everywhere() {
         let black = Color::from_rgb_u8(0, 0, 0);
-        let mut wave = Wave::new(Picture::new(1, 1), [0.0; 2], [black; 2], true);
+        let mut wave = Wave::new(Picture::new(1, 1), [0.0; 2], [black; 2], true, false);
         // The window, and the stage in it.
         for [wide, tall] in [[1920.0_f32, 1080.0], [1280.0, 720.0], [2560.0, 1360.0]] {
             let stage = [wide * 0.2, tall * 0.09, wide * 0.78, tall * 0.78];

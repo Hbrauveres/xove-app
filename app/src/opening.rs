@@ -8,23 +8,26 @@ use tokio::{
 use xove_core::{
     now::{Me, Now, Opening},
     sign_in::Step,
+    update::Update,
 };
 
 /// A try is seen for at least this long. One that fails at once would make the words flicker.
 const SEEN: Duration = Duration::from_millis(500);
 
 /// Says what to show, each time it changes. The seconds are those left to the next try, and none during one.
-/// `ready` is who the screens with a person's banner have been made for: until it's them, what shows stays.
+/// `ready` is who the screens with a person's banner have been made for: until it's them, what shows stays. An update
+/// goes before all of it, and what it hides is still told.
 pub async fn follow(
     mut news: watch::Receiver<Now>,
     mut steps: watch::Receiver<Step>,
     mut ready: watch::Receiver<Option<Me>>,
-    mut show: impl FnMut(Showing, Option<u32>),
+    mut updates: watch::Receiver<Update>,
+    mut show: impl FnMut(Showing, Option<u32>, Update),
 ) {
     let mut trying_since = None;
     let mut last = Showing::Opening;
     loop {
-        let step = *steps.borrow_and_update();
+        let (step, update) = (*steps.borrow_and_update(), *updates.borrow_and_update());
         let (opening, me) = {
             let now = news.borrow_and_update();
             (now.opening(), now.me.clone())
@@ -59,7 +62,7 @@ pub async fn follow(
                 } else {
                     trying_since = None;
                 }
-                show(showing, None);
+                show(showing, None, update);
                 None
             }
             Some(again) => {
@@ -70,17 +73,17 @@ pub async fn follow(
                 }
                 let left = again.saturating_duration_since(Instant::now());
                 let seconds = left.as_millis().div_ceil(1000).max(1) as u32;
-                show(showing, Some(seconds));
+                show(showing, Some(seconds), update);
                 Some(left.saturating_sub(Duration::from_secs(u64::from(seconds) - 1)))
             }
         };
         let changed = async {
             match next {
                 Some(next) => tokio::select! {
-                    changed = any(&mut news, &mut steps, &mut ready) => changed,
+                    changed = any(&mut news, &mut steps, &mut ready, &mut updates) => changed,
                     () = sleep(next.max(Duration::from_millis(1))) => Ok(()),
                 },
-                None => any(&mut news, &mut steps, &mut ready).await,
+                None => any(&mut news, &mut steps, &mut ready, &mut updates).await,
             }
         };
         if changed.await.is_err() {
@@ -93,11 +96,13 @@ async fn any(
     news: &mut watch::Receiver<Now>,
     steps: &mut watch::Receiver<Step>,
     ready: &mut watch::Receiver<Option<Me>>,
+    updates: &mut watch::Receiver<Update>,
 ) -> Result<(), RecvError> {
     tokio::select! {
         changed = news.changed() => changed,
         changed = steps.changed() => changed,
         changed = ready.changed() => changed,
+        changed = updates.changed() => changed,
     }
 }
 
@@ -124,8 +129,10 @@ mod tests {
         ready: watch::Receiver<Option<Me>>,
     ) -> Seen {
         let (seen, start) = (Seen::default(), Instant::now());
+        let (update, updates) = watch::channel(Update::Nothing);
+        std::mem::forget(update);
         let list = seen.clone();
-        tokio::spawn(follow(news, steps, ready, move |showing, seconds| {
+        tokio::spawn(follow(news, steps, ready, updates, move |showing, seconds, _| {
             let at = (start.elapsed().as_millis() + 50) / 100;
             let mut list = list.lock().unwrap();
             if list.last().is_none_or(|(_, a, b)| (*a, *b) != (showing, seconds)) {
@@ -250,6 +257,35 @@ mod tests {
                 (9, IsThisYou, None),
                 (10, App, None),
                 (11, SignIn, None),
+            ]
+        );
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn how_an_update_is_going_is_told_with_what_it_hides() {
+        let (tell, news) = watch::channel(Now::default());
+        let (_step, steps) = watch::channel(Step::None);
+        let (_made, ready) = watch::channel(None);
+        let (update, updates) = watch::channel(Update::Nothing);
+        let seen = Arc::new(Mutex::new(Vec::new()));
+        let told = seen.clone();
+        tokio::spawn(follow(news, steps, ready, updates, move |showing, _, update| {
+            told.lock().unwrap().push((showing, update));
+        }));
+        pass(10).await;
+        update.send_replace(Update::Done);
+        pass(10).await;
+        tell.send_replace(Now {
+            loaded: true,
+            ..cut(Link::Live, None)
+        });
+        pass(10).await;
+        assert_eq!(
+            *seen.lock().unwrap(),
+            [
+                (Showing::Opening, Update::Nothing),
+                (Showing::Opening, Update::Done),
+                (Showing::App, Update::Done),
             ]
         );
     }

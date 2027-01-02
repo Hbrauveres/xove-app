@@ -21,6 +21,7 @@ Every colour, text style, icon and small piece of the app is made once, in `desi
 | `menu.slint`, `dialog.slint`, `toast.slint` | The three pieces that float. The line of toasts, and how long each stays, is in `design/src/toasts.rs` |
 | `title-bar.slint` | The top of the window, with its cog and its three buttons, and what leaves full screen with Escape |
 | `column.slint`, `column-field.slint`, `scene.slint` | The screens before Xovê is open: their column, what's written in it, and what's drawn behind and in it. The drawing itself is in `design/src/scene/` |
+| `waits.slint`, `says.slint` | The logo when it says something, a wait's bar with its number and its funny line, and the words and the buttons that go under them. What's drawn is in `design/src/scene/` (`faces.rs`, `built.rs`, `bar.rs`), what moves it in `waits.rs` and the lines in `lines.rs`. None of it needs a graphics card or the app |
 | `tile.slint`, `chips.slint`, `crop.slint` | A profile's pieces: the tiles of a picture and a banner, the accounts, and the photo to place: in its circle (`Crop`), or over what already shows it (`Placer`) |
 | `tabs.slint` | Two or more parts of a screen, one at a time (`Tabs`), and a place that opens and closes (`Opens`) |
 | `colours.slint`, `colour-picker.slint` | A banner's colours: the row of each, its dot on the banner, their locks, and the picker |
@@ -32,7 +33,7 @@ Every colour, text style, icon and small piece of the app is made once, in `desi
 | `loading.slint` | What a list says while it's on its way, once half a second has passed (`Loading`) |
 | `scroll.slint` | What scrolls inside its own piece, and rows that stop only at whole ones, with a slim bar (`WholeRows`, `SlimBar`) |
 | `marks.slint`, `faces.slint`, `typing.slint`, `logo.slint` | Chips, counts, badges and tags; people and rooms; "is typing"; the logo, its sign alone, and Xovê's name |
-| `copy.slint` | A button that copies some words, and says it did (`CopyButton`) |
+| `copy.slint` | A button, or a line to press, that copies some words and says it did (`CopyButton`, `CopyLink`) |
 | `openers.slint` | Words that open a menu: the name at the top of a room, and someone's role in it |
 | `app.slint`, `rail.slint`, `home.slint`, `light.slint` | Xovê once it's open: how big everything is, the bar on the left with the names beside it, Home with a room's card, and the light a room's picture gives |
 | `page.slint`, `bench.slint`, `floats.slint` | The page above, and the windows the tests use. Not for the app |
@@ -391,6 +392,31 @@ Before Xovê is open there's only a column in the middle of the window, with no 
 - **Xovê's name is at the top left,** and is never drawn again to fit a size. Made thicker, it isn't Xovê's logo; too small, its thin lines turn grey. `Wordmark` is 26 px high, 39 px in a window almost as big as full HD, and placed so its lines fall on whole pixels.
 - **When it doesn't fit,** it stays whole in the window and what's in it scrolls inside it.
 
+### The logo says what happened
+
+Where there's one thing to know, the logo itself says it, in its own squares (`SaysMark`), a little bigger than elsewhere. It takes the place of the everyday one, which never changes.
+
+| It says | How |
+| --- | --- |
+| There's an update, or it's on its way | A blue eye and corner, and its ring is two arrows. They turn while it works, and stop at their own place |
+| It's done | A green check, drawn as a hand does it |
+| It asks | A yellow "!" |
+| It failed | A red X, and all four corners red. A crash is one too |
+| Xovê is being installed | The progress makes it: pieces of up to four squares fall, the lowest first, each with a short trail and a flash as it lands |
+| Xovê is being uninstalled | The progress takes it away: its squares come loose from the top right, and the wind takes them, whole and in the logo's own grid |
+
+- **It comes from its middle outwards, in 0.6 seconds.** From one step to another of the same thing it stays.
+- **Xovê Stage's has no red,** except where it says something in colour.
+- **Blue is only for an update.** Installing and uninstalling are red, as Xovê is.
+- **Its words are as the first screens',** but never under 12.5 px: in a small window they're all there is to read. What else can be done is a line under the button (`SaysLink`), with a line under its words when it's pointed at.
+
+**A wait that has a progress shows it in squares too** (`WaitBar`): a bar of four rows whose front lights up, a light that passes along it so a slow moment doesn't look stuck, and the number. It follows the real progress and never runs ahead of it.
+
+- **Under it there's a funny line,** and only there: every other text says what happens. None comes again until all were shown, an answer comes right after its line, and a wait never starts on an answer. None sounds like something that's happening to the PC. A screen reader hears the progress and never the lines.
+- **Once it's full it stays so for 0.6 seconds.** From an update, Xovê then comes with the page's own wave, from the middle of the logo and in its red, and only once what comes next is known.
+- **With Windows' animations off** the logo, the bar and Home are just there.
+- **A window needs `waits_of!`** to have them. At rest it asks for no frames.
+
 ### What's behind them
 
 The same grey cloth as behind Home (`cloth.wgsl`), in squares of 8 px. It moves slowly and answers a press with a wave of light. It also dims under the mouse, for who turns it on with the cog (`Scene.follows-mouse`): it's off until then.
@@ -398,7 +424,7 @@ The same grey cloth as behind Home (`cloth.wgsl`), in squares of 8 px. It moves 
 - **It's another part of the cloth each time Xovê opens,** and it moves on from there.
 - **It's always dark and quiet around the words,** Xovê's name and the window's buttons. **The title bar is clean on every screen, Home too:** the cloth begins under it, little by little.
 - **Each screen has its own light and speed** (`Look`), and one's turn slowly into the next one's. When Xovê can't go on it's dim and slow.
-- **Behind signing in, the logo is in squares too,** each a whole number of the screen's pixels, so they're all the same size (`logo.rs`). Its squares come in from its middle outwards when a screen appears, and leave the same way when it changes. Then it's still, but while Xovê itself works its corners slowly open and close. When Xovê can't go on its light is out: it flickers now and then while Xovê is trying, and stays out after a crash.
+- **Behind signing in, the logo is in squares too,** each a whole number of the screen's pixels, so they're all the same size (`logo.rs`). Its squares come in from its middle outwards when a screen appears, and leave the same way when it changes. Then it's still, but while Xovê itself works its corners slowly open and close. When Xovê can't go on its light is out: it flickers now and then while Xovê is trying.
 - **A person's banner is in squares,** with their face over its lower edge. It fades out at its edges, and twice as fast around the face. The cloth takes its colours.
 - **It turns into the whole picture while the face's own picture is placed** (`clean`): its squares melt from the edges to the face, which grows, and form again on the way back. The same goes for a banner while it's changed, unless its person wants it in squares.
 - **A new banner takes the place of the one before little by little,** and the cloth's colours with it, except while something is dragged (`Scene.by-hand`): then it's there at once, under the hand.
