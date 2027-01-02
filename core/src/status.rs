@@ -2,6 +2,7 @@
 use crate::{
     now::{Access, Link, Now, Seat},
     room::Settings,
+    version::Standing,
 };
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -39,6 +40,13 @@ pub fn link_line(link: Link) -> &'static str {
         Link::Cut => "Connection lost. Trying again",
         Link::TooMany => "Too many Xovês are open with this account. Trying again",
         Link::SignedOut => "Signed out",
+    }
+}
+
+pub fn version_line(standing: Standing) -> String {
+    match standing {
+        Standing::Allowed => "Allowed".into(),
+        Standing::TooOld { mine, oldest } => format!("{mine} is too old. The oldest one allowed is {oldest}"),
     }
 }
 

@@ -459,6 +459,8 @@ impl<S: Server> Follower<S> {
                     return true;
                 }
                 Some(Ask::Settled(tell)) => drop(tell.send(())),
+                // Nobody's connection, and the sleep still counts: `version` asks after it.
+                Some(Ask::Slept) => self.slept(),
                 // Signed out, there's nothing to ask.
                 Some(_) => {}
             }
@@ -2971,7 +2973,8 @@ pub(crate) mod tests {
             let before = core.now().borrow().opening();
             core.slept();
             pass(100).await;
-            assert_eq!(core.now().borrow().opening(), before);
+            let now = core.now().borrow().clone();
+            assert_eq!((now.opening(), now.slept), (before, 1), "and it's told");
             assert_eq!(api.asked(""), ["me"]);
         }
     }
