@@ -43,7 +43,7 @@ fn has(room: &Watched, name: &str) -> bool {
 }
 
 fn there(room: &Watched) -> bool {
-    held(&room.window, BAR, "Exit room").is_some_and(|piece| piece.computed_opacity() > 0.5)
+    held(&room.window, BAR, "Leave room").is_some_and(|piece| piece.computed_opacity() > 0.5)
 }
 
 fn middle([x, y, wide, tall]: [f32; 4]) -> [f32; 2] {
@@ -155,7 +155,7 @@ fn over_the_one_thats_alone_it_hides_with_the_mouse_at_rest_and_never_while_its_
         );
         rests();
         assert!(!there(&room));
-        for name in ["Exit room", "Mute the room", "Share my screen", "Options"] {
+        for name in ["Leave room", "Mute sound", "Share my screen", "Options"] {
             points(&room, middle(among(&room.window, BAR, name)));
             rests();
             rests();
@@ -340,11 +340,11 @@ fn its_controls_are_the_columns_with_the_same_state_and_do_the_same() {
     points(&room, [700.0, 300.0]);
     settle();
     voice.set_why_not("This room has no voice".into());
-    assert_eq!(both("Turn on microphone"), [Some(false); 2]);
+    assert_eq!(both("Unmute microphone"), [Some(false); 2]);
     voice.set_why_not("".into());
     voice.set_mic(crate::MicStand::On);
     settle();
-    assert_eq!(both("Turn off microphone"), [Some(true); 2]);
+    assert_eq!(both("Mute microphone"), [Some(true); 2]);
     voice.set_mic(crate::MicStand::Off);
     Sharing::get(&room.window).set_can(false);
     settle();
@@ -353,7 +353,7 @@ fn its_controls_are_the_columns_with_the_same_state_and_do_the_same() {
     }
     Sharing::get(&room.window).set_can(true);
     settle();
-    for (count, name) in ["Turn on microphone", "Turn on camera", "Share my screen"]
+    for (count, name) in ["Unmute microphone", "Turn on camera", "Share my screen"]
         .iter()
         .enumerate()
     {
@@ -572,7 +572,7 @@ fn folded_i_am_among_the_others_and_one_button_has_my_screen_and_my_camera() {
     settle();
     let within = |name: &str| among(&room.window, "PeopleColumn", name);
     assert!(within("Hugo, your menu")[1] > within("Davi")[1]);
-    assert!(foot(within("Hugo, your menu")) < within("Turn on microphone")[1]);
+    assert!(foot(within("Hugo, your menu")) < within("Unmute microphone")[1]);
     let share = "Share a screen or a camera";
     let opens = |name: &str| {
         let button = held(&room.window, "PeopleColumn", share).unwrap();
@@ -646,8 +646,8 @@ fn folded_the_people_are_as_wide_as_the_rail_and_nothing_in_it_is_cut() {
             "Show the names",
             "Davi",
             "Hugo, your menu",
-            "Turn on microphone",
-            "Exit room",
+            "Unmute microphone",
+            "Leave room",
         ]
         .map(|name| {
             let at = among(&room.window, "PeopleColumn", name);
@@ -715,10 +715,10 @@ fn folded_my_controls_are_level_with_what_is_at_the_foot_of_the_rail() {
                 rail.insert(2, "Admin");
             }
             let mine = [
-                "Exit room",
+                "Leave room",
                 "Share a screen or a camera",
-                "Mute the room",
-                "Turn on microphone",
+                "Mute sound",
+                "Unmute microphone",
             ];
             for (one, other) in mine.iter().zip(rail) {
                 let [mine, its] = [
@@ -732,7 +732,7 @@ fn folded_my_controls_are_level_with_what_is_at_the_foot_of_the_rail() {
             }
             // With everyone there, only the people scroll.
             let column = among(&room.window, "RoomPage", "People in Sofá");
-            let exit = among(&room.window, "PeopleColumn", "Exit room");
+            let exit = among(&room.window, "PeopleColumn", "Leave room");
             assert!(foot(exit) < foot(column) && foot(column) <= wide[1]);
             let list = ElementQuery::from_root(&room.window)
                 .match_inherits("PeopleColumn")
@@ -742,7 +742,7 @@ fn folded_my_controls_are_level_with_what_is_at_the_foot_of_the_rail() {
                 .unwrap();
             let ends = list.absolute_position().y + list.size().height;
             assert!(list.size().height > 100.0);
-            assert!(ends <= among(&room.window, "PeopleColumn", "Turn on microphone")[1]);
+            assert!(ends <= among(&room.window, "PeopleColumn", "Unmute microphone")[1]);
         }
     }
 }
@@ -756,7 +756,7 @@ fn it_follows_me_to_home_with_the_rooms_name_which_goes_back() {
     // Nobody shares, and there's no middle of a stage here.
     for name in [
         "Back to Sofá",
-        "Turn on microphone",
+        "Unmute microphone",
         "Turn on camera",
         "Share my screen",
         "Options",
@@ -766,11 +766,11 @@ fn it_follows_me_to_home_with_the_rooms_name_which_goes_back() {
     rests();
     assert!(there(&room), "always in sight");
     let name = among(&room.window, BAR, "Back to Sofá");
-    assert!(name[0] < among(&room.window, BAR, "Turn on microphone")[0]);
+    assert!(name[0] < among(&room.window, BAR, "Unmute microphone")[0]);
     let gone = Rc::new(Cell::new(0));
     let count = gone.clone();
     room.window.on_exit_mine(move || count.set(count.get() + 1));
-    clicks(&room, "Exit room");
+    clicks(&room, "Leave room");
     assert_eq!(gone.get(), 1);
     clicks(&room, "Back to Sofá");
     settle();
@@ -895,14 +895,14 @@ fn away_from_the_room_its_one_box_level_with_the_small_picture() {
                 "{away:?}, {what}"
             );
             let row = [
-                "Turn on microphone",
+                "Unmute microphone",
                 "Choose the microphone",
-                "Mute the room",
+                "Mute sound",
                 "Turn on camera",
                 "Choose the camera",
                 "Share my screen",
                 "Options",
-                "Exit room",
+                "Leave room",
             ]
             .map(|name| among(&room.window, BAR, name));
             let mut before = name;
@@ -953,7 +953,7 @@ fn with_little_room_the_name_gives_up_its_own_first() {
         let at = bar(&room.window);
         let button = among(&room.window, BAR, &format!("Back to {name}"));
         assert!(button[2] >= 44.0 - 0.5, "its picture stays: {button:?}");
-        let exit = among(&room.window, BAR, "Exit room");
+        let exit = among(&room.window, BAR, "Leave room");
         assert!(
             exit[0] + exit[2] <= at[0] + at[2] && at[0] + at[2] <= wide,
             "{at:?} in {wide}"

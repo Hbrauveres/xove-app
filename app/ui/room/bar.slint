@@ -346,7 +346,7 @@ export component RoomBar inherits Rectangle {
             bad: true;
             icon: Icons.exit;
             icon-size: root.named ? RoomSizes.box-exit-icon : root.between(RoomSizes.bar-exit-icon, RoomSizes.bar-exit-icon-low, root.lower) / root.part;
-            name: @tr("Exit room");
+            name: @tr("Leave room");
             clicked => { root.goes-out(); }
         }
     }

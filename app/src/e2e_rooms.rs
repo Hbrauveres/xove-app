@@ -948,7 +948,7 @@ fn a_room_that_goes_away_with_its_menu_open_leaves_nothing_stuck() {
         xove.news(|now| now.rooms.retain(|room| room.code != "ONE"));
         assert_eq!(xove.window.get_open(), "", "{way}");
         assert!(
-            !xove.there("Leave room…") && !xove.there("Manage invites"),
+            !xove.there("Remove from my rooms") && !xove.there("Manage invites"),
             "{way}"
         );
         xove.press("Add a room");
