@@ -298,7 +298,7 @@ impl Drawn {
             "live" => {
                 stage.tells("GET /api/rooms/SOFA/outside", Answer::ok(outside(LEO, 72)));
                 self.page(LEO).await;
-                self.points("Live in Sofá. Go there", [0.5, 0.5]);
+                self.points(LIVE, [0.5, 0.5]);
                 wait(600).await;
             }
             "write" | "emoji" | "shut" => {
@@ -469,6 +469,9 @@ fn on_the_screen(test: impl AsyncFnOnce(Drawn) + 'static) {
     slint::run_event_loop_until_quit().unwrap();
 }
 
+/// The sign, once the room was looked at from outside.
+const LIVE: &str = "Live in Sofá, for 1 h 12 min. Go there";
+
 /// Those who nobody has read yet are first.
 const STATES: [&str; 29] = [
     "load",
@@ -476,6 +479,7 @@ const STATES: [&str; 29] = [
     "nocom",
     "mine",
     "leo",
+    "live",
     "nina",
     "blank",
     "room",
@@ -499,7 +503,6 @@ const STATES: [&str; 29] = [
     "leave",
     "failed",
     "memenu",
-    "live",
 ];
 
 #[test]
@@ -598,9 +601,10 @@ fn pictures_of_each_movement() {
         }
         if ["L1", "L2", "L3", "L4"].iter().any(|line| named(line)) {
             drawn.again().await;
+            stage.tells("GET /api/rooms/SOFA/outside", Answer::ok(outside(LEO, 72)));
             drawn.page(LEO).await;
             let around = [250.0, 150.0, 480.0, 420.0];
-            let sign = "Live in Sofá. Go there";
+            let sign = LIVE;
             drawn.film("L1", "1", &[0, 47, 93, 140], around, || {
                 drawn.points(sign, [0.5, 0.5]);
             });
