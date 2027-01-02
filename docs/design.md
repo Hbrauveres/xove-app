@@ -393,7 +393,7 @@ Nothing in the app uses these yet. Each stays for a screen that's planned, and g
 | `Colours.ok`, `Colours.warning`, `Colours.away` | Someone's status, and who is talking |
 | `Tag`, `Suggestion` | A room's events, after the first release: their tags |
 | `Check` | Roles that a room makes for itself, after the first release |
-| `IconButton`, `square` | The chat's tools have their own, smaller |
+| `IconButton`, `square` | Nothing yet: the chat's tools are smaller, and have their own |
 
 ## Adding a piece
 
