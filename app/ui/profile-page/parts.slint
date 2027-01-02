@@ -30,7 +30,7 @@ export component PageTile inherits Rectangle {
         clip: true;
         Image { width: 100%; height: 100%; source: root.picture; image-fit: cover; }
     }
-    if root.picture.width == 0: Words { text: root.letters; style: Type.sized(Type.rail-room, App.part); color: Colours.text-mid; }
+    if root.picture.width == 0: Words { text: root.letters; style: Type.sized(Type.rail-room, App.part); color: Colours.text; }
 }
 
 export component PagePanel inherits Rectangle {
@@ -97,6 +97,7 @@ component SaysLine inherits Text {
     in property <TextStyle> style;
     wrap: word-wrap;
     horizontal-alignment: center;
+    line-height-factor: PageSizes.says-tall;
     font-family: root.style.family;
     font-size: root.style.size;
     font-weight: root.style.weight;

@@ -31,6 +31,10 @@ export component Tabs inherits Rectangle {
     callback asks(index: int);
     // For one that isn't in the first screens.
     in property <float> part: Scene.part;
+    // How tall they are when it isn't the words' own, and how far from each other and past their words.
+    in property <length> tall;
+    in property <length> gap: Sizes.tab-gap * root.part;
+    in property <length> side: Sizes.tab-side * root.part;
     private property <length> mark-x;
     private property <length> mark-width;
     private property <bool> placed;
@@ -88,7 +92,7 @@ export component Tabs inherits Rectangle {
     row := HorizontalLayout {
         x: 0;
         width: self.preferred-width;
-        spacing: Sizes.tab-gap * root.part;
+        spacing: root.gap;
         for option[index] in root.options: tab := Rectangle {
             private property <bool> is-chosen: index == root.chosen;
             function mark() {
@@ -107,8 +111,8 @@ export component Tabs inherits Rectangle {
                 root.placed = false;
                 self.mark();
             }
-            width: words.preferred-width + 2 * Sizes.tab-side * root.part;
-            height: words.preferred-height + Sizes.tab-under * root.part;
+            width: words.preferred-width + 2 * root.side;
+            height: root.tall > 0px ? root.tall : words.preferred-height + Sizes.tab-under * root.part;
             accessible-role: AccessibleRole.tab;
             accessible-label: option;
             accessible-enabled: !root.off;
@@ -117,7 +121,7 @@ export component Tabs inherits Rectangle {
             accessible-item-selected: self.is-chosen;
             accessible-action-default => { root.ask(index); }
             words := Words {
-                y: 0;
+                y: root.tall > 0px ? (parent.height - Sizes.tab-line - self.height) / 2 : 0px;
                 text: option;
                 style: Type.sized(Type.column-small-button, root.part);
                 color: tab.is-chosen || touch.pointed ? Colours.text : Colours.text-mid;

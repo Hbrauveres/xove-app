@@ -125,6 +125,7 @@ export component PageAccounts inherits Rectangle {
     list := Scrolls {
         behind: Colours.panel;
         fades: PageSizes.list-fades * root.part;
+        corner: PageSizes.corner * root.part - Sizes.line;
         VerticalLayout {
             padding-left: PageSizes.list-side * root.part;
             padding-right: PageSizes.list-side * root.part;
@@ -183,7 +184,7 @@ component AccountForm inherits VerticalLayout {
     padding-left: PageSizes.form-side * root.part;
     padding-right: PageSizes.form-side * root.part;
     padding-bottom: PageSizes.form-side * root.part;
-    padding-top: root.adds ? PageSizes.form-side * root.part : Space.hair * root.part;
+    padding-top: Space.hair * root.part + (root.adds ? PageSizes.form-side * root.part : 0px);
     init => {
         root.handle = root.adds ? "" : root.of.handle;
         root.link = root.adds ? "" : root.of.link;
@@ -199,12 +200,12 @@ component AccountForm inherits VerticalLayout {
         }
     }
     if root.adds: Rectangle {
-        height: 2 * root.cell + PageSizes.pick-gap * root.part + Space.small * root.part;
+        height: 2 * PageSizes.pick * root.part + PageSizes.pick-gap * root.part;
         for brand[index] in Brands.all: Rectangle {
             x: mod(index, 6) * (root.cell + PageSizes.pick-gap * root.part);
-            y: floor(index / 6) * (root.cell + PageSizes.pick-gap * root.part);
+            y: floor(index / 6) * (PageSizes.pick + PageSizes.pick-gap) * root.part;
             width: root.cell;
-            height: root.cell;
+            height: PageSizes.pick * root.part;
             border-radius: PageSizes.pick-corner * root.part;
             private property <bool> taken: ProfilePage.taken[index];
             private property <bool> on: root.network == index;
@@ -219,8 +220,11 @@ component AccountForm inherits VerticalLayout {
             accessible-checked: self.on;
             accessible-action-default => { pick.act(); }
             NeonTile { x: (parent.width - self.width) / 2; network: index; size: PageSizes.account-tile * root.part; lit: parent.on || pick.pointed; }
+            // Around it, where the cell itself may be narrower than it.
             Rectangle {
-                border-radius: parent.border-radius;
+                width: parent.height + 2 * PageSizes.pick-ring * root.part;
+                height: self.width;
+                border-radius: parent.border-radius + PageSizes.pick-ring * root.part;
                 border-width: PageSizes.pick-ring * root.part;
                 border-color: parent.on ? Colours.white : Colours.none;
                 animate border-color { duration: Motion.touch; }
@@ -235,6 +239,7 @@ component AccountForm inherits VerticalLayout {
             }
         }
     }
+    Rectangle { height: PageSizes.form-over * root.part; }
     Words {
         height: PageSizes.form-label * root.part;
         text: root.network < 0 ? @tr("Name") : @tr("Name on {}", Brands.all[root.network].title);
@@ -242,6 +247,7 @@ component AccountForm inherits VerticalLayout {
         color: Colours.page-soft;
         horizontal-alignment: left;
     }
+    Rectangle { height: PageSizes.form-gap * root.part; }
     name := Field {
         name: root.network < 0 ? @tr("Name") : @tr("Name on {}", Brands.all[root.network].title);
         height: PageSizes.form-field * root.part;
@@ -255,9 +261,9 @@ component AccountForm inherits VerticalLayout {
         accepted => { root.done(); }
     }
     Says { text: root.handle-wrong; }
-    Rectangle { height: PageSizes.form-gap * root.part; }
+    Rectangle { height: PageSizes.form-over * root.part; }
     Rectangle {
-        height: PageSizes.form-label * root.part;
+        height: PageSizes.form-label-link * root.part;
         Words {
             x: 0;
             text: @tr("Link");
@@ -266,6 +272,7 @@ component AccountForm inherits VerticalLayout {
         }
         Words { x: parent.width - self.width; text: @tr("Optional"); style: Type.sized(Type.small, root.part); color: Colours.text-muted; }
     }
+    Rectangle { height: PageSizes.form-gap * root.part; }
     Field {
         name: @tr("Link");
         height: PageSizes.form-field * root.part;
@@ -438,6 +445,7 @@ export component EditAccounts inherits Rectangle {
     list := Scrolls {
         behind: Colours.panel;
         fades: PageSizes.list-fades * root.part;
+        corner: PageSizes.corner * root.part - Sizes.line;
         VerticalLayout {
             padding-left: PageSizes.list-side * root.part;
             padding-right: PageSizes.list-side * root.part;

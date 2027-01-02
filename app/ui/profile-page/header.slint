@@ -246,7 +246,8 @@ export component PageHeader inherits Rectangle {
             height: PageSizes.name * root.part;
             private property <length> gap: Space.tiny * root.part;
             private property <length> lift: root.way * PageSizes.name-field-lift * root.part;
-            private property <length> after: (arrow.there ? arrow.width + self.gap : 0px) + (ProfilePage.is-live && !root.edits ? PageSizes.live-room * root.part : 0px);
+            private property <length> before-live: arrow.there ? arrow.width + self.gap : PageSizes.live-apart * root.part;
+            private property <length> after: ProfilePage.is-live && !root.edits ? self.before-live + PageSizes.live-room * root.part : arrow.there ? arrow.width + self.gap : 0px;
             private property <length> room: max(0px, self.width - self.after);
             private property <length> field: min(self.width - (arrow.there ? arrow.width + self.gap : 0px) + root.out-by, PageSizes.name-field * root.part);
             private property <length> ends: fits.wide + root.way * (self.field + PageSizes.name-field-after * root.part - root.out-by - fits.wide);
@@ -325,7 +326,7 @@ export component PageHeader inherits Rectangle {
             }
             if ProfilePage.is-live && !root.edits: PageLiveSign {
                 x: parent.ends + parent.after - PageSizes.live-room * root.part + parent.gap;
-                y: -PageSizes.live-higher * root.part;
+                y: 0;
                 height: parent.height;
                 clicked => { ProfilePage.goes-live(); }
             }

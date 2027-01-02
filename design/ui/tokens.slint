@@ -386,7 +386,7 @@ export global Type {
     out property <TextStyle> page-button: { family: root.body, size: 13px, weight: 600 };
     out property <TextStyle> page-comment-name: { family: root.body, size: 12.5px, weight: 600 };
     out property <TextStyle> page-comment: { family: root.body, size: 12.5px, weight: 500 };
-    out property <float> page-comment-line: 1.08;
+    out property <float> page-comment-line: 1.078;
     out property <TextStyle> page-count: { family: root.body, size: 12px, weight: 600 };
     out property <TextStyle> page-face: { family: root.body, size: 36px, weight: 600 };
     out property <TextStyle> page-face-small: { family: root.body, size: 11px, weight: 600 };
@@ -1121,8 +1121,10 @@ export global PageSizes {
     out property <length> button-icon: 17px;
     out property <length> says-side: 34px;
     out property <length> says-over: 20px;
-    out property <length> says-under: 30px;
+    out property <length> says-under: 34px;
     out property <length> says-gap: 5px;
+    // A line of it, in the size of its letters.
+    out property <float> says-tall: 1.4;
     out property <length> pen: 38px;
     out property <length> pen-icon: 17px;
     out property <length> strip: 25px;
@@ -1167,9 +1169,10 @@ export global PageSizes {
     out property <length> name-arrow: 28px;
     out property <length> name-arrow-corner: 8px;
     out property <length> name-arrow-mark: 17px;
-    out property <length> name-lower: 1.5px;
-    // LIVE is beside the name's letters, and not in the middle of its line.
-    out property <length> live-higher: 0.9px;
+    out property <length> name-lower: 2.5px;
+    // LIVE's frame is level with the name's capital, and a little further from it with no arrow between them.
+    out property <length> live-lower: 1.1px;
+    out property <length> live-apart: 3px;
     out property <length> over-field-corner: 11px;
     out property <length> over-field-side: 10px;
     out property <length> about: 560px;
@@ -1246,12 +1249,15 @@ export global PageSizes {
     out property <length> grip: 24px;
     out property <length> grip-mark: 12px;
     out property <length> form-side: 10px;
-    out property <length> form-label: 20px;
+    out property <length> form-label: 16px;
+    out property <length> form-label-link: 18px;
+    out property <length> form-over: 8px;
     out property <length> form-field: 34px;
     out property <length> form-corner: 10px;
     out property <length> form-in: 11px;
     out property <length> form-gap: 4px;
     out property <length> form-foot: 11px;
+    out property <length> pick: 34px;
     out property <length> pick-gap: 6px;
     out property <length> pick-corner: 10px;
     out property <length> pick-ring: 1.6px;
@@ -1278,6 +1284,8 @@ export global PageSizes {
     out property <length> count-least: 20px;
     out property <length> comment-face: 28px;
     out property <length> comment-line: 17px;
+    // A line of its words.
+    out property <length> comment-words: 17px;
     out property <length> answer-face: 20px;
     out property <length> answer-left: 38px;
     out property <length> answer-box-left: 48px;
@@ -1311,7 +1319,11 @@ export global PageSizes {
     out property <length> tool-shadow: 48px;
     out property <length> tool-left: 146px;
     out property <length> tool-top: 54px;
-    out property <length> tool-head: 49px;
+    out property <length> tool-head: 54px;
+    out property <length> tool-head-tabs: 52px;
+    out property <length> tool-title: 22px;
+    out property <length> tool-tab: 36px;
+    out property <length> tool-tab-gap: 20px;
     out property <length> tool-foot: 62px;
     out property <length> tool-side: 20px;
     out property <length> tool-over: 15px;
@@ -1331,7 +1343,7 @@ export global PageSizes {
     out property <length> lost: 132px;
     out property <duration> lost-for: 3.7s;
     out property <float> lost-seconds: self.lost-for / 1s;
-    out property <length> lost-title: 46px;
+    out property <length> lost-title: 51px;
     out property <length> lost-line: 34px;
     // The dark behind it is round, as the empty stage's: how far inside what's said the calm is, never narrower than
     // this to each side, and how far from there the cloth is whole again.

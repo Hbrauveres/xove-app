@@ -277,6 +277,7 @@ impl Drawn {
                 if state == "shut" {
                     let no = Answer { status: 409, body: r#"{"message":"Comments are off."}"#.into() };
                     stage.tells(&format!("POST /api/people/{LEO}/comments"), no);
+                    stage.tells(&format!("GET /api/people/{LEO}/comments"), Answer::ok(comments(false, &[], false, false)));
                     page.invoke_post();
                     so("it's said", || !page.get_wrong().is_empty()).await;
                 }
@@ -346,6 +347,10 @@ impl Drawn {
                 self.clicks("Add an account");
                 wait(400).await;
                 self.clicks("Twitch");
+                wait(400).await;
+                for letter in "hugoplays".chars() {
+                    window.window().dispatch_event(WindowEvent::KeyPressed { text: letter.into() });
+                }
             }
             "names" => {
                 self.editing().await;

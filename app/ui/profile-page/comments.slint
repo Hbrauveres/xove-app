@@ -40,7 +40,7 @@ component CommentRow inherits Rectangle {
     private property <length> over: (root.of.under ? Space.tiny : Space.small) * root.part;
     private property <bool> keyed: name.ringed || reply.in-use || delete.in-use;
     private property <bool> near: !root.off && (touch.has-hover || root.keyed);
-    height: words.y + words.preferred-height + root.over;
+    height: words.y + words.height + root.over;
     accessible-role: groupbox;
     accessible-label: @tr("{}, {}: {}", root.of.name, root.of.ago, root.of.text);
     touch := TouchArea {
@@ -107,7 +107,9 @@ component CommentRow inherits Rectangle {
         x: line.x;
         y: line.y + line.height + Sizes.line;
         width: line.width;
-        height: self.preferred-height;
+        // Whole lines of their own height: the text's is a whole number of pixels, and many would drift.
+        private property <length> one: PageSizes.comment-words * root.part;
+        height: max(1, Math.round(self.preferred-height / self.one)) * self.one;
         text: root.of.text;
         wrap: word-wrap;
         private property <TextStyle> style: Type.sized(Type.page-comment, root.part);
@@ -211,7 +213,7 @@ component Box inherits Rectangle {
         x: root.before;
         y: root.over;
         width: parent.width - root.before - root.after;
-        height: PageSizes.box-over * root.part + words.height + (Space.tiny + PageSizes.button + PageSizes.face-beside) * root.part;
+        height: PageSizes.box-over * root.part + words.height + (Space.tiny + PageSizes.button + PageSizes.box-over) * root.part + 2 * Sizes.line;
         border-radius: PageSizes.account-corner * root.part;
         border-width: Sizes.line;
         border-color: words.has-focus || root.emojis-open ? Colours.line-lit : Colours.float-line;
@@ -219,7 +221,7 @@ component Box inherits Rectangle {
         background: Colours.page-field;
         words := Field {
             x: 0;
-            y: PageSizes.box-over * root.part;
+            y: PageSizes.box-over * root.part + Sizes.line;
             height: clamp(self.whole, PageSizes.box-least * root.part, PageSizes.box-most * root.part);
             animate height { duration: root.shown < 1 ? 0ms : Motion.touch; easing: ease-out; }
             name: root.answers ? @tr("Your reply") : @tr("Your comment");
@@ -372,6 +374,9 @@ export component PageComments inherits PagePanel {
                 clicked => { options.open(); }
             }
             options := PopMenu {
+                // Its right end is its button's.
+                x: parent.width - self.width;
+                width: self.wide;
                 name: @tr("Comment options");
                 wide: PageSizes.comments-menu * root.part;
                 opens-at: OpensAt.below;
@@ -526,6 +531,7 @@ export component PageComments inherits PagePanel {
             y: parent.height - self.height;
             width: parent.width - PageSizes.bar-room * root.part;
             height: PageSizes.list-fades * root.part;
+            border-bottom-left-radius: PageSizes.corner * root.part - Sizes.line;
             opacity: clamp((page.content-height - page.height + page.content-y) / self.height, 0, 1);
             background: @linear-gradient(0deg, Colours.panel 0%, Colours.panel.with-alpha(0) 100%);
         }
