@@ -615,9 +615,9 @@ fn the_headphones_silence_everyone_for_me_and_bring_them_back_as_they_were() {
     settle();
     let before = room.heard();
     assert_eq!(before.iter().filter(|(_, loud)| *loud > 0.0).count(), 4);
-    press(&room.window, "Mute the room");
+    press(&room.window, "Mute sound");
     settle();
-    assert!(room.says("Hear the room") && !room.says("Mute the room"));
+    assert!(room.says("Unmute sound") && !room.says("Mute sound"));
     let silent = room.heard();
     assert!(silent.iter().all(|(_, loud)| *loud == 0.0));
     assert_eq!(silent.len(), before.len(), "ready to be heard again");
@@ -628,16 +628,16 @@ fn the_headphones_silence_everyone_for_me_and_bring_them_back_as_they_were() {
     assert!(room.heard().iter().all(|(_, loud)| *loud == 0.0));
     room.window.set_open("GAMES".into());
     room.show(&there);
-    press(&room.window, "Hear the room");
+    press(&room.window, "Unmute sound");
     settle();
     assert!(room.heard().contains(&("ANA Screen".to_owned(), 0.25)));
     // Someone else who signs in here hears.
-    press(&room.window, "Mute the room");
+    press(&room.window, "Mute sound");
     settle();
     let theirs = serde_json::json!({ "code": "RAFA", "name": "Rafa", "picture": null, "status": "MEMBER" });
     there.me = serde_json::from_value(theirs).unwrap();
     room.show(&there);
-    assert!(room.says("Mute the room"));
+    assert!(room.says("Mute sound"));
     assert!(room.heard().iter().any(|(_, loud)| *loud > 0.0));
 }
 
@@ -671,7 +671,7 @@ fn who_i_hear_is_what_the_rooms_owner_chose() {
     let mut quiet = now("", &["BIA", "LEO", "RAFA"]);
     quiet.rooms[0].voice = Voices::Everyone;
     assert_eq!(sounds(&quiet), ["BIA Voice", "RAFA Voice"]);
-    press(&room.window, "Mute the room");
+    press(&room.window, "Mute sound");
     settle();
     assert!(sounds(&quiet).is_empty());
 }
@@ -720,7 +720,7 @@ fn my_controls_are_on_one_line_and_the_microphone_says_why_its_off() {
             .window()
             .set_size(slint::LogicalSize::new(size[0], size[1]));
         settle();
-        let row = ["Turn on microphone", "Mute the room", "Exit room"]
+        let row = ["Unmute microphone", "Mute sound", "Leave room"]
             .map(|name| among(&room.window, "PeopleColumn", name));
         let level = |one: &[f32; 4]| (one[1] + one[3] / 2.0 - row[0][1] - row[0][3] / 2.0).abs() < 1.0;
         assert!(row.iter().all(level), "{row:?}");
@@ -732,15 +732,15 @@ fn my_controls_are_on_one_line_and_the_microphone_says_why_its_off() {
     let pressed = Rc::new(Cell::new(0));
     let counts = pressed.clone();
     voice.on_speak(move |_| counts.set(counts.get() + 1));
-    let mic = || ElementHandle::find_by_accessible_label(&room.window, "Turn on microphone").next();
+    let mic = || ElementHandle::find_by_accessible_label(&room.window, "Unmute microphone").next();
     assert_eq!(mic().unwrap().accessible_enabled(), Some(false));
     voice.set_why_not("".into());
     settle();
-    press(&room.window, "Turn on microphone");
+    press(&room.window, "Unmute microphone");
     assert_eq!(pressed.get(), 1);
     voice.set_mic(crate::MicStand::On);
     settle();
-    assert!(room.says("Turn off microphone"));
+    assert!(room.says("Mute microphone"));
 }
 
 #[test]
@@ -997,7 +997,7 @@ fn those_side_by_side_leave_the_bars_line_clear_and_the_switch_ends_with_them() 
             }
             let [cog, last] =
                 ["Stream settings", "Full screen"].map(|name| among(&room.window, "ViewSwitch", name));
-            let bar = among(&room.window, "RoomBar", "Exit room");
+            let bar = among(&room.window, "RoomBar", "Leave room");
             let (apart, right) = (cog[0] - bar[0] - bar[2], last[0] + last[2]);
             assert!(right <= wide && apart > 0.0, "{count} in {wide}: over the bar");
             assert!(
@@ -1699,7 +1699,12 @@ fn a_room_opens_without_going_in_and_says_who_is_there_and_never_what_they_share
         "nothing is downloaded"
     );
     assert!(room.told.lock().unwrap().is_empty(), "and nobody hears of it");
-    for words in ["Watch Leo's camera", "Stream settings", "Exit room", "One stream"] {
+    for words in [
+        "Watch Leo's camera",
+        "Stream settings",
+        "Leave room",
+        "One stream",
+    ] {
         assert!(!room.says(words), "{words}");
     }
     press(&room.window, "Bia, live");

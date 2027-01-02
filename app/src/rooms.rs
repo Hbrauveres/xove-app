@@ -1383,16 +1383,21 @@ pub mod tests {
             (
                 Role::Owner,
                 vec!["Invite people", "Room settings", "Add to favorites"],
-                vec!["Leave room"],
+                vec!["Remove from my rooms"],
             ),
             (
                 Role::Moderator,
-                vec!["Invite people", "Room settings", "Add to favorites", "Leave room"],
+                vec![
+                    "Invite people",
+                    "Room settings",
+                    "Add to favorites",
+                    "Remove from my rooms",
+                ],
                 vec![],
             ),
             (
                 Role::Member,
-                vec!["Add to favorites", "Leave room"],
+                vec!["Add to favorites", "Remove from my rooms"],
                 vec!["Invite people", "Room settings"],
             ),
         ] {
@@ -1558,7 +1563,11 @@ pub mod tests {
             settings.set_page(SettingsPage::None);
             settle();
             assert_eq!(
-                shows_a_picture("Sofá, room menu", "Leave room", "Leave Sofá?"),
+                shows_a_picture(
+                    "Sofá, room menu",
+                    "Remove from my rooms",
+                    "Remove Sofá from my rooms?"
+                ),
                 with
             );
             window.set_may_settings(true);

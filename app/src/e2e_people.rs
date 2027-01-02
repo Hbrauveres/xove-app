@@ -229,13 +229,13 @@ fn twenty_people_scroll_inside_the_column_and_im_at_its_foot_or_folded_the_last_
         room.watching().invoke_set_folded(folded);
         settle();
         let [me, exit] =
-            ["Hugo, your menu", "Exit room"].map(|name| among(&room.window, "PeopleColumn", name));
-        let mic = among(&room.window, "PeopleColumn", "Turn on microphone");
+            ["Hugo, your menu", "Leave room"].map(|name| among(&room.window, "PeopleColumn", name));
+        let mic = among(&room.window, "PeopleColumn", "Unmute microphone");
         room.show(&now("", &TWENTY));
         if !folded {
             assert_eq!(place(&room.window, "Hugo, your menu"), me);
         }
-        assert_eq!(among(&room.window, "PeopleColumn", "Exit room"), exit);
+        assert_eq!(among(&room.window, "PeopleColumn", "Leave room"), exit);
         assert!(exit[1] + exit[3] <= 720.0);
         let first = place(&room.window, "Aaa");
         let far = || {
@@ -490,11 +490,11 @@ fn out_of_a_room_its_covered_at_once_before_the_api_answers() {
     let room = There::new();
     let mut now = now("BIA screen", &["BIA", "LEO"]);
     room.show(&now);
-    assert!(room.says("Exit room") && !room.heard().is_empty());
+    assert!(room.says("Leave room") && !room.heard().is_empty());
     // What the core says from the press on: the seat is still mine for the API.
     now.wants = None;
     room.show(&now);
-    assert!(room.says("Bia is live") && room.says("Join room") && !room.says("Exit room"));
+    assert!(room.says("Bia is live") && room.says("Join room") && !room.says("Leave room"));
     assert!(room.heard().is_empty());
 }
 

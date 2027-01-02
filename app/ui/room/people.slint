@@ -685,7 +685,7 @@ export component PeopleColumn inherits Rectangle {
                     alignment: center;
                     Rectangle { width: Sizes.line; height: RoomSizes.out-line * root.part; background: Colours.line; }
                 }
-                RoundButton { size: RoomSizes.control; bad: true; icon: Icons.exit; icon-size: Sizes.icon-exit; name: @tr("Exit room"); clicked => { Watching.go-out(); } }
+                RoundButton { size: RoomSizes.control; bad: true; icon: Icons.exit; icon-size: Sizes.icon-exit; name: @tr("Leave room"); clicked => { Watching.go-out(); } }
             }
         }
         if root.folded: VerticalLayout {
@@ -706,7 +706,7 @@ export component PeopleColumn inherits Rectangle {
             if !Watching.looks: HorizontalLayout { alignment: center; SendControl { size: RoomSizes.short; icon-size: Sizes.rail-icon; icon-line: Sizes.icon-line-bar; border-radius: root.short-corner; } }
             if !Watching.looks: HorizontalLayout {
                 alignment: center;
-                Short { bad: true; icon: Icons.exit; name: @tr("Exit room"); clicked => { Watching.go-out(); } }
+                Short { bad: true; icon: Icons.exit; name: @tr("Leave room"); clicked => { Watching.go-out(); } }
             }
         }
     }

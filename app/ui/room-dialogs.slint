@@ -146,9 +146,9 @@ export component RoomDialogs inherits Rectangle {
         confirmed => { root.lets-go(); }
     }
     leave := Dialog {
-        title: @tr("Leave {}?", root.room.name);
+        title: @tr("Remove {} from my rooms?", root.room.name);
         effect: @tr("A new invite is needed to return.");
-        action: @tr("Leave room");
+        action: @tr("Remove");
         room: root.room.letters;
         picture: root.room.picture;
         confirmed => { root.leave-room(); }

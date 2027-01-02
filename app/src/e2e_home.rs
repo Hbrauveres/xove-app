@@ -430,13 +430,13 @@ fn a_room_that_goes_away_closes_what_was_open_about_it() {
     settle();
     press(&open.window, "ROOM01, room menu");
     settle();
-    press(&open.window, "Leave room");
+    press(&open.window, "Remove from my rooms");
     settle();
-    assert!(open.says("Leave ROOM01?"));
+    assert!(open.says("Remove ROOM01 from my rooms?"));
     now.rooms.pop();
     open.show(&now);
     assert_eq!(open.window.get_open(), "");
-    assert!(!open.says("Leave ROOM01?"));
+    assert!(!open.says("Remove ROOM01 from my rooms?"));
     // And the keyboard and the mouse work.
     press(&open.window, "ROOM00");
     settle();

@@ -299,7 +299,7 @@ fn settings_for(window: &AppWindow, name: &str) {
     }
     settings.set_members(ModelRc::new(VecModel::from(people)));
     window.set_may_invite(true);
-    window.set_may_settings(!["invites-moderator", "leave"].contains(&name));
+    window.set_may_settings(!["invites-moderator", "leave", "title-member"].contains(&name));
     crate::invites::tests::sample(
         window,
         name == "invites" || name.starts_with("asks"),
@@ -397,6 +397,7 @@ fn pictures_of_rooms() {
                 "hint",
                 "menu",
                 "title",
+                "title-member",
                 "create",
                 "general",
                 "changed",
@@ -468,9 +469,11 @@ fn pictures_of_rooms() {
                 window.set_open_room(rooms[if name == "other" { 3 } else { 0 }].clone());
                 window.set_open(match name {
                     "other" => "Racing".into(),
-                    "room" | "title" | "general" | "changed" | "members" | "delete" | "hand-over"
-                    | "transfer" | "remove" | "leave" | "invite" | "invites" | "invites-moderator"
-                    | "revoke" | "invites-loading" | "invites-again" | "long-name" => "Sofá".into(),
+                    "room" | "title" | "title-member" | "general" | "changed" | "members" | "delete"
+                    | "hand-over" | "transfer" | "remove" | "leave" | "invite" | "invites"
+                    | "invites-moderator" | "revoke" | "invites-loading" | "invites-again" | "long-name" => {
+                        "Sofá".into()
+                    }
                     _ if name.starts_with("asks") => "Sofá".into(),
                     _ => "".into(),
                 });
@@ -518,7 +521,7 @@ fn pictures_of_rooms() {
                     .into_iter()
                     .for_each(|event| window.window().dispatch_event(event));
                 match name {
-                    "title" => press(window, "Sofá, room menu"),
+                    "title" | "title-member" => press(window, "Sofá, room menu"),
                     "create" => window.invoke_ask_for_room(),
                     "delete" => press(window, "Delete the room"),
                     "add" => press(window, "Add a room"),
@@ -598,7 +601,7 @@ fn pictures_of_rooms() {
                     }
                     "transfer" | "leave" => {
                         let (menu, row) = match name {
-                            "leave" => ("Sofá, room menu", "Leave room"),
+                            "leave" => ("Sofá, room menu", "Remove from my rooms"),
                             _ => ("Rafa's role: Moderator", "Transfer ownership"),
                         };
                         press(window, menu);
@@ -758,6 +761,7 @@ fn pictures_of_rooms() {
                 if [
                     "menu",
                     "title",
+                    "title-member",
                     "create",
                     "delete",
                     "hand-over",
