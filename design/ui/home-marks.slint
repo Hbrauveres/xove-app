@@ -30,7 +30,9 @@ export component LiveSign inherits Image {
     y: Math.round((root.card.y + (Sizes.live-sign-in - Sizes.live-sign-light) * root.part) / 1phx) * 1phx - root.card.y;
     width: Math.round(Sizes.live-sign-width * root.size * root.part / 1phx) * 1phx;
     height: Math.round(Sizes.live-sign-height * root.size * root.part / 1phx) * 1phx;
-    source: @image-url("live-sign.svg");
+    // Burning more, for who points at it.
+    in property <bool> lit;
+    source: root.lit ? @image-url("live-sign-lit.svg") : @image-url("live-sign.svg");
 }
 
 // A plus inside the logo's corners, which open.

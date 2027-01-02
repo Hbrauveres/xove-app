@@ -148,12 +148,13 @@ export component PageLiveSign inherits Rectangle {
         takes: Motion.strikes-here;
         size: PageSizes.live-sign;
     }
-    // It lights up a little: the same sign once more over itself.
+    // It lights up: the same sign, burning more, comes over it.
     LiveSign {
         x: sign.x;
         y: sign.y;
         size: PageSizes.live-sign;
-        opacity: root.near || root.open ? PageSizes.live-lit : 0;
+        lit: true;
+        opacity: root.near || root.open ? 1 : 0;
         animate opacity { duration: Motion.touch; }
     }
     press := Press {

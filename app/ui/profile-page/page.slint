@@ -110,9 +110,8 @@ export component PersonPage inherits Rectangle {
     // A tool is over the page, and everything else waits for it.
     private property <bool> tools: ProfilePage.tool != PageTool.nothing;
     private property <length> gap: Space.wide * root.part;
-    private property <length> head: (!root.small ? PageSizes.head : root.taken > 0px ? PageSizes.head-small : PageSizes.head-less) * root.part;
+    private property <length> head-least: (!root.small ? PageSizes.head : root.taken > 0px ? PageSizes.head-small : PageSizes.head-less) * root.part;
     private property <length> left-wide: (root.small ? PageSizes.left-small : PageSizes.left) * root.part;
-    private property <length> tall: root.height - root.taken - root.head - root.gap - (root.taken > 0px ? 0px : PageSizes.foot * root.part);
     // From seeing it to changing it.
     private property <float> way: root.edits ? 1 : 0;
     animate way { duration: Motion.light; easing: Motion.grows-way; }
@@ -129,7 +128,10 @@ export component PersonPage inherits Rectangle {
         Gone { back => { ProfilePage.goes-back(); } }
     }
 
-    if ProfilePage.stand != PageStand.gone: Rectangle {
+    if ProfilePage.stand != PageStand.gone: whole := Rectangle {
+        // With more to say over the banner, such as why a name isn't taken, it's taller and all under it goes down.
+        private property <length> head: header.height;
+        private property <length> tall: root.height - root.taken - self.head - root.gap - (root.taken > 0px ? 0px : PageSizes.foot * root.part);
         y: (1 - root.came) * Space.snug * root.part;
         height: parent.height;
         opacity: root.came;
@@ -137,14 +139,14 @@ export component PersonPage inherits Rectangle {
             // LIVE's card is over what's under it.
             z: 1;
             y: 0;
-            height: root.head;
+            height: self.needs > root.head-least ? self.needs : root.head-least;
             way: root.way;
             off: root.tools;
         }
 
         if ProfilePage.stand == PageStand.failed: PagePanel {
-            y: root.head + root.gap;
-            height: root.tall;
+            y: whole.head + root.gap;
+            height: whole.tall;
             PageSays {
                 title: @tr("Couldn't load the profile.");
                 action: @tr("Try again");
@@ -154,17 +156,17 @@ export component PersonPage inherits Rectangle {
         }
         if ProfilePage.stand == PageStand.loading: PagePanel {
             x: 0;
-            y: root.head + root.gap;
+            y: whole.head + root.gap;
             width: root.left-wide;
-            height: root.tall;
+            height: whole.tall;
             PageSays { y: PageSizes.loading-lower * root.part; line: ProfilePage.slow ? @tr("Loading") : ""; }
         }
 
         if root.here: FadesIn {
             x: 0;
-            y: root.head + root.gap;
+            y: whole.head + root.gap;
             width: root.left-wide;
-            height: root.tall;
+            height: whole.tall;
             // Both take what they need. When that's too much, each gives some of it; while the accounts are changed, mostly
             // the rooms do.
             private property <bool> has-accounts: ProfilePage.mine || ProfilePage.accounts.length > 0;
@@ -220,22 +222,22 @@ export component PersonPage inherits Rectangle {
 
         PageUnder {
             x: root.left-wide + root.gap;
-            y: root.head + root.gap;
+            y: whole.head + root.gap;
             width: min(PageSizes.comments-alone * root.part, parent.width - self.x);
-            height: root.tall;
+            height: whole.tall;
             visible: root.dims < 1;
         }
         // What I've been doing goes between the two. Until then this one isn't wider than what's read well.
         if ProfilePage.stand != PageStand.failed: PageComments {
             x: root.left-wide + root.gap;
-            y: root.head + root.gap;
+            y: whole.head + root.gap;
             width: min(PageSizes.comments-alone * root.part, parent.width - self.x);
-            height: root.tall;
+            height: whole.tall;
             opacity: root.dims;
             off: root.edits;
             who(code) => { root.goes-person(code); }
         }
 
-        PageTools { z: 2; header: root.head; visible: root.edits; }
+        PageTools { z: 2; header: whole.head; visible: root.edits; }
     }
 }

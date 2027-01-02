@@ -546,7 +546,12 @@ pub fn leaving_with_changes_asks_and_back_is_cancel_meanwhile() {
         page.set_new_about("Old films.".into());
         page.invoke_edited();
         window.invoke_go("".into(), SettingsPage::None);
-        pause().await;
+        let asks = || {
+            ElementHandle::find_by_accessible_label(window, "Leave")
+                .next()
+                .is_some()
+        };
+        until("it asks", asks).await;
         assert_eq!(page.get_open(), ME, "it asks first");
         press(window, "Leave");
         until("Home", || page.get_open().is_empty()).await;
@@ -732,5 +737,55 @@ pub fn the_keyboard_comes_to_everything_on_a_page() {
             "Cancel",
         ];
         reaches(window, &mine).await;
+    });
+}
+
+/// The longest thing that's said of a name, under the longest name, in each size and with a room's bar at the foot.
+pub fn the_name_never_touches_the_top_of_the_banner() {
+    run(async {
+        // The title bar, and what the design leaves over the field.
+        const TITLE: f32 = 36.0;
+        const OVER: f32 = 33.0;
+        let stage = stage();
+        let (window, page) = (&stage.window, stage.page());
+        let top = |label: &str| {
+            let one = ElementHandle::find_by_accessible_label(window, label).next();
+            one.unwrap_or_else(|| panic!("{label}")).absolute_position().y
+        };
+        here(&stage, ME).await;
+        let sizes = [(1280.0, 720.0, 1.0), (1920.0, 1080.0, 1.2), (1280.0, 720.0, 1.0)];
+        for (turn, (wide, tall, part)) in sizes.into_iter().enumerate() {
+            window.window().set_size(slint::LogicalSize::new(wide, tall));
+            if turn == 2 {
+                stage.news(|now| *now = seated(now));
+                window.set_in_room("SOFA".into());
+            }
+            page.invoke_edit();
+            page.set_new_name("Hugo Rocha".into());
+            page.invoke_edited();
+            pause().await;
+            let before = top("Accounts");
+            let next = Timestamp::from_second(Timestamp::now().as_second() + 600).unwrap();
+            let no = json!({ "field": "name", "message": "No.", "retryAt": next.to_string() });
+            let answer = Answer {
+                status: 429,
+                body: no.to_string().into(),
+            };
+            page.set_new_name("M".repeat(32).into());
+            page.invoke_edited();
+            stage.tells("PATCH /api/me/profile", answer);
+            page.invoke_save();
+            until("it's said", || !page.get_name_wrong().is_empty()).await;
+            let far = || top("Name") - TITLE;
+            until("its distance", || far() > OVER * part - 1.0).await;
+            pause().await;
+            pause().await;
+            assert!(far() > OVER * part - 1.0, "{wide} by {tall}: {}", far());
+            if part == 1.0 {
+                assert!(top("Accounts") > before + 20.0, "what's under it goes down");
+            }
+            page.invoke_stop();
+            pause().await;
+        }
     });
 }

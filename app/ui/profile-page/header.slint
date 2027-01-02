@@ -93,6 +93,8 @@ export component PageHeader inherits Rectangle {
     in property <bool> off;
     // Once it can be changed, the writing starts in what I say of myself.
     in-out property <bool> about-now;
+    // What its lines take, with the air over them: it's never lower than this.
+    out property <length> needs: (PageSizes.header-foot + PageSizes.lines-foot + PageSizes.lines-over) * root.part + lines.tall;
     public function focus-pen() { pen.focus(); }
     public function focus-picture() { code.focus(); }
 
@@ -240,7 +242,10 @@ export component PageHeader inherits Rectangle {
         private property <length> about-foot: ProfilePage.joined == "" ? self.joined-y + root.line : self.joined-y;
         private property <length> about-y: self.about-foot - self.about-tall;
         private property <length> code-y: self.about-y - root.line;
-        private property <length> name-y: self.code-y - (PageSizes.name + root.way * PageSizes.name-field-under) * root.part - name-says.height;
+        private property <length> name-tall: (PageSizes.name + root.way * PageSizes.name-field-under) * root.part + name-says.height;
+        private property <length> name-y: self.code-y - self.name-tall;
+        // From the top of the name to the last line's foot.
+        private property <length> tall: (ProfilePage.joined == "" ? 0px : root.line) + self.about-tall + root.line + self.name-tall;
 
         name-row := Rectangle {
             // LIVE's card goes over the lines under it.
