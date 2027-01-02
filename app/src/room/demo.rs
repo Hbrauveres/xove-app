@@ -87,6 +87,7 @@ fn demo_of_the_room() {
     window.set_open("SOFA".into());
     window.set_in_room("SOFA".into());
     crate::rooms::lights(&window);
+    crate::rooms::names(&window);
 
     let work = tokio::runtime::Runtime::new().unwrap();
     let (api, _) = made_up::api(|_| made_up::Answer::no(404));

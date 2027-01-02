@@ -2,6 +2,7 @@
 // waits for me and what happened.
 import { App } from "app.slint";
 import { FaceSize, Initials } from "faces.slint";
+import { FittedName } from "fitted-name.slint";
 import { CodeMark, CreateMark, LiveSign } from "home-marks.slint";
 import { Hint } from "hint.slint";
 import { Icon } from "icon.slint";
@@ -369,9 +370,17 @@ component Said inherits Rectangle {
     private property <float> part: App.part;
     private property <length> gap: Space.tiny * root.part;
     private property <length> for-names: max(0px, root.width - did.width - root.gap - (root.where != "" ? root.gap : 0px));
+    // The words come right after what's seen of the name, cut or not.
+    fitted := FittedName {
+        x: 0;
+        y: 0;
+        name: root.name;
+        style: Type.sized(Type.field-strong, root.part);
+        room: min(who.preferred-width, root.where == "" ? root.for-names : max(root.for-names / 2, root.for-names - there.preferred-width));
+    }
     who := LongName {
         x: 0;
-        width: min(self.preferred-width, root.where == "" ? root.for-names : max(root.for-names / 2, root.for-names - there.preferred-width));
+        width: fitted.wide;
         text: root.name;
         style: Type.sized(Type.field-strong, root.part);
         alone: true;

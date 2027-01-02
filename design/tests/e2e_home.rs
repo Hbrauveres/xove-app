@@ -6,7 +6,8 @@ use slint::{
 };
 use std::{cell::RefCell, rc::Rc, time::Duration};
 use xove_design::{
-    HomeAsk, HomeEvent, HomePart, HomePlan, HomeSpot, RailRoom, RoomFace, Roomed, home_plan, lights_of_roomed,
+    HomeAsk, HomeEvent, HomePart, HomePlan, HomeSpot, RailRoom, RoomFace, Roomed, home_plan,
+    lights_of_roomed, names_of_roomed,
 };
 
 /// As long as a name can be.
@@ -61,6 +62,7 @@ impl Open {
         set_motion_preference(MotionPreference::Reduced);
         let window = Roomed::new().unwrap();
         lights_of_roomed(&window);
+        names_of_roomed(&window);
         window.set_plan(home_plan!(rooms, 1));
         let rooms = Rc::new(VecModel::from(rooms));
         window.set_rooms(ModelRc::from(rooms.clone()));
@@ -422,6 +424,54 @@ fn only_what_happened_scrolls_and_its_end_is_said() {
     open.settle();
     let left = sides(&open.piece("P2 joined Sofa, Friday"));
     assert!(left[1] > title[1] && left[3] < title[3], "{left:?} in {title:?}");
+}
+
+/// Where each piece of words of a `Said` begins and ends: who, what and where.
+fn pieces_of(open: &Open, said: usize) -> Vec<[f32; 4]> {
+    let words = open.kind("Said")[said]
+        .query_descendants()
+        .match_inherits("Words")
+        .find_all();
+    let mut words: Vec<_> = words.iter().map(sides).collect();
+    words.sort_by(|a, b| a[0].total_cmp(&b[0]));
+    words
+}
+
+#[test]
+fn what_comes_after_a_name_is_as_close_when_the_name_is_cut() {
+    const NAME: &str = "Maximiliana Aparecida dos Santos";
+    let open = Open::with(vec![room("Sofa", 0, false)]);
+    for size in [[1280.0, 720.0], [1920.0, 1080.0]] {
+        open.size(size[0], size[1]);
+        // Where the words begin after each way to cut it, as if that were the whole name.
+        open.asks(vec![]);
+        let cut = |letters: usize| format!("{}…", &NAME[..letters]);
+        let begins = |said: usize| pieces_of(&open, said)[1][0];
+        let mut after = Vec::new();
+        // As many at a time as are in sight.
+        for from in [1, 11, 21] {
+            let some = (from..from + 10).map(|letters| event(&cut(letters), false, "S", "Friday"));
+            open.earlier(some.collect());
+            after.extend((0..10).map(begins));
+        }
+        for room in ["Sofa", "Movies", "Friday games", NAME] {
+            open.asks(vec![ask("1", NAME, room)]);
+            open.earlier(vec![
+                event(NAME, true, room, "Friday"),
+                event(NAME, false, room, "Friday"),
+            ]);
+            for said in 0..3 {
+                let at = begins(said);
+                let near = after.iter().any(|after| (at - after).abs() < 1.0);
+                assert!(near, "{size:?} {room} {said}: {at} in {after:?}");
+                let [who, did, place] = pieces_of(&open, said)[..] else {
+                    panic!("who, what and where")
+                };
+                let gaps = [did[0] - who[2], place[0] - did[2]];
+                assert!((gaps[0] - gaps[1]).abs() < 1.0, "{gaps:?}");
+            }
+        }
+    }
 }
 
 /// How wide "asks to join" is.

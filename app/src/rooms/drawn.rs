@@ -86,8 +86,20 @@ fn happened_for(window: &AppWindow, name: &str) {
         return;
     }
     let all = window.get_home_earlier();
+    let ask = window.get_home_asks().row_data(0).unwrap();
     window.set_home_asks(ModelRc::default());
     window.set_home_earlier(ModelRc::default());
+    if name == "earlier-asks" {
+        let asks = [("Marina", "Sofá"), (LONG, "Sofá"), ("Marina", LONG), (LONG, LONG)];
+        let asks = asks.into_iter().zip(1..).map(|((name, room), id)| HomeAsk {
+            id: id.to_string().into(),
+            name: name.into(),
+            initials: initials(name).into(),
+            room: room.into(),
+            ..ask.clone()
+        });
+        window.set_home_asks(ModelRc::new(VecModel::from_iter(asks)));
+    }
     if name == "earlier" || name == "earlier-end" {
         let many = (0..30).map(|at| {
             let mut one = all.row_data(at % all.row_count()).unwrap();
@@ -123,6 +135,7 @@ fn staged() -> Staged {
     window.set_admin(true);
     window.set_seated(true);
     lights(&window);
+    names(&window);
     let mut rooms = vec![
         named("Sofá", "So", true, true, true, 6),
         named("Friday games", "Fr", true, false, false, 2),
@@ -372,6 +385,7 @@ fn pictures_of_rooms() {
                 "no-stills",
                 "earlier",
                 "earlier-end",
+                "earlier-asks",
                 "earlier-loading",
                 "earlier-none",
                 "four",

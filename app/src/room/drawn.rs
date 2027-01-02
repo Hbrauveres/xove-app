@@ -78,6 +78,7 @@ fn pictures_of_the_room() {
     window.set_in_room("SOFA".into());
     crate::Sharing::get(&window).set_can(true);
     crate::rooms::lights(&window);
+    crate::rooms::names(&window);
     crate::rooms::drawn::activity(&window);
     let work = tokio::runtime::Runtime::new().unwrap();
     let look = Arc::new(Mutex::new(String::new()));
