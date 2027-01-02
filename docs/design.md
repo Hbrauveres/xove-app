@@ -25,7 +25,7 @@ Every colour, text style, icon and small piece of the app is made once, in `desi
 | `tabs.slint` | Two or more parts of a screen, one at a time (`Tabs`), and a place that opens and closes (`Opens`) |
 | `colours.slint`, `colour-picker.slint` | A banner's colours: the row of each, its dot on the banner, their locks, and the picker |
 | `brands.slint` | The marks of the other networks, in the order of `Network::ALL` in `core/` |
-| `neon.slint` | Small neon signs: where else someone is (`NeonAccount`), and what they are in a room (`RoleLight`, `RoleSign`). Their drawings are in `ui/neon/`, each with its light in it |
+| `neon.slint` | Small neon signs: where else someone is (`NeonAccount`, and only its tile, `NeonTile`), and what they are in a room (`RoleLight`, `RoleSign`). Their drawings are in `ui/neon/`, each with its light in it |
 | `long-name.slint` | Someone's name, cut at about 20 characters or at its place (`LongName`), or only at its place for an email or a window's title (`whole-place`). A cut one says itself whole over it, with the mouse or the keyboard on what it's in, or with the mouse on it when it's in nothing (`alone`) |
 | `fitted-name.slint` | How wide a name is once it's cut, for what comes right after it (`FittedName`). Slint doesn't say |
 | `passing-name.slint` | A name with little room that goes by once, to its end and back (`PassingName`) |
@@ -147,7 +147,7 @@ A window that uses any of these ends with `Above { }`, its last piece. It tells 
 - **LIVE is a neon sign** (`LiveSign`, `live-sign.svg`): red glass tubes on dark glass, each letter one line with a light middle, and a frame with a small gap. It's a picture and not text, so it's made for the size it's shown at. It springs up from nothing in a room that wasn't live, and flickers twice before it stays (`Motion.strike`, 0.9 s), as all the neon does.
 - **Someone goes live in two steps:** first the room goes to its place, with nothing else moving, and then a ring of squares leaves LIVE and crosses the card, the picture grows out of squares right behind it, and a ring leaves the room's dot in the bar at the same moment. One more stream in a live room is the same, and the others make room for it first. The ring is like an LED screen: five reds, brighter in its middle, no glow and no white.
 - **Rooms go live one at a time** (`Turns`): a second one waits, as it was, until the first is done. Two streams that arrive together in one room have one ring. After a while with no news from the API, everything is shown at once instead.
-- **Going to another page is a wave of squares** from where the press was, or from the small picture on its way back to the room, in the room's own colours, or the logo's red going Home. The new page is behind it. It takes away a copy of the page that was there, made once at the press, before anything moves: Slint can't cut a page in any shape. Another press during a wave starts the next one at once, over what was there. The bar and the title bar show the new page at once.
+- **Going to another page is a wave of squares** from where the press was, or from the small picture on its way back to the room, in the room's own colours, or the logo's red going Home. The new page is behind it. It takes away a copy of the page that was there, made once at the press, before anything moves: Slint can't cut a page in any shape. Another press during a wave starts the next one at once, over what was there. The bar and the title bar show the new page at once, and nothing of a wave is ever over them: in the 64 px under the title bar its squares, and those of the page that goes, shrink to nothing, so it has no straight edge there.
 - **Behind Home, and a room with nothing on its stage, there's cloth in squares,** grey and slow, also behind the bar. It fades out around the live cards, so nothing competes with them. It's drawn 30 times a second, only while it shows and the window is in use.
 - **Home and the bar are drawn once, and kept as a picture** until something in them changes (`cache-rendering-hint`; not during a ring, which only the graphics card knows moves), or the cloth would have it all drawn again each time it moves. Home also stays behind a room's page: making its cards again would hold up the way back.
 - **The ring and the cloth are drawn on the graphics card** (`Squares`, `scene/page.rs`, `page.wgsl`), as what's behind the first screens is. When Windows shows no animations, or without a graphics card, everything is just there. Without a card the processor draws the window (`drawn_by` in `app/src/window.rs`), only where something changed, and there's no cloth.
@@ -324,6 +324,23 @@ What's drawn on the graphics card is in `scene/arrive.rs` and `arrive.wgsl`; how
   - the seat that's held for me: a ring that empties with the seconds, from green to yellow to red, and beats in the last ten.
   - nobody sharing: the logo asleep.
 - **At the foot of the people I'm faded, with "Snooping",** in words that can still be read, and the same button as on the stage.
+
+## A person's page
+
+`app/ui/profile-page/`. Mine and everyone else's are one page, and mine is changed right on it. Its own sizes are `PageSizes`, in `tokens.slint`.
+
+- **The header is their banner, whole and solid,** and its foot fades into the page's ground: nothing behind the page comes through a picture. On it is who they are, each thing on a line of its own: the name, the code, what they say of themselves and since when they're here. Only the face has a ring, of the ground's colour.
+- **The cloth is behind it at 0.4 of Home's** (`BEHIND_A_PERSON`, `scene/page.rs`), seen only between the panels. It's calm around the words on the banner (`CalmAroundPerson`). Panels are solid, so no word has squares under it.
+- **The wave into it has the banner's colours.** From one person to another there's one too. A page that comes with no wave rises 8 px and fades in.
+- **At the left where else they are and our rooms, each as tall as it needs,** and what's written to them beside, 560 px wide at most: a longer line isn't read well. What's between them waits for what it will show, and nothing stands in for it.
+- **What someone hasn't filled in isn't there,** but on mine, where a dashed button adds it.
+- **Another network is a row** with its neon tile, the name there and the network's. Pointed at, the tile's light comes up (`NeonTile`), as a neon sign's in the card does.
+- **A name has the main colour of its picture,** as in the chat. It opens that person's page.
+- **What can be done with a comment shows when it's pointed at, or by the keyboard.** The buttons hang 7 px over its top edge, where there are no words.
+- **Where a comment is written has no face,** so the words and the emojis start on one line. It has two lines and grows to six, then scrolls inside. How many letters are left is said from the last 50. What went wrong takes that place, and the words stay.
+- **LIVE is a button there,** when it's in a room of mine. Its card grows out of it, with its tip under the middle of the sign, and is a button too. Pressed, it goes to the room, never into it.
+- **Changing it moves as little as it can.** A name and a text become fields where they are, in the same letters (`OverField`). What can't be changed goes down to 30% and takes no press, over panels that stay solid. A picture and a banner are moved where they are, with their tools beside them. One Save for all of it, and it waits while something is still open.
+- **Whoever isn't there any more has Xovê's logo looking for them** (`lost`, `design/src/scene/lost.rs`), in squares: its eye closes, its ring shrinks into a small magnifying glass that looks around inside the four corners, and grows back with a red question mark for an eye. Once, in 3.7 s, and then it's still. Everything in it is a line of the same softness, and the handle never touches the lens. The dark around it is round.
 
 ## A room I'm not in yet
 

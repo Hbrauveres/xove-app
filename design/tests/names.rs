@@ -250,7 +250,9 @@ fn quieter_words_can_be_read_on_what_they_sit_on() {
 
 /// Thin or tiny letters look jagged on a dark background, most of all on a small screen. These are the few that are
 /// letters in a face, or a number in a dot or on a picture, and never words.
-const NOT_WORDS: [&str; 7] = [
+const NOT_WORDS: [&str; 9] = [
+    "page-face-small",
+    "page-face-tiny",
     "count",
     "pile-count-small",
     "watchers-rest",

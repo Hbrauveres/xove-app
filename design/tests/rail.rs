@@ -558,8 +558,11 @@ fn the_neon_blinks_on_and_goes_out_little_by_little() {
     set_motion_preference(MotionPreference::NoPreference);
     let light = || {
         let edges = ElementHandle::find_by_element_type_name(&open.window, "EdgeLight");
-        let room = edges.max_by(|a, b| a.absolute_position().y.total_cmp(&b.absolute_position().y));
-        room.unwrap().computed_opacity()
+        // From the top: the logo's, the room's and my face's.
+        let mut edges: Vec<_> = edges.collect();
+        edges.sort_by(|a, b| a.absolute_position().y.total_cmp(&b.absolute_position().y));
+        assert_eq!(edges.len(), 3);
+        edges[1].computed_opacity()
     };
     // Every 30 ms, for a second.
     let seen = || -> Vec<f32> {

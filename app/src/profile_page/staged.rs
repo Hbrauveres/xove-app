@@ -129,6 +129,23 @@ fn as_it_begins(pictures: bool) -> HashMap<String, Answer> {
         );
         Answer::ok(Value::from_iter(all).to_string())
     };
+    if pictures {
+        let recent = |of: &str, name: &str, cut: &str, [x, y, w, h]: [u32; 4], used: bool| {
+            json!({
+                "code": name, "width": 1280, "height": 720, "crop": { "x": x, "y": y, "w": w, "h": h }, "inUse": used,
+                "original": format!("/api/me/{of}/{name}?v=1"), "cut": format!("/api/me/{of}/{cut}?v=1"),
+            })
+        };
+        let faces = json!([
+            recent("picture", "canal", "hugo", [304, 48, 351, 351], true),
+            recent("picture", "sea", "sea-face", [528, 12, 480, 480], false),
+        ]);
+        let banners = json!([recent("banner", "sea", "banner", [0, 110, 1280, 384], true)]);
+        says.extend([
+            ("GET /api/me/picture/recent".to_owned(), Answer::ok(faces.to_string())),
+            ("GET /api/me/banner/recent".to_owned(), Answer::ok(banners.to_string())),
+        ]);
+    }
     for code in [LEO, NINA, GIL, RAFA, DAVI] {
         let what = format!("GET /api/people/{code}");
         says.insert(what.clone(), Answer::ok(profile(code, pictures).to_string()));
@@ -302,17 +319,14 @@ impl Stage {
             }
             let folder = pictures.as_ref().filter(|_| what.contains('?'));
             let file = folder.and_then(|folder| {
-                let name = match what {
-                    _ if what.contains("/banner?") => "banner",
-                    _ if what.contains("/sea?") => "sea",
-                    _ if what.contains("/canal?") => "canal",
-                    _ if what.contains("/dog?") => "dog",
-                    _ => {
-                        let code = what.strip_prefix("GET /api/people/")?.split('/').next()?;
-                        return std::fs::read(folder.join(name_of(code).to_lowercase() + ".png")).ok();
-                    }
+                // Such as "/api/people/LE0X9T4M/picture?v=1", and "/api/me/picture/sea?v=1".
+                let way = what.split(['/', '?']).collect::<Vec<_>>();
+                let name = match way[..] {
+                    [.., code, "picture", _] => &name_of(code).to_lowercase(),
+                    [.., name, _] => name,
+                    _ => return None,
                 };
-                std::fs::read(folder.join(name.to_owned() + ".png")).ok()
+                std::fs::read(folder.join(format!("{name}.png"))).ok()
             });
             file.map_or_else(|| Answer::no(404), Answer::ok)
         });
@@ -377,6 +391,12 @@ impl Stage {
 
     pub fn opens(&self, code: &str) {
         self.page().invoke_opens(code.into());
+    }
+
+    /// A toast says it, or waits to.
+    pub fn says(&self, what: &str) -> bool {
+        let cards = crate::Toasts::get(&self.window).get_cards();
+        slint::Model::iter(&cards).any(|card| card.text == what)
     }
 
     pub fn toast(&self) -> String {

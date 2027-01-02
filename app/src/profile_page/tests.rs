@@ -20,7 +20,11 @@ fn stage() -> Stage {
 
 fn sent(stage: &Stage) -> Vec<(String, Value)> {
     let asked = stage.asked.lock().unwrap();
-    let read = |body: &str| serde_json::from_str(body).unwrap_or(Value::Null);
+    // One with pictures in it has the rest in a part of its own.
+    let read = |body: &str| {
+        let said = body.lines().find(|line| line.starts_with(['{', '[']));
+        said.map_or(Value::Null, |said| serde_json::from_str(said).unwrap())
+    };
     asked.iter().map(|one| (one.what.clone(), read(&one.body))).collect()
 }
 
@@ -183,8 +187,8 @@ pub fn a_comment_is_written_answered_and_deleted() {
         stage.tells("DELETE /api/comments/C2", Answer { status: 204, body: vec![] });
         stage.tells(&format!("GET {path}"), Answer::ok(comments(true, &all, false, false)));
         page.invoke_delete("C2".into());
-        until("it's gone", || !words(&stage).contains(&"How is the dog?".to_owned())).await;
-        assert!(!words(&stage).contains(&"Asleep on my keyboard.".to_owned()));
+        let gone = ["How is the dog?", "Asleep on my keyboard."];
+        until("they're gone", || !words(&stage).iter().any(|one| gone.contains(&one.as_str()))).await;
         assert_eq!(page.get_count(), 5);
     });
 }
@@ -296,7 +300,7 @@ pub fn only_what_i_changed_is_saved_at_once_and_then_its_everywhere() {
         stage.tells("PATCH /api/me/profile", saved);
         page.invoke_save();
         until("it's saved", || !page.get_edits()).await;
-        assert_eq!(stage.toast(), "Profile saved");
+        assert!(stage.says("Profile saved"));
         assert_eq!((page.get_name().as_str(), page.get_about().as_str()), ("Hugo Rocha", "Old films."));
         let (what, body) = sent(&stage).pop().unwrap();
         assert_eq!(what, "PATCH /api/me/profile");
@@ -315,7 +319,7 @@ pub fn a_new_name_too_soon_says_when_the_next_can_be() {
         page.set_new_name("Hugo Rocha".into());
         page.invoke_edited();
         let next = Timestamp::from_second(Timestamp::now().as_second() + 600).unwrap();
-        let no = json!({ "field": "name", "message": "No.", "nextNameChangeAt": next.to_string() });
+        let no = json!({ "field": "name", "message": "No.", "retryAt": next.to_string() });
         stage.tells("PATCH /api/me/profile", Answer { status: 429, body: no.to_string().into() });
         page.invoke_save();
         until("it's said", || !page.get_name_wrong().is_empty()).await;
@@ -418,7 +422,11 @@ pub fn back_and_forward_go_over_people_rooms_and_home() {
         let (window, page) = (&stage.window, stage.page());
         let at = || (window.get_open().to_string(), page.get_open().to_string());
         let is = |room: &str, person: &str| (room.to_owned(), person.to_owned());
-        let goes = async |to: (String, String)| until("there", || at() == to).await;
+        let goes = async |to: (String, String)| {
+            until("there", || at() == to).await;
+            // The arrows hear of it after the page does.
+            pause().await;
+        };
         window.invoke_go("FRI".into(), SettingsPage::None);
         goes(is("FRI", "")).await;
         stage.opens(LEO);
@@ -428,7 +436,7 @@ pub fn back_and_forward_go_over_people_rooms_and_home() {
         window.invoke_go("".into(), SettingsPage::None);
         goes(is("", "")).await;
         for to in [is("", NINA), is("", LEO), is("FRI", "")] {
-            until("it's known", || window.get_can_go_back()).await;
+            assert!(window.get_can_go_back());
             window.invoke_back();
             goes(to).await;
         }
@@ -460,6 +468,7 @@ pub fn live_is_only_from_my_rooms_and_goes_there() {
         page.invoke_goes_live();
         until("the room", || window.get_open() == "SOFA").await;
         assert!(picked.borrow().is_empty(), "it's only looked at");
+        pause().await;
         window.invoke_back();
         until("his page", || page.get_open() == LEO).await;
         // From inside it's known since when, and his stream goes on the stage.

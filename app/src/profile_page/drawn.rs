@@ -1,7 +1,7 @@
 //! The page as it's really drawn, beside its design: each state, and each movement on its way. It needs a screen, so it
 //! only runs by hand. `XOVE_PICTURES` is where they go, `XOVE_FACES` has the design's own pictures.
 use super::{
-    staged::{DAVI, GIL, LEO, ME, NINA, RAFA, Stage, comments, mine, seated},
+    staged::{DAVI, LEO, ME, NINA, Stage, comments, mine, seated},
     *,
 };
 use crate::{
@@ -319,7 +319,7 @@ impl Drawn {
                 page.set_new_name("Hugo Rocha".into());
                 page.invoke_edited();
                 let next = Timestamp::from_second(Timestamp::now().as_second() + 600).unwrap();
-                let no = json!({ "field": "name", "message": "No.", "nextNameChangeAt": next.to_string() });
+                let no = json!({ "field": "name", "message": "No.", "retryAt": next.to_string() });
                 stage.tells("PATCH /api/me/profile", Answer { status: 429, body: no.to_string().into() });
                 page.invoke_save();
                 so("it's said", || !page.get_name_wrong().is_empty()).await;
@@ -368,15 +368,15 @@ impl Drawn {
                 self.clicks("Hugo");
             }
             "load" => {
-                stage.tells(&format!("GET /api/people/{RAFA}"), Answer::ok(STAYS));
-                stage.tells(&format!("GET /api/people/{RAFA}/comments"), Answer::ok(STAYS));
-                stage.opens(RAFA);
+                stage.tells(&format!("GET /api/people/{LEO}"), Answer::ok(STAYS));
+                stage.tells(&format!("GET /api/people/{LEO}/comments"), Answer::ok(STAYS));
+                stage.opens(LEO);
                 so("it's slow", || page.get_slow()).await;
                 wait(1000).await;
             }
             "nonet" => {
-                stage.tells(&format!("GET /api/people/{}", GIL), Answer::no(500));
-                stage.opens(GIL);
+                stage.tells(&format!("GET /api/people/{}", LEO), Answer::no(500));
+                stage.opens(LEO);
                 so("it failed", || page.get_stand() == PageStand::Failed).await;
             }
             "nocom" => {
