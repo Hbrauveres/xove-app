@@ -123,6 +123,7 @@ fn pictures_of_moderation() {
                 "menu-two",
                 "menu-timed-out",
                 "room-menu",
+                "room-menu-admin",
                 "stop-streams",
                 "stop-some",
                 "stop-none",
@@ -162,6 +163,13 @@ fn pictures_of_moderation() {
                         right_click(&window, "Bia, live");
                     }
                     "room-menu" => press(&window, "Sofá, room menu"),
+                    "room-menu-admin" => {
+                        let mut room = window.get_open_room();
+                        room.admin = true;
+                        window.set_open_room(room);
+                        wait(300).await;
+                        press(&window, "Sofá, room menu");
+                    }
                     "stop-streams" | "stop-some" | "stop-none" | "disconnect-people" => {
                         let several = crate::Several::get(&window);
                         several.invoke_ask(name != "disconnect-people");

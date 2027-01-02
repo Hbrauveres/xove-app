@@ -249,10 +249,11 @@ export global Cards {
     }
 }
 
-export enum RoomStand { out, waiting, offered, full, inside }
+// `closed`: nobody can be in it.
+export enum RoomStand { out, waiting, offered, full, inside, closed }
 
 // What the stage says, with its mark. `start`: I'm in, and nobody shares. `count`: nobody told more than how many there are.
-export enum StageSays { nothing, live, empty, full, waiting, offered, start, count }
+export enum StageSays { nothing, live, empty, full, waiting, offered, start, count, closed }
 
 // Where one taken off the stage goes in the row: before this one, or, when it `joins`, together with it.
 export struct RowPlace { at: int, joins: bool }
@@ -721,7 +722,7 @@ export global RoomSizes {
     // Folded, each is on the line of one at the foot of the bar beside it: as big, and as far apart.
     out property <length> short: Sizes.rail-face;
     out property <length> short-corner: 8.33px;
-    out property <length> send-menu: 183.33px;
+    out property <length> send-menu: 200px;
     // The menu of the microphones: Windows' names for them are long.
     out property <length> microphones: 320px;
     out property <length> full-steps: 1.5px;
@@ -851,6 +852,9 @@ export global RoomSizes {
     out property <length> says-side: 40px;
     out property <length> says-foot: 31.67px;
     out property <length> says-gap: 8.33px;
+    // Between two lines of one thing, and the widest that why a room is restricted gets.
+    out property <length> says-under: 1px;
+    out property <length> says-reason: 560px;
     out property <length> says-buttons: 15px;
     out property <length> says-rises: 4.17px;
     out property <length> says-button: 39.17px;

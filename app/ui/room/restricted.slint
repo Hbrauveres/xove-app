@@ -1,0 +1,73 @@
+// What a whole room is kept from, said where it's felt. Only one of those who look after Xovê does it or lifts it.
+import { App, Colours, Hint, HintAt, Icon, Icons, Motion, RailRoom, Sizes, Space, Type } from "@design";
+import { RoomSizes } from "watching.slint";
+
+component Small inherits Text {
+    wrap: word-wrap;
+    line-height-factor: Type.small-wrapped-line;
+    color: Colours.text-mid;
+    font-family: Type.small.family; // own value: `Words` has one line, and this wraps
+    font-size: Type.small.size * App.part; // own value: the same
+    font-weight: Type.small.weight; // own value: the same
+    accessible-role: none;
+}
+
+// Over the people, as nothing else in the room changes: nobody new joins it. The same box as the chat's for a time-out.
+export component NoNewPeople inherits Rectangle {
+    in property <RailRoom> room;
+    // I'm its owner, and can't lift it.
+    in property <bool> owner;
+    in property <bool> folded;
+    private property <float> part: App.part;
+    private property <string> why: root.room.kept-why == "" ? "" : @tr("Reason: {}", root.room.kept-why);
+    private property <string> lifts: root.owner ? @tr("Only Xovê can lift it.") : "";
+    private property <string> says: @tr("No new people") + ". " + root.room.kept-until
+        + (root.why == "" ? "" : ". " + root.why) + (root.lifts == "" ? "" : ". " + root.lifts);
+    private property <float> came: 0;
+    init => { root.came = 1; }
+    opacity: root.came;
+    animate came { duration: Motion.arrive; easing: ease-out; }
+    height: (root.folded ? short.height : box.preferred-height) + Space.normal * root.part;
+    accessible-role: text;
+    accessible-label: root.says;
+    accessible-live-region: polite;
+    // Folded, there's only room for its mark.
+    short := Rectangle {
+        visible: root.folded;
+        y: 0;
+        height: RoomSizes.person-folded * root.part;
+        Icon { shape: Icons.block; size: Sizes.rail-icon * root.part; color: Colours.text-mid; }
+        over := TouchArea { enabled: root.folded; }
+        if root.folded: Hint { name: root.says; at: HintAt.right; near: over.has-hover; }
+    }
+    if !root.folded: Rectangle {
+        y: 0;
+        height: box.preferred-height;
+        border-radius: RoomSizes.chat-box-corner * root.part;
+        border-width: Sizes.line;
+        border-color: Colours.line;
+        background: Colours.chat-box-shades.rest;
+    }
+    box := HorizontalLayout {
+        visible: !root.folded;
+        y: 0;
+        height: self.preferred-height;
+        padding: RoomSizes.note-in * root.part;
+        padding-left: RoomSizes.note-side * root.part;
+        padding-right: RoomSizes.note-side * root.part;
+        spacing: RoomSizes.note-in * root.part;
+        VerticalLayout { alignment: start; padding-top: Sizes.line; Icon { shape: Icons.block; size: RoomSizes.note-icon * root.part; color: Colours.text; } }
+        VerticalLayout {
+            horizontal-stretch: 1;
+            Small {
+                text: @tr("No new people");
+                color: Colours.text;
+                font-family: Type.chat-name.family; // own value: `Words` has one line, and this wraps
+                font-weight: Type.chat-name.weight; // own value: the same
+            }
+            Small { text: root.room.kept-until; }
+            if root.why != "": Small { text: root.why; }
+            if root.lifts != "": Small { text: root.lifts; }
+        }
+    }
+}

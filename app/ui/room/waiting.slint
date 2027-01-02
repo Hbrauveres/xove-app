@@ -1,6 +1,6 @@
 // What the stage says while nothing plays on it: who is live before I go in, the queue, the seat that's held for me, and
 // that nobody shares. It has no panel: the squares of the stream, or the cloth, make room for it.
-import { App, Button, ButtonKind, CalmAround, Colours, FadesIn, Hint, HintAt, Icon, Icons, Logo, Motion, Problem, Sizes, Space, Type, Words } from "@design";
+import { App, Button, ButtonKind, CalmAround, Colours, FadesIn, Hint, HintAt, Icon, Icons, Logo, Motion, Problem, RailRoom, RoomKept, Sizes, Space, Type, Words } from "@design";
 import { CameraButton, CameraList } from "../camera.slint";
 import { ShareButton, Sharing } from "../sharing.slint";
 import { HeldRing, LiveFaces, QueueLine } from "marks.slint";
@@ -107,6 +107,25 @@ component Cancel inherits Rectangle {
     }
 }
 
+// One more line of what's said. A long one goes on in another.
+component Lower inherits HorizontalLayout {
+    in property <string> text;
+    in property <length> most;
+    alignment: center;
+    Text {
+        width: min(self.preferred-width, root.most, RoomSizes.says-reason * App.part);
+        text: root.text;
+        wrap: word-wrap;
+        horizontal-alignment: center;
+        color: Colours.text;
+        font-family: Type.stage-line.family; // own value: `Words` has one line, and this wraps
+        font-size: Type.stage-line.size * App.part; // own value: the same
+        font-weight: Type.stage-line.weight; // own value: the same
+        accessible-role: AccessibleRole.text;
+        accessible-label: self.text;
+    }
+}
+
 component Mark inherits FadesIn {
     in property <length> over;
     in property <length> under;
@@ -166,6 +185,9 @@ component Begins inherits Rectangle {
 export component StageWords inherits Rectangle {
     // The room's name.
     in property <string> name;
+    in property <RailRoom> room;
+    // I'm its owner.
+    in property <bool> owner;
     in property <int> people;
     in property <bool> trying;
     // The two that begin it go to the room's bar and come back from there: how much of them shows here, and where they are.
@@ -206,7 +228,11 @@ export component StageWords inherits Rectangle {
         Watching.said(root.on ? root.wide : 0px, root.on ? root.tall : 0px);
     }
 
-    private property <bool> asleep: root.says == StageSays.empty || root.says == StageSays.start;
+    private property <bool> asleep: root.says == StageSays.empty || root.says == StageSays.start || root.says == StageSays.closed;
+    // The whole room is kept from what goes on here, and that's said with until when and why.
+    private property <bool> kept: root.says == StageSays.closed || (root.room.kept == RoomKept.sharing && (root.says == StageSays.start || root.says == StageSays.empty));
+    private property <string> why: root.kept && root.room.kept-why != "" ? @tr("Reason: {}", root.room.kept-why) : "";
+    private property <string> lifts: root.kept && root.owner ? @tr("Only Xovê can lift it.") : "";
     private property <string> queue: Watching.waiting == 1 ? @tr("1 person is in the queue") : Watching.waiting > 1 ? @tr("{} people are in the queue", Watching.waiting) : @tr("Every seat is taken");
     private property <string> how-many: root.people == 0 ? @tr("No one is in the room") : root.people == 1 ? @tr("1 person is in the room") : @tr("{} people are in the room", root.people);
 
@@ -258,29 +284,38 @@ export component StageWords inherits Rectangle {
                 most: root.most;
                 title: true;
                 text: root.says == StageSays.live ? (root.many ? @tr("{} are live", root.who) : @tr("{} is live", root.who))
+                    : root.says == StageSays.closed ? @tr("{} is closed", root.name)
+                    : root.kept ? @tr("No sharing in {}", root.name)
                     : root.asleep ? @tr("No one is sharing")
                     : root.says == StageSays.full ? @tr("{} is full", root.name)
                     : root.says == StageSays.waiting ? @tr("Position {} in queue", max(1, root.said-place))
                     : root.says == StageSays.offered ? @tr("A seat is available") : root.name;
             }
         }
-        HorizontalLayout {
-            alignment: center;
-            Changes {
-                most: root.most;
-                text: root.says == StageSays.live ? @tr("Join the room to watch")
-                    : root.says == StageSays.start ? (Sharing.timed-out != "" ? @tr("Others can share a screen or a camera") : @tr("Share a screen or a camera to start"))
-                    : root.says == StageSays.empty ? (root.who == "" ? @tr("No one is in the room") : root.many ? @tr("{} are in the room", root.who) : @tr("{} is in the room", root.who))
-                    : root.says == StageSays.full ? root.queue
-                    : root.says == StageSays.waiting ? @tr("A seat is offered when one becomes available")
-                    : root.says == StageSays.offered ? @tr("If you don't join in time, it goes to the next person") : root.how-many;
-            }
-        }
         VerticalLayout {
-            Problem { text: Watching.refused; under: RoomSizes.says-gap * root.part; }
+            spacing: RoomSizes.says-under * root.part;
             HorizontalLayout {
                 alignment: center;
-                padding-top: RoomSizes.says-buttons * root.part;
+                Changes {
+                    most: root.most;
+                    text: root.kept ? root.room.kept-until
+                        : root.says == StageSays.live ? @tr("Join the room to watch")
+                        : root.says == StageSays.start ? (Sharing.timed-out != "" ? @tr("Others can share a screen or a camera") : @tr("Share a screen or a camera to start"))
+                        : root.says == StageSays.empty ? (root.who == "" ? @tr("No one is in the room") : root.many ? @tr("{} are in the room", root.who) : @tr("{} is in the room", root.who))
+                        : root.says == StageSays.full ? root.queue
+                        : root.says == StageSays.waiting ? @tr("A seat is offered when one becomes available")
+                        : root.says == StageSays.offered ? @tr("If you don't join in time, it goes to the next person") : root.how-many;
+                }
+            }
+            if root.why != "": Lower { most: root.most; text: root.why; }
+            if root.lifts != "": Lower { most: root.most; text: root.lifts; }
+        }
+        VerticalLayout {
+            Problem { text: root.says == StageSays.closed ? "" : Watching.refused; under: RoomSizes.says-gap * root.part; }
+            HorizontalLayout {
+                alignment: center;
+                // With nothing to press, no room is left for it.
+                padding-top: root.says == StageSays.closed || (root.says == StageSays.start && Sharing.kept-from) ? 0px : RoomSizes.says-buttons * root.part;
                 spacing: RoomSizes.says-gap * root.part;
                 if root.says == StageSays.live || root.says == StageSays.empty || root.says == StageSays.count || root.says == StageSays.full: HorizontalLayout {
                     private property <bool> cancelled;
@@ -298,7 +333,7 @@ export component StageWords inherits Rectangle {
                 if root.says == StageSays.waiting: StageButton { text: @tr("Leave queue"); off: !root.on; clicked => { Watching.go-out(); } }
                 if root.says == StageSays.offered: StageButton { text: @tr("Decline"); off: !root.on; clicked => { Watching.go-out(); } }
                 if root.says == StageSays.offered: StageButton { text: root.trying ? @tr("Joining") : @tr("Join room"); off: root.trying || !root.on; kind: ButtonKind.main; clicked => { Watching.accept(); } }
-                if root.says == StageSays.start && Sharing.timed-out == "": Begins {
+                if root.says == StageSays.start && !Sharing.kept-from: Begins {
                     most: root.most;
                     opacity: root.begins;
                     init => {

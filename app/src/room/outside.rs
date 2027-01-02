@@ -184,6 +184,18 @@ impl Outside {
         }
     }
 
+    /// It closed: nobody is in it, whatever was told of it before.
+    pub fn empties(&mut self) {
+        if let Some(room) = &mut self.room {
+            room.here.clear();
+            room.streams.clear();
+            room.watching.clear();
+            if let Some(seats) = &mut room.seats {
+                (seats.taken, seats.waiting) = (0, 0);
+            }
+        }
+    }
+
     pub fn covers(&self) -> HashMap<Which, Cover> {
         self.covers.clone()
     }
@@ -244,7 +256,11 @@ pub fn people(now: &Now, room: Option<&Room>, my_line: &str) -> People {
     let shares = |row: &mut Row| row.lines.retain(|line| line.starts_with("Sharing"));
     people.live.iter_mut().for_each(shares);
     people.others.iter_mut().for_each(shares);
-    people.me.lines = vec![my_line.into()];
+    people.me.lines = Some(my_line)
+        .filter(|line| !line.is_empty())
+        .map(String::from)
+        .into_iter()
+        .collect();
     people
 }
 

@@ -1,10 +1,12 @@
 //! The API's events, by name: a full picture first, then one per change. The contract is xove-api's docs/events.md.
 use crate::{
+    admin::Restriction,
     chat::News,
-    moderation::{Banned, TimeOut},
+    moderation::{Banned, Missed, TimeOut},
     now::{Access, Me, Seat},
     room::{Change, Code, Kind, Room, known, known_if_any},
     rooms::{Face, MyRoom, Role, Share},
+    stills::Wanted,
 };
 use jiff::Timestamp;
 use serde::{Deserialize, de::DeserializeOwned};
@@ -31,7 +33,11 @@ pub enum Event {
         by_admin: bool,
     },
     /// A room I'm in, as it is now, or one I just came into.
-    MyRoom(MyRoom),
+    MyRoom {
+        room: MyRoom,
+        /// One of those who look after Xovê gave it to someone else in it.
+        by_admin: bool,
+    },
     /// How a room of mine looks from outside.
     RoomNow {
         code: Code,
@@ -46,6 +52,8 @@ pub enum Event {
     RoomGone {
         code: Code,
         banned: Option<Banned>,
+        /// One of those who look after Xovê deleted it.
+        by_admin: bool,
     },
     /// I'm timed out in this room, or no longer.
     TimeOut {
@@ -71,6 +79,8 @@ pub enum Event {
     Access(Access),
     /// Something was written in the room, got reactions or was deleted. It's told once, and never again.
     Chat(News),
+    /// Whether someone looks at the small pictures of a stream of mine.
+    StillWanted(Wanted),
 }
 
 /// What someone who looks after a room can end of what I send. Nothing of it is ever turned on for me.
@@ -104,6 +114,33 @@ pub enum Tell {
         picture: Option<String>,
         why: Banned,
     },
+    /// I was banned from it while no Xovê of mine was open.
+    BannedBefore(Missed),
+    /// The same as `Gone`, because one of those who look after Xovê deleted it.
+    Deleted {
+        room: Code,
+        name: String,
+        picture: Option<String>,
+    },
+    /// One of those who look after Xovê restricted the whole room, or changed what it's kept from.
+    Restricted {
+        room: Code,
+        name: String,
+        restriction: Restriction,
+    },
+    /// It was lifted, or its time came.
+    Lifted {
+        room: Code,
+        name: String,
+        was: Restriction,
+    },
+    /// One of those who look after Xovê gave the room to someone in it.
+    HandedOver {
+        room: Code,
+        name: String,
+        was: Role,
+        now: Role,
+    },
     /// Someone put me out of the room I was in. I may come back.
     Disconnected { room: Code, by_admin: bool },
     /// Someone ended this of mine, in the room I'm in.
@@ -125,6 +162,9 @@ pub struct Snapshot {
     /// None for someone who isn't a member.
     #[serde(default, deserialize_with = "known_if_any")]
     pub rooms: Option<Vec<MyRoom>>,
+    /// Bans I wasn't told of, the oldest first. They're here until one of my Xovês says that it told me.
+    #[serde(default, deserialize_with = "known")]
+    pub bans: Vec<Missed>,
     /// The room I went into, or none.
     pub inside: Option<Inside>,
     /// When I last went into or out of a room, by the API's count. None from an API that doesn't say it.
@@ -252,17 +292,31 @@ pub fn read(name: &str, data: &str) -> Result<Option<Event>, Unreadable> {
                 by: place.by,
             }));
         }
-        "room.updated" => return Ok(json(data).map(|of: Of<MyRoom>| Event::MyRoom(of.room))),
+        "room.updated" => {
+            #[derive(Deserialize)]
+            struct Updated {
+                room: MyRoom,
+                #[serde(default, rename = "byAdmin")]
+                by_admin: bool,
+            }
+            return Ok(json(data).map(|of: Updated| Event::MyRoom {
+                room: of.room,
+                by_admin: of.by_admin,
+            }));
+        }
         "room.gone" => {
             #[derive(Deserialize)]
             struct Gone {
                 code: Code,
                 #[serde(default)]
                 banned: Option<Banned>,
+                #[serde(default, rename = "byAdmin")]
+                by_admin: bool,
             }
             return Ok(json(data).map(|gone: Gone| Event::RoomGone {
                 code: gone.code,
                 banned: gone.banned,
+                by_admin: gone.by_admin,
             }));
         }
         "time-out.updated" => {
@@ -329,6 +383,11 @@ pub fn read(name: &str, data: &str) -> Result<Option<Event>, Unreadable> {
         "message.reacted" => return Ok(json(data).map(|now| Event::Chat(News::Reacted(now)))),
         "message.deleted" => return Ok(json(data).map(|gone| Event::Chat(News::Deleted(gone)))),
         "person.typing" => return Ok(json(data).map(|types| Event::Chat(News::Types(types)))),
+        "still.wanted" => {
+            return Ok(json(data)
+                .filter(|wanted: &Wanted| wanted.kind.is_some())
+                .map(Event::StillWanted));
+        }
         "access.updated" => return Ok(json(data).map(|s: Status| Event::Access(s.status))),
         "stream.updated" => json(data).map(Change::Stream),
         "stream.ended" => match json(data) {
@@ -486,6 +545,81 @@ mod tests {
         assert!(after.room.unwrap().streams.is_empty());
         let bans = told(now.clone(), "bans.updated", &json!({ "room": "SOFA" }));
         assert_ne!(bans.bans_news, now.bans_news);
+    }
+
+    #[test]
+    fn what_an_admin_does_to_a_room_is_told_once_and_never_who() {
+        let room = |role: &str, restriction: Value| {
+            let mut room = mine("SOFA", 2, true);
+            (room["role"], room["restriction"]) = (role.into(), restriction);
+            room
+        };
+        let quiet = json!({ "kind": "sharing", "until": null, "reason": "A film" });
+        let mut now = picture(&before());
+        now.rooms[0].role = Role::Owner;
+        let updated = |room: Value| json!({ "room": room });
+        let now = told(now, "room.updated", &updated(room("OWNER", quiet.clone())));
+        let now = told(now, "room.updated", &updated(room("OWNER", quiet)));
+        assert_eq!(now.restriction("SOFA").unwrap().reason.as_deref(), Some("A film"));
+        assert!(!format!("{:?}", now.told).contains("film"), "why is never logged");
+        let now = told(now, "room.updated", &updated(room("OWNER", Value::Null)));
+        let handed = json!({ "room": room("MEMBER", Value::Null), "byAdmin": true });
+        let now = told(now, "room.updated", &handed);
+        // Nothing of mine changed, and it's news all the same.
+        let now = told(now, "room.updated", &handed);
+        let now = told(now, "room.gone", &json!({ "code": "SOFA", "byAdmin": true }));
+        let told: Vec<_> = now.told.iter().map(|(_, what)| what.clone()).collect();
+        let owner = |was: Role| move |what: &Tell| matches!(what, Tell::HandedOver { was: is, now: Role::Member, .. } if *is == was);
+        assert!(
+            matches!(&told[..], [Tell::Restricted { .. }, Tell::Lifted { .. }, gave, other, Tell::Deleted { room, .. }]
+                if owner(Role::Owner)(gave) && owner(Role::Member)(other) && room == "SOFA"),
+            "{told:?}"
+        );
+    }
+
+    #[test]
+    fn a_ban_from_while_xove_was_closed_is_told_once() {
+        let bans = json!([
+            { "code": "OLD", "room": { "name": "Old", "picture": null }, "reason": "Ads" },
+            { "code": "GAMES", "room": { "name": "Games", "picture": null }, "reason": null },
+        ]);
+        let with_bans = |rooms: &[&str]| {
+            let mut whole = before();
+            let mine: Vec<_> = rooms.iter().map(|code| mine(code, 0, false)).collect();
+            (whole["bans"], whole["rooms"]) = (bans.clone(), mine.into());
+            whole
+        };
+        // Xovê was open for one of them, and heard nothing for a while.
+        let now = told(picture(&before()), "snapshot", &with_bans(&["SOFA"]));
+        let said: Vec<_> = now.told.iter().map(|(_, what)| what.clone()).collect();
+        assert!(
+            matches!(&said[..], [Tell::Banned { room, .. }, Tell::BannedBefore(old)]
+                if room == "GAMES" && old.why.reason.as_deref() == Some("Ads")),
+            "{said:?}"
+        );
+        assert!(!format!("{said:?}").contains("Ads"), "why is never logged");
+        // It wasn't heard yet that they were told.
+        let now = told(now, "snapshot", &with_bans(&["SOFA"]));
+        assert_eq!(now.told.len(), 2);
+        // In it again, another ban is another thing to say.
+        let now = told(now, "room.updated", &json!({ "room": mine("GAMES", 0, false) }));
+        let now = told(now, "room.gone", &json!({ "code": "GAMES", "banned": {} }));
+        assert_eq!(now.told.len(), 3);
+    }
+
+    #[test]
+    fn a_restriction_this_app_doesnt_know_or_cant_read_is_no_reason_to_lose_the_room() {
+        for (restriction, known) in [
+            (json!({ "kind": "quiet", "until": null }), true),
+            (json!({ "kind": 3 }), false),
+            (json!("closed"), false),
+        ] {
+            let mut room = mine("SOFA", 2, true);
+            room["restriction"] = restriction;
+            let now = told(picture(&before()), "room.updated", &json!({ "room": room }));
+            assert_eq!(now.restriction("SOFA").is_some(), known);
+            assert!(!now.is_closed("SOFA"));
+        }
     }
 
     #[test]
@@ -715,6 +849,17 @@ mod tests {
                     room["version"] = json!(8);
                     room["here"] = json!([face("BIA")]);
                     room["streams"] = json!([{ "code": "BIA", "kind": "screen" }]);
+                    with("/rooms/1", room)
+                },
+            ),
+            // Whether Home may show it. An older API doesn't say, and it may.
+            (
+                "room.now",
+                json!({ "code": "GAMES", "people": 1, "live": true,
+                        "streams": [{ "code": "BIA", "kind": "screen", "preview": true }, { "code": "ANA", "kind": "screen", "preview": false }] }),
+                {
+                    let mut room = mine("GAMES", 1, true);
+                    room["streams"] = json!([{ "code": "BIA", "kind": "screen" }, { "code": "ANA", "kind": "screen", "preview": false }]);
                     with("/rooms/1", room)
                 },
             ),

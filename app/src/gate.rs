@@ -1,27 +1,31 @@
 //! Getting into a room with a code, and what the API says to me once: who asks to join, and what I was answered.
 use crate::{
-    AppWindow, Gate, GateStep, NewRoom, RoomSettings, SettingsPage, clock,
+    Admin, AppWindow, Gate, GateStep, NewRoom, RoomSettings, SettingsPage, clock,
     join::{self, words},
     person::decoded,
     photo::FACE,
-    rooms,
+    restricted, rooms,
 };
-use slint::{ComponentHandle, Global, Image, Model, Weak};
+use slint::{ComponentHandle, Global, Image, Model, Timer, TimerMode, Weak};
 use std::{
     cell::{Cell, RefCell},
+    collections::VecDeque,
     rc::Rc,
+    time::Duration,
 };
 use tokio::{
     runtime::Handle,
     sync::{Notify, watch},
 };
 use xove_core::{
+    admin::Kept,
     api::{Api, Problem},
     coming_in::{Door, InvitedTo, Opens},
     event::{Silenced, Tell},
     live::Core,
-    moderation::{self, Banned, BannedFrom},
+    moderation::{self, Banned, BannedFrom, Missed},
     now::{Link, Now, Opening},
+    room::Code,
     rooms::{Role, letters},
     rules,
     sign_in::Sent,
@@ -31,7 +35,10 @@ use xove_design::{Picture, ToastLine};
 
 const NOT_DONE: &str = "Couldn't reach Xovê. Try again.";
 
-struct Kept {
+/// The longest a card waits to ask again, in seconds.
+const DAY: u64 = 86400;
+
+struct Came {
     sent: Sent,
     /// Who has it in their request for access. Someone else may sign in instead.
     given: Option<String>,
@@ -48,8 +55,14 @@ struct Way {
     /// Another one for each code that's looked up: only the last answer counts.
     looks: Rc<Cell<u32>>,
     /// From a link, until Xovê is open for whoever is signed in. Only the last one counts.
-    sent: Rc<RefCell<Option<Kept>>>,
+    sent: Rc<RefCell<Option<Came>>>,
     came: Rc<Notify>,
+    /// Bans from while Xovê was closed, each with its card to come.
+    missed: Rc<RefCell<VecDeque<Missed>>>,
+    /// Bans that were said here, until the API knows that they were.
+    shown: Rc<RefCell<Vec<Code>>>,
+    /// Goes when a restriction ends: whoever waits outside may come in then.
+    ends: Rc<Timer>,
 }
 
 pub fn connect(window: &AppWindow, work: &Handle, api: &Api, core: &Core, toasts: &ToastLine) {
@@ -67,6 +80,9 @@ fn way(window: &AppWindow, work: &Handle, api: &Api, toasts: &ToastLine) -> Way 
         looks: Rc::default(),
         sent: Rc::default(),
         came: Rc::default(),
+        missed: Rc::default(),
+        shown: Rc::default(),
+        ends: Rc::default(),
     };
     let gate = Gate::get(window);
     let here = way.clone();
@@ -78,12 +94,16 @@ fn way(window: &AppWindow, work: &Handle, api: &Api, toasts: &ToastLine) -> Way 
     let here = way.clone();
     gate.on_sent(move |code, invite| {
         let code = code.into();
-        here.sent.replace(Some(Kept {
+        here.sent.replace(Some(Came {
             sent: Sent { code, invite },
             given: None,
         }));
         here.came.notify_one();
     });
+    let here = way.clone();
+    gate.on_looks_again(move || here.later(Way::asks_again));
+    let here = way.clone();
+    gate.on_left(move || here.came.notify_one());
     let here = way.clone();
     gate.on_enter_mine(move || {
         let code = here.code();
@@ -189,7 +209,7 @@ impl Way {
                 Ok((opens, picture)) => {
                     window.invoke_close_code();
                     gate.set_code(code);
-                    show(window, opens, picture, false);
+                    self.show(window, opens, picture, false);
                 }
             }
         });
@@ -223,7 +243,7 @@ impl Way {
         self.gate(|window, gate| match answer {
             Ok((opens, picture)) => {
                 gate.set_code(sent.code.into());
-                show(window, opens, picture, true);
+                self.show(window, opens, picture, true);
             }
             // The step comes with the going: what isn't saved may keep me where I am.
             Err(Problem::Refused(why)) => {
@@ -253,7 +273,7 @@ impl Way {
             return;
         }
         let Some(me) = &now.me else { return };
-        let given = |kept: &Kept| kept.given.as_ref() == Some(&me.code);
+        let given = |kept: &Came| kept.given.as_ref() == Some(&me.code);
         match opening {
             Opening::MayAsk { .. } => {
                 if let Some(kept) = kept.as_mut().filter(|kept| kept.sent.invite && !given(kept)) {
@@ -272,14 +292,16 @@ impl Way {
         let asked = code.clone();
         let answer = self
             .ask(async move |api| match api.use_invite(&asked).await {
-                Ok(room) => Ok((room.code, room.name)),
+                Ok(room) => Ok(Ok((room.code, room.name))),
                 // An earlier try got there, and only its answer was lost.
                 Err(Problem::Refused(why)) => match api.what_opens(&asked).await {
                     Ok(Opens::Invite(InvitedTo {
                         room: Some(room),
                         name,
                         ..
-                    })) => Ok((room, name)),
+                    })) => Ok(Ok((room, name))),
+                    // It was restricted while the card showed.
+                    Ok(opens) if opens.restricted(Timestamp::now()).is_some() => Ok(Err(opens)),
                     _ => Err(Problem::Refused(why)),
                 },
                 Err(problem) => Err(problem),
@@ -298,8 +320,10 @@ impl Way {
         }
         self.gate(|window, gate| match answer {
             // The card stays busy until the room is in the list, which opens it.
-            Ok((room, _)) if here => rooms::open_once_listed(window, &room),
-            Ok((_, name)) => self.can_enter(&name),
+            Ok(Ok((room, _))) if here => rooms::open_once_listed(window, &room),
+            Ok(Ok((_, name))) => self.can_enter(&name),
+            Ok(Err(opens)) if here => drop(self.keeps_out(window, &opens)),
+            Ok(Err(_)) => {}
             Err(problem) if here => refused(gate, problem),
             Err(problem) => self.toasts.bad(words(problem, NOT_DONE)),
         });
@@ -315,7 +339,14 @@ impl Way {
             .ask(async move |api| match api.ask_at(&asked, &message).await {
                 // Where I stand says it better: an earlier try may have got there.
                 Err(Problem::Refused(why)) => match api.door(&asked).await {
-                    Ok(door) if door.waiting || door.room.is_some() || door.again.is_some() => Ok(door),
+                    Ok(door)
+                        if door.waiting
+                            || door.room.is_some()
+                            || door.again.is_some()
+                            || door.restriction.is_some() =>
+                    {
+                        Ok(door)
+                    }
                     Ok(_) => Err(Problem::Refused(why)),
                     Err(problem) => Err(problem),
                 },
@@ -333,7 +364,7 @@ impl Way {
                 .await;
         }
         self.gate(|window, gate| match answer {
-            Ok(door) if here => at_the_door(window, &door),
+            Ok(door) if here => self.at_the_door(window, door),
             Ok(_) => {}
             Err(problem) if here => refused(gate, problem),
             Err(problem) => self.toasts.bad(words(problem, NOT_DONE)),
@@ -354,7 +385,7 @@ impl Way {
             return self.banned(&code, from, || still.still(&code, step)).await;
         }
         self.gate(|window, gate| match answer {
-            Ok(door) => at_the_door(window, &door),
+            Ok(door) => self.at_the_door(window, door),
             // The no itself is already said.
             Err(Problem::Refused(why)) if step == GateStep::Waiting => {
                 refused(gate, Problem::Refused(why));
@@ -386,6 +417,149 @@ impl Way {
                 );
             });
         }
+    }
+
+    /// The card says that the room takes nobody: whether that's still so.
+    async fn asks_again(self) {
+        let (whose, code) = (self.whose.get(), self.code());
+        if !self.still(&code, GateStep::Restricted) {
+            return;
+        }
+        let asked = code.clone();
+        let answer = self.ask(async move |api| seen(api, &asked, true).await).await;
+        if self.whose.get() != whose || !self.still(&code, GateStep::Restricted) {
+            return;
+        }
+        self.gate(|window, gate| match answer {
+            Ok((opens, picture)) => self.show(window, opens, picture, false),
+            Err(Problem::Refused(why)) => refused(gate, Problem::Refused(why)),
+            // It says what it said, until it's looked at again.
+            Err(_) => {}
+        });
+    }
+
+    /// The card of a room that takes nobody now, without why: that's for its members. False for any other room.
+    fn keeps_out(&self, window: &AppWindow, opens: &Opens) -> bool {
+        let when = restricted::time();
+        let Some(one) = opens.restricted(when.0) else {
+            return false;
+        };
+        let (Opens::Invite(InvitedTo { name, .. }) | Opens::Door(Door { name, .. })) = opens;
+        let gate = Gate::get(window);
+        gate.set_name(name.as_str().into());
+        gate.set_letters(letters(name).into());
+        gate.set_closed(one.kind == Kept::Closed);
+        gate.set_why(restricted::until(one, when).into());
+        gate.set_failed("".into());
+        gate.set_busy(false);
+        if let Some(until) = one.until {
+            // A little after: both clocks count.
+            let left = until.duration_since(when.0).as_secs().max(0) as u64 + 2;
+            let here = self.clone();
+            (self.ends).start(
+                TimerMode::SingleShot,
+                Duration::from_secs(left.min(DAY)),
+                move || {
+                    here.later(Way::asks_again);
+                },
+            );
+        } else {
+            self.ends.stop();
+        }
+        if gate.get_step() != GateStep::Restricted || !window.get_open().is_empty() {
+            window.invoke_go_to_gate(GateStep::Restricted);
+        }
+        true
+    }
+
+    /// Xovê opens with what happened while it was closed, one card at a time, over nothing that was asked for here.
+    fn says_missed(&self, now: &Now) {
+        let free =
+            self.gate(|window, gate| window.get_open().is_empty() && gate.get_step() == GateStep::None);
+        if now.opening() != Opening::Done || now.link != Link::Live || free != Some(true) {
+            return;
+        }
+        let Some(ban) = self.missed.borrow_mut().pop_front() else {
+            return;
+        };
+        self.later(async move |here: Self| {
+            let (whose, path) = (here.whose.get(), ban.room.picture.clone());
+            let picture = match path {
+                Some(path) => {
+                    here.ask(async move |api| Ok(read_picture(&api, &path).await))
+                        .await
+                }
+                None => Ok(None),
+            };
+            if here.whose.get() != whose {
+                return;
+            }
+            let picture = picture.ok().flatten().map(Image::from_rgba8_premultiplied);
+            let shown = here.gate(|window, gate| {
+                let free = window.get_open().is_empty() && gate.get_step() == GateStep::None;
+                if free {
+                    show_banned(
+                        window,
+                        &ban.code,
+                        &ban.room.name,
+                        picture.unwrap_or_default(),
+                        &ban.why,
+                    );
+                }
+                free
+            });
+            if shown == Some(true) {
+                here.was_shown(&ban.code);
+            } else {
+                // Something else came first: it's said after that.
+                here.missed.borrow_mut().push_front(ban);
+            }
+        });
+    }
+
+    /// Told once: the API says each ban again until it hears this, also on my other PCs.
+    fn was_shown(&self, room: &Code) {
+        let (whose, room) = (self.whose.get(), room.clone());
+        self.shown.borrow_mut().push(room.clone());
+        self.later(async move |here: Self| {
+            let asked = room.clone();
+            let answer = here.ask(async move |api| api.ban_was_shown(&asked).await).await;
+            // With no answer it's said again once Xovê is connected. A no won't be a yes then.
+            if here.whose.get() == whose && !matches!(answer, Err(Problem::NotReached | Problem::TooMany(_)))
+            {
+                here.shown.borrow_mut().retain(|one| *one != room);
+            }
+        });
+    }
+
+    /// Who has it now, only the room's people say. `mine`: it was mine until then.
+    async fn says_the_owner(self, room: Code, name: String, mine: bool) {
+        let whose = self.whose.get();
+        let members = self.ask(async move |api| api.members(&room).await).await;
+        if self.whose.get() != whose {
+            return;
+        }
+        let members = members.unwrap_or_default();
+        let owner = members.iter().find(|one| one.role == Role::Owner);
+        let owner = owner.map_or("someone else", |owner| &owner.name);
+        self.toasts.warning(if mine {
+            format!("A Xovê admin transferred {name} to {owner}. You are now a member")
+        } else {
+            format!("A Xovê admin made {owner} the owner of {name}")
+        });
+    }
+
+    /// I look after Xovê, and did it from here: that says it already.
+    fn is_by_me(&self, room: &Code) -> bool {
+        let mine = self.gate(|window, _| {
+            let admin = Admin::get(window);
+            let mine = admin.get_by_me() == room.as_str();
+            if mine {
+                admin.set_by_me("".into());
+            }
+            mine
+        });
+        mine == Some(true)
     }
 
     fn can_enter(&self, name: &str) {
@@ -438,6 +612,43 @@ impl Way {
                     let why = why.unwrap_or_default();
                     self.toasts.note(format!("You are banned from {name}{why}"));
                 }
+                self.was_shown(room);
+            }
+            // Its card comes when there's nothing else there.
+            Tell::BannedBefore(ban) => self.missed.borrow_mut().push_back(ban.clone()),
+            Tell::Restricted { room, .. } | Tell::Lifted { room, .. } | Tell::HandedOver { room, .. }
+                if self.is_by_me(room) => {}
+            Tell::Restricted { name, .. } => {
+                (self.toasts).warning(format!("A Xovê admin restricted {name}"));
+            }
+            Tell::Lifted { name, was, .. } => self.toasts.note(match was.kind {
+                Kept::Sharing => format!("{name} can share again"),
+                Kept::People => format!("{name} takes new people again"),
+                Kept::Closed => format!("{name} is open again"),
+                Kept::Other => format!("{name} is no longer restricted"),
+            }),
+            Tell::HandedOver { room, name, was, now } => {
+                let (room, name) = (room.clone(), name.clone());
+                match (was, now) {
+                    (_, Role::Owner) => {
+                        (self.toasts).warning(format!("A Xovê admin made you the owner of {name}"));
+                    }
+                    (was, _) => {
+                        let mine = *was == Role::Owner;
+                        self.later(move |here| here.says_the_owner(room, name, mine));
+                    }
+                }
+            }
+            Tell::Deleted { room, name, .. } => {
+                let quiet = self.gate(|window, gate| {
+                    // Or its page says it itself, in its place.
+                    i_deleted(window, room)
+                        || window.get_open() == room.as_str()
+                        || (gate.get_step() == GateStep::Deleted && gate.get_code() == room.as_str())
+                });
+                if quiet != Some(true) {
+                    (self.toasts).warning(format!("A Xovê admin deleted {name}"));
+                }
             }
             Tell::Disconnected { by_admin, .. } => {
                 self.toasts.note(format!("{} disconnected you", who(*by_admin)));
@@ -486,6 +697,9 @@ impl Way {
     /// Someone else is signed in, or nobody: nothing here is theirs.
     fn forget(&self) {
         self.whose.set(self.whose.get() + 1);
+        self.missed.borrow_mut().clear();
+        self.shown.borrow_mut().clear();
+        self.ends.stop();
         self.gate(|window, gate| {
             window.invoke_close_code();
             gate.set_step(GateStep::None);
@@ -527,8 +741,14 @@ impl Way {
             if now.link == Link::Live && link != Link::Live && waits == Some(true) {
                 self.later(Self::look_again);
             }
+            if now.link == Link::Live && link != Link::Live {
+                for room in self.shown.take() {
+                    self.was_shown(&room);
+                }
+            }
             link = now.link;
             self.follow_sent(&now);
+            self.says_missed(&now);
             tokio::select! {
                 changed = news.changed() => if changed.is_err() { return },
                 () = self.came.notified() => {}
@@ -570,6 +790,26 @@ async fn read_picture(api: &Api, path: &str) -> Option<Picture> {
 
 /// The card of a room I was banned from, in the place of its page or before anything else. `picture` is already read.
 pub fn show_banned(window: &AppWindow, room: &str, name: &str, picture: Image, why: &Banned) {
+    let why = why.reason.as_ref().map(|why| format!("Reason: {why}"));
+    show_lost(
+        window,
+        GateStep::Banned,
+        (room, name, picture),
+        &why.unwrap_or_default(),
+    );
+}
+
+/// By my own hand, as its owner or as an admin. Both stay as they are: nothing else is ever told of that room.
+pub fn i_deleted(window: &AppWindow, room: &str) -> bool {
+    RoomSettings::get(window).get_leaving() == room || Admin::get(window).get_by_me() == room
+}
+
+/// The card of a room that an admin of Xovê deleted, in the place of its page.
+pub fn show_deleted(window: &AppWindow, room: &str, name: &str, picture: Image) {
+    show_lost(window, GateStep::Deleted, (room, name, picture), "");
+}
+
+fn show_lost(window: &AppWindow, step: GateStep, (room, name, picture): (&str, &str, Image), why: &str) {
     let gate = Gate::get(window);
     gate.set_code(room.into());
     gate.set_name(name.into());
@@ -578,67 +818,76 @@ pub fn show_banned(window: &AppWindow, room: &str, name: &str, picture: Image, w
     gate.set_message("".into());
     gate.set_failed("".into());
     gate.set_busy(false);
-    let why = why.reason.as_ref().map(|why| format!("Reason: {why}"));
-    gate.set_why(why.unwrap_or_default().into());
+    gate.set_why(why.into());
     // What isn't saved there can't be any more.
     RoomSettings::get(window).set_page(SettingsPage::None);
-    window.invoke_go_to_gate(GateStep::Banned);
-}
-
-/// `asks`: also before opening a room I'm in.
-fn show(window: &AppWindow, opens: Opens, picture: Option<Picture>, asks: bool) {
-    let gate = Gate::get(window);
-    gate.set_picture(picture.map(Image::from_rgba8_premultiplied).unwrap_or_default());
-    gate.set_message("".into());
-    let (Opens::Invite(InvitedTo { room, name, .. }) | Opens::Door(Door { room, name, .. })) = &opens;
-    gate.set_failed("".into());
-    gate.set_busy(false);
-    if let Some(room) = room.as_ref().filter(|_| asks) {
-        // I'm looking at it already.
-        if window.get_open() != room.as_str() {
-            gate.set_code(room.as_str().into());
-            gate.set_name(name.as_str().into());
-            gate.set_letters(letters(name).into());
-            window.invoke_go_to_gate(GateStep::Mine);
-        }
-        return;
-    }
-    match opens {
-        Opens::Invite(to) => {
-            if let Some(room) = to.room {
-                window.invoke_go(room.into(), SettingsPage::None);
-                return;
-            }
-            gate.set_name(to.name.as_str().into());
-            gate.set_letters(letters(&to.name).into());
-            gate.set_by(to.by.unwrap_or_default().into());
-            window.invoke_go_to_gate(GateStep::Invite);
-        }
-        Opens::Door(door) => {
-            gate.set_name(door.name.as_str().into());
-            gate.set_letters(letters(&door.name).into());
-            at_the_door(window, &door);
-        }
-    }
-}
-
-fn at_the_door(window: &AppWindow, door: &Door) {
-    let gate = Gate::get(window);
-    gate.set_failed("".into());
-    if let Some(room) = &door.room {
-        rooms::open_once_listed(window, room);
-        return;
-    }
-    gate.set_busy(false);
-    let step = match door.again {
-        _ if door.waiting => GateStep::Waiting,
-        Some(again) => {
-            gate.set_again(since::left_from_now(again).into());
-            GateStep::Later
-        }
-        None => GateStep::Door,
-    };
     window.invoke_go_to_gate(step);
+}
+
+impl Way {
+    /// `asks`: also before opening a room I'm in.
+    fn show(&self, window: &AppWindow, opens: Opens, picture: Option<Picture>, asks: bool) {
+        let gate = Gate::get(window);
+        gate.set_picture(picture.map(Image::from_rgba8_premultiplied).unwrap_or_default());
+        gate.set_message("".into());
+        let (Opens::Invite(InvitedTo { room, name, .. }) | Opens::Door(Door { room, name, .. })) = &opens;
+        gate.set_failed("".into());
+        gate.set_busy(false);
+        if let Some(room) = room.as_ref().filter(|_| asks) {
+            // I'm looking at it already.
+            if window.get_open() != room.as_str() {
+                gate.set_code(room.as_str().into());
+                gate.set_name(name.as_str().into());
+                gate.set_letters(letters(name).into());
+                window.invoke_go_to_gate(GateStep::Mine);
+            }
+            return;
+        }
+        if self.keeps_out(window, &opens) {
+            return;
+        }
+        match opens {
+            Opens::Invite(to) => {
+                if let Some(room) = to.room {
+                    window.invoke_go(room.into(), SettingsPage::None);
+                    return;
+                }
+                gate.set_name(to.name.as_str().into());
+                gate.set_letters(letters(&to.name).into());
+                gate.set_by(to.by.unwrap_or_default().into());
+                window.invoke_go_to_gate(GateStep::Invite);
+            }
+            Opens::Door(door) => {
+                gate.set_name(door.name.as_str().into());
+                gate.set_letters(letters(&door.name).into());
+                self.at_the_door(window, door);
+            }
+        }
+    }
+
+    fn at_the_door(&self, window: &AppWindow, door: Door) {
+        let opens = Opens::Door(door);
+        if self.keeps_out(window, &opens) {
+            return;
+        }
+        let Opens::Door(door) = opens else { return };
+        let gate = Gate::get(window);
+        gate.set_failed("".into());
+        if let Some(room) = &door.room {
+            rooms::open_once_listed(window, room);
+            return;
+        }
+        gate.set_busy(false);
+        let step = match door.again {
+            _ if door.waiting => GateStep::Waiting,
+            Some(again) => {
+                gate.set_again(since::left_from_now(again).into());
+                GateStep::Later
+            }
+            None => GateStep::Door,
+        };
+        window.invoke_go_to_gate(step);
+    }
 }
 
 /// The API's no ends it here; anything else can be tried again.
@@ -658,7 +907,7 @@ pub mod tests {
     use super::*;
     use crate::{
         Invites, RoomSettings,
-        made_up::{self, Answer, Asked, until},
+        made_up::{self, Answer, Asked, pause, until},
         pictures::Pictures,
         room_settings::tests::{press, there},
         rooms::tests::{room, show},
@@ -1132,6 +1381,14 @@ pub mod tests {
             // Whoever waits for longer is first, whatever the room.
             until("both", || names() == ["Lia", "Leo"]).await;
             assert!(there(window, "Leo asks to join SOFA0000"));
+            // While a room takes nobody new, who waits at it can only be declined.
+            let shut = || -> Vec<bool> { window.get_home_asks().iter().map(|ask| ask.shut).collect() };
+            xove.now(|now| {
+                now.rooms[0].restriction = Some(crate::restricted::tests::kept("people", None, None));
+            });
+            until("only hers can be let in", || shut() == [false, true]).await;
+            xove.now(|now| now.rooms[0].restriction = None);
+            until("both again", || shut() == [false, false]).await;
 
             // Two presses are one answer, and nobody else moves.
             window.invoke_let_in("SOFA0000/LEO".into());
@@ -1267,6 +1524,7 @@ pub mod tests {
                 *now = std::mem::take(now).after(Event::RoomGone {
                     code: "GAMES000".into(),
                     banned: None,
+                    by_admin: false,
                 })
             });
             until("it's said", || xove.toast() == "You are no longer in GAMES000.").await;
@@ -1278,6 +1536,7 @@ pub mod tests {
                 *now = std::mem::take(now).after(Event::RoomGone {
                     code: "GAMES000".into(),
                     banned: None,
+                    by_admin: false,
                 })
             });
             until("I left it", || RoomSettings::get(window).get_leaving().is_empty()).await;
@@ -1323,6 +1582,7 @@ pub mod tests {
                     banned: Some(Banned {
                         reason: why.map(str::to_owned),
                     }),
+                    by_admin: false,
                 };
                 xove.now(|now| *now = std::mem::take(now).after(gone));
             };
@@ -1386,6 +1646,192 @@ pub mod tests {
             xove.told(role(owner, moderator));
             until("I know", || settings.get_handed_over().is_empty()).await;
             assert_eq!(xove.toast(), "");
+        };
+        made_up::run(test);
+    }
+
+    /// Run by `made_up`, with the window alive.
+    pub fn a_restricted_room_lets_nobody_in_and_never_says_why() {
+        static KEPT: AtomicBool = AtomicBool::new(true);
+        let now = Timestamp::now().as_second();
+        let soon = Timestamp::from_second(now + 3 * 86400).unwrap();
+        let door = move |kind: &str, name: &str| {
+            let kept = if KEPT.load(SeqCst) {
+                format!(r#"{{"kind":"{kind}","until":"{soon}","reason":"A stolen film"}}"#)
+            } else {
+                "null".into()
+            };
+            Answer::ok(format!(
+                r#"{{"name":"{name}","picture":null,"room":null,"waiting":false,"again":null,"restriction":{kept}}}"#
+            ))
+        };
+        let xove = Xove::new(vec![], move |what| match what {
+            "GET /api/doors/GAMES000" => door("people", "Games"),
+            "GET /api/doors/M0V1ES00" => door("closed", "Movies"),
+            "GET /api/doors/BAND0000" => door("sharing", "Band"),
+            _ => Answer::no(404),
+        });
+        let test = async move {
+            let window = &xove.window;
+            let gate = Gate::get(window);
+            xove.enter("GAMES000").await;
+            until("the card", || there(window, "Games isn't taking new people")).await;
+            assert!(gate.get_why().starts_with("Until "), "{}", gate.get_why());
+            assert!(!gate.get_why().contains("film"), "why is for its members");
+            assert!(!there(window, "Ask to join"));
+            press(window, "Back to Home").await;
+            until("Home", || gate.get_step() == GateStep::None).await;
+            xove.enter("M0V1ES00").await;
+            until("the card", || there(window, "Movies is closed")).await;
+            // It takes people again, and is looked at again.
+            KEPT.store(false, SeqCst);
+            window.set_in_use(false);
+            pause().await;
+            assert_eq!(gate.get_step(), GateStep::Restricted);
+            window.set_in_use(true);
+            until("its door", || gate.get_step() == GateStep::Door).await;
+            window.invoke_go_to_gate(GateStep::None);
+            until("Home", || gate.get_step() == GateStep::None).await;
+            // Only what's done in it is restricted.
+            KEPT.store(true, SeqCst);
+            xove.enter("BAND0000").await;
+            until("its door", || gate.get_step() == GateStep::Door).await;
+            // Restricted while its door showed.
+            gate.set_code("GAMES000".into());
+            press(window, "Ask to join").await;
+            until("the card", || gate.get_step() == GateStep::Restricted).await;
+        };
+        made_up::run(test);
+    }
+
+    /// Run by `made_up`, with the window alive.
+    pub fn what_an_admin_did_to_a_room_is_said_and_never_twice() {
+        use crate::restricted::tests::kept;
+        let xove = Xove::new(vec![room("SOFA0000"), room("GAMES000")], |what| match what {
+            "GET /api/rooms/MOVIES00/members" => Answer::ok(
+                r#"[{"code":"LEO","name":"Leo","picture":null,"role":"OWNER","since":"2026-10-01T10:00:00Z"}]"#,
+            ),
+            _ => Answer::no(404),
+        });
+        let test = async move {
+            let window = &xove.window;
+            let gate = Gate::get(window);
+            xove.now(|now| now.me = crate::room::tests::now("", &[]).me);
+            let says = async |what: Tell, says: &str| {
+                xove.told(what);
+                until(says, || xove.toast() == says).await;
+                crate::Toasts::get(window).invoke_dismiss();
+                until("no toast", || xove.toast().is_empty()).await;
+            };
+            let (room, name) = (Code::from("MOVIES00"), "Movies".to_owned());
+            let restricted = || Tell::Restricted {
+                room: room.clone(),
+                name: name.clone(),
+                restriction: kept("closed", None, Some("A film")),
+            };
+            let lifted = |kind| Tell::Lifted {
+                room: room.clone(),
+                name: name.clone(),
+                was: kept(kind, None, None),
+            };
+            let handed = |was, now| Tell::HandedOver {
+                room: room.clone(),
+                name: name.clone(),
+                was,
+                now,
+            };
+            says(restricted(), "A Xovê admin restricted Movies").await;
+            says(lifted("sharing"), "Movies can share again").await;
+            says(lifted("people"), "Movies takes new people again").await;
+            says(lifted("closed"), "Movies is open again").await;
+            let (owner, member) = (Role::Owner, Role::Member);
+            says(
+                handed(member, member),
+                "A Xovê admin made Leo the owner of Movies",
+            )
+            .await;
+            let gone = "A Xovê admin transferred Movies to Leo. You are now a member";
+            says(handed(owner, member), gone).await;
+            says(handed(member, owner), "A Xovê admin made you the owner of Movies").await;
+            // I did it from here, and was told so then.
+            let admin = Admin::get(window);
+            admin.set_by_me("MOVIES00".into());
+            xove.told(restricted());
+            until("I know", || admin.get_by_me().is_empty()).await;
+            assert_eq!(xove.toast(), "");
+
+            let deleted = |code: &str| {
+                let gone = Event::RoomGone {
+                    code: code.into(),
+                    banned: None,
+                    by_admin: true,
+                };
+                xove.now(|now| *now = std::mem::take(now).after(gone));
+            };
+            window.invoke_go("SOFA0000".into(), SettingsPage::None);
+            deleted("GAMES000");
+            until("it's said", || xove.toast() == "A Xovê admin deleted GAMES000").await;
+            assert_eq!(window.get_open(), "SOFA0000");
+            crate::Toasts::get(window).invoke_dismiss();
+            until("no toast", || xove.toast().is_empty()).await;
+            deleted("SOFA0000");
+            until("the card", || there(window, "SOFA0000 was deleted")).await;
+            assert!(there(window, "By a Xovê admin") && window.get_open().is_empty());
+            assert_eq!(xove.toast(), "", "the card says it");
+            press(window, "Back to Home").await;
+            until("Home", || gate.get_step() == GateStep::None).await;
+        };
+        made_up::run(test);
+    }
+
+    /// Run by `made_up`, with the window alive.
+    pub fn bans_from_while_xove_was_closed_are_said_one_at_a_time_and_once() {
+        static CUT: AtomicBool = AtomicBool::new(true);
+        let xove = Xove::new(vec![], |what| match what {
+            "PUT /api/me/bans/OLD00000/shown" if CUT.load(SeqCst) => Answer::no(503),
+            what if what.starts_with("PUT") => Answer::no(204),
+            _ => Answer::no(404),
+        });
+        let test = async move {
+            let window = &xove.window;
+            let gate = Gate::get(window);
+            let missed = |code: &str, name: &str, why: Option<&str>| {
+                Tell::BannedBefore(
+                    serde_json::from_value(serde_json::json!({
+                        "code": code, "room": { "name": name, "picture": null }, "reason": why,
+                    }))
+                    .unwrap(),
+                )
+            };
+            xove.now(|now| {
+                now.loaded = true;
+                now.me = crate::room::tests::now("", &[]).me;
+                for what in [
+                    missed("OLD00000", "Old", Some("Ads")),
+                    missed("GAMES000", "Games", None),
+                ] {
+                    *now = std::mem::take(now).after(Event::Tell(what));
+                }
+            });
+            until("the first", || there(window, "You are banned from Old")).await;
+            assert_eq!(gate.get_why(), "Reason: Ads");
+            let tried = || xove.changes.lock().unwrap().len();
+            until("it's told", || tried() == 1).await;
+            press(window, "Back to Home").await;
+            until("the second", || there(window, "You are banned from Games")).await;
+            until("it's told", || tried() == 2).await;
+            press(window, "Back to Home").await;
+            until("Home", || gate.get_step() == GateStep::None).await;
+            pause().await;
+            assert_eq!(gate.get_step(), GateStep::None, "and that's all");
+            // The first wasn't heard: it's told again once Xovê is back.
+            CUT.store(false, SeqCst);
+            xove.sent();
+            xove.now(|now| now.link = Link::Cut);
+            pause().await;
+            xove.now(|now| now.link = Link::Live);
+            until("again", || tried() == 1).await;
+            assert_eq!(xove.sent()[0].0, "PUT /api/me/bans/OLD00000/shown");
         };
         made_up::run(test);
     }
