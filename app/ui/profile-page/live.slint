@@ -83,7 +83,7 @@ component Shown inherits Rectangle {
                 color: Colours.page-quiet;
             }
             faces := HorizontalLayout {
-                x: arrow.x - self.width - Space.small * root.part;
+                x: arrow.x - self.width - PageSizes.live-before * root.part;
                 y: (parent.height - self.height) / 2;
                 width: self.preferred-width;
                 height: PageSizes.live-who * root.part;
@@ -104,7 +104,7 @@ component Shown inherits Rectangle {
                     }
                 }
                 if root.live.people > root.live.faces.length: Rectangle {
-                    width: more.preferred-width + (PageSizes.live-over + Space.tiny) * root.part;
+                    width: more.preferred-width + (PageSizes.live-over + PageSizes.live-rest) * root.part;
                     more := Words {
                         x: parent.width - self.width;
                         text: "+" + (root.live.people - root.live.faces.length);
@@ -114,7 +114,7 @@ component Shown inherits Rectangle {
                 }
             }
             arrow := Icon {
-                x: parent.width - self.width - Space.snug * root.part;
+                x: parent.width - self.width - PageSizes.live-end * root.part;
                 shape: Icons.chevron-right;
                 size: PageSizes.live-icon * root.part;
                 color: Colours.page-quiet;
@@ -143,7 +143,7 @@ export component PageLiveSign inherits Rectangle {
     }
     sign := LiveSign {
         x: Math.round(-root.past / 1phx) * 1phx;
-        y: Math.round(((parent.height - self.height) / 2 + PageSizes.live-lower * root.part) / 1phx) * 1phx;
+        y: Math.round(((parent.height - self.height) / 2 + (PageSizes.live-lower + (root.part - 1) * PageSizes.live-lower-still) * root.part) / 1phx) * 1phx;
         strikes: ProfilePage.whole;
         takes: Motion.strikes-here;
         size: PageSizes.live-sign;
@@ -201,8 +201,11 @@ export component PageLiveSign inherits Rectangle {
                     height: self.width / 2;
                     viewbox-width: 18;
                     viewbox-height: 9;
-                    commands: "M0 9L7.6 1.4Q9 0 10.4 1.4L18 9Z";
-                    fill: Colours.raised;
+                    // Open at its foot, where the card's own edge goes on.
+                    commands: "M0 9L7.6 1.4Q9 0 10.4 1.4L18 9";
+                    fill: Colours.page-field;
+                    stroke: Colours.float-line;
+                    stroke-width: Sizes.line;
                 }
             }
         }

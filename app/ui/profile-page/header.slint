@@ -202,6 +202,8 @@ export component PageHeader inherits Rectangle {
             press := Press { off: root.off; corner: parent.border-radius; done => { ProfilePage.change-picture(); } }
         }
         if root.on-picture: Crop {
+            // Until mine is there to be placed, it's seen as it was.
+            visible: PictureEditor.photo.width > 0 || !PictureEditor.busy || ProfilePage.new-picture.width == 0;
             width: root.face;
             name: PictureEditor.photo.width > 0 ? @tr("Your picture") : @tr("Choose a picture");
             initials: ProfilePage.initials;
@@ -241,6 +243,8 @@ export component PageHeader inherits Rectangle {
         private property <length> name-y: self.code-y - (PageSizes.name + root.way * PageSizes.name-field-under) * root.part - name-says.height;
 
         name-row := Rectangle {
+            // LIVE's card goes over the lines under it.
+            z: 1;
             x: 0;
             y: parent.name-y;
             height: PageSizes.name * root.part;

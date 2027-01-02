@@ -794,6 +794,7 @@ export component AppWindow inherits Window {
     no-picture := Image { visible: false; }
     ChatDelete { x: 0; y: 0; width: 100%; height: 100%; }
     about-rooms := RoomDialogs {
+        leaves: root.in-person ? ButtonKind.main : ButtonKind.bad;
         x: 0;
         y: 0;
         width: 100%;
@@ -865,6 +866,7 @@ export component AppWindow inherits Window {
             : ProfilePage.asks-answers == 0 ? @tr("This can't be undone.")
             : ProfilePage.asks-answers == 1 ? @tr("Its reply goes too. This can't be undone.")
             : @tr("Its replies go too. This can't be undone.");
+        kind: root.forget == 3 ? ButtonKind.main : ButtonKind.bad;
         action: root.forget == 1 ? @tr("Delete") : root.forget == 2 ? @tr("Remove") : @tr("Discard");
         confirmed => {
             if root.forget == 1 {

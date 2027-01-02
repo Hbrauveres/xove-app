@@ -42,9 +42,9 @@ component Gone inherits Rectangle {
     callback back();
     CalmAroundPerson {
         private property <length> across: root.absolute-position.x + root.width / 2;
-        private property <length> down: root.absolute-position.y + (root.height + (PageSizes.says-over - PageSizes.says-under) * App.part) / 2;
+        private property <length> down: root.absolute-position.y + (root.height + (PageSizes.says-over - PageSizes.lost-under) * App.part) / 2;
         private property <length> wide: max(PageSizes.lost-calm-least * App.part, says.preferred-width / 2 - PageSizes.lost-calm-in * App.part);
-        private property <length> tall: (says.preferred-height - (PageSizes.says-over + PageSizes.says-under) * App.part) / 2 - PageSizes.lost-calm-down * App.part;
+        private property <length> tall: (says.preferred-height - (PageSizes.says-over + PageSizes.lost-under) * App.part) / 2 - PageSizes.lost-calm-down * App.part;
         at: {
             on: true,
             left: self.across - self.wide,
@@ -57,7 +57,7 @@ component Gone inherits Rectangle {
     says := VerticalLayout {
         alignment: center;
         padding-top: PageSizes.says-over * App.part;
-        padding-bottom: PageSizes.says-under * App.part;
+        padding-bottom: PageSizes.lost-under * App.part;
         spacing: PageSizes.says-gap * App.part;
         HorizontalLayout {
             alignment: center;
@@ -73,7 +73,7 @@ component Gone inherits Rectangle {
         Rectangle {
             height: PageSizes.lost-title * App.part;
             title := Words {
-                y: PageSizes.header-foot * App.part;
+                y: (PageSizes.header-foot - Space.hair) * App.part;
                 height: PageSizes.lost-line * App.part;
                 text: @tr("Profile not found");
                 style: Type.sized(Type.page-gone, App.part);
@@ -157,7 +157,7 @@ export component PersonPage inherits Rectangle {
             y: root.head + root.gap;
             width: root.left-wide;
             height: root.tall;
-            PageSays { line: ProfilePage.slow ? @tr("Loading") : ""; }
+            PageSays { y: PageSizes.loading-lower * root.part; line: ProfilePage.slow ? @tr("Loading") : ""; }
         }
 
         if root.here: FadesIn {
@@ -197,6 +197,7 @@ export component PersonPage inherits Rectangle {
                 changing := EditAccounts {
                     visible: root.way > 0;
                     opacity: root.way;
+                    comes: root.way < 1;
                     off: !root.edits;
                 }
             }

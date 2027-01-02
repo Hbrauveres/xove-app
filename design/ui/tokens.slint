@@ -1123,6 +1123,12 @@ export global PageSizes {
     out property <length> says-over: 20px;
     out property <length> says-under: 34px;
     out property <length> says-gap: 5px;
+    // Over the button, after only a title and after a line too.
+    out property <length> says-button-over: 12px;
+    out property <length> says-button-under-line: 15px;
+    out property <length> says-button-foot: 3px;
+    // By how much "Loading" is lower than what a panel says.
+    out property <length> loading-lower: 8px;
     // A line of it, in the size of its letters.
     out property <float> says-tall: 1.4;
     out property <length> pen: 38px;
@@ -1171,7 +1177,9 @@ export global PageSizes {
     out property <length> name-arrow-mark: 17px;
     out property <length> name-lower: 2.5px;
     // LIVE's frame is level with the name's capital, and a little further from it with no arrow between them.
-    out property <length> live-lower: 1.1px;
+    out property <length> live-lower: 0.6px;
+    // The letters go to whole pixels: bigger, they are this much lower for each part that they grow.
+    out property <length> live-lower-still: 3.5px;
     out property <length> live-apart: 3px;
     out property <length> over-field-corner: 11px;
     out property <length> over-field-side: 10px;
@@ -1227,7 +1235,10 @@ export global PageSizes {
     out property <length> live-who: 22px;
     out property <length> live-over: 6px;
     out property <length> live-middle: 60px;
-    out property <length> live-under: 1px;
+    out property <length> live-under: -2.3px;
+    out property <length> live-end: 10px;
+    out property <length> live-before: 8.5px;
+    out property <length> live-rest: 5px;
     out property <length> live-away: 12px;
     out property <length> live-arrow: 18px;
 
@@ -1301,8 +1312,11 @@ export global PageSizes {
     out property <length> box-under: 12px;
     out property <length> box-side: 14px;
     out property <length> box-in: 3px;
+    out property <length> box-lower: 1.5px;
+    out property <length> answer-over: 1.5px;
+    out property <length> answer-under: 11px;
     out property <length> box-least: 39px;
-    out property <length> box-most: 111px;
+    out property <length> box-most: 101px;
     out property <int> letters-said: 50;
     out property <length> smile: 30px;
     out property <length> smile-before: 5px;
@@ -1319,8 +1333,9 @@ export global PageSizes {
     out property <length> tool-shadow: 48px;
     out property <length> tool-left: 146px;
     out property <length> tool-top: 54px;
-    out property <length> tool-head: 54px;
+    out property <length> tool-head: 51.5px;
     out property <length> tool-head-tabs: 52px;
+    out property <length> tool-note-under: 7.5px;
     out property <length> tool-title: 22px;
     out property <length> tool-tab: 36px;
     out property <length> tool-tab-gap: 20px;
@@ -1343,7 +1358,8 @@ export global PageSizes {
     out property <length> lost: 132px;
     out property <duration> lost-for: 3.7s;
     out property <float> lost-seconds: self.lost-for / 1s;
-    out property <length> lost-title: 51px;
+    out property <length> lost-title: 50px;
+    out property <length> lost-under: 44px;
     out property <length> lost-line: 34px;
     // The dark behind it is round, as the empty stage's: how far inside what's said the calm is, never narrower than
     // this to each side, and how far from there the cloth is whole again.

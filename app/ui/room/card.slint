@@ -263,7 +263,8 @@ component Card inherits Rectangle {
                         width: (Sizes.live-sign-width - 1.5 * Sizes.live-sign-light) * root.part;
                         LiveSign {
                             x: Math.round(-Sizes.live-sign-light / 2 * root.part / 1phx) * 1phx;
-                            y: Math.round((parent.height - self.height) / 2 / 1phx) * 1phx;
+                            // Level with the name's capital, whose middle is under the line's.
+                            y: (Math.round((parent.height - self.height) / 2 / 1phx) + Math.round(RoomSizes.card-live-lower * root.part / 1phx)) * 1phx;
                         }
                     }
                 }

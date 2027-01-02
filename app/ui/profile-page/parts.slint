@@ -120,13 +120,12 @@ export component PageSays inherits Rectangle {
             padding-left: PageSizes.says-side * App.part;
             padding-right: self.padding-left;
             padding-bottom: PageSizes.says-under * App.part;
-            spacing: PageSizes.says-gap * App.part;
             if root.title != "": SaysLine { text: root.title; style: Type.sized(Type.button-big, App.part); color: Colours.text; }
             if root.line != "": SaysLine { text: root.line; style: Type.sized(Type.text, App.part); color: Colours.text-mid; }
             if root.action != "": Rectangle {
-                height: button.height + 2 * PageSizes.says-gap * App.part;
+                height: button.height + ((root.line == "" ? PageSizes.says-button-over : PageSizes.says-button-under-line) + PageSizes.says-button-foot) * App.part;
                 button := PageButton {
-                    y: parent.height - self.height;
+                    y: parent.height - self.height - PageSizes.says-button-foot * App.part;
                     text: root.action;
                     off: root.trying;
                     clicked => { root.clicked(); }

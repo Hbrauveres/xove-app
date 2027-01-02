@@ -230,6 +230,7 @@ component Box inherits Rectangle {
             long: true;
             top: PageSizes.box-in * root.part;
             side: PageSizes.box-side * root.part;
+            lift: -PageSizes.box-lower * root.part;
             style: Type.sized(Type.page-comment, root.part);
             border-width: 0px;
             background: Colours.none;
@@ -450,11 +451,13 @@ export component PageComments inherits PagePanel {
                 changed whose => { page.content-y = 0; }
                 content-width: self.width;
                 content-height: max(self.height, rows.preferred-height);
-                changed content-y => {
+                function reads() {
                     if page.content-height + page.content-y - page.height < PageSizes.comments-near * root.part {
                         ProfilePage.near-the-end();
                     }
                 }
+                changed content-y => { self.reads(); }
+                changed content-height => { self.reads(); }
                 rows := VerticalLayout {
                     x: Space.snug * root.part + Sizes.line;
                     y: 0;
@@ -475,6 +478,8 @@ export component PageComments inherits PagePanel {
                         private property <bool> answered: comment.last && ProfilePage.answers == comment.of;
                         private property <length> tall: self.shown * self.stays * (row.height + self.around);
                         height: self.tall + under.height;
+                        // While it comes or goes the next one covers what's left of it, instead of both being seen at once.
+                        clip: self.shown * self.stays < 1;
                         visible: self.sight + self.height > -Space.page * root.part && self.sight < page.height + Space.page * root.part;
                         row := CommentRow {
                             x: comment.under ? PageSizes.answer-left * root.part : 0px;
@@ -492,8 +497,8 @@ export component PageComments inherits PagePanel {
                             answers: true;
                             before: PageSizes.answer-box-left * root.part;
                             after: PageSizes.face-beside * root.part;
-                            over: Space.tiny * root.part;
-                            under: Space.snug * root.part;
+                            over: PageSizes.answer-over * root.part;
+                            under: PageSizes.answer-under * root.part;
                             emojis-open: root.picks;
                             emojis(x, top, foot) => { root.picks-at(x, top, foot); }
                             private property <int> now: root.picks-now;

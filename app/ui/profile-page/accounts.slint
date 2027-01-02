@@ -325,6 +325,8 @@ component EditRow inherits Rectangle {
     drop-shadow-blur: PageSizes.taken-shadow * root.part;
     drop-shadow-offset-y: Space.snug * root.part;
     clip: root.opened > 0 && root.opened < 1;
+    // Lifted, nothing of what it goes over is seen through it.
+    if root.taken: Rectangle { border-radius: root.border-radius; background: Colours.panel; Rectangle { border-radius: parent.border-radius; background: root.background; } }
     over := TouchArea { }
     head := Rectangle {
         y: 0;
@@ -419,6 +421,8 @@ component EditRow inherits Rectangle {
 
 export component EditAccounts inherits Rectangle {
     in property <bool> off;
+    // The page is still on its way to this.
+    in property <bool> comes;
     private property <float> part: App.part;
     private property <length> step: (PageSizes.edit-row + PageSizes.account-gap) * root.part;
     private property <int> taken: -1;
@@ -504,17 +508,23 @@ export component EditAccounts inherits Rectangle {
                 border-radius: PageSizes.account-corner * root.part;
                 background: Colours.page-row-open.with-alpha(self.opened * Colours.page-row-open.alpha / 255);
                 clip: self.opened < 1;
+                changed height => {
+                    // What opens comes into sight as it does.
+                    if self.adding && root.opened == -2 {
+                        list.brings(self.absolute-position.y, self.height, 1);
+                    }
+                }
                 AddsAccount {
                     y: 0;
                     visible: last.opened < 1;
-                    opacity: (1 - last.opened) * (self.off ? Sizes.off : 1);
+                    opacity: max(0, 1 - 3 * last.opened) * (self.off ? Sizes.off : 1);
                     off: root.off || last.adding || ProfilePage.saving || ProfilePage.new-accounts.length >= ProfilePage.most-accounts;
                     clicked => { root.adds(); }
                 }
                 added := VerticalLayout {
                     y: 0;
                     height: self.preferred-height;
-                    opacity: last.opened;
+                    opacity: clamp(1.5 * last.opened - 0.5, 0, 1);
                     if last.adding || last.opened > 0: AccountForm { width: last.width; adds: true; }
                 }
             }
@@ -524,7 +534,7 @@ export component EditAccounts inherits Rectangle {
         x: parent.width - self.width - PageSizes.bar-side * root.part;
         y: 0;
         height: parent.height - Space.snug * root.part;
-        sees: min(1, list.height / max(1px, list.whole));
+        sees: root.comes ? 1 : min(1, list.height / max(1px, list.whole));
         at: list.gone-past / max(1px, list.whole - list.height);
         asks(at) => { list.go(at * (list.whole - list.height) - list.gone-past); }
         wheel(by) => { list.go(-by); }
