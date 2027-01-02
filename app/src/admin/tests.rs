@@ -127,7 +127,52 @@ pub fn an_admin_acts_on_a_whole_room_and_a_no_is_said() {
         admin.invoke_confirm();
         until("nobody", || toast() == "No one else was in Sofá").await;
         dismiss();
+        until("it's closed", || !admin.get_asks()).await;
         sent();
+
+        // While it's asked, it's about as many as there are now. With none left there's nothing to ask.
+        let now_has = |people: u32, streams: u32| {
+            let now = format!(r#""people":{people},"streams":{streams}"#);
+            let sofa = SOFA.replace(r#""people":7,"streams":4"#, &now);
+            *list.lock().unwrap() = format!("[{sofa},{ALONE}]");
+            admin.invoke_read();
+        };
+        for (asks, one_left, less, none, says) in [
+            (
+                AdminAsks::Stop,
+                "Stop stream",
+                (7, 1),
+                (7, 0),
+                "No streams are live in Sofá any more",
+            ),
+            (
+                AdminAsks::Disconnect,
+                "Disconnect 1 person",
+                (1, 0),
+                (0, 0),
+                "No one is in Sofá any more",
+            ),
+        ] {
+            admin.invoke_ask(asks, row(0));
+            until("the question", || admin.get_asks()).await;
+            now_has(less.0, less.1);
+            until("one is left", || there(&window, one_left)).await;
+            let closes = admin.get_closes();
+            now_has(none.0, none.1);
+            until("it says so", || toast() == says).await;
+            dismiss();
+            assert_eq!(admin.get_closes(), closes + 1);
+            until("it's closed", || !admin.get_asks()).await;
+            // Once: nobody is asked any more.
+            let before = reads.load(SeqCst);
+            admin.invoke_read();
+            until("read again", || reads.load(SeqCst) > before).await;
+            pause().await;
+            assert_ne!(toast(), says);
+            now_has(7, 4);
+            until("as it was", || row(0).streams == 4).await;
+        }
+        assert_eq!(sent(), [], "nothing was done to it");
 
         // A change starts as the restriction is, and its end is counted from now.
         admin.invoke_ask(AdminAsks::Restrict, row(1));
@@ -369,6 +414,74 @@ fn why_a_room_is_restricted_is_said_over_it() {
 }
 
 #[test]
+fn a_long_reason_goes_on_more_lines_and_leaves_the_name_over_it_in_sight() {
+    let window = page();
+    for (width, height) in [(1280.0, 720.0), (1920.0, 1080.0)] {
+        window.window().set_size(slint::LogicalSize::new(width, height));
+        settle();
+        let mut sizes = Vec::new();
+        for name in ["admin-hint", "admin-long"] {
+            opens(&window, name);
+            settle();
+            settle();
+            let hint = ElementQuery::from_root(&window)
+                .match_inherits("HintView")
+                .find_first();
+            let hint = hint.unwrap();
+            let (at, size) = (hint.absolute_position(), hint.size());
+            assert!(hint.computed_opacity() > 0.9 && at.x >= 0.0 && at.x + size.width <= width);
+            sizes.push(size);
+            if name == "admin-hint" {
+                // "No new people", of the row above, which is in the middle of its own with a line under it.
+                let rows = ElementQuery::from_root(&window)
+                    .match_inherits("RoomsTable")
+                    .match_descendants()
+                    .match_inherits("ListRow")
+                    .find_all();
+                let above = &rows[3];
+                let middle = above.absolute_position().y + above.size().height / 2.0;
+                assert!(at.y >= middle, "{} {middle}", at.y);
+                let below = rows[4].absolute_position().y + rows[4].size().height / 2.0;
+                assert!(at.y + size.height < below);
+            }
+        }
+        let [short, long] = sizes[..] else { unreachable!() };
+        assert!(long.height > 2.0 * short.height, "{long:?}");
+        let most = 272.0 * crate::App::get(&window).get_part();
+        assert!(short.width < most && (long.width - most).abs() < 1.0, "{long:?}");
+    }
+}
+
+#[test]
+fn a_menu_and_a_question_are_never_open_together() {
+    let window = page();
+    let admin = Admin::get(&window);
+    let floating = || {
+        let open = crate::Floating::get(&window);
+        (open.get_menu_open(), open.get_dialog_open())
+    };
+    let sofa = admin.get_rooms().row_data(0).unwrap();
+    menu(&window, "Sofá");
+    assert_eq!(floating(), (true, false));
+    admin.invoke_ask(AdminAsks::Stop, sofa.clone());
+    settle();
+    assert_eq!(floating(), (false, true));
+    // What's behind it can't open one over it, whoever asks.
+    menu(&window, "Racing");
+    assert_eq!(floating(), (false, true));
+    assert!(there(&window, "Stop every stream in Sofá?"));
+    // Another question takes its place.
+    admin.invoke_ask(AdminAsks::Disconnect, sofa);
+    settle();
+    assert!(
+        there(&window, "Disconnect everyone from Sofá?") && !there(&window, "Stop every stream in Sofá?")
+    );
+    window.invoke_close_every_room();
+    settle();
+    assert_eq!(floating(), (false, false));
+}
+
+#[test]
 fn a_day_of_another_year_is_short() {
     for (day, says) in [
         ("September 20, 2025", "Sep 20, 2025"),
@@ -443,10 +556,9 @@ pub fn opens(window: &AppWindow, name: &str) {
         let long = "Maximiliana Aparecida dos Santos";
         let mut one = row(3);
         (one.name, one.owner, one.created) = (long.into(), long.into(), "Sep 20, 2025".into());
-        one.reason = "Streams of a paid channel, after two warnings. "
-            .repeat(4)
-            .trim()
-            .into();
+        // As long as one may be.
+        let reason = "Streams of a paid channel, after two warnings. ".repeat(5);
+        one.reason = reason.chars().take(199).chain(['.']).collect::<String>().into();
         admin.get_rooms().set_row_data(3, one);
     }
     match name {

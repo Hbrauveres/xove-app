@@ -3,7 +3,7 @@ import { NotRead } from "invites.slint";
 import { Page, SideFrame } from "room-settings.slint";
 import { HowLong, Reason } from "room/how-long.slint";
 import { RoomSizes } from "room/watching.slint";
-import { App, ButtonKind, Choice, Colours, Dialog, Entry, Face, Field, Hint, IconButton, Icons, ListRow, ListRows, Loading, LongName, Motion, Pill, PopMenu, Press, RoomTile, Sizes, Space, Type, Words, WrappedWords } from "@design";
+import { App, ButtonKind, Choice, Colours, Dialog, Entry, Face, Field, Floating, Hint, IconButton, Icons, ListRow, ListRows, Loading, LongName, Motion, Pill, PopMenu, Press, RoomTile, Sizes, Space, Type, Words, WrappedWords } from "@design";
 
 export struct AnyRoom {
     code: string,
@@ -45,6 +45,8 @@ export global Admin {
     in-out property <AnyRoom> room;
     in-out property <AdminAsks> what;
     in-out property <int> asked;
+    // One of its dialogs is open.
+    in-out property <bool> asks;
     // Goes up when it's done, or I may no longer.
     in property <int> closes;
     in-out property <bool> busy;
@@ -155,11 +157,13 @@ component RoomsTable inherits VerticalLayout {
                 Rectangle {
                     width: root.restricted;
                     if one.restriction != "": VerticalLayout {
-                        alignment: center;
+                        y: (parent.height - self.height) / 2;
+                        height: self.preferred-height;
                         HorizontalLayout { alignment: start; Words { text: one.restriction; style: Type.sized(Type.field-strong, App.part); } }
                         HorizontalLayout { alignment: start; Words { text: one.until; style: Type.sized(Type.small, App.part); color: Colours.text-muted; } }
+                        // Close over the words: the row above has its own.
+                        Rectangle { height: 0px; Hint { y: -parent.y; height: parent.y; name: one.reason; near: over.has-hover; } }
                     }
-                    if one.restriction != "": Hint { name: one.reason; near: over.has-hover; }
                     over := TouchArea { enabled: one.restriction != ""; }
                 }
                 Cell { width: Sizes.any-room-created * App.part; text: one.created; }
@@ -171,7 +175,8 @@ component RoomsTable inherits VerticalLayout {
                         icon: Icons.more-small;
                         on: menu.is-open;
                         off: one.leaves || Admin.busy-with == one.code;
-                        clicked => { menu.open(); }
+                        // What's behind a dialog can still be asked to act by a program that reads the screen.
+                        clicked => { if !Floating.dialog-open { menu.open(); } }
                         private property <Entry> stop: { id: "stop", text: @tr("Stop every stream"), icon: Icons.stop };
                         private property <Entry> disconnect: { id: "disconnect", text: @tr("Disconnect everyone"), icon: Icons.sign-out };
                         private property <Entry> restrict: { id: "restrict", text: one.restriction == "" ? @tr("Restrict room") : @tr("Change the restriction"), icon: Icons.block, line: one.streams > 0 || one.people > 0 };
@@ -275,6 +280,8 @@ export component AdminDialogs inherits Rectangle {
             restrict.open();
         }
     }
+    private property <bool> asks: stop.is-open || disconnect.is-open || restrict.is-open || transfer.is-open || delete.is-open;
+    changed asks => { Admin.asks = root.asks; }
     private property <int> closes: Admin.closes;
     changed closes => { root.close-all(); }
     public function close-all() {

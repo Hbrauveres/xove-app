@@ -275,7 +275,31 @@ impl Desk {
                 ..asked
             });
             screen.set_closes(screen.get_closes() + 1);
+        } else if let Some(room) = rooms.iter().find(|room| room.code == asked.code.as_str())
+            && screen.get_asks()
+            && !screen.get_busy()
+        {
+            self.follows(&screen, room, asked);
         }
+    }
+
+    /// What's asked about a room is about as many as there are now. With none left there's nothing to ask.
+    fn follows(&self, screen: &Admin, room: &AnyRoom, asked: Row) {
+        let nothing = match screen.get_what() {
+            AdminAsks::Stop if room.streams == 0 => format!("No streams are live in {} any more", room.name),
+            AdminAsks::Disconnect if room.people == 0 => format!("No one is in {} any more", room.name),
+            _ => {
+                let (people, streams) = (room.people as i32, room.streams as i32);
+                screen.set_room(Row {
+                    people,
+                    streams,
+                    ..asked
+                });
+                return;
+            }
+        };
+        screen.set_closes(screen.get_closes() + 1);
+        self.0.toasts.note(nothing);
     }
 
     fn row(&self, room: &AnyRoom) -> Row {
