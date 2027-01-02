@@ -2,7 +2,7 @@
 //!
 //! It's apart from [`crate::now::Now`], so a message redraws nothing but the chat. No words of a message are ever in an
 //! error, a log or what a crash writes down: [`Words`] doesn't print them.
-use crate::{api::Problem, live::Server, now::Me, room::Code, typing::LASTS};
+use crate::{api::Problem, live::Server, now::Me, room::Code, since, typing::LASTS};
 use jiff::Timestamp;
 use serde::Deserialize;
 use std::{collections::VecDeque, fmt};
@@ -516,9 +516,7 @@ pub(crate) type Touching = (Who, Touch, oneshot::Sender<Result<(), String>>);
 impl Message {
     /// When it was sent, such as "09:05", on a clock that's so many seconds ahead of UTC. One on its way is from now.
     pub fn clock(&self, ahead: i64) -> String {
-        let at = self.at.unwrap_or_else(Timestamp::now).as_second() + ahead;
-        let minutes = at.div_euclid(60).rem_euclid(24 * 60);
-        format!("{:02}:{:02}", minutes / 60, minutes % 60)
+        since::clock(self.at.unwrap_or_else(Timestamp::now), ahead)
     }
 
     /// What everyone gave it, with mine as I last pressed it.

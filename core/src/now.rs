@@ -2,6 +2,7 @@
 use crate::{
     event::{Event, Tell},
     press::Stay,
+    profile::Profile,
     room::{Change, Code, Room, if_known},
     rooms::MyRoom,
 };
@@ -402,6 +403,13 @@ impl Now {
     pub fn with_banner(&mut self, whose: &Code, banner: Banner) {
         if let Some(me) = self.me.as_mut().filter(|me| me.code == *whose) {
             me.banner = banner;
+        }
+    }
+
+    /// The same, for everything that's saved at once.
+    pub fn with_profile(&mut self, whose: &Code, mine: Profile) {
+        if let Some(me) = self.me.as_mut().filter(|me| me.code == *whose) {
+            (me.name, me.picture, me.banner) = (mine.name, mine.picture, mine.banner);
         }
     }
 
