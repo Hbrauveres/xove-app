@@ -47,7 +47,7 @@ const TALK: [(&str, &str, &str); 11] = [
     ("BIA", "21:12", "me too"),
 ];
 
-async fn wait(millis: u64) {
+pub async fn wait(millis: u64) {
     let (tell, told) = tokio::sync::oneshot::channel();
     Timer::single_shot(Duration::from_millis(millis), move || {
         let _ = tell.send(());
@@ -73,7 +73,7 @@ fn says(number: usize, who: &str, hour: &str, text: &str, answers: Option<usize>
     sent(&format!("B{number}"), who, text, all)
 }
 
-fn talks() -> Vec<News> {
+pub fn talks() -> Vec<News> {
     let mut all: Vec<_> = TALK
         .iter()
         .enumerate()
@@ -124,9 +124,14 @@ fn many() -> Vec<News> {
     words.chain(reactions).collect()
 }
 
-struct Stage {
-    window: AppWindow,
+pub struct Stage {
+    pub window: AppWindow,
     desk: Desk,
+    pub inside: crate::room::Inside,
+    pub work: Handle,
+    pub api: Api,
+    pub now: watch::Sender<Now>,
+    pub toasts: ToastLine,
     chat: watch::Sender<Chat>,
     made: Rc<RefCell<Vec<(Instant, Duration)>>>,
     folder: PathBuf,
@@ -141,7 +146,7 @@ impl Stage {
         });
     }
 
-    fn begins(&self, all: Vec<News>) {
+    pub fn begins(&self, all: Vec<News>) {
         for room in [None, Some("SOFA".into())] {
             self.chat.send_modify(|chat| {
                 chat.is_in(room.as_ref());
@@ -153,14 +158,14 @@ impl Stage {
         Shown::get(&self.window).invoke_comes();
     }
 
-    fn point(&self, what: &str) {
+    pub fn point(&self, what: &str) {
         let [x, y, wide, tall] = place(&self.window, what);
         let position = LogicalPosition::new(x + wide / 2.0, y + tall / 2.0);
         let window = self.window.window();
         window.dispatch_event(WindowEvent::PointerMoved { position });
     }
 
-    fn save(&self, name: &str) {
+    pub fn save(&self, name: &str) {
         let picture = self.window.window().take_snapshot().unwrap();
         image::RgbaImage::from_raw(picture.width(), picture.height(), picture.as_bytes().to_vec())
             .unwrap()
@@ -184,7 +189,7 @@ impl Stage {
 }
 
 /// A window with the chat, and streams on its stage.
-fn stage(made_by: impl AsyncFnOnce(Stage) + 'static) {
+pub fn stage(made_by: impl AsyncFnOnce(Stage) + 'static) {
     let folder = PathBuf::from(crate::setting("XOVE_PICTURES").expect("XOVE_PICTURES"));
     let faces = PathBuf::from(crate::setting("XOVE_FACES").expect("XOVE_FACES"));
     let mut events = slint::winit_030::winit::event_loop::EventLoop::with_user_event();
@@ -224,6 +229,9 @@ fn stage(made_by: impl AsyncFnOnce(Stage) + 'static) {
     crate::rooms::names(&window);
     let work = tokio::runtime::Runtime::new().unwrap();
     let (api, _) = made_up::api(move |what| {
+        if let Some(known) = crate::moderate::drawn::known(what) {
+            return made_up::Answer::ok(known);
+        }
         let face = what.strip_prefix("GET /api/made-up/").map(str::to_lowercase);
         let face = face.and_then(|who| std::fs::read(faces.join(format!("face-{who}.webp"))).ok());
         face.map_or_else(|| made_up::Answer::no(404), made_up::Answer::ok)
@@ -265,7 +273,7 @@ fn stage(made_by: impl AsyncFnOnce(Stage) + 'static) {
     })
     .unwrap();
     slint::spawn_local(async move {
-        let _kept = (work, background);
+        let (handle, _kept) = (work.handle().clone(), (work, background));
         wait(500).await;
         for which in ["BIA screen", "LEO camera", "RAFA screen"] {
             coloured(&feeds, &super::super::which(which).unwrap());
@@ -276,6 +284,11 @@ fn stage(made_by: impl AsyncFnOnce(Stage) + 'static) {
         made_by(Stage {
             window,
             desk,
+            inside,
+            work: handle,
+            api,
+            now: tells_now,
+            toasts,
             chat,
             made,
             folder,
@@ -343,7 +356,7 @@ fn signing_toasts(window: &AppWindow) -> ToastLine {
     crate::signing::toasts(window)
 }
 
-fn sized(window: &AppWindow, wide: f32, tall: f32) {
+pub fn sized(window: &AppWindow, wide: f32, tall: f32) {
     let pixels = |side: f32| (side * window.window().scale_factor()) as u32;
     window
         .window()

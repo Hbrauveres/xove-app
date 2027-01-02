@@ -166,6 +166,9 @@ export global Colours {
     out property <color> veil-pointed: #ffffff14;
     // The menu of the icon in Windows' tray. It stands over other programs, so its edge and its lines are lighter.
     out property <color> tray-edge: #3a3a40;
+    // The chosen part of a choice as wide as its place, and what's under it.
+    out property <color> choice-chosen: #3a3a40;
+    out property <color> choice-ground: #111113;
     out property <color> tray-line: #34343a;
     out property <color> tray-icon: #c3c1c8;
     out property <color> tray-words: #a3a1a9;
@@ -920,6 +923,14 @@ export global Sizes {
     out property <length> member-role: 200px;
     out property <length> member-joined: 130px;
     out property <length> member-remove: 90px;
+    // Who is timed out or banned: until or since when, who did it and what ends it. The reason has this much of the
+    // person's width.
+    out property <length> sanction-head: 34px;
+    out property <length> sanction-when: 132px;
+    out property <length> sanction-by: 74px;
+    out property <length> sanction-end: 124px;
+    out property <float> sanction-reason: 1.35;
+    out property <length> sanction-apart: 34px;
     // A room's picture: where it's placed, and the small one that opens that.
     out property <length> room-placed: 220px;
     out property <length> room-tile: 72px;

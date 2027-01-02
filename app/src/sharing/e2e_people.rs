@@ -569,6 +569,26 @@ fn shares_again(motion: MotionPreference) {
 }
 
 #[test]
+fn an_open_picker_closes_when_i_am_timed_out_and_nothing_can_be_shared() {
+    let there = There::new();
+    let sharing = Sharing::get(&there.window);
+    sharing.invoke_choose();
+    settle();
+    there.lists(2);
+    assert!(there.says("What to share"));
+    sharing.set_timed_out("Timed out until 22:13".into());
+    settle();
+    assert!(!there.says("What to share"));
+    assert!(sharing.get_off() && sharing.get_why() == "Timed out until 22:13");
+    sharing.set_timed_out("".into());
+    settle();
+    assert!(
+        !sharing.get_off() && !there.says("What to share"),
+        "nothing comes back by itself"
+    );
+}
+
+#[test]
 fn that_my_share_ended_waits_out_a_cut_and_goes_with_an_answer() {
     let there = There::new();
     let sharing = Sharing::get(&there.window);
