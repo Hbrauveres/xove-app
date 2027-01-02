@@ -15,14 +15,14 @@ component Listed inherits Rectangle {
     // Nothing is in it yet but the way to the first: its edge is in dashes.
     in property <bool> empty;
     in property <length> whole;
-    out property <length> natural: max(PageSizes.list-least * App.part, PageSizes.list-head * App.part + root.whole + 2 * Sizes.line);
+    out property <length> natural: max(PageSizes.list-least * App.part, PageSizes.list-head * App.part + root.whole + Sizes.line);
     accessible-role: groupbox;
     accessible-label: root.name;
     PagePanel { visible: !root.empty; }
     if root.empty: Dashes { corner: PageSizes.corner * App.part; ink: Colours.float-line; }
     PageTitle {
-        x: PageSizes.header-side * App.part;
-        y: PageSizes.header-side * App.part;
+        x: PageSizes.header-side * App.part + Sizes.line;
+        y: PageSizes.header-side * App.part + Sizes.line;
         height: PageSizes.list-title * App.part;
         text: root.name;
     }
@@ -193,7 +193,7 @@ export component PersonPage inherits Rectangle {
                 changing := EditAccounts {
                     visible: root.way > 0;
                     opacity: root.way;
-                    off: !root.edits || root.tools;
+                    off: !root.edits;
                 }
             }
             PageUnder { y: rooms.y; height: rooms.height; visible: rooms.visible && root.dims < 1; }
@@ -205,7 +205,7 @@ export component PersonPage inherits Rectangle {
                 name: ProfilePage.mine ? @tr("Rooms") : @tr("Rooms together");
                 whole: list.preferred-height;
                 list := PageRooms {
-                    x: Space.snug * root.part - Sizes.line;
+                    x: Space.snug * root.part;
                     width: parent.width - 2 * self.x;
                     off: root.edits;
                     goes(code) => { root.goes-room(code); }

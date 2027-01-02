@@ -508,7 +508,7 @@ impl Desk {
             let list = page.get_rooms();
             let rooms = and_who_leaves(&list, rooms.collect(), still);
             arrange(made_here(&list), rooms, |room| &room.code);
-            match self.live_in(&now).filter(|_| known.is_some()) {
+            match self.live_in(&now).filter(|_| inner.stand.get() != PageStand::Gone) {
                 Some((room, streams)) => {
                     let live = self::live(room, &streams, &now, &pictures);
                     if !same_live(&page.get_live(), &live) {

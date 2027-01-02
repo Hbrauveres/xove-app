@@ -27,6 +27,7 @@ component Files inherits HorizontalLayout {
         name: root.removes;
         icon: Icons.trash;
         kind: IconButtonKind.bad;
+        bare: true;
         off: root.off || PictureEditor.photo.width == 0;
         clicked => { ProfilePage.tool-removes(); }
     }
@@ -61,7 +62,7 @@ component ToolPanel inherits Rectangle {
         y: (root.shown - 1) * Space.snug * root.part;
         height: parent.height;
         border-radius: PageSizes.tool-corner * root.part;
-        background: Colours.raised;
+        background: Colours.panel;
         drop-shadow-color: Colours.page-shadow;
         drop-shadow-blur: PageSizes.tool-shadow * root.part;
         drop-shadow-offset-y: PageSizes.corner * root.part;
@@ -82,7 +83,7 @@ component ToolPanel inherits Rectangle {
         inside := Scrolls {
             y: root.head;
             height: parent.height - root.head - root.foot;
-            behind: Colours.raised;
+            behind: Colours.panel;
             fades: root.most > root.head + self.whole + root.foot ? 0px : Space.wide * root.part;
             VerticalLayout {
                 padding-left: PageSizes.tool-side * root.part;
@@ -200,6 +201,7 @@ component Recents inherits Opens {
             RecentPicture {
                 name: root.strip ? @tr("Add a new banner") : @tr("Add a new picture");
                 adds: true;
+                framed: true;
                 strip: root.strip;
                 part: (root.strip ? PageSizes.tool-strip : PageSizes.tool-recent) * root.part;
                 off: root.off;
@@ -262,6 +264,7 @@ export component PageTools inherits Rectangle {
                 opacity: self.seen;
                 visible: self.seen > 0;
                 part: PageSizes.tool-dot * root.part;
+                ink: Colours.pure-white;
                 number: index + 1;
                 colour: one.colour;
                 at-x: one.x;
@@ -370,6 +373,7 @@ export component PageTools inherits Rectangle {
                             part: PageSizes.tool-colour * root.part;
                             border-width: 0px;
                             background: Colours.page-field;
+                            bare: true;
                             number: index + 1;
                             colour: one.colour;
                             hue: one.hue;

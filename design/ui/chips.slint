@@ -133,6 +133,8 @@ export component RecentPicture inherits Rectangle {
     in property <bool> off;
     in property <bool> adds;
     in property <bool> strip;
+    // A whole line around the one that adds, and not dashes.
+    in property <bool> framed;
     // For one that isn't in the first screens.
     in property <float> part: Scene.part;
     callback clicked();
@@ -159,18 +161,24 @@ export component RecentPicture inherits Rectangle {
     Rectangle {
         border-radius: root.border-radius;
         clip: true;
-        background: root.adds ? Colours.shade(Colours.clear-shades, press.pointed, press.pressed) : Colours.face;
+        background: root.adds ? Colours.shade(root.framed ? Colours.raised-shades : Colours.clear-shades, press.pointed, press.pressed) : Colours.face;
         animate background { duration: Motion.touch; }
         transform-scale: press.scale;
         if !root.adds: Image { width: 100%; height: 100%; source: root.picture; image-fit: cover; }
         if !root.adds: Rectangle { background: press.pointed ? Colours.veil-line : Colours.none; animate background { duration: Motion.touch; } }
     }
-    if root.adds && root.strip: Dashes {
+    if root.adds && root.framed: Rectangle {
+        border-radius: root.border-radius;
+        border-width: Sizes.line;
+        border-color: press.pointed ? Colours.line-lit : Colours.line;
+        transform-scale: press.scale;
+    }
+    if root.adds && !root.framed && root.strip: Dashes {
         corner: root.border-radius;
         ink: press.pointed ? Colours.text-muted : Colours.line-lit;
         transform-scale: press.scale;
     }
-    if root.adds && !root.strip: Path {
+    if root.adds && !root.framed && !root.strip: Path {
         // Sixteen dashes around a circle.
         width: 100%;
         height: 100%;

@@ -14,6 +14,8 @@ export component LockButton inherits Rectangle {
     in property <bool> on;
     in property <bool> off;
     in property <length> size: Sizes.lock;
+    // Nothing around it until it's pointed at.
+    in property <bool> bare;
     // For one that isn't in the first screens, as for the row and the dot.
     in property <float> part: Scene.part;
     out property <bool> in-use: press.pointed || press.has-focus;
@@ -30,7 +32,7 @@ export component LockButton inherits Rectangle {
     accessible-action-default => { press.act(); }
     Body {
         border-radius: root.border-radius;
-        background: Colours.shade(root.on ? Colours.white-shades : Colours.high-shades, press.pointed, press.pressed);
+        background: Colours.shade(root.on ? Colours.white-shades : root.bare ? Colours.clear-shades : Colours.high-shades, press.pointed, press.pressed);
         transform-scale: press.scale;
     }
     Icon {
@@ -61,6 +63,7 @@ export component ColourRow inherits Rectangle {
     callback keep-colour();
     callback keep-strength();
     in property <float> part: Scene.part;
+    in property <bool> bare;
 
     height: Sizes.colour-row * root.part;
     border-radius: Sizes.column-corner * root.part;
@@ -114,6 +117,7 @@ export component ColourRow inherits Rectangle {
             alignment: center;
             LockButton {
                 part: root.part;
+                bare: root.bare;
                 name: @tr("Keep colour {}", root.number);
                 on: root.keeps-colour;
                 off: root.off;
@@ -137,6 +141,7 @@ export component ColourRow inherits Rectangle {
             alignment: center;
             LockButton {
                 part: root.part;
+                bare: root.bare;
                 name: @tr("Keep colour {}'s strength", root.number);
                 on: root.keeps-strength;
                 off: root.off;
@@ -158,6 +163,7 @@ export component ColourDot inherits Rectangle {
     callback moved(x: float, y: float);
     callback keep();
     in property <float> part: Scene.part;
+    in property <color> ink: root.light > Colours.reads-dark ? Colours.ink : Colours.pure-white;
     // How much light its colour gives, from 0 to 1.
     private property <float> light: 0.2126 * Math.pow(root.colour.red / 255, 2.2) + 0.7152 * Math.pow(root.colour.green / 255, 2.2)
         + 0.0722 * Math.pow(root.colour.blue / 255, 2.2);
@@ -190,7 +196,7 @@ export component ColourDot inherits Rectangle {
         Words {
             text: root.number;
             style: Type.sized(Type.column-dot, root.part);
-            color: root.light > Colours.reads-dark ? Colours.ink : Colours.pure-white;
+            color: root.ink;
         }
         touch := TouchArea {
             private property <length> taken-x;

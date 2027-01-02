@@ -1067,10 +1067,11 @@ export global PageSizes {
     out property <float> rooms-give: 9;
     out property <length> rooms-least: 62px;
     out property <length> list-least: 114px;
-    out property <length> list-head: 49px;
+    out property <length> list-head: 50px;
     out property <length> list-title: 22px;
-    out property <length> list-side: 8px;
+    out property <length> list-side: 16px;
     out property <length> list-foot: 10px;
+    out property <length> accounts-foot: 18px;
     out property <length> list-fades: 12px;
     out property <length> bar-side: 1px;
     out property <length> bar-room: 12px;
@@ -1118,14 +1119,21 @@ export global PageSizes {
     out property <length> face-placed: 3px;
     // The name's line, its field, and the arrow after it.
     out property <length> name: 38px;
-    out property <length> name-field: 400px;
-    out property <length> name-field-tall: 42px;
+    out property <length> name-field: 389px;
+    // From the field to the arrow of the names before.
+    out property <length> name-field-after: 11px;
+    out property <length> name-field-tall: 44px;
+    // How much higher its letters are than the middle of their line, so they look centred in it, and the air before the code.
+    out property <length> name-field-lift: 2.5px;
+    out property <length> name-field-under: 4px;
     out property <length> name-letters: 52px;
-    out property <length> letters-side: 23px;
+    out property <length> letters-side: 12px;
     out property <length> name-arrow: 28px;
     out property <length> name-arrow-corner: 8px;
     out property <length> name-arrow-mark: 17px;
     out property <length> name-lower: 1.5px;
+    // LIVE is beside the name's letters, and not in the middle of its line.
+    out property <length> live-higher: 0.9px;
     out property <length> over-field-corner: 11px;
     out property <length> over-field-side: 10px;
     out property <length> about: 560px;
@@ -1133,8 +1141,8 @@ export global PageSizes {
     out property <length> about-around: 7px;
     out property <length> about-field: 58px;
     out property <length> about-field-wide: 582px;
-    out property <length> about-field-over: 5px;
-    out property <length> about-field-around: 9px;
+    out property <length> about-field-over: 1px;
+    out property <length> about-field-around: 5px;
     out property <length> about-field-in: 5px;
     out property <length> about-letters: 52px;
     out property <length> about-letters-side: 11px;
@@ -1195,6 +1203,7 @@ export global PageSizes {
     out property <length> add-account: 38px;
     out property <length> add-mark: 15px;
     out property <length> edit-row: 48px;
+    out property <length> edit-name: 17px;
     out property <length> edit-after: 5px;
     out property <length> edit-cross: 28px;
     out property <length> taken-shadow: 22px;
@@ -1214,7 +1223,8 @@ export global PageSizes {
     out property <float> pick-other: 0.55;
 
     // A room.
-    out property <length> room: 46px;
+    out property <length> room: 44px;
+    out property <length> room-name: 18px;
     out property <length> room-tile: 34px;
     out property <length> room-corner: 10px;
     out property <length> room-beside: 12px;
@@ -1223,15 +1233,15 @@ export global PageSizes {
     out property <length> room-arrow: 16px;
 
     // The comments: their top with its middle, and one of them, an answer, and what's done to it.
-    out property <length> comments-head: 58px;
-    out property <length> comments-middle: 30px;
-    out property <length> comments-side: 14px;
+    out property <length> comments-head: 59px;
+    out property <length> comments-middle: 31px;
+    out property <length> comments-side: 15px;
     out property <length> comments-menu: 296px;
     out property <length> comments-near: 400px;
     out property <length> count: 20px;
     out property <length> count-least: 20px;
     out property <length> comment-face: 28px;
-    out property <length> comment-line: 16px;
+    out property <length> comment-line: 17px;
     out property <length> answer-face: 20px;
     out property <length> answer-left: 38px;
     out property <length> answer-box-left: 48px;
@@ -1244,6 +1254,7 @@ export global PageSizes {
     out property <length> tools-shadow: 12px;
     // Where one is written: from two lines to six. What's left is said from so many letters on.
     out property <length> box-over: 9px;
+    out property <length> box-under: 12px;
     out property <length> box-side: 14px;
     out property <length> box-in: 3px;
     out property <length> box-least: 39px;
@@ -1259,7 +1270,7 @@ export global PageSizes {
     out property <length> emojis-corner: 14px;
 
     // What changes the picture and the banner. The pieces that are also in the first screens are so much of their size there.
-    out property <length> tool-wide: 348px;
+    out property <length> tool-wide: 460px;
     out property <length> tool-corner: 18px;
     out property <length> tool-shadow: 48px;
     out property <length> tool-left: 146px;

@@ -181,19 +181,19 @@ impl Drawn {
     /// Nothing is open, and nobody has changed anything.
     async fn again(&self) {
         let (window, page) = (&self.stage.window, self.stage.page());
-        while page.invoke_escape() {
-            wait(50).await;
-            if ElementHandle::find_by_accessible_label(window, "Discard").next().is_some() {
-                press(window, "Discard");
-            }
-            wait(50).await;
-        }
         // A menu or a question that's still open.
         for _ in 0..2 {
             let text: SharedString = slint::platform::Key::Escape.into();
             window.window().dispatch_event(WindowEvent::KeyPressed { text: text.clone() });
             window.window().dispatch_event(WindowEvent::KeyReleased { text });
             wait(250).await;
+        }
+        while page.invoke_escape() {
+            wait(50).await;
+            if ElementHandle::find_by_accessible_label(window, "Discard").next().is_some() {
+                press(window, "Discard");
+            }
+            wait(50).await;
         }
         self.away();
         self.stage.news(|now| {

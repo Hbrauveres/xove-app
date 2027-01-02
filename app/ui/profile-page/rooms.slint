@@ -25,6 +25,7 @@ component RoomRow inherits Rectangle {
     LongName {
         x: tile.x + tile.width + PageSizes.room-beside * root.part;
         y: parent.height / 2 - self.height + Space.hair / 2 * root.part;
+        height: PageSizes.room-name * root.part;
         width: arrow.x - self.x - Space.tiny * root.part;
         text: root.room.name;
         style: Type.sized(Type.field-strong, root.part);

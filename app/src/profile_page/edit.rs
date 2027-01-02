@@ -307,6 +307,8 @@ impl Desk {
     }
 
     fn change_picture(&self) {
+        // The other one goes as with its own Cancel.
+        self.ends_tool(false);
         let kept = {
             let edit = self.0.edit.borrow();
             let Some(edit) = edit.as_ref().filter(|edit| !edit.saving) else {
@@ -324,6 +326,8 @@ impl Desk {
     }
 
     fn change_banner(&self) {
+        // The other one goes as with its own Cancel.
+        self.ends_tool(false);
         let (Some(code), Some((banner, kept))) = (self.whose(), {
             let edit = self.0.edit.borrow();
             let edit = edit.as_ref().filter(|edit| !edit.saving);

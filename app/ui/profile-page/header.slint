@@ -238,21 +238,23 @@ export component PageHeader inherits Rectangle {
         private property <length> about-foot: ProfilePage.joined == "" ? self.joined-y + root.line : self.joined-y;
         private property <length> about-y: self.about-foot - self.about-tall;
         private property <length> code-y: self.about-y - root.line;
-        private property <length> name-y: self.code-y - PageSizes.name * root.part - name-says.height;
+        private property <length> name-y: self.code-y - (PageSizes.name + root.way * PageSizes.name-field-under) * root.part - name-says.height;
 
         name-row := Rectangle {
             x: 0;
             y: parent.name-y;
             height: PageSizes.name * root.part;
             private property <length> gap: Space.tiny * root.part;
+            private property <length> lift: root.way * PageSizes.name-field-lift * root.part;
             private property <length> after: (arrow.there ? arrow.width + self.gap : 0px) + (ProfilePage.is-live && !root.edits ? PageSizes.live-room * root.part : 0px);
             private property <length> room: max(0px, self.width - self.after);
             private property <length> field: min(self.width - (arrow.there ? arrow.width + self.gap : 0px) + root.out-by, PageSizes.name-field * root.part);
-            private property <length> ends: fits.wide + root.way * (self.field - root.out-by - fits.wide);
+            private property <length> ends: fits.wide + root.way * (self.field + PageSizes.name-field-after * root.part - root.out-by - fits.wide);
             fits := FittedName { x: 0; y: 0; name: ProfilePage.name; style: Type.sized(Type.page-name, root.part); room: parent.room; }
             // It's there until its field is.
             LongName {
                 x: 0;
+                y: -parent.lift;
                 width: parent.room;
                 height: 100%;
                 text: ProfilePage.name;
@@ -276,6 +278,7 @@ export component PageHeader inherits Rectangle {
                     text <=> ProfilePage.new-name;
                     style: Type.sized(Type.page-name, root.part);
                     end-space: PageSizes.name-letters * root.part;
+                    lift: name-row.lift;
                     bad: ProfilePage.name-wrong != "";
                     off: !root.edits || root.off || ProfilePage.saving;
                     edited => { ProfilePage.edited(); }
@@ -322,7 +325,7 @@ export component PageHeader inherits Rectangle {
             }
             if ProfilePage.is-live && !root.edits: PageLiveSign {
                 x: parent.ends + parent.after - PageSizes.live-room * root.part + parent.gap;
-                y: PageSizes.name-lower * root.part;
+                y: -PageSizes.live-higher * root.part;
                 height: parent.height;
                 clicked => { ProfilePage.goes-live(); }
             }
@@ -380,7 +383,7 @@ export component PageHeader inherits Rectangle {
         }
         name-says := OverBannerSays {
             x: -PageSizes.strip-side * root.part;
-            y: name-row.y + name-row.height;
+            y: parent.code-y - self.height;
             width: parent.width;
             text: root.edits ? ProfilePage.name-wrong : "";
         }
@@ -514,7 +517,7 @@ export component PageHeader inherits Rectangle {
                     cancel := Button {
                         text: @tr("Cancel");
                         kind: ButtonKind.clear;
-                        off: !root.edits || root.off || ProfilePage.saving;
+                        off: !root.edits || ProfilePage.saving;
                         clicked => { ProfilePage.cancel(); }
                     }
                 }
@@ -549,7 +552,7 @@ export component PageHeader inherits Rectangle {
             visible: self.opacity > 0;
             name: @tr("Change your banner");
             icon: Icons.picture;
-            off: root.off || root.on-banner || ProfilePage.saving;
+            off: root.on-banner || ProfilePage.saving;
             clicked => { ProfilePage.change-banner(); }
         }
     }

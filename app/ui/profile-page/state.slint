@@ -194,6 +194,9 @@ export global ProfilePage {
         if root.saving {
             return;
         }
+        if root.tool != PageTool.nothing {
+            root.tool-cancel();
+        }
         if root.changed-it {
             root.asks-to-discard += 1;
         } else {

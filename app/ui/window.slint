@@ -569,7 +569,10 @@ export component AppWindow inherits Window {
                     if root.open == "" && Gate.step != GateStep.none: FadesIn {
                         GatePage { home => { root.go("", SettingsPage.none); } }
                     }
+                    // Level with the bar, as a room's panels are.
                     if root.in-person: PersonPage {
+                        y: -Sizes.rail-top * App.part;
+                        height: parent.height + Sizes.rail-top * App.part;
                         taken: page.taken;
                         goes-room(code) => { root.go(code, SettingsPage.none); }
                         goes-person(code) => { root.go-person(code); }

@@ -29,6 +29,8 @@ pub struct Stage {
     pub asked: Arc<Mutex<Vec<Asked>>>,
     pub news: watch::Sender<Now>,
     pub model: Rc<VecModel<crate::RailRoom>>,
+    /// Mine, for the rail.
+    face: Image,
     _work: Runtime,
 }
 
@@ -308,6 +310,8 @@ impl Stage {
         window.set_showing(Showing::App);
         window.window().set_size(LogicalSize::new(1920.0, 1080.0));
         let has = pictures.is_some();
+        let face = pictures.as_ref().map(|folder| folder.join("hugo.png"));
+        let face = face.map(|file| Image::load_from_path(&file).unwrap());
         let says = Says::new(Mutex::new(as_it_begins(has)));
         let told = says.clone();
         let (api, asked) = made_up::api(move |what| {
@@ -360,6 +364,7 @@ impl Stage {
             asked,
             news,
             model,
+            face: face.unwrap_or_default(),
             _work: work,
         };
         stage.news(|_| {});
@@ -383,6 +388,8 @@ impl Stage {
         self.news.send_modify(change);
         let now = self.news.borrow().clone();
         rooms::tests::show(&self.window, &self.model, &now, &Pictures::default());
+        // The rail's own pictures aren't read here.
+        self.window.set_my_picture(self.face.clone());
     }
 
     pub fn page(&self) -> ProfilePage<'_> {

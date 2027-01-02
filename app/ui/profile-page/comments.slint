@@ -326,7 +326,7 @@ export component PageComments inherits PagePanel {
         y: 0;
         height: PageSizes.comments-head * root.part;
         title := PageTitle {
-            x: PageSizes.header-side * root.part;
+            x: PageSizes.header-side * root.part + Sizes.line;
             y: PageSizes.comments-middle * root.part - self.height / 2;
             text: @tr("Comments");
         }
@@ -391,10 +391,10 @@ export component PageComments inherits PagePanel {
     new-one := Box {
         y: head.height;
         on: ProfilePage.writes;
-        before: PageSizes.header-side * root.part;
-        after: PageSizes.header-side * root.part;
+        before: PageSizes.header-side * root.part + Sizes.line;
+        after: PageSizes.header-side * root.part + Sizes.line;
         over: Space.hair * root.part;
-        under: PageSizes.list-foot * root.part;
+        under: PageSizes.box-under * root.part;
         emojis-open: root.picks;
         emojis(x, top, foot) => { root.picks-at(x, top, foot); }
         private property <int> now: root.picks-now;
@@ -451,7 +451,7 @@ export component PageComments inherits PagePanel {
                     }
                 }
                 rows := VerticalLayout {
-                    x: Space.snug * root.part;
+                    x: Space.snug * root.part + Sizes.line;
                     y: 0;
                     width: page.width - 2 * self.x;
                     height: self.preferred-height;

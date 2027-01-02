@@ -128,7 +128,7 @@ export component PageAccounts inherits Rectangle {
         VerticalLayout {
             padding-left: PageSizes.list-side * root.part;
             padding-right: PageSizes.list-side * root.part;
-            padding-bottom: PageSizes.list-foot * root.part;
+            padding-bottom: PageSizes.accounts-foot * root.part;
             for account[index] in ProfilePage.accounts: Folds {
                 tall: PageSizes.account * root.part;
                 gap: index == 0 ? 0px : PageSizes.account-gap * root.part;
@@ -361,7 +361,8 @@ component EditRow inherits Rectangle {
             tile := NeonTile { x: 0; network: root.account.network; size: PageSizes.account-tile * root.part; lit: over.has-hover || press.pointed; }
             LongName {
                 x: tile.width + PageSizes.face-beside * root.part;
-                y: parent.height / 2 - self.height;
+                y: parent.height / 2 - self.height + Space.hair / 2 * root.part;
+                height: PageSizes.edit-name * root.part;
                 width: parent.width - self.x - Space.tiny * root.part;
                 text: root.account.handle;
                 style: Type.sized(Type.page-account, root.part);
@@ -371,7 +372,7 @@ component EditRow inherits Rectangle {
             }
             Words {
                 x: tile.width + PageSizes.face-beside * root.part;
-                y: parent.height / 2;
+                y: parent.height / 2 + Space.hair / 2 * root.part;
                 width: parent.width - self.x - Space.tiny * root.part;
                 text: root.account.says != "" ? root.account.says : root.title;
                 style: Type.sized(Type.small, root.part);
@@ -440,7 +441,7 @@ export component EditAccounts inherits Rectangle {
         VerticalLayout {
             padding-left: PageSizes.list-side * root.part;
             padding-right: PageSizes.list-side * root.part;
-            padding-bottom: PageSizes.list-foot * root.part;
+            padding-bottom: PageSizes.accounts-foot * root.part;
             for account[index] in ProfilePage.new-accounts: fold := Folds {
                 z: root.taken == index ? 1 : 0;
                 tall: row.tall;
