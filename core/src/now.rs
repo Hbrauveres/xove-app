@@ -2,10 +2,12 @@
 use crate::{
     event::{Event, Tell},
     press::Stay,
-    room::{Change, Code, Room, if_known},
+    room::{Change, Code, Kind, Room, if_known},
     rooms::MyRoom,
+    stills::Wanted,
 };
 use serde::{Deserialize, Serialize};
+use std::collections::HashMap;
 use tokio::time::Instant;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Deserialize)]
@@ -189,6 +191,8 @@ pub struct Now {
     pub loaded: bool,
     /// Signed out because the API no longer takes the session, not because the person asked.
     pub session_ended: bool,
+    /// The last time the API asked for small pictures of my screen, or of my camera.
+    pub still_wanted: HashMap<Kind, Wanted>,
     /// Who I am and the room I'm seated in, and whether that's still since the same moment. A share belongs to it.
     pub stay: Stay,
 }
@@ -280,6 +284,12 @@ impl Now {
             Event::Seat { room, seat, .. } => self.stand(&room, seat),
             // The chat keeps it: nothing else shows it.
             Event::Chat(_) => {}
+            Event::StillWanted(wanted) => {
+                if let Some(kind) = wanted.kind {
+                    let number = self.still_wanted.get(&kind).map_or(1, |before| before.number + 1);
+                    self.still_wanted.insert(kind, Wanted { number, ..wanted });
+                }
+            }
             Event::MyRoom(room) => match self.rooms.iter_mut().find(|mine| mine.code == room.code) {
                 Some(mine) => *mine = room,
                 None => self.rooms.push(room),

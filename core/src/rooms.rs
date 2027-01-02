@@ -77,6 +77,13 @@ pub struct Face {
 pub struct Share {
     pub code: Code,
     pub kind: Kind,
+    /// Home may show it. Otherwise only its colours. An older API has none to show.
+    #[serde(default = "yes")]
+    pub preview: bool,
+}
+
+fn yes() -> bool {
+    true
 }
 
 /// What changes in a room. What isn't said stays.

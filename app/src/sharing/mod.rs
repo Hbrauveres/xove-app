@@ -127,6 +127,7 @@ pub struct Controls {
     screen: Rc<Desk>,
     shares: watch::Receiver<Stand>,
     joined: watch::Receiver<Option<Joined>>,
+    preview: Rc<Preview>,
 }
 
 /// From the tray's menu. It only ever ends one.
@@ -175,6 +176,7 @@ impl Controls {
     /// `comes_forward` puts Xovê in front, in the room I'm in, and says whether it's there.
     pub fn are_also_in(&self, over: &OverWindow, comes_forward: impl Fn() -> bool + Clone + 'static) {
         Sharing::get(over).set_has_sound(OFFERED);
+        self.preview.is_in(over);
         self.voice.are_also_in(over);
         self.camera.listen(over);
         let here = over.as_weak();
@@ -224,6 +226,8 @@ pub fn connect(
 ) -> Controls {
     let gate = Rc::new(Gate::only().expect("one window shares"));
     let in_folder = |name: &str| folder.as_ref().map(|folder| folder.join(name));
+    let preview = Preview::kept_in(in_folder("home-preview.json"));
+    preview.is_in(window);
     // My screen and my camera, each by itself: one goes on when the other one ends.
     let shares = |kind, log| {
         let (asks, asked) = mpsc::unbounded_channel();
@@ -241,6 +245,7 @@ pub fn connect(
             say,
             log: Log::new(in_folder(log)),
             feeds: feeds.clone(),
+            preview: preview.follow(),
             later: Default::default(),
         };
         work.spawn(sharer.run());
@@ -285,6 +290,7 @@ pub fn connect(
         screen: desk.clone(),
         shares: stands.clone(),
         joined: joined.clone(),
+        preview,
     };
     Sharing::get(window).set_has_sound(OFFERED);
     desk.listen(window);

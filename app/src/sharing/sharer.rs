@@ -1,6 +1,7 @@
 //! Keeps my screen, or my camera, in the room: there's one of these for each.
 //!
 //! It starts it, says it to the API, sends it again after a cut, and notices when it ends.
+use super::still::jpeg;
 use crate::{join::words, log::Log, streams::Feeds};
 use livekit::{ConnectionState, Room};
 use std::{
@@ -20,6 +21,7 @@ use xove_core::{
     room::{Code, Kind},
     sharing::{Choice, Connection, Ended, Limits, NotShown, Note, Offer, Over, Report, Tie, Way},
     sound::Sound,
+    stills::{self, Sends},
     view::Which,
 };
 use xove_share::{
@@ -116,6 +118,8 @@ pub struct Sharer {
     pub stand: watch::Sender<Stand>,
     pub say: mpsc::UnboundedSender<Say>,
     pub log: Log,
+    /// Whether Home may show small pictures of it.
+    pub preview: watch::Receiver<bool>,
     /// Where my own picture goes.
     pub feeds: Feeds,
     /// What was asked while an answer was on its way.
@@ -146,12 +150,16 @@ struct Live {
     /// When its cover was last made, and the one the API has.
     covered: Option<Instant>,
     cover: Arc<Mutex<Option<Cover>>>,
+    /// When a small picture of it goes, for Home.
+    sends: Arc<Mutex<Sends>>,
 }
 
 /// What the API knows, and since when.
 struct Told {
     connection: Connection,
     choice: Choice,
+    /// Whether Home may show it. None: it isn't known what the API has.
+    preview: Option<bool>,
     at: Instant,
 }
 
@@ -184,6 +192,14 @@ impl Sharer {
                 },
                 Ok(()) = self.news.changed() => {
                     live = self.unless_over(live).await;
+                    if let Some(live) = &mut live {
+                        self.still(live).await;
+                    }
+                }
+                Ok(()) = self.preview.changed() => {
+                    if let Some(live) = &mut live {
+                        self.says_preview(live).await;
+                    }
                 }
                 _ = second.tick(), if live.is_some() => live = self.look(live).await,
             }
@@ -410,6 +426,7 @@ impl Sharer {
             pace: Pace::default(),
             covered: None,
             cover: Arc::default(),
+            sends: Arc::new(Mutex::new(Sends::from_now(&self.news.borrow(), self.kind))),
         };
         match self.send(&mut live).await {
             Ok(()) => {
@@ -505,11 +522,14 @@ impl Sharer {
         }
         let connection = live.share.connection(&joined.room).ok_or(Not::Sent)?;
         let choice = live.choice;
+        let preview = *self.preview.borrow();
+        // A stream the API still knows may stay as it had it.
+        let again = live.asked;
         if let Some(code) = live.code.clone() {
             live.asked = true;
             let (api, from, kind) = (self.api.clone(), connection.clone(), self.kind);
             let answer =
-                self.unless_stopped(async move { api.start_sharing(&code, kind, &from, choice).await });
+                self.unless_stopped(async move { api.start_sharing(&code, kind, &from, choice, preview).await });
             answer.await.ok_or(Not::Wanted)?.map_err(|why| {
                 self.writes(Did::Refused((&why).into()));
                 Not::Let(why)
@@ -518,12 +538,15 @@ impl Sharer {
         live.told = Some(Told {
             connection,
             choice,
+            preview: (!again).then_some(preview),
             at: Instant::now(),
         });
         (live.noes, live.again) = (0, None);
         // A stream it didn't know has no cover.
         live.covered = None;
         *live.cover.lock().unwrap() = None;
+        // And nobody looks at it yet.
+        live.sends.lock().unwrap().stop();
         Ok(())
     }
 
@@ -682,8 +705,70 @@ impl Sharer {
         if live.again.is_none_or(|at| at <= Instant::now()) && self.is_behind(&live) {
             return self.send_again(live).await;
         }
+        if live.again.is_none_or(|at| at <= Instant::now()) {
+            self.says_preview(&mut live).await;
+        }
         self.cover(&mut live).await;
+        self.still(&mut live).await;
         Some(live)
+    }
+
+    /// Whether Home may show it, when the API has it otherwise. Off, nothing more goes from this moment.
+    async fn says_preview(&mut self, live: &mut Live) {
+        let on = *self.preview.borrow();
+        if !on {
+            live.sends.lock().unwrap().stop();
+        }
+        // One that isn't told yet is told with it.
+        let (Some(code), Some(told)) = (live.code.clone(), &mut live.told) else {
+            return;
+        };
+        if told.preview == Some(on) {
+            return;
+        }
+        let (api, kind) = (self.api.clone(), self.kind);
+        let answer = self.unless_stopped(async move { api.show_preview(&code, kind, on).await });
+        match answer.await {
+            // An older API has no pictures to show, and one that forgot this stream hears it with the stream.
+            Some(Ok(()) | Err(Problem::Refused(_))) => told.preview = Some(on),
+            _ => live.again = Some(Instant::now() + AGAIN),
+        }
+    }
+
+    /// A small picture of it, when someone has Home open, and never otherwise. It's made of the one that's being sent.
+    async fn still(&self, live: &mut Live) {
+        let now = tokio::time::Instant::now();
+        let room = live.code.clone().filter(|_| live.told.is_some() && live.joined.is_some());
+        let longest = {
+            let mut sends = live.sends.lock().unwrap();
+            sends.hears(&self.news.borrow(), self.kind, room.as_ref(), now);
+            if !*self.preview.borrow() {
+                sends.stop();
+            }
+            if !sends.is_due(now) {
+                return;
+            }
+            sends.goes(now, stills::apart());
+            sends.longest
+        };
+        let Some(room) = room else { return };
+        // Something else that's shared may have no picture yet.
+        let Ok(small) = live.share.small((longest, longest)).await else {
+            return;
+        };
+        let (api, sends, kind) = (self.api.clone(), live.sends.clone(), self.kind);
+        // The rest doesn't wait for it.
+        tokio::spawn(async move {
+            let Ok(Some(file)) = tokio::task::spawn_blocking(move || jpeg(&small)).await else {
+                return;
+            };
+            // It was turned off or ended meanwhile.
+            if !sends.lock().unwrap().is_wanted(tokio::time::Instant::now()) {
+                return;
+            }
+            let answer = api.send_still(&room, kind, file).await;
+            sends.lock().unwrap().came(&answer, tokio::time::Instant::now());
+        });
     }
 
     /// The same screen, under another number. A camera keeps its own.
@@ -776,6 +861,7 @@ impl Sharer {
 
     /// Nothing more goes from now on. The API is told before the track goes, so the others see it end and not freeze.
     async fn take_away(&self, live: &Live) {
+        live.sends.lock().unwrap().stop();
         live.share.close();
         live.share.hush();
         if let (Some(code), true) = (live.code.clone(), live.asked) {
@@ -934,6 +1020,7 @@ mod tests {
             say,
             log,
             feeds: Feeds::default(),
+            preview: watch::channel(true).1,
             later: VecDeque::new(),
         };
         let made = Made {

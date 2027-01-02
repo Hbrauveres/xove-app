@@ -36,6 +36,7 @@ pub mod sign_in;
 pub mod since;
 pub mod sound;
 pub mod status;
+pub mod stills;
 pub mod tiles;
 pub mod tray;
 pub mod typing;

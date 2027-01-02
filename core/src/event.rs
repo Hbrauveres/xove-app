@@ -4,6 +4,7 @@ use crate::{
     now::{Access, Me, Seat},
     room::{Change, Code, Kind, Room, known, known_if_any},
     rooms::{Face, MyRoom, Share},
+    stills::Wanted,
 };
 use serde::{Deserialize, de::DeserializeOwned};
 
@@ -49,6 +50,8 @@ pub enum Event {
     Access(Access),
     /// Something was written in the room, got reactions or was deleted. It's told once, and never again.
     Chat(News),
+    /// Whether someone looks at the small pictures of a stream of mine.
+    StillWanted(Wanted),
 }
 
 /// What's said once, and is nowhere else.
@@ -224,6 +227,11 @@ pub fn read(name: &str, data: &str) -> Result<Option<Event>, Unreadable> {
         "message.reacted" => return Ok(json(data).map(|now| Event::Chat(News::Reacted(now)))),
         "message.deleted" => return Ok(json(data).map(|gone| Event::Chat(News::Deleted(gone)))),
         "person.typing" => return Ok(json(data).map(|types| Event::Chat(News::Types(types)))),
+        "still.wanted" => {
+            return Ok(json(data)
+                .filter(|wanted: &Wanted| wanted.kind.is_some())
+                .map(Event::StillWanted));
+        }
         "access.updated" => return Ok(json(data).map(|s: Status| Event::Access(s.status))),
         "stream.updated" => json(data).map(Change::Stream),
         "stream.ended" => json(data).map(|e: Ended| Change::StreamEnded {
@@ -474,6 +482,18 @@ mod tests {
                     room["version"] = json!(8);
                     room["here"] = json!([face("BIA")]);
                     room["streams"] = json!([{ "code": "BIA", "kind": "screen" }]);
+                    with("/rooms/1", room)
+                },
+            ),
+            // Whether Home may show it. An older API doesn't say, and it may.
+            (
+                "room.now",
+                json!({ "code": "GAMES", "people": 1, "live": true,
+                        "streams": [{ "code": "BIA", "kind": "screen", "preview": true }, { "code": "ANA", "kind": "screen", "preview": false }] }),
+                {
+                    let mut room = mine("GAMES", 1, true);
+                    room["streams"] =
+                        json!([{ "code": "BIA", "kind": "screen" }, { "code": "ANA", "kind": "screen", "preview": false }]);
                     with("/rooms/1", room)
                 },
             ),
