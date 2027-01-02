@@ -1,8 +1,8 @@
 // Getting into a room: entering a code, and the card that shows the room before going in.
 import { App, Button, ButtonKind, CodeBoxes, Colours, Dialog, FadesIn, Field, Motion, Problem, Sizes, Space, Type, Words } from "@design";
 
-// mine: a link to a room I'm in. invite: go in. door: ask to. waiting: asked. later: declined, for a day. wrong: it can't be used.
-export enum GateStep { none, mine, invite, door, waiting, later, wrong }
+// banned: I can't, and why. mine: a link to a room I'm in. invite: go in. door: ask to. waiting: asked. later: declined, for a day. wrong: it can't be used.
+export enum GateStep { none, mine, invite, door, waiting, later, wrong, banned }
 
 export global Gate {
     in-out property <GateStep> step;
@@ -106,6 +106,7 @@ export component GatePage inherits Rectangle {
             }
             title := Text {
                 text: Gate.step == GateStep.wrong ? @tr("This code can't be used")
+                    : Gate.step == GateStep.banned ? @tr("You are banned from {}", Gate.name)
                     : Gate.step == GateStep.waiting ? @tr("Request sent")
                     : Gate.step == GateStep.door || Gate.step == GateStep.later ? @tr("{} is private", Gate.name) : Gate.name;
                 wrap: word-wrap;
@@ -118,8 +119,8 @@ export component GatePage inherits Rectangle {
                 accessible-label: self.text;
                 accessible-live-region: polite;
             }
-            Text {
-                text: Gate.step == GateStep.wrong ? Gate.why
+            if Gate.step != GateStep.banned || Gate.why != "": Text {
+                text: Gate.step == GateStep.wrong || Gate.step == GateStep.banned ? Gate.why
                     : Gate.step == GateStep.mine ? @tr("You are a member of this room.")
                     : Gate.step == GateStep.invite ? (Gate.by == "" ? @tr("You are invited to this room.") : @tr("{} invited you to this room.", Gate.by))
                     : Gate.step == GateStep.door ? @tr("Access requires approval from the room's moderators.")
@@ -152,7 +153,7 @@ export component GatePage inherits Rectangle {
                 Problem { text: Gate.failed; under: Space.normal * App.part; }
                 HorizontalLayout {
                     spacing: Space.snug;
-                    Button { horizontal-stretch: 1; text: @tr("Back to Home"); kind: root.wrong ? ButtonKind.main : ButtonKind.plain; clicked => { root.home(); } }
+                    Button { horizontal-stretch: 1; text: @tr("Back to Home"); kind: root.wrong || Gate.step == GateStep.banned ? ButtonKind.main : ButtonKind.plain; clicked => { root.home(); } }
                     if Gate.step == GateStep.mine: Button { horizontal-stretch: 1; text: @tr("Open room"); kind: ButtonKind.main; clicked => { Gate.enter-mine(); } }
                     if Gate.step == GateStep.invite: Button { horizontal-stretch: 1; text: @tr("Open room"); kind: ButtonKind.main; off: Gate.busy; clicked => { Gate.go-in(); } }
                     if Gate.step == GateStep.door: Button { horizontal-stretch: 1; text: @tr("Ask to join"); doing: @tr("Sending"); busy: Gate.busy; kind: ButtonKind.main; off: Gate.busy; clicked => { Gate.ask(); } }

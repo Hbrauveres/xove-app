@@ -1,7 +1,7 @@
 //! The bar on the left and the page beside it: my rooms and who I am, with their pictures.
 use crate::{
     AppWindow, Floating, GoesLive, HomePart, HomePlan, HomeSpot, Names, NewRoom, Pip, Pressed, RailRoom,
-    RoomFace, RoomSettings, RoomStream, Scene, SettingsPage, Squares, UnderLight,
+    RoomFace, RoomSettings, RoomStream, Scene, SettingsPage, Squares, UnderLight, gate,
     person::{initials, tag},
     pictures::Pictures,
     room::Inside,
@@ -17,6 +17,7 @@ use tokio::{
 };
 use xove_core::{
     api::Api,
+    event::Tell,
     live::Core,
     now::{Link, Now, Opening},
     room::{Kind, Room},
@@ -148,6 +149,9 @@ fn forget_gone(window: &AppWindow, trail: &Been, now: &Now) {
             SettingsPage::None => code.is_empty() || room.is_some(),
             SettingsPage::Computer | SettingsPage::Notifications => true,
             SettingsPage::EveryRoom => now.me.as_ref().is_some_and(|me| me.admin),
+            SettingsPage::Invites | SettingsPage::Bans => {
+                room.is_some_and(|room| room.role.may(Action::Invite))
+            }
             _ => room.is_some_and(|room| room.role.may(Action::Settings)),
         }
     });
@@ -547,7 +551,7 @@ fn show_with(
             | SettingsPage::Computer
             | SettingsPage::Notifications
             | SettingsPage::EveryRoom => true,
-            SettingsPage::Invites => invite,
+            SettingsPage::Invites | SettingsPage::Bans => invite,
             SettingsPage::General | SettingsPage::Members => settings,
         };
         if stays {
@@ -559,7 +563,21 @@ fn show_with(
     match model.iter().find(|room| room.code == page) {
         Some(room) => window.set_open_room(room),
         // It's gone, or I am. Home comes as it does when it's asked for.
-        None if now.me.is_some() => go_home(window),
+        None if now.me.is_some() => match now.told.last() {
+            Some((
+                _,
+                Tell::Banned {
+                    room,
+                    name,
+                    picture,
+                    why,
+                },
+            )) if *room == page.as_str() => {
+                let picture = pictures.get(picture.as_ref());
+                gate::show_banned(window, room, name, picture, why);
+            }
+            _ => go_home(window),
+        },
         None => window.set_open("".into()),
     }
     let here = now.mine();
@@ -810,6 +828,7 @@ pub mod tests {
             version: 0,
             asks: 0,
             voice: Default::default(),
+            time_out: None,
         }
     }
 

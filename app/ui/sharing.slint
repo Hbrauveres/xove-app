@@ -34,6 +34,8 @@ export global Sharing {
     in property <SharingStand> stand;
     // I'm in a room, and its video is there.
     in property <bool> can;
+    // I'm timed out there, and until when, in words. Nothing can be shared.
+    in property <string> timed-out;
     // This window is on the screen that's shared, so my own picture isn't shown in it.
     in property <bool> covered;
     // It's a whole screen, and the small picture over the other programs is left out of it.
@@ -95,13 +97,13 @@ export global Sharing {
     callback share();
     callback stop();
     // Why sharing can't start yet.
-    out property <string> why-not: root.can ? "" : @tr("Waiting for the room's video");
+    out property <string> why-not: root.timed-out != "" ? root.timed-out : root.can ? "" : @tr("Waiting for the room's video");
     // In the menus: its speaker is crossed while the sound is off.
     out property <Entry> of-sound: { id: "sound", text: @tr("Sound settings"), icon: root.shared-how.sound ? Icons.speaker : Icons.sound-muted };
     // What its buttons go by, and why they can't be pressed.
     out property <bool> live: root.stand == SharingStand.live;
     out property <bool> starting: root.stand == SharingStand.starting;
-    out property <bool> off: root.starting || (!root.can && !root.live);
+    out property <bool> off: root.starting || (root.why-not != "" && !root.live);
     out property <string> why: root.starting ? @tr("Starting") : root.why-not;
 }
 
@@ -863,6 +865,15 @@ export component SharePicker inherits Rectangle {
         }
         root.on-page = false;
     }
+    // Nothing that's chosen now can be shared.
+    private property <bool> timed-out: Sharing.timed-out != "";
+    changed timed-out => {
+        if root.timed-out {
+            picker.close();
+            stream.close();
+            ended.close();
+        }
+    }
     private property <int> asked: Sharing.asked;
     changed asked => {
         root.begins();
@@ -926,7 +937,7 @@ export component ShareButton inherits Button {
     text: @tr("Share my screen");
     doing: @tr("Starting");
     busy: Sharing.stand == SharingStand.starting;
-    off: !Sharing.can || Sharing.stand != SharingStand.none;
+    off: Sharing.why-not != "" || Sharing.stand != SharingStand.none;
     // Starting is said by its own words.
     why: Sharing.stand == SharingStand.none ? Sharing.why-not : "";
     clicked => { Sharing.choose(); }
