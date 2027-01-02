@@ -578,10 +578,6 @@ export component AppWindow inherits Window {
             visible: root.showing == Showing.app;
             top: root.full-screen ? 0px : bar.height;
             bar: root.bar-under-pip;
-            stops => {
-                Pip.close();
-                Sharing.stop();
-            }
             gives-the-keyboard => { root.takes-the-keyboard(); }
         }
         Entrance {

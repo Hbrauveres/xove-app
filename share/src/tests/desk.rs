@@ -326,15 +326,18 @@ fn one_thats_in_anothers_later_has_no_hole_and_is_never_heard_twice() {
     it.plays(&[GAME]);
     it.went.clear();
     it.pc().heard = vec![GAME, STEAM];
-    it.plays(&[STEAM]);
     let (game, both) = (level(Target::Program(GAME)), level(Target::Program(STEAM)));
+    // How long the made-up ones take is this PC's business. The first never ends before the other is heard.
+    it.until("it's in the other's", |it| {
+        let ended = !it.pc().closed.is_empty();
+        assert!(!ended || it.went.contains(&both), "a hole");
+        it.went.last() == Some(&both)
+    });
     assert!(
         it.went.iter().all(|one| [0.0, game, both].contains(one)),
         "{:?}",
         it.went
     );
-    // None, unless this PC is late with one.
-    assert!(it.went.iter().filter(|one| **one == 0.0).count() < 10);
     it.until("once is enough", |it| it.pc().closed == [Target::Program(GAME)]);
 }
 
@@ -357,7 +360,7 @@ fn one_that_fails_is_tried_three_times_and_the_others_go_on() {
     it.pc().ways.insert(Target::Program(CHAT), "no");
     it.follow(but(&["x.exe"]));
     it.plays(&[MUSIC, STEAM]);
-    assert_eq!(it.opened(CHAT), 1);
+    it.until("it's asked too", |it| it.opened(CHAT) > 0);
     it.later(Duration::from_secs(10));
     it.until("three times", |it| it.opened(CHAT) == 3);
     it.later(Duration::from_secs(10));

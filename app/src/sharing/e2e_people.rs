@@ -702,18 +702,6 @@ fn that_there_are_no_windows_fades_out_when_one_opens() {
     assert!(fades(&seen), "{seen:?}");
 }
 
-#[test]
-fn my_shares_buttons_fade_out_when_my_screen_is_one_of_many() {
-    let there = There::moving(MotionPreference::NoPreference);
-    let live = Stand::Live(Source::Window(WindowId(1)), Choice::default(), Sound::default());
-    show(&there.window, &live);
-    there.stage("ME");
-    assert_eq!(there.find("Stop sharing").unwrap().computed_opacity(), 1.0);
-    Watching::get(&there.window).set_many(true);
-    let seen = leaves(&there, "Stop sharing");
-    assert!(fades(&seen), "{seen:?}");
-}
-
 impl There {
     /// What shows with the mouse at rest on it.
     fn hint(&self, name: &str) -> String {

@@ -1025,14 +1025,16 @@ pub mod tests {
         );
         stage(&window, "BIA");
         settle();
-        // Someone else's screen has no such buttons, and mine changes from my controls.
+        // Whoever is on the stage, it changes and stops from my controls, and from nowhere else.
         assert!(there(&window, "Stop sharing").is_none() && there(&window, "Your share, menu").is_some());
         stage(&window, "ME");
         settle();
         assert_eq!((sharing.get_shared().as_str(), chosen(&window)), ("w5", choice));
         assert!(
-            there(&window, "Your share, menu").is_some() && there(&window, "Change what you share").is_some()
+            there(&window, "Stop sharing").is_none() && there(&window, "Change what you share").is_none()
         );
+        press(&window, "Your share, menu");
+        settle();
         press(&window, "Stop sharing");
         assert!(matches!(asked.try_recv(), Ok(Ask::Stop)));
         show(&window, &Stand::Not);
@@ -1108,7 +1110,7 @@ pub mod tests {
         stage(&window, "ME");
         settle();
         let covered = "You are sharing the screen this window is on";
-        assert!(there(&window, covered).is_some() && there(&window, "Stop sharing").is_some());
+        assert!(there(&window, covered).is_some());
         show(
             &window,
             &Stand::Live(Source::Window(WindowId(5)), Choice::default(), Sound::default()),

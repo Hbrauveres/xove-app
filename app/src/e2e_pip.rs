@@ -1,6 +1,6 @@
 //! Picture in picture inside the window: what I was watching goes along to the other pages, small, and comes back.
 use crate::{
-    Moving, Pip, RoomSettings, SettingsPage, Sharing, Squares, TileAt, Watching,
+    Moving, Pip, RoomSettings, SettingsPage, Squares, TileAt, Watching,
     e2e_stage::{click, down, goes, is_on, key, many, of, room, shows, tab_to, takes, up},
     room::{
         pip,
@@ -430,18 +430,14 @@ fn the_camera_over_it_changes_places_with_the_screen() {
 }
 
 #[test]
-fn my_own_comes_along_with_stop_sharing_in_place_of_its_sound() {
+fn my_own_comes_along_with_no_sound_and_no_button_of_its_own_to_stop() {
     let room = room("HUGO screen", &PEOPLE);
     home(&room);
     assert_eq!(pip::of(&room.window), "HUGO screen");
     assert!(room.says("Your screen, picture in picture"));
-    assert!(!room.says("Mute Hugo"));
-    let stopped = Rc::new(RefCell::new(0));
-    let count = stopped.clone();
-    Sharing::get(&room.window).on_stop(move || *count.borrow_mut() += 1);
-    click(&room, of(&room, "Stop sharing"));
-    settle();
-    assert_eq!(*stopped.borrow(), 1);
+    assert!(!room.says("Mute Hugo") && !room.says("Stop sharing"));
+    // It stops from my controls, and then it's gone from here too.
+    room.show(&now("", &PEOPLE));
     assert_eq!(pip::of(&room.window), "");
 }
 

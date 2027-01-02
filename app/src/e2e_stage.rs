@@ -694,7 +694,8 @@ fn the_keyboard_goes_on_from_my_own_share_when_it_stops() {
         settle();
     }
     assert_eq!(big(&room), ["HUGO screen"]);
-    assert!(tab_to(&room, "Stop sharing"));
+    crate::Pip::get(&room.window).set_can_go_out(true);
+    assert!(tab_to(&room, "Picture in picture"));
     room.show(&now("BIA screen", &["BIA"]));
     settle();
     assert!(is_on(&room, "Mute Bia"));

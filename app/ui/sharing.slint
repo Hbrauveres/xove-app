@@ -932,15 +932,6 @@ export component ShareButton inherits Button {
     clicked => { Sharing.choose(); }
 }
 
-// Over my own screen: to change it and to stop.
-export component ShareTools inherits HorizontalLayout {
-    spacing: Space.snug * App.part;
-    out property <bool> has-focus: change.has-focus || stop.has-focus;
-    out property <bool> near: change.near || stop.near;
-    change := Button { text: @tr("Change what you share"); clicked => { Sharing.choose(); } }
-    stop := Button { text: @tr("Stop sharing"); kind: ButtonKind.bad; clicked => { Sharing.stop(); } }
-}
-
 // Among my controls. While I share it's lit, and opens what can be done about it, whoever is on the stage.
 export component ShareControl inherits RoundButton {
     private property <bool> live: Sharing.live;

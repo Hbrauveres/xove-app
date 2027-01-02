@@ -22,8 +22,6 @@ export component OverWindow inherits Window {
             || (Floating.menu-open && x >= Floating.menu-x && x < Floating.menu-x + Floating.menu-wide && y >= Floating.menu-y && y < Floating.menu-y + Floating.menu-tall)
             || (hint.visible && x >= hint.x && x < hint.x + hint.width && y >= hint.y && y < hint.y + hint.height)
     }
-    // I share what it shows, and stop.
-    callback stops();
     // In the room I'm in.
     in property <bool> may-invite;
     callback invites();
@@ -47,7 +45,6 @@ export component OverWindow inherits Window {
         height: 100%;
         has-mine: true;
         mine-in-hand: mine.in-hand;
-        stops => { root.stops(); }
     }
     mine := OverBox {
         picture: pip.at;

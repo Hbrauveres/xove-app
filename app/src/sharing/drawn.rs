@@ -288,14 +288,13 @@ fn pictures_of_the_picker() {
                 wait(500).await;
                 let open = screen || ["windows", "few", "many", "nothing", "change"].contains(&name);
                 if open {
-                    press(
-                        &window,
-                        if live {
-                            "Change what you share"
-                        } else {
-                            "Share my screen"
-                        },
-                    );
+                    if live {
+                        press(&window, "Your share, menu");
+                        wait(200).await;
+                        press(&window, "Change source");
+                    } else {
+                        press(&window, "Share my screen");
+                    }
                 }
                 sharing.set_ended(name == "ended");
                 wait(700).await;

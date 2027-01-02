@@ -1,8 +1,8 @@
 // The streams that play big: one on the stage, or all of them side by side. It's the same picture in both: going from
 // one to the other it glides to its new place.
-import { App, Button, Colours, FadesIn, HintAt, Icon, Icons, Initials, Keyboard, LongName, Motion, Press, Pressed, Sizes, Space, Squares, Stays, StreamAt, Type, Words } from "@design";
+import { App, Button, Colours, FadesIn, HintAt, Icon, Icons, Initials, Keyboard, LongName, Motion, Press, Pressed, Sizes, Space, Squares, StreamAt, Type, Words } from "@design";
 import { Pip } from "../pip.slint";
-import { ShareTools, Sharing } from "../sharing.slint";
+import { Sharing } from "../sharing.slint";
 import { BigStream, Moving, PersonAt, RoomSizes, TileAt, Watching } from "watching.slint";
 import { ExitFull, Glass, RoundButton, Sound, StreamSettings } from "controls.slint";
 import { Crowd, Watchers, WatchersList } from "watchers.slint";
@@ -145,7 +145,7 @@ component Big inherits Placed {
     // Something is being brought to it.
     in property <bool> waits;
     // The mouse is on one of its controls.
-    private property <string> holds: !root.stream.leaves && (sound.near || pops.near || root.crowd || (PersonAt.is-open && PersonAt.from == root.stream.id) || out-of-it.near || root.tools-near) ? root.stream.id : "";
+    private property <string> holds: !root.stream.leaves && (sound.near || pops.near || root.crowd || (PersonAt.is-open && PersonAt.from == root.stream.id) || out-of-it.near) ? root.stream.id : "";
     private property <string> held;
     changed holds => {
         if root.holds != "" {
@@ -161,22 +161,13 @@ component Big inherits Placed {
     callback clicked();
     callback took-the-keyboard();
     private property <bool> leaving: root.stream.leaves;
-    private property <bool> tools-focus;
-    private property <bool> tools-near;
     changed leaving => {
-        if root.leaving && (sound.has-focus || faces.has-focus || pops.has-focus || out-of-it.has-focus || root.tools-focus) {
+        if root.leaving && (sound.has-focus || faces.has-focus || pops.has-focus || out-of-it.has-focus) {
             root.gives-the-keyboard();
         }
     }
     // It went to picture in picture, with the keyboard on it: that goes to the way back.
     callback goes-out();
-    private property <bool> keyed: root.on-keys || root.tools-focus;
-    changed keyed => {
-        // What isn't seen loses it by itself.
-        if !root.keyed && Pip.out {
-            root.goes-out();
-        }
-    }
     // It's back, and so is the keyboard.
     in property <bool> takes-it-back;
     callback took-it-back();
@@ -194,6 +185,10 @@ component Big inherits Placed {
         } else if Watching.on-keys == root.stream.id {
             Watching.on-keys = "";
         }
+        // What isn't seen loses it by itself.
+        if !root.on-keys && Pip.out {
+            root.goes-out();
+        }
     }
     // The room's bar, over the one that's alone or, in full screen, over many.
     in property <TileAt> bar;
@@ -209,11 +204,6 @@ component Big inherits Placed {
     pure function from-left(y: length, wide: length, tall: length) -> length {
         let beside = root.over.x + root.over.width + root.clear;
         root.is-under(root.side, y, wide, tall) && beside + wide + root.side <= root.width ? beside - root.side : 0px
-    }
-    pure function from-right(y: length, wide: length, tall: length) -> length {
-        let there = root.width - wide - root.side;
-        let beside = root.over.x - root.clear - wide;
-        root.is-under(there, y, wide, tall) && beside >= root.side ? there - beside : 0px
     }
     function take-it() {
         if !root.takes-the-keyboard {
@@ -335,21 +325,6 @@ component Big inherits Placed {
                     gives-the-keyboard => { root.gives-the-keyboard(); }
                 }
             }
-        }
-    }
-    Stays {
-        on: root.mine && root.alone && !root.stream.leaves;
-        // Under the name where there's no room for both.
-        private property <length> beside-name: root.width - self.width - root.side - root.from-right(top.y, self.width, self.height);
-        y: top.y + (root.side + top.goes + top.width + Space.wide * root.part > self.beside-name ? top.height + Space.snug * root.part : 0px);
-        private property <length> aside: root.from-right(self.y, self.width, self.height);
-        animate aside { duration: Motion.flip; easing: ease-out-quart; }
-        x: root.width - self.width - root.side - self.aside;
-        width: share.preferred-width;
-        height: share.preferred-height;
-        share := ShareTools {
-            changed has-focus => { root.tools-focus = self.has-focus; }
-            changed near => { root.tools-near = self.near; }
         }
     }
     pops-glass := Glass {
