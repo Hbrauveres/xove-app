@@ -7484,6 +7484,7 @@ dependencies = [
  "png",
  "slint",
  "slint-build",
+ "swash",
  "unicode-segmentation",
  "windows",
 ]

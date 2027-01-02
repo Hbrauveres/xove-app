@@ -6,20 +6,24 @@
 mod icon;
 mod kept;
 mod menu;
+pub mod notify;
 mod starts;
 
 pub use icon::TrayIcon;
 pub use kept::Kept;
+pub use notify::{Allows, Chosen};
 pub use starts::{Registry, Starts, given};
 
 use crate::{
     AppWindow, Chat, MyCamera, Showing, ThisComputer, TrayAbout, Voice,
     place::Rect,
+    room,
     sharing::{Controls, stops_sharing},
     window,
 };
-use icon::{Icon, Press};
+use icon::{Icon, Pixels, Press};
 use menu::Menu;
+use notify::LastSaid;
 use slint::{ComponentHandle, Global, Image, Model, Timer, TimerMode, Weak};
 use std::{
     cell::{Cell, RefCell},
@@ -27,9 +31,14 @@ use std::{
     rc::Rc,
     time::{Duration, SystemTime},
 };
-use tokio::sync::{mpsc, watch};
+use tokio::{
+    runtime::Handle,
+    sync::{mpsc, watch},
+};
 use xove_core::{
+    api::Api,
     live::Core,
+    notify::Hearer,
     now::Now,
     tray::{Closing, Holds, Notices, Said, Says, Sends, Sign, closing, does, is_signed_out, room_of, tip},
     version::Standing,
@@ -50,9 +59,19 @@ type Opens = Box<dyn FnOnce(TraySign, &str, mpsc::UnboundedSender<Press>) -> io:
 pub struct Ways {
     pub icon: Opens,
     pub kept: Kept,
+    pub chosen: Chosen,
+    pub allows: Allows,
     pub starts: Option<Starts>,
     pub clock: fn() -> SystemTime,
     pub see_through: bool,
+}
+
+/// What it reaches: the API, and the room I'm in.
+pub struct Reaches<'a> {
+    pub work: &'a Handle,
+    pub api: &'a Api,
+    pub core: &'a Core,
+    pub inside: &'a room::Inside,
 }
 
 /// Windows' own icon.
@@ -70,16 +89,23 @@ pub struct Tray(Rc<Inside>);
 struct Inside {
     window: Weak<AppWindow>,
     core: Core,
+    work: Handle,
+    api: Api,
+    inside: room::Inside,
     news: watch::Receiver<Now>,
     /// None once Xovê ends, or when Windows gave none.
     icon: RefCell<Option<Box<dyn Icon>>>,
     menu: Rc<Menu>,
     kept: Kept,
+    chosen: Chosen,
+    allows: Allows,
     starts: Option<Starts>,
     clock: fn() -> SystemTime,
     sends: Cell<Sends>,
     too_old: Cell<bool>,
     notices: RefCell<Notices>,
+    hearer: RefCell<Hearer>,
+    said: LastSaid,
     /// Exit was pressed, and what isn't saved is asked about.
     exits: Cell<bool>,
     looks: Timer,
@@ -104,25 +130,33 @@ fn drawn(sign: Sign) -> TraySign {
 /// `standing` is how this version stands.
 pub fn connect(
     window: &AppWindow,
-    core: &Core,
+    reaches: Reaches,
     controls: &Controls,
     standing: watch::Receiver<Standing>,
     ways: Ways,
 ) -> Result<Tray, slint::PlatformError> {
+    let core = reaches.core;
     let menu = Menu::new(ways.see_through)?;
     controls.are_in_the_menu(&menu.window);
     let tray = Tray(Rc::new(Inside {
         window: window.as_weak(),
         core: core.clone(),
+        work: reaches.work.clone(),
+        api: reaches.api.clone(),
+        inside: reaches.inside.clone(),
         news: core.now(),
         icon: RefCell::default(),
         menu,
         kept: ways.kept,
+        chosen: ways.chosen,
+        allows: ways.allows,
         starts: ways.starts,
         clock: ways.clock,
         sends: Cell::default(),
         too_old: Cell::default(),
         notices: RefCell::default(),
+        hearer: RefCell::default(),
+        said: LastSaid::default(),
         exits: Cell::default(),
         looks: Timer::default(),
     }));
@@ -136,6 +170,7 @@ pub fn connect(
     tray.listen(window);
     tray.listen_menu();
     tray.settings(window);
+    tray.choices(window);
     let this = tray.clone();
     controls.follow_what_goes_out(move |sends| this.sends(sends));
     run(tray.clone().presses(heard));
@@ -162,6 +197,7 @@ impl Tray {
         window.on_is_used(move || {
             this.0.notices.borrow_mut().opened();
             this.0.kept.seen((this.0.clock)());
+            this.looks_if_its_allowed();
             this.shows();
         });
         let this = self.clone();
@@ -247,6 +283,7 @@ impl Tray {
                         window::come_forward(&window);
                     }
                 }
+                Press::Said => self.said_was_pressed(),
                 Press::Menu { at: [x, y], by_keys } => {
                     let mouse = Rect {
                         x,
@@ -273,6 +310,7 @@ impl Tray {
                 let window = self.0.window.upgrade();
                 let is_open = window.is_some_and(|window| !window::is_away(&window));
                 self.0.notices.borrow_mut().hear(&now, is_open);
+                self.hears(&now);
             }
             self.shows();
             tokio::select! {
@@ -385,9 +423,7 @@ impl Tray {
     }
 
     fn says(&self, title: &str, line: &str) {
-        if let Some(icon) = &*self.0.icon.borrow() {
-            icon.says(title, line);
-        }
+        self.says_with(title, line, None, None);
     }
 
     /// The window is being closed. Whether Xovê stays without it.

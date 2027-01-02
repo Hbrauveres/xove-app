@@ -4,7 +4,7 @@ use std::{
     io::{Read, Write},
     net::{TcpListener, TcpStream},
     rc::Rc,
-    sync::{Arc, Mutex},
+    sync::{Arc, Mutex, mpsc::Receiver},
     thread,
     time::Duration,
 };
@@ -42,14 +42,33 @@ pub const STAYS: &str = ": stays\n\n";
 
 /// `answer` hears each call by its method and path. What was changed is written down in order.
 pub fn api(answer: impl Fn(&str) -> Answer + Send + Sync + 'static) -> (Api, Arc<Mutex<Vec<Asked>>>) {
+    serves(answer, None)
+}
+
+/// Its events are said one at a time, as they come here. Only to the first who asks for them.
+pub fn api_that_says(
+    answer: impl Fn(&str) -> Answer + Send + Sync + 'static,
+    events: Receiver<String>,
+) -> (Api, Arc<Mutex<Vec<Asked>>>) {
+    serves(answer, Some(events))
+}
+
+/// What's left to say.
+type Events = Arc<Mutex<Option<Receiver<String>>>>;
+
+fn serves(
+    answer: impl Fn(&str) -> Answer + Send + Sync + 'static,
+    events: Option<Receiver<String>>,
+) -> (Api, Arc<Mutex<Vec<Asked>>>) {
+    let events = Events::new(Mutex::new(events));
     let door = TcpListener::bind("127.0.0.1:0").unwrap();
     let address = format!("http://{}", door.local_addr().unwrap());
     let (changes, answer) = (Arc::new(Mutex::new(Vec::new())), Arc::new(answer));
     let noted = changes.clone();
     thread::spawn(move || {
         for caller in door.incoming().flatten() {
-            let (answer, noted) = (answer.clone(), noted.clone());
-            thread::spawn(move || serve(caller, &*answer, &noted));
+            let (answer, noted, events) = (answer.clone(), noted.clone(), events.clone());
+            thread::spawn(move || serve(caller, &*answer, &noted, &events));
         }
     });
     let settings = |name: &str| (name == "XOVE_API_URL").then(|| address.clone());
@@ -58,7 +77,12 @@ pub fn api(answer: impl Fn(&str) -> Answer + Send + Sync + 'static) -> (Api, Arc
     (api, changes)
 }
 
-fn serve(mut caller: TcpStream, answer: &dyn Fn(&str) -> Answer, noted: &Mutex<Vec<Asked>>) -> Option<()> {
+fn serve(
+    mut caller: TcpStream,
+    answer: &dyn Fn(&str) -> Answer,
+    noted: &Mutex<Vec<Asked>>,
+    events: &Events,
+) -> Option<()> {
     let (mut whole, mut part) = (Vec::new(), [0; 65536]);
     let (head, size) = loop {
         let n = caller.read(&mut part).ok().filter(|n| *n > 0)?;
@@ -77,19 +101,26 @@ fn serve(mut caller: TcpStream, answer: &dyn Fn(&str) -> Answer, noted: &Mutex<V
     }
     let first = String::from_utf8_lossy(&whole[..head]).into_owned();
     let what = first.split(" HTTP").next()?.to_owned();
+    let later = what
+        .starts_with("GET /api/events")
+        .then(|| events.lock().unwrap().take())
+        .flatten();
     let Answer { status, body } = answer(&what);
     if !what.starts_with("GET") {
         let body = String::from_utf8_lossy(&whole[head..]).into_owned();
         noted.lock().unwrap().push(Asked { what, body });
     }
     let stays = body.ends_with(STAYS.as_bytes());
-    let size = if stays {
+    let size = if stays || later.is_some() {
         String::new()
     } else {
         format!("Content-Length: {}\r\n", body.len())
     };
     write!(caller, "HTTP/1.1 {status} -\r\n{size}Connection: close\r\n\r\n").ok()?;
     caller.write_all(&body).ok()?;
+    for said in later.into_iter().flatten() {
+        caller.write_all(said.as_bytes()).ok()?;
+    }
     // Nothing more is said on it: this ends when the caller goes.
     while stays && caller.read(&mut part).ok()? > 0 {}
     Some(())
@@ -168,6 +199,9 @@ with_the_window_alive! {
     exit_ends_xove_and_asks_first_about_what_isnt_saved in tray::tests;
     the_icon_follows_what_happens in tray::tests;
     days_without_the_window_ask_who_it_is in tray::tests;
+    what_happens_out_of_sight_is_said_and_a_press_goes_there in tray::notify::tests;
+    a_seat_and_a_request_are_answered_without_xove in tray::notify::tests;
+    nothing_is_said_in_sight_or_of_what_is_off in tray::notify::tests;
     both_windows_say_the_same_and_ask_the_same_desks in sharing::e2e_over;
     what_happened_is_read_while_home_shows_and_again_after_a_change in earlier::tests;
     older_ones_come_when_its_scrolled in earlier::tests;

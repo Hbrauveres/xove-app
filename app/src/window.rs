@@ -426,6 +426,11 @@ pub fn is_away(window: &AppWindow) -> bool {
     window.get_put_away() || window.window().is_minimized()
 }
 
+/// The person can't see it: it's away, or behind another program that's in use.
+pub fn is_out_of_sight(window: &AppWindow) -> bool {
+    is_away(window) || !Chat::get(window).get_seen()
+}
+
 /// To the front, also from the taskbar and from the tray.
 pub fn come_forward(window: &AppWindow) {
     let frame = window.window().with_winit_window(Frame::of).flatten();

@@ -43,22 +43,36 @@ const ID: u32 = 1;
 /// What was done to it.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Press {
-    /// It was pressed, or what Windows said for it was.
     Opens,
+    /// What Windows said for it last was pressed.
+    Said,
     /// Its menu was asked for, here on the screens, by the keyboard or the mouse.
-    Menu { at: [i32; 2], by_keys: bool },
+    Menu {
+        at: [i32; 2],
+        by_keys: bool,
+    },
 }
 
 /// What the rest of Xovê needs of an icon. The tests have one that isn't Windows'.
 pub trait Icon {
     fn shows(&self, sign: TraySign, tip: &str);
-    /// Windows says this for Xovê. A press on it opens Xovê.
-    fn says(&self, title: &str, line: &str);
+    /// Windows says this for Xovê, in place of what it said before. Without a picture it has Xovê's.
+    ///
+    /// This is the one place to change once Xovê is installed: Windows then takes notifications with buttons
+    /// (`About::buttons` in `xove_core::notify`, which `Tray::does` already carries out), and with Xovê's own name.
+    fn says(&self, title: &str, line: &str, picture: Option<&Pixels>);
+    /// What it said last is no longer true.
+    fn takes_back(&self);
+    /// How big a picture beside what it says is.
+    fn picture_size(&self) -> u32;
     /// Where it is on the screens, when Windows knows.
     fn place(&self) -> Option<Rect>;
     /// The keyboard goes back to where it was asked from.
     fn takes_the_keyboard(&self);
 }
+
+/// A picture as Xovê draws it.
+pub type Pixels = SharedPixelBuffer<Rgba8Pixel>;
 
 struct State {
     window: Cell<HWND>,
@@ -95,8 +109,19 @@ fn fill(to: &mut [u16], text: &str) {
 
 /// The taskbar's own colour, which isn't the programs'. Dark when Windows doesn't say.
 pub fn is_light() -> bool {
-    let key = wide(r"Software\Microsoft\Windows\CurrentVersion\Themes\Personalize");
-    let name = wide("SystemUsesLightTheme");
+    number("Themes\\Personalize", "SystemUsesLightTheme").is_some_and(|value| value != 0)
+}
+
+/// Windows' own switch for the notifications of every program is off. Each program has one too, which Windows only tells
+/// those that are installed.
+pub fn is_silenced() -> bool {
+    number("PushNotifications", "ToastEnabled") == Some(0)
+}
+
+/// One of the person's own settings of Windows, only read.
+fn number(part: &str, name: &str) -> Option<u32> {
+    let key = wide(&format!("Software\\Microsoft\\Windows\\CurrentVersion\\{part}"));
+    let name = wide(name);
     let (mut value, mut size) = (0u32, 4u32);
     // SAFETY: texts that end in 0, and room for a number of 4 bytes, all alive during the call.
     let error = unsafe {
@@ -110,7 +135,7 @@ pub fn is_light() -> bool {
             &mut size,
         )
     };
-    error == 0 && value != 0
+    (error == 0).then_some(value)
 }
 
 /// How big Windows draws a small icon, or a large one, where the taskbar is.
@@ -214,7 +239,8 @@ impl State {
                 let does = (more as u32) & 0xffff;
                 let by_mouse = self.by_mouse.replace(does == WM_RBUTTONUP);
                 match does {
-                    NIN_SELECT | NIN_KEYSELECT | NIN_BALLOONUSERCLICK => (self.press)(Press::Opens),
+                    NIN_SELECT | NIN_KEYSELECT => (self.press)(Press::Opens),
+                    NIN_BALLOONUSERCLICK => (self.press)(Press::Said),
                     WM_CONTEXTMENU => {
                         let side = |at: usize| i32::from((what >> at) as u16 as i16);
                         let at = [side(0), side(16)];
@@ -309,9 +335,12 @@ impl Icon for TrayIcon {
         }
     }
 
-    fn says(&self, title: &str, line: &str) {
-        // Windows shows it on its own dark or light, so it has the sign on its tile, as on the taskbar.
-        let picture = Drawn::of(&xove_design::app_button(size(true)));
+    fn says(&self, title: &str, line: &str, picture: Option<&Pixels>) {
+        // Windows shows it on its own dark or light, so Xovê's has the sign on its tile, as on the taskbar.
+        let picture = match picture {
+            Some(picture) => Drawn::of(picture),
+            None => Drawn::of(&xove_design::app_button(self.picture_size())),
+        };
         let mut data = self.0.data();
         data.uFlags = NIF_INFO;
         fill(&mut data.szInfoTitle, title);
@@ -322,6 +351,17 @@ impl Icon for TrayIcon {
             data.dwInfoFlags |= NIIF_USER | NIIF_LARGE_ICON;
         }
         State::tell(NIM_MODIFY, &data);
+    }
+
+    fn takes_back(&self) {
+        // An empty line takes away what's there.
+        let mut data = self.0.data();
+        data.uFlags = NIF_INFO;
+        State::tell(NIM_MODIFY, &data);
+    }
+
+    fn picture_size(&self) -> u32 {
+        size(true)
     }
 
     fn place(&self) -> Option<Rect> {
@@ -398,7 +438,10 @@ mod tests {
             by_keys,
         };
         let opens = Press::Opens;
-        assert_eq!(*heard.borrow(), [opens, opens, opens, menu(true), menu(false)]);
+        assert_eq!(
+            *heard.borrow(),
+            [opens, opens, Press::Said, menu(true), menu(false)]
+        );
     }
 
     #[test]

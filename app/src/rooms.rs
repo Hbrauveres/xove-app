@@ -146,7 +146,7 @@ fn forget_gone(window: &AppWindow, trail: &Been, now: &Now) {
         let room = now.rooms.iter().find(|room| *code == room.code);
         match page {
             SettingsPage::None => code.is_empty() || room.is_some(),
-            SettingsPage::Computer => true,
+            SettingsPage::Computer | SettingsPage::Notifications => true,
             _ => room.is_some_and(|room| room.role.may(Action::Settings)),
         }
     });
@@ -542,7 +542,7 @@ fn show_with(
     if !page.is_empty() && may(window) != [invite, settings, leave] {
         // What's open about it is for who I was there. A page I may still use stays.
         let stays = match RoomSettings::get(window).get_page() {
-            SettingsPage::None | SettingsPage::Computer => true,
+            SettingsPage::None | SettingsPage::Computer | SettingsPage::Notifications => true,
             SettingsPage::Invites => invite,
             SettingsPage::General | SettingsPage::Members => settings,
         };
