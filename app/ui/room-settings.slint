@@ -2,8 +2,8 @@
 import { InviteRow, InvitesPage, NotRead } from "invites.slint";
 import { App, Body, Button, ButtonKind, Choice, Colours, Count, Entry, EntryKind, Face, Fades, Field, IconButton, IconButtonKind, Icons, Icon, ListRow, ListRows, Loading, LongName, Motion, Pill, Press, Problem, RailRoom, RoleChip, Scrolls, Sizes, Space, Stays, Toggle, Type, Words } from "@design";
 
-// The last two are Xovê's own settings, which are no room's.
-export enum SettingsPage { none, general, members, invites, notifications, computer }
+// The last three are Xovê's own, which are no room's: its settings, and its admins' page.
+export enum SettingsPage { none, general, members, invites, notifications, computer, every-room }
 
 export struct Member {
     code: string,

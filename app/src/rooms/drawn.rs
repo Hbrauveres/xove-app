@@ -271,6 +271,7 @@ fn settings_for(window: &AppWindow, name: &str) {
         _ if name.starts_with("asks") => SettingsPage::Invites,
         _ if name.starts_with("notifications") => SettingsPage::Notifications,
         "computer" | "computer-off" => SettingsPage::Computer,
+        _ if name.starts_with("admin") => SettingsPage::EveryRoom,
         "general" | "changed" | "delete" => SettingsPage::General,
         "members" | "hand-over" | "transfer" | "remove" | "long-name" => SettingsPage::Members,
         _ => SettingsPage::None,
@@ -446,6 +447,19 @@ fn pictures_of_rooms() {
                 "gate-wrong",
                 "gate-waiting",
                 "gate-later",
+                "admin",
+                "admin-menu",
+                "admin-menu-restricted",
+                "admin-stop",
+                "admin-disconnect",
+                "admin-transfer",
+                "admin-delete",
+                "admin-restrict",
+                "admin-restrict-custom",
+                "admin-restrict-written",
+                "admin-change",
+                "admin-hint",
+                "admin-long",
             ] {
                 if !asked(&[name, &format!("{name}-{size}")]) {
                     continue;
@@ -496,6 +510,9 @@ fn pictures_of_rooms() {
                 happened_for(window, name);
                 settings_for(window, name);
                 gate_for(window, name);
+                if name.starts_with("admin") {
+                    crate::admin::tests::sample(window);
+                }
                 window.set_can_go_back(name == "room");
                 window.set_in_room(match name {
                     "none" => "".into(),
@@ -539,6 +556,7 @@ fn pictures_of_rooms() {
                 match name {
                     "title" | "title-member" => press(window, "Sofá, room menu"),
                     "create" => window.invoke_ask_for_room(),
+                    _ if name.starts_with("admin") => crate::admin::tests::opens(window, name),
                     "delete" => press(window, "Delete the room"),
                     "add" => press(window, "Add a room"),
                     "enter" => window.invoke_ask_for_code(),

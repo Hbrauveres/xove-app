@@ -166,6 +166,9 @@ export global Colours {
     out property <color> veil-pointed: #ffffff14;
     // The menu of the icon in Windows' tray. It stands over other programs, so its edge and its lines are lighter.
     out property <color> tray-edge: #3a3a40;
+    // The chosen part of a choice as wide as its place, and what's under it.
+    out property <color> choice-chosen: #3a3a40;
+    out property <color> choice-ground: #111113;
     out property <color> tray-line: #34343a;
     out property <color> tray-icon: #c3c1c8;
     out property <color> tray-words: #a3a1a9;
@@ -464,6 +467,8 @@ export global Motion {
     out property <duration> passes-back: 450ms;
     // An answer that takes longer than this is waited for in words.
     out property <duration> answer-late: 500ms;
+    // How often what's counted of every room is read again, while an admin looks at it.
+    out property <duration> counts-again: 30s;
     // How long a browser may take to open, before there's a way to open it again.
     out property <duration> browser-opens: 3s;
     // The caret of a code, on and off, as Windows' own.
@@ -901,6 +906,15 @@ export global Sizes {
     out property <length> settings-sub: 48px;
     out property <length> settings-tile: 28px;
     out property <length> member-row: 56px;
+    // Every room, for an admin: how wide what's counted and when it was made are, and of what's left, how much is the
+    // room's name, which is also the restriction's. Its owner has the rest. Then its menu, and the page's name beside it.
+    out property <length> any-room-head: 34px;
+    out property <length> any-room-people: 70px;
+    out property <length> any-room-streams: 100px;
+    out property <length> any-room-created: 100px;
+    out property <float> any-room-name: 0.375;
+    out property <length> any-room-menu: 260px;
+    out property <length> any-room-title: 36px;
     // What someone wrote to join: how wide it gets with its arrow, what's lit past its words, and its arrow. Whole, it
     // starts this far over the row's foot, with this under it.
     out property <length> asked-wide: 633px;

@@ -1,5 +1,6 @@
 //! Xovê for Windows. For now, its window says what the app knows, in plain text.
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
+mod admin;
 mod asks;
 mod awake;
 mod banner;
@@ -391,6 +392,7 @@ fn app(
     asks::connect(&window, work.handle(), &api, &core, &toasts);
     earlier::connect(&window, work.handle(), &api, &core);
     invites::connect(&window, work.handle(), &api, &core, &toasts);
+    admin::connect(&window, work.handle(), &api, &core, &toasts);
     gate::connect(&window, work.handle(), &api, &core, &toasts);
     let (lend, joined) = tokio::sync::watch::channel(None);
     let video = sharing::Video {
