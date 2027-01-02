@@ -1,4 +1,5 @@
 //! A room that's open while I'm not in it: what the API tells of it, asked again each time something there changes.
+use super::away;
 use slint::SharedString;
 use std::collections::HashMap;
 use tokio::{runtime::Handle, sync::mpsc};
@@ -7,6 +8,7 @@ use xove_core::{
     look::{Cover, Look, names},
     now::{Link, Now, Seat},
     people::{People, Row},
+    rooms::Member,
     room::{Code, Room, Seats, Settings, Stream},
     view::{View, Which},
 };
@@ -24,7 +26,11 @@ pub struct Asked {
     queued: bool,
 }
 
-pub type Answer = (Asked, Option<Look>);
+pub enum Answer {
+    Look(Asked, Option<Look>),
+    /// Everyone who belongs to it.
+    Members(away::Asked, Option<Vec<Member>>),
+}
 
 pub struct Outside {
     work: Handle,
@@ -47,9 +53,8 @@ pub struct Outside {
 }
 
 impl Outside {
-    pub fn new(work: &Handle, api: &Api) -> (Self, mpsc::UnboundedReceiver<Answer>) {
-        let (tell, told) = mpsc::unbounded_channel();
-        let this = Self {
+    pub fn new(work: &Handle, api: &Api, tell: mpsc::UnboundedSender<Answer>) -> Self {
+        Self {
             work: work.clone(),
             api: api.clone(),
             tell,
@@ -63,8 +68,7 @@ impl Outside {
             untold: false,
             failed: false,
             view: View::default(),
-        };
-        (this, told)
+        }
     }
 
     /// Another room's page is open, or none.
@@ -151,7 +155,7 @@ impl Outside {
         let (api, tell) = (self.api.clone(), self.tell.clone());
         self.work.spawn(async move {
             let look = api.look(&asks.code).await.ok();
-            let _ = tell.send((asks, look));
+            let _ = tell.send(Answer::Look(asks, look));
         });
     }
 
@@ -163,8 +167,8 @@ impl Outside {
     }
 
     /// Of several that were asked only the last one counts.
-    pub fn answered(&mut self, (asked, look): Answer) {
-        if self.asked.as_ref() != Some(&asked) {
+    pub fn answered(&mut self, asked: &Asked, look: Option<Look>) {
+        if self.asked.as_ref() != Some(asked) {
             return;
         }
         self.failed = look.is_none();

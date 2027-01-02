@@ -1,0 +1,92 @@
+// Who belongs to the room and isn't in it, the last part of the people's list, and how someone goes from one part of that
+// list to another.
+import { App, Colours, Count, Icon, Icons, Label, Motion, Press, Scene, Sizes, Space, Type } from "@design";
+import { RoomSizes, Watching } from "watching.slint";
+
+// Where each row of the list was the last time, in the smallest window's points. 0 is nowhere.
+export global Stood {
+    pure callback was(of: string) -> float;
+    callback is(of: string, at: float);
+    // Goes up with another room: nobody goes from one room's list to the other's.
+    in property <int> room;
+}
+
+// What's in it is drawn `slide` under its place, which is already the new one.
+export component Glides inherits Rectangle {
+    in property <string> of;
+    in property <float> stands;
+    in property <bool> rests;
+    // It was in the list already, in this place or another.
+    out property <bool> known;
+    private property <float> last;
+    private property <int> room;
+    private property <float> from;
+    private property <duration> since;
+    private property <bool> sliding;
+    private property <float> by: root.sliding && !root.rests ? root.from * pow(1 - clamp((animation-tick() - root.since) / Motion.flip, 0, 1), 4) : 0;
+    out property <length> slide: root.by * App.part * 1px;
+    function goes(from: float) {
+        if !Scene.still && !root.rests && from != 0 {
+            root.from = from;
+            root.since = animation-tick();
+            root.sliding = true;
+        }
+    }
+    function is-there() {
+        root.last = root.stands;
+        root.room = Stood.room;
+        Stood.is(root.of, root.stands);
+    }
+    init => {
+        let was = Stood.was(root.of);
+        root.known = was > 0;
+        if was > 0 {
+            root.goes(was - root.stands);
+        }
+        root.is-there();
+    }
+    changed stands => {
+        if root.room == Stood.room {
+            root.goes(root.last + root.by - root.stands);
+        }
+        root.is-there();
+    }
+    Timer { running: root.sliding; interval: Motion.flip + Motion.press; triggered => { root.sliding = false; } }
+}
+
+// Its title, which folds it.
+export component AwayTitle inherits Rectangle {
+    height: RoomSizes.part-head * App.part;
+    accessible-role: button;
+    accessible-label: @tr("Not here");
+    accessible-description: @tr("{} people", Watching.away.length);
+    accessible-expandable: true;
+    accessible-expanded: !Watching.away-folded;
+    accessible-action-default => { press.act(); }
+    forward-focus: press;
+    title := Rectangle {
+        y: Space.normal * App.part;
+        height: RoomSizes.part-name * App.part;
+        HorizontalLayout {
+            alignment: start;
+            spacing: Space.snug * App.part;
+            Label { name: @tr("Not Here"); style: Type.sized(Type.label, App.part); color: press.pointed ? Colours.text : Colours.text-muted; animate color { duration: Motion.touch; } }
+            VerticalLayout { alignment: center; Count { number: max(1, Watching.away.length); } }
+        }
+        Icon {
+            x: parent.width - self.width;
+            shape: Icons.chevron-down;
+            size: Sizes.icon * App.part;
+            color: press.pointed ? Colours.text : Colours.text-muted;
+            transform-rotation: Watching.away-folded ? -90deg : 0deg;
+            animate transform-rotation { duration: Motion.flip; easing: Motion.steps-way; }
+        }
+        press := Press {
+            corner: Space.small * App.part;
+            done => {
+                Watching.away-folded = !Watching.away-folded;
+                Watching.kept();
+            }
+        }
+    }
+}

@@ -76,8 +76,9 @@ impl There {
             let Ok(answer) = answers.try_recv() else {
                 return false;
             };
+            let is_look = matches!(answer, room::Answer::Look(..));
             tell.answered(answer);
-            true
+            is_look
         };
         Self {
             window,
