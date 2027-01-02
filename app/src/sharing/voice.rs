@@ -135,7 +135,12 @@ async fn say_all(mut said: mpsc::UnboundedReceiver<Say>, toasts: ToastLine) {
 
 /// Why the microphone can't be turned on now, or nothing.
 fn why_not(now: &Now, sending: Sending, is_joined: bool) -> &'static str {
-    let room = Voices::of(now).why_not(sending);
+    let voices = Voices::of(now);
+    if voices == Voices::Streams && now.no_sharing().is_some() {
+        // Nobody can do what it waits for.
+        return "No voice while sharing is off";
+    }
+    let room = voices.why_not(sending);
     room.unwrap_or(if is_joined {
         ""
     } else {
@@ -331,5 +336,22 @@ impl MadeUp {
             asked,
             kept: (news, joined),
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_microphone_that_waits_for_a_share_says_that_none_can_come() {
+        let mut now = crate::room::tests::now("", &["BIA"]);
+        let why = |now: &Now| why_not(now, Sending::default(), true);
+        now.rooms[0].voice = Voices::Streams;
+        assert_eq!(why(&now), "Your voice goes with your screen or camera");
+        now.rooms[0].restriction = Some(crate::restricted::tests::kept("sharing", None, None));
+        assert_eq!(why(&now), "No voice while sharing is off");
+        now.rooms[0].voice = Voices::Everyone;
+        assert_eq!(why(&now), "", "who may speak without a share still does");
     }
 }

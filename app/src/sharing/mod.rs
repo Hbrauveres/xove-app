@@ -28,7 +28,7 @@ use crate::{
     AppWindow, OverWindow, ShareHow, Shareable, Sharing, SharingStand, TrayMenu,
     frame::Frame,
     log::{self, Log},
-    moderate, place,
+    moderate, place, restricted,
     rows::arrange,
     streams::Feeds,
 };
@@ -215,6 +215,12 @@ impl Controls {
             over.map(|over| Sharing::get(&over).set_timed_out(words))
                 .is_some()
         });
+        let here = over.as_weak();
+        moderate::follow_words(self.camera.news.clone(), restricted::no_sharing, move |words| {
+            let over = here.upgrade();
+            over.map(|over| Sharing::get(&over).set_no_sharing(words))
+                .is_some()
+        });
     }
 }
 
@@ -309,6 +315,13 @@ pub fn connect(
         let window = here.upgrade();
         window
             .map(|window| Sharing::get(&window).set_timed_out(words))
+            .is_some()
+    });
+    let here = window.as_weak();
+    moderate::follow_words(core.now(), restricted::no_sharing, move |words| {
+        let window = here.upgrade();
+        window
+            .map(|window| Sharing::get(&window).set_no_sharing(words))
             .is_some()
     });
     let here = window.as_weak();

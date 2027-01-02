@@ -55,6 +55,7 @@ mod pictures;
 mod place;
 mod placing;
 mod profile;
+mod restricted;
 mod room;
 mod room_picture;
 mod room_settings;

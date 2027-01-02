@@ -427,6 +427,7 @@ fn pictures_of_rooms() {
                 "one",
                 "three",
                 "no-stills",
+                "closed",
                 "colours",
                 "earlier",
                 "earlier-end",
@@ -513,6 +514,17 @@ fn pictures_of_rooms() {
                     if shown[at].streams.row_count() == 0 {
                         shown[at].streams = shown[3].streams.clone();
                     }
+                }
+                if name == "closed" {
+                    use crate::restricted::{shown as as_shown, tests};
+                    let one = tests::kept("closed", Some("2027-01-08T21:13:00Z"), None);
+                    shown[1] = RailRoom {
+                        live: false,
+                        people: 0,
+                        faces: ModelRc::default(),
+                        streams: ModelRc::default(),
+                        ..as_shown(shown[1].clone(), Some(&one), tests::at())
+                    };
                 }
                 // As it is until the stills come.
                 if name == "no-stills" {

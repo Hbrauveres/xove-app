@@ -70,6 +70,9 @@ Someone new asks to join, with a message or none, and waits for an admin's answe
 - **A time-out counts down by this PC's clock** and ends by itself, mine too. The API says when one is given or ended early; of one that runs out it says nothing.
 - **Being timed out ends what goes out of this PC, and never starts anything.** My microphone, my camera and my share end, every press from before it is dead (`core/src/press.rs`), and nothing comes back by itself when it's over.
 - **Put out of a room, the app doesn't go back in by itself.** I see it from outside, and may.
+- **A ban from while Xovê was closed is told once,** when it opens: a card for each, one at a time. The API says each one again until it hears that it was shown.
+
+`app/src/restricted.rs` has the words of a whole room that Xovê restricts: no sharing, no new people, or closed. They come with the room itself (`MyRoom::restriction`), with until when and why, and everything that follows is asked of `Now`: whether I may share, whether anyone may be in it. It ends by this PC's clock too. A share or a wait that it ended needs a new press, and nobody is taken back into a room that opens again. Someone outside who uses its code, its link or an invite reads that it takes nobody, and until when, never why (`gate.rs`); the card asks again when that time comes and when the window is looked at again. Who restricted, gave away or deleted a room is only ever "a Xovê admin".
 
 Someone new can put an invite in their request for access. After their profile, the room it was for opens by itself.
 

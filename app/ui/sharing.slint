@@ -36,6 +36,10 @@ export global Sharing {
     in property <bool> can;
     // I'm timed out there, and until when, in words. Nothing can be shared.
     in property <string> timed-out;
+    // Nobody can share there for now, and until when, in words.
+    in property <string> no-sharing;
+    // It's for one of the two, and not for a moment.
+    out property <bool> kept-from: root.timed-out != "" || root.no-sharing != "";
     // This window is on the screen that's shared, so my own picture isn't shown in it.
     in property <bool> covered;
     // It's a whole screen, and the small picture over the other programs is left out of it.
@@ -97,7 +101,7 @@ export global Sharing {
     callback share();
     callback stop();
     // Why sharing can't start yet.
-    out property <string> why-not: root.timed-out != "" ? root.timed-out : root.can ? "" : @tr("Waiting for the room's video");
+    out property <string> why-not: root.timed-out != "" ? root.timed-out : root.no-sharing != "" ? root.no-sharing : root.can ? "" : @tr("Waiting for the room's video");
     // In the menus: its speaker is crossed while the sound is off.
     out property <Entry> of-sound: { id: "sound", text: @tr("Sound settings"), icon: root.shared-how.sound ? Icons.speaker : Icons.sound-muted };
     // Whether Home shows small pictures of what I share, or only its colours.
@@ -906,9 +910,9 @@ export component SharePicker inherits Rectangle {
         root.on-page = false;
     }
     // Nothing that's chosen now can be shared.
-    private property <bool> timed-out: Sharing.timed-out != "";
-    changed timed-out => {
-        if root.timed-out {
+    private property <bool> kept-from: Sharing.kept-from;
+    changed kept-from => {
+        if root.kept-from {
             picker.close();
             stream.close();
             ended.close();

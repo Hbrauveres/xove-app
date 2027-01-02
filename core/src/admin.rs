@@ -2,6 +2,7 @@
 //! The API has the last word on who is an admin. Why a room is restricted is for its members and for them: it's never logged.
 use crate::{
     api::{Api, PATIENCE, Problem, answered, read},
+    moderation,
     room::{Code, known},
     rooms::{Face, letters},
 };
@@ -35,6 +36,11 @@ impl Kept {
             Self::Other => "Restricted",
         }
     }
+
+    /// Nobody new comes in, and nobody is invited.
+    pub fn keeps_people_out(self) -> bool {
+        matches!(self, Self::People | Self::Closed)
+    }
 }
 
 #[derive(Clone, PartialEq, Eq, Deserialize)]
@@ -45,6 +51,20 @@ pub struct Restriction {
     pub until: Option<Timestamp>,
     #[serde(default)]
     pub reason: Option<String>,
+}
+
+impl Restriction {
+    /// After what it's kept from: "until January 8 at 21:13". `ahead` is as [`moderation::until`]'s.
+    pub fn until(&self, now: Timestamp, ahead: i64) -> String {
+        match self.until {
+            Some(until) => format!("until {}", moderation::until(until, now, ahead)),
+            None => "until it's lifted".into(),
+        }
+    }
+
+    pub fn lasts(&self, now: Timestamp) -> bool {
+        self.until.is_none_or(|until| until > now)
+    }
 }
 
 impl fmt::Debug for Restriction {
@@ -80,8 +100,7 @@ impl AnyRoom {
 
     /// One that's over is no restriction any more, also before the list is read again.
     pub fn restricted(&self, now: Timestamp) -> Option<&Restriction> {
-        let lasts = |one: &&Restriction| one.until.is_none_or(|until| until > now);
-        self.restriction.as_ref().filter(lasts)
+        self.restriction.as_ref().filter(|one| one.lasts(now))
     }
 }
 

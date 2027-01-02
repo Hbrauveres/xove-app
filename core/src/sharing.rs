@@ -463,11 +463,13 @@ pub enum Over {
     Cut,
     /// Whoever timed me out did it, and that's said already.
     TimedOut,
+    /// Nobody can share in the room for now, and that's said already.
+    Restricted,
 }
 
 impl Over {
     pub fn is_said(self) -> bool {
-        !matches!(self, Self::Left | Self::TimedOut)
+        !matches!(self, Self::Left | Self::TimedOut | Self::Restricted)
     }
 
     /// For the log.
@@ -477,6 +479,7 @@ impl Over {
             Self::Slept => "the PC slept",
             Self::NoSeat => "the seat was lost",
             Self::TimedOut => "a time-out",
+            Self::Restricted => "nobody can share in the room",
             Self::Cut => "nobody could receive it for too long",
         }
     }

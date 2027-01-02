@@ -218,4 +218,7 @@ with_the_window_alive! {
     a_dialog_i_may_no_longer_use_closes in moderate::tests;
     the_page_ends_what_my_role_allows in moderate::tests;
     what_was_done_to_me_is_said_where_i_am in gate::tests;
+    a_restricted_room_lets_nobody_in_and_never_says_why in gate::tests;
+    what_an_admin_did_to_a_room_is_said_and_never_twice in gate::tests;
+    bans_from_while_xove_was_closed_are_said_one_at_a_time_and_once in gate::tests;
 }

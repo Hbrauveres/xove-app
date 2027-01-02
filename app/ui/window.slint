@@ -20,7 +20,7 @@ import { MicStand, Voice } from "voice.slint";
 import { ShareHow, Shareable, SharePicker, Sharing, SharingStand, SoundApp, SoundApps } from "sharing.slint";
 import { Member, RoomSettings, RoomSettingsPage, SettingsPage } from "room-settings.slint";
 import { MySettingsPage, Notifications, ThisComputer } from "my-settings.slint";
-import { Above, App, BarAt, Brands, ButtonKind, CardAt, Cloth, Colours, Copies, Dialog, Entry, EntryKind, FadesIn, FillsScreen, Floating, GoesLive, HintAt, Home, Hinting, HomeAsk, HomeEvent, HomePart, HomePlan, HomeSpot, Keyboard, MarkMood, MarkSays, Motion, OnStage, PageWave, Place, Pressed, QuietAt, Strike, TypingLights, Rail, RailHint, RailRoom, RoomFace, RoomStream, Scene, Sizes, Squares, Stays, TitleBar, ToastCard, ToastKind, Toasts, Names, UnderLight, WaitCounts, Waits, WindowButton } from "@design";
+import { Above, App, BarAt, Brands, ButtonKind, CardAt, Cloth, Colours, Copies, Dialog, Entry, EntryKind, FadesIn, FillsScreen, Floating, GoesLive, HintAt, Home, Hinting, HomeAsk, HomeEvent, HomePart, HomePlan, HomeSpot, Keyboard, MarkMood, MarkSays, Motion, OnStage, PageWave, Place, Pressed, QuietAt, Strike, TypingLights, Rail, RailHint, RailRoom, RoomFace, RoomKept, RoomStream, Scene, Sizes, Squares, Stays, TitleBar, ToastCard, ToastKind, Toasts, Names, UnderLight, WaitCounts, Waits, WindowButton } from "@design";
 
 // What fills the window under its bar.
 // finishing: back from the browser, and the session is on its way.
@@ -43,7 +43,7 @@ export { RoomBarAt }
 export { ShareHow, Shareable, Sharing, SharingStand, SoundApp, SoundApps }
 export { MicStand, Voice }
 export { BigStream, CardAccount, CardList, Cards, Moving, PersonCard, NextStream, PersonAt, RoomPerson, RoomSizes, RoomStand, RowAsk, RowLaid, RowPlace, Rows, SmallStream, StageSays, TileAt, Watcher, Watching }
-export { AskRow, Gate, GateStep, InviteRow, Invites, Account, App, BannerColour, BannerEditor, BannerKind, BannerTab, BarAt, Brands, CardAt, Entry, EntryKind, Floating, GoesLive, HintAt, Hinting, HomeAsk, HomeEvent, HomePart, HomePlan, HomeSpot, Joining, MarkMood, Member, MyProfile, NewRoom, OnStage, Person, PictureEditor, Place, Pressed, ProfileView, QuietAt, RailRoom, RecentPhoto, RoomFace, Strike, TypingLights, RoomPicture, RoomSettings, RoomStream, Scene, SettingsPage, Squares, ToastCard, ToastKind, Toasts, Names, UnderLight, MarkSays, WaitCounts, Waits }
+export { AskRow, Gate, GateStep, InviteRow, Invites, Account, App, BannerColour, BannerEditor, BannerKind, BannerTab, BarAt, Brands, CardAt, Entry, EntryKind, Floating, GoesLive, HintAt, Hinting, HomeAsk, HomeEvent, HomePart, HomePlan, HomeSpot, Joining, MarkMood, Member, MyProfile, NewRoom, OnStage, Person, PictureEditor, Place, Pressed, ProfileView, QuietAt, RailRoom, RecentPhoto, RoomFace, Strike, TypingLights, RoomPicture, RoomSettings, RoomKept, RoomStream, Scene, SettingsPage, Squares, ToastCard, ToastKind, Toasts, Names, UnderLight, MarkSays, WaitCounts, Waits }
 
 export component AppWindow inherits Window {
     in property <Showing> showing: Showing.opening;
@@ -154,6 +154,12 @@ export component AppWindow inherits Window {
     callback exit-mine();
     private property <bool> follows: root.showing == Showing.app && root.seated && root.in-room != "" && root.mine.code == root.in-room && !(root.room-shows && root.open == root.in-room);
     private property <bool> invites-next;
+    private property <bool> has-gate: Gate.step != GateStep.none;
+    changed has-gate => {
+        if !root.has-gate {
+            Gate.left();
+        }
+    }
     // On the page of the room I'm in. It's another one when I was asked about what isn't saved, and may stay.
     out property <bool> at-mine: root.room-shows && root.open == root.in-room;
     public function invite-people() { root.invites-next = root.at-mine; }
@@ -647,6 +653,7 @@ export component AppWindow inherits Window {
                             name: root.open-room.name;
                             letters: root.open-room.letters;
                             picture: root.open-room.picture;
+                            room: root.open-room;
                             count: root.open-room.people;
                             favorite: root.open-room.favorite;
                             may-invite: root.may-invite;

@@ -140,7 +140,16 @@ fn time() -> (Timestamp, i64) {
 
 /// Tells how my own time-out is said now, and again when its words change: "tomorrow at 22:13" is "22:13" after midnight.
 /// It goes on until `tell` says that nobody is there to hear it.
-pub fn follow_mine(mut news: watch::Receiver<Now>, tell: impl Fn(SharedString) -> bool + 'static) {
+pub fn follow_mine(news: watch::Receiver<Now>, tell: impl Fn(SharedString) -> bool + 'static) {
+    follow_words(news, mine, tell);
+}
+
+/// The same for what's said of anything that ends at some time.
+pub fn follow_words(
+    mut news: watch::Receiver<Now>,
+    says: fn(&Now, (Timestamp, i64)) -> String,
+    tell: impl Fn(SharedString) -> bool + 'static,
+) {
     let (tick, mut ticks) = watch::channel(());
     let timer = Timer::default();
     timer.start(TimerMode::Repeated, TICK, move || {
@@ -150,7 +159,7 @@ pub fn follow_mine(mut news: watch::Receiver<Now>, tell: impl Fn(SharedString) -
         let _ticking = timer;
         let mut last = None;
         loop {
-            let words = mine(&news.borrow_and_update(), time());
+            let words = says(&news.borrow_and_update(), time());
             if last.as_ref() != Some(&words) {
                 if !tell(words.as_str().into()) {
                     return;

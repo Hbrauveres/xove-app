@@ -1,16 +1,17 @@
 //! The bar on the left and the page beside it: my rooms and who I am, with their pictures.
 use crate::{
     AppWindow, Floating, GoesLive, HomePart, HomePlan, HomeSpot, Names, NewRoom, Pip, Pressed, RailRoom,
-    RoomFace, RoomSettings, RoomStream, Scene, SettingsPage, Squares, UnderLight, gate,
+    RoomFace, RoomKept, RoomSettings, RoomStream, Scene, SettingsPage, Squares, UnderLight, gate,
     person::{initials, tag},
     pictures::Pictures,
+    restricted,
     room::Inside,
     rows::{and_who_leaves, arrange, arrange_by, made_here},
     stills::Shown,
     trail::Trail,
     watch::Back,
 };
-use slint::{ComponentHandle, Global, Image, Model, ModelRc, SharedString, Timer, VecModel, Weak};
+use slint::{ComponentHandle, Global, Image, Model, ModelRc, SharedString, Timer, TimerMode, VecModel, Weak};
 use std::{cell::RefCell, collections::VecDeque, rc::Rc, time::Duration};
 use tokio::{
     runtime::Handle,
@@ -222,6 +223,9 @@ fn once_each<T: Clone>(make: impl Fn(Option<&Picture>) -> T) -> impl Fn(Image) -
     }
 }
 
+/// How late the words of a restriction may be.
+const WORDS_LAST: Duration = Duration::from_secs(20);
+
 /// Someone goes live: first their room goes to its place, then they're live in it, and then it's the next one's turn.
 #[derive(Clone)]
 struct Stage {
@@ -345,6 +349,12 @@ async fn follow(
         turns: Rc::default(),
         free,
     };
+    // "Tomorrow at 21:13" is "21:13" after midnight.
+    let (tick, mut ticks) = watch::channel(());
+    let ticking = Timer::default();
+    ticking.start(TimerMode::Repeated, WORDS_LAST, move || {
+        tick.send_replace(());
+    });
     loop {
         let now = news.borrow_and_update().clone();
         // What happened while there was no news isn't happening now.
@@ -370,8 +380,10 @@ async fn follow(
             window.invoke_go(room.code.as_str().into(), SettingsPage::None);
         }
         drop(window);
+        let ends = now.rooms.iter().any(|room| room.restriction.is_some());
         tokio::select! {
             changed = news.changed() => if changed.is_err() { return },
+            _ = ticks.changed(), if ends => {}
             Some(()) = turns.recv() => {}
             () = still.notified() => {}
             Some(answer) = answers.recv() => inside.answered(answer),
@@ -581,6 +593,11 @@ fn show_with(
                 let picture = pictures.get(picture.as_ref());
                 gate::show_banned(window, room, name, picture, why);
             }
+            Some((_, Tell::Deleted { room, name, picture }))
+                if *room == page.as_str() && !gate::i_deleted(window, room) =>
+            {
+                gate::show_deleted(window, room, name, pictures.get(picture.as_ref()));
+            }
             _ => go_home(window),
         },
         None => window.set_open("".into()),
@@ -675,14 +692,14 @@ fn show_place(window: &AppWindow, now: &Now) {
     });
 }
 
-fn row(room: &MyRoom, now: &Now, pictures: &Pictures) -> RailRoom {
+pub fn row(room: &MyRoom, now: &Now, pictures: &Pictures) -> RailRoom {
     // What goes on in the room I'm in is known better, and sooner, from inside it.
     let inside = now.room.as_ref().filter(|_| now.mine() == Some(&room.code));
     let (faces, streams) = inside.map_or_else(
         || outside(room, now, pictures),
         |inside| there(&room.code, inside, now, pictures),
     );
-    RailRoom {
+    let row = RailRoom {
         code: room.code.as_str().into(),
         name: room.name.as_str().into(),
         letters: room.letters().into(),
@@ -696,8 +713,22 @@ fn row(room: &MyRoom, now: &Now, pictures: &Pictures) -> RailRoom {
         faces: ModelRc::new(VecModel::from(faces)),
         streams: ModelRc::new(VecModel::from(streams)),
         about: room.description.as_deref().unwrap_or_default().into(),
+        admin: room.admin,
         moved: 0,
         leaves: false,
+        ..RailRoom::default()
+    };
+    let row = restricted::shown(row, room.restriction.as_ref(), restricted::time());
+    if row.kept != RoomKept::Closed {
+        return row;
+    }
+    // Nobody is in it, also while the last ones are on their way out.
+    RailRoom {
+        live: false,
+        people: 0,
+        faces: ModelRc::default(),
+        streams: ModelRc::default(),
+        ..row
     }
 }
 
@@ -859,6 +890,8 @@ pub mod tests {
             asks: 0,
             voice: Default::default(),
             time_out: None,
+            restriction: None,
+            admin: false,
         }
     }
 

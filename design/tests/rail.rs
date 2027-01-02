@@ -611,6 +611,17 @@ fn whoever_asks_to_join_is_let_in_or_not_from_home() {
     open.click(&open.piece("Decline Marina"));
     open.click(&open.piece("Enter a room code"));
     assert_eq!(*open.did.borrow(), ["let in 7", "decline 7", "enter a code"]);
+    // The room takes nobody new for now.
+    open.did.borrow_mut().clear();
+    let shut = HomeAsk {
+        shut: true,
+        ..open.window.get_asks().row_data(0).unwrap()
+    };
+    open.window.get_asks().set_row_data(0, shut);
+    open.settle();
+    open.click(&open.piece("Let in Marina"));
+    open.click(&open.piece("Decline Marina"));
+    assert_eq!(*open.did.borrow(), ["decline 7"]);
 }
 
 #[test]

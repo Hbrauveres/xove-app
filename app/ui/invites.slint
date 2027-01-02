@@ -1,5 +1,5 @@
 // Bringing people into a room: the panel under its name, and the Invites page of its settings.
-import { App, Body, Button, ButtonKind, Colours, CopyButton, Count, Dropdown, Face, Icon, Icons, Keyboard, ListRow, ListRows, Loading, LongName, Motion, Opens, OpensAt, Popover, Press, Problem, RailRoom, Rest, Sizes, Space, TextStyle, Type, Words } from "@design";
+import { App, Body, Button, ButtonKind, Colours, CopyButton, Count, Dropdown, Face, Icon, Icons, Keyboard, ListRow, ListRows, Loading, LongName, Motion, Opens, OpensAt, Popover, Press, Problem, RailRoom, Rest, RoomKept, Sizes, Space, TextStyle, Type, Words } from "@design";
 
 export struct InviteRow {
     id: string,
@@ -123,6 +123,7 @@ export component InvitePanel inherits Rectangle {
         Invites.begin();
         pop.open();
     }
+    public function close() { pop.close(); }
 
     private property <bool> is-open: pop.is-open;
     changed is-open => { Invites.panel-open = root.is-open; }
@@ -270,6 +271,8 @@ component Written inherits Rectangle {
 // Someone who asks to join, and the answer. What they wrote is on one line; one that's cut opens the row, in place.
 component Asked inherits ListRow {
     in property <AskRow> ask;
+    // The room takes nobody new for now: they can only be declined.
+    in property <bool> shut;
     // It's asked who's still there: whoever has the keyboard answers.
     in property <int> asked-who;
     callback holds(has: bool);
@@ -396,7 +399,7 @@ component Asked inherits ListRow {
             }
             Words { text: root.ask.since; style: Type.sized(Type.small, root.part); color: Colours.text-muted; }
             VerticalLayout { alignment: center; decline := Button { text: @tr("Decline"); name: @tr("Decline {}", root.ask.name); off: Invites.busy-with != "" || root.leaves; clicked => { Invites.answer(root.ask.code, false); } } }
-            VerticalLayout { alignment: center; let-in := Button { text: @tr("Let in"); name: @tr("Let in {}", root.ask.name); kind: ButtonKind.main; off: Invites.busy-with != "" || root.leaves; clicked => { Invites.answer(root.ask.code, true); } } }
+            VerticalLayout { alignment: center; let-in := Button { text: @tr("Let in"); name: @tr("Let in {}", root.ask.name); kind: ButtonKind.main; off: Invites.busy-with != "" || root.leaves || root.shut; clicked => { Invites.answer(root.ask.code, true); } } }
         }
         // It's as wide as it will be from the start, and the row uncovers it.
         Rectangle {
@@ -437,6 +440,7 @@ export component InvitesPage inherits VerticalLayout {
     // Whose request the keyboard is on. One that's gone can't say so: each time their number changes, all that are there
     // are asked, and with no answer the keyboard waits on the list's name.
     private property <string> held;
+    private property <bool> shut: root.room.kept == RoomKept.people || root.room.kept == RoomKept.closed;
     private property <bool> held-there;
     private property <int> asked-who: 0;
     private property <int> all-said: 0;
@@ -477,7 +481,7 @@ export component InvitesPage inherits VerticalLayout {
                     alignment: center;
                     spacing: Space.hair;
                     Words { text: @tr("New invite"); style: Type.sized(Type.field-strong, App.part); horizontal-alignment: left; }
-                    Words { text: @tr("For one person."); style: Type.sized(Type.small, App.part); color: Colours.text-muted; horizontal-alignment: left; }
+                    Words { text: root.shut ? root.room.kept-says : @tr("For one person."); style: Type.sized(Type.small, App.part); color: Colours.text-muted; horizontal-alignment: left; }
                 }
                 VerticalLayout { alignment: center; Words { text: @tr("Expires in"); style: Type.sized(Type.small, App.part); color: Colours.text-mid; } }
                 VerticalLayout {
@@ -487,10 +491,10 @@ export component InvitesPage inherits VerticalLayout {
                         name: @tr("Expires in");
                         options: [@tr("1 hour"), @tr("1 day"), @tr("7 days")];
                         chosen: 1;
-                        off: Invites.making;
+                        off: Invites.making || root.shut;
                     }
                 }
-                VerticalLayout { alignment: center; Button { text: @tr("Create invite"); doing: @tr("Creating"); busy: Invites.making; kind: ButtonKind.main; off: Invites.making; clicked => { Invites.make(lasts.chosen); } } }
+                VerticalLayout { alignment: center; Button { text: @tr("Create invite"); doing: @tr("Creating"); busy: Invites.making; kind: ButtonKind.main; off: Invites.making || root.shut; clicked => { Invites.make(lasts.chosen); } } }
             }
             Problem { text: Invites.failed; }
             Opens {
@@ -536,6 +540,7 @@ export component InvitesPage inherits VerticalLayout {
         number: Invites.asks.length;
         none: @tr("No one is waiting.");
         for one[index] in Invites.asks: Asked {
+            shut: root.shut;
             index: index;
             leaves: one.leaves;
             ask: one;

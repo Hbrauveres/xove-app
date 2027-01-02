@@ -1,7 +1,8 @@
 //! The ways into a room: an invite for one person, or asking by the room's fixed link, which is its own code.
 use crate::{
+    admin::Restriction,
     api::{Api, PATIENCE, Problem, answered, read},
-    room::Code,
+    room::{Code, if_known},
     rooms::MyRoom,
 };
 use jiff::Timestamp;
@@ -75,6 +76,9 @@ pub struct InvitedTo {
     pub by: Option<String>,
     /// The room's code, only when I'm in it already.
     pub room: Option<Code>,
+    /// The room takes nobody new for now. Never why: that's for its members.
+    #[serde(default, deserialize_with = "if_known")]
+    pub restriction: Option<Restriction>,
 }
 
 /// What a room's fixed link shows, and where what I asked stands.
@@ -87,6 +91,9 @@ pub struct Door {
     pub waiting: bool,
     /// When I can ask again, after a no.
     pub again: Option<Timestamp>,
+    /// The room takes nobody new for now. Never why: that's for its members.
+    #[serde(default, deserialize_with = "if_known")]
+    pub restriction: Option<Restriction>,
 }
 
 /// What a code opens.
@@ -94,6 +101,24 @@ pub struct Door {
 pub enum Opens {
     Invite(InvitedTo),
     Door(Door),
+}
+
+impl Opens {
+    /// Nobody gets in by it now. Who is in the room already isn't kept from it.
+    pub fn restricted(&self, now: Timestamp) -> Option<&Restriction> {
+        // What I asked still waits, and can be answered once it takes people again.
+        if matches!(self, Self::Door(door) if door.waiting) {
+            return None;
+        }
+        let (Self::Invite(InvitedTo {
+            room, restriction, ..
+        })
+        | Self::Door(Door {
+            room, restriction, ..
+        })) = self;
+        let keeps = |one: &&Restriction| one.kind.keeps_people_out() && one.lasts(now);
+        restriction.as_ref().filter(|_| room.is_none()).filter(keeps)
+    }
 }
 
 /// A code as it's written for people.
@@ -276,6 +301,37 @@ mod tests {
             6,
             "an ended invite isn't looked for as a room"
         );
+    }
+
+    #[test]
+    fn a_way_into_a_room_that_takes_nobody_says_it_to_who_isnt_in_it() {
+        let now = "2027-01-02T12:00:00Z".parse().unwrap();
+        let restricted = |change: serde_json::Value| {
+            let mut door = json!({ "name": "Sofa", "picture": null, "room": null, "waiting": false, "again": null,
+                "restriction": { "kind": "people", "until": "2027-01-08T21:13:00Z" } });
+            for (key, value) in change.as_object().unwrap() {
+                door[key] = value.clone();
+            }
+            let invite = Opens::Invite(serde_json::from_value(door.clone()).unwrap());
+            let door = Opens::Door(serde_json::from_value(door).unwrap());
+            [invite, door].map(|opens| opens.restricted(now).is_some())
+        };
+        assert_eq!(restricted(json!({})), [true; 2]);
+        assert_eq!(
+            restricted(json!({ "restriction": { "kind": "closed", "until": null } })),
+            [true; 2]
+        );
+        let sharing = json!({ "restriction": { "kind": "sharing", "until": null } });
+        assert_eq!(restricted(sharing), [false; 2], "people still join");
+        let over = json!({ "restriction": { "kind": "closed", "until": "2027-01-02T12:00:00Z" } });
+        assert_eq!(restricted(over), [false; 2]);
+        assert_eq!(restricted(json!({ "room": "SOFA" })), [false; 2], "I'm in it");
+        assert_eq!(
+            restricted(json!({ "waiting": true })),
+            [true, false],
+            "what I asked waits"
+        );
+        assert_eq!(restricted(json!({ "restriction": null })), [false; 2]);
     }
 
     #[test]

@@ -31,6 +31,10 @@ pub struct Stay {
     timed_out: u64,
     me: Option<Code>,
     room: Option<Code>,
+    /// Nobody can share in the room for now. They still speak.
+    no_sharing: bool,
+    /// How many times that began. What was shared before it is over, and lifted, nothing of it comes back.
+    restricted: u64,
 }
 
 impl Stay {
@@ -42,6 +46,11 @@ impl Stay {
             now.seated_in().filter(|_| !silent),
         );
         self.slept = now.slept;
+        let no_sharing = now.no_sharing().is_some();
+        if no_sharing && !self.no_sharing {
+            self.restricted += 1;
+        }
+        self.no_sharing = no_sharing;
         let same_person = self.me.as_ref() == me;
         if same_person && self.room.as_ref() == room {
             return self;
@@ -71,6 +80,8 @@ impl Stay {
             Some(Over::Slept)
         } else if self.timed_out != now.stay.timed_out {
             Some(Over::TimedOut)
+        } else if self.restricted != now.stay.restricted {
+            Some(Over::Restricted)
         } else {
             Some(Over::NoSeat)
         }
@@ -115,8 +126,20 @@ impl<T> Press<T> {
     }
 
     /// Whether it still counts: I'm the same person, I haven't been out of that room since, and the PC hasn't slept.
+    /// Nothing counts while nobody can share in it, nor after that what was pressed before.
     pub fn holds(&self, now: &Stay) -> bool {
-        self.stay == *now
+        self.stay == *now && !now.no_sharing
+    }
+
+    /// The same for a voice, which goes on while nobody can share.
+    pub fn holds_for_a_voice(&self, now: &Stay) -> bool {
+        let (no_sharing, restricted) = (now.no_sharing, now.restricted);
+        let same = Stay {
+            no_sharing,
+            restricted,
+            ..self.stay.clone()
+        };
+        same == *now
     }
 
     pub(crate) fn ended(&self, now: &Now) -> Option<Over> {
@@ -223,6 +246,42 @@ mod tests {
         now.wants = None;
         now.follow_stay();
         assert!(!press.ended(&now).unwrap().is_said());
+    }
+
+    #[test]
+    fn no_sharing_ends_a_share_for_good_and_a_voice_goes_on() {
+        let mut now = there("ANA", "SOFA");
+        let room = serde_json::json!({ "code": "SOFA", "name": "Sofa", "picture": null });
+        now.rooms = vec![serde_json::from_value(room).unwrap()];
+        now.follow_stay();
+        let gate = Gate::of_a_test();
+        let (share, voice) = (
+            gate.press("my screen", &now.stay),
+            gate.press("my voice", &now.stay),
+        );
+        let restrict = |now: &mut Now, kind: Option<&str>| {
+            let kind =
+                kind.map(|kind| serde_json::json!({ "kind": kind, "until": null, "reason": "A film" }));
+            now.rooms[0].restriction = kind.map(|kind| serde_json::from_value(kind).unwrap());
+            now.follow_stay();
+        };
+        restrict(&mut now, Some("people"));
+        assert!(share.holds(&now.stay), "only new people are kept out");
+        restrict(&mut now, Some("sharing"));
+        assert_eq!(share.ended(&now), Some(Over::Restricted));
+        assert!(!share.holds(&now.stay) && voice.holds_for_a_voice(&now.stay));
+        assert!(!Over::Restricted.is_said(), "a toast says it already");
+        let during = gate.press("my screen", &now.stay);
+        assert!(!during.holds(&now.stay), "nobody can share");
+        restrict(&mut now, None);
+        assert!(!share.holds(&now.stay), "it doesn't come back");
+        assert_eq!(share.ended(&now), Some(Over::Restricted));
+        assert!(!during.holds(&now.stay) && voice.holds_for_a_voice(&now.stay));
+        assert!(gate.press("my screen", &now.stay).holds(&now.stay));
+        // Out of the room, a voice is over too.
+        now.wants = None;
+        now.follow_stay();
+        assert!(!voice.holds_for_a_voice(&now.stay));
     }
 
     #[test]

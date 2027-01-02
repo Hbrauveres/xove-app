@@ -39,6 +39,8 @@ export struct Entry {
     // Red: it takes something away.
     bad: bool,
     off: bool,
+    // It's for nothing now, and isn't there. What's over it stays.
+    gone: bool,
     // Over it: a line that starts a group, and the group's name.
     line: bool,
     title: string,
@@ -267,7 +269,7 @@ component Rows inherits VerticalLayout {
                 color: Colours.text-muted;
             }
         }
-        Row {
+        if !entry.gone: Row {
             entry: entry;
             index: index;
             at: index == root.at;
@@ -333,7 +335,7 @@ export component PopMenu inherits Rectangle {
 
     // Slint has no loops, and a function can't use itself: each of these does the one before it twice.
     pure function past-1(index: int, by: int) -> int {
-        index >= 0 && index < root.entries.length && root.entries[index].off ? index + by : index
+        index >= 0 && index < root.entries.length && (root.entries[index].off || root.entries[index].gone) ? index + by : index
     }
     pure function past-2(index: int, by: int) -> int { root.past-1(root.past-1(index, by), by) }
     pure function past-4(index: int, by: int) -> int { root.past-2(root.past-2(index, by), by) }
@@ -343,7 +345,7 @@ export component PopMenu inherits Rectangle {
     // This row, or the first one after it that can be used, past up to 16 that can't. -1 when there's none.
     pure function usable(from: int, by: int) -> int {
         let to = root.past-16(from, by);
-        to >= 0 && to < root.entries.length && !root.entries[to].off ? to : -1
+        to >= 0 && to < root.entries.length && !root.entries[to].off && !root.entries[to].gone ? to : -1
     }
 
     function move(to: int) {
@@ -353,7 +355,7 @@ export component PopMenu inherits Rectangle {
     }
 
     function use(index: int) {
-        if pop.is-open && index >= 0 && index < root.entries.length && !root.entries[index].off && root.entries[index].kind != EntryKind.slider {
+        if pop.is-open && index >= 0 && index < root.entries.length && !root.entries[index].off && !root.entries[index].gone && root.entries[index].kind != EntryKind.slider {
             let entry = root.entries[index];
             if entry.kind != EntryKind.toggle {
                 pop.close();

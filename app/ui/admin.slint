@@ -64,6 +64,8 @@ export global Admin {
     pure callback ends(ready: int, many: int, unit: int, turn: int) -> string;
     pure callback reason-wrong(reason: string) -> string;
     pure callback is-empty(reason: string) -> bool;
+    // A room of mine that I'm doing something to from here: what its people hear of it isn't said to me again.
+    in-out property <string> by-me;
     callback confirm();
     callback lift(code: string);
 

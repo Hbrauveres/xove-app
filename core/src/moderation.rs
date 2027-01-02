@@ -46,6 +46,22 @@ impl fmt::Debug for Banned {
     }
 }
 
+/// A ban from before this Xovê was open, which none of mine has shown me yet.
+#[derive(Clone, Debug, PartialEq, Eq, Deserialize)]
+pub struct Missed {
+    pub code: Code,
+    pub room: Lost,
+    #[serde(flatten)]
+    pub why: Banned,
+}
+
+/// A room that was mine.
+#[derive(Clone, Debug, PartialEq, Eq, Deserialize)]
+pub struct Lost {
+    pub name: String,
+    pub picture: Option<String>,
+}
+
 /// Who did it.
 #[derive(Clone, Debug, PartialEq, Eq, Deserialize)]
 pub struct By {
@@ -257,6 +273,12 @@ impl Api {
         let body = json!({ "reason": reason, "messages": messages });
         let call = self.change(Method::PUT, &path, |call| call.json(&body));
         call.await.map(drop)
+    }
+
+    /// I was told that I'm banned from this room: none of my Xovês has to say it again.
+    pub async fn ban_was_shown(&self, room: &str) -> Result<(), Problem> {
+        let path = format!("/api/me/bans/{room}/shown");
+        self.change(Method::PUT, &path, |call| call).await.map(drop)
     }
 
     pub async fn unban(&self, room: &str, person: &str) -> Result<(), Problem> {

@@ -14,7 +14,8 @@ import { Pip } from "pip.slint";
 import { Trouble } from "room/controls.slint";
 import { ChatBubble, ChatPanel } from "room/chat.slint";
 import { Chat } from "room/chat-state.slint";
-import { App, Colours, Entry, Fades, FadesIn, Icons, Keyboard, Motion, OnStage, Pressed, RailRoom, Scene, Sizes, Space, Squares, Type, Words } from "@design";
+import { Admin } from "admin.slint";
+import { App, Colours, Entry, Fades, FadesIn, Icons, Keyboard, Motion, OnStage, Pressed, RailRoom, RoomKept, Scene, Sizes, Space, Squares, Type, Words } from "@design";
 
 export component RoomPage inherits Rectangle {
     in property <string> code;
@@ -22,6 +23,8 @@ export component RoomPage inherits Rectangle {
     in property <string> letters;
     in property <image> picture;
     in property <int> count;
+    // What's known of it from outside, such as what it's kept from.
+    in property <RailRoom> room;
     in property <bool> favorite;
     // How many wait to be let in.
     in property <int> asks;
@@ -60,18 +63,45 @@ export component RoomPage inherits Rectangle {
         }
     }
     changed any => { root.was-filled = false; }
-    private property <Entry> invite: { id: "invite", text: @tr("Invite people"), icon: Icons.invite };
-    private property <Entry> open-settings: { id: "settings", text: @tr("Room settings"), icon: Icons.settings, note: root.asks > 0 ? @tr("{} waiting", root.asks) : "" };
-    private property <Entry> star: { id: "favorite", text: root.favorite ? @tr("Remove from favorites") : @tr("Add to favorites"), icon: root.favorite ? Icons.star-solid : Icons.star, line: root.may-invite };
-    private property <Entry> out-of-it: { id: "leave", text: @tr("Remove from my rooms"), icon: Icons.leave, bad: true, line: true };
-    private property <[Entry]> entries: root.may-settings ? [root.invite, root.open-settings, root.star]
-        : root.may-invite ? [root.invite, root.open-settings, root.star, root.out-of-it]
-        : [root.star, root.out-of-it];
+    private property <bool> brings: root.may-invite || root.may-settings;
+    // Why nobody can be invited, for now.
+    pure function not-now(kept: RoomKept) -> string {
+        kept == RoomKept.people ? @tr("No new people") : kept == RoomKept.closed ? @tr("The room is closed") : ""
+    }
+    private property <string> no-invites: root.not-now(root.room.kept);
+    // What's open about one goes as soon as nobody can be invited.
+    changed no-invites => {
+        if root.no-invites != "" {
+            invites.close();
+            bar.close-invites();
+        }
+    }
+    private property <bool> restricted: root.room.kept != RoomKept.nothing;
+    private property <[Entry]> entries: [
+        { id: "invite", text: @tr("Invite people"), icon: Icons.invite, gone: !root.brings, off: root.no-invites != "", under: root.no-invites },
+        { id: "settings", text: @tr("Room settings"), icon: Icons.settings, note: root.asks > 0 ? @tr("{} waiting", root.asks) : "", gone: !root.brings },
+        { id: "restrict", text: root.restricted ? @tr("Change the restriction") : @tr("Restrict room"), icon: Icons.block, gone: !root.room.admin, line: root.room.admin && root.brings, title: root.room.admin ? @tr("Moderation") : "" },
+        { id: "lift", text: @tr("Lift the restriction"), icon: Icons.check, gone: !root.room.admin || !root.restricted },
+        { id: "favorite", text: root.favorite ? @tr("Remove from favorites") : @tr("Add to favorites"), icon: root.favorite ? Icons.star-solid : Icons.star, line: root.brings || root.room.admin },
+        { id: "leave", text: @tr("Remove from my rooms"), icon: Icons.leave, bad: true, line: !root.may-settings, gone: root.may-settings },
+    ];
     function choose(id: string) {
         if id == "invite" {
             invites.open();
         } else if id == "settings" {
             root.settings();
+        } else if id == "restrict" || id == "lift" {
+            Admin.do(id, {
+                code: root.code,
+                name: root.name,
+                letters: root.letters,
+                picture: root.picture,
+                restriction: root.room.kept-says,
+                until: root.room.kept-until,
+                kind: root.room.kept == RoomKept.people ? 1 : root.room.kept == RoomKept.closed ? 2 : 0,
+                ends: root.room.kept-ends,
+                reason: root.room.kept-why,
+            });
         } else if id == "favorite" {
             root.mark(!root.favorite);
         } else if id == "leave" {
@@ -141,6 +171,9 @@ export component RoomPage inherits Rectangle {
             picture: root.picture;
             entries: root.entries;
             may-invite: root.may-invite;
+            no-invites: root.no-invites;
+            room: root.room;
+            owner: root.may-settings;
             chosen(id) => { root.choose(id); }
             my-settings => { root.my-settings(); }
             sign-out => { root.sign-out(); }
@@ -175,6 +208,8 @@ export component RoomPage inherits Rectangle {
             width: parent.ends-now - self.x;
             height: stage.height;
             name: root.name;
+            room: root.room;
+            owner: root.may-settings;
             people: root.count;
             trying: Watching.trying;
             begins: !parent.glides-now ? 1 : parent.glides-up ? parent.landed-part : 0;
@@ -220,7 +255,7 @@ export component RoomPage inherits Rectangle {
         // My controls. Over the one stream that's alone, or on their own line.
         private property <bool> over: Watching.any && !root.elsewhere && (!Watching.many || root.filled);
         // Nobody shares, and both ways to begin are in the middle of the stage.
-        private property <bool> begins: Watching.says == StageSays.start && !Watching.looks && Sharing.timed-out == "";
+        private property <bool> begins: Watching.says == StageSays.start && !Watching.looks && !Sharing.kept-from;
         bar := RoomBar {
             on: !Watching.looks || root.elsewhere;
             low: parent.lines && !root.elsewhere;
@@ -235,6 +270,7 @@ export component RoomPage inherits Rectangle {
             picture: root.mine.picture;
             may-invite: root.elsewhere ? root.mine-may-invite : root.may-invite;
             may-settings: root.elsewhere ? root.mine-may-settings : root.may-settings;
+            no-invites: root.elsewhere ? root.not-now(root.mine.kept) : root.no-invites;
             asks: root.elsewhere ? root.mine.asks : root.asks;
             people: root.mine.people;
             glides: Watching.glides;
@@ -268,7 +304,7 @@ export component RoomPage inherits Rectangle {
             interval: Motion.at-once;
             triggered => {
                 root.invites-next = false;
-                if root.may-invite {
+                if root.may-invite && root.no-invites == "" {
                     bar.invite();
                 }
             }

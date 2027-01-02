@@ -7,7 +7,7 @@ use crate::{
     pictures::{Pictures, Read},
     rows::{and_who_leaves, arrange, made_here},
 };
-use slint::{ComponentHandle, Global, ModelRc, Timer, TimerMode, VecModel, Weak};
+use slint::{ComponentHandle, Global, Model, ModelRc, Timer, TimerMode, VecModel, Weak};
 use std::{
     cell::{Cell, RefCell},
     rc::Rc,
@@ -349,7 +349,13 @@ impl Desk {
             let known = read.iter().flatten().find(|one| one.code == room);
             known.map(|one| one.name.clone())
         };
-        let Some(name) = name else { return };
+        // From the room's own menu, and not from the list.
+        let mine = || {
+            let window = self.0.window.upgrade()?;
+            let room = window.get_rooms().iter().find(|one| one.code == room)?;
+            Some(room.name.into())
+        };
+        let Some(name) = name.or_else(mine) else { return };
         self.screen(|screen| screen.set_busy_with(room.into()));
         let (here, room) = (self.clone(), room.to_owned());
         let lifting = async move {
@@ -422,6 +428,11 @@ impl Desk {
     /// Asks the API, says what came of it, and reads the list again: after a no, what was offered here was old.
     async fn act(&self, room: Code, name: String, what: Act) -> Result<(), Problem> {
         let api = self.0.api.clone();
+        if let Some(window) = self.0.window.upgrade() {
+            let is_mine = window.get_rooms().iter().any(|one| one.code == room.as_str());
+            let hears = is_mine && !matches!(what, Act::Stop | Act::Disconnect);
+            Admin::get(&window).set_by_me(if hears { room.as_str() } else { "" }.into());
+        }
         let asking = (self.0.work).spawn(async move { what.ask(&api, &room, &name).await });
         let answer = match asking.await.unwrap_or(Err(Problem::NotReached)) {
             Ok(said) => {
@@ -429,6 +440,7 @@ impl Desk {
                 Ok(())
             }
             Err(problem) => {
+                self.screen(|screen| screen.set_by_me("".into()));
                 self.0.toasts.bad(words(problem.clone(), NOT_DONE));
                 Err(problem)
             }

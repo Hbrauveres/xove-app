@@ -833,6 +833,9 @@ impl Inside {
                 .keep(state.whose.as_deref(), room, mine);
         }
         let looks = !inside && !page.is_empty();
+        if state.now.is_closed(&page) {
+            state.outside.empties();
+        }
         let streams = if looks {
             let room = state.outside.room.as_ref();
             let streams = room.map_or_else(Vec::new, |room| room.streams.clone());
@@ -922,6 +925,7 @@ impl Inside {
         let about = now.at.as_deref() == Some(page.as_str()) && !leaving;
         let stand = match now.seat {
             Seat::In if state.room.as_deref() == Some(page.as_str()) => RoomStand::Inside,
+            _ if now.is_closed(&page) => RoomStand::Closed,
             Seat::Waiting { place } if about => {
                 watching.set_queue(place as i32);
                 RoomStand::Waiting
@@ -1011,6 +1015,7 @@ impl Inside {
                 RoomStand::Waiting => format!("Position {} in queue", watching.get_queue()),
                 _ if watching.get_trying() => "Joining".into(),
                 RoomStand::Offered => "A seat is available".into(),
+                RoomStand::Closed => String::new(),
                 _ => "Snooping".into(),
             };
             outside::people(now, room, &line)
@@ -1056,6 +1061,7 @@ impl Inside {
     fn say(&self, watching: &Watching, state: &State, people: &People, looks: bool, goes: bool) {
         let live = !people.live.is_empty();
         let says = match watching.get_stand() {
+            RoomStand::Closed => StageSays::Closed,
             RoomStand::Waiting => StageSays::Waiting,
             RoomStand::Offered => StageSays::Offered,
             RoomStand::Full => StageSays::Full,

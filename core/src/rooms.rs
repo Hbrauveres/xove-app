@@ -1,10 +1,11 @@
 //! The rooms I'm in, as the bar on the left shows them.
 use crate::{
+    admin::Restriction,
     api::{Api, PATIENCE, Problem, answered, read},
     crop::Crop,
     moderation::TimeOut,
     profile::FileKind,
-    room::{Code, Kind, known},
+    room::{Code, Kind, if_known, known},
     rules,
     voice::Voices,
 };
@@ -142,6 +143,12 @@ pub struct MyRoom {
     /// I'm timed out in it. Nobody else's is here.
     #[serde(default, rename = "timeOut")]
     pub time_out: Option<TimeOut>,
+    /// What the whole room is kept from, by one of those who look after Xovê.
+    #[serde(default, deserialize_with = "if_known")]
+    pub restriction: Option<Restriction>,
+    /// I'm one of them, and may restrict it too.
+    #[serde(default)]
+    pub admin: bool,
 }
 
 impl MyRoom {

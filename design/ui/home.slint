@@ -12,7 +12,7 @@ import { Loading } from "loading.slint";
 import { LongName } from "long-name.slint";
 import { Fades, FadesIn, ListRow, ListRows } from "motion.slint";
 import { Body, Keyboard, Press, Ring } from "press.slint";
-import { RailRoom, RoomFace, RoomStream } from "rail.slint";
+import { RailRoom, RoomFace, RoomKept, RoomStream } from "rail.slint";
 import { Scrolls } from "scroll.slint";
 import { QuietAt, Squares } from "squares.slint";
 import { Opens } from "tabs.slint";
@@ -30,7 +30,8 @@ export struct HomeSpot { part: HomePart, row: int, column: int, columns: int, or
 export struct HomePlan { spots: [HomeSpot], live: int, around: int, offline: int, tall: bool, turn: int }
 
 // Someone who asks to join one of my rooms. `answering`: my answer is on its way. `leaves`: it's answered, and goes.
-export struct HomeAsk { id: string, name: string, initials: string, picture: image, room: string, answering: bool, leaves: bool }
+// `shut`: the room takes nobody new for now, and they can only be declined.
+export struct HomeAsk { id: string, name: string, initials: string, picture: image, room: string, answering: bool, leaves: bool, shut: bool }
 
 // Something that happened: "Nina" "was live in" "Racing", "2 hours ago". Not `live`: she joined it. `leaves`: as HomeAsk's.
 export struct HomeEvent { id: string, name: string, live: bool, room: string, when: string, initials: string, picture: image, leaves: bool }
@@ -286,7 +287,7 @@ component RoomCard inherits Rectangle {
     animate background, border-color { duration: Motion.touch; }
     accessible-role: button;
     accessible-label: root.in-it ? @tr("Return to {}", root.room.name) : @tr("Open {}", root.room.name);
-    accessible-description: (root.room.live ? @tr("Someone is live. ") : "") + root.who + (root.room.about != "" ? ". " + root.room.about : "");
+    accessible-description: (root.room.live ? @tr("Someone is live. ") : "") + (root.closed ? root.under : root.who) + (root.room.about != "" ? ". " + root.room.about : "");
     accessible-action-default => { press.act(); }
 
     // How many are in it, and the others when I'm one of them.
@@ -294,7 +295,8 @@ component RoomCard inherits Rectangle {
     private property <string> who: !root.in-it ? (root.room.people == 0 ? @tr("No one is here") : root.room.people == 1 ? @tr("1 person is here") : @tr("{} people are here", root.room.people))
         : root.others <= 0 ? @tr("Only you are here") : root.others == 1 ? @tr("You and 1 other are here") : @tr("You and {} others are here", root.others);
     // The faces say who's here. Without them, words do.
-    private property <string> under: root.room.about != "" ? root.room.about : root.room.faces.length > 0 || root.offline ? "" : root.who;
+    private property <bool> closed: root.room.kept == RoomKept.closed;
+    private property <string> under: root.closed ? root.room.kept-says : root.room.about != "" ? root.room.about : root.room.faces.length > 0 || root.offline ? "" : root.who;
 
     // What the mouse is on in its line: the faces, its name or what it's for.
     private property <length> faces-from: faces.absolute-position.x - root.absolute-position.x;
@@ -673,7 +675,7 @@ export component Activity inherits Rectangle {
                                     padding-top: Space.small * root.part;
                                     spacing: Space.small * root.part;
                                     declines := AskButton { text: @tr("Decline"); name: @tr("Decline {}", ask.name); room: ask.room; off: ask.answering || ask.leaves; clicked => { mine(); root.decline(ask.id); } }
-                                    lets-in := AskButton { text: @tr("Let in"); name: @tr("Let in {}", ask.name); room: ask.room; main: true; off: ask.answering || ask.leaves; clicked => { mine(); root.let-in(ask.id); } }
+                                    lets-in := AskButton { text: @tr("Let in"); name: @tr("Let in {}", ask.name); room: ask.room; main: true; off: ask.answering || ask.leaves || ask.shut; clicked => { mine(); root.let-in(ask.id); } }
                                 }
                             }
                         }

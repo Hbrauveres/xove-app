@@ -746,7 +746,7 @@ impl<S: Server> Follower<S> {
                     ask_again = None;
                 }
                 () = sleep(ends.unwrap_or_default()), if ends.is_some() => {
-                    self.change(|now| now.end_time_outs(Timestamp::now()));
+                    self.change(|now| now.end_what_is_over(Timestamp::now()));
                 }
                 () = sleep_until(doubted.unwrap_or_else(Instant::now)), if doubted.is_some() => {
                     self.believe();
@@ -1155,6 +1155,12 @@ impl<S: Server> Follower<S> {
             self.step_back();
             return;
         }
+        if now.wants.as_ref().is_some_and(|room| now.is_closed(room)) && now.at != now.wants {
+            // It closed: there's nothing to ask for, also once it's open again.
+            self.change(|then| *then = now);
+            self.step_back();
+            return;
+        }
         if let Some(room) = gone {
             now.wants = was.wants;
             self.change(|then| *then = now);
@@ -1488,6 +1494,9 @@ impl<S: Server> Follower<S> {
     }
 
     fn choose(&mut self, room: Code) {
+        if self.now.is_closed(&room) {
+            return;
+        }
         // As its page shows it, whatever the news is about to say.
         let there = self.now.at.as_ref() == Some(&room) && self.now.leaving.as_ref() != Some(&room);
         // Another Xovê of mine may be going into it, unheard of yet, and this is the newer choice. The API orders the two
@@ -2590,6 +2599,87 @@ pub(crate) mod tests {
         assert_eq!(core.now().borrow().seated_in().map(String::as_str), Some(SOFA));
     }
 
+    fn restricted(line: &Line, kind: &str, until: Option<Timestamp>) {
+        let until = until.map_or("null".into(), |until| format!("\"{until}\""));
+        let restriction = format!(r#"{{"kind":"{kind}","until":{until},"reason":"A film"}}"#);
+        let room = format!(r#"{{"code":"SOFA","name":"Sofa","picture":null,"restriction":{restriction}}}"#);
+        say(line, "room.updated", &format!(r#"{{"room":{room}}}"#));
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn a_room_that_closes_puts_me_out_and_isnt_asked_for_until_its_open() {
+        let api = MadeUp::new();
+        let (core, line) = on_the_sofa(&api).await;
+        restricted(&line, "closed", None);
+        seat(
+            &line,
+            SOFA,
+            r#""status":"out","moved":9,"disconnected":true,"byAdmin":true"#,
+        );
+        pass(30).await;
+        let now = core.now().borrow().clone();
+        assert_eq!((&now.wants, &now.at), (&None, &None));
+        assert!(
+            matches!(&now.told[..], [(_, Tell::Restricted { room, .. })] if room == SOFA),
+            "told once, and not as if it were only me: {:?}",
+            now.told
+        );
+        core.enter(SOFA.into());
+        pass(1).await;
+        assert_eq!(
+            (core.now().borrow().wants.clone(), api.asked("enter").len()),
+            (None, 1)
+        );
+        // Open again, nothing goes in by itself.
+        let room = r#"{"room":{"code":"SOFA","name":"Sofa","picture":null}}"#;
+        say(&line, "room.updated", room);
+        pass(30).await;
+        assert!(matches!(
+            core.now().borrow().told.last(),
+            Some((_, Tell::Lifted { .. }))
+        ));
+        assert_eq!(api.asked("enter").len(), 1);
+        api.will_seat(Ok(Seat::In));
+        core.enter(SOFA.into());
+        pass(1).await;
+        assert_eq!(core.now().borrow().seated_in().map(String::as_str), Some(SOFA));
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn closed_while_nothing_was_heard_its_not_asked_for_again() {
+        let api = MadeUp::new();
+        let (core, line) = on_the_sofa(&api).await;
+        restricted(&line, "closed", None);
+        in_room(&line, 0, None, r#""status":"out""#);
+        restricted(&line, "closed", None);
+        pass(30).await;
+        assert_eq!(core.now().borrow().wants, None);
+        assert_eq!(api.asked("enter").len(), 1);
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn a_restriction_thats_over_by_this_pcs_clock_is_over_and_told_once() {
+        let api = MadeUp::new();
+        let (core, line) = on_the_sofa(&api).await;
+        let hour = jiff::SignedDuration::from_hours(1);
+        restricted(&line, "sharing", Some(Timestamp::now() + hour));
+        pass(1).await;
+        assert!(core.now().borrow().no_sharing().is_some());
+        restricted(&line, "sharing", Some(Timestamp::now() - hour));
+        pass(1).await;
+        assert!(core.now().borrow().no_sharing().is_none());
+        // And the API's own word of it, later.
+        let room = r#"{"room":{"code":"SOFA","name":"Sofa","picture":null}}"#;
+        say(&line, "room.updated", room);
+        pass(1).await;
+        let now = core.now().borrow().clone();
+        let lifted = now
+            .told
+            .iter()
+            .filter(|(_, what)| matches!(what, Tell::Lifted { .. }));
+        assert_eq!(lifted.count(), 1);
+    }
+
     #[tokio::test(start_paused = true)]
     async fn a_time_out_thats_over_by_this_pcs_clock_is_over() {
         let api = MadeUp::new();
@@ -2632,6 +2722,7 @@ pub(crate) mod tests {
         let whole = Snapshot {
             me: now.me.clone().unwrap(),
             rooms: Some(vec![]),
+            bans: vec![],
             inside: None,
             moved: None,
             by: None,
@@ -2640,6 +2731,7 @@ pub(crate) mod tests {
         let not_a_member = Snapshot {
             me: whole.me.clone(),
             rooms: None,
+            bans: vec![],
             inside: None,
             moved: None,
             by: None,
