@@ -63,6 +63,7 @@ pub struct Stands {
 
 impl Stands {
     /// All of it, at rest.
+    #[cfg(test)]
     pub const WHOLE: Self = Self {
         came: 1.0,
         turn: RESTS,
@@ -145,7 +146,11 @@ fn check(at: [f64; 2], mark: f64) -> f64 {
     let long = (mark * 1.5 - 0.5).max(0.0);
     let first = to_line(at, [-19.0, 1.0], [-19.0 + 13.0 * short, 1.0 + 13.0 * short]);
     if long > 0.0 {
-        first.min(to_line(at, [-6.0, 14.0], [-6.0 + 25.0 * long, 14.0 - 28.0 * long]))
+        first.min(to_line(
+            at,
+            [-6.0, 14.0],
+            [-6.0 + 25.0 * long, 14.0 - 28.0 * long],
+        ))
     } else {
         first
     }
@@ -161,7 +166,11 @@ fn arrows([x, y]: [f64; 2], turn: f64) -> f64 {
             angle += 360.0;
         }
         let far = along.hypot(down);
-        let past = if angle < 0.0 { -angle } else { (angle - 96.0).max(0.0) };
+        let past = if angle < 0.0 {
+            -angle
+        } else {
+            (angle - 96.0).max(0.0)
+        };
         let arc = 1.12 - (far - 45.0).hypot(past * 0.785) / 8.5 * if past > 0.0 { 1.25 } else { 1.0 };
         // The head: from 94 to 136 degrees, wide at its back and closing to its point.
         if angle <= 90.0 || angle >= 142.0 {
@@ -205,7 +214,7 @@ mod tests {
         move |column, row| {
             let of = |cell: i32| (cell + AROUND) as u32 * 3;
             let point = picture.as_slice()[(of(row) * picture.width() + of(column)) as usize];
-            (point.a > 100).then(|| match [point.r, point.g, point.b] {
+            (point.a > 100).then_some(match [point.r, point.g, point.b] {
                 [r, g, b] if r == g && g == b => "white",
                 [r, g, b] if b > r && b > g => "blue",
                 [r, g, b] if g > r && g > b => "green",
@@ -262,7 +271,14 @@ mod tests {
                 face: Face::Update,
                 plain: false,
             };
-            face(says, 3, Stands { turn, ..Stands::WHOLE })
+            face(
+                says,
+                3,
+                Stands {
+                    turn,
+                    ..Stands::WHOLE
+                },
+            )
         };
         assert!(same(&at(RESTS), &at(RESTS + PI)));
         assert!(!same(&at(RESTS), &at(RESTS + PI / 2.0)));
@@ -286,7 +302,14 @@ mod tests {
                     face: one,
                     plain: false,
                 };
-                let picture = face(says, 3, Stands { came, ..Stands::WHOLE });
+                let picture = face(
+                    says,
+                    3,
+                    Stands {
+                        came,
+                        ..Stands::WHOLE
+                    },
+                );
                 let of = |cell: i32| (cell + AROUND) as u32 * 3;
                 picture.as_slice()[(of(row) * picture.width() + of(column)) as usize].a
             };
@@ -300,7 +323,14 @@ mod tests {
     #[test]
     fn a_check_and_a_warning_are_drawn_in_front_of_you() {
         let drawn = |one, mark| {
-            let is = colours(one, false, Stands { mark, ..Stands::WHOLE });
+            let is = colours(
+                one,
+                false,
+                Stands {
+                    mark,
+                    ..Stands::WHOLE
+                },
+            );
             move |column, row| is(column, row).is_some()
         };
         // The short side first, and then the long one.

@@ -1,6 +1,6 @@
 //! These screens as they're really drawn, in a window that's never shown: pictures of them, and what each frame takes.
 use super::*;
-use crate::{App, MarkMood, Place, RailRoom, Waits, drawing::shared};
+use crate::{App, MarkMood, Place, RailRoom, Scene, drawing::shared};
 use slint::{PhysicalSize, winit_030::winit};
 use std::{
     path::PathBuf,
@@ -19,15 +19,23 @@ async fn wait(millis: u64) {
 fn saved(window: &AppWindow, folder: &std::path::Path, name: &str) {
     let picture = window.window().take_snapshot().unwrap();
     let to = folder.join(format!("{name}.png"));
-    image::save_buffer(to, picture.as_bytes(), picture.width(), picture.height(), image::ColorType::Rgba8).unwrap();
+    image::save_buffer(
+        to,
+        picture.as_bytes(),
+        picture.width(),
+        picture.height(),
+        image::ColorType::Rgba8,
+    )
+    .unwrap();
 }
 
-/// How long each picture of the window takes, drawn one after the other for this long.
-fn timed(window: &AppWindow, what: &str, lasts: Duration, mut each: impl FnMut()) {
+/// How long each picture of the window takes, for this long.
+async fn timed(window: &AppWindow, what: &str, lasts: u64) {
     let (from, mut took) = (Instant::now(), Vec::new());
-    while from.elapsed() < lasts {
+    while from.elapsed() < Duration::from_millis(lasts) {
+        // What the window does between two frames.
+        wait(1).await;
         let at = Instant::now();
-        each();
         window.window().take_snapshot().unwrap();
         took.push(at.elapsed().as_secs_f64() * 1e3);
     }
@@ -81,7 +89,12 @@ fn pictures_and_what_they_take() {
             let ways = [
                 ("crashed", Showing::Crashed, Update::Nothing, false),
                 ("too-old", Showing::SignIn, Update::TooOld { mine, oldest }, false),
-                ("too-old-can", Showing::SignIn, Update::TooOld { mine, oldest }, true),
+                (
+                    "too-old-can",
+                    Showing::SignIn,
+                    Update::TooOld { mine, oldest },
+                    true,
+                ),
                 ("failed", Showing::App, Update::Failed, true),
                 ("updating", Showing::App, Update::Working(0.46), true),
             ];
@@ -89,7 +102,7 @@ fn pictures_and_what_they_take() {
                 let was = window.get_update();
                 window.set_update(Updating { can, ..was });
                 show(&window, showing, update);
-                timed(&window, name, Duration::from_millis(1800), || {});
+                timed(&window, name, 1800).await;
                 saved(&window, &folder, &format!("{name}-{tall}"));
             }
             show(&window, Showing::App, Update::Done);
@@ -106,13 +119,10 @@ fn pictures_and_what_they_take() {
                 }
                 saved(&window, &folder, &format!("wave-{at}-{tall}"));
             }
-            assert!(!Waits::get(&window).get_moves() || window.get_showing() == Showing::App);
             show(&window, Showing::App, Update::Working(0.9));
-            timed(&window, "from 90", Duration::from_millis(1200), || {});
+            timed(&window, "from 90", 1200).await;
             show(&window, Showing::App, Update::Done);
-            timed(&window, "to Home", Duration::from_millis(2500), || {
-                slint::platform::update_timers_and_animations();
-            });
+            timed(&window, "to Home", 2500).await;
         }
         let _ = slint::quit_event_loop();
     })

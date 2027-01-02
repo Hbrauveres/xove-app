@@ -175,7 +175,8 @@ impl Built {
                 }
                 let across = (4.0 * since + 8.0 * since * since) * (0.35 + 1.1 * far);
                 let up = (2.0 * since + 6.0 * since * since) * (0.15 + high);
-                let to = [f64::from(column) + across, f64::from(row) - up].map(|at| (at + 0.5).floor() as i32);
+                let to =
+                    [f64::from(column) + across, f64::from(row) - up].map(|at| (at + 0.5).floor() as i32);
                 let solid = cell.solid * dims * (1.0 - gone).powf(1.2);
                 if blown.get(&to).is_none_or(|was| was.1 < solid) {
                     let bright = 0.45 * (1.0 - since * 4.0).max(0.0);
@@ -203,7 +204,11 @@ fn chance_of([column, row]: [i32; 2]) -> f64 {
 
 /// Cuts the logo in pieces of up to four squares that touch, and says when each falls.
 fn pieces_of(cells: &mut [Cell]) -> Vec<Piece> {
-    let places: HashMap<[i32; 2], usize> = cells.iter().enumerate().map(|(one, cell)| (cell.at, one)).collect();
+    let places: HashMap<[i32; 2], usize> = cells
+        .iter()
+        .enumerate()
+        .map(|(one, cell)| (cell.at, one))
+        .collect();
     let mut order: Vec<usize> = (0..cells.len()).collect();
     order.sort_by_key(|one| {
         let [column, row] = cells[*one].at;
@@ -299,7 +304,7 @@ mod tests {
                 let solid = picture.as_slice()[(row * 2 * 70 + column * 2) as usize].a;
                 // The faintest squares of its edge aren't worth a piece of their own.
                 if f64::from(solid) > 0.12 * 255.0 {
-                    all.insert([column as i32 - AROUND, row as i32 - AROUND], solid);
+                    all.insert([column - AROUND, row - AROUND], solid);
                 }
             }
         }
@@ -329,7 +334,12 @@ mod tests {
         let built = Built::new(Act::Builds, false);
         let many: usize = built.pieces.iter().map(|piece| piece.cells.len()).sum();
         assert_eq!(many, built.cells.len(), "each square is in one piece");
-        assert!(built.pieces.iter().all(|piece| (1..=4).contains(&piece.cells.len())));
+        assert!(
+            built
+                .pieces
+                .iter()
+                .all(|piece| (1..=4).contains(&piece.cells.len()))
+        );
         for pair in built.pieces.windows(2) {
             assert!(pair[0].falls_at < pair[1].falls_at);
             assert!(pair[1].low <= pair[0].low + 3);

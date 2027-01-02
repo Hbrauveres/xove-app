@@ -200,7 +200,10 @@ mod tests {
         };
         let mut log = String::from("Xovê's log, 1\r\n");
         (0..300).for_each(|second| log += &line(second, &format!("before {second}")));
-        log += &line(300, "Xovê crashed: 0x00000001 at app/src/main.rs:12: the second one");
+        log += &line(
+            300,
+            "Xovê crashed: 0x00000001 at app/src/main.rs:12: the second one",
+        );
         (301..400).for_each(|second| log += &line(second, &format!("after {second}")));
         fs::write(folder.join(log::XOVE), log).unwrap();
         fs::write(folder.join("window.json"), "where it was").unwrap();

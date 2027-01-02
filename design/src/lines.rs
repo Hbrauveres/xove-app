@@ -72,7 +72,7 @@ impl Lines {
         self.all[self.at].0
     }
 
-    pub fn next(&mut self) -> &'static str {
+    pub fn another(&mut self) -> &'static str {
         self.at = self.after();
         self.all[self.at].0
     }
@@ -105,9 +105,12 @@ mod tests {
             let mut lines = lines(order);
             let many: usize = WAITING.iter().map(|joke| joke.len()).sum();
             let first = lines.begin();
-            let all: HashSet<_> = [first].into_iter().chain((1..many).map(|_| lines.next())).collect();
+            let all: HashSet<_> = [first]
+                .into_iter()
+                .chain((1..many).map(|_| lines.another()))
+                .collect();
             assert_eq!(all.len(), many);
-            assert_eq!(lines.next(), first, "and then from the start");
+            assert_eq!(lines.another(), first, "and then from the start");
         }
     }
 
@@ -117,7 +120,7 @@ mod tests {
             let mut lines = lines(order);
             let mut last = (lines.begin(), lines.stays());
             for _ in 0..40 {
-                let now = (lines.next(), lines.stays());
+                let now = (lines.another(), lines.stays());
                 let joke = WAITING.iter().find(|joke| joke.contains(&last.0)).unwrap();
                 let replied = joke.len() == 2 && joke[0] == last.0;
                 assert_eq!(replied, joke.get(1) == Some(&now.0), "{} {}", last.0, now.0);
@@ -134,7 +137,7 @@ mod tests {
             for shown in 0..40 {
                 let first = lines.begin();
                 assert!(WAITING.iter().any(|joke| joke[0] == first));
-                (0..shown % 4).for_each(|_| _ = lines.next());
+                (0..shown % 4).for_each(|_| _ = lines.another());
             }
         }
     }

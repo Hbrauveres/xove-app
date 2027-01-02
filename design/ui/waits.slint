@@ -149,7 +149,7 @@ export component WaitBar inherits VerticalLayout {
             y: (1 - parent.way) * Sizes.wait-line-goes;
             height: 100%;
             text: Waits.line;
-            style: Type.sized-from(Type.column-foot, Scene.part, Type.says-least);
+            style: Type.sized-from(Type.column-note, Scene.part, Type.says-link-least);
             color: Colours.text-mid;
             opacity: 1 - abs(1 - parent.way);
             horizontal-alignment: center;

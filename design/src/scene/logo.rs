@@ -161,9 +161,12 @@ mod tests {
     #[test]
     fn it_never_changes_by_a_point() {
         let hash = |picture: &Picture| {
-            picture.as_bytes().iter().fold(0xcbf2_9ce4_8422_2325_u64, |hash, byte| {
-                (hash ^ u64::from(*byte)).wrapping_mul(0x0100_0000_01b3)
-            })
+            picture
+                .as_bytes()
+                .iter()
+                .fold(0xcbf2_9ce4_8422_2325_u64, |hash, byte| {
+                    (hash ^ u64::from(*byte)).wrapping_mul(0x0100_0000_01b3)
+                })
         };
         let now = [
             (2, 0.0, 1.0, 1.0),

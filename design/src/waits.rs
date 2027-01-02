@@ -108,7 +108,9 @@ impl Waiting {
         let before = self.shown;
         self.follow(by, wanted);
         let shown = self.shown.unwrap_or_default();
-        let shown = before.filter(|_| !wanted.still).map_or(shown, |before| before.min(shown));
+        let shown = before
+            .filter(|_| !wanted.still)
+            .map_or(shown, |before| before.min(shown));
 
         let mut new = WaitDrawn {
             moves: !wanted.still && (self.came < 1.0 || !rests || wanted.counts.is_some()),
@@ -127,7 +129,11 @@ impl Waiting {
                 };
                 new.bar = Some(bar::bar(columns, point, part, now, wanted.still, (counts, says)));
             }
-            new.percent = if shown > 0.99 { 100 } else { (shown * 100.0).round() as u32 };
+            new.percent = if shown > 0.99 {
+                100
+            } else {
+                (shown * 100.0).round() as u32
+            };
             // In squares a point smaller than the logo's.
             let of = (new.percent, (point - 1).max(2));
             if self.number_of.replace(of) != Some(of) {
@@ -253,7 +259,7 @@ macro_rules! waits_of {
             } else {
                 &mut lines.0
             };
-            let line = if first { lines.begin() } else { lines.next() };
+            let line = if first { lines.begin() } else { lines.another() };
             waits.set_line(line.into());
             waits.set_line_stays(lines.stays().as_millis() as i64);
         });
@@ -305,7 +311,10 @@ mod tests {
             let (mut waiting, mut now) = (Waiting::default(), 0.0);
             waiting.step(now, &wanted(face));
             assert!(run(&mut waiting, &mut now, 0.5, &wanted(face)).0.moves);
-            assert!(!run(&mut waiting, &mut now, 0.15, &wanted(face)).0.moves, "{face:?}");
+            assert!(
+                !run(&mut waiting, &mut now, 0.15, &wanted(face)).0.moves,
+                "{face:?}"
+            );
             let (last, logos) = run(&mut waiting, &mut now, 2.0, &wanted(face));
             assert!(!last.moves && logos == 0, "a still one isn't drawn again");
         }
@@ -377,7 +386,11 @@ mod tests {
         let mut last = 0;
         for step in 1..=100 {
             let (new, _) = run(&mut waiting, &mut now, 0.05, &updates(f64::from(step) / 100.0));
-            assert!(new.percent >= last && new.percent <= step, "{} {step}", new.percent);
+            assert!(
+                new.percent >= last && new.percent <= step,
+                "{} {step}",
+                new.percent
+            );
             last = new.percent;
         }
         let (new, _) = run(&mut waiting, &mut now, 0.6, &updates(1.0));
@@ -395,7 +408,11 @@ mod tests {
 
     #[test]
     fn its_squares_are_whole_points_at_every_size() {
-        for (logo, bar, [square, small]) in [(104.0, 304.0, [4, 3]), (69.33, 202.67, [3, 2]), (156.0, 456.0, [6, 5])] {
+        for (logo, bar, [square, small]) in [
+            (104.0, 304.0, [4, 3]),
+            (69.33, 202.67, [3, 2]),
+            (156.0, 456.0, [6, 5]),
+        ] {
             let new = Waiting::default().step(
                 0.0,
                 &Waited {

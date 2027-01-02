@@ -168,7 +168,11 @@ mod tests {
     fn an_empty_bar_can_be_seen_and_a_full_one_is_all_in_its_colour() {
         let [empty, full] = [0.0, 1.0].map(|part| squares(&bar(76, 2, part, 0.0, true, UPDATE), 2));
         assert!(empty.iter().flatten().all(|one| *one == [46, 46, 53, 255]));
-        assert!(full.iter().flatten().all(|[r, g, b, _]| b > g && g > r && *b > 200));
+        assert!(
+            full.iter()
+                .flatten()
+                .all(|[r, g, b, _]| b > g && g > r && *b > 200)
+        );
     }
 
     #[test]

@@ -1,5 +1,5 @@
 //! A version that's too old, its update, and the way from there to Xovê.
-use crate::{AppWindow, Scene, Showing, Squares, Updating, browser, rooms::is_plain};
+use crate::{AppWindow, Showing, Squares, Updating, browser, rooms::is_plain};
 use slint::{ComponentHandle, Global, Image};
 use xove_core::update::{Update, Updater};
 
@@ -142,7 +142,9 @@ mod tests {
     }
 
     fn there(window: &AppWindow, label: &str) -> bool {
-        ElementHandle::find_by_accessible_label(window, label).next().is_some()
+        ElementHandle::find_by_accessible_label(window, label)
+            .next()
+            .is_some()
     }
 
     fn press(window: &AppWindow, label: &str) {
@@ -164,7 +166,10 @@ mod tests {
         show(&window, Showing::SignIn, too_old());
         pass(800);
         assert!(there(&window, "Update Xovê") && there(&window, "This version is no longer supported."));
-        assert!(there(&window, "Installed version: 0.1.0. Required: 0.3.0 or later."));
+        assert!(there(
+            &window,
+            "Installed version: 0.1.0. Required: 0.3.0 or later."
+        ));
         assert!(!there(&window, "Update and restart"));
         assert_eq!(Waits::get(&window).get_says(), MarkSays::Update);
         show(&window, Showing::SignIn, Update::Nothing);
@@ -186,7 +191,11 @@ mod tests {
         assert!(waits.get_works() && waits.get_counts() == WaitCounts::Update);
         show(&window, Showing::App, Update::Working(0.5));
         pass(1500);
-        assert!((48..=50).contains(&waits.get_percent()), "{}", waits.get_percent());
+        assert!(
+            (48..=50).contains(&waits.get_percent()),
+            "{}",
+            waits.get_percent()
+        );
         by.0.lock().unwrap().pop().unwrap().failed();
         show(&window, Showing::App, Update::Failed);
         pass(800);
@@ -232,7 +241,11 @@ mod tests {
     fn done_the_full_bar_stays_a_moment_and_home_comes_when_its_ready() {
         for ready_first in [true, false] {
             let window = opened(&Updater::new(None));
-            let first = if ready_first { Showing::App } else { Showing::Opening };
+            let first = if ready_first {
+                Showing::App
+            } else {
+                Showing::Opening
+            };
             show(&window, first, Update::Working(0.9));
             pass(1000);
             show(&window, first, Update::Done);

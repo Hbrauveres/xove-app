@@ -21,14 +21,14 @@ pub use home::{
 };
 pub use lines::{LEAVING, Lines, WAITING};
 pub use scene::{
-    bar::Counts,
-    built::{Act, MIDDLE as BUILT_MIDDLE},
-    faces::Face,
-};
-pub use scene::{
     Along, Arrivals, Arriving, Background, Drawn, Goes, LIGHT_REACH, Lights, Lit, Look, Mood, Nothing,
     PageDrawn, PageWanted, SeenStream, StreamPlace, Wanted, banner_across, banner_squares, grid_around,
     has_graphics_card, whole_banner,
+};
+pub use scene::{
+    bar::Counts,
+    built::{Act, MIDDLE as BUILT_MIDDLE},
+    faces::Face,
 };
 pub use toasts::{Card, ToastLine, follow};
 pub use tray::{TraySign, app_button, live_button, tray_icon};
