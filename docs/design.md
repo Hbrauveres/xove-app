@@ -33,7 +33,7 @@ Every colour, text style, icon and small piece of the app is made once, in `desi
 | `loading.slint` | What a list says while it's on its way, once half a second has passed (`Loading`) |
 | `scroll.slint` | What scrolls inside its own piece, and rows that stop only at whole ones, with a slim bar (`WholeRows`, `SlimBar`) |
 | `marks.slint`, `faces.slint`, `typing.slint`, `logo.slint` | Chips, counts, badges and tags; people and rooms; "is typing"; the logo, its sign alone, and Xovê's name |
-| `copy.slint` | A button, or a line to press, that copies some words and says it did (`CopyButton`, `CopyLink`) |
+| `copy.slint` | A button, or a line to press, that copies some words and says it did (`CopyButton`, `CopyLink`). What's long or slow to read is asked for at the press (`asks-first`) |
 | `openers.slint` | Words that open a menu: the name at the top of a room, and someone's role in it |
 | `app.slint`, `rail.slint`, `home.slint`, `light.slint` | Xovê once it's open: how big everything is, the bar on the left with the names beside it, Home with a room's card, and the light a room's picture gives |
 | `page.slint`, `bench.slint`, `floats.slint` | The page above, and the windows the tests use. Not for the app |
@@ -164,7 +164,7 @@ A window that uses any of these ends with `Above { }`, its last piece. It tells 
 - **`TitleMenu` is the room's name at the top of its page.** Pointed at, its arrow lights up, and turns while its menu is open. The menu has only what my role allows. What takes the room from my rooms is red and last: "Remove from my rooms".
 - **What's asked goes with the screen it's about.** When the session ends, or another screen comes, every dialog and menu closes.
 - **A menu that stays, on the left of a page, is made of `quiet` pills:** their words start at the left, and only the one that's open has a body. "Cancel" and "Save" show at the top right only when there's something to save.
-- **A setting is a row:** its name on the left, what changes it on the right, and a line under it.
+- **A setting is a row:** its name on the left, what changes it on the right, and a line under it. What's said under the name is one line, or two where it has to be whole (`wraps`): then the row is as tall as they need.
 - **Xovê's own settings have the same form** (`app/ui/my-settings.slint`), from the cog in the bar, in my menu and in the tray's: "Notifications" has what Windows says for Xovê, and "This computer" what's about this PC. What's chosen there is kept at once, with nothing to save.
 - **A row that belongs to the one over it is smaller:** 48 px, with a fainter line under it. They unfold when the choice they belong to is made, as the rooms under "Rooms I pick".
 - **What a switch turns off stays, dimmed,** and can't be used. When Windows is what turned it off, the line says so in the warning colour, and a button to Windows' settings is in the switch's place.

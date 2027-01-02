@@ -1,5 +1,5 @@
 // Xovê's own settings: what Windows says for it, and what it does on this computer. A choice counts at once.
-import { App, Button, Choice, Colours, FaceSize, Initials, Motion, Pill, RailRoom, Sizes, Space, Toggle, Type, Words } from "@design";
+import { App, Button, Choice, Colours, Copies, CopyButton, FaceSize, Initials, Motion, Pill, RailRoom, Sizes, Space, Toggle, Type, Words } from "@design";
 import { Page, Row, SettingsPage, RoomSettings, SideFrame } from "room-settings.slint";
 
 export global ThisComputer {
@@ -9,6 +9,11 @@ export global ThisComputer {
     callback look();
     in-out property <bool> stays: true;
     callback close-to-tray(on: bool);
+    // When Xovê last crashed here: "1 January, 21:07". Nothing if it never did.
+    in property <string> crashed;
+    callback asks-for-crash-log();
+    in property <Copies> crash-log;
+    callback open-log-folder();
 }
 
 export global Notifications {
@@ -154,6 +159,18 @@ component ThisComputerRows inherits VerticalLayout {
                 on <=> ThisComputer.stays;
                 changed-to(on) => { ThisComputer.close-to-tray(on); }
             }
+        }
+    }
+    if ThisComputer.crashed != "": Row {
+        words: Sizes.settings-words;
+        wraps: true;
+        name: @tr("Crash logs");
+        under: @tr("Last record: {}. Names, messages and window titles are never included.", ThisComputer.crashed);
+        HorizontalLayout {
+            alignment: start;
+            spacing: Space.normal * App.part;
+            CopyButton { name: @tr("Copy the crash log"); asks-first: true; given: ThisComputer.crash-log; asks => { ThisComputer.asks-for-crash-log(); } }
+            Button { text: @tr("Open folder"); clicked => { ThisComputer.open-log-folder(); } }
         }
     }
 }
