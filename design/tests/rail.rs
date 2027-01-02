@@ -138,17 +138,24 @@ fn a_room_says_what_its_marks_mean_and_opens() {
 }
 
 #[test]
+fn only_an_admin_has_the_way_to_every_room() {
+    let open = Open::with(vec![room("Games")]);
+    open.click(&open.piece("Administration"));
+    assert_eq!(*open.did.borrow(), ["administration"]);
+    open.window.set_admin(false);
+    open.settle();
+    assert!(!open.there("Administration"));
+}
+
+#[test]
 fn what_doesnt_exist_yet_says_so_and_does_nothing() {
     let open = Open::with(vec![room("Games")]);
-    for name in ["Notifications", "Buy me a coffee", "Admin"] {
+    for name in ["Notifications", "Buy me a coffee"] {
         let piece = open.piece(name);
         assert_eq!(piece.accessible_description().unwrap(), "Soon", "{name}");
         open.click(&piece);
     }
     assert!(open.did.borrow().is_empty());
-    open.window.set_admin(false);
-    open.settle();
-    assert!(!open.there("Admin"));
     for row in ["Create a room", "Enter a room code"] {
         open.click(&open.piece("Add a room"));
         open.click(&open.piece(row));
@@ -607,6 +614,17 @@ fn whoever_asks_to_join_is_let_in_or_not_from_home() {
     open.click(&open.piece("Decline Marina"));
     open.click(&open.piece("Enter a room code"));
     assert_eq!(*open.did.borrow(), ["let in 7", "decline 7", "enter a code"]);
+    // The room takes nobody new for now.
+    open.did.borrow_mut().clear();
+    let shut = HomeAsk {
+        shut: true,
+        ..open.window.get_asks().row_data(0).unwrap()
+    };
+    open.window.get_asks().set_row_data(0, shut);
+    open.settle();
+    open.click(&open.piece("Let in Marina"));
+    open.click(&open.piece("Decline Marina"));
+    assert_eq!(*open.did.borrow(), ["decline 7"]);
 }
 
 #[test]

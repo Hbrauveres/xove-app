@@ -461,11 +461,15 @@ pub enum Over {
     Slept,
     NoSeat,
     Cut,
+    /// Whoever timed me out did it, and that's said already.
+    TimedOut,
+    /// Nobody can share in the room for now, and that's said already.
+    Restricted,
 }
 
 impl Over {
     pub fn is_said(self) -> bool {
-        self != Self::Left
+        !matches!(self, Self::Left | Self::TimedOut | Self::Restricted)
     }
 
     /// For the log.
@@ -474,6 +478,8 @@ impl Over {
             Self::Left => "the room was left",
             Self::Slept => "the PC slept",
             Self::NoSeat => "the seat was lost",
+            Self::TimedOut => "a time-out",
+            Self::Restricted => "nobody can share in the room",
             Self::Cut => "nobody could receive it for too long",
         }
     }
@@ -754,23 +760,28 @@ impl Api {
         })
     }
 
-    /// The room sees my screen or my camera from now on. Said again for the same share, it changes nothing.
+    /// The room sees my screen or my camera from now on. Said again for the same share, it changes nothing. One the API
+    /// doesn't know starts with its preview on Home, unless this says otherwise.
     pub async fn start_sharing(
         &self,
         room: &str,
         kind: Kind,
         from: &Connection,
         choice: Choice,
+        preview: bool,
     ) -> Result<(), NotShown> {
         #[derive(Deserialize)]
         struct No {
             detail: String,
             reason: Option<String>,
         }
-        let body = json!({
+        let mut body = json!({
             "kind": kind.word(), "participantSid": from.participant, "trackSid": from.track,
             "quality": choice.quality.name(), "mode": choice.mode.name(),
         });
+        if !preview {
+            body["preview"] = false.into();
+        }
         let path = format!("/api/rooms/{room}/streams");
         let answer = self.send(Method::POST, &path, |call| call.json(&body)).await;
         match answer.map_err(NotShown::Other)? {
@@ -1177,7 +1188,7 @@ mod tests {
             participant: "PA_1".into(),
             track: "TR_1".into(),
         };
-        api.start_sharing("K7Q2PX9M", Kind::Screen, &from, Choice::default())
+        api.start_sharing("K7Q2PX9M", Kind::Screen, &from, Choice::default(), true)
             .await
             .unwrap();
         let sharp = Choice {
@@ -1201,6 +1212,7 @@ mod tests {
         ] {
             assert!(asked[0].contains(part), "{part}: {}", asked[0]);
         }
+        assert!(!asked[0].contains("preview"), "it's on by itself");
         assert!(asked[1].starts_with("post /api/rooms/k7q2px9m/streams/screen/settings "));
         assert!(asked[1].contains(r#""quality":"720p""#) && asked[1].contains(r#""mode":"sharp""#));
         assert!(asked[2].starts_with("post /api/rooms/k7q2px9m/streams/screen/stop "));
@@ -1227,7 +1239,7 @@ mod tests {
             NotShown::Other(Problem::Refused("No room".into())),
         ] {
             let said = api
-                .start_sharing("K7Q2PX9M", Kind::Screen, &from, Choice::default())
+                .start_sharing("K7Q2PX9M", Kind::Screen, &from, Choice::default(), true)
                 .await;
             assert_eq!(said, Err(why));
         }
@@ -1339,11 +1351,15 @@ mod tests {
         assert_eq!(choice.main(offer.limits).limit, 2_000_000);
         assert_eq!(choice.main(Offer::usual(Kind::Camera).limits).limit, 4_000_000);
         let (room, kind) = ("K7Q2PX9M", Kind::Camera);
-        api.start_sharing(room, kind, &from, choice).await.unwrap();
+        api.start_sharing(room, kind, &from, choice, false).await.unwrap();
         api.change_sharing(room, kind, choice).await.unwrap();
         api.stop_sharing(room, kind).await.unwrap();
         let asked = asked.await.unwrap();
         assert!(asked[1].contains(r#""kind":"camera""#) && asked[1].contains(r#""quality":"720p""#));
+        assert!(
+            asked[1].contains(r#""preview":false"#),
+            "its colours are all Home shows"
+        );
         assert!(asked[2].starts_with("post /api/rooms/k7q2px9m/streams/camera/settings "));
         assert!(asked[3].starts_with("post /api/rooms/k7q2px9m/streams/camera/stop "));
     }

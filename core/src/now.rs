@@ -1,12 +1,17 @@
 //! Everything the app knows right now, in one place.
 use crate::{
+    admin::{Kept, Restriction},
     event::{Event, Tell},
+    moderation::TimeOut,
     press::Stay,
     profile::Profile,
-    room::{Change, Code, Room, if_known},
-    rooms::MyRoom,
+    room::{Change, Code, Kind, Room, if_known},
+    rooms::{MyRoom, Role},
+    stills::Wanted,
 };
+use jiff::Timestamp;
 use serde::{Deserialize, Serialize};
+use std::collections::HashMap;
 use tokio::time::Instant;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Deserialize)]
@@ -167,6 +172,8 @@ pub struct Now {
     pub earlier_news: u32,
     /// The last things said to me once, each with its number: whoever says them remembers the last one it said.
     pub told: Vec<(u32, Tell)>,
+    /// The rooms whose ban was told here. The API says each again until it hears that it was.
+    pub banned_from: Vec<Code>,
     /// The room I chose here, and want to be in.
     pub wants: Option<Code>,
     /// The room I was in here when I chose that one. It's still mine until the API lets me into the other.
@@ -192,6 +199,8 @@ pub struct Now {
     pub loaded: bool,
     /// Signed out because the API no longer takes the session, not because the person asked.
     pub session_ended: bool,
+    /// The last time the API asked for small pictures of my screen, or of my camera.
+    pub still_wanted: HashMap<Kind, Wanted>,
     /// Who I am and the room I'm seated in, and whether that's still since the same moment. A share belongs to it.
     pub stay: Stay,
 }
@@ -262,13 +271,39 @@ impl Now {
                 // None: I'm not a member any more, and that's what is said.
                 let still = whole.rooms.is_some();
                 let before = std::mem::replace(&mut self.rooms, whole.rooms.unwrap_or_default());
+                let missed = if still { whole.bans } else { vec![] };
                 // Gone while nothing was heard. Someone else's rooms were never here: a sign out forgets them.
                 for room in before.into_iter().filter(|_| still) {
-                    if self.rooms.iter().all(|mine| mine.code != room.code) {
-                        self.tell(Tell::Gone {
-                            room: room.code,
-                            name: room.name,
-                        });
+                    match self.rooms.iter().find(|mine| mine.code == room.code) {
+                        Some(mine) => {
+                            let (role, restriction) = (mine.role, mine.restriction.clone());
+                            self.tell_restriction(&room, restriction);
+                            self.tell_role(room, role, false);
+                        }
+                        None => match missed.iter().find(|ban| ban.code == room.code) {
+                            Some(ban) => {
+                                self.banned_from.push(room.code.clone());
+                                self.tell(Tell::Banned {
+                                    room: room.code,
+                                    name: room.name,
+                                    picture: room.picture,
+                                    why: ban.why.clone(),
+                                });
+                            }
+                            None => self.tell(Tell::Gone {
+                                room: room.code,
+                                name: room.name,
+                            }),
+                        },
+                    }
+                }
+                let mine = &self.rooms;
+                self.banned_from
+                    .retain(|code| !mine.iter().any(|room| room.code == *code));
+                for ban in missed {
+                    if !self.banned_from.contains(&ban.code) {
+                        self.banned_from.push(ban.code.clone());
+                        self.tell(Tell::BannedBefore(ban));
                     }
                 }
                 self.members_news += 1;
@@ -281,13 +316,57 @@ impl Now {
                     self.room = inside.view;
                 }
             }
-            Event::Seat { room, seat, .. } => self.stand(&room, seat),
+            Event::Seat {
+                room,
+                seat,
+                disconnected,
+                by_admin,
+                ..
+            } => {
+                // Another Xovê of mine was in it: that one says so. A room that closes says it for everyone.
+                let closes = by_admin && self.is_closed(&room);
+                if disconnected
+                    && !closes
+                    && self.at.as_ref() == Some(&room)
+                    && self.wants.as_ref() == Some(&room)
+                {
+                    self.tell(Tell::Disconnected {
+                        room: room.clone(),
+                        by_admin,
+                    });
+                }
+                self.stand(&room, seat);
+            }
+            Event::TimeOut { room, time_out } => {
+                if let Some(mine) = self.rooms.iter_mut().find(|mine| mine.code == room) {
+                    mine.time_out.clone_from(&time_out);
+                    if let Some(TimeOut { until, .. }) = time_out {
+                        self.tell(Tell::TimedOut { room, until });
+                    }
+                }
+            }
             // The chat keeps it: nothing else shows it.
             Event::Chat(_) => {}
-            Event::MyRoom(room) => match self.rooms.iter_mut().find(|mine| mine.code == room.code) {
-                Some(mine) => *mine = room,
-                None => self.rooms.push(room),
-            },
+            Event::StillWanted(wanted) => {
+                if let Some(kind) = wanted.kind {
+                    let number = self.still_wanted.get(&kind).map_or(1, |before| before.number + 1);
+                    self.still_wanted.insert(kind, Wanted { number, ..wanted });
+                }
+            }
+            Event::MyRoom { room, by_admin } => {
+                match self.rooms.iter_mut().find(|mine| mine.code == room.code) {
+                    Some(mine) => {
+                        let (role, restriction) = (room.role, room.restriction.clone());
+                        let before = std::mem::replace(mine, room);
+                        self.tell_restriction(&before, restriction);
+                        self.tell_role(before, role, by_admin);
+                    }
+                    None => {
+                        self.banned_from.retain(|code| *code != room.code);
+                        self.rooms.push(room);
+                    }
+                }
+            }
             Event::RoomNow {
                 code,
                 people,
@@ -309,13 +388,27 @@ impl Now {
             Event::Profile => self.profile_news += 1,
             Event::Comments => self.comments_news += 1,
             Event::Tell(what) => self.tell(what),
-            Event::RoomGone(code) => {
+            Event::RoomGone {
+                code,
+                banned,
+                by_admin,
+            } => {
                 self.earlier_news += 1;
                 if let Some(at) = self.rooms.iter().position(|mine| mine.code == code) {
-                    let name = self.rooms.remove(at).name;
-                    self.tell(Tell::Gone {
-                        room: code.clone(),
-                        name,
+                    let MyRoom { name, picture, .. } = self.rooms.remove(at);
+                    let room = code.clone();
+                    if banned.is_some() {
+                        self.banned_from.push(room.clone());
+                    }
+                    self.tell(match banned {
+                        Some(why) => Tell::Banned {
+                            room,
+                            name,
+                            picture,
+                            why,
+                        },
+                        None if by_admin => Tell::Deleted { room, name, picture },
+                        None => Tell::Gone { room, name },
                     });
                 }
                 self.stand(&code, Seat::Out);
@@ -352,6 +445,42 @@ impl Now {
         self
     }
 
+    /// What the room is kept from changed. Another reason or another end is news too.
+    fn tell_restriction(&mut self, before: &MyRoom, now: Option<Restriction>) {
+        let (room, name) = (before.code.clone(), before.name.clone());
+        match (&before.restriction, now) {
+            (was, now) if *was == now => {}
+            (_, Some(restriction)) => self.tell(Tell::Restricted {
+                room,
+                name,
+                restriction,
+            }),
+            (Some(was), None) => {
+                let was = was.clone();
+                self.tell(Tell::Lifted { room, name, was });
+            }
+            (None, None) => {}
+        }
+    }
+
+    fn tell_role(&mut self, before: MyRoom, now: Role, by_admin: bool) {
+        if by_admin {
+            self.tell(Tell::HandedOver {
+                room: before.code,
+                name: before.name,
+                was: before.role,
+                now,
+            });
+        } else if before.role != now {
+            self.tell(Tell::Role {
+                room: before.code,
+                name: before.name,
+                was: before.role,
+                now,
+            });
+        }
+    }
+
     /// Said once, by whoever reads it.
     fn tell(&mut self, what: Tell) {
         let number = self.told.last().map_or(1, |(number, _)| number + 1);
@@ -384,6 +513,53 @@ impl Now {
             .as_ref()
             .filter(|room| self.at.as_ref() == Some(room) && self.seat == Seat::In)
             .filter(|room| self.leaving.as_ref() != Some(room))
+    }
+
+    /// I'm in the room I chose here, and can only see and hear.
+    pub fn timed_out(&self) -> Option<&TimeOut> {
+        let here = self.seated_in()?;
+        let mine = self.rooms.iter().find(|room| room.code == *here);
+        mine.and_then(|room| room.time_out.as_ref())
+    }
+
+    /// What a room of mine is kept from as a whole.
+    pub fn restriction(&self, room: &str) -> Option<&Restriction> {
+        let mine = self.rooms.iter().find(|mine| mine.code == *room);
+        mine.and_then(|room| room.restriction.as_ref())
+    }
+
+    /// Nobody can be in it.
+    pub fn is_closed(&self, room: &str) -> bool {
+        self.restriction(room).is_some_and(|one| one.kind == Kept::Closed)
+    }
+
+    /// Nobody can share in the room I'm in.
+    pub fn no_sharing(&self) -> Option<&Restriction> {
+        self.restriction(self.seated_in()?)
+            .filter(|one| one.kind == Kept::Sharing)
+    }
+
+    /// When the first of my time-outs, or of my rooms' restrictions, ends.
+    pub(crate) fn next_end(&self) -> Option<Timestamp> {
+        let time_outs = self.rooms.iter().filter_map(|room| room.time_out.as_ref());
+        let restrictions = self.rooms.iter().filter_map(|room| room.restriction.as_ref());
+        let ends = restrictions.filter_map(|restriction| restriction.until);
+        time_outs.map(|time_out| time_out.until).chain(ends).min()
+    }
+
+    /// The ones that are over by then. The API says nothing when a time-out runs out, and a restriction's end can come late.
+    pub(crate) fn end_what_is_over(&mut self, by: Timestamp) {
+        let mut over = Vec::new();
+        for room in &mut self.rooms {
+            room.time_out = room.time_out.take().filter(|time_out| time_out.until > by);
+            if room.restriction.as_ref().is_some_and(|one| !one.lasts(by)) {
+                over.push(room.clone());
+                room.restriction = None;
+            }
+        }
+        for room in over {
+            self.tell_restriction(&room, None);
+        }
     }
 
     /// To be called after any change to who I am or where.

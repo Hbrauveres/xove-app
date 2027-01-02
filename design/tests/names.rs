@@ -143,7 +143,7 @@ fn every_icon_of_the_design_is_there() {
     // The design's icon sheet, then what the left bar adds, then the menus, the toasts and a picture's editor.
     let sheet = "all arrow-right attach bell bell-off block calendar camera check chevron-down chevron-left \
         chevron-right chevron-up clip clock close copy dot-ring \
-        edit emoji eye first-stream fullscreen glow go-live grid headphones home house invite join link mail message mic \
+        edit emoji eye eye-off first-stream fullscreen glow go-live grid headphones home house invite join link mail message mic \
         mic-off monitor moon more-small panel people person picture plus poll reply screen search settings share \
         share-screen shield side-panel sliders sound sound-muted speaker star stop swap theatre tiles \
         coffee crown-solid star-solid \

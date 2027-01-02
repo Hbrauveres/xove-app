@@ -7,6 +7,7 @@ use url::Url;
 pub const NAME_MAX: usize = 32;
 pub const ABOUT_MAX: usize = 160;
 pub const DESCRIPTION_MAX: usize = 80;
+pub const REASON_MAX: usize = 200;
 pub const HANDLE_MAX: usize = 64;
 /// What a request to join may say.
 const MESSAGE_MAX: usize = 500;
@@ -35,6 +36,7 @@ pub const ABOUT_ANGLES: &str = "About can't have < or >.";
 pub const ABOUT_UNSEEN: &str =
     "About has characters Xovê can't show. Use letters, numbers, spaces, punctuation or emoji.";
 pub const DESCRIPTION_LONG: &str = "A description holds up to 80 characters.";
+pub const REASON_LONG: &str = "A reason holds up to 200 characters.";
 pub const DESCRIPTION_ANGLES: &str = "A description can't have < or >.";
 pub const DESCRIPTION_UNSEEN: &str =
     "That description has characters Xovê can't show. Use letters, numbers, spaces, punctuation or emoji.";
@@ -187,6 +189,12 @@ pub fn description(typed: &str) -> Option<&'static str> {
     }
 }
 
+/// What's wrong with why someone is timed out or banned. It may be empty, and what can't be seen in it is taken out by the
+/// API.
+pub fn reason(typed: &str) -> Option<&'static str> {
+    longer(&tidy_line(typed), REASON_MAX).then_some(REASON_LONG)
+}
+
 /// What's wrong with the name of an account somewhere else.
 pub fn handle(typed: &str) -> Option<&'static str> {
     let handle = tidy_line(typed);
@@ -258,6 +266,14 @@ mod tests {
         ] {
             assert_eq!(description(typed), Some(wrong), "{typed:?}");
         }
+    }
+
+    #[test]
+    fn a_reason_may_be_empty_and_holds_two_hundred() {
+        for good in ["", "Spoilers <3", &"🎮".repeat(200)] {
+            assert_eq!(reason(good), None, "{good}");
+        }
+        assert_eq!(reason(&"a".repeat(201)), Some(REASON_LONG));
     }
 
     #[test]

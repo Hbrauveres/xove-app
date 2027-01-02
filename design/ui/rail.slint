@@ -20,6 +20,9 @@ export struct RoomFace { code: string, name: string, initials: string, picture: 
 // A stream that's live in it. `of` is their code and which of their two it is. A still of it, or nothing yet, and whose it is.
 export struct RoomStream { of: string, name: string, camera: bool, still: image, initials: string, picture: image }
 
+// What a whole room is kept from, by one of those who look after Xovê.
+export enum RoomKept { nothing, sharing, people, closed, other }
+
 export struct RailRoom {
     code: string,
     name: string,
@@ -38,6 +41,15 @@ export struct RailRoom {
     streams: [RoomStream],
     // What its owner says it's for.
     about: string,
+    // What it's kept from, and that with until when, in one line: "No new people until January 8 at 21:13". Until when by
+    // itself: "Until January 8 at 21:13". Whether that comes by itself, and why.
+    kept: RoomKept,
+    kept-says: string,
+    kept-until: string,
+    kept-ends: bool,
+    kept-why: string,
+    // I look after Xovê, and may restrict it.
+    admin: bool,
     // How many places up it just moved in the list. Down, less than 0.
     moved: int,
     // It's no longer one of my rooms, and is on its way out of the bar.
@@ -192,6 +204,9 @@ component RoomSpot inherits Spot {
     // I'm in it, whatever is open.
     in property <bool> in-it;
     private property <float> part: App.part;
+    // Nobody can be in it.
+    private property <float> there: root.room.kept == RoomKept.closed ? Sizes.rail-closed : 1;
+    animate there { duration: Motion.arrive; easing: ease-out; }
     private property <float> grown: root.scale * (root.lit ? Motion.grows : 1);
     animate grown { duration: Motion.touch; easing: ease-out; }
 
@@ -200,7 +215,7 @@ component RoomSpot inherits Spot {
     corner: Sizes.rail-room-corner * root.part;
     width: Sizes.rail-room * root.part;
     accessible-description: (root.room.favorite ? @tr("Favorite. ") : "") + (root.room.mine ? @tr("My room. ") : "")
-        + (root.in-it ? @tr("You are here. ") : "") + (root.room.live ? @tr("Someone is live.") : "");
+        + (root.in-it ? @tr("You are here. ") : "") + (root.room.kept == RoomKept.closed ? @tr("Closed. ") : "") + (root.room.live ? @tr("Someone is live.") : "");
 
     // The glow of its own picture. It's made for a room I've been in, and stays while it goes out.
     private property <bool> glows;
@@ -256,6 +271,7 @@ component RoomSpot inherits Spot {
         border-radius: root.corner;
         background: Colours.shade(Colours.raised-shades, root.pointed, root.pressed);
         transform-scale: root.grown;
+        opacity: root.there;
     }
     if root.room.picture.width > 0: Rectangle {
         x: root.to-x;
@@ -264,6 +280,7 @@ component RoomSpot inherits Spot {
         height: parent.height;
         border-radius: root.corner;
         transform-scale: root.grown;
+        opacity: root.there;
         Image { width: 100%; height: 100%; source: UnderLight.fitted(root.room.picture, Math.round(root.width / 1phx), Math.round(root.corner / 1phx)); image-fit: cover; }
         Rectangle {
             border-radius: root.corner;
@@ -286,6 +303,7 @@ component RoomSpot inherits Spot {
     if root.room.picture.width == 0: Words {
         text: root.room.letters;
         style: Type.sized(Type.rail-room, root.part);
+        opacity: root.there;
     }
     EdgeLight {
         x: -(Sizes.rail * root.part - parent.width) / 2;
@@ -345,6 +363,9 @@ export component Rail inherits Rectangle {
     in property <bool> in-profile;
     in property <bool> in-mine;
     callback profile();
+    // Xovê's admins have a page too.
+    in property <bool> in-admin;
+    callback administration();
     callback sign-out();
 
     private property <float> part: App.part;
@@ -419,7 +440,7 @@ export component Rail inherits Rectangle {
 
     logo := Spot {
         name: @tr("Home");
-        current: root.open == "" && !root.in-settings && !root.in-profile;
+        current: root.open == "" && !root.in-settings && !root.in-admin && !root.in-profile;
         y: Sizes.rail-top * root.part;
         width: Sizes.logo * root.part;
         corner: Sizes.tile-corner-medium * root.part;
@@ -535,7 +556,7 @@ export component Rail inherits Rectangle {
         spacing: root.gap;
         HorizontalLayout { alignment: center; IconSpot { name: @tr("Notifications"); icon: Icons.bell-bar; soon: true; shows(on, of, name, soon, middle) => { root.show(on, of, name, soon, middle); } } }
         HorizontalLayout { alignment: center; IconSpot { name: @tr("Buy me a coffee"); icon: Icons.coffee; soon: true; shows(on, of, name, soon, middle) => { root.show(on, of, name, soon, middle); } } }
-        if root.admin: HorizontalLayout { alignment: center; IconSpot { name: @tr("Admin"); icon: Icons.shield; soon: true; shows(on, of, name, soon, middle) => { root.show(on, of, name, soon, middle); } } }
+        if root.admin: HorizontalLayout { alignment: center; IconSpot { name: @tr("Administration"); icon: Icons.shield; current: root.in-admin; clicked => { root.administration(); } shows(on, of, name, soon, middle) => { root.show(on, of, name, soon, middle); } } }
         HorizontalLayout { alignment: center; IconSpot { name: @tr("Settings"); icon: Icons.settings; current: root.in-settings; clicked => { root.settings(); } shows(on, of, name, soon, middle) => { root.show(on, of, name, soon, middle); } } }
         HorizontalLayout {
             alignment: center;

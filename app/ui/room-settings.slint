@@ -1,9 +1,10 @@
 // A room's settings: their menu on the left, and General or Members.
+import { BansPage } from "bans.slint";
 import { InviteRow, InvitesPage, NotRead } from "invites.slint";
 import { App, Body, Button, ButtonKind, Choice, Colours, Count, Entry, EntryKind, Face, Fades, Field, IconButton, IconButtonKind, Icons, Icon, ListRow, ListRows, Loading, LongName, Motion, Pill, Press, Problem, RailRoom, RoleChip, Scrolls, Sizes, Space, Stays, Toggle, Type, Words } from "@design";
 
-// The last two are Xovê's own settings, which are no room's.
-export enum SettingsPage { none, general, members, invites, notifications, computer }
+// The last three are Xovê's own, which are no room's: its settings, and its admins' page.
+export enum SettingsPage { none, general, members, invites, bans, notifications, computer, every-room }
 
 export struct Member {
     code: string,
@@ -41,6 +42,8 @@ export global RoomSettings {
     in property <[Member]> members;
     // The room I asked to leave, or to delete: its end is no surprise.
     in-out property <string> leaving;
+    // The one I gave to someone else: nor is that I don't own it any more.
+    in-out property <string> handed-over;
     // Why they couldn't be read.
     in-out property <string> members-failed;
     // They're being read.
@@ -61,6 +64,8 @@ export component Row inherits VerticalLayout {
     in property <string> under;
     // How wide both are: what changes it begins after them.
     in property <length> words: Sizes.settings-control;
+    // What's under the name goes on to another line.
+    in property <bool> wraps;
     // What's under the name is something wrong.
     in property <bool> warns;
     // It can't be changed now. What changes it is turned off by whoever puts it there.
@@ -71,10 +76,24 @@ export component Row inherits VerticalLayout {
             width: root.words * App.part;
             alignment: center;
             spacing: Space.hair;
+            padding-top: root.wraps ? Sizes.settings-wrapped-row * App.part : 0px;
+            padding-bottom: self.padding-top;
+            padding-right: root.wraps ? Space.wide * App.part : 0px;
             opacity: root.off ? Sizes.off : 1;
             animate opacity { duration: Motion.touch; }
             Words { text: root.name; style: Type.sized(Type.field-strong, App.part); horizontal-alignment: left; }
-            if root.under != "" && !root.warns: Words { text: root.under; style: Type.sized(Type.small, App.part); color: Colours.text-muted; horizontal-alignment: left; }
+            if root.under != "" && root.wraps: Text {
+                text: root.under;
+                wrap: word-wrap;
+                line-height-factor: Type.small-wrapped-line;
+                color: Colours.text-muted;
+                font-family: Type.small.family; // own value: `Words` has one line, and this wraps
+                font-size: Type.small.size * App.part; // own value: the same
+                font-weight: Type.small.weight; // own value: the same
+                accessible-role: text;
+                accessible-label: self.text;
+            }
+            if root.under != "" && !root.warns && !root.wraps: Words { text: root.under; style: Type.sized(Type.small, App.part); color: Colours.text-muted; horizontal-alignment: left; }
             if root.under != "" && root.warns: Words { text: root.under; style: Type.sized(Type.small, App.part); color: Colours.warning; horizontal-alignment: left; accessible-role: text; accessible-label: self.text; }
         }
         VerticalLayout {
@@ -113,8 +132,8 @@ component Side inherits SideFrame {
                 Words { text: @tr("Room settings"); style: Type.sized(Type.small, App.part); color: Colours.text-muted; horizontal-alignment: left; }
             }
         }
-        for one in root.owner ? [{ page: SettingsPage.general, name: @tr("General") }, { page: SettingsPage.members, name: @tr("Members") }, { page: SettingsPage.invites, name: @tr("Invites") }]
-            : [{ page: SettingsPage.invites, name: @tr("Invites") }]: Rectangle {
+        for one in root.owner ? [{ page: SettingsPage.general, name: @tr("General") }, { page: SettingsPage.members, name: @tr("Members") }, { page: SettingsPage.invites, name: @tr("Invites") }, { page: SettingsPage.bans, name: @tr("Bans and time-outs") }]
+            : [{ page: SettingsPage.invites, name: @tr("Invites") }, { page: SettingsPage.bans, name: @tr("Bans and time-outs") }]: Rectangle {
             height: pill.height;
             pill := Pill { width: 100%; text: one.name; can-be-on: true; quiet: true; on: RoomSettings.page == one.page; clicked => { root.goes(one.page); } }
             if one.page == SettingsPage.invites && root.asks > 0: Count { x: parent.width - self.width - Space.snug; number: root.asks; }
@@ -423,6 +442,13 @@ export component RoomSettingsPage inherits Rectangle {
             title: @tr("Invites");
             wide: beside.width;
             if invites-page.there: InvitesPage { room: root.room; asks-to-revoke(invite) => { root.asks-to-revoke(invite); } brings(top, tall, part) => { invites-page.brings(top, tall, part); } }
+        }
+        bans-page := Page {
+            on: root.page == SettingsPage.bans;
+            taken: root.taken;
+            title: @tr("Bans and time-outs");
+            wide: beside.width;
+            if bans-page.there: BansPage { }
         }
     }
 }

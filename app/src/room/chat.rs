@@ -607,6 +607,7 @@ impl Desk {
             });
             rows.push(ChatRow {
                 id: id(one.number),
+                code: one.from.as_str().into(),
                 more,
                 after_reactions,
                 name: one.name.as_str().into(),
@@ -794,6 +795,6 @@ pub(crate) fn put(text: &str, from: i32, to: i32, what: &str) -> (String, i32) {
 }
 
 #[cfg(test)]
-mod drawn;
+pub mod drawn;
 #[cfg(test)]
 pub(crate) mod tests;
