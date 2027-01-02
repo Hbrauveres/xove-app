@@ -112,6 +112,15 @@ A window that uses any of these ends with `Above { }`, its last piece. It tells 
 - **In the app, Windows has the mouse over the bar,** or it couldn't show its layouts over maximize. So the window says which button is pointed at and pressed (`pointed`, `pressed`), and a press on the bar closes an open menu.
 - **`FillsScreen` goes around everything in the window.** Escape leaves full screen, after closing whatever is open. When the piece that had the keyboard goes, `takes-the-keyboard` gives it back here, or Escape would reach nobody. Going to any other page leaves full screen too.
 
+## The icon in the tray, and its menu
+
+- **The icon is the logo, with its state in its colours** (`tray_icon`, `design/src/tray.rs`). White, or dark on a light taskbar, with the eye and the top right corner in the state's colour: red out of rooms, green in one, blue with two arrows around the eye when an update is needed, yellow with an exclamation in place of the corner for something important. All of it is red while I share, and grey with an empty eye signed out.
+- **It's drawn for each size,** 16, 20, 24 and 32 px, and never made smaller from a bigger one: up to 24 px its corners end at the picture's edges, so their lines are whole pixels, and the exclamation stands apart from the eye.
+- **Its menu is a menu of ours** (`app/ui/tray.slint`): 268 px wide, rows of 40 px, and at its top where I am and what I do there. It has only what can be done now; what can't for a moment is quiet. "Stop sharing" and "Turn off camera" are red. "Mute" and "Unmute" leave it open, and everything else closes it.
+- **It's beside the icon,** 8 px from it and inside the screen's free part, at any side the taskbar is and at any scale. It's smaller only where it wouldn't fit.
+- **It comes up 8 px and fades in, and only fades out.** Without a graphics card it's just there.
+- **By the keyboard its first row is ready.** The arrows go around it, past what can't be used; Escape closes it, and the keyboard goes back to the icon.
+
 ## The bar on the left, and Home
 
 - **Everything grows with the window,** in five steps: 1 at 1280 × 720 and 1.2 from 1920 × 1080 on (`App.part`). While the window's edge is held none is taken: when it's let go, everything goes to its new size together (`App.hold`). The cloth's squares never change size: a bigger window shows more of them.
@@ -150,12 +159,13 @@ A window that uses any of these ends with `Above { }`, its last piece. It tells 
 - **What's asked goes with the screen it's about.** When the session ends, or another screen comes, every dialog and menu closes.
 - **A menu that stays, on the left of a page, is made of `quiet` pills:** their words start at the left, and only the one that's open has a body. "Cancel" and "Save" show at the top right only when there's something to save.
 - **A setting is a row:** its name on the left, what changes it on the right, and a line under it.
+- **Xovê's own settings have the same form** (`app/ui/this-computer.slint`), from the cog in the bar, in my menu and in the tray's: "This computer" has what's about this PC. What's chosen there is kept at once, with nothing to save.
 - **"Description" is one line of up to 80 characters,** which may be empty. What's wrong with it shows under it while it's written, as with the name, and "Save" is off meanwhile.
 - **"Voice" is one of three,** "Everyone", "Only who's streaming" and "Nobody", in the General page, and the line under it says what the chosen one does.
 - **`RoleChip` says a role with its colour.** The arrow is there only when it can be changed. The owner has a gold crown and not a dot: a dot looks like someone's status, and red is only for what is live.
 - **A room's picture is square,** with round corners, and a person's is round. Without one there are the first two letters of its name. A name with no letters has its first emoji.
 - **What can't be undone asks for the room's name,** written again.
-- **Going anywhere with something not saved asks first,** and signing out says that it's lost. What's already being saved isn't lost, so nothing asks: if it fails, a toast says so. Closing the window doesn't ask yet, and what isn't saved is lost.
+- **Going anywhere with something not saved asks first,** and signing out says that it's lost. What's already being saved isn't lost, so nothing asks: if it fails, a toast says so. Closing the window and "Exit Xovê" ask too.
 - **The card of a room I'm not in grows and shrinks to what it says** (`GatePage`), with its buttons at its foot. What's wrong with a code or a message goes with the first change that isn't wrong.
 - **A button that waits for an answer says so** (`doing`): "Saving", "Creating", "Sending". It keeps the width of the longer of its words.
 - **No row of a menu, and no button, ends in "…",** also when it opens a dialog: "Remove from my rooms", "Delete". The dialog says the rest.

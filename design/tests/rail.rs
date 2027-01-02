@@ -140,7 +140,7 @@ fn a_room_says_what_its_marks_mean_and_opens() {
 #[test]
 fn what_doesnt_exist_yet_says_so_and_does_nothing() {
     let open = Open::with(vec![room("Games")]);
-    for name in ["Notifications", "Buy me a coffee", "Admin", "Settings"] {
+    for name in ["Notifications", "Buy me a coffee", "Admin"] {
         let piece = open.piece(name);
         assert_eq!(piece.accessible_description().unwrap(), "Soon", "{name}");
         open.click(&piece);
@@ -153,7 +153,8 @@ fn what_doesnt_exist_yet_says_so_and_does_nothing() {
         open.click(&open.piece("Add a room"));
         open.click(&open.piece(row));
     }
-    assert_eq!(*open.did.borrow(), ["create", "enter"]);
+    open.click(&open.piece("Settings"));
+    assert_eq!(*open.did.borrow(), ["create", "enter", "settings"]);
 }
 
 #[test]

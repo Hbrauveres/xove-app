@@ -2,7 +2,9 @@
 //! they only run by hand. `WGPU_ADAPTER_NAME="Microsoft Basic Render Driver"` is a computer without a graphics card.
 use super::tests::press;
 use super::*;
-use crate::{App, Gate, GateStep, HomeAsk, HomeEvent, MarkMood, Member, Place, Showing};
+use crate::{
+    App, Gate, GateStep, HomeAsk, HomeEvent, MarkMood, Member, Place, Showing, Strike, TypingLights,
+};
 use slint::{platform::WindowEvent, winit_030::winit::platform::windows::EventLoopBuilderExtWindows};
 use std::{cell::Cell, time::Instant};
 
@@ -267,10 +269,12 @@ fn settings_for(window: &AppWindow, name: &str) {
             SettingsPage::Invites
         }
         _ if name.starts_with("asks") => SettingsPage::Invites,
+        "computer" | "computer-off" => SettingsPage::Computer,
         "general" | "changed" | "delete" => SettingsPage::General,
         "members" | "hand-over" | "transfer" | "remove" | "long-name" => SettingsPage::Members,
         _ => SettingsPage::None,
     });
+    crate::ThisComputer::get(window).set_stays(name != "computer-off");
     settings.set_saved_name("Sofá".into());
     settings.set_saved_description("Anything, any night".into());
     settings.set_description("Anything, any night".into());
@@ -398,6 +402,8 @@ fn pictures_of_rooms() {
                 "menu",
                 "title",
                 "title-member",
+                "computer",
+                "computer-off",
                 "create",
                 "general",
                 "changed",
@@ -957,4 +963,70 @@ fn pace_of_rooms() {
     })
     .unwrap();
     slint::run_event_loop().unwrap();
+}
+
+/// How long the processor has worked for this program.
+fn worked() -> Duration {
+    use windows_sys::Win32::{
+        Foundation::FILETIME,
+        System::Threading::{GetCurrentProcess, GetProcessTimes},
+    };
+    let mut times = [FILETIME::default(); 4];
+    let [made, ended, windows, own] = &mut times;
+    // SAFETY: this program, and four places for the answer.
+    assert!(unsafe { GetProcessTimes(GetCurrentProcess(), made, ended, windows, own) } != 0);
+    let parts =
+        [times[2], times[3]].map(|of| (u64::from(of.dwHighDateTime) << 32) | u64::from(of.dwLowDateTime));
+    Duration::from_nanos(parts.iter().sum::<u64>() * 100)
+}
+
+#[test]
+#[ignore = "needs a screen, and half a minute of it"]
+fn a_closed_window_rests() {
+    let staged = staged();
+    slint::spawn_local(async move {
+        let Staged {
+            window,
+            rooms,
+            frames,
+            ..
+        } = &staged;
+        window.set_home_plan(xove_design::home_plan!(rooms, 1));
+        window.set_rooms(ModelRc::new(VecModel::from(rooms.clone())));
+        // Its menu was opened once, and is there too.
+        let menu = crate::TrayMenu::new().unwrap();
+        wait(3000).await;
+        // A room, with someone writing in its chat.
+        xove_design::typing_lights!(window, xove_design::Strikes::default());
+        window.set_open_room(rooms[0].clone());
+        window.set_open(rooms[0].code.clone());
+        window.set_in_room(rooms[0].code.clone());
+        let chat = crate::Chat::get(window);
+        chat.set_of(rooms[0].code.clone());
+        chat.set_types("Bia".into());
+        chat.set_is_typing(true);
+        wait(1000).await;
+        for closed in [false, true] {
+            if closed {
+                // As `tray.rs` does it.
+                window.set_put_away(true);
+                chat.set_seen(false);
+                window.hide().unwrap();
+                wait(2000).await;
+            }
+            frames.borrow_mut().clear();
+            let (from, before) = (Instant::now(), worked());
+            wait(8000).await;
+            let part = (worked() - before).as_secs_f64() / from.elapsed().as_secs_f64() * 100.0;
+            let drawn = frames.borrow().len();
+            println!("closed: {closed}, {drawn} frames, {part:.2} % of one processor");
+            if closed && xove_design::has_graphics_card() {
+                assert!(drawn == 0 && part < 1.0);
+            }
+        }
+        drop(menu);
+        let _ = slint::quit_event_loop();
+    })
+    .unwrap();
+    slint::run_event_loop_until_quit().unwrap();
 }

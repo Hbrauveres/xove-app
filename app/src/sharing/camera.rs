@@ -60,6 +60,8 @@ pub(super) fn connect(window: &AppWindow, desk: Desk, door: CameraDoor, toasts: 
             match say {
                 Say::Note(words) => toasts.note(words),
                 Say::Bad(words) => toasts.bad(words),
+                // A camera that's gone says so in its own words.
+                Say::Gone => toasts.note(super::sharer::CLOSED),
                 Say::Ended(_) => toasts.note(TURNED_OFF.to_owned()),
             }
         }

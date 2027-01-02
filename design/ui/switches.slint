@@ -42,6 +42,8 @@ export component ToggleShape inherits Rectangle {
 // On or off, and it takes effect at once.
 export component Toggle inherits Rectangle {
     in property <string> name;
+    // The line beside it that says what it does, for a screen reader.
+    in property <string> about;
     in-out property <bool> on;
     in property <bool> off;
     in property <Pose> pose;
@@ -59,6 +61,7 @@ export component Toggle inherits Rectangle {
     // What Windows' own toggles say. Slint has a kind for them, but tells Windows the keyboard can't reach it.
     accessible-role: button;
     accessible-label: root.name;
+    accessible-description: root.about;
     accessible-enabled: !root.off;
     accessible-checkable: true;
     accessible-checked: root.on;

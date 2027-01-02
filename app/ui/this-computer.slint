@@ -1,0 +1,79 @@
+// Xovê's own settings. So far they have one page: what Xovê does on this computer. A choice counts at once.
+import { App, Pill, Sizes, Space, Toggle, Type, Words } from "@design";
+import { Page, Row, SideFrame } from "room-settings.slint";
+
+export global ThisComputer {
+    // What Windows really has, read each time the page opens: it's changed in its own settings too.
+    in-out property <bool> starts;
+    callback start-with-windows(on: bool);
+    callback look();
+    in-out property <bool> stays: true;
+    callback close-to-tray(on: bool);
+}
+
+export component ThisComputerPage inherits Rectangle {
+    // How much of its foot is taken.
+    in property <length> taken;
+    init => { ThisComputer.look(); }
+
+    side := SideFrame {
+        x: 0;
+        y: 0;
+        width: Sizes.settings-menu * App.part;
+        height: parent.height - Sizes.rail-away * App.part;
+        VerticalLayout {
+            padding: Sizes.page-side * App.part;
+            spacing: Space.small * App.part;
+            alignment: start;
+            HorizontalLayout {
+                padding-left: Space.normal * App.part;
+                padding-top: Space.small * App.part;
+                padding-bottom: Space.small * App.part;
+                Words { text: @tr("Settings"); style: Type.sized(Type.subheading, App.part); horizontal-alignment: left; }
+            }
+            Pill { text: @tr("This computer"); can-be-on: true; quiet: true; on: true; }
+        }
+    }
+    beside := Rectangle {
+        x: side.width + Sizes.settings-side * App.part;
+        width: parent.width - self.x;
+        Page {
+            on: true;
+            taken: root.taken;
+            title: @tr("This computer");
+            wide: min(Sizes.settings-column * App.part, beside.width - 2 * Sizes.page-right * App.part);
+            VerticalLayout {
+                alignment: start;
+                starts := Row {
+                    words: Sizes.settings-words;
+                    name: @tr("Start with Windows");
+                    under: @tr("Opens in the tray when you sign in to Windows.");
+                    HorizontalLayout {
+                        alignment: start;
+                        // Once Windows answered, it shows what's there, and not what was asked.
+                        Toggle {
+                            name: @tr("Start with Windows");
+                            about: starts.under;
+                            on <=> ThisComputer.starts;
+                            changed-to(on) => { ThisComputer.start-with-windows(on); }
+                        }
+                    }
+                }
+                stays := Row {
+                    words: Sizes.settings-words;
+                    name: @tr("Close to tray");
+                    under: ThisComputer.stays ? @tr("Closing the window keeps Xovê running in the tray.") : @tr("Closing the window exits Xovê and ends any active share.");
+                    HorizontalLayout {
+                        alignment: start;
+                        Toggle {
+                            name: @tr("Close to tray");
+                            about: stays.under;
+                            on <=> ThisComputer.stays;
+                            changed-to(on) => { ThisComputer.close-to-tray(on); }
+                        }
+                    }
+                }
+            }
+        }
+    }
+}

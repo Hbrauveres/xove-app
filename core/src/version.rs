@@ -22,7 +22,7 @@ impl Version {
     }
 
     /// Three whole numbers, as in "1.4.0", and nothing else.
-    fn read(words: &str) -> Option<Self> {
+    pub fn read(words: &str) -> Option<Self> {
         let number = |part: &str| {
             let whole = part.bytes().all(|one| one.is_ascii_digit());
             let plain = part == "0" || !part.starts_with('0');

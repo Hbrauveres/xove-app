@@ -36,8 +36,8 @@ pub struct First {
     listening: Option<JoinHandle<()>>,
 }
 
-/// `None` when another one of the same `name` is open: it was asked to come forward.
-pub fn first(name: &str) -> io::Result<Option<First>> {
+/// `None` when another one of the same `name` is open. It was asked to come forward, if the person `opened` this one.
+pub fn first(name: &str, opened: bool) -> io::Result<Option<First>> {
     // "Local": only this person's session of Windows. A \ would mean a folder.
     let name = format!("Local\\Xove {}", name.replace('\\', " "));
     let wide: Vec<u16> = name.encode_utf16().chain([0]).collect();
@@ -53,6 +53,9 @@ pub fn first(name: &str) -> io::Result<Option<First>> {
             over: Arc::default(),
             listening: None,
         }));
+    }
+    if !opened {
+        return Ok(None);
     }
     // SAFETY: calls with nothing to keep alive. The person has just opened this one, so Windows lets it, and only it,
     // say who can come to the front.
@@ -98,17 +101,19 @@ mod tests {
     #[test]
     fn a_second_one_calls_the_first_and_another_name_is_apart() {
         let name = format!("test {}", std::process::id());
-        let mut one = first(&name).unwrap().expect("nobody has this name");
+        let mut one = first(&name, true).unwrap().expect("nobody has this name");
         let (tell, told) = mpsc::channel();
         one.listen(move || tell.send(()).unwrap());
         for _ in 0..2 {
-            assert!(first(&name).unwrap().is_none());
+            assert!(first(&name, true).unwrap().is_none());
             told.recv_timeout(Duration::from_secs(5)).expect("it's told");
         }
-        assert!(first(&format!("{name} b")).unwrap().is_some());
+        // Windows started it, and nobody asked for its window.
+        assert!(first(&name, false).unwrap().is_none());
+        assert!(first(&format!("{name} b"), true).unwrap().is_some());
         assert!(told.try_recv().is_err());
         // Once the first is over, the next one is the first.
         drop(one);
-        assert!(first(&name).unwrap().is_some());
+        assert!(first(&name, true).unwrap().is_some());
     }
 }

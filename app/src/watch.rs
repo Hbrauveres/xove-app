@@ -168,6 +168,11 @@ pub fn minimized(yes: bool) {
     tell(if yes { "minimized" } else { "seen" }, format_args!(""));
 }
 
+/// Tells the copy whether this Xovê is only in the tray, with its window closed.
+pub fn in_tray(yes: bool) {
+    tell(if yes { "tray" } else { "window" }, format_args!(""));
+}
+
 /// Tells the copy whether this Xovê is the one in use.
 pub fn in_front(yes: bool) {
     tell(if yes { "front" } else { "behind" }, format_args!(""));
@@ -291,6 +296,7 @@ struct Heard {
     card: bool,
     in_front: bool,
     minimized: bool,
+    in_tray: bool,
     closed: bool,
     error: Option<String>,
     place: Option<String>,
@@ -335,6 +341,7 @@ pub struct Ended {
     pub crash: Crash,
     pub was_in_front: bool,
     pub was_minimized: bool,
+    pub was_in_tray: bool,
     /// The room they were in, if any.
     pub back_to: Option<Back>,
     /// A graphics card drew it.
@@ -374,6 +381,8 @@ fn hear(mut from: impl BufRead) -> Heard {
             "closed" => heard.closed = true,
             "minimized" => heard.minimized = true,
             "seen" => heard.minimized = false,
+            "tray" => heard.in_tray = true,
+            "window" => heard.in_tray = false,
             // I'm there, or somewhere else: nothing is on its way any more.
             "room" => {
                 heard.room = Some(value.trim().to_owned()).filter(|room| !room.is_empty());
@@ -410,6 +419,7 @@ impl Heard {
             },
             was_in_front: self.in_front,
             was_minimized: self.minimized,
+            was_in_tray: self.in_tray,
             back_to: self.room.map(|room| Back { room, shared }).or(self.back),
             had_card: self.card,
             was_closed: self.closed,
@@ -499,6 +509,8 @@ mod tests {
         assert!(ended.was_in_front && ended.was_minimized && !ended.again);
         assert_eq!(ended.crash.error.as_deref(), Some("it broke: badly"));
         assert_eq!(ended.crash.place.as_deref(), Some("app/src/a.rs:3"));
+        let in_tray = |said: &[u8]| hear(said).ended(OURS, false).unwrap().was_in_tray;
+        assert!(!ended.was_in_tray && in_tray(b"tray \n") && !in_tray(b"tray \nwindow \n"));
         assert!(!ended.was_closed && hear(&b"closed \n"[..]).ended(OURS, false).unwrap().was_closed);
         assert_eq!(ended.back_to, None);
         let heard = |said: &[u8]| hear(said).ended(OURS, false).unwrap().back_to;

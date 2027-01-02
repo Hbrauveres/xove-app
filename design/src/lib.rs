@@ -8,6 +8,7 @@ mod home;
 pub mod name;
 mod scene;
 mod toasts;
+mod tray;
 mod typing;
 
 pub use ambilight::{Grid, Picture, ambilight};
@@ -22,6 +23,7 @@ pub use scene::{
     has_graphics_card, whole_banner,
 };
 pub use toasts::{Card, ToastLine, follow};
+pub use tray::{TraySign, app_button, live_button, tray_icon};
 pub use typing::{Press as KeyPress, Strikes};
 
 slint::include_modules!();

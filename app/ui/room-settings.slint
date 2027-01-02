@@ -2,7 +2,8 @@
 import { InviteRow, InvitesPage, NotRead } from "invites.slint";
 import { App, Body, Button, ButtonKind, Choice, Colours, Count, Entry, EntryKind, Face, Fades, Field, IconButton, IconButtonKind, Icons, Icon, ListRow, ListRows, Loading, LongName, Pill, Press, Problem, RailRoom, RoleChip, Scrolls, Sizes, Space, Stays, Toggle, Type, Words } from "@design";
 
-export enum SettingsPage { none, general, members, invites }
+// computer: Xovê's own settings, which are no room's.
+export enum SettingsPage { none, general, members, invites, computer }
 
 export struct Member {
     code: string,
@@ -55,13 +56,15 @@ export global RoomSettings {
 // Asks first: it's a dialog of the window.
 export enum Asks { picture, delete, remove, hand-over }
 
-component Row inherits VerticalLayout {
+export component Row inherits VerticalLayout {
     in property <string> name;
     in property <string> under;
+    // How wide both are: what changes it begins after them.
+    in property <length> words: Sizes.settings-control;
     HorizontalLayout {
         min-height: Sizes.settings-row * App.part;
         VerticalLayout {
-            width: Sizes.settings-control * App.part;
+            width: root.words * App.part;
             alignment: center;
             spacing: Space.hair;
             Words { text: root.name; style: Type.sized(Type.field-strong, App.part); horizontal-alignment: left; }
@@ -75,16 +78,20 @@ component Row inherits VerticalLayout {
     Rectangle { height: Sizes.line; background: Colours.line; }
 }
 
-component Side inherits Rectangle {
+// The panel at the left, with what's in the settings.
+export component SideFrame inherits Rectangle {
+    border-radius: Sizes.card-corner * App.part;
+    border-width: Sizes.line;
+    border-color: Colours.line;
+    background: Colours.panel;
+}
+
+component Side inherits SideFrame {
     in property <string> name;
     in property <bool> owner;
     in property <int> asks;
     callback back();
     callback goes(page: SettingsPage);
-    border-radius: Sizes.card-corner * App.part;
-    border-width: Sizes.line;
-    border-color: Colours.line;
-    background: Colours.panel;
     VerticalLayout {
         padding: Sizes.page-side * App.part;
         spacing: Space.small * App.part;
@@ -286,7 +293,7 @@ component Members inherits VerticalLayout {
 
 // One of the pages, and the title over it. Each scrolls by itself, so the one that leaves stays as it was, over the one
 // that comes, and the choice waits for neither.
-component Page inherits Stays {
+export component Page inherits Stays {
     in property <string> title;
     in property <length> wide;
     // How much of its foot is taken. It ends over that.

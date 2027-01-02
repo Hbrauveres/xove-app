@@ -266,6 +266,13 @@ impl Desk {
             shown.set_begins(shown.get_begins() + 1);
         });
         shown.on_comes(move || comes(()));
+        let back = self.when(|desk, _, ()| {
+            // They came while nobody could see it: none of them arrives now.
+            let newest = newest(&desk.0.chat.borrow());
+            desk.0.state.borrow_mut().settled = newest;
+            desk.draw();
+        });
+        shown.on_comes_back(move || back(()));
         let put = self.when(|desk, window, (from, to, emoji): (i32, i32, SharedString)| {
             let shown = Shown::get(window);
             let (text, caret) = put(&shown.get_text(), from, to, &emoji);
@@ -440,6 +447,11 @@ impl Desk {
         let Some(window) = self.0.window.upgrade() else {
             return;
         };
+        // Closed to the tray, nothing is made for a window that isn't there. `comes_back` makes it all at once.
+        if window.get_put_away() {
+            self.0.seconds.stop();
+            return;
+        }
         let shown = Shown::get(&window);
         let chat = self.0.chat.borrow().clone();
         let Some(me) = self.me() else {

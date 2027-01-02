@@ -33,7 +33,7 @@ const NO_LONGER: &str = "Your screen could not be sent any more.";
 pub const NOT_ON: &str = "Couldn't turn on your camera.";
 const NOT_ANOTHER: &str = "Couldn't change your camera.";
 const CAMERA_NO_LONGER: &str = "Your camera could not be sent any more.";
-const CLOSED: &str = "What you shared was closed.";
+pub const CLOSED: &str = "What you shared was closed.";
 const HALVED: &str = "The graphics card could not keep up. Now sending at 30 fps.";
 const ON_THE_PROCESSOR: &str =
     "The graphics card could not send your screen. Now sending at 720p and 30 fps.";
@@ -97,6 +97,8 @@ pub enum Stand {
 pub enum Say {
     Note(String),
     Bad(String),
+    /// What I shared was closed.
+    Gone,
     /// My share in this room ended, and I may think it goes on. It never starts again by itself.
     Ended(Code),
 }
@@ -666,7 +668,7 @@ impl Sharer {
         self.follow_the_screen(&live.share);
         if let Some(ended) = &report.ended {
             let _ = self.say.send(match ended {
-                Ended::Gone => Say::Note(CLOSED.into()),
+                Ended::Gone => Say::Gone,
                 Ended::Camera(why) => Say::Bad(no_camera(why, CAMERA_NO_LONGER).into()),
                 Ended::Failed(_) => Say::Bad(self.no_longer_words().into()),
             });
