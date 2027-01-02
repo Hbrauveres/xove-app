@@ -40,6 +40,8 @@ pub enum Event {
     RoomGone(Code),
     /// Who is in one of my rooms for good, or their roles, changed.
     Members,
+    /// Someone stopped being live in one of my rooms: there's more that happened earlier.
+    Earlier,
     /// What someone says of themselves changed.
     Profile,
     /// Something to say to me once.
@@ -179,6 +181,7 @@ pub fn read(name: &str, data: &str) -> Result<Option<Event>, Unreadable> {
         "room.updated" => return Ok(json(data).map(|of: Of<MyRoom>| Event::MyRoom(of.room))),
         "room.gone" => return Ok(json(data).map(|w: Who| Event::RoomGone(w.code))),
         "members.changed" => return Ok(Some(Event::Members)),
+        "earlier.changed" => return Ok(Some(Event::Earlier)),
         "profile.changed" => return Ok(Some(Event::Profile)),
         "room.now" => {
             return Ok(json(data).map(|o: Outside| Event::RoomNow {
@@ -499,6 +502,7 @@ mod tests {
             let told = |now: Now| Now {
                 members_news: picture(&before()).members_news,
                 profile_news: picture(&before()).profile_news,
+                earlier_news: picture(&before()).earlier_news,
                 // What's said once is no part of the picture.
                 told: Vec::new(),
                 ..told(now, name, &data)
@@ -524,6 +528,37 @@ mod tests {
             panic!("no picture");
         };
         assert_ne!(changed.clone().after(whole).members_news, changed.members_news);
+    }
+
+    #[test]
+    fn what_happened_earlier_is_worth_reading_again_after_whatever_changes_it() {
+        let was = picture(&before());
+        for (name, data) in [
+            ("earlier.changed", json!({ "code": "SOFA" })),
+            ("members.changed", json!({ "code": "SOFA" })),
+            ("room.gone", json!({ "code": "GAMES" })),
+            (
+                "person.changed",
+                json!({ "code": "BIA", "name": "Beatriz", "picture": null }),
+            ),
+            ("snapshot", before()),
+        ] {
+            assert_ne!(
+                told(was.clone(), name, &data).earlier_news,
+                was.earlier_news,
+                "{name}"
+            );
+        }
+        for (name, data) in [
+            ("profile.changed", json!({ "code": "BIA", "name": "Bia" })),
+            ("room.now", json!({ "code": "GAMES", "people": 3, "live": true })),
+        ] {
+            assert_eq!(
+                told(was.clone(), name, &data).earlier_news,
+                was.earlier_news,
+                "{name}"
+            );
+        }
     }
 
     #[test]

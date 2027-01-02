@@ -1,5 +1,5 @@
 //! How long ago something was, in words. Exact enough for a list of people.
-use jiff::Timestamp;
+pub use jiff::Timestamp;
 
 const DAY: i64 = 24 * 60 * 60;
 
@@ -8,12 +8,34 @@ pub fn until_now(then: Timestamp, ahead: i64) -> String {
     since(then, Timestamp::now(), ahead)
 }
 
+/// The same for what happened lately: a day of the last week by its name, as there's only one of each.
+pub fn lately(then: Timestamp, now: Timestamp, ahead: i64) -> String {
+    // The first day that's counted from was a Thursday.
+    const NAMES: [&str; 7] = [
+        "Thursday",
+        "Friday",
+        "Saturday",
+        "Sunday",
+        "Monday",
+        "Tuesday",
+        "Wednesday",
+    ];
+    let day = day(then, ahead);
+    match self::day(now, ahead) - day {
+        2..=6 => NAMES[day.rem_euclid(7) as usize].into(),
+        _ => since(then, now, ahead),
+    }
+}
+
+/// Days as on a calendar: last night was yesterday, however few hours ago.
+fn day(at: Timestamp, ahead: i64) -> i64 {
+    (at.as_second() + ahead).div_euclid(DAY)
+}
+
 pub fn since(then: Timestamp, now: Timestamp, ahead: i64) -> String {
     // A clock that's a little behind the API's isn't the future.
     let minutes = (now.as_second() - then.as_second()).max(0) / 60;
-    // Days as on a calendar: last night was yesterday, however few hours ago.
-    let day = |at: Timestamp| (at.as_second() + ahead).div_euclid(DAY);
-    let days = (day(now) - day(then)).max(0);
+    let days = (day(now, ahead) - day(then, ahead)).max(0);
     let (many, what) = match days {
         _ if minutes == 0 => return "Just now".into(),
         _ if minutes < 60 => (minutes, "minute"),
@@ -87,6 +109,26 @@ mod tests {
         ] {
             assert_eq!(since(then.parse().unwrap(), now, 0), words, "{then}");
         }
+    }
+
+    #[test]
+    fn a_day_of_the_last_week_has_its_name() {
+        // A Friday.
+        let now: Timestamp = "2027-01-01T12:00:00Z".parse().unwrap();
+        for (then, words) in [
+            ("2027-01-01T10:00:00Z", "2 hours ago"),
+            ("2026-12-31T10:00:00Z", "Yesterday"),
+            ("2026-12-30T23:59:00Z", "Wednesday"),
+            ("2026-12-27T10:00:00Z", "Sunday"),
+            ("2026-12-26T00:00:00Z", "Saturday"),
+            ("2026-12-25T23:59:00Z", "7 days ago"),
+            ("2026-12-18T10:00:00Z", "2 weeks ago"),
+        ] {
+            assert_eq!(lately(then.parse().unwrap(), now, 0), words, "{then}");
+        }
+        // Still Tuesday in São Paulo.
+        let night = "2026-12-30T01:00:00Z".parse().unwrap();
+        assert_eq!(lately(night, now, -3 * 3600), "Tuesday");
     }
 
     #[test]

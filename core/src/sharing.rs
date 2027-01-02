@@ -2,7 +2,7 @@
 //! `share`; every rule is here, so it's tested without them.
 use crate::{
     api::{Api, PATIENCE, Problem, answered, read},
-    camera::{self, CAMERA, NoCamera},
+    camera::{self, NoCamera},
     now::{Link, Now},
     press::Press,
     recording::Heard,
@@ -718,39 +718,9 @@ pub struct Report {
 }
 
 impl Report {
-    /// For the log: numbers only, never what's shared.
+    /// In numbers only, as the log has it.
     pub fn line(&self) -> String {
-        let copy = |name: &str, one: &Sent| {
-            if !one.watched {
-                return format!("{name} not watched");
-            }
-            format!(
-                "{name} {}x{} {}/{} fps, {:.1} of {:.1} Mbit/s, {:.0} ms",
-                one.width,
-                one.height,
-                one.sent,
-                one.due,
-                one.bits as f64 / 1e6,
-                f64::from(one.target) / 1e6,
-                one.slowest_ms
-            )
-        };
-        let (width, height) = self.picture;
-        let tracks = match self.kind {
-            Kind::Screen => format!(
-                "{}; {}; {}",
-                copy(MAIN, &self.main),
-                copy(LOW, &self.low),
-                self.sound.name()
-            ),
-            Kind::Camera => copy(CAMERA, &self.main),
-        };
-        format!(
-            "{}{}: {} captured at {width}x{height}; {tracks}",
-            self.making.way.name(),
-            if self.making.halved { ", halved" } else { "" },
-            self.captured,
-        )
+        crate::log::Second::from(self).to_string()
     }
 }
 

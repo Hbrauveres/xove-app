@@ -4,6 +4,7 @@ use super::{
     decoder::{Codec, Decoder, Picture, What},
     screen::{At, Spot},
 };
+use crate::log;
 use futures_util::StreamExt;
 use livekit::{
     track::RemoteVideoTrack,
@@ -29,6 +30,7 @@ use tokio::{
 };
 use windows::Win32::System::Com::{COINIT_MULTITHREADED, CoInitializeEx};
 use xove_core::{
+    log::{Entry, Why},
     quality::Freezes,
     room::{Code, Kind},
     view::Which,
@@ -403,6 +405,7 @@ pub(super) fn decode_as(
                     fails += 1;
                     if fails <= FAILS {
                         eprintln!("A video can't be decoded ({codec:?}): {error}");
+                        log::note(Entry::NotDecoded(Why::of(&error.to_string())));
                     } else {
                         feeds.cant(&which);
                         thread::sleep(RESTS);

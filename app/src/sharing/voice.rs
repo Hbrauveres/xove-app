@@ -2,10 +2,13 @@
 pub use super::speaker::{Ask, Stand};
 use super::{
     Joined,
-    log::Log,
     speaker::{NONE_THERE, Say, Speaker, ThisPc},
 };
-use crate::{AppWindow, Entry, EntryKind, MicStand, Voice, place};
+use crate::{
+    AppWindow, Entry, EntryKind, MicStand, Voice,
+    log::{self, Log},
+    place,
+};
 use serde::{Deserialize, Serialize};
 use slint::{ComponentHandle, Global, ModelRc, VecModel};
 use std::{cell::RefCell, fs, path::PathBuf, rc::Rc, sync::Arc};
@@ -94,7 +97,7 @@ pub fn connect(
             asks: asked,
             stand,
             say,
-            log: Log::new(folder.map(|folder| folder.join("sharing.txt"))),
+            log: Log::new(folder.map(|folder| folder.join(log::SHARING))),
             later: None,
         }
         .run(),

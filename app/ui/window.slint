@@ -18,7 +18,7 @@ import { MyCamera } from "camera.slint";
 import { MicStand, Voice } from "voice.slint";
 import { ShareHow, Shareable, SharePicker, Sharing, SharingStand, SoundApp, SoundApps } from "sharing.slint";
 import { Member, RoomSettings, RoomSettingsPage, SettingsPage } from "room-settings.slint";
-import { Above, App, BarAt, Brands, ButtonKind, CardAt, Cloth, Colours, Dialog, Entry, EntryKind, FadesIn, FillsScreen, Floating, GoesLive, HintAt, Home, Hinting, HomeAsk, HomeEvent, HomePart, HomePlan, HomeSpot, Keyboard, MarkMood, Motion, OnStage, PageWave, Place, Pressed, QuietAt, Strike, TypingLights, Rail, RailHint, RailRoom, RoomFace, RoomStream, Scene, Sizes, Squares, Stays, TitleBar, ToastCard, ToastKind, Toasts, UnderLight, WindowButton } from "@design";
+import { Above, App, BarAt, Brands, ButtonKind, CardAt, Cloth, Colours, Dialog, Entry, EntryKind, FadesIn, FillsScreen, Floating, GoesLive, HintAt, Home, Hinting, HomeAsk, HomeEvent, HomePart, HomePlan, HomeSpot, Keyboard, MarkMood, Motion, OnStage, PageWave, Place, Pressed, QuietAt, Strike, TypingLights, Rail, RailHint, RailRoom, RoomFace, RoomStream, Scene, Sizes, Squares, Stays, TitleBar, ToastCard, ToastKind, Toasts, Names, UnderLight, WindowButton } from "@design";
 
 // What fills the window under its bar.
 // finishing: back from the browser, and the session is on its way.
@@ -34,7 +34,7 @@ export { RoomBarAt }
 export { ShareHow, Shareable, Sharing, SharingStand, SoundApp, SoundApps }
 export { MicStand, Voice }
 export { BigStream, CardAccount, CardList, Cards, Moving, PersonCard, NextStream, PersonAt, RoomPerson, RoomSizes, RoomStand, RowAsk, RowLaid, RowPlace, Rows, SmallStream, StageSays, TileAt, Watcher, Watching }
-export { AskRow, Gate, GateStep, InviteRow, Invites, Account, App, BannerColour, BannerEditor, BannerKind, BannerTab, BarAt, Brands, CardAt, Entry, EntryKind, Floating, GoesLive, HintAt, Hinting, HomeAsk, HomeEvent, HomePart, HomePlan, HomeSpot, Joining, MarkMood, Member, MyProfile, NewRoom, OnStage, Person, PictureEditor, Place, Pressed, ProfileView, QuietAt, RailRoom, RecentPhoto, RoomFace, Strike, TypingLights, RoomPicture, RoomSettings, RoomStream, Scene, SettingsPage, Squares, ToastCard, ToastKind, Toasts, UnderLight }
+export { AskRow, Gate, GateStep, InviteRow, Invites, Account, App, BannerColour, BannerEditor, BannerKind, BannerTab, BarAt, Brands, CardAt, Entry, EntryKind, Floating, GoesLive, HintAt, Hinting, HomeAsk, HomeEvent, HomePart, HomePlan, HomeSpot, Joining, MarkMood, Member, MyProfile, NewRoom, OnStage, Person, PictureEditor, Place, Pressed, ProfileView, QuietAt, RailRoom, RecentPhoto, RoomFace, Strike, TypingLights, RoomPicture, RoomSettings, RoomStream, Scene, SettingsPage, Squares, ToastCard, ToastKind, Toasts, Names, UnderLight }
 
 export component AppWindow inherits Window {
     in property <Showing> showing: Showing.opening;
@@ -78,6 +78,15 @@ export component AppWindow inherits Window {
     callback let-in(id: string);
     callback decline(id: string);
     in property <[HomeEvent]> home-earlier;
+    // What happened isn't known yet.
+    in property <bool> home-earlier-loading;
+    // Counts the answers about it: how much is left in sight is said after each.
+    in property <int> home-earlier-answers;
+    callback home-near-end(near: bool);
+    // Home is the page that shows.
+    out property <bool> home-shows: root.showing == Showing.app && root.at-home;
+    callback home-comes-or-goes();
+    changed home-shows => { root.home-comes-or-goes(); }
     // The room whose page shows, and its code. Empty on Home, whatever room I'm in.
     in-out property <string> open;
     in property <RailRoom> open-room;
@@ -507,6 +516,9 @@ export component AppWindow inherits Window {
                             asks: root.home-asks;
                             asks-failed: root.home-asks-failed;
                             earlier: root.home-earlier;
+                            earlier-loading: root.home-earlier-loading;
+                            private property <{ near: bool, answers: int }> left: { near: self.near-end, answers: root.home-earlier-answers };
+                            changed left => { root.home-near-end(self.left.near); }
                             in-room: root.seated ? root.in-room : "";
                             problem: root.offline;
                             enter(code) => { root.go(code, SettingsPage.none); }

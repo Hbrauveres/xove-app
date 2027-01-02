@@ -13,6 +13,8 @@ export component Scrolls inherits Rectangle {
     in property <length> beside;
     // As tall as everything in it.
     out property <length> whole: inside.preferred-height;
+    // How much of it is over what's in sight.
+    out property <length> gone-past: -page.content-y;
     // It's all there soon after the first of it is hidden, or what's cut would show.
     private property <length> fades-in: root.fades / 5;
     // What the keyboard comes to stops at the edge, and has to be seen whole.

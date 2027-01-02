@@ -1,6 +1,7 @@
 //! My voice in the room: opens the microphone for a press, sends it, and closes it when the press counts no more. Whether
 //! I may speak at all is in the core's `voice`.
-use super::{Joined, log::Log};
+use super::Joined;
+use crate::log::Log;
 use livekit::{
     ConnectionState, Room,
     track::{LocalAudioTrack, LocalTrack, TrackSource},
@@ -16,6 +17,7 @@ use tokio::{
     time::timeout,
 };
 use xove_core::{
+    log::{Entry, Microphone as Did, Why},
     now::Now,
     press::Press,
     sharing::{Over, Tie},
@@ -236,20 +238,19 @@ impl<W: Way> Speaker<W> {
         let (live, opened) = self.open(live).await;
         let why = match opened {
             Ok(()) => {
-                self.log.line("microphone on");
+                self.writes(Did::On);
                 self.stand.send_replace(Stand::On);
                 return live;
             }
             Err(Not::Wanted) => {
-                self.log
-                    .line("microphone not turned on: it doesn't count here any more");
+                self.writes(Did::NotTurnedOn(Why::ours("it doesn't count here any more")));
                 // Whoever turned it off knows. Anything else shows in the button.
                 self.stand.send_replace(Stand::Off);
                 return None;
             }
             Err(Not::Open(why)) => self.not_open(why),
             Err(Not::Sent(why)) => {
-                self.log.line(&format!("microphone not sent: {why}"));
+                self.writes(Did::NotSent(Why::of(&why)));
                 NOT_ON
             }
         };
@@ -259,7 +260,7 @@ impl<W: Way> Speaker<W> {
     }
 
     fn not_open(&mut self, why: NotOpen) -> &'static str {
-        self.log.line(&format!("microphone not open: {why:?}"));
+        self.writes(Did::NotOpen(words(&why)));
         match why {
             NotOpen::NoneThere => NONE_THERE,
             NotOpen::Blocked => BLOCKED,
@@ -383,7 +384,7 @@ impl<W: Way> Speaker<W> {
             now.is_some_and(|joined| Arc::ptr_eq(&joined.room, &open.room))
         };
         if live.open.as_ref().is_some_and(|open| !same(open)) {
-            self.log.line("microphone closed during a cut");
+            self.writes(Did::ClosedInACut);
             self.close(live.open.take()).await;
         }
         let refused = |open: &Open<W>| !self.way.lets_me(&open.room);
@@ -413,12 +414,12 @@ impl<W: Way> Speaker<W> {
         let (live, opened) = self.open(live).await;
         match opened {
             Ok(()) => {
-                self.log.line("microphone on again, after a cut");
+                self.writes(Did::OnAgain);
                 live
             }
             Err(Not::Wanted) => live,
             Err(Not::Sent(why)) => {
-                self.log.line(&format!("microphone not sent: {why}"));
+                self.writes(Did::NotSent(Why::of(&why)));
                 live.map(|live| Live {
                     again: Some(now() + AGAIN),
                     ..live
@@ -452,11 +453,11 @@ impl<W: Way> Speaker<W> {
         match followed {
             Ok(false) => Some(live),
             Ok(true) => {
-                self.log.line("another microphone");
+                self.writes(Did::Another);
                 Some(live)
             }
             Err(why) => {
-                self.log.line(&format!("microphone lost: {why:?}"));
+                self.writes(Did::Lost(words(&why)));
                 let gone = why == NotOpen::NoneThere;
                 let _ = self.say.send(Say::Bad(if gone { UNPLUGGED } else { STOPPED }));
                 self.stop(Some(live), "it's gone").await
@@ -472,18 +473,31 @@ impl<W: Way> Speaker<W> {
         self.stop(Some(live), over.why()).await
     }
 
-    async fn stop(&mut self, live: Option<Live<W>>, why: &str) -> Option<Live<W>> {
+    async fn stop(&mut self, live: Option<Live<W>>, why: &'static str) -> Option<Live<W>> {
         let live = live?;
         self.stand.send_replace(Stand::Off);
-        self.log.line(&format!("microphone off: {why}"));
+        self.writes(Did::Off(Why::ours(why)));
         self.close(live.open).await;
         None
+    }
+
+    fn writes(&self, did: Did) {
+        self.log.add(Entry::Microphone(did));
     }
 
     async fn close(&self, open: Option<Open<W>>) {
         let Some(Open { mic, room }) = open else { return };
         close(mic).await;
         let _ = timeout(GOODBYE, self.way.take_back(&room)).await;
+    }
+}
+
+/// For the log.
+fn words(why: &NotOpen) -> Why {
+    match why {
+        NotOpen::NoneThere => Why::ours("there's none"),
+        NotOpen::Blocked => Why::ours("Windows' privacy settings block it"),
+        NotOpen::Failed(why) => Why::of(why),
     }
 }
 

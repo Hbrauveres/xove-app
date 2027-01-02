@@ -1,0 +1,49 @@
+import { TextStyle, Type } from "tokens.slint";
+
+// What Slint can't do with a name by itself, in `design/src/name.rs`.
+export global Names {
+    // Its first letters, as they're seen: an emoji of many parts is one.
+    pure callback first(name: string, many: int) -> string;
+}
+
+component Measured inherits Text {
+    in property <TextStyle> style: Type.text;
+    x: 0;
+    y: 0;
+    visible: false;
+    font-family: root.style.family;
+    font-size: root.style.size;
+    font-weight: root.style.weight;
+    letter-spacing: root.style.spacing;
+    accessible-role: none;
+}
+
+// How wide a name is once it's cut to end in "…" in this much room. Slint only says how wide it is whole, and the cut
+// one seldom fills its room: what comes after it would be further away than after a short name. So the most letters that
+// fit are looked for, half of what's left at a time.
+// Give it an `x` and a `y`: with a place of its own, what it measures doesn't change the size of what it's in.
+export component FittedName inherits Rectangle {
+    in property <string> name;
+    in property <TextStyle> style: Type.text;
+    in property <length> room;
+    out property <length> wide: whole.preferred-width <= root.room || !root.cuts ? min(whole.preferred-width, root.room)
+        : min(root.room, last.preferred-width + 0.5px); // own value: less than one is rounding
+    private property <bool> cuts: Names.first(root.name, 1) != "";
+    private property <bool> looks: root.cuts && whole.preferred-width > root.room;
+    private property <int> by-32: root.looks && of-32.preferred-width <= root.room ? 32 : 0;
+    private property <int> by-16: root.by-32 + (root.looks && of-16.preferred-width <= root.room ? 16 : 0);
+    private property <int> by-8: root.by-16 + (root.looks && of-8.preferred-width <= root.room ? 8 : 0);
+    private property <int> by-4: root.by-8 + (root.looks && of-4.preferred-width <= root.room ? 4 : 0);
+    private property <int> by-2: root.by-4 + (root.looks && of-2.preferred-width <= root.room ? 2 : 0);
+    private property <int> by-1: root.by-2 + (root.looks && of-1.preferred-width <= root.room ? 1 : 0);
+    pure function cut(many: int) -> string { return root.looks ? Names.first(root.name, many) + "…" : ""; }
+    visible: false;
+    whole := Measured { text: root.name; style: root.style; }
+    of-32 := Measured { text: root.cut(32); style: root.style; }
+    of-16 := Measured { text: root.cut(root.by-32 + 16); style: root.style; }
+    of-8 := Measured { text: root.cut(root.by-16 + 8); style: root.style; }
+    of-4 := Measured { text: root.cut(root.by-8 + 4); style: root.style; }
+    of-2 := Measured { text: root.cut(root.by-4 + 2); style: root.style; }
+    of-1 := Measured { text: root.cut(root.by-2 + 1); style: root.style; }
+    last := Measured { text: root.cut(root.by-1); style: root.style; }
+}

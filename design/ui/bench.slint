@@ -284,6 +284,9 @@ export component Roomed inherits Window {
     in property <HomePlan> plan;
     in property <[HomeAsk]> asks;
     in property <[HomeEvent]> earlier;
+    in property <bool> asks-failed;
+    in property <bool> earlier-loading;
+    out property <bool> near-end: home.near-end;
     out property <string> hint: rail.says.on ? rail.says.name : "";
     out property <string> hinted: Hinting.on ? Hinting.name : "";
     preferred-width: 1280px;
@@ -304,13 +307,15 @@ export component Roomed inherits Window {
         enter-code => { root.did("enter"); }
         sign-out => { root.did("sign out"); }
     }
-    Home {
+    home := Home {
         x: rail.width;
         width: parent.width - self.x;
         rooms: root.rooms;
         plan: root.plan;
         asks: root.asks;
+        asks-failed: root.asks-failed;
         earlier: root.earlier;
+        earlier-loading: root.earlier-loading;
         in-room: root.in-room;
         enter(code) => { root.did("enter " + code); }
         enter-code => { root.did("enter a code"); }

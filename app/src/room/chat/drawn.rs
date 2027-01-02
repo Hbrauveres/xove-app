@@ -168,13 +168,18 @@ impl Stage {
             .unwrap();
     }
 
-    /// What's done, and how even the frames were for so long after it.
+    /// What's done, and how even the frames were for as long as it moves. After that only the cloth does, and slower.
     async fn measures(&self, what: &str, millis: u64, done: impl FnOnce()) {
         wait(700).await;
         self.made.borrow_mut().clear();
+        let began = Instant::now();
         done();
-        wait(millis).await;
-        say(what, &self.made.borrow());
+        wait(millis + 100).await;
+        let all = self.made.borrow();
+        let moved = all
+            .iter()
+            .take_while(|one| one.0 - began <= Duration::from_millis(millis));
+        say(what, &moved.copied().collect::<Vec<_>>());
     }
 }
 
@@ -374,6 +379,7 @@ fn pictures_of_the_chat() {
                 "many",
                 "many-hidden",
                 "long",
+                "long-names",
                 "hides-150",
                 "hides-300",
                 "hides-500",
@@ -452,6 +458,17 @@ fn pictures_of_the_chat() {
                         wait(900).await;
                         shown.invoke_set_open(name == "many");
                     }
+                    "long-names" => {
+                        let long = "Maria Aparecida of the Long Names";
+                        let quoted = json!({ "message": "B8", "code": "LEO", "name": long, "text": "who's up for co-op after this one?" });
+                        stage.hears([
+                            sent("L1", "LEO", "I am", json!({ "name": long, "answers": quoted })),
+                            sent("L2", "LEO", "😂😂😂", json!({ "name": long, "at": at("21:30") })),
+                            types("NINA", true),
+                        ]);
+                        let types = json!({ "room": "SOFA", "code": "LEO", "name": long, "on": true });
+                        stage.hears([News::Types(serde_json::from_value(types).unwrap())]);
+                    }
                     "long" => {
                         shown.set_text("one line\nand another, which is long enough to go on in the next one\nthird\nfourth\nfifth\nsixth\nseventh".into());
                         shown.invoke_typed();
@@ -512,17 +529,17 @@ fn frames_of_the_chat() {
                 let named = |what: &str| format!("{what}, {streams}, {size}");
                 stage.measures(&named("nothing"), 600, || {}).await;
                 stage
-                    .measures(&named("hides"), 900, || shown.invoke_set_open(false))
+                    .measures(&named("hides"), 820, || shown.invoke_set_open(false))
                     .await;
                 stage
-                    .measures(&named("opens"), 1050, || shown.invoke_set_open(true))
+                    .measures(&named("opens"), 980, || shown.invoke_set_open(true))
                     .await;
                 shown.invoke_set_open(false);
                 wait(1000).await;
                 stage.hears([types("NINA", true)]);
                 let later = stage.chat.clone();
                 stage
-                    .measures(&named("opens, one comes, types"), 1050, || {
+                    .measures(&named("opens, one comes, types"), 980, || {
                         shown.invoke_set_open(true);
                         let mut at = 1000;
                         Timer::single_shot(Duration::from_millis(700), move || {
@@ -538,7 +555,7 @@ fn frames_of_the_chat() {
                     .await;
                 stage.hears([types("NINA", false)]);
                 stage
-                    .measures(&named("reactions"), 500, || press(&window, "More reactions"))
+                    .measures(&named("reactions"), 340, || press(&window, "More reactions"))
                     .await;
             }
             press(&window, "One stream");

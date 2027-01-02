@@ -1,4 +1,5 @@
 import { App } from "app.slint";
+import { FittedName } from "fitted-name.slint";
 import { LongName } from "long-name.slint";
 import { Colours, Motion, Sizes, Type } from "tokens.slint";
 import { Words } from "words.slint";
@@ -130,14 +131,16 @@ export component Typing inherits Rectangle {
                 on: root.on && root.moves;
             }
         }
+        // What comes after a name is right after what's seen of it, cut or not.
+        one := FittedName { x: 0; y: 0; name: root.name; style: Type.sized(Type.typing-name, root.part); room: (root.space - said.x) * 0.4; }
+        two := FittedName { x: 0; y: 0; name: root.other; style: Type.sized(Type.typing-name, root.part); room: one.room; }
         said := HorizontalLayout {
-            private property <length> most: (root.space - self.x) * 0.4;
             x: root.lane + Sizes.typing-away * root.part;
             width: self.preferred-width;
             alignment: start;
-            if root.many <= 2: LongName { text: root.name; style: Type.sized(Type.typing-name, root.part); ink: Colours.text-mid; max-width: said.most; }
+            if root.many <= 2: LongName { width: one.wide; text: root.name; style: Type.sized(Type.typing-name, root.part); ink: Colours.text-mid; }
             if root.many == 2: Words { text: @tr(" and "); style: Type.sized(Type.small, root.part); color: Colours.quiet; }
-            if root.many == 2: LongName { text: root.other; style: Type.sized(Type.typing-name, root.part); ink: Colours.text-mid; max-width: said.most; }
+            if root.many == 2: LongName { width: two.wide; text: root.other; style: Type.sized(Type.typing-name, root.part); ink: Colours.text-mid; }
             if root.many > 2: Words { text: @tr("{} people", root.many); style: Type.sized(Type.typing-name, root.part); color: Colours.text-mid; }
             Words { text: root.many == 1 ? @tr(" is typing") : @tr(" are typing"); style: Type.sized(Type.small, root.part); color: Colours.quiet; }
         }

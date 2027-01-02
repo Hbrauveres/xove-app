@@ -163,6 +163,9 @@ with_the_window_alive! {
     no_door_from_outside_starts_a_share in sharing::doors;
     who_can_be_heard_is_asked_only_while_the_page_is_open in sharing::e2e_sound;
     both_windows_say_the_same_and_ask_the_same_desks in sharing::e2e_over;
+    what_happened_is_read_while_home_shows_and_again_after_a_change in earlier::tests;
+    older_ones_come_when_its_scrolled in earlier::tests;
+    an_api_without_it_leaves_home_without_it in earlier::tests;
     what_cannot_be_undone_asks_first_and_a_no_is_always_said in room_settings::tests;
     all_of_it_goes_to_the_api_and_back in room::chat::tests;
 }

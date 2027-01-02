@@ -5,6 +5,7 @@ mod banner;
 mod beside;
 pub mod code;
 mod home;
+pub mod name;
 mod scene;
 mod toasts;
 mod typing;
@@ -116,6 +117,12 @@ pub fn lights_of_roomed(window: &Roomed) {
         Image::from_rgba8_premultiplied(glow_around(picture.as_ref()))
     });
     lights.on_tone(|picture| tone_of(picture.to_rgba8_premultiplied().as_ref()));
+}
+
+/// How a window of this crate cuts names. The app does the same with its own.
+pub fn names_of_roomed(window: &Roomed) {
+    use slint::Global;
+    Names::get(window).on_first(|text, many| name::first(&text, many).into());
 }
 
 /// Where a window's rooms go on Home, as its own types say it. `$turn` is a new number when they moved.

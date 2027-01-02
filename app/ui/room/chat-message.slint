@@ -1,6 +1,6 @@
 // One message: who and when, what it answers, its words, and what it got. What can be done with it comes under the mouse
 // or the keyboard.
-import { App, Body, Colours, Hint, Icon, Icons, Initials, Keyboard, LongName, Motion, Press, Shape, Sizes, Space, TextStyle, Type, Words } from "@design";
+import { App, Body, Colours, FittedName, Hint, Icon, Icons, Initials, Keyboard, LongName, Motion, Press, Shape, Sizes, Space, TextStyle, Type, Words } from "@design";
 import { ChatWays, RoomSizes } from "watching.slint";
 import { Chat, ChatOpens, ChatReaction, ChatRow } from "chat-state.slint";
 
@@ -306,9 +306,16 @@ export component ChatMessage inherits Rectangle {
                 alignment: start;
                 if !root.of.more: head := Rectangle {
                     height: RoomSizes.chat-name * root.part;
+                    fitted := FittedName {
+                        x: 0;
+                        y: 0;
+                        name: root.of.name;
+                        style: Type.sized(Type.chat-name, root.part);
+                        room: head.width - when.width - Space.small * root.part;
+                    }
                     who := LongName {
                         x: 0;
-                        width: min(self.preferred-width, parent.width - when.width - Space.small * root.part);
+                        width: fitted.wide;
                         text: root.of.name;
                         style: Type.sized(Type.chat-name, root.part);
                         ink: root.of.ink;
@@ -335,9 +342,16 @@ export component ChatMessage inherits Rectangle {
                         line: Sizes.icon-line-bar;
                         color: goes-to-it.pointed ? Colours.text : Colours.text-mid;
                     }
+                    its := FittedName {
+                        x: 0;
+                        y: 0;
+                        name: root.of.answers-name;
+                        style: Type.sized(Type.typing-name, root.part);
+                        room: (to-it.width - whose.x) / 2;
+                    }
                     whose := LongName {
                         x: (RoomSizes.chat-answers-icon + RoomSizes.chat-square-gap) * root.part;
-                        width: min(self.preferred-width, (to-it.width - self.x) / 2);
+                        width: its.wide;
                         text: root.of.answers-name;
                         style: Type.sized(Type.typing-name, root.part);
                         ink: root.of.answers-ink;

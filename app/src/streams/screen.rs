@@ -7,6 +7,7 @@ use super::{
     decoder::{Picture, What, coloured},
     feed::Feeds,
 };
+use crate::log;
 use slint::{Image, Timer, TimerMode, wgpu_30::wgpu};
 use std::{
     cell::{Cell, RefCell},
@@ -18,7 +19,12 @@ use std::{
     },
     time::{Duration, Instant},
 };
-use xove_core::{look::Cover, tiles, view::Which};
+use xove_core::{
+    log::{Entry, Why},
+    look::Cover,
+    tiles,
+    view::Which,
+};
 use xove_design::{Along, Arrivals, Arriving, Lights, Lit, SeenStream};
 
 /// The small ones wait this long for each other: every one that comes alone would draw the window once more.
@@ -402,7 +408,10 @@ impl Screen {
         let made = card.and_then(|(device, queue)| {
             let made = Card::of(device).and_then(|card| Bridge::new(card, device));
             let bridge = made
-                .inspect_err(|error| eprintln!("The graphics card can't decode videos: {error}"))
+                .inspect_err(|error| {
+                    eprintln!("The graphics card can't decode videos: {error}");
+                    log::note(Entry::CardDoesntDecode(Why::of(&error.to_string())));
+                })
                 .ok()?;
             let lost = self.0.lost.get();
             let lookout = lost.and_then(|lost| {
