@@ -160,6 +160,8 @@ pub struct Now {
     pub members_news: u32,
     /// The same, when someone's profile may have changed.
     pub profile_news: u32,
+    /// The same, when what happened earlier in my rooms may have changed.
+    pub earlier_news: u32,
     /// The last things said to me once, each with its number: whoever says them remembers the last one it said.
     pub told: Vec<(u32, Tell)>,
     /// The room I chose here, and want to be in.
@@ -268,6 +270,7 @@ impl Now {
                 }
                 self.members_news += 1;
                 self.profile_news += 1;
+                self.earlier_news += 1;
                 self.go_out();
                 if let Some(inside) = whole.inside {
                     self.stand(&inside.room, inside.seat);
@@ -292,10 +295,15 @@ impl Now {
                     (mine.here, mine.streams) = (here, streams);
                 }
             }
-            Event::Members => self.members_news += 1,
+            Event::Members => {
+                self.members_news += 1;
+                self.earlier_news += 1;
+            }
+            Event::Earlier => self.earlier_news += 1,
             Event::Profile => self.profile_news += 1,
             Event::Tell(what) => self.tell(what),
             Event::RoomGone(code) => {
+                self.earlier_news += 1;
                 if let Some(at) = self.rooms.iter().position(|mine| mine.code == code) {
                     let name = self.rooms.remove(at).name;
                     self.tell(Tell::Gone {
@@ -329,6 +337,7 @@ impl Now {
                 if matches!(change, Change::Renamed { .. }) {
                     // It may be one of those whose list is open.
                     self.members_news += 1;
+                    self.earlier_news += 1;
                 }
                 self.room = self.room.map(|room| room.after(change));
             }

@@ -6,7 +6,8 @@ use slint::{
 };
 use std::{cell::RefCell, rc::Rc, time::Duration};
 use xove_design::{
-    HomeAsk, HomePart, HomePlan, HomeSpot, RailRoom, RoomFace, Roomed, home_plan, lights_of_roomed,
+    HomeAsk, HomeEvent, HomePart, HomePlan, HomeSpot, RailRoom, RoomFace, Roomed, home_plan,
+    lights_of_roomed, names_of_roomed,
 };
 
 /// As long as a name can be.
@@ -38,6 +39,17 @@ fn ask(id: &str, name: &str, room: &str) -> HomeAsk {
     }
 }
 
+fn event(name: &str, live: bool, room: &str, when: &str) -> HomeEvent {
+    HomeEvent {
+        id: format!("{name} {room} {when}").into(),
+        name: name.into(),
+        live,
+        room: room.into(),
+        when: when.into(),
+        ..Default::default()
+    }
+}
+
 fn numbered(count: usize) -> Vec<RailRoom> {
     (0..count)
         .map(|at| room(&format!("{at:02} room"), 0, false))
@@ -50,6 +62,7 @@ impl Open {
         set_motion_preference(MotionPreference::Reduced);
         let window = Roomed::new().unwrap();
         lights_of_roomed(&window);
+        names_of_roomed(&window);
         window.set_plan(home_plan!(rooms, 1));
         let rooms = Rc::new(VecModel::from(rooms));
         window.set_rooms(ModelRc::from(rooms.clone()));
@@ -120,6 +133,19 @@ impl Open {
         self.window.set_asks(ModelRc::from(asks.clone()));
         self.settle();
         asks
+    }
+
+    fn earlier(&self, events: Vec<HomeEvent>) -> Rc<VecModel<HomeEvent>> {
+        let events = Rc::new(VecModel::from(events));
+        self.window.set_earlier(ModelRc::from(events.clone()));
+        self.settle();
+        events
+    }
+
+    fn says(&self, name: &str) -> bool {
+        ElementHandle::find_by_accessible_label(&self.window, name)
+            .next()
+            .is_some()
     }
 
     fn hint_middle(&self) -> f32 {
@@ -251,6 +277,11 @@ fn a_long_name_stays_inside_the_activity_box() {
         ask("2", "Bia", LONG),
         ask("3", LONG, "Sofa"),
     ]);
+    open.earlier(vec![
+        event(LONG, true, LONG, "2 hours ago"),
+        event("Bia", false, LONG, "Yesterday"),
+        event(LONG, true, "Sofa", "Friday"),
+    ]);
     for size in [[1280.0, 720.0], [1920.0, 1080.0]] {
         open.size(size[0], size[1]);
         let whole = sides(&open.piece("Activity"));
@@ -278,6 +309,169 @@ fn the_words_between_two_names_are_whole() {
         (short - long).abs() < 1.0,
         "asks to join: {short} wide, and {long}"
     );
+}
+
+#[test]
+fn what_happened_says_who_did_what_in_which_room_and_when() {
+    let open = Open::with(vec![room("Sofa", 0, false)]);
+    assert!(open.says("Nothing new") && !open.says("Earlier"));
+    open.earlier(vec![
+        event("Nina", true, "Racing", "2 hours ago"),
+        event("Davi", false, "Diving", "Yesterday"),
+    ]);
+    assert!(open.says("Earlier") && !open.says("Nothing new") && !open.says("Waiting for You"));
+    let nina = middle(&open.piece("Nina was live in Racing, 2 hours ago"));
+    let davi = middle(&open.piece("Davi joined Diving, Yesterday"));
+    assert!(nina < davi);
+}
+
+#[test]
+fn nothing_new_is_said_only_once_its_known() {
+    let open = Open::with(vec![room("Sofa", 0, false)]);
+    open.window.set_earlier_loading(true);
+    mock_elapsed_time(Duration::from_millis(100));
+    assert!(
+        !open.says("Nothing new") && !open.says("Loading"),
+        "it may come soon"
+    );
+    open.settle();
+    assert!(!open.says("Nothing new") && open.says("Loading"));
+    open.window.set_earlier_loading(false);
+    open.settle();
+    assert!(open.says("Nothing new") && !open.says("Loading"));
+}
+
+#[test]
+fn something_that_just_happened_pushes_the_others_little_by_little() {
+    let open = Open::with(vec![room("Sofa", 0, false)]);
+    let events = open.earlier(vec![event("Nina", true, "Sofa", "2 hours ago")]);
+    let nina = || middle(&open.piece("Nina was live in Sofa, 2 hours ago"));
+    let before = nina();
+    set_motion_preference(MotionPreference::NoPreference);
+    events.insert(0, event("Bia", true, "Sofa", "Just now"));
+    mock_elapsed_time(Duration::from_millis(1));
+    let bia = open.piece("Bia was live in Sofa, Just now");
+    assert!((nina() - before).abs() < 10.0 && bia.computed_opacity() < 0.5);
+    open.settle();
+    assert!(nina() - before > 30.0 && bia.computed_opacity() > 0.9);
+    let gone = HomeEvent {
+        leaves: true,
+        ..events.row_data(0).unwrap()
+    };
+    events.set_row_data(0, gone);
+    open.settle();
+    assert!(open.piece("Bia was live in Sofa, Just now").computed_opacity() < 0.1);
+    events.remove(0);
+    mock_elapsed_time(Duration::from_millis(1));
+    assert!(nina() - before > 30.0, "it goes up little by little");
+    open.settle();
+    assert!((nina() - before).abs() < 1.0);
+}
+
+#[test]
+fn what_happened_goes_down_little_by_little_when_someone_asks_to_join() {
+    let open = Open::with(vec![room("Sofa", 0, false)]);
+    open.earlier(vec![event("Nina", true, "Sofa", "2 hours ago")]);
+    let asks = open.asks(vec![]);
+    let nina = || middle(&open.piece("Nina was live in Sofa, 2 hours ago"));
+    let before = nina();
+    set_motion_preference(MotionPreference::NoPreference);
+    asks.push(ask("1", "Leo", "Sofa"));
+    mock_elapsed_time(Duration::from_millis(1));
+    assert!((nina() - before).abs() < 15.0, "{before} {}", nina());
+    open.settle();
+    assert!(nina() - before > 60.0 && open.says("Waiting for You"));
+    asks.remove(0);
+    mock_elapsed_time(Duration::from_millis(1));
+    assert!(nina() - before > 45.0);
+    open.settle();
+    assert!((nina() - before).abs() < 1.0 && !open.says("Waiting for You"));
+}
+
+#[test]
+fn only_what_happened_scrolls_and_its_end_is_said() {
+    let open = Open::with(vec![room("Sofa", 0, false)]);
+    assert!(open.window.get_near_end(), "there's nothing under it");
+    let name = |at: usize| format!("P{at}");
+    let events = open.earlier(
+        (0..40)
+            .map(|at| event(&name(at), false, "Sofa", "Friday"))
+            .collect(),
+    );
+    assert!(!open.window.get_near_end());
+    let [card, title] = ["Open Sofa", "Activity"].map(|name| sides(&open.piece(name)));
+    assert!(open.says("P0 joined Sofa, Friday"));
+    let scroll = |by: f32| {
+        open.send(WindowEvent::PointerScrolled {
+            position: LogicalPosition::new(title[0] + 60.0, 400.0),
+            delta_x: 0.0,
+            delta_y: by,
+        });
+    };
+    scroll(-9000.0);
+    assert!(open.window.get_near_end());
+    assert_eq!(
+        [card, title],
+        ["Open Sofa", "Activity"].map(|name| sides(&open.piece(name)))
+    );
+    let last = sides(&open.piece("P39 joined Sofa, Friday"));
+    assert!(last[1] > title[1] && last[3] < title[3], "{last:?} in {title:?}");
+    assert!(!open.says("P0 joined Sofa, Friday"), "it's out of sight");
+    // What's left is in sight when most of it goes.
+    while events.row_count() > 3 {
+        events.remove(3);
+    }
+    open.settle();
+    let left = sides(&open.piece("P2 joined Sofa, Friday"));
+    assert!(left[1] > title[1] && left[3] < title[3], "{left:?} in {title:?}");
+}
+
+/// Where each piece of words of a `Said` begins and ends: who, what and where.
+fn pieces_of(open: &Open, said: usize) -> Vec<[f32; 4]> {
+    let words = open.kind("Said")[said]
+        .query_descendants()
+        .match_inherits("Words")
+        .find_all();
+    let mut words: Vec<_> = words.iter().map(sides).collect();
+    words.sort_by(|a, b| a[0].total_cmp(&b[0]));
+    words
+}
+
+#[test]
+fn what_comes_after_a_name_is_as_close_when_the_name_is_cut() {
+    const NAME: &str = "Maximiliana Aparecida dos Santos";
+    let open = Open::with(vec![room("Sofa", 0, false)]);
+    for size in [[1280.0, 720.0], [1920.0, 1080.0]] {
+        open.size(size[0], size[1]);
+        // Where the words begin after each way to cut it, as if that were the whole name.
+        open.asks(vec![]);
+        let cut = |letters: usize| format!("{}…", &NAME[..letters]);
+        let begins = |said: usize| pieces_of(&open, said)[1][0];
+        let mut after = Vec::new();
+        // As many at a time as are in sight.
+        for from in [1, 11, 21] {
+            let some = (from..from + 10).map(|letters| event(&cut(letters), false, "S", "Friday"));
+            open.earlier(some.collect());
+            after.extend((0..10).map(begins));
+        }
+        for room in ["Sofa", "Movies", "Friday games", NAME] {
+            open.asks(vec![ask("1", NAME, room)]);
+            open.earlier(vec![
+                event(NAME, true, room, "Friday"),
+                event(NAME, false, room, "Friday"),
+            ]);
+            for said in 0..3 {
+                let at = begins(said);
+                let near = after.iter().any(|after| (at - after).abs() < 1.0);
+                assert!(near, "{size:?} {room} {said}: {at} in {after:?}");
+                let [who, did, place] = pieces_of(&open, said)[..] else {
+                    panic!("who, what and where")
+                };
+                let gaps = [did[0] - who[2], place[0] - did[2]];
+                assert!((gaps[0] - gaps[1]).abs() < 1.0, "{gaps:?}");
+            }
+        }
+    }
 }
 
 /// How wide "asks to join" is.

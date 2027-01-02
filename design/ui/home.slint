@@ -2,17 +2,20 @@
 // waits for me and what happened.
 import { App } from "app.slint";
 import { FaceSize, Initials } from "faces.slint";
+import { FittedName } from "fitted-name.slint";
 import { CodeMark, CreateMark, LiveSign } from "home-marks.slint";
 import { Hint } from "hint.slint";
 import { Icon } from "icon.slint";
 import { Icons } from "icons.slint";
 import { UnderLight } from "light.slint";
+import { Loading } from "loading.slint";
 import { LongName } from "long-name.slint";
-import { FadesIn } from "motion.slint";
+import { Fades, FadesIn, ListRow, ListRows } from "motion.slint";
 import { Body, Keyboard, Press, Ring } from "press.slint";
 import { RailRoom, RoomFace, RoomStream } from "rail.slint";
 import { Scrolls } from "scroll.slint";
 import { QuietAt, Squares } from "squares.slint";
+import { Opens } from "tabs.slint";
 import { Colours, Motion, Sizes, Space, Type } from "tokens.slint";
 import { Words } from "words.slint";
 
@@ -29,8 +32,8 @@ export struct HomePlan { spots: [HomeSpot], live: int, around: int, offline: int
 // Someone who asks to join one of my rooms. `answering`: my answer is on its way. `leaves`: it's answered, and goes.
 export struct HomeAsk { id: string, name: string, initials: string, picture: image, room: string, answering: bool, leaves: bool }
 
-// Something that happened: "Nina", "was live in Racing", "2 hours ago".
-export struct HomeEvent { name: string, what: string, when: string, initials: string, picture: image }
+// Something that happened: "Nina" "was live in" "Racing", "2 hours ago". Not `live`: she joined it. `leaves`: as HomeAsk's.
+export struct HomeEvent { id: string, name: string, live: bool, room: string, when: string, initials: string, picture: image, leaves: bool }
 
 component RoomPicture inherits Rectangle {
     in property <RailRoom> room;
@@ -362,12 +365,22 @@ component Said inherits Rectangle {
     in property <string> name;
     in property <string> what;
     in property <string> where;
+    // The room is as quiet as the words before it: only who it was stands out.
+    in property <bool> quiet;
     private property <float> part: App.part;
     private property <length> gap: Space.tiny * root.part;
     private property <length> for-names: max(0px, root.width - did.width - root.gap - (root.where != "" ? root.gap : 0px));
+    // The words come right after what's seen of the name, cut or not.
+    fitted := FittedName {
+        x: 0;
+        y: 0;
+        name: root.name;
+        style: Type.sized(Type.field-strong, root.part);
+        room: min(who.preferred-width, root.where == "" ? root.for-names : max(root.for-names / 2, root.for-names - there.preferred-width));
+    }
     who := LongName {
         x: 0;
-        width: min(self.preferred-width, root.where == "" ? root.for-names : max(root.for-names / 2, root.for-names - there.preferred-width));
+        width: fitted.wide;
         text: root.name;
         style: Type.sized(Type.field-strong, root.part);
         alone: true;
@@ -384,7 +397,8 @@ component Said inherits Rectangle {
         x: did.x + did.width + root.gap;
         width: min(self.preferred-width, max(0px, root.for-names - who.width));
         text: root.where;
-        style: Type.sized(Type.field-strong, root.part);
+        style: Type.sized(root.quiet ? Type.field : Type.field-strong, root.part);
+        ink: root.quiet ? Colours.text-mid : Colours.text;
         alone: true;
     }
 }
@@ -445,11 +459,22 @@ export component Activity inherits Rectangle {
     // Someone waits, and who it is couldn't be read. It's asked again by itself.
     in property <bool> asks-failed;
     in property <[HomeEvent]> earlier;
+    // What happened isn't known yet.
+    in property <bool> earlier-loading;
+    // Little of what's known is left under what's in sight. Worked out and not measured: new rows are only made after
+    // this is asked.
+    out property <bool> near-end: root.asked-for * root.ask-step + root.earlier.length * root.event-tall - list.gone-past - list.height < Sizes.activity-ahead * root.part;
     callback let-in(id: string);
     callback decline(id: string);
     private property <float> part: App.part;
+    private property <length> event-tall: (Sizes.activity-line + Space.hair + Sizes.activity-when + Space.normal) * root.part;
     private property <bool> bare: root.asks.length == 0 && root.earlier.length == 0 && !root.asks-failed;
 
+    // Each part's name comes and goes with what's in it.
+    private property <float> asked: root.asks.length > 0 || (root.asks-failed && root.earlier.length > 0) ? 1 : 0;
+    animate asked { duration: Motion.glide; easing: ease-out-quart; }
+    private property <float> happened: root.earlier.length > 0 ? 1 : 0;
+    animate happened { duration: Motion.glide; easing: ease-out-quart; }
     // Those who ask take the place of whoever left, little by little.
     private property <length> ask-tall: (Sizes.activity-line + Space.hair + Space.small + Sizes.ask-button) * root.part;
     private property <length> ask-step: root.ask-tall + Space.wide * root.part;
@@ -494,12 +519,17 @@ export component Activity inherits Rectangle {
     accessible-label: @tr("Activity");
     clip: true;
     if root.asks-failed && root.asks.length == 0 && root.earlier.length == 0: FadesIn { NotRead { side: TextHorizontalAlignment.center; } }
-    if root.bare: Words {
-        text: @tr("Nothing new");
-        style: Type.sized(Type.field, root.part);
-        color: Colours.text-muted;
-        accessible-role: text;
-        accessible-label: self.text;
+    nothing := Fades {
+        on: root.bare && !root.earlier-loading;
+        Words { text: @tr("Nothing new"); style: Type.sized(Type.field, root.part); color: Colours.text-muted; }
+        // On its way out it's no longer so, and isn't heard.
+        if nothing.on: Rectangle { accessible-role: text; accessible-label: @tr("Nothing new"); }
+    }
+    Loading {
+        y: (parent.height - self.height) / 2;
+        width: 100%;
+        side: center;
+        waits: root.bare && root.earlier-loading;
     }
     VerticalLayout {
         padding: Sizes.activity-side * root.part;
@@ -517,10 +547,14 @@ export component Activity inherits Rectangle {
             VerticalLayout {
                 alignment: start;
                 padding-bottom: Sizes.activity-side * root.part;
-                spacing: Space.wide * root.part;
-                if root.asks.length > 0 || (root.asks-failed && root.earlier.length > 0): PartName { name: @tr("Waiting for You"); }
+                // Each has the gap under it in its own height, so that what's below moves little by little.
+                if root.asked > 0: Rectangle {
+                    height: root.asked * (waiting.preferred-height + Space.wide * root.part);
+                    opacity: root.asked;
+                    waiting := PartName { y: 0; width: 100%; height: self.preferred-height; name: @tr("Waiting for You"); }
+                }
                 if root.asks.length > 0 || root.asked-for > 0: Rectangle {
-                    height: max(0px, root.asked-for * root.ask-step - Space.wide * root.part);
+                    height: root.asked-for * root.ask-step;
                     for ask[index] in root.asks: FadesIn {
                         private property <float> place: index;
                         animate place { duration: Motion.glide; easing: ease-out-quart; }
@@ -594,18 +628,39 @@ export component Activity inherits Rectangle {
                     }
                 }
                 // Some of them may have been read.
-                if root.asks-failed && (root.asks.length > 0 || root.earlier.length > 0): NotRead { }
-                if root.earlier.length > 0: PartName { name: @tr("Earlier"); }
-                for one in root.earlier: ActivityRow {
-                    initials: one.initials;
-                    picture: one.picture;
-                    Rectangle {
-                        height: Sizes.activity-line * root.part;
-                        accessible-role: text;
-                        accessible-label: one.name + " " + one.what + ", " + one.when;
-                        Said { name: one.name; what: one.what; }
+                Opens {
+                    on: root.asks-failed && (root.asks.length > 0 || root.earlier.length > 0);
+                    VerticalLayout {
+                        padding-bottom: Space.wide * root.part;
+                        NotRead { }
                     }
-                    Words { text: one.when; style: Type.sized(Type.small, root.part); color: Colours.text-muted; horizontal-alignment: left; }
+                }
+                if root.happened > 0: Rectangle {
+                    opacity: root.happened;
+                    height: named-earlier.preferred-height + Space.wide * root.part;
+                    named-earlier := PartName { y: 0; width: 100%; height: self.preferred-height; name: @tr("Earlier"); }
+                }
+                ListRows {
+                    many: root.earlier.length;
+                    tall: root.event-tall;
+                    for one[index] in root.earlier: ListRow {
+                        index: index;
+                        tall: root.event-tall;
+                        leaves: one.leaves;
+                        ActivityRow {
+                            y: 0;
+                            height: self.preferred-height;
+                            initials: one.initials;
+                            picture: one.picture;
+                            Rectangle {
+                                height: Sizes.activity-line * root.part;
+                                accessible-role: text;
+                                accessible-label: one.live ? @tr("{} was live in {}, {}", one.name, one.room, one.when) : @tr("{} joined {}, {}", one.name, one.room, one.when);
+                                Said { name: one.name; what: one.live ? @tr("was live in") : @tr("joined"); where: one.room; quiet: true; }
+                            }
+                            Words { height: Sizes.activity-when * root.part; text: one.when; style: Type.sized(Type.small, root.part); color: Colours.text-muted; horizontal-alignment: left; }
+                        }
+                    }
                 }
             }
         }
@@ -656,6 +711,9 @@ export component Home inherits Rectangle {
     in property <[HomeAsk]> asks;
     in property <bool> asks-failed;
     in property <[HomeEvent]> earlier;
+    in property <bool> earlier-loading;
+    // As Activity's.
+    out property <bool> near-end: activity.near-end;
     // The one I'm in, once I am: not while I wait for a seat.
     in property <string> in-room;
     // Why this may be out of date.
@@ -766,7 +824,8 @@ export component Home inherits Rectangle {
             }
         }
     }
-    if root.rooms.length > 0: activity := Activity {
+    activity := Activity {
+        visible: root.rooms.length > 0;
         x: parent.width - self.width;
         y: Sizes.home-top * root.part;
         width: Sizes.activity * root.part;
@@ -774,6 +833,7 @@ export component Home inherits Rectangle {
         asks: root.asks;
         asks-failed: root.asks-failed;
         earlier: root.earlier;
+        earlier-loading: root.earlier-loading;
         let-in(id) => { root.let-in(id); }
         decline(id) => { root.decline(id); }
     }

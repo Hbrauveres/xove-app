@@ -1,7 +1,7 @@
 //! The bar on the left and the page beside it: my rooms and who I am, with their pictures.
 use crate::{
-    AppWindow, Floating, GoesLive, HomePart, HomePlan, HomeSpot, NewRoom, Pip, Pressed, RailRoom, RoomFace,
-    RoomSettings, RoomStream, Scene, SettingsPage, Squares, UnderLight,
+    AppWindow, Floating, GoesLive, HomePart, HomePlan, HomeSpot, Names, NewRoom, Pip, Pressed, RailRoom,
+    RoomFace, RoomSettings, RoomStream, Scene, SettingsPage, Squares, UnderLight,
     person::{initials, tag},
     pictures::Pictures,
     room::Inside,
@@ -30,6 +30,7 @@ pub fn connect(window: &AppWindow, work: &Handle, api: &Api, core: &Core, inside
     let model = Rc::new(VecModel::default());
     window.set_rooms(ModelRc::from(model.clone()));
     lights(window);
+    names(window);
     let (news, shown) = (core.now(), window.as_weak());
     // Opening a room only looks into it. Its page has the way in.
     window.on_choose_room(move |code| {
@@ -149,6 +150,11 @@ fn forget_gone(window: &AppWindow, trail: &Been, now: &Now) {
         }
     });
     show_arrows(window, trail);
+}
+
+/// How a name that doesn't fit is cut, for what comes after it to stay close.
+pub fn names(window: &AppWindow) {
+    Names::get(window).on_first(|name, many| xove_design::name::first(&name, many).into());
 }
 
 /// What's made from the rooms' pictures: their light in the bar, and the picture of an empty room on Home.
