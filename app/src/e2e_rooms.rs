@@ -541,13 +541,24 @@ fn save_and_cancel_are_there_only_with_something_to_save() {
     xove.write("The room's name", "F");
     xove.key(Key::Return);
     assert!(xove.off("Save") && xove.there("Short") && times.get() == 0);
+    xove.write("The room's name", "ONE");
+    settings.on_description_wrong(|about| if about.len() > 9 { "Long".into() } else { "".into() });
+    xove.write("The room's description", "Ten letters");
+    xove.key(Key::Return);
+    assert!(xove.off("Save") && xove.there("Long") && times.get() == 0);
+    xove.write("The room's description", "Races");
+    assert!(!xove.off("Save") && !xove.there("Long"));
     xove.write("The room's name", "Films");
     xove.press("Ask to join");
     settings.set_failed("Not now.".into());
     xove.press("Cancel");
     assert_eq!(
-        (settings.get_name(), settings.get_asking()),
-        ("ONE".into(), false)
+        (
+            settings.get_name(),
+            settings.get_description(),
+            settings.get_asking()
+        ),
+        ("ONE".into(), "".into(), false)
     );
     assert!(!xove.there("Save") && !xove.there("Not now."));
     xove.write("The room's name", "Films");
@@ -555,7 +566,12 @@ fn save_and_cancel_are_there_only_with_something_to_save() {
     assert_eq!(times.get(), 1);
     settings.set_saving(true);
     settle();
-    assert!(xove.off("Saving") && xove.off("The room's name") && xove.off("Ask to join"));
+    assert!(
+        xove.off("Saving")
+            && xove.off("The room's name")
+            && xove.off("The room's description")
+            && xove.off("Ask to join")
+    );
 }
 
 #[test]

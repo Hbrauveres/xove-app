@@ -102,6 +102,8 @@ fn staged() -> Staged {
     rooms[0].picture = painted("CZ7ZYB3S");
     rooms[3].picture = painted("RACING01");
     let face = |name: &str, code: &str| RoomFace {
+        code: name.into(),
+        leaves: false,
         name: name.into(),
         initials: initials(name).into(),
         picture: if code.is_empty() {
@@ -111,7 +113,7 @@ fn staged() -> Staged {
         },
     };
     let stream = |name: &str, camera, code: &str| RoomStream {
-        of: name.into(),
+        of: format!("{name} {camera}").into(),
         name: name.into(),
         camera,
         still: painted(code),
@@ -226,6 +228,8 @@ fn settings_for(window: &AppWindow, name: &str) {
         _ => SettingsPage::None,
     });
     settings.set_saved_name("Sofá".into());
+    settings.set_saved_description("Anything, any night".into());
+    settings.set_description("Anything, any night".into());
     let changed = name == "changed";
     settings.set_voice(if changed { 2 } else { 1 });
     settings.set_saved_voice(1);
@@ -333,6 +337,8 @@ fn pictures_of_rooms() {
                 "home",
                 "quiet",
                 "one",
+                "three",
+                "no-stills",
                 "four",
                 "room",
                 "other",
@@ -382,6 +388,7 @@ fn pictures_of_rooms() {
                 let live = match name {
                     "quiet" => 0,
                     "one" => 1,
+                    "three" => 3,
                     "four" => 4,
                     _ => 2,
                 };
@@ -390,6 +397,16 @@ fn pictures_of_rooms() {
                     shown[at].live = number < live;
                     if shown[at].streams.row_count() == 0 {
                         shown[at].streams = shown[3].streams.clone();
+                    }
+                }
+                // As it is until the stills come.
+                if name == "no-stills" {
+                    for room in &mut shown {
+                        let bare = room.streams.iter().map(|stream| RoomStream {
+                            still: Image::default(),
+                            ..stream
+                        });
+                        room.streams = ModelRc::new(VecModel::from_iter(bare));
                     }
                 }
                 if ["many", "between", "end"].contains(&name) {
