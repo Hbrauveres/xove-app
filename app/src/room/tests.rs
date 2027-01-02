@@ -435,8 +435,10 @@ fn i_am_live_as_anyone_else_and_my_screen_is_among_the_others() {
     press(&room.window, "Hugo, live");
     settle();
     assert!(room.says("Your screen") && !room.says("Watch your screen"));
+    assert!(room.says("Watch Bia's screen"));
     assert!(
-        room.says("Change what you share") && room.says("Stop sharing") && room.says("Watch Bia's screen")
+        !room.says("Change what you share") && !room.says("Stop sharing"),
+        "my controls have them"
     );
     assert_eq!(watching.get_big().row_data(0).unwrap().watchers.row_count(), 2);
     assert!(room.seen().contains(&("HUGO screen".to_owned(), true)) && room.heard().is_empty());

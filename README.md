@@ -29,6 +29,7 @@ Nothing is asked on a timer. `core/src/live.rs` opens the API's event stream, wh
 - **A seat** is asked for only when the person joins a room, and again only if the API forgot it or let it run out. A person is in one room at a time: joining another leaves the first, and what the first still says is ignored. When another Xovê of theirs goes into a room, this one steps back, also when it only hears of it after a cut or sleep. Joining can be taken back at any moment (`Core::take_back`), and what failed about a seat is said only on that room's page.
 - **While it opens** (`Now::opening`), the window says that there's no connection, and when it tries again. Once it has loaded, a cut never brings that screen back.
 - **What this version doesn't know** in an event is ignored.
+- **Whether this version is still allowed** is `Standing` in `core/src/version.rs`. The site names the oldest one in `/config.json` (`desktopMinVersion`, as in `"1.4.0"`). It's asked when the app starts, when the PC slept, and when the API is there again after a cut, signed in or not. A version equal to the oldest or newer is allowed. Without a clear answer, every version is, whatever was said before. For now only the terminal says it, in the line `Version`.
 
 ## Signing in
 
