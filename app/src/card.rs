@@ -19,7 +19,7 @@ use xove_core::{
     Url,
     api::{Api, Problem},
     networks::{Account, Network},
-    now::Now,
+    now::{Banner, Now},
     profile::Person,
     room::Code,
     rooms::{Member, Role},
@@ -27,7 +27,7 @@ use xove_core::{
 use xove_design::{Picture, ToastLine, banner_across, banner_squares, drawn, whole_banner};
 
 const NOT_DONE: &str = "Couldn't reach Xovê. Try again.";
-const NO_BROWSER: &str = "The browser could not be opened.";
+pub(crate) const NO_BROWSER: &str = "The browser could not be opened.";
 /// How many of their accounts show. The others are counted.
 const ACCOUNTS: usize = 5;
 /// How much of the banner's colour its line keeps, the rest being white: it's seen on the banner too.
@@ -45,7 +45,7 @@ struct Inner {
     toasts: ToastLine,
     /// Two: the last one leaves while the next one comes.
     cards: Rc<VecModel<PersonCard>>,
-    read: RefCell<HashMap<Code, Known>>,
+    read: Read,
     /// Who is in the room for good, as last read.
     members: RefCell<(Code, Vec<Member>)>,
     /// Counts what was asked: an answer to an older question changes nothing.
@@ -57,16 +57,26 @@ struct Inner {
     tell: mpsc::UnboundedSender<&'static str>,
 }
 
+/// What's known of people so far, by their code: a card and a page each show at once what the other one read.
+pub(crate) type Read = Rc<RefCell<HashMap<Code, Known>>>;
+
 /// What someone says of themselves, with their banner ready to show.
 #[derive(Clone)]
-struct Known {
-    person: Person,
-    banner: Image,
-    line: Vec<Color>,
-    edge: Color,
+pub(crate) struct Known {
+    pub person: Person,
+    /// Whole, or its squares when it's shown in them.
+    pub banner: Image,
+    pub line: Vec<Color>,
+    pub edge: Color,
 }
 
-pub fn connect(window: &AppWindow, work: &Handle, api: &Api, news: watch::Receiver<Now>, toasts: &ToastLine) {
+pub(crate) fn connect(
+    window: &AppWindow,
+    work: &Handle,
+    api: &Api,
+    news: watch::Receiver<Now>,
+    toasts: &ToastLine,
+) -> Read {
     let (tell, mut told) = mpsc::unbounded_channel();
     let desk = Desk(Rc::new(Inner {
         window: window.as_weak(),
@@ -75,7 +85,7 @@ pub fn connect(window: &AppWindow, work: &Handle, api: &Api, news: watch::Receiv
         news: news.clone(),
         toasts: toasts.clone(),
         cards: Rc::new(VecModel::from(vec![PersonCard::default(); 2])),
-        read: RefCell::default(),
+        read: Read::default(),
         members: RefCell::default(),
         turn: Cell::default(),
         failed: Cell::default(),
@@ -98,6 +108,7 @@ pub fn connect(window: &AppWindow, work: &Handle, api: &Api, news: watch::Receiv
     cards.on_go_to(move |account| here.go_to(account));
     let toasts = toasts.clone();
     cards.on_copied(move |says| toasts.good(says));
+    let read = desk.0.read.clone();
     let following = async move {
         let mut news = news;
         let numbers = |now: &Now| (now.members_news, now.profile_news);
@@ -121,6 +132,7 @@ pub fn connect(window: &AppWindow, work: &Handle, api: &Api, news: watch::Receiv
         }
     };
     slint::spawn_local(following).expect("the window's thread is this one");
+    read
 }
 
 impl Desk {
@@ -348,7 +360,12 @@ fn in_the_list(window: &AppWindow, code: &str) -> Option<(RoomPerson, bool)> {
 /// What someone says of themselves, and their banner: their picture, their colours or their code's.
 async fn person(api: &Api, code: &str) -> Result<(Person, Option<Picture>), Problem> {
     let person = api.person(code).await?;
-    let banner = &person.profile.banner;
+    let banner = banner_of(api, &person.profile.banner, code).await;
+    Ok((person, banner))
+}
+
+/// As it's shown: whole, or in squares.
+pub(crate) async fn banner_of(api: &Api, banner: &Banner, code: &str) -> Option<Picture> {
     let bytes = match banner.shown_picture() {
         Some(path) => api.picture(path).await.ok(),
         None => None,
@@ -363,10 +380,10 @@ async fn person(api: &Api, code: &str) -> Result<(Person, Option<Picture>), Prob
             whole_banner(&picture)
         }
     });
-    Ok((person, made.await.ok().flatten()))
+    made.await.ok().flatten()
 }
 
-fn known(person: Person, banner: Option<Picture>) -> Known {
+pub(crate) fn known(person: Person, banner: Option<Picture>) -> Known {
     let across = banner.as_ref().map(banner_across).unwrap_or_default();
     let colours = across.map(|point| Color::from_rgb_u8(point.r, point.g, point.b));
     let white = Color::from_rgb_u8(255, 255, 255);
@@ -400,13 +417,13 @@ fn same(one: &PersonCard, other: &PersonCard) -> bool {
 }
 
 /// The page they gave, when it can be opened.
-fn page(account: &Account) -> Option<Url> {
+pub(crate) fn page(account: &Account) -> Option<Url> {
     let page = Url::parse(account.url.as_deref()?).ok()?;
     matches!(page.scheme(), "http" | "https").then_some(page)
 }
 
 /// Where the window has its sign.
-fn place(network: Network) -> i32 {
+pub(crate) fn place(network: Network) -> i32 {
     let at = Network::ALL.iter().position(|one| *one == network);
     at.unwrap_or_default() as i32
 }

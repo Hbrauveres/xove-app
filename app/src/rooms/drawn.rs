@@ -643,7 +643,7 @@ fn pictures_of_rooms() {
                     if to == "in" {
                         let room = rooms[0].clone();
                         let tones = xove_design::tones_of(room.picture.to_rgba8_premultiplied().as_ref());
-                        with_a_wave(window, &room.code.clone(), tones, || {
+                        with_a_wave(window, [&room.code.clone(), ""], tones, || {
                             window.set_open(room.code.clone());
                             window.set_open_room(room);
                         });
@@ -669,7 +669,7 @@ fn pictures_of_rooms() {
                 // Another press during a wave: the next one moves too.
                 if name == "home" {
                     for (to, after) in [("OTHER", 300), ("", 100)] {
-                        with_a_wave(window, to, xove_design::tones_of(None), || {
+                        with_a_wave(window, [to, ""], xove_design::tones_of(None), || {
                             window.set_open(to.into());
                         });
                         wait(after).await;
@@ -838,7 +838,7 @@ fn pace_of_rooms() {
                 pressed.set_x(45.0);
                 pressed.set_y(152.0);
                 let from = Instant::now();
-                with_a_wave(window, to, xove_design::tones_of(None), || {
+                with_a_wave(window, [to, ""], xove_design::tones_of(None), || {
                     if let Some(room) = window.get_rooms().iter().find(|room| room.code == to) {
                         window.set_open_room(room);
                     }

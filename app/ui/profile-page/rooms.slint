@@ -1,0 +1,93 @@
+// The rooms we're both in, or mine, each with what they are in it.
+import { PageRoom, ProfilePage } from "state.slint";
+import { PageTile } from "parts.slint";
+import { App, Body, Colours, FadesIn, Icon, Icons, LongName, Motion, PageSizes, Press, RoleSign, RoomRole, Scrolls, SlimBar, Space, Type, Words } from "@design";
+
+component RoomRow inherits Rectangle {
+    in property <PageRoom> room;
+    in property <bool> off;
+    callback clicked();
+    private property <float> part: App.part;
+    private property <string> role: root.room.role == RoomRole.owner ? @tr("Owner") : root.room.role == RoomRole.moderator ? @tr("Moderator") : @tr("Member");
+    height: PageSizes.room * root.part;
+    border-radius: PageSizes.room-corner * root.part;
+    forward-focus: press;
+    accessible-role: button;
+    accessible-label: @tr("{}, {}", root.room.name, root.role);
+    accessible-enabled: !root.off;
+    accessible-action-default => { press.act(); }
+    Body { border-radius: root.border-radius; background: press.pointed ? Colours.high : Colours.high.with-alpha(0); }
+    tile := PageTile {
+        x: Space.snug * root.part;
+        letters: root.room.letters;
+        picture: root.room.picture;
+    }
+    LongName {
+        x: tile.x + tile.width + PageSizes.room-beside * root.part;
+        y: parent.height / 2 - self.height + Space.hair / 2 * root.part;
+        width: arrow.x - self.x - Space.tiny * root.part;
+        text: root.room.name;
+        style: Type.sized(Type.field-strong, root.part);
+        whole-place: true;
+        near: press.near;
+        pressed: press.pressed;
+    }
+    sign := RoleSign {
+        x: tile.x + tile.width + PageSizes.room-beside * root.part;
+        y: words.y + (words.height - self.height) / 2;
+        role: root.room.role;
+        size: PageSizes.room-sign;
+    }
+    words := Words {
+        x: sign.x + sign.width + PageSizes.room-sign-beside * root.part;
+        y: parent.height / 2 + Space.hair / 2 * root.part;
+        text: root.role;
+        style: Type.sized(Type.small, root.part);
+        color: Colours.text-muted;
+    }
+    arrow := Icon {
+        x: parent.width - self.width - Space.snug * root.part;
+        y: (parent.height - self.height) / 2;
+        shape: Icons.arrow-right;
+        size: PageSizes.room-arrow * root.part;
+        color: Colours.text-mid;
+        opacity: press.pointed || press.ringed ? 1 : 0;
+        animate opacity { duration: Motion.touch; }
+    }
+    press := Press { off: root.off; corner: root.border-radius; done => { root.clicked(); } }
+}
+
+export component PageRooms inherits Rectangle {
+    in property <bool> off;
+    callback goes(code: string);
+    private property <float> part: App.part;
+    preferred-height: list.whole;
+    list := Scrolls {
+        behind: Colours.panel;
+        fades: PageSizes.list-fades * root.part;
+        VerticalLayout {
+            padding-bottom: Space.snug * root.part;
+            for room in ProfilePage.rooms: Rectangle {
+                private property <float> shown: room.leaves ? 0 : 1;
+                animate shown { duration: Motion.leave; easing: ease-out; }
+                height: self.shown * PageSizes.room * root.part;
+                opacity: self.shown;
+                clip: self.shown < 1;
+                FadesIn {
+                    y: 0;
+                    height: PageSizes.room * root.part;
+                    RoomRow { room: room; off: root.off || room.leaves; clicked => { root.goes(room.code); } }
+                }
+            }
+        }
+    }
+    SlimBar {
+        x: parent.width - self.width - PageSizes.bar-side * root.part;
+        y: 0;
+        height: parent.height - Space.snug * root.part;
+        sees: min(1, list.height / max(1px, list.whole));
+        at: list.gone-past / max(1px, list.whole - list.height);
+        asks(at) => { list.go(at * (list.whole - list.height) - list.gone-past); }
+        wheel(by) => { list.go(-by); }
+    }
+}

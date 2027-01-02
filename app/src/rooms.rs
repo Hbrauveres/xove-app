@@ -1,6 +1,6 @@
 //! The bar on the left and the page beside it: my rooms and who I am, with their pictures.
 use crate::{
-    AppWindow, Floating, GoesLive, HomePart, HomePlan, HomeSpot, Names, NewRoom, Pip, Pressed, RailRoom,
+    AppWindow, Floating, GoesLive, HomePart, HomePlan, HomeSpot, Names, NewRoom, Pip, Pressed, ProfilePage, RailRoom,
     RoomFace, RoomSettings, RoomStream, Scene, SettingsPage, Squares, UnderLight,
     person::{initials, tag},
     pictures::Pictures,
@@ -63,11 +63,12 @@ fn leaves_mine(window: &AppWindow, core: Core) {
     });
 }
 
-/// Somewhere to be: a room by its code, and Home by nothing. A page of the room's settings is a place of its own.
+/// Somewhere to be: a room by its code, a person's page by theirs, and Home by nothing. A page of the room's settings is a place of its own.
 #[derive(Clone, PartialEq)]
-struct Spot {
+pub(crate) struct Spot {
     code: SharedString,
     page: SettingsPage,
+    person: SharedString,
 }
 
 impl Spot {
@@ -75,15 +76,16 @@ impl Spot {
         Self {
             code: window.get_open(),
             page: RoomSettings::get(window).get_page(),
+            person: ProfilePage::get(window).get_open(),
         }
     }
 }
 
 /// Where the person has been.
-type Been = Rc<RefCell<Trail<Spot>>>;
+pub(crate) type Been = Rc<RefCell<Trail<Spot>>>;
 
 /// Home, and back and forward over what showed before.
-fn arrows(window: &AppWindow, news: watch::Receiver<Now>) -> Been {
+pub(crate) fn arrows(window: &AppWindow, news: watch::Receiver<Now>) -> Been {
     let trail: Been = Rc::new(RefCell::new(Trail::new(Spot::shown(window))));
     let shown = window.as_weak();
     window.on_go_home(move || {
@@ -124,8 +126,10 @@ fn arrows(window: &AppWindow, news: watch::Receiver<Now>) -> Been {
                 let to = if way < 0 { been.before() } else { been.after() };
                 to.cloned()
             };
-            if let Some(Spot { code, page }) = to {
-                window.invoke_go_along(code, page, way);
+            match to {
+                Some(Spot { person, .. }) if !person.is_empty() => window.invoke_go_person_along(person, way),
+                Some(Spot { code, page, .. }) => window.invoke_go_along(code, page, way),
+                None => {}
             }
         }
     };
@@ -142,7 +146,7 @@ fn show_arrows(window: &AppWindow, trail: &Been) {
 
 /// A room that's gone isn't somewhere to go back to, and neither are settings that are no longer mine to change.
 fn forget_gone(window: &AppWindow, trail: &Been, now: &Now) {
-    trail.borrow_mut().keep(|Spot { code, page }| {
+    trail.borrow_mut().keep(|Spot { code, page, .. }| {
         let room = now.rooms.iter().find(|room| *code == room.code);
         match page {
             SettingsPage::None => code.is_empty() || room.is_some(),
@@ -371,9 +375,28 @@ async fn follow(
 }
 
 pub fn go_home(window: &AppWindow) {
-    with_a_wave(window, "", xove_design::tones_of(None), || {
-        window.set_open("".into())
+    with_a_wave(window, ["", ""], xove_design::tones_of(None), || {
+        window.set_open("".into());
+        leave_person(window);
     });
+}
+
+/// Shows the page of someone's profile, with a wave in these colours, their banner's.
+pub fn open_person(window: &AppWindow, code: &str, tones: [slint::Color; 2]) {
+    with_a_wave(window, ["", code], tones, || {
+        window.set_open("".into());
+        let page = ProfilePage::get(window);
+        page.set_open(code.into());
+        page.invoke_comes(code.into());
+    });
+}
+
+fn leave_person(window: &AppWindow) {
+    let page = ProfilePage::get(window);
+    if !page.get_open().is_empty() {
+        page.set_open("".into());
+        page.invoke_comes("".into());
+    }
 }
 
 /// Nothing is drawn in squares over the page: Windows shows no animations, or there's no graphics card to draw them.
@@ -394,12 +417,13 @@ fn starts_at(window: &AppWindow, to: &str) -> ([f32; 2], bool) {
     ([pressed.get_x(), pressed.get_y()], false)
 }
 
-/// Changes the page to this room's, or to Home, with a wave of squares from where the press was, or from the small
+/// Changes the page to this room's, this person's, or Home with neither, with a wave of squares from where the press was, or from the small
 /// picture that goes back to its stage. What it takes away is
 /// a copy of the page that was there, made at the press, before anything moves.
-fn with_a_wave(window: &AppWindow, to: &str, tones: [slint::Color; 2], change: impl FnOnce()) {
+fn with_a_wave(window: &AppWindow, [to, person]: [&str; 2], tones: [slint::Color; 2], change: impl FnOnce()) {
     // A dialog that's still leaving would be in the copy too.
-    let plays = window.get_open() != to && !is_plain(window) && !Floating::get(window).get_dialog_open();
+    let changes = window.get_open() != to || ProfilePage::get(window).get_open() != person;
+    let plays = changes && !is_plain(window) && !Floating::get(window).get_dialog_open();
     // The small picture isn't part of any page, nor is what it takes along from the stage.
     let pip = Pip::get(window);
     let (from, along) = starts_at(window, to);
@@ -424,9 +448,10 @@ pub fn open(window: &AppWindow, code: &str, now: &Now) -> bool {
     let mine = room.is_some();
     if let Some(room) = room {
         let tones = xove_design::tones_of(room.picture.to_rgba8_premultiplied().as_ref());
-        with_a_wave(window, code, tones, || {
+        with_a_wave(window, [code, ""], tones, || {
             window.set_open_room(room);
             window.set_open(code.into());
+            leave_person(window);
             show_place(window, now);
         });
     }
@@ -554,6 +579,8 @@ fn show_with(
     }
     match model.iter().find(|room| room.code == page) {
         Some(room) => window.set_open_room(room),
+        // Nothing of a room is open.
+        None if page.is_empty() => {}
         // It's gone, or I am. Home comes as it does when it's asked for.
         None if now.me.is_some() => go_home(window),
         None => window.set_open("".into()),

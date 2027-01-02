@@ -1,0 +1,571 @@
+// What's written on someone's profile, with the box to write and the answers under each.
+import { Emojis } from "../emojis.slint";
+import { PageComment, PageStand, ProfilePage } from "state.slint";
+import { PageButton, PageFace, PagePanel, PageSays, PageTitle } from "parts.slint";
+import { App, Body, ButtonKind, Colours, EntryKind, Fades, FadesIn, Field, Hint, Icon, IconButton, Icons, Keyboard, Motion, OpensAt, PageSizes, PopMenu, Popover, Press, Shape, Sizes, SlimBar, Space, TextStyle, Type, Words } from "@design";
+
+// One of what a comment can have done to it. They're beside each other, and only the outer corners are round.
+component Tool inherits Rectangle {
+    in property <Shape> icon;
+    in property <string> name;
+    in property <string> says;
+    in property <bool> first;
+    in property <bool> last;
+    callback clicked();
+    out property <bool> in-use: press.ringed;
+    private property <length> corner: PageSizes.tools-corner * App.part;
+    width: PageSizes.tool * App.part;
+    border-top-left-radius: root.first ? root.corner : 0px;
+    border-bottom-left-radius: self.border-top-left-radius;
+    border-top-right-radius: root.last ? root.corner : 0px;
+    border-bottom-right-radius: self.border-top-right-radius;
+    background: press.pointed || press.pressed ? Colours.float-line : Colours.float-line.with-alpha(0);
+    animate background { duration: Motion.touch; }
+    forward-focus: press;
+    accessible-role: button;
+    accessible-label: root.name;
+    accessible-action-default => { press.act(); }
+    Icon { shape: root.icon; size: PageSizes.tool-mark * App.part; color: press.pointed || press.ringed ? Colours.text : Colours.page-soft; transform-scale: press.scale; }
+    Hint { name: root.says; near: press.near; pressed: press.pressed; }
+    press := Press { corner: root.corner; done => { root.clicked(); } }
+}
+
+component CommentRow inherits Rectangle {
+    in property <PageComment> of;
+    in property <bool> off;
+    callback who();
+    private property <float> part: App.part;
+    private property <length> face: (root.of.under ? PageSizes.answer-face : PageSizes.comment-face) * root.part;
+    private property <length> gap: (root.of.under ? Space.snug : PageSizes.face-beside) * root.part;
+    private property <length> over: (root.of.under ? Space.tiny : Space.small) * root.part;
+    private property <bool> keyed: name.ringed || reply.in-use || delete.in-use;
+    private property <bool> near: !root.off && (touch.has-hover || root.keyed);
+    height: words.y + words.preferred-height + root.over;
+    accessible-role: groupbox;
+    accessible-label: @tr("{}, {}: {}", root.of.name, root.of.ago, root.of.text);
+    touch := TouchArea {
+        // Its tools hang over its top.
+        y: -PageSizes.tools-over * root.part;
+        height: parent.height - self.y;
+        pointer-event(event) => {
+            if event.kind == PointerEventKind.down {
+                Keyboard.in-use = false;
+            }
+        }
+        Rectangle {
+            y: PageSizes.tools-over * root.part;
+            height: root.height;
+            border-radius: PageSizes.room-corner * root.part;
+            background: root.near ? Colours.page-comment-near : Colours.page-comment-near.with-alpha(0);
+            animate background { duration: Motion.touch; }
+        }
+    }
+    PageFace {
+        x: PageSizes.face-beside * root.part;
+        y: root.over;
+        width: root.face;
+        initials: root.of.initials;
+        picture: root.of.picture;
+        style: root.of.under ? Type.page-face-tiny : Type.page-face-small;
+    }
+    line := Rectangle {
+        x: PageSizes.face-beside * root.part + root.face + root.gap;
+        y: root.over;
+        width: parent.width - self.x - PageSizes.face-beside * root.part;
+        height: PageSizes.comment-line * root.part;
+        name-box := Rectangle {
+            x: 0;
+            width: min(who-words.preferred-width, parent.width - when.preferred-width - Space.snug * root.part);
+            forward-focus: name;
+            accessible-role: button;
+            accessible-label: @tr("{}'s profile", root.of.name);
+            accessible-enabled: !root.off;
+            accessible-action-default => { name.act(); }
+            who-words := Words {
+                width: 100%;
+                text: root.of.name;
+                style: Type.sized(Type.page-comment-name, root.part);
+                color: root.of.ink;
+                overflow: elide;
+                horizontal-alignment: left;
+            }
+            Rectangle {
+                y: parent.height - Space.hair * root.part;
+                height: Sizes.line;
+                background: name.pointed ? root.of.ink : Colours.none;
+            }
+            name := Press { off: root.off; corner: Space.tiny * root.part; done => { root.who(); } }
+        }
+        when := Words {
+            x: name-box.width + Space.snug * root.part;
+            text: root.of.ago;
+            style: Type.sized(Type.small, root.part);
+            color: Colours.text-muted;
+        }
+    }
+    words := Text {
+        x: line.x;
+        y: line.y + line.height + Sizes.line;
+        width: line.width;
+        height: self.preferred-height;
+        text: root.of.text;
+        wrap: word-wrap;
+        private property <TextStyle> style: Type.sized(Type.page-comment, root.part);
+        font-family: self.style.family;
+        font-size: self.style.size;
+        font-weight: self.style.weight;
+        line-height-factor: Type.page-comment-line;
+        color: Colours.page-words;
+        accessible-role: AccessibleRole.none;
+    }
+    Fades {
+        // The keyboard finds them too, so they're there for it before they show.
+        on: root.near;
+        takes: PageSizes.tools-seen;
+        visible: !root.off;
+        x: parent.width - self.width - Space.snug * root.part;
+        y: -PageSizes.tools-over * root.part;
+        width: tools.preferred-width + 2 * Sizes.line;
+        height: PageSizes.tools * root.part + 2 * Sizes.line;
+        border-radius: PageSizes.tools-corner * root.part + Sizes.line;
+        background: Colours.raised;
+        drop-shadow-color: Colours.near-shadow;
+        drop-shadow-blur: PageSizes.tools-shadow * root.part;
+        drop-shadow-offset-y: Space.tiny * root.part;
+        tools := HorizontalLayout {
+            x: Sizes.line;
+            y: Sizes.line;
+            width: self.preferred-width;
+            height: parent.height - 2 * Sizes.line;
+            reply := Tool {
+                first: true;
+                last: !root.of.can-delete;
+                icon: Icons.reply;
+                name: @tr("Reply to {}", root.of.name);
+                says: @tr("Reply");
+                clicked => { ProfilePage.answer(root.of.of, root.of.name); }
+            }
+            delete := Tool {
+                visible: root.of.can-delete;
+                width: self.visible ? PageSizes.tool * root.part : 0px;
+                last: true;
+                icon: Icons.trash;
+                name: @tr("Delete {}'s comment", root.of.name);
+                says: @tr("Delete");
+                clicked => {
+                    ProfilePage.asks-about = root.of.code;
+                    ProfilePage.asks-answers = root.of.under ? 0 : root.of.answers;
+                    ProfilePage.asks-to-delete += 1;
+                }
+            }
+        }
+        Rectangle { border-radius: parent.border-radius; border-width: Sizes.line; border-color: Colours.float-line; }
+    }
+}
+
+// Where a comment is written, or an answer to one. It opens and closes where it is, and only one is ever open.
+component Box inherits Rectangle {
+    in property <bool> on;
+    in property <bool> answers;
+    // What's around it.
+    in property <length> before;
+    in property <length> after;
+    in property <length> over;
+    in property <length> under;
+    in property <bool> emojis-open;
+    callback emojis(x: length, top: length, foot: length);
+    private property <float> part: App.part;
+    private property <float> shown: 0;
+    animate shown { duration: root.on ? PageSizes.box-opens : PageSizes.box-closes; easing: Motion.grows-way; }
+    private property <bool> there: root.on || root.shown > 0;
+    height: root.shown * (root.over + box.height + root.under);
+    opacity: root.shown;
+    clip: root.shown < 1;
+    visible: root.shown > 0;
+    init => { self.comes(); }
+    changed on => { self.comes(); }
+    function comes() {
+        root.shown = root.on ? 1 : 0;
+        if root.on {
+            root.at = -1;
+            words.go-on();
+        }
+    }
+    // An emoji goes where the writing was, and the next one after it. The picker keeps the keyboard until it closes.
+    private property <int> at: -1;
+    public function put(emoji: string) {
+        root.at = root.at < 0 ? ProfilePage.put(min(words.caret, words.anchor), max(words.caret, words.anchor), emoji)
+            : ProfilePage.put(root.at, root.at, emoji);
+    }
+    public function goes-on() {
+        if root.on {
+            if root.at >= 0 {
+                words.caret-to(root.at);
+            } else {
+                words.caret-to(words.caret);
+            }
+            root.at = -1;
+        }
+    }
+    box := Rectangle {
+        x: root.before;
+        y: root.over;
+        width: parent.width - root.before - root.after;
+        height: PageSizes.box-over * root.part + words.height + (Space.tiny + PageSizes.button + PageSizes.face-beside) * root.part;
+        border-radius: PageSizes.account-corner * root.part;
+        border-width: Sizes.line;
+        border-color: words.has-focus || root.emojis-open ? Colours.line-lit : Colours.float-line;
+        animate border-color { duration: Motion.touch; }
+        background: Colours.page-field;
+        words := Field {
+            x: 0;
+            y: PageSizes.box-over * root.part;
+            height: clamp(self.whole, PageSizes.box-least * root.part, PageSizes.box-most * root.part);
+            animate height { duration: root.shown < 1 ? 0ms : Motion.touch; easing: ease-out; }
+            name: root.answers ? @tr("Your reply") : @tr("Your comment");
+            empty-text: root.answers ? @tr("Reply to {}", ProfilePage.answers-name) : ProfilePage.mine ? @tr("Write a comment") : @tr("Write to {}", ProfilePage.name);
+            text <=> ProfilePage.text;
+            long: true;
+            top: PageSizes.box-in * root.part;
+            side: PageSizes.box-side * root.part;
+            style: Type.sized(Type.page-comment, root.part);
+            border-width: 0px;
+            background: Colours.none;
+            off: !root.on || ProfilePage.posting;
+            opacity: 1;
+            edited => { ProfilePage.written(); }
+            key(event) => {
+                if event.text == Key.Escape {
+                    ProfilePage.shut();
+                    return accept;
+                }
+                if event.text == Key.Return && event.modifiers.control {
+                    if ProfilePage.can-post {
+                        ProfilePage.post();
+                    }
+                    return accept;
+                }
+                reject
+            }
+        }
+        foot := Rectangle {
+            x: 0;
+            y: words.y + words.height + Space.tiny * root.part;
+            height: PageSizes.button * root.part;
+            smile := Rectangle {
+                x: PageSizes.smile-before * root.part;
+                y: (parent.height - self.height) / 2;
+                width: PageSizes.smile * root.part;
+                height: self.width;
+                border-radius: PageSizes.smile-corner * root.part;
+                forward-focus: smiles;
+                accessible-role: button;
+                accessible-label: @tr("Emojis");
+                accessible-enabled: root.on && !ProfilePage.posting;
+                accessible-expandable: true;
+                accessible-expanded: root.emojis-open;
+                accessible-action-default => { smiles.act(); }
+                Body { border-radius: parent.border-radius; background: Colours.shade(Colours.clear-shades, smiles.pointed || root.emojis-open, smiles.pressed); }
+                Icon { shape: Icons.emoji; size: PageSizes.smile-mark * root.part; color: smiles.pointed || root.emojis-open ? Colours.text : Colours.page-soft; transform-scale: smiles.scale; }
+                smiles := Press {
+                    off: !root.on || ProfilePage.posting;
+                    corner: parent.border-radius;
+                    leaves-the-keyboard: true;
+                    done => { root.emojis(smile.absolute-position.x, smile.absolute-position.y, smile.absolute-position.y + smile.height); }
+                }
+            }
+            Words {
+                private property <int> left: ProfilePage.most-letters - ProfilePage.letters;
+                x: smile.x + smile.width + Space.small * root.part;
+                width: cancel.x - self.x - Space.small * root.part;
+                text: ProfilePage.wrong != "" ? ProfilePage.wrong : self.left <= PageSizes.letters-said ? self.left : "";
+                style: Type.sized(Type.small, root.part);
+                color: ProfilePage.wrong != "" || self.left < 0 ? Colours.bad-words : Colours.text-muted;
+                horizontal-alignment: ProfilePage.wrong != "" ? TextHorizontalAlignment.left : TextHorizontalAlignment.right;
+                overflow: elide;
+                accessible-role: AccessibleRole.text;
+                accessible-label: self.text;
+                accessible-live-region: polite;
+            }
+            cancel := PageButton {
+                x: post.x - self.width - Space.small * root.part;
+                text: @tr("Cancel");
+                kind: ButtonKind.clear;
+                off: !root.on || ProfilePage.posting;
+                clicked => { ProfilePage.shut(); }
+            }
+            post := PageButton {
+                x: parent.width - self.width - PageSizes.face-beside * root.part;
+                text: root.answers ? @tr("Reply") : @tr("Post");
+                kind: ButtonKind.main;
+                off: !root.on || !ProfilePage.can-post || ProfilePage.posting;
+                clicked => { ProfilePage.post(); }
+            }
+        }
+    }
+}
+
+export component PageComments inherits PagePanel {
+    in property <bool> off;
+    callback who(code: string);
+    private property <float> part: App.part;
+    private property <bool> here: ProfilePage.stand == PageStand.here && ProfilePage.comments-known;
+    private property <bool> shows-off: root.here && !ProfilePage.takes-comments && !ProfilePage.writes;
+    private property <bool> can-write: root.here && !root.shows-off && !root.off;
+    private property <bool> picks: emojis.is-open;
+    private property <string> picked;
+    private property <int> picks-now;
+    changed picks => {
+        if !root.picks {
+            root.goes-on += 1;
+        }
+    }
+    private property <int> goes-on;
+
+    head := Rectangle {
+        y: 0;
+        height: PageSizes.comments-head * root.part;
+        title := PageTitle {
+            x: PageSizes.header-side * root.part;
+            y: PageSizes.comments-middle * root.part - self.height / 2;
+            text: @tr("Comments");
+        }
+        if root.here && ProfilePage.takes-comments && ProfilePage.count > 0: Rectangle {
+            x: title.x + title.width + Space.snug * root.part;
+            y: PageSizes.comments-middle * root.part - self.height / 2;
+            width: max(PageSizes.count-least * root.part, many.preferred-width + 2 * Space.small * root.part);
+            height: PageSizes.count * root.part;
+            border-radius: self.height / 2;
+            background: Colours.high;
+            many := Words {
+                text: ProfilePage.count;
+                style: Type.sized(Type.page-count, root.part);
+                color: Colours.page-text;
+                accessible-role: AccessibleRole.text;
+                accessible-label: ProfilePage.count == 1 ? @tr("1 comment") : @tr("{} comments", ProfilePage.count);
+            }
+        }
+        if !ProfilePage.mine: Fades {
+            on: root.can-write && !ProfilePage.writes;
+            x: parent.width - self.width - PageSizes.comments-side * root.part;
+            y: PageSizes.comments-middle * root.part - self.height / 2;
+            width: leave.width;
+            height: leave.height;
+            leave := PageButton {
+                text: @tr("Leave a comment");
+                has-icon: true;
+                icon: Icons.message;
+                off: !root.can-write || ProfilePage.writes;
+                clicked => { ProfilePage.write(); }
+            }
+        }
+        if ProfilePage.mine && root.here: FadesIn {
+            x: parent.width - self.width - PageSizes.comments-side * root.part;
+            y: PageSizes.comments-middle * root.part - self.height / 2;
+            width: more.width;
+            height: more.height;
+            more := IconButton {
+                name: @tr("Comment options");
+                icon: Icons.more-small;
+                on: options.is-open;
+                off: root.off;
+                clicked => { options.open(); }
+            }
+            options := PopMenu {
+                name: @tr("Comment options");
+                wide: PageSizes.comments-menu * root.part;
+                opens-at: OpensAt.below;
+                entries: [{
+                    kind: EntryKind.toggle,
+                    id: "take",
+                    icon: Icons.message,
+                    text: @tr("Comments"),
+                    under: ProfilePage.takes-comments ? @tr("Anyone on Xovê can write here") : @tr("Nobody can write here"),
+                    on: ProfilePage.takes-comments,
+                }];
+                chosen => { ProfilePage.take-comments(!ProfilePage.takes-comments); }
+            }
+        }
+    }
+
+    new-one := Box {
+        y: head.height;
+        on: ProfilePage.writes;
+        before: PageSizes.header-side * root.part;
+        after: PageSizes.header-side * root.part;
+        over: Space.hair * root.part;
+        under: PageSizes.list-foot * root.part;
+        emojis-open: root.picks;
+        emojis(x, top, foot) => { root.picks-at(x, top, foot); }
+        private property <int> now: root.picks-now;
+        changed now => {
+            if self.on {
+                self.put(root.picked);
+            }
+        }
+        private property <int> back: root.goes-on;
+        changed back => { self.goes-on(); }
+    }
+
+    private property <length> list-top: head.height + new-one.height - Space.snug * root.part;
+    if ProfilePage.stand != PageStand.here || !ProfilePage.comments-known: PageSays {
+        y: head.height;
+        height: parent.height - self.y;
+        line: ProfilePage.comments-failed ? "" : ProfilePage.slow ? @tr("Loading") : "";
+        title: ProfilePage.comments-failed ? @tr("Couldn't load the comments.") : "";
+        action: ProfilePage.comments-failed ? @tr("Try again") : "";
+        trying: ProfilePage.comments-trying;
+        clicked => { ProfilePage.comments-again(); }
+    }
+    if root.shows-off: PageSays {
+        y: head.height;
+        height: parent.height - self.y;
+        title: @tr("Comments are off");
+        line: ProfilePage.mine ? @tr("The ones you had are kept, and nobody sees them.") : "";
+        action: ProfilePage.mine ? @tr("Turn on") : "";
+        trying: ProfilePage.taking || root.off;
+        clicked => { ProfilePage.take-comments(true); }
+    }
+    if root.here && !root.shows-off && ProfilePage.comments.length == 0: PageSays {
+        y: root.list-top;
+        height: parent.height - self.y;
+        line: @tr("No comments yet");
+    }
+    if root.here && !root.shows-off: FadesIn {
+        y: root.list-top;
+        height: parent.height - self.y - Sizes.line;
+        sight := Rectangle {
+            clip: true;
+            page := Flickable {
+                width: 100%;
+                height: 100%;
+                interactive: false;
+                // Someone else's start from the first.
+                private property <string> whose: ProfilePage.open;
+                changed whose => { page.content-y = 0; }
+                content-width: self.width;
+                content-height: max(self.height, rows.preferred-height);
+                changed content-y => {
+                    if page.content-height + page.content-y - page.height < PageSizes.comments-near * root.part {
+                        ProfilePage.near-the-end();
+                    }
+                }
+                rows := VerticalLayout {
+                    x: Space.snug * root.part;
+                    y: 0;
+                    width: page.width - 2 * self.x;
+                    height: self.preferred-height;
+                    alignment: start;
+                    // What hangs over the first one is seen too.
+                    padding-top: Space.snug * root.part;
+                    padding-bottom: PageSizes.list-foot * root.part;
+                    for comment in ProfilePage.comments: fold := Rectangle {
+                        private property <length> sight: page.content-y + self.y;
+                        private property <float> shown: comment.comes ? 0 : 1;
+                        private property <float> stays: comment.leaves ? 0 : 1;
+                        animate shown { duration: Motion.says; easing: ease-out; }
+                        animate stays { duration: PageSizes.sinks; easing: ease-in; }
+                        init => { self.shown = 1; }
+                        private property <length> around: comment.last ? PageSizes.thread-gap * root.part : 0px;
+                        private property <bool> answered: comment.last && ProfilePage.answers == comment.of;
+                        private property <length> tall: self.shown * self.stays * (row.height + self.around);
+                        height: self.tall + under.height;
+                        visible: self.sight + self.height > -Space.page * root.part && self.sight < page.height + Space.page * root.part;
+                        row := CommentRow {
+                            x: comment.under ? PageSizes.answer-left * root.part : 0px;
+                            y: (1 - fold.shown) * Space.snug * root.part + (1 - fold.stays) * Space.small * root.part;
+                            width: parent.width - self.x;
+                            opacity: fold.shown * fold.stays;
+                            cache-rendering-hint: true;
+                            of: comment;
+                            off: root.off || comment.leaves;
+                            who => { root.who(comment.author); }
+                        }
+                        under := Box {
+                            y: fold.tall;
+                            on: fold.answered;
+                            answers: true;
+                            before: PageSizes.answer-box-left * root.part;
+                            after: PageSizes.face-beside * root.part;
+                            over: Space.tiny * root.part;
+                            under: Space.snug * root.part;
+                            emojis-open: root.picks;
+                            emojis(x, top, foot) => { root.picks-at(x, top, foot); }
+                            private property <int> now: root.picks-now;
+                            changed now => {
+                                if self.on {
+                                    self.put(root.picked);
+                                }
+                            }
+                            private property <int> back: root.goes-on;
+                            changed back => { self.goes-on(); }
+                            // All of it in sight, as it opens.
+                            private property <length> end: self.absolute-position.y + self.height - sight.absolute-position.y - sight.height;
+                            changed height => {
+                                if self.on && self.end > 0px {
+                                    page.content-y -= self.end + Space.snug * root.part;
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        }
+        SlimBar {
+            x: parent.width - self.width - PageSizes.bar-side * root.part;
+            y: Space.snug * root.part;
+            height: parent.height - 2 * Space.snug * root.part;
+            sees: min(1, page.height / max(1px, page.content-height));
+            at: -page.content-y / max(1px, page.content-height - page.height);
+            asks(at) => { page.content-y = at * (page.height - page.content-height); }
+            wheel(by) => { page.content-y = clamp(page.content-y + by, page.height - page.content-height, 0px); }
+        }
+        // Where there's more, it fades into the panel.
+        Rectangle {
+            x: Sizes.line;
+            y: parent.height - self.height;
+            width: parent.width - PageSizes.bar-room * root.part;
+            height: PageSizes.list-fades * root.part;
+            opacity: clamp((page.content-height - page.height + page.content-y) / self.height, 0, 1);
+            background: @linear-gradient(0deg, Colours.panel 0%, Colours.panel.with-alpha(0) 100%);
+        }
+    }
+
+    // The chat's own emojis, inside this panel: under the smile, or over it when there's more room there.
+    private property <length> picker-tall: PageSizes.emojis-tall * root.part;
+    private property <length> picker-x;
+    private property <length> picker-y;
+    function picks-at(x: length, top: length, foot: length) {
+        let left = x - root.absolute-position.x;
+        let under = foot - root.absolute-position.y + Space.snug * root.part;
+        let room = root.height - under - Space.snug * root.part;
+        let over = top - root.absolute-position.y - 2 * Space.snug * root.part;
+        let down = room >= PageSizes.emojis-least * root.part || room >= over;
+        root.picker-tall = min(PageSizes.emojis-tall * root.part, down ? room : over);
+        root.picker-x = max(0px, min(left, root.width - (PageSizes.emojis + Space.snug) * root.part));
+        root.picker-y = down ? under : over + Space.snug * root.part - root.picker-tall;
+        emojis.open();
+    }
+    emojis := Popover {
+        width: 100%;
+        height: 100%;
+        name: @tr("Emojis");
+        opens-at: OpensAt.point;
+        point-x: root.picker-x;
+        point-y: root.picker-y;
+        wide: PageSizes.emojis * root.part;
+        tall: root.picker-tall;
+        corner: PageSizes.emojis-corner * root.part;
+        free: true;
+        Emojis {
+            x: 0;
+            y: 0;
+            width: PageSizes.emojis * root.part;
+            height: root.picker-tall;
+            picked(emoji) => {
+                root.picked = emoji;
+                root.picks-now += 1;
+            }
+        }
+    }
+}

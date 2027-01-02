@@ -1,5 +1,6 @@
 // The card of a person in the room's list: who they are, their role here and where else to find them. It opens beside the
 // list, over the stage, and never takes the keyboard by itself.
+import { ProfilePage } from "../profile-page/state.slint";
 import { App, Body, Button, ButtonKind, Colours, FadesIn, Floating, Hint, HintAt, Icon, Icons, Initials, Keyboard, LiveSign, LongName, Motion, NeonAccount, Press, RoleLight, RoleSign, RoomRole, Shades, Sizes, Space, TextStyle, Type, Words, WrappedWords, Brands } from "@design";
 import { CardList, Cards, PersonCard, RoomSizes, Watching } from "watching.slint";
 
@@ -229,17 +230,32 @@ component Card inherits Rectangle {
                     height: RoomSizes.card-name * root.part;
                     alignment: start;
                     spacing: Space.hair * root.part;
-                    whole := TouchArea {
+                    whole := Rectangle {
                         width: min(name.preferred-width, parent.width - (root.after-name > 0 ? root.after-name + parent.spacing : 0px) - (root.card.live ? (Sizes.live-sign-width - 1.5 * Sizes.live-sign-light) * root.part : 0px));
+                        forward-focus: whole-press;
+                        accessible-role: button;
+                        accessible-label: @tr("{}'s profile", root.who);
+                        accessible-action-default => { whole-press.act(); }
+                        // The box it lights up in is a little wider than the name, which stays where it is.
+                        Body {
+                            x: -RoomSizes.card-box * root.part;
+                            width: parent.width + 2 * RoomSizes.card-box * root.part;
+                            border-radius: Space.small * root.part;
+                            background: Colours.shade(Colours.clear-shades, whole-press.pointed, whole-press.pressed);
+                        }
                         name := LongName {
                             width: 100%;
                             height: 100%;
                             text: root.who;
                             style: Type.sized(Type.card-name, root.part);
                             ink: Colours.text;
-                            near: whole.has-hover;
-                            accessible-role: AccessibleRole.text;
-                            accessible-label: root.who;
+                            near: whole-press.near;
+                            pressed: whole-press.pressed;
+                        }
+                        whole-press := Press {
+                            alone: Cards.inside;
+                            corner: Space.small * root.part;
+                            done => { ProfilePage.opens(root.card.person.code); }
                         }
                     }
                     if root.after-name > 0: Rectangle { width: root.after-name; }

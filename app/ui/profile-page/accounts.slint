@@ -1,0 +1,523 @@
+// Where else someone is, as rows with the networks' neon. Mine are changed right there: each opens under itself, and its
+// grip takes it up or down.
+import { PageAccount, ProfilePage } from "state.slint";
+import { PageButton } from "parts.slint";
+import { App, Body, Brands, ButtonKind, Colours, Dashes, Dismiss, Field, Icon, Icons, LongName, Motion, NeonTile, PageSizes, Press, Scrolls, Sizes, SlimBar, Space, TextStyle, Type, Words } from "@design";
+
+// Opens as it comes and closes as it leaves. What was there when the page came is open already.
+component Folds inherits Rectangle {
+    in property <length> tall;
+    in property <length> gap: PageSizes.account-gap * App.part;
+    in property <bool> leaves;
+    in property <bool> at-once;
+    private property <bool> came;
+    init => { root.came = true; }
+    private property <float> shown: root.leaves ? 0 : root.came || root.at-once ? 1 : 0;
+    animate shown { duration: root.leaves ? Motion.leave : Motion.grows-to; easing: Motion.grows-way; }
+    height: root.shown * (root.tall + root.gap);
+    opacity: root.shown;
+    clip: root.shown < 1;
+    Rectangle {
+        y: 0;
+        height: root.tall;
+        @children
+    }
+    if root.leaves: TouchArea { }
+}
+
+component AccountRow inherits Rectangle {
+    in property <PageAccount> account;
+    in property <bool> off;
+    callback clicked();
+    private property <float> part: App.part;
+    private property <string> title: Brands.all[root.account.network].title;
+    border-radius: PageSizes.account-corner * root.part;
+    forward-focus: press;
+    accessible-role: button;
+    accessible-label: root.title + ": " + root.account.handle;
+    accessible-description: root.account.has-page ? @tr("Opens in your browser") : @tr("Copies the name");
+    accessible-enabled: !root.off;
+    accessible-action-default => { press.act(); }
+    Body { border-radius: root.border-radius; background: press.pointed ? Colours.page-row-near : Colours.page-row; }
+    tile := NeonTile {
+        x: PageSizes.account-before * root.part;
+        network: root.account.network;
+        lit: press.pointed || press.ringed;
+        size: PageSizes.account-tile * root.part;
+    }
+    LongName {
+        x: tile.x + tile.width + PageSizes.account-beside * root.part;
+        width: where.x - self.x - Space.snug * root.part;
+        text: root.account.handle;
+        style: Type.sized(Type.page-account, root.part);
+        whole-place: true;
+        near: press.near;
+        pressed: press.pressed;
+    }
+    where := Words {
+        x: parent.width - self.width - PageSizes.account-after * root.part;
+        text: root.title;
+        style: Type.sized(Type.small, root.part);
+        color: Colours.page-quiet;
+    }
+    press := Press { off: root.off; corner: root.border-radius; done => { root.clicked(); } }
+}
+
+component AddsAccount inherits Rectangle {
+    in property <bool> off;
+    callback clicked();
+    private property <float> part: App.part;
+    height: PageSizes.add-account * root.part;
+    border-radius: PageSizes.account-corner * root.part;
+    opacity: root.off ? Sizes.off : 1;
+    animate opacity { duration: Motion.touch; }
+    forward-focus: press;
+    accessible-role: button;
+    accessible-label: @tr("Add an account");
+    accessible-enabled: !root.off;
+    accessible-action-default => { press.act(); }
+    Body { border-radius: root.border-radius; background: press.pointed ? Colours.page-row : Colours.page-row.with-alpha(0); }
+    Dashes { corner: root.border-radius; ink: press.pointed ? Colours.page-add-near : Colours.page-add; }
+    plus := Icon {
+        x: (parent.width - self.width - Space.snug * root.part - words.width) / 2;
+        y: (parent.height - self.height) / 2;
+        shape: Icons.plus;
+        size: PageSizes.add-mark * root.part;
+        color: words.color;
+    }
+    words := Words {
+        x: plus.x + plus.width + Space.snug * root.part;
+        text: @tr("Add an account");
+        style: Type.sized(Type.page-account, root.part);
+        color: press.pointed ? Colours.text : Colours.page-soft;
+    }
+    press := Press { off: root.off; corner: root.border-radius; done => { root.clicked(); } }
+}
+
+// What's wrong, under its field. Its place opens and closes.
+component Says inherits Rectangle {
+    in property <string> text;
+    private property <float> open: root.text != "" ? 1 : 0;
+    animate open { duration: Motion.arrive; easing: ease-out; }
+    height: root.open * (words.preferred-height + Space.small * App.part);
+    clip: true;
+    visible: root.open > 0;
+    words := Text {
+        y: Space.small * App.part;
+        width: 100%;
+        text: root.text;
+        wrap: word-wrap;
+        private property <TextStyle> style: Type.sized(Type.small, App.part);
+        font-family: self.style.family;
+        font-size: self.style.size;
+        font-weight: self.style.weight;
+        color: Colours.bad-words;
+        accessible-role: AccessibleRole.text;
+        accessible-live-region: polite;
+    }
+}
+
+export component PageAccounts inherits Rectangle {
+    in property <bool> off;
+    private property <float> part: App.part;
+    callback add();
+    preferred-height: list.whole;
+    list := Scrolls {
+        behind: Colours.panel;
+        fades: PageSizes.list-fades * root.part;
+        VerticalLayout {
+            padding-left: PageSizes.list-side * root.part;
+            padding-right: PageSizes.list-side * root.part;
+            padding-bottom: PageSizes.list-foot * root.part;
+            for account[index] in ProfilePage.accounts: Folds {
+                tall: PageSizes.account * root.part;
+                gap: index == 0 ? 0px : PageSizes.account-gap * root.part;
+                at-once: true;
+                leaves: account.leaves;
+                AccountRow {
+                    y: index == 0 ? 0px : PageSizes.account-gap * root.part;
+                    height: PageSizes.account * root.part;
+                    account: account;
+                    off: root.off || account.leaves;
+                    clicked => {
+                        if !account.has-page {
+                            hidden.text = account.handle;
+                            hidden.select-all();
+                            hidden.copy();
+                            ProfilePage.copied(ProfilePage.mine ? @tr("Copied your {} name {}", Brands.all[account.network].title, account.handle)
+                                : @tr("Copied {}'s {} name {}", ProfilePage.name, Brands.all[account.network].title, account.handle));
+                        } else {
+                            ProfilePage.go-to(account.network);
+                        }
+                    }
+                }
+            }
+            if ProfilePage.accounts.length == 0 && ProfilePage.mine: AddsAccount { clicked => { root.add(); } off: root.off; }
+        }
+    }
+    SlimBar {
+        x: parent.width - self.width - PageSizes.bar-side * root.part;
+        y: 0;
+        height: parent.height - Space.snug * root.part;
+        sees: min(1, list.height / max(1px, list.whole));
+        at: list.gone-past / max(1px, list.whole - list.height);
+        asks(at) => { list.go(at * (list.whole - list.height) - list.gone-past); }
+        wheel(by) => { list.go(-by); }
+    }
+    hidden := TextInput { visible: false; width: 0px; height: 0px; }
+}
+
+// One in a small form of its own: what it's called there, and its link.
+component AccountForm inherits VerticalLayout {
+    in property <bool> adds;
+    in property <PageAccount> of;
+    private property <int> network: root.adds ? -1 : root.of.network;
+    private property <string> handle;
+    private property <string> link;
+    // The name's problem is said once it was tried; the link's as it's written.
+    private property <bool> tried;
+    private property <string> handle-wrong: root.tried ? ProfilePage.handle-wrong(root.handle) : "";
+    private property <string> link-wrong: ProfilePage.link-wrong(root.link);
+    private property <float> part: App.part;
+    private property <length> cell: (root.width - 2 * PageSizes.form-side * root.part - 5 * PageSizes.pick-gap * root.part) / 6;
+    padding-left: PageSizes.form-side * root.part;
+    padding-right: PageSizes.form-side * root.part;
+    padding-bottom: PageSizes.form-side * root.part;
+    padding-top: root.adds ? PageSizes.form-side * root.part : Space.hair * root.part;
+    init => {
+        root.handle = root.adds ? "" : root.of.handle;
+        root.link = root.adds ? "" : root.of.link;
+        if !root.adds {
+            name.go-on();
+        }
+    }
+    function done() {
+        root.tried = true;
+        if root.network >= 0 && ProfilePage.handle-wrong(root.handle) == "" && root.link-wrong == "" {
+            ProfilePage.set-account(root.network, root.handle, root.link);
+            ProfilePage.account = -1;
+        }
+    }
+    if root.adds: Rectangle {
+        height: 2 * root.cell + PageSizes.pick-gap * root.part + Space.small * root.part;
+        for brand[index] in Brands.all: Rectangle {
+            x: mod(index, 6) * (root.cell + PageSizes.pick-gap * root.part);
+            y: floor(index / 6) * (root.cell + PageSizes.pick-gap * root.part);
+            width: root.cell;
+            height: root.cell;
+            border-radius: PageSizes.pick-corner * root.part;
+            private property <bool> taken: ProfilePage.taken[index];
+            private property <bool> on: root.network == index;
+            opacity: self.taken ? PageSizes.pick-taken : root.network >= 0 && !self.on && !pick.pointed ? PageSizes.pick-other : 1;
+            animate opacity { duration: Motion.touch; }
+            forward-focus: pick;
+            accessible-role: button;
+            accessible-label: brand.title;
+            accessible-description: self.taken ? @tr("Already added") : "";
+            accessible-enabled: !self.taken;
+            accessible-checkable: true;
+            accessible-checked: self.on;
+            accessible-action-default => { pick.act(); }
+            NeonTile { x: (parent.width - self.width) / 2; network: index; size: PageSizes.account-tile * root.part; lit: parent.on || pick.pointed; }
+            Rectangle {
+                border-radius: parent.border-radius;
+                border-width: PageSizes.pick-ring * root.part;
+                border-color: parent.on ? Colours.white : Colours.none;
+                animate border-color { duration: Motion.touch; }
+            }
+            pick := Press {
+                off: parent.taken;
+                corner: parent.border-radius;
+                done => {
+                    root.network = index;
+                    name.go-on();
+                }
+            }
+        }
+    }
+    Words {
+        height: PageSizes.form-label * root.part;
+        text: root.network < 0 ? @tr("Name") : @tr("Name on {}", Brands.all[root.network].title);
+        style: Type.sized(Type.role-light, root.part);
+        color: Colours.page-soft;
+        horizontal-alignment: left;
+    }
+    name := Field {
+        name: root.network < 0 ? @tr("Name") : @tr("Name on {}", Brands.all[root.network].title);
+        height: PageSizes.form-field * root.part;
+        border-radius: PageSizes.form-corner * root.part;
+        side: PageSizes.form-in * root.part;
+        style: Type.sized(Type.page-about, root.part);
+        background: Colours.page-form-field;
+        border-color: root.handle-wrong != "" ? Colours.bad-words : self.lit ? Colours.line-lit : Colours.line;
+        text <=> root.handle;
+        off: root.network < 0;
+        accepted => { root.done(); }
+    }
+    Says { text: root.handle-wrong; }
+    Rectangle { height: PageSizes.form-gap * root.part; }
+    Rectangle {
+        height: PageSizes.form-label * root.part;
+        Words {
+            x: 0;
+            text: @tr("Link");
+            style: Type.sized(Type.role-light, root.part);
+            color: Colours.page-soft;
+        }
+        Words { x: parent.width - self.width; text: @tr("Optional"); style: Type.sized(Type.small, root.part); color: Colours.text-muted; }
+    }
+    Field {
+        name: @tr("Link");
+        height: PageSizes.form-field * root.part;
+        border-radius: PageSizes.form-corner * root.part;
+        side: PageSizes.form-in * root.part;
+        style: Type.sized(Type.page-about, root.part);
+        background: Colours.page-form-field;
+        border-color: root.link-wrong != "" ? Colours.bad-words : self.lit ? Colours.line-lit : Colours.line;
+        empty-text: "https://";
+        text <=> root.link;
+        off: root.network < 0;
+        accepted => { root.done(); }
+    }
+    Says { text: root.link-wrong; }
+    HorizontalLayout {
+        alignment: end;
+        padding-top: PageSizes.form-foot * root.part;
+        spacing: Space.small * root.part;
+        PageButton { text: @tr("Cancel"); kind: ButtonKind.clear; clicked => { ProfilePage.account = -1; } }
+        PageButton {
+            text: root.adds ? @tr("Add") : @tr("Done");
+            kind: ButtonKind.main;
+            off: root.network < 0 || root.link-wrong != "" || root.handle == "";
+            clicked => { root.done(); }
+        }
+    }
+}
+
+component EditRow inherits Rectangle {
+    in property <PageAccount> account;
+    in property <int> index;
+    in property <bool> off;
+    in property <bool> taken;
+    out property <bool> moving: grip.moving;
+    out property <length> moved: grip.moved-y;
+    callback let-go();
+    callback moves(by: int);
+    private property <float> part: App.part;
+    private property <bool> open: ProfilePage.account == root.account.network;
+    private property <string> title: Brands.all[root.account.network].title;
+    private property <float> opened: root.open ? 1 : 0;
+    animate opened { duration: Motion.grows-to; easing: Motion.grows-way; }
+    out property <length> tall: PageSizes.edit-row * root.part + root.opened * form.preferred-height;
+    height: root.tall;
+    border-radius: PageSizes.account-corner * root.part;
+    background: root.taken ? Colours.page-taken : root.open ? Colours.page-row-open : over.has-hover || press.pointed || grip.pointed ? Colours.page-row-edits : Colours.page-row;
+    animate background { duration: Motion.touch; }
+    drop-shadow-color: root.taken ? Colours.page-shadow : Colours.none;
+    animate drop-shadow-color { duration: PageSizes.lifts; }
+    drop-shadow-blur: PageSizes.taken-shadow * root.part;
+    drop-shadow-offset-y: Space.snug * root.part;
+    clip: root.opened > 0 && root.opened < 1;
+    over := TouchArea { }
+    head := Rectangle {
+        y: 0;
+        height: PageSizes.edit-row * root.part;
+        Rectangle {
+            x: 0;
+            width: PageSizes.grip * root.part;
+            accessible-role: button;
+            accessible-label: @tr("Move {}, {} of {}", root.title, root.index + 1, ProfilePage.new-accounts.length);
+            accessible-enabled: !root.off;
+            Icon {
+                shape: Icons.grip-dots;
+                size: PageSizes.grip-mark * root.part;
+                color: over.has-hover || grip.pointed || press.pointed || grip.moving ? Colours.page-soft : Colours.neon-member;
+            }
+            grip := Press {
+                off: root.off;
+                moves: true;
+                corner: root.border-radius;
+                cursor: self.moving ? MouseCursor.grabbing : MouseCursor.grab;
+                let-go => { root.let-go(); }
+                key(event) => {
+                    if event.text == Key.UpArrow || event.text == Key.DownArrow {
+                        root.moves(event.text == Key.UpArrow ? -1 : 1);
+                        return accept;
+                    }
+                    reject
+                }
+            }
+        }
+        Rectangle {
+            x: PageSizes.grip * root.part;
+            width: cross.x - self.x;
+            forward-focus: press;
+            accessible-role: button;
+            accessible-label: @tr("Change {}", root.title);
+            accessible-enabled: !root.off;
+            accessible-expandable: true;
+            accessible-expanded: root.open;
+            accessible-action-default => { press.act(); }
+            tile := NeonTile { x: 0; network: root.account.network; size: PageSizes.account-tile * root.part; lit: over.has-hover || press.pointed; }
+            LongName {
+                x: tile.width + PageSizes.face-beside * root.part;
+                y: parent.height / 2 - self.height;
+                width: parent.width - self.x - Space.tiny * root.part;
+                text: root.account.handle;
+                style: Type.sized(Type.page-account, root.part);
+                whole-place: true;
+                near: press.near;
+                pressed: press.pressed;
+            }
+            Words {
+                x: tile.width + PageSizes.face-beside * root.part;
+                y: parent.height / 2;
+                width: parent.width - self.x - Space.tiny * root.part;
+                text: root.account.says != "" ? root.account.says : root.title;
+                style: Type.sized(Type.small, root.part);
+                color: Colours.page-quiet;
+                overflow: elide;
+                horizontal-alignment: left;
+            }
+            press := Press {
+                off: root.off;
+                corner: root.border-radius;
+                done => { ProfilePage.account = root.open ? -1 : root.account.network; }
+            }
+        }
+        cross := Dismiss {
+            x: parent.width - self.width - PageSizes.edit-after * root.part;
+            size: PageSizes.edit-cross * root.part;
+            round: true;
+            name: @tr("Remove {}", root.title);
+            off: root.off;
+            clicked => {
+                if root.open {
+                    ProfilePage.account = -1;
+                }
+                ProfilePage.remove-account(root.account.network);
+            }
+        }
+    }
+    Rectangle {
+        y: head.height;
+        height: form.preferred-height;
+        opacity: root.opened;
+        form := VerticalLayout {
+            if root.open || root.opened > 0: AccountForm { width: root.width; of: root.account; }
+        }
+    }
+}
+
+export component EditAccounts inherits Rectangle {
+    in property <bool> off;
+    private property <float> part: App.part;
+    private property <length> step: (PageSizes.edit-row + PageSizes.account-gap) * root.part;
+    private property <int> taken: -1;
+    private property <length> by;
+    private property <int> to: root.taken < 0 ? -1 : clamp(root.taken + round(root.by / root.step), 0, ProfilePage.new-accounts.length - 1);
+    // The one that was let go glides to its place.
+    private property <int> settled: -1;
+    private property <length> settles-from;
+    private property <duration> settles-at;
+    private property <length> settles: root.settled < 0 ? 0px : root.settles-from * pow(1 - clamp((animation-tick() - root.settles-at) / Motion.glide, 0, 1), 3);
+    Timer { running: root.settled >= 0; interval: Motion.glide + Motion.press; triggered => { root.settled = -1; } }
+    preferred-height: list.whole;
+    public function adds() { ProfilePage.account = -2; }
+    private property <int> opened: ProfilePage.account;
+    // What opens low in the list comes into sight.
+    private property <bool> follows;
+    changed opened => { root.follows = root.opened != -1; }
+    Timer { running: root.follows; interval: Motion.grows-to; triggered => {
+        root.follows = false;
+        if root.opened == -2 {
+            list.brings(last.absolute-position.y, last.height, 1);
+        }
+    } }
+    list := Scrolls {
+        behind: Colours.panel;
+        fades: PageSizes.list-fades * root.part;
+        VerticalLayout {
+            padding-left: PageSizes.list-side * root.part;
+            padding-right: PageSizes.list-side * root.part;
+            padding-bottom: PageSizes.list-foot * root.part;
+            for account[index] in ProfilePage.new-accounts: fold := Folds {
+                z: root.taken == index ? 1 : 0;
+                tall: row.tall;
+                at-once: true;
+                leaves: account.leaves;
+                private property <length> aside: root.taken < 0 || root.taken == index ? 0px
+                    : index > root.taken && index <= root.to ? -root.step : index < root.taken && index >= root.to ? root.step : 0px;
+                animate aside { duration: root.taken < 0 ? 0ms : Motion.glide; easing: ease-out; }
+                row := EditRow {
+                    y: root.taken == index ? root.by : root.settled == index ? root.settles : fold.aside;
+                    account: account;
+                    index: index;
+                    off: root.off || ProfilePage.saving || account.leaves;
+                    taken: root.taken == index;
+                    changed moving => {
+                        if self.moving {
+                            ProfilePage.account = -1;
+                            root.settled = -1;
+                            root.by = 0px;
+                            root.taken = index;
+                        } else if root.taken == index {
+                            root.taken = -1;
+                        }
+                    }
+                    changed moved => { root.by = self.moved; }
+                    let-go => {
+                        let to = root.to;
+                        let from = root.taken;
+                        root.taken = -1;
+                        if to >= 0 {
+                            root.settles-from = root.by - (to - from) * root.step;
+                            root.settles-at = animation-tick();
+                            root.settled = to;
+                            if to != from {
+                                ProfilePage.move-account(from, to);
+                            }
+                        }
+                    }
+                    moves(by) => {
+                        if index + by >= 0 && index + by < ProfilePage.new-accounts.length {
+                            ProfilePage.move-account(index, index + by);
+                        }
+                    }
+                }
+            }
+            last := Rectangle {
+                private property <bool> adding: ProfilePage.account == -2;
+                private property <float> opened: self.adding ? 1 : 0;
+                animate opened { duration: Motion.grows-to; easing: Motion.grows-way; }
+                private property <length> shut: PageSizes.add-account * root.part;
+                height: self.shut + self.opened * (added.preferred-height - self.shut);
+                border-radius: PageSizes.account-corner * root.part;
+                background: Colours.page-row-open.with-alpha(self.opened * Colours.page-row-open.alpha / 255);
+                clip: self.opened < 1;
+                AddsAccount {
+                    y: 0;
+                    visible: last.opened < 1;
+                    opacity: (1 - last.opened) * (self.off ? Sizes.off : 1);
+                    off: root.off || last.adding || ProfilePage.saving || ProfilePage.new-accounts.length >= ProfilePage.most-accounts;
+                    clicked => { root.adds(); }
+                }
+                added := VerticalLayout {
+                    y: 0;
+                    height: self.preferred-height;
+                    opacity: last.opened;
+                    if last.adding || last.opened > 0: AccountForm { width: last.width; adds: true; }
+                }
+            }
+        }
+    }
+    SlimBar {
+        x: parent.width - self.width - PageSizes.bar-side * root.part;
+        y: 0;
+        height: parent.height - Space.snug * root.part;
+        sees: min(1, list.height / max(1px, list.whole));
+        at: list.gone-past / max(1px, list.whole - list.height);
+        asks(at) => { list.go(at * (list.whole - list.height) - list.gone-past); }
+        wheel(by) => { list.go(-by); }
+    }
+}

@@ -1,0 +1,556 @@
+// The top of a profile's page: their banner, with their picture, their name and what they say of themselves over it. Mine
+// is changed right there: each line becomes its field where it is.
+import { PictureEditor } from "../picture-editor.slint";
+import { PageTool, ProfilePage } from "state.slint";
+import { PageLiveSign } from "live.slint";
+import { OverBanner, OverBannerSays, PageFace, PressedWords } from "parts.slint";
+import { App, Body, Button, ButtonKind, CalmAroundPerson, Colours, Crop, Dashes, Dismiss, Fades, FadesIn, Field, FittedName, Icon, Icons, LongName, Motion, OpensAt, PageSizes, Popover, Press, Sizes, Space, TextStyle, Type, Words } from "@design";
+
+// A small light, drawn as a role's is.
+component AdminLight inherits Rectangle {
+    private property <float> part: App.part;
+    private property <color> tone: Colours.page-admin;
+    width: words.x + words.width + PageSizes.badge-side * root.part;
+    height: Math.round(PageSizes.badge * root.part / 1phx) * 1phx;
+    accessible-role: AccessibleRole.text;
+    accessible-label: @tr("Admin");
+    Rectangle {
+        border-radius: Sizes.role-light-corner * root.part;
+        background: root.tone.mix(Colours.neon-glass, Colours.neon-in-glass);
+        drop-shadow-blur: Sizes.role-light-out * root.part;
+        drop-shadow-color: root.tone.with-alpha(Colours.neon-out);
+    }
+    Rectangle {
+        border-radius: Sizes.role-light-corner * root.part;
+        inner-shadow-blur: Sizes.role-light-in * root.part;
+        inner-shadow-color: root.tone.with-alpha(Colours.neon-in);
+    }
+    Rectangle {
+        border-radius: Sizes.role-light-corner * root.part;
+        border-width: Sizes.role-light-line * root.part;
+        border-color: root.tone.mix(Colours.pure-white, Colours.neon-line);
+    }
+    mark := Icon {
+        x: PageSizes.badge-before * root.part;
+        y: (parent.height - self.height) / 2;
+        shape: Icons.shield;
+        size: PageSizes.badge-mark * root.part;
+        line: Sizes.neon-mark-line;
+        color: Colours.glass(root.tone);
+    }
+    words := Words {
+        x: mark.x + mark.width + Space.small * root.part;
+        text: @tr("Admin");
+        style: Type.sized(Type.role-light, root.part);
+    }
+}
+
+// A field over the banner: dark glass.
+component OverField inherits Field {
+    in property <bool> bad;
+    border-radius: PageSizes.over-field-corner * App.part;
+    side: PageSizes.over-field-side * App.part;
+    border-color: root.bad ? Colours.bad-words : self.has-focus ? Colours.page-field-writes : self.lit ? Colours.page-field-near : Colours.page-field-line;
+    background: self.has-focus ? Colours.page-field-deep : Colours.page-glass-field;
+}
+
+component Letters inherits Words {
+    in property <int> many;
+    in property <int> most;
+    text: root.many + "/" + root.most;
+    style: Type.sized(Type.small, App.part);
+    color: root.many > root.most ? Colours.bad-words : Colours.page-quiet;
+}
+
+// "Add a line about you", where the line would be.
+component AddsLine inherits Rectangle {
+    in property <bool> off;
+    callback clicked();
+    width: words.x + words.width + PageSizes.adds-side * App.part;
+    height: PageSizes.adds * App.part;
+    border-radius: self.height / 2;
+    accessible-role: button;
+    accessible-label: @tr("Add a line about you");
+    accessible-enabled: !root.off;
+    accessible-action-default => { press.act(); }
+    forward-focus: press;
+    Body { border-radius: root.border-radius; background: press.pointed ? Colours.page-adds : Colours.page-adds.with-alpha(0); }
+    Dashes { corner: root.border-radius; ink: Colours.page-dashes; }
+    plus := Icon { x: PageSizes.adds-before * App.part; y: (parent.height - self.height) / 2; shape: Icons.plus; size: PageSizes.adds-mark * App.part; color: words.color; }
+    words := Words {
+        x: plus.x + plus.width + PageSizes.adds-gap * App.part;
+        text: @tr("Add a line about you");
+        style: Type.sized(Type.role-light, App.part);
+        color: press.pointed ? Colours.text : Colours.page-text;
+    }
+    press := Press { off: root.off; corner: root.border-radius; done => { root.clicked(); } }
+}
+
+export component PageHeader inherits Rectangle {
+    // From seeing it, 0, to changing it, 1.
+    in property <float> way;
+    // Something open over the page is finished first.
+    in property <bool> off;
+    // Once it can be changed, the writing starts in what I say of myself.
+    in-out property <bool> about-now;
+    public function focus-pen() { pen.focus(); }
+    public function focus-picture() { code.focus(); }
+
+    private property <float> part: App.part;
+    private property <bool> edits: ProfilePage.edits;
+    private property <bool> on-banner: ProfilePage.tool == PageTool.banner;
+    private property <bool> on-picture: ProfilePage.tool == PageTool.picture;
+    private property <float> rest: root.on-banner ? 0 : 1;
+    private property <float> who: root.on-banner || root.on-picture ? 0 : 1;
+    animate rest, who { duration: Motion.arrive; easing: ease-out; }
+    private property <length> corner: PageSizes.corner * root.part;
+    private property <length> face: PageSizes.face * root.part;
+    private property <length> from-left: PageSizes.header-left * root.part;
+    private property <length> foot: root.height - PageSizes.header-foot * root.part;
+    private property <length> line: PageSizes.line * root.part;
+    private property <bool> adds: ProfilePage.mine && ProfilePage.whole && ProfilePage.about == "";
+    private property <length> out-by: PageSizes.over-field-side * root.part + Sizes.line;
+
+    // Their words are on it, with nothing but the banner between.
+    CalmAroundPerson {
+        private property <length> across: root.absolute-position.x;
+        private property <length> down: root.absolute-position.y;
+        private property <length> widest: max(name-row.ends + (arrow.there ? arrow.width : 0px) + (ProfilePage.is-live ? PageSizes.live-room * root.part : 0px), code.width, ProfilePage.about != "" || root.edits ? about.width : 0px);
+        at: {
+            on: !root.on-banner,
+            left: self.across + ring.x,
+            top: self.down + min(ring.y, lines.y + name-row.y),
+            right: self.across + lines.x + min(lines.width, self.widest),
+            bottom: self.down + root.foot,
+        };
+    }
+
+    // All of the banner, and the page's own dark over its foot.
+    Rectangle {
+        border-top-left-radius: root.corner;
+        border-top-right-radius: root.corner;
+        background: Colours.ground;
+        clip: true;
+        Image {
+            private property <bool> pixels: root.edits ? ProfilePage.new-pixels : ProfilePage.pixels;
+            width: 100%;
+            height: 100%;
+            source: root.edits ? ProfilePage.new-banner : ProfilePage.banner;
+            opacity: self.source.width > 0 ? 1 : 0;
+            animate opacity { duration: Motion.arrive; easing: ease-out; }
+            image-fit: cover;
+            image-rendering: self.pixels ? ImageRendering.pixelated : ImageRendering.smooth;
+        }
+        Rectangle {
+            opacity: root.on-banner ? PageSizes.fade-less : 1;
+            animate opacity { duration: PageSizes.clears; }
+            background: @linear-gradient(180deg, Colours.ground.with-alpha(0) PageSizes.fade-from, Colours.ground.with-alpha(PageSizes.fade-half) PageSizes.fade-middle, Colours.ground PageSizes.fade-to);
+        }
+    }
+
+    // Their picture. Mine is a button while I change the page.
+    ring := Rectangle {
+        x: root.from-left - PageSizes.face-ring * root.part;
+        y: root.foot - root.face - PageSizes.face-ring * root.part;
+        width: root.face + 2 * PageSizes.face-ring * root.part;
+        height: self.width;
+        border-radius: self.width / 2;
+        background: Colours.ground;
+        opacity: root.rest;
+        visible: self.opacity > 0;
+        PageFace {
+            width: root.face;
+            initials: ProfilePage.initials;
+            picture: root.edits ? ProfilePage.new-picture : ProfilePage.picture;
+            style: Type.page-face;
+            accessible-role: AccessibleRole.image;
+            accessible-label: ProfilePage.name;
+        }
+        if root.edits && !root.on-picture: Rectangle {
+            width: root.face;
+            height: self.width;
+            border-radius: self.width / 2;
+            forward-focus: press;
+            accessible-role: button;
+            accessible-label: @tr("Change your picture");
+            accessible-enabled: !root.off;
+            accessible-action-default => { press.act(); }
+            Rectangle {
+                border-radius: parent.border-radius;
+                background: Colours.page-glass-field;
+                opacity: press.pointed || press.ringed ? 1 : 0;
+                animate opacity { duration: Motion.glide; }
+                Icon { shape: Icons.picture; size: PageSizes.face-mark * root.part; }
+            }
+            FadesIn {
+                takes: Motion.arrive;
+                after: PageSizes.later;
+                x: parent.width - self.width + PageSizes.face-badge-ring * root.part;
+                y: self.x;
+                width: (PageSizes.face-badge + 2 * PageSizes.face-badge-ring) * root.part;
+                height: self.width;
+                border-radius: self.width / 2;
+                background: Colours.ground;
+                Rectangle {
+                    width: PageSizes.face-badge * root.part;
+                    height: self.width;
+                    border-radius: self.width / 2;
+                    background: Colours.white;
+                    Icon { shape: Icons.edit; size: PageSizes.face-badge-mark * root.part; line: Sizes.neon-mark-line; color: Colours.ink; }
+                }
+            }
+            press := Press { off: root.off; corner: parent.border-radius; done => { ProfilePage.change-picture(); } }
+        }
+        if root.on-picture: Crop {
+            width: root.face;
+            name: PictureEditor.photo.width > 0 ? @tr("Your picture") : @tr("Choose a picture");
+            initials: ProfilePage.initials;
+            part: root.part * (PageSizes.face / Sizes.face-column);
+            photo: PictureEditor.photo;
+            placed: PictureEditor.placed;
+            off: PictureEditor.busy;
+            moved(x, y) => { PictureEditor.moved(x, y); }
+            wheel(pixels, x, y) => { PictureEditor.wheel(pixels, x, y); }
+            wanted => { PictureEditor.choose(); }
+        }
+        if root.on-picture: Rectangle {
+            width: root.face + 2 * self.border-width;
+            height: self.width;
+            border-radius: self.width / 2;
+            border-width: PageSizes.face-placed * root.part;
+            border-color: Colours.white;
+        }
+    }
+
+    // The lines stand on each other from the foot up. Each takes its place little by little when what's under it changes.
+    lines := Rectangle {
+        x: root.from-left + root.face + PageSizes.header-gap * root.part;
+        y: 0;
+        width: parent.width - self.x - buttons.width - (PageSizes.header-gap + PageSizes.header-right) * root.part;
+        height: parent.height;
+        opacity: root.who;
+        visible: self.opacity > 0;
+        private property <length> about-seen: ProfilePage.about != "" ? about.height + PageSizes.about-around * root.part
+            : root.adds ? (PageSizes.adds + PageSizes.about-around) * root.part : 0px;
+        private property <length> about-tall: self.about-seen + about-says.height
+            + root.way * ((PageSizes.about-field + PageSizes.about-field-around) * root.part - self.about-seen);
+        private property <length> joined-y: root.foot - PageSizes.lines-foot * root.part - root.line;
+        private property <length> about-foot: ProfilePage.joined == "" ? self.joined-y + root.line : self.joined-y;
+        private property <length> about-y: self.about-foot - self.about-tall;
+        private property <length> code-y: self.about-y - root.line;
+        private property <length> name-y: self.code-y - PageSizes.name * root.part - name-says.height;
+
+        name-row := Rectangle {
+            x: 0;
+            y: parent.name-y;
+            height: PageSizes.name * root.part;
+            private property <length> gap: Space.tiny * root.part;
+            private property <length> after: (arrow.there ? arrow.width + self.gap : 0px) + (ProfilePage.is-live && !root.edits ? PageSizes.live-room * root.part : 0px);
+            private property <length> room: max(0px, self.width - self.after);
+            private property <length> field: min(self.width - (arrow.there ? arrow.width + self.gap : 0px) + root.out-by, PageSizes.name-field * root.part);
+            private property <length> ends: fits.wide + root.way * (self.field - root.out-by - fits.wide);
+            fits := FittedName { x: 0; y: 0; name: ProfilePage.name; style: Type.sized(Type.page-name, root.part); room: parent.room; }
+            // It's there until its field is.
+            LongName {
+                x: 0;
+                width: parent.room;
+                height: 100%;
+                text: ProfilePage.name;
+                style: Type.sized(Type.page-name, root.part);
+                whole-place: true;
+                alone: !root.edits;
+                visible: root.way < 1;
+                opacity: ProfilePage.new-name == ProfilePage.name ? 1 : 1 - root.way;
+                accessible-role: AccessibleRole.text;
+                accessible-label: ProfilePage.name;
+            }
+            if root.edits || root.way > 0: Rectangle {
+                x: -root.out-by;
+                width: parent.field;
+                height: PageSizes.name-field-tall * root.part;
+                opacity: root.way;
+                OverField {
+                    width: 100%;
+                    height: 100%;
+                    name: @tr("Name");
+                    text <=> ProfilePage.new-name;
+                    style: Type.sized(Type.page-name, root.part);
+                    end-space: PageSizes.name-letters * root.part;
+                    bad: ProfilePage.name-wrong != "";
+                    off: !root.edits || root.off || ProfilePage.saving;
+                    edited => { ProfilePage.edited(); }
+                    accepted => {
+                        if ProfilePage.can-save && !root.off {
+                            ProfilePage.save();
+                        }
+                    }
+                }
+                Letters {
+                    x: parent.width - self.width - PageSizes.letters-side * root.part;
+                    many: ProfilePage.name-letters;
+                    most: ProfilePage.most-name;
+                }
+            }
+            arrow := Rectangle {
+                private property <bool> there: ProfilePage.before.length > 0 && ProfilePage.whole;
+                x: parent.ends + parent.gap;
+                y: (parent.height - self.height) / 2 + PageSizes.name-lower * root.part;
+                visible: self.there;
+                width: PageSizes.name-arrow * root.part;
+                height: self.width;
+                border-radius: PageSizes.name-arrow-corner * root.part;
+                forward-focus: before-press;
+                accessible-role: button;
+                accessible-label: ProfilePage.mine ? @tr("Your previous names") : @tr("{}'s previous names", ProfilePage.name);
+                accessible-enabled: self.there && !root.off;
+                accessible-expandable: true;
+                accessible-expanded: names.is-open;
+                accessible-action-default => { before-press.act(); }
+                Body { border-radius: parent.border-radius; background: Colours.shade(Colours.clear-shades, before-press.pointed || names.is-open, before-press.pressed); }
+                Icon {
+                    shape: Icons.chevron-down;
+                    size: PageSizes.name-arrow-mark * root.part;
+                    color: before-press.pointed || names.is-open ? Colours.text : Colours.text-mid;
+                    transform-rotation: names.is-open ? 180deg : 0deg;
+                    animate transform-rotation { duration: Motion.arrive; }
+                }
+                before-press := Press {
+                    off: root.off || !arrow.there;
+                    corner: parent.border-radius;
+                    done => { names.open(); }
+                }
+            }
+            if ProfilePage.is-live && !root.edits: PageLiveSign {
+                x: parent.ends + parent.after - PageSizes.live-room * root.part + parent.gap;
+                y: PageSizes.name-lower * root.part;
+                height: parent.height;
+                clicked => { ProfilePage.goes-live(); }
+            }
+            // As wide as the names that open under it.
+            Rectangle {
+                x: 0;
+                width: PageSizes.names * root.part;
+                names := Popover {
+                    private property <length> row-tall: (root.edits ? PageSizes.names-row-edits : PageSizes.names-row) * root.part;
+                    name: @tr("Previous names");
+                    wide: PageSizes.names * root.part;
+                    tall: PageSizes.names-over * root.part + root.line + ProfilePage.before.length * self.row-tall + PageSizes.names-foot * root.part;
+                    corner: PageSizes.names-corner * root.part;
+                    opens-at: OpensAt.below;
+                    free: true;
+                    VerticalLayout {
+                        width: PageSizes.names * root.part;
+                        alignment: start;
+                        padding-top: PageSizes.names-over * root.part;
+                        padding-left: PageSizes.names-side * root.part;
+                        padding-right: PageSizes.names-side * root.part;
+                        Words {
+                            height: root.line;
+                            text: @tr("Previous names");
+                            style: Type.sized(Type.small, root.part);
+                            color: Colours.text-muted;
+                            horizontal-alignment: left;
+                        }
+                        for before in ProfilePage.before: Rectangle {
+                            height: names.row-tall;
+                            LongName {
+                                x: 0;
+                                width: parent.width - (root.edits ? PageSizes.names-cross * root.part : 0px);
+                                text: before.name;
+                                style: Type.sized(Type.page-about, root.part);
+                                whole-place: true;
+                                accessible-role: AccessibleRole.text;
+                                accessible-label: before.name;
+                            }
+                            if root.edits: Dismiss {
+                                x: parent.width - self.width + Space.small * root.part;
+                                size: PageSizes.names-cross * root.part;
+                                round: true;
+                                name: @tr("Remove {}", before.name);
+                                clicked => {
+                                    names.close();
+                                    ProfilePage.asks-about = before.name;
+                                    ProfilePage.asks-to-hide += 1;
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        }
+        name-says := OverBannerSays {
+            x: -PageSizes.strip-side * root.part;
+            y: name-row.y + name-row.height;
+            width: parent.width;
+            text: root.edits ? ProfilePage.name-wrong : "";
+        }
+        code := PressedWords {
+            x: -PageSizes.words-side * root.part;
+            y: parent.code-y;
+            text: ProfilePage.tag;
+            name: ProfilePage.mine ? @tr("Copy your code {}", ProfilePage.tag) : @tr("Copy {}'s code {}", ProfilePage.name, ProfilePage.tag);
+            off: root.off;
+            clicked => {
+                hidden.text = ProfilePage.tag;
+                hidden.select-all();
+                hidden.copy();
+                ProfilePage.copied(ProfilePage.mine ? @tr("Copied your code {}", ProfilePage.tag) : @tr("Copied {}'s code {}", ProfilePage.name, ProfilePage.tag));
+            }
+        }
+        hidden := TextInput { visible: false; width: 0px; height: 0px; }
+
+        about := Text {
+            x: 0;
+            y: parent.about-y + PageSizes.about-over * root.part;
+            width: min(parent.width, PageSizes.about * root.part);
+            height: self.preferred-height;
+            visible: root.way < 1 && ProfilePage.about != "";
+            opacity: ProfilePage.new-about == ProfilePage.about ? 1 : 1 - root.way;
+            text: ProfilePage.about;
+            wrap: word-wrap;
+            private property <TextStyle> style: Type.sized(Type.page-about, root.part);
+            font-family: self.style.family;
+            font-size: self.style.size;
+            font-weight: self.style.weight;
+            line-height-factor: Type.page-about-line;
+            color: Colours.page-text;
+            accessible-role: AccessibleRole.text;
+        }
+        if root.adds && root.way < 1: AddsLine {
+            x: 0;
+            y: lines.about-y + PageSizes.about-over * root.part;
+            opacity: 1 - root.way;
+            off: root.edits || root.off;
+            clicked => {
+                root.about-now = true;
+                ProfilePage.edit();
+            }
+        }
+        if root.edits || root.way > 0: Rectangle {
+            x: -root.out-by;
+            y: lines.about-y + PageSizes.about-field-over * root.part;
+            width: min(lines.width + root.out-by, PageSizes.about-field-wide * root.part);
+            height: PageSizes.about-field * root.part;
+            opacity: root.way;
+            about-field := OverField {
+                width: 100%;
+                height: 100%;
+                name: @tr("About");
+                text <=> ProfilePage.new-about;
+                empty-text: @tr("A line about you");
+                style: Type.sized(Type.page-about, root.part);
+                long: true;
+                top: PageSizes.about-field-in * root.part;
+                end-space: PageSizes.about-letters * root.part;
+                bad: ProfilePage.about-wrong != "";
+                off: !root.edits || root.off || ProfilePage.saving;
+                edited => { ProfilePage.edited(); }
+            }
+            Letters {
+                x: parent.width - self.width - PageSizes.about-letters-side * root.part;
+                y: parent.height - self.height - Space.small * root.part;
+                many: ProfilePage.about-letters;
+                most: ProfilePage.most-about;
+            }
+            init => {
+                if root.about-now {
+                    root.about-now = false;
+                    about-field.go-on();
+                }
+            }
+        }
+        about-says := OverBannerSays {
+            x: -PageSizes.strip-side * root.part;
+            y: parent.about-foot - self.height;
+            width: parent.width;
+            text: root.edits ? ProfilePage.about-wrong : "";
+        }
+        Words {
+            x: 0;
+            y: parent.joined-y;
+            height: root.line;
+            visible: ProfilePage.joined != "";
+            text: @tr("Joined {}", ProfilePage.joined);
+            style: Type.sized(Type.small, root.part);
+            color: Colours.page-quiet;
+            accessible-role: AccessibleRole.text;
+            accessible-label: self.text;
+        }
+    }
+
+    buttons := Rectangle {
+        private property <bool> there: ProfilePage.mine && ProfilePage.whole;
+        x: parent.width - self.width - PageSizes.header-right * root.part;
+        y: root.foot - self.height;
+        width: !self.there ? 0px : root.edits ? both.preferred-width : pen.width;
+        height: Sizes.button * root.part;
+        opacity: root.rest;
+        visible: self.opacity > 0 && self.there;
+        Fades {
+            on: !root.edits;
+            pen := OverBanner {
+                x: parent.width - self.width;
+                y: parent.height - self.height;
+                name: @tr("Edit profile");
+                icon: Icons.edit;
+                off: root.edits;
+                clicked => { ProfilePage.edit(); }
+            }
+        }
+        Fades {
+            on: root.edits;
+            takes: Motion.arrive;
+            after: PageSizes.later;
+            both := HorizontalLayout {
+                x: parent.width - self.width;
+                width: self.preferred-width;
+                spacing: Space.snug * root.part;
+                Rectangle {
+                    width: cancel.preferred-width;
+                    border-radius: self.height / 2;
+                    border-width: Sizes.line;
+                    border-color: Colours.page-glass-line;
+                    background: Colours.page-glass;
+                    cancel := Button {
+                        text: @tr("Cancel");
+                        kind: ButtonKind.clear;
+                        off: !root.edits || root.off || ProfilePage.saving;
+                        clicked => { ProfilePage.cancel(); }
+                    }
+                }
+                Button {
+                    text: @tr("Save");
+                    doing: @tr("Saving");
+                    busy: ProfilePage.saving;
+                    kind: ButtonKind.main;
+                    off: !root.edits || root.off || !ProfilePage.can-save || ProfilePage.saving;
+                    clicked => { ProfilePage.save(); }
+                }
+            }
+        }
+    }
+
+    if ProfilePage.admin && !root.edits: FadesIn {
+        x: parent.width - self.width - PageSizes.header-side * root.part;
+        y: PageSizes.header-over * root.part;
+        width: badge.width;
+        height: badge.height;
+        badge := AdminLight { }
+    }
+    if root.edits: FadesIn {
+        takes: Motion.arrive;
+        after: PageSizes.later;
+        x: parent.width - self.width - PageSizes.header-side * root.part;
+        y: PageSizes.header-over * root.part;
+        width: PageSizes.pen * root.part;
+        height: self.width;
+        OverBanner {
+            opacity: root.rest;
+            visible: self.opacity > 0;
+            name: @tr("Change your banner");
+            icon: Icons.picture;
+            off: root.off || root.on-banner || ProfilePage.saving;
+            clicked => { ProfilePage.change-banner(); }
+        }
+    }
+}

@@ -1,4 +1,5 @@
 // The people of the room, on the left: who is live, everyone else, and me with my controls. Folded, only their faces.
+import { ProfilePage } from "../profile-page/state.slint";
 import { App, Body, Button, ButtonKind, Colours, Count, Entry, Hint, HintAt, Icon, Icons, Initials, LongName, Keyboard, Label, LiveSign, Motion, MyMenu, OpensAt, Popover, Press, Pressed, Scene, Scrolls, Sizes, Slider, Space, TitleMenu, Toggle, Type, UnderLight, Words, TextStyle } from "@design";
 import { InvitePanel } from "../invites.slint";
 import { CameraControl } from "../camera.slint";
@@ -177,10 +178,9 @@ export component PersonMenu inherits Rectangle {
                 pop.close();
                 Watching.pick(PersonAt.person.code + " screen");
             }
-            // Its card comes once this has gone.
             view => {
-                Cards.wanted = PersonAt.person.code;
                 pop.close();
+                ProfilePage.opens(PersonAt.person.code);
             }
             measured(height) => { root.tall = height; }
         }
@@ -366,6 +366,7 @@ component Me inherits Rectangle {
             person-initials: Watching.me.initials;
             person-code: Watching.me.tag;
             person-picture: Watching.me.picture;
+            profile => { ProfilePage.opens(Watching.me.code); }
             settings => { root.my-settings(); }
             sign-out => { root.sign-out(); }
         }

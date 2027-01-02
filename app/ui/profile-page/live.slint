@@ -1,0 +1,210 @@
+// LIVE after someone's name, and the small card that grows from it: what's live, in which room, and who's there.
+import { PageLive, ProfilePage } from "state.slint";
+import { PageFace, PageTile } from "parts.slint";
+import { App, Colours, Icon, Icons, Keyboard, LiveSign, LongName, Motion, PageSizes, Press, Sizes, Space, Type, Words } from "@design";
+
+component Shown inherits Rectangle {
+    in property <PageLive> live;
+    in property <bool> lit;
+    private property <float> part: App.part;
+    private property <length> cover-tall: PageSizes.live-cover * root.part;
+    border-radius: PageSizes.live-corner * root.part;
+    background: Colours.raised;
+    drop-shadow-color: Colours.page-shadow;
+    drop-shadow-blur: PageSizes.live-shadow * root.part;
+    drop-shadow-offset-y: PageSizes.live-shadow-down * root.part;
+    Rectangle {
+        border-radius: root.border-radius;
+        background: Colours.raised;
+        clip: true;
+        for stream[index] in root.live.streams: Rectangle {
+            x: index * self.width;
+            y: 0;
+            width: parent.width / max(1, root.live.streams.length);
+            height: root.cover-tall;
+            background: Colours.page-field;
+            if stream.still.width > 0: Image { width: 100%; height: 100%; source: stream.still; image-fit: cover; }
+            // Until there's something of it, who it is.
+            if stream.still.width == 0: PageFace {
+                width: PageSizes.live-face * root.part;
+                initials: ProfilePage.initials;
+                picture: ProfilePage.picture;
+                style: Type.page-face-live;
+            }
+            Rectangle { background: root.lit ? Colours.veil-line : Colours.none; animate background { duration: PageSizes.lifts; } }
+            Rectangle {
+                y: parent.height * 0.4;
+                height: parent.height - self.y;
+                background: @linear-gradient(180deg, Colours.page-cover.with-alpha(0) 0%, Colours.page-cover 100%);
+            }
+            kind := Icon {
+                x: PageSizes.live-side * root.part;
+                y: root.cover-tall - self.height - PageSizes.live-foot * root.part;
+                shape: stream.camera ? Icons.camera : Icons.share-screen;
+                size: PageSizes.live-icon * root.part;
+            }
+            Words {
+                x: kind.x + kind.width + Space.small * root.part;
+                y: kind.y + (kind.height - self.height) / 2;
+                text: stream.camera ? @tr("Camera") : @tr("Screen");
+                style: Type.sized(Type.role-light, root.part);
+            }
+            Words {
+                x: parent.width - self.width - PageSizes.live-side * root.part;
+                y: kind.y + (kind.height - self.height) / 2;
+                // Beside each other there's only room for what they are.
+                visible: root.live.streams.length < 2;
+                text: stream.time;
+                style: Type.sized(Type.role-light, root.part);
+            }
+        }
+        foot := Rectangle {
+            y: root.cover-tall;
+            height: parent.height - self.y;
+            background: root.lit ? Colours.high : Colours.high.with-alpha(0);
+            animate background { duration: Motion.touch; }
+            tile := PageTile {
+                x: PageSizes.live-side * root.part;
+                letters: root.live.letters;
+                picture: root.live.picture;
+            }
+            LongName {
+                x: tile.x + tile.width + PageSizes.face-beside * root.part;
+                y: (parent.height - self.height - many.height) / 2;
+                width: faces.x - self.x - Space.small * root.part;
+                text: root.live.name;
+                style: Type.sized(Type.menu, root.part);
+            }
+            many := Words {
+                x: tile.x + tile.width + PageSizes.face-beside * root.part;
+                y: parent.height / 2 + Space.hair * root.part;
+                text: root.live.people == 1 ? @tr("1 person") : @tr("{} people", root.live.people);
+                style: Type.sized(Type.small, root.part);
+                color: Colours.page-quiet;
+            }
+            faces := HorizontalLayout {
+                x: arrow.x - self.width - Space.small * root.part;
+                y: (parent.height - self.height) / 2;
+                width: self.preferred-width;
+                height: PageSizes.live-who * root.part;
+                spacing: -PageSizes.live-over * root.part;
+                for one in root.live.faces: PageFace {
+                    width: PageSizes.live-who * root.part;
+                    initials: one.initials;
+                    picture: one.picture;
+                    Rectangle {
+                        x: -Sizes.ring;
+                        y: -Sizes.ring;
+                        width: parent.width + 2 * Sizes.ring;
+                        height: self.width;
+                        border-radius: self.width / 2;
+                        border-width: Sizes.ring;
+                        border-color: root.lit ? Colours.high : Colours.raised;
+                        animate border-color { duration: Motion.touch; }
+                    }
+                }
+                if root.live.people > root.live.faces.length: Rectangle {
+                    width: more.preferred-width + (PageSizes.live-over + Space.tiny) * root.part;
+                    more := Words {
+                        x: parent.width - self.width;
+                        text: "+" + (root.live.people - root.live.faces.length);
+                        style: Type.sized(Type.role-light, root.part);
+                        color: Colours.page-quiet;
+                    }
+                }
+            }
+            arrow := Icon {
+                x: parent.width - self.width - Space.snug * root.part;
+                shape: Icons.chevron-right;
+                size: PageSizes.live-icon * root.part;
+                color: Colours.page-quiet;
+            }
+        }
+    }
+    Rectangle { border-radius: root.border-radius; border-width: Sizes.line; border-color: Colours.float-line; }
+}
+
+export component PageLiveSign inherits Rectangle {
+    callback clicked();
+    private property <float> part: App.part;
+    private property <length> past: PageSizes.live-past * root.part;
+    private property <bool> near: press.pointed || press.ringed || (root.open && over.has-hover);
+    private property <bool> open;
+    width: sign.width - root.past;
+    accessible-role: button;
+    accessible-label: ProfilePage.live.time == "" ? @tr("Live in {}. Go there", ProfilePage.live.name) : @tr("Live in {}, for {}. Go there", ProfilePage.live.name, ProfilePage.live.time);
+    accessible-action-default => { press.act(); }
+    forward-focus: press;
+
+    Timer {
+        interval: root.near ? (press.ringed ? Motion.press : PageSizes.live-opens) : PageSizes.live-closes;
+        running: root.near != root.open;
+        triggered => { root.open = root.near; }
+    }
+    sign := LiveSign {
+        x: Math.round(-root.past / 1phx) * 1phx;
+        y: Math.round((parent.height - self.height) / 2 / 1phx) * 1phx;
+        strikes: ProfilePage.whole;
+        takes: Motion.strikes-here;
+        size: PageSizes.live-sign;
+    }
+    // It lights up a little: the same sign once more over itself.
+    LiveSign {
+        x: sign.x;
+        y: sign.y;
+        size: PageSizes.live-sign;
+        opacity: root.near || root.open ? PageSizes.live-lit : 0;
+        animate opacity { duration: Motion.touch; }
+    }
+    press := Press {
+        corner: PageSizes.live-sign-corner * root.part;
+        done => {
+            root.open = false;
+            root.clicked();
+        }
+    }
+    card := Rectangle {
+        private property <float> shown: root.open ? 1 : 0;
+        animate shown { duration: root.open ? Motion.glide : Motion.leave; easing: root.open ? PageSizes.live-way : ease; }
+        private property <float> least: root.open ? PageSizes.live-from : PageSizes.live-to;
+        // Its tip is under the middle of the sign's frame, which isn't this button's.
+        x: sign.x + sign.width / 2 - PageSizes.live-middle * root.part;
+        y: root.height - PageSizes.live-under * root.part;
+        width: PageSizes.live * root.part;
+        height: PageSizes.live-tall * root.part;
+        opacity: min(1, self.shown);
+        visible: self.shown > 0;
+        over := TouchArea {
+            // The way from the sign to the card is over the card too.
+            y: -PageSizes.live-away * root.part;
+            height: parent.height - self.y;
+            enabled: root.open;
+            clicked => {
+                root.open = false;
+                root.clicked();
+            }
+            pointer-event(event) => {
+                if event.kind == PointerEventKind.down {
+                    Keyboard.in-use = false;
+                }
+            }
+            Rectangle {
+                y: PageSizes.live-away * root.part;
+                height: card.height;
+                transform-origin: { x: PageSizes.live-middle * root.part, y: 0px };
+                transform-scale: card.least + (1 - card.least) * card.shown;
+                if card.visible: Shown { live: ProfilePage.live; lit: over.has-hover; }
+                Path {
+                    x: PageSizes.live-middle * root.part - self.width / 2;
+                    y: -self.height + Sizes.line;
+                    width: PageSizes.live-arrow * root.part;
+                    height: self.width / 2;
+                    viewbox-width: 18;
+                    viewbox-height: 9;
+                    commands: "M0 9L7.6 1.4Q9 0 10.4 1.4L18 9Z";
+                    fill: Colours.raised;
+                }
+            }
+        }
+    }
+}
