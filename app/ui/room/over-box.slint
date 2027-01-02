@@ -126,9 +126,9 @@ export component OverBox inherits Rectangle {
     private property <Entry> of-cameras: { id: "cameras", text: @tr("Camera"), icon: Icons.camera, note: MyCamera.used, opens: true };
     private property <Entry> of-people: { id: "invite", text: @tr("Invite people"), icon: Icons.invite, line: true };
     private property <[Entry]> few: Sharing.live && Sharing.has-sound
-        ? (root.may-invite ? [root.of-room, root.of-share, Sharing.of-sound, root.of-stop, root.of-camera, root.of-mics, root.of-cameras, root.of-people] : [root.of-room, root.of-share, Sharing.of-sound, root.of-stop, root.of-camera, root.of-mics, root.of-cameras])
+        ? (root.may-invite ? [root.of-room, root.of-share, Sharing.of-sound, Sharing.of-preview, root.of-stop, root.of-camera, root.of-mics, root.of-cameras, root.of-people] : [root.of-room, root.of-share, Sharing.of-sound, Sharing.of-preview, root.of-stop, root.of-camera, root.of-mics, root.of-cameras])
         : Sharing.live
-        ? (root.may-invite ? [root.of-room, root.of-share, root.of-stop, root.of-camera, root.of-mics, root.of-cameras, root.of-people] : [root.of-room, root.of-share, root.of-stop, root.of-camera, root.of-mics, root.of-cameras])
+        ? (root.may-invite ? [root.of-room, root.of-share, Sharing.of-preview, root.of-stop, root.of-camera, root.of-mics, root.of-cameras, root.of-people] : [root.of-room, root.of-share, Sharing.of-preview, root.of-stop, root.of-camera, root.of-mics, root.of-cameras])
         : (root.may-invite ? [root.of-room, root.of-share, root.of-camera, root.of-mics, root.of-cameras, root.of-people] : [root.of-room, root.of-share, root.of-camera, root.of-mics, root.of-cameras]);
     private property <[Entry]> rest: root.may-invite ? [root.of-mics, root.of-cameras, root.of-people] : [root.of-mics, root.of-cameras];
 
@@ -226,8 +226,12 @@ export component OverBox inherits Rectangle {
                 gap: RoomSizes.over-menu-gap * root.part;
                 wide: RoomSizes.over-menu * root.part;
                 entries: root.level == 0 ? root.few : root.rest;
+                turned: Sharing.preview;
+                turned-says: Sharing.preview-says;
                 chosen(id) => {
-                    if id == "hear" {
+                    if id == "preview" {
+                        Sharing.turn-preview();
+                    } else if id == "hear" {
                         Voice.silence(!Voice.silent);
                     } else if id == "share" {
                         Sharing.choose();
@@ -247,7 +251,7 @@ export component OverBox inherits Rectangle {
                 }
             }
             mics := MicMenu { opens-at: OpensAt.above; gap: RoomSizes.over-menu-gap * root.part; }
-            cameras := CameraMenu { opens-at: OpensAt.above; gap: RoomSizes.over-menu-gap * root.part; chosen(id) => { MyCamera.choose-camera(id); } }
+            cameras := CameraMenu { opens-at: OpensAt.above; gap: RoomSizes.over-menu-gap * root.part; picked(id) => { MyCamera.choose-camera(id); } }
         }
         exit := RoundButton {
             x: root.width - root.end - self.width;

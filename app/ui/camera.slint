@@ -35,7 +35,8 @@ export global MyCamera {
     }
 }
 
-// The cameras there are, for a press or the keyboard. What choosing one does is its own place's.
+// The cameras there are, for a press or the keyboard. What choosing one does is its own place's. Under them, whether Home
+// shows small pictures of it.
 export component CameraMenu inherits PopMenu {
     // It was asked for here, and not on another one of these.
     private property <bool> asked;
@@ -52,6 +53,16 @@ export component CameraMenu inherits PopMenu {
     }
     name: @tr("Cameras");
     entries: MyCamera.cameras;
+    turned: Sharing.preview;
+    turned-says: Sharing.preview-says;
+    callback picked(id: string);
+    chosen(id) => {
+        if id == "preview" {
+            Sharing.turn-preview();
+        } else {
+            root.picked(id);
+        }
+    }
 }
 
 // Beside Share, where nobody shares yet: one whole button. Its arrow is only a sign of the cameras under it, which are
@@ -111,11 +122,19 @@ export component CameraList inherits Rectangle {
         entries: MyCamera.cameras;
         listed: MyCamera.listed;
         look => { MyCamera.look(); }
-        chosen(id) => { MyCamera.start-with(id); }
+        turned: Sharing.preview;
+        turned-says: Sharing.preview-says;
+        chosen(id) => {
+            if id == "preview" {
+                Sharing.turn-preview();
+            } else {
+                MyCamera.start-with(id);
+            }
+        }
     }
     menu := CameraMenu {
         gap: root.gap;
-        chosen(id) => { MyCamera.start-with(id); }
+        picked(id) => { MyCamera.start-with(id); }
     }
 }
 
@@ -132,5 +151,5 @@ export component CameraControl inherits RoundButton {
     clicked => { MyCamera.press-camera(); }
     right => { menu.ask(); }
     // Choosing one here never turns it on.
-    menu := CameraMenu { chosen(id) => { MyCamera.choose-camera(id); } }
+    menu := CameraMenu { picked(id) => { MyCamera.choose-camera(id); } }
 }

@@ -4,6 +4,7 @@ import { Colours, Motion, Sizes, Space, Type } from "tokens.slint";
 import { Initials } from "faces.slint";
 import { Panel } from "floating.slint";
 import { Floating } from "floating-state.slint";
+import { Hint, HintAt } from "hint.slint";
 import { Icon } from "icon.slint";
 import { Icons, Shape } from "icons.slint";
 import { LongName } from "long-name.slint";
@@ -14,7 +15,8 @@ import { ToggleShape } from "switches.slint";
 import { Words } from "words.slint";
 
 // action: does something. option: one of a few, with a check on the chosen one. toggle: on or off, and the menu stays.
-// A slider is the menu's only one: its value is the menu's, or it would be made again at each move.
+// A slider is the menu's only one: its value is the menu's, or it would be made again at each move. So is a toggle that
+// `turns`: whether it's on is the menu's `turned`, and what it does, beside it under the mouse, is `turned-says`.
 export enum EntryKind { action, option, toggle, slider }
 
 // One row of a menu.
@@ -33,6 +35,7 @@ export struct Entry {
     // Under the text, on what a toggle does.
     under: string,
     on: bool,
+    turns: bool,
     // Red: it takes something away.
     bad: bool,
     off: bool,
@@ -54,6 +57,9 @@ component Row inherits Rectangle {
     in property <int> index;
     in property <bool> at;
     in property <float> level;
+    in property <bool> turned;
+    in property <string> turned-says;
+    private property <bool> is-on: root.entry.turns ? root.turned : root.entry.on;
     callback asks-level(level: float);
     // Where it is among the rows, for the highlight to go there.
     in property <length> rows-top;
@@ -87,13 +93,13 @@ component Row inherits Rectangle {
 
     accessible-role: list-item;
     accessible-label: root.entry.text;
-    accessible-description: root.entry.under != "" ? root.entry.under : root.entry.value != "" ? root.entry.value : root.entry.note;
+    accessible-description: root.entry.turns ? root.turned-says : root.entry.under != "" ? root.entry.under : root.entry.value != "" ? root.entry.value : root.entry.note;
     accessible-enabled: !root.entry.off;
     accessible-item-index: root.index;
     accessible-item-selectable: root.entry.kind == EntryKind.option;
     accessible-item-selected: root.entry.kind == EntryKind.option && root.entry.on;
     accessible-checkable: root.entry.kind == EntryKind.toggle;
-    accessible-checked: root.entry.kind == EntryKind.toggle && root.entry.on;
+    accessible-checked: root.entry.kind == EntryKind.toggle && root.is-on;
     accessible-action-default => { root.used(); }
 
     if root.has-mark: Icon {
@@ -159,10 +165,13 @@ component Row inherits Rectangle {
         part: App.part;
         x: parent.width - self.width - Space.normal * App.part;
         opacity: root.entry.off ? Sizes.off : 1;
-        on: root.entry.on;
+        on: root.is-on;
         pointed: touch.has-hover;
         pressed: touch.pressed;
     }
+
+    // Clear of the menu's edge.
+    if root.entry.turns: Hint { x: -Space.small * App.part; width: root.width - 2 * self.x; name: root.turned-says; at: HintAt.right; near: touch.has-hover || (root.at && Keyboard.in-use); }
 
     touch := TouchArea {
         enabled: !root.entry.off;
@@ -207,6 +216,8 @@ component Rows inherits VerticalLayout {
     in property <image> person-picture;
     in property <int> at;
     in property <float> level;
+    in property <bool> turned;
+    in property <string> turned-says;
     callback asks-level(level: float);
     callback measured(height: length);
     callback marked(y: length, height: length);
@@ -261,6 +272,8 @@ component Rows inherits VerticalLayout {
             index: index;
             at: index == root.at;
             level: root.level;
+            turned: root.turned;
+            turned-says: root.turned-says;
             asks-level(level) => { root.asks-level(level); }
             rows-top: root.absolute-position.y;
             marked(y, height) => { root.marked(y, height); }
@@ -288,6 +301,9 @@ export component PopMenu inherits Rectangle {
     // For the slider: what it says, from 0 to 1, and what it should become.
     in property <float> level;
     callback asks-level(level: float);
+    // For the toggle that turns.
+    in property <bool> turned;
+    in property <string> turned-says;
 
     // The row the keyboard or the mouse is on. None when the mouse opened it.
     private property <int> at: -1;
@@ -402,6 +418,8 @@ export component PopMenu inherits Rectangle {
             person-picture: root.person-picture;
             at: root.at;
             level: root.level;
+            turned: root.turned;
+            turned-says: root.turned-says;
             asks-level(level) => { root.asks-level(level); }
             measured(height) => { root.tall = height; }
             marked(y, height) => {
@@ -428,6 +446,9 @@ export component HoverMenu inherits Rectangle {
     in property <bool> off;
     // Goes up each time the rows that were asked for are here.
     in property <int> listed;
+    // For the toggle that turns.
+    in property <bool> turned;
+    in property <string> turned-says;
     out property <bool> is-open;
     // Asks for the rows.
     callback look();
@@ -534,6 +555,8 @@ export component HoverMenu inherits Rectangle {
                 height: self.preferred-height;
                 entries: root.entries;
                 at: root.at;
+                turned: root.turned;
+                turned-says: root.turned-says;
                 measured(height) => { root.tall = height; }
                 marked(y, height) => {
                     root.mark-y = y;
@@ -543,8 +566,11 @@ export component HoverMenu inherits Rectangle {
                 pressing(on) => { root.pressed = on; }
                 used(index) => {
                     if root.is-open && !root.entries[index].off {
-                        root.close();
-                        root.chosen(root.entries[index].id);
+                        let entry = root.entries[index];
+                        if entry.kind != EntryKind.toggle {
+                            root.close();
+                        }
+                        root.chosen(entry.id);
                     }
                 }
             }

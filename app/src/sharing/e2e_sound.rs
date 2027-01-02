@@ -518,8 +518,8 @@ fn the_keyboard_goes_into_the_page_and_back_to_its_button() {
     let there = There::new().sounds();
     there.picks(3, "Screens");
     let says = || Sharing::get(&there.window).get_sound_says();
-    // From what to share: the cards, quality, frame rate, mode, the speaker, and who goes.
-    (0..6).for_each(|_| there.key(Pressed::Tab));
+    // From what to share: Home's preview, the cards, quality, frame rate, mode, the speaker, and who goes.
+    (0..7).for_each(|_| there.key(Pressed::Tab));
     there.key(Pressed::Space);
     there.hears(many(20));
     assert!(there.says("Search apps"), "its button opened it");

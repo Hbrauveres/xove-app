@@ -5,7 +5,10 @@ use super::*;
 use crate::{
     App, Gate, GateStep, HomeAsk, HomeEvent, MarkMood, Member, Place, Showing, Strike, TypingLights,
 };
-use slint::{platform::WindowEvent, winit_030::winit::platform::windows::EventLoopBuilderExtWindows};
+use slint::{
+    Rgba8Pixel, SharedPixelBuffer, platform::WindowEvent,
+    winit_030::winit::platform::windows::EventLoopBuilderExtWindows,
+};
 use std::{cell::Cell, time::Instant};
 
 const LONG: &str = "Maximiliana Aparecida dos Santos";
@@ -219,6 +222,30 @@ fn staged() -> Staged {
     }
 }
 
+/// A window full of words, as small as a stream's picture is: its lines can be told, and so can that they're gone.
+fn a_page(number: usize) -> SharedPixelBuffer<Rgba8Pixel> {
+    let mut page = SharedPixelBuffer::<Rgba8Pixel>::new(640, 360);
+    let [paper, side, ink, title] = [
+        [[24, 30, 44], [38, 52, 84], [176, 190, 214], [255, 196, 92]],
+        [[238, 234, 224], [126, 158, 132], [62, 60, 66], [196, 72, 58]],
+    ][number % 2];
+    for (at, point) in page.make_mut_slice().iter_mut().enumerate() {
+        let (x, y) = (at % 640, at / 640);
+        let (line, inside) = (y / 15, y % 15);
+        let long = 260 + (line * 97 + number * 41) % 190;
+        let word = (x * 7 / 5 + line * 29) % 47 > 6 && (x + line) % 7 > 1;
+        let [red, green, blue] = match x {
+            0..150 if y / 30 % 3 == 1 && inside < 9 && (24..110).contains(&x) => ink,
+            0..150 => side,
+            170.. if y < 46 && (16..36).contains(&y) && x < 420 => title,
+            170.. if y > 60 && (4..11).contains(&inside) && x < 170 + long && word => ink,
+            _ => paper,
+        };
+        *point = Rgba8Pixel::new(red, green, blue, 255);
+    }
+    page
+}
+
 /// How even these frames were. On a screen of 144 a second there's one each 7 ms, and one that takes 14 is a frame lost.
 pub(crate) fn say(what: &str, made: &[(Instant, Duration)]) {
     let millis = |of: Duration| of.as_secs_f64() * 1e3;
@@ -400,6 +427,7 @@ fn pictures_of_rooms() {
                 "one",
                 "three",
                 "no-stills",
+                "colours",
                 "earlier",
                 "earlier-end",
                 "earlier-asks",
@@ -495,6 +523,23 @@ fn pictures_of_rooms() {
                         });
                         room.streams = ModelRc::new(VecModel::from_iter(bare));
                     }
+                }
+                // Small pictures of what's on a screen. Off, the first one is only its colours.
+                if ["home", "colours"].contains(&name) {
+                    let streams = shown[0].streams.iter().enumerate().map(|(number, one)| {
+                        let page = a_page(number);
+                        let still = if name == "colours" && number == 0 {
+                            let of = xove_core::look::Cover::of(page.as_bytes(), 640, 360).unwrap();
+                            crate::stills::soft(&of)
+                        } else {
+                            page
+                        };
+                        RoomStream {
+                            still: Image::from_rgba8(still),
+                            ..one
+                        }
+                    });
+                    shown[0].streams = ModelRc::new(VecModel::from_iter(streams));
                 }
                 if ["many", "between", "end"].contains(&name) {
                     shown.extend(

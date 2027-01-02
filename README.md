@@ -73,6 +73,11 @@ Someone new asks to join, with a message or none, and waits for an admin's answe
 
 Someone new can put an invite in their request for access. After their profile, the room it was for opens by itself.
 
+**The pictures of streams on Home** (`core/src/stills.rs`, `app/src/stills.rs`) are asked for only while Home is on the screen, each stream's at its own moment, and asking is what makes whoever shares send them. Closed, hidden or in the taskbar, the API is told, and they're forgotten. They're only ever in memory. A stream without one shows its cover, read from outside when its room's `version` changes, at most once every 5 seconds.
+
+- **Whoever shares makes them** (`app/src/sharing/sharer.rs`, `still.rs`): from the picture that's being sent, made small on the graphics card, and only after the API says that someone looks. It never starts a share nor a look at the screen. At most 640 px and 200 KB.
+- **"Home preview" off** (`app/src/sharing/preview.rs`), none is made. The API is told with each stream, also when it's registered again because the API started again, which would otherwise show it.
+
 Choosing a room shows its page without going in; "Join room" there does. Home, or another room, shows over the room I'm in, and doesn't leave it.
 
 **A room from outside** is read from the API (`core/src/look.rs`) when it opens, and again when its `version` changes: who is there, who is live, how many wait, and each stream's cover. A cover is 32 × 18 colours, and the PC that shares makes it (`app/src/sharing/sharer.rs`), so nobody outside gets a stream. `app/src/room/outside.rs` turns that into the same room page.

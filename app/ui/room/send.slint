@@ -28,18 +28,28 @@ export component SendControl inherits RoundButton {
         entries: Sharing.live && Sharing.has-sound ? [
             { id: "share", text: @tr("Change source"), icon: Icons.share-screen },
             Sharing.of-sound,
+            Sharing.of-preview,
             { id: "stop", text: @tr("Stop sharing"), icon: Icons.stop },
             { id: "camera", text: MyCamera.name, icon: Icons.camera, off: MyCamera.off },
         ] : Sharing.live ? [
             { id: "share", text: @tr("Change source"), icon: Icons.share-screen },
+            Sharing.of-preview,
             { id: "stop", text: @tr("Stop sharing"), icon: Icons.stop },
+            { id: "camera", text: MyCamera.name, icon: Icons.camera, off: MyCamera.off },
+        ] : MyCamera.live ? [
+            { id: "share", text: @tr("Share my screen"), icon: Icons.share-screen, off: Sharing.off },
+            Sharing.of-preview,
             { id: "camera", text: MyCamera.name, icon: Icons.camera, off: MyCamera.off },
         ] : [
             { id: "share", text: @tr("Share my screen"), icon: Icons.share-screen, off: Sharing.off },
             { id: "camera", text: MyCamera.name, icon: Icons.camera, off: MyCamera.off },
         ];
+        turned: Sharing.preview;
+        turned-says: Sharing.preview-says;
         chosen(id) => {
-            if id == "camera" {
+            if id == "preview" {
+                Sharing.turn-preview();
+            } else if id == "camera" {
                 MyCamera.press-camera();
             } else if id == "stop" {
                 Sharing.stop();

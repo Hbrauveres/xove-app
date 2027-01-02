@@ -78,6 +78,15 @@ fn icon(number: u32) -> Image {
 
 const HERE: [&str; 5] = ["BIA", "LEO", "RAFA", "DAVI", "GIL"];
 
+/// The mouse rests on it.
+fn points_at(window: &AppWindow, name: &str) {
+    let one = super::tests::there(window, name).expect(name);
+    let (at, size) = (one.absolute_position(), one.size());
+    let position = slint::LogicalPosition::new(at.x + size.width / 2.0, at.y + size.height / 2.0);
+    let moved = slint::platform::WindowEvent::PointerMoved { position };
+    window.window().dispatch_event(moved);
+}
+
 /// The room now, with some of them watching what I share.
 fn now(streams: &str) -> Now {
     let mut now = crate::room::tests::now(streams, &HERE);
@@ -230,6 +239,10 @@ fn pictures_of_the_picker() {
                 "its-sound",
                 "its-sound-off",
                 "window-sound",
+                "preview-on",
+                "preview-off",
+                "preview-menu",
+                "preview-menu-off",
             ] {
                 if !only.is_empty() && !only.split(',').any(|one| one == name) {
                     continue;
@@ -244,6 +257,8 @@ fn pictures_of_the_picker() {
                     "its-sound",
                     "its-sound-off",
                     "window-sound",
+                    "preview-menu",
+                    "preview-menu-off",
                 ]
                 .contains(&name);
                 sharing.set_stand(if live {
@@ -264,6 +279,7 @@ fn pictures_of_the_picker() {
                 }
                 sharing.set_covered(name == "covered");
                 sharing.set_looked(true);
+                sharing.set_preview(!name.starts_with("preview") || !name.ends_with("off"));
                 let screen = ["screens", "quiet", "apps", "no-app"].contains(&name);
                 sharing.set_part(i32::from(screen));
                 sharing.set_chosen(if screen { "s0" } else { "w0" }.into());
@@ -286,7 +302,17 @@ fn pictures_of_the_picker() {
                     (768, 432),
                 ));
                 wait(500).await;
-                let open = screen || ["windows", "few", "many", "nothing", "change"].contains(&name);
+                let open = screen
+                    || [
+                        "windows",
+                        "few",
+                        "many",
+                        "nothing",
+                        "change",
+                        "preview-on",
+                        "preview-off",
+                    ]
+                    .contains(&name);
                 if open {
                     if live {
                         press(&window, "Your share, menu");
@@ -298,6 +324,14 @@ fn pictures_of_the_picker() {
                 }
                 sharing.set_ended(name == "ended");
                 wait(700).await;
+                if name.starts_with("preview-") {
+                    if !open {
+                        press(&window, "Your share, menu");
+                        wait(300).await;
+                    }
+                    points_at(&window, "Home preview");
+                    wait(900).await;
+                }
                 let its = name.contains("-sound");
                 if its {
                     sharing.set_apps_looked(true);
@@ -319,6 +353,10 @@ fn pictures_of_the_picker() {
                 let file = folder.join(format!("share-{name}-{size}.png"));
                 let (width, height) = (picture.width(), picture.height());
                 image::save_buffer(file, picture.as_bytes(), width, height, image::ColorType::Rgba8).unwrap();
+                if name.starts_with("preview-menu") {
+                    press(&window, "Your share, menu");
+                    wait(400).await;
+                }
                 if open || its || name == "ended" {
                     if name == "ended" {
                         press(&window, "Cancel");

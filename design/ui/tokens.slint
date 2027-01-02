@@ -381,6 +381,8 @@ export global Motion {
     // The cards of Home change place this slowly, so they can be followed, and are still a moment before anything else
     // happens on them.
     out property <duration> home-moves: 600ms;
+    // A picture of a stream there fades in over the one before it.
+    out property <duration> still-comes: 700ms;
     out property <easing> home-way: cubic-bezier(0.35, 0, 0.15, 1);
     out property <duration> home-settles: 680ms;
     // A neon sign comes on, and a code's boxes fill, one each.

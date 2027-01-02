@@ -3,7 +3,7 @@ use super::{
     CameraDoor, Say, follow,
     sharer::{Ask, Stand},
 };
-use crate::{AppWindow, Entry, EntryKind, MyCamera, SharingStand, place};
+use crate::{AppWindow, Entry, EntryKind, MyCamera, Sharing, SharingStand, place};
 use serde::{Deserialize, Serialize};
 use slint::{ComponentHandle, Global, ModelRc, VecModel, Weak};
 use std::{cell::Cell, fs, path::PathBuf, rc::Rc, sync::Arc};
@@ -89,6 +89,7 @@ impl Desk {
     where
         W: ComponentHandle + 'static,
         for<'a> MyCamera<'a>: Global<'a, W>,
+        for<'a> Sharing<'a>: Global<'a, W>,
     {
         let mine = MyCamera::get(window);
         let desk = self.clone();
@@ -143,6 +144,7 @@ impl Desk {
     where
         W: ComponentHandle + 'static,
         for<'a> MyCamera<'a>: Global<'a, W>,
+        for<'a> Sharing<'a>: Global<'a, W>,
     {
         let cameras = self.cameras.clone();
         let list = self.work.spawn_blocking(move || cameras.list());
@@ -160,6 +162,7 @@ impl Desk {
     where
         W: ComponentHandle,
         for<'a> MyCamera<'a>: Global<'a, W>,
+        for<'a> Sharing<'a>: Global<'a, W>,
     {
         let wanted = self.on.get().unwrap_or(CameraId(self.kept().camera));
         // As when it's turned on: the first one, when that one isn't there.
@@ -182,6 +185,10 @@ impl Desk {
             });
         }
         rows[0].title = "Camera".into();
+        // The same as my screen's, which has its words: one choice for both.
+        let mut preview = Sharing::get(window).get_of_preview();
+        preview.line = true;
+        rows.push(preview);
         let mine = MyCamera::get(window);
         mine.set_used(used.map(|one| one.name.as_str()).unwrap_or_default().into());
         mine.set_cameras(ModelRc::new(VecModel::from(rows)));
@@ -207,7 +214,6 @@ impl Desk {
 mod tests {
     use super::*;
     use crate::{
-        Sharing,
         room::tests::held,
         sharing::tests::{in_a_room, settle, there},
     };
@@ -355,6 +361,24 @@ mod tests {
         made.is(Stand::Not);
         assert!(there(&made.window, ON).is_some());
         assert_eq!(made.cameras.opened(), 0, "that's the other side's");
+    }
+
+    /// One choice for my camera and my screen, and no camera: choosing one is something else.
+    #[test]
+    fn its_menus_have_home_preview_which_turns_no_camera_on() {
+        let mut made = made();
+        let turned = Rc::new(Cell::new(0));
+        let count = turned.clone();
+        Sharing::get(&made.window).on_turn_preview(move || count.set(count.get() + 1));
+        made.menu();
+        made.click("Home preview");
+        assert_eq!((turned.get(), made.asked()), (1, None));
+        assert!(there(&made.window, "Home preview").is_some(), "the menu stays");
+        assert_eq!(made.checked(), ["Desk camera"]);
+        // As on the empty stage, where choosing one turns it on.
+        MyCamera::get(&made.window).invoke_choose_camera("preview".into());
+        MyCamera::get(&made.window).invoke_start_with("preview".into());
+        assert_eq!(made.asked(), None);
     }
 
     #[test]

@@ -210,6 +210,7 @@ with_the_window_alive! {
     what_cannot_be_undone_asks_first_and_a_no_is_always_said in room_settings::tests;
     all_of_it_goes_to_the_api_and_back in room::chat::tests;
     an_admin_acts_on_a_whole_room_and_a_no_is_said in admin::tests;
+    home_asks_for_its_pictures_only_while_its_seen in stills::tests;
     what_i_may_do_goes_by_both_roles in moderate::tests;
     what_is_left_counts_down_by_itself in moderate::tests;
     a_time_out_and_a_ban_say_what_was_chosen in moderate::tests;

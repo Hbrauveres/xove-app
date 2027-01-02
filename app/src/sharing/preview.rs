@@ -1,12 +1,9 @@
 //! Whether Home shows small pictures of what I share, or only its colours: one choice for my screen and my camera, which
 //! stays as it was left.
-use crate::{AppWindow, MyCamera, OverWindow, Sharing, place};
-use slint::{ComponentHandle, Global, Model};
+use crate::{Sharing, place};
+use slint::{ComponentHandle, Global};
 use std::{fs, path::PathBuf, rc::Rc};
 use tokio::sync::watch;
-
-/// Its row in the menus.
-pub const ID: &str = "preview";
 
 pub struct Preview {
     on: watch::Sender<bool>,
@@ -27,12 +24,8 @@ impl Preview {
         self.on.subscribe()
     }
 
-    pub fn is_on(&self) -> bool {
-        *self.on.borrow()
-    }
-
     fn turn(&self) {
-        let on = !self.is_on();
+        let on = !*self.on.borrow();
         self.on.send_replace(on);
         if let Some(file) = &self.file
             && let Err(error) = place::write(file, &on)
@@ -41,28 +34,26 @@ impl Preview {
         }
     }
 
+    pub fn listen<W>(self: &Rc<Self>, window: &W)
+    where
+        W: ComponentHandle + 'static,
+        for<'a> Sharing<'a>: Global<'a, W>,
+    {
+        let here = self.clone();
+        Sharing::get(window).on_turn_preview(move || here.turn());
+    }
+
     /// Xovê's window and the one over the other programs have the same switch.
     pub fn is_in<W>(self: &Rc<Self>, window: &W)
     where
         W: ComponentHandle + 'static,
         for<'a> Sharing<'a>: Global<'a, W>,
-        for<'a> MyCamera<'a>: Global<'a, W>,
     {
-        let here = self.clone();
-        Sharing::get(window).on_turn_preview(move || here.turn());
+        self.listen(window);
         let shown = window.as_weak();
         super::follow(self.follow(), move |on| {
-            let Some(window) = shown.upgrade() else { return };
-            Sharing::get(&window).set_preview(*on);
-            // The menu that's open stays so, and only its switch moves.
-            let cameras = MyCamera::get(&window).get_cameras();
-            for (at, mut row) in cameras.iter().enumerate() {
-                if row.id == ID {
-                    row.on = *on;
-                    row.icon = Sharing::get(&window).get_preview_icon();
-                    row.hint = Sharing::get(&window).get_preview_says();
-                    cameras.set_row_data(at, row);
-                }
+            if let Some(window) = shown.upgrade() {
+                Sharing::get(&window).set_preview(*on);
             }
         });
     }

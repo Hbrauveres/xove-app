@@ -1,5 +1,5 @@
 // Sharing my screen: the buttons in the room, and choosing what is shared and how.
-import { App, Body, Button, ButtonKind, CheckShape, Choice, Colours, Dialog, Entry, Fades, FadesIn, Field, Floating, Icon, Icons, Loading, LongName, Motion, OpensAt, PopMenu, Press, Sizes, Stays, Space, Type, WholeRows, Words } from "@design";
+import { App, Body, Button, ButtonKind, CheckShape, Choice, Colours, Dialog, Entry, EntryKind, Fades, FadesIn, Field, Floating, Hint, HintAt, Icon, Icons, Loading, LongName, Motion, OpensAt, PopMenu, Press, Sizes, Stays, Space, Type, WholeRows, Words } from "@design";
 import { RoundButton } from "room/controls.slint";
 import { RoomSizes } from "room/watching.slint";
 
@@ -100,6 +100,11 @@ export global Sharing {
     out property <string> why-not: root.timed-out != "" ? root.timed-out : root.can ? "" : @tr("Waiting for the room's video");
     // In the menus: its speaker is crossed while the sound is off.
     out property <Entry> of-sound: { id: "sound", text: @tr("Sound settings"), icon: root.shared-how.sound ? Icons.speaker : Icons.sound-muted };
+    // Whether Home shows small pictures of what I share, or only its colours.
+    in property <bool> preview: true;
+    callback turn-preview();
+    out property <string> preview-says: root.preview ? @tr("On Home, members of the room see a small preview of your share.") : @tr("On Home, members of the room see only blurred colors of your share.");
+    out property <Entry> of-preview: { kind: EntryKind.toggle, id: "preview", text: @tr("Home preview"), icon: Icons.eye, turns: true };
     // What its buttons go by, and why they can't be pressed.
     out property <bool> live: root.stand == SharingStand.live;
     out property <bool> starting: root.stand == SharingStand.starting;
@@ -419,6 +424,40 @@ component SoundPill inherits Rectangle {
     }
 }
 
+// Whether Home shows small pictures of my share, for my screen and my camera: made as the sound's.
+component PreviewPill inherits Rectangle {
+    private property <length> edge: Sizes.line + Sizes.toggle-gap * App.part;
+    height: Sizes.choice-part * App.part + 2 * root.edge;
+    width: words.x + words.width + Sizes.share-says-end * App.part + root.edge;
+    border-radius: self.height / 2;
+    border-width: Sizes.line;
+    border-color: Colours.line;
+    background: Colours.raised;
+    forward-focus: eye;
+    // Under the button: what's pressed is the button alone, and both say what it does.
+    over := TouchArea { }
+    eye := RoundButton {
+        x: root.edge;
+        width: Sizes.share-speaker * App.part;
+        height: Sizes.choice-part * App.part;
+        border-radius: self.height / 2;
+        can-be-on: true;
+        on: Sharing.preview;
+        icon: Sharing.preview ? Icons.eye : Icons.eye-off;
+        name: words.text;
+        about: Sharing.preview-says;
+        clicked => { Sharing.turn-preview(); }
+    }
+    words := Words {
+        x: eye.x + eye.width + Sizes.share-says-side * App.part;
+        width: self.preferred-width;
+        text: @tr("Home preview");
+        style: Type.sized(Type.share-choice, App.part);
+        color: Sharing.preview ? Colours.text : Colours.text-muted;
+    }
+    Hint { name: Sharing.preview-says; at: HintAt.below-end; near: over.has-hover || eye.near; }
+}
+
 // The action at the right end of either page.
 component PageButton inherits Button {
     height: Sizes.choice-part * App.part + 2 * (Sizes.line + Sizes.toggle-gap * App.part);
@@ -719,12 +758,13 @@ component SharePages inherits Rectangle {
         HorizontalLayout {
             private property <int> none-left: Sharing.none-left;
             changed none-left => { which.focus(); }
-            alignment: start;
+            alignment: space-between;
             which := FirstChoice {
                 name: @tr("What to share");
                 options: [{ text: @tr("Windows") }, { text: @tr("Screens") }];
                 chosen <=> Sharing.part;
             }
+            VerticalLayout { alignment: center; PreviewPill { } }
         }
         Rectangle { height: Sizes.share-over-cards * App.part; }
         area := Rectangle {
@@ -976,13 +1016,19 @@ export component ShareControl inherits RoundButton {
         entries: Sharing.has-sound ? [
             { id: "change", text: @tr("Change source"), icon: Icons.share-screen },
             Sharing.of-sound,
+            Sharing.of-preview,
             { id: "stop", text: @tr("Stop sharing"), icon: Icons.stop, bad: true, line: true },
         ] : [
             { id: "change", text: @tr("Change source"), icon: Icons.share-screen },
+            Sharing.of-preview,
             { id: "stop", text: @tr("Stop sharing"), icon: Icons.stop, bad: true, line: true },
         ];
+        turned: Sharing.preview;
+        turned-says: Sharing.preview-says;
         chosen(id) => {
-            if id == "stop" {
+            if id == "preview" {
+                Sharing.turn-preview();
+            } else if id == "stop" {
                 Sharing.stop();
             } else if id == "sound" {
                 Sharing.open-sound();

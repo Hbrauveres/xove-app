@@ -31,7 +31,8 @@ export { Pip, PipSpace }
 export { OverWindow } from "over.slint";
 export { TrayAbout, TrayMenu } from "tray.slint";
 export { Notifications, ThisComputer }
-export { Chat, ChatReaction, ChatRow, EmojiCell, EmojiPart } from "room/chat-state.slint";
+import { Chat, ChatReaction, ChatRow, EmojiCell, EmojiPart } from "room/chat-state.slint";
+export { Chat, ChatReaction, ChatRow, EmojiCell, EmojiPart }
 import { ChatDelete } from "room/chat.slint";
 import { MayDo, Moderated, ModerateAsks, ModerateDialogs, Moderates } from "room/moderate.slint";
 import { Sanctioned, Sanctions } from "bans.slint";
@@ -135,6 +136,10 @@ export component AppWindow inherits Window {
     out property <bool> home-shows: root.showing == Showing.app && root.at-home;
     callback home-comes-or-goes();
     changed home-shows => { root.home-comes-or-goes(); }
+    // And it can be seen: nothing is in front of it, and it isn't in the taskbar.
+    out property <bool> home-seen: root.home-shows && Chat.seen && !root.put-away;
+    callback home-seen-or-not();
+    changed home-seen => { root.home-seen-or-not(); }
     // The room whose page shows, and its code. Empty on Home, whatever room I'm in.
     in-out property <string> open;
     in property <RailRoom> open-room;

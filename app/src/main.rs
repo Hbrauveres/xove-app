@@ -65,6 +65,7 @@ mod settings;
 mod sharing;
 mod signing;
 mod sleep;
+mod stills;
 mod streams;
 mod trail;
 mod tray;
@@ -411,7 +412,8 @@ fn app(
         wanted,
         feeds: feeds.clone(),
     };
-    rooms::connect(&window, work.handle(), &api, &core, &inside);
+    let stills = stills::connect(&window, work.handle(), &api, &core);
+    rooms::connect(&window, work.handle(), &api, &core, &inside, stills);
     // With its window closed it doesn't go back into a room: nobody is there, and nothing of theirs goes out any more.
     let (back_to, lost) = match back_to {
         Some(back) if how == Opens::InTray => (None, back.shared),

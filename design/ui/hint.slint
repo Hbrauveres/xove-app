@@ -5,8 +5,8 @@ import { Keyboard } from "press.slint";
 import { Words, WrappedWords } from "words.slint";
 
 // Where it shows. `right`: beside it, for what has something over it. `below`: for what has its label over it.
-// `whole`: over a name that's cut, with an arrow to it.
-export enum HintAt { above, below, right, whole }
+// `below-end`: the same, and both end at the right. `whole`: over a name that's cut, with an arrow to it.
+export enum HintAt { above, below, below-end, right, whole }
 
 // The name of the button that's pointed at, for the ones with only an icon.
 export global Hinting {
@@ -89,14 +89,14 @@ export component HintView inherits Rectangle {
     private property <bool> fits-right: Hinting.right + root.away + root.width + root.edge <= Floating.width || Hinting.left - root.away - root.width < root.edge;
     private property <length> away: (root.whole ? Space.small + Space.hair : Space.small) * App.part;
     private property <bool> fits-below: Hinting.bottom + root.away + self.height <= Floating.height;
-    private property <bool> above: Hinting.top - self.height - root.away >= Sizes.title-bar && !(Hinting.at == HintAt.below && root.fits-below);
+    private property <bool> above: Hinting.top - self.height - root.away >= Sizes.title-bar && !((Hinting.at == HintAt.below || Hinting.at == HintAt.below-end) && root.fits-below);
     // It comes up out of what it says.
     private property <float> popped: root.on ? 1 : Sizes.pops-from;
     animate popped { duration: Motion.arrive; easing: Motion.pops-way; }
     private property <length> rises: (1 - root.shown) * Space.tiny * App.part;
     // One that leaves for another place doesn't fly there.
     x: root.right ? max(root.edge, min(Floating.width - self.width - root.edge, root.fits-right ? Hinting.right + root.away - root.rises : Hinting.left - root.away - self.width + root.rises))
-        : max(root.edge, min(Floating.width - self.width - root.edge, Hinting.middle - self.width / 2));
+        : max(root.edge, min(Floating.width - self.width - root.edge, Hinting.at == HintAt.below-end ? Hinting.right - self.width : Hinting.middle - self.width / 2));
     y: root.right ? max(root.edge, min(Floating.height - self.height - root.edge, (Hinting.top + Hinting.bottom - self.height) / 2))
         : root.above ? Hinting.top - self.height - root.away + root.rises : Hinting.bottom + root.away - root.rises;
     width: min(root.many ? Sizes.hint-most * App.part : one.preferred-width + 2 * Space.normal * App.part, Floating.width - 2 * root.edge);
