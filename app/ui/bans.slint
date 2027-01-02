@@ -1,0 +1,167 @@
+// A page of a room's settings: who is timed out in it, and who is banned from it.
+import { NotRead } from "invites.slint";
+import { App, Colours, Count, Face, ListRow, ListRows, Loading, LongName, Motion, Pill, Sizes, Space, Type, Words } from "@design";
+
+export struct Sanctioned {
+    code: string,
+    name: string,
+    tag: string,
+    initials: string,
+    picture: image,
+    reason: string,
+    // Until when with what's left of it, or since when.
+    when: string,
+    left: string,
+    by: string,
+    // It's mine to end.
+    may-end: bool,
+    // Its end is on its way.
+    ending: bool,
+    leaves: bool,
+}
+
+export global Sanctions {
+    in property <[Sanctioned]> timed-out;
+    in property <[Sanctioned]> banned;
+    // They were read once: with none, there are none.
+    in property <bool> known;
+    in property <string> failed;
+    in property <bool> reading;
+    callback read();
+    callback end-time-out(code: string);
+    callback unban(code: string);
+}
+
+component Head inherits Words {
+    style: Type.sized(Type.small, App.part);
+    color: Colours.text-muted;
+    horizontal-alignment: left;
+}
+
+component Group inherits VerticalLayout {
+    in property <string> name;
+    in property <string> when;
+    in property <string> action;
+    in property <bool> time-outs;
+    in property <[Sanctioned]> rows;
+    callback ends(code: string);
+    private property <length> gap: Sizes.settings-side * App.part;
+    // The reason has what the others leave, and a little more than the person.
+    private property <length> shared: max(0px, root.width - 4 * root.gap - (Sizes.sanction-when + Sizes.sanction-by + Sizes.sanction-end) * App.part);
+    private property <length> person: root.shared / (1 + Sizes.sanction-reason);
+    private property <length> reason: root.shared - root.person;
+    alignment: start;
+    HorizontalLayout {
+        height: Sizes.sanction-head * App.part;
+        spacing: root.gap;
+        HorizontalLayout {
+            width: root.person;
+            alignment: start;
+            spacing: Space.small * App.part;
+            Words { text: root.name; style: Type.sized(Type.subheading, App.part); accessible-role: text; accessible-label: self.text; }
+            VerticalLayout { alignment: center; Count { number: root.rows.length; } }
+        }
+        Head { width: root.reason; text: @tr("Reason"); }
+        Head { width: Sizes.sanction-when * App.part; text: root.when; }
+        Head { width: Sizes.sanction-by * App.part; text: @tr("By"); }
+        Rectangle { width: Sizes.sanction-end * App.part; }
+    }
+    Rectangle { height: Sizes.line; background: Colours.line; }
+    list := ListRows {
+        many: root.rows.length;
+        tall: Sizes.member-row * App.part + Sizes.line;
+        for one[index] in root.rows: ListRow {
+            private property <float> whole: one.leaves ? 0 : 1;
+            animate whole { duration: Motion.leave; easing: ease-out; }
+            private property <length> needs: why.preferred-height + 2 * Space.small * App.part + Sizes.line;
+            index: index;
+            tall: list.tall;
+            // A reason takes as many lines as it needs.
+            more: self.whole * max(0px, self.needs - list.tall);
+            leaves: one.leaves;
+            accessible-role: groupbox;
+            accessible-label: one.name;
+            accessible-description: one.tag + ". " + (one.reason == "" ? "" : one.reason + ". ") + root.when + " " + one.when + (one.left == "" ? "" : ", " + one.left) + ". " + @tr("By") + " " + one.by;
+            HorizontalLayout {
+                height: parent.height - Sizes.line;
+                spacing: root.gap;
+                HorizontalLayout {
+                    width: root.person;
+                    spacing: Space.normal * App.part;
+                    VerticalLayout { alignment: center; Face { name: one.name; initials: one.initials; picture: one.picture; part: App.part; } }
+                    VerticalLayout {
+                        alignment: center;
+                        LongName { text: one.name; style: Type.sized(Type.field-strong, App.part); alone: true; }
+                        Words { text: one.tag; style: Type.sized(Type.code, App.part); color: Colours.text-muted; horizontal-alignment: left; }
+                    }
+                }
+                Rectangle {
+                    width: root.reason;
+                    why := Text {
+                        y: (parent.height - self.height) / 2;
+                        width: 100%;
+                        height: self.preferred-height;
+                        text: one.reason;
+                        wrap: word-wrap;
+                        line-height-factor: Type.small-wrapped-line;
+                        color: Colours.text-read;
+                        font-family: Type.field.family; // own value: `Words` has one line, and this wraps
+                        font-size: Type.field.size * App.part; // own value: the same
+                        font-weight: Type.field.weight; // own value: the same
+                    }
+                }
+                VerticalLayout {
+                    width: Sizes.sanction-when * App.part;
+                    alignment: center;
+                    Words { text: one.when; style: Type.sized(Type.field, App.part); horizontal-alignment: left; }
+                    if one.left != "": Words { text: one.left; style: Type.sized(Type.small, App.part); color: Colours.text-muted; horizontal-alignment: left; }
+                }
+                VerticalLayout {
+                    width: Sizes.sanction-by * App.part;
+                    alignment: center;
+                    LongName { text: one.by; style: Type.sized(Type.field, App.part); alone: true; }
+                }
+                HorizontalLayout {
+                    width: Sizes.sanction-end * App.part;
+                    alignment: end;
+                    VerticalLayout {
+                        alignment: center;
+                        if one.may-end: Pill { text: root.action; name: root.time-outs ? @tr("End time-out of {}", one.name) : @tr("Unban {}", one.name); off: one.ending || one.leaves; clicked => { root.ends(one.code); } }
+                    }
+                }
+            }
+            Rectangle { y: parent.height - self.height; height: Sizes.line; background: Colours.line; }
+        }
+    }
+}
+
+export component BansPage inherits VerticalLayout {
+    alignment: start;
+    private property <bool> none: Sanctions.timed-out.length == 0 && Sanctions.banned.length == 0;
+    NotRead { text: Sanctions.failed; above: Space.normal; busy: Sanctions.reading; again => { Sanctions.read(); } }
+    Loading { waits: !Sanctions.known && Sanctions.failed == ""; above: Space.normal; }
+    if Sanctions.known && root.none: Words {
+        text: @tr("No one is banned or timed out.");
+        style: Type.sized(Type.field, App.part);
+        color: Colours.text-mid;
+        horizontal-alignment: left;
+        accessible-role: text;
+        accessible-label: self.text;
+    }
+    if Sanctions.timed-out.length > 0: Group {
+        name: @tr("Timed out");
+        when: @tr("Until");
+        action: @tr("End time-out");
+        time-outs: true;
+        rows: Sanctions.timed-out;
+        ends(code) => { Sanctions.end-time-out(code); }
+    }
+    if Sanctions.timed-out.length > 0 && Sanctions.banned.length > 0: Rectangle { height: Sizes.sanction-apart * App.part; }
+    if Sanctions.banned.length > 0: Group {
+        name: @tr("Banned");
+        when: @tr("Since");
+        action: @tr("Unban");
+        rows: Sanctions.banned;
+        ends(code) => { Sanctions.unban(code); }
+    }
+}

@@ -1,8 +1,9 @@
 // The room's chat: the pair of its people, at the other side. It's laid out once at its full size; opening and hiding it
 // only move the edge that it's cut at.
-import { App, Colours, Dialog, Fades, Field, Hint, Icon, Icons, Keyboard, LongName, Motion, OpensAt, PopMenu, Popover, Press, Scene, SlimBar, Sizes, Space, Type, Typing, Words } from "@design";
+import { App, Colours, Dialog, Entry, Fades, Field, Hint, Icon, Icons, Keyboard, LongName, Motion, OpensAt, PopMenu, Popover, Press, Scene, SlimBar, Sizes, Space, Type, Typing, Words } from "@design";
 import { PeopleBack } from "people.slint";
 import { RoundButton } from "controls.slint";
+import { MayDo, Moderates, TimedOutNote } from "moderate.slint";
 import { ChatWays, RoomSizes } from "watching.slint";
 import { Chat, ChatOpens, ChatRow } from "chat-state.slint";
 import { ChatMessage } from "chat-message.slint";
@@ -158,10 +159,12 @@ component Foot inherits Rectangle {
     animate strip { duration: RoomSizes.chat-answering-comes; easing: ease-out-quart; }
     private property <length> strip-tall: root.strip * RoomSizes.chat-answering * root.part;
     private property <length> line: (RoomSizes.chat-typing-over + Sizes.typing-row + RoomSizes.chat-typing-under) * root.part;
-    height: root.line + root.strip-tall + box.height + root.side;
+    // Timed out, there's nothing to write in: a note says why.
+    private property <bool> silent: Moderates.my-title != "";
+    height: root.silent ? note.y + note.height + root.side : root.line + root.strip-tall + box.height + root.side;
 
     public function write() {
-        if !root.off {
+        if !root.off && !root.silent {
             box.go-on();
         }
     }
@@ -171,6 +174,14 @@ component Foot inherits Rectangle {
     private property <int> writes: Chat.writes;
     changed writes => { root.write(); }
 
+    note := TimedOutNote {
+        x: root.side;
+        y: root.line;
+        width: parent.width - 2 * root.side;
+        opacity: root.silent ? 1 : 0;
+        animate opacity { duration: root.silent ? Motion.arrive : 0ms; easing: ease-out; }
+        visible: root.silent;
+    }
     // It always has this line, so nothing moves when someone begins.
     Typing {
         x: RoomSizes.chat-typing-side * root.part;
@@ -183,7 +194,7 @@ component Foot inherits Rectangle {
         on: Chat.is-typing;
         moves: Chat.open && Chat.seen && !Scene.still;
     }
-    if root.strip > 0: Rectangle {
+    if root.strip > 0 && !root.silent: Rectangle {
         x: root.side;
         y: root.line;
         width: root.width - 2 * root.side;
@@ -247,7 +258,8 @@ component Foot inherits Rectangle {
         end-space: 2 * RoomSizes.chat-box-button * root.part;
         long: true;
         top: RoomSizes.chat-box-top * root.part;
-        off: root.off;
+        off: root.off || root.silent;
+        visible: !root.silent;
         // Hidden, it's only out of sight.
         opacity: 1;
         name: @tr("Message {}", root.room);
@@ -272,14 +284,14 @@ component Foot inherits Rectangle {
             reject
         }
     }
-    BoxButton {
+    if !root.silent: BoxButton {
         x: box.x + box.width - 2 * self.width - RoomSizes.chat-box-in * root.part;
         y: box.y + box.height - self.height - RoomSizes.chat-box-in * root.part;
         name: @tr("Emojis");
         on: Chat.opens == ChatOpens.emojis && Chat.held == "";
         clicked => { root.emojis(); }
     }
-    BoxButton {
+    if !root.silent: BoxButton {
         x: box.x + box.width - self.width - RoomSizes.chat-box-in * root.part;
         y: box.y + box.height - self.height - RoomSizes.chat-box-in * root.part;
         name: @tr("Send");
@@ -290,7 +302,7 @@ component Foot inherits Rectangle {
             root.write();
         }
     }
-    if Chat.left <= RoomSizes.chat-left-from: Words {
+    if Chat.left <= RoomSizes.chat-left-from && !root.silent: Words {
         x: box.x + box.width - self.width - RoomSizes.chat-answering-side * root.part;
         y: RoomSizes.chat-typing-over * root.part;
         text: Chat.left;
@@ -676,10 +688,16 @@ export component ChatPanel inherits Rectangle {
             name: @tr("Message");
             opens-at: OpensAt.above;
             wide: RoomSizes.chat-menu * root.part;
-            entries: root.of.may-delete ? [
-                { id: "copy", text: @tr("Copy text"), icon: Icons.copy },
-                { id: "delete", text: @tr("Delete"), icon: Icons.trash, bad: true, line: true },
-            ] : [{ id: "copy", text: @tr("Copy text"), icon: Icons.copy }];
+            // Who wrote it, and what I may do about them. It may change while this is open.
+            private property <MayDo> may: Moderates.may(root.of.code, Moderates.turn);
+            private property <Entry> copy: { id: "copy", text: @tr("Copy text"), icon: Icons.copy };
+            private property <Entry> delete: { id: "delete", text: @tr("Delete"), icon: Icons.trash, bad: true, line: true };
+            private property <Entry> time-out: self.may.ends ? { id: "end-time-out", text: @tr("End time-out"), icon: Icons.clock, line: true, title: root.of.name } : { id: "time-out", text: @tr("Time out"), icon: Icons.clock, line: true, title: root.of.name };
+            private property <Entry> disconnect: { id: "disconnect", text: @tr("Disconnect"), icon: Icons.sign-out };
+            private property <Entry> ban: { id: "ban", text: @tr("Ban"), icon: Icons.block, bad: true };
+            entries: !self.may.ban ? (root.of.may-delete ? [self.copy, self.delete] : [self.copy])
+                : root.of.may-delete ? (self.may.disconnect ? [self.copy, self.delete, self.time-out, self.disconnect, self.ban] : [self.copy, self.delete, self.time-out, self.ban])
+                : self.may.disconnect ? [self.copy, self.time-out, self.disconnect, self.ban] : [self.copy, self.time-out, self.ban];
             chosen(id) => {
                 if id == "copy" {
                     copying.select-all();
@@ -688,6 +706,8 @@ export component ChatPanel inherits Rectangle {
                 } else if id == "delete" {
                     Chat.deletes = root.of.id;
                     Chat.asks-to-delete += 1;
+                } else {
+                    Moderates.do(id, { code: root.of.code, name: root.of.name, initials: root.of.initials, picture: root.of.face });
                 }
             }
         }

@@ -1,9 +1,11 @@
 // The people of the room, on the left: who is live, everyone else, and me with my controls. Folded, only their faces.
-import { App, Body, Button, ButtonKind, Colours, Count, Entry, Hint, HintAt, Icon, Icons, Initials, LongName, Keyboard, Label, LiveSign, Motion, MyMenu, OpensAt, Popover, Press, Pressed, Scene, Scrolls, Sizes, Slider, Space, TitleMenu, Toggle, Type, UnderLight, Words, TextStyle } from "@design";
+import { App, Body, Button, ButtonKind, Colours, Count, Entry, Hint, HintAt, Icon, Icons, Initials, LongName, Keyboard, Label, LiveSign, Motion, MyMenu, OpensAt, Popover, Press, Pressed, RailRoom, RoomKept, Scene, Scrolls, Shape, Sizes, Slider, Space, TitleMenu, Toggle, Type, UnderLight, Words, TextStyle } from "@design";
 import { InvitePanel } from "../invites.slint";
+import { MayDo, Moderates } from "moderate.slint";
 import { CameraControl } from "../camera.slint";
 import { ShareControl } from "../sharing.slint";
 import { HeadphonesControl, MicControl } from "../voice.slint";
+import { NoNewPeople } from "restricted.slint";
 import { Cards, PersonAt, RoomPerson, RoomSizes, RoomStand, Watching } from "watching.slint";
 import { FoldButton, RoundButton } from "controls.slint";
 import { SendControl } from "send.slint";
@@ -75,7 +77,11 @@ component SpeakingInitials inherits Initials {
 // One thing to do in a person's menu.
 component MenuLine inherits Rectangle {
     in property <string> text;
+    in property <Shape> icon;
+    // It takes someone away.
+    in property <bool> bad;
     callback clicked();
+    private property <color> ink: root.bad ? Colours.bad-words : Colours.text;
     height: Sizes.menu-row * App.part;
     accessible-role: button;
     accessible-label: root.text;
@@ -87,7 +93,8 @@ component MenuLine inherits Rectangle {
         border-radius: Space.small * App.part;
         background: Colours.shade(Colours.clear-shades, press.pointed, press.pressed);
     }
-    Words { width: 100%; text: root.text; style: Type.sized(Type.menu, App.part); horizontal-alignment: left; }
+    Icon { x: 0; shape: root.icon; size: Sizes.icon * App.part; color: root.ink; }
+    Words { x: (Sizes.icon + Space.normal) * App.part; width: parent.width - self.x; text: root.text; style: Type.sized(Type.menu, App.part); color: root.ink; horizontal-alignment: left; }
     press := Press { corner: Space.small * App.part; done => { root.clicked(); } }
 }
 
@@ -98,12 +105,16 @@ component PersonInside inherits VerticalLayout {
     in property <bool> has-card;
     callback watch();
     callback view();
+    callback moderate(id: string);
     callback measured(height: length);
     init => { root.measured(self.preferred-height); }
     changed preferred-height => { root.measured(self.preferred-height); }
     private property <float> part: App.part;
     private property <bool> sound: Watching.person-sound(root.person.code, Watching.sound-turn);
     private property <float> volume: Watching.person-volume(root.person.code, Watching.sound-turn);
+    // It may change while this is open.
+    private property <MayDo> may: Moderates.may(root.person.code, Moderates.turn);
+    private property <bool> moderates: root.may.time-out || root.may.ends || root.may.disconnect || root.may.ban;
     padding: Space.wide * root.part;
     spacing: Space.wide * root.part;
     HorizontalLayout {
@@ -117,8 +128,8 @@ component PersonInside inherits VerticalLayout {
     }
     Rectangle { height: Sizes.line; background: Colours.line; }
     if root.can-watch || root.has-card: VerticalLayout {
-        if root.can-watch: MenuLine { text: @tr("Watch"); clicked => { root.watch(); } }
-        if root.has-card: MenuLine { text: @tr("View profile"); clicked => { root.view(); } }
+        if root.can-watch: MenuLine { text: @tr("Watch"); icon: Icons.eye; clicked => { root.watch(); } }
+        if root.has-card: MenuLine { text: @tr("View profile"); icon: Icons.person; clicked => { root.view(); } }
     }
     if root.can-watch || root.has-card: Rectangle { height: Sizes.line; background: Colours.line; }
     VerticalLayout {
@@ -148,6 +159,17 @@ component PersonInside inherits VerticalLayout {
             alignment: center;
             Toggle { part: root.part; name: @tr("Mute {} for me", root.person.name); on: !root.sound; changed-to(on) => { Watching.set-person-sound(root.person.code, !on); } }
         }
+    }
+    if root.moderates: Rectangle { height: Sizes.line; background: Colours.line; }
+    if root.moderates: VerticalLayout {
+        Rectangle {
+            height: RoomSizes.person-menu-title * root.part;
+            Words { x: 0; y: 0; width: 100%; text: @tr("Moderation"); style: Type.sized(Type.small, root.part); color: Colours.text-muted; horizontal-alignment: left; }
+        }
+        if root.may.time-out: MenuLine { text: @tr("Time out"); icon: Icons.clock; clicked => { root.moderate("time-out"); } }
+        if root.may.ends: MenuLine { text: @tr("End time-out"); icon: Icons.clock; clicked => { root.moderate("end-time-out"); } }
+        if root.may.disconnect: MenuLine { text: @tr("Disconnect"); icon: Icons.sign-out; clicked => { root.moderate("disconnect"); } }
+        if root.may.ban: MenuLine { text: @tr("Ban"); icon: Icons.block; bad: true; clicked => { root.moderate("ban"); } }
     }
 }
 
@@ -182,6 +204,10 @@ export component PersonMenu inherits Rectangle {
                 Cards.wanted = PersonAt.person.code;
                 pop.close();
             }
+            moderate(id) => {
+                pop.close();
+                Moderates.do(id, { code: PersonAt.person.code, name: PersonAt.person.name, initials: PersonAt.person.initials, picture: PersonAt.person.picture });
+            }
             measured(height) => { root.tall = height; }
         }
     }
@@ -194,6 +220,10 @@ component PersonRow inherits Rectangle {
     in property <int> nth;
     private property <float> part: App.part;
     private property <bool> mine: root.person.code == Watching.me.code;
+    // How long they're still timed out, and until when. From outside nobody can tell.
+    private property <string> timed-out: Watching.looks ? "" : root.mine ? Moderates.my-left : Moderates.left(root.person.code, Moderates.turn);
+    private property <string> until: Watching.looks ? "" : root.mine ? Moderates.my-until : Moderates.until(root.person.code, Moderates.turn);
+    private property <[string]> lines: root.timed-out != "" ? [root.timed-out] : root.person.lines;
     private property <bool> menu-open: PersonAt.is-open && PersonAt.from == root.person.code;
     private property <bool> card-open: Cards.open == root.person.code;
     private property <bool> lit: press.pointed || root.menu-open || root.card-open;
@@ -255,9 +285,10 @@ component PersonRow inherits Rectangle {
     accessible-role: button;
     accessible-label: root.live ? @tr("{}, live", root.person.name) : root.person.name;
     // All of it at once: on the screen they take turns.
-    accessible-description: root.person.lines.length == 0 ? "" : root.person.lines[0]
-        + (root.person.lines.length > 1 ? ". " + root.person.lines[1] : "")
-        + (root.person.lines.length > 2 ? ". " + root.person.lines[2] : "");
+    accessible-description: root.lines.length == 0 ? "" : root.lines[0]
+        + (root.timed-out != "" ? ". " + root.until : "")
+        + (root.lines.length > 1 ? ". " + root.lines[1] : "")
+        + (root.lines.length > 2 ? ". " + root.lines[2] : "");
     // From outside there's nothing to do with them.
     accessible-enabled: !Watching.looks;
     accessible-action-default => { press.act(); }
@@ -296,7 +327,7 @@ component PersonRow inherits Rectangle {
             LongName { text: root.person.name; style: Type.sized(Type.subheading, root.part); near: press.near; pressed: press.pressed; }
             if root.mine: Words { text: @tr("you"); style: Type.sized(Type.small, root.part); color: Colours.text-muted; }
         }
-        if root.person.lines.length > 0: Lines { lines: root.person.lines; nth: root.nth; mine: root.mine; turns: !root.mine; }
+        if root.lines.length > 0: Lines { lines: root.lines; nth: root.nth; mine: root.mine; turns: !root.mine; }
     }
     if root.live && !root.folded: LiveSign {
         x: parent.width - self.width + (Sizes.live-sign-light - RoomSizes.live-sign-past) * root.part;
@@ -305,7 +336,8 @@ component PersonRow inherits Rectangle {
         takes: Motion.strikes-small;
     }
     // Folded, a face has no name beside it. Their card says it, where one comes.
-    if root.folded: Hint { name: root.card-open || root.menu-open ? "" : root.person.name; at: HintAt.right; near: press.near; pressed: press.pressed; }
+    if !root.folded && root.timed-out != "": Hint { name: root.menu-open ? "" : root.until; at: HintAt.below; near: press.near; pressed: press.pressed; }
+    if root.folded: Hint { name: root.card-open || root.menu-open ? "" : root.timed-out != "" ? root.person.name + ". " + root.timed-out : root.person.name; at: HintAt.right; near: press.near; pressed: press.pressed; }
     press := Press {
         corner: root.border-radius;
         off: Watching.looks;
@@ -343,6 +375,7 @@ component Me inherits Rectangle {
     callback sign-out();
     private property <float> part: App.part;
     private property <length> out: root.folded ? 0px : Space.snug * root.part;
+    private property <string> timed-out: Watching.looks ? "" : Moderates.my-left;
     height: RoomSizes.face * root.part;
     accessible-role: button;
     accessible-label: @tr("{}, your menu", Watching.me.name);
@@ -358,7 +391,8 @@ component Me inherits Rectangle {
             border-radius: Sizes.field-corner * root.part;
             background: Colours.shade(Colours.clear-shades, press.pointed || menu.is-open, press.pressed).with-alpha(press.pointed || menu.is-open ? 0.6 : 0);
         }
-        if root.folded: Hint { name: Watching.me.name; at: HintAt.right; near: press.near; pressed: press.pressed; }
+        if !root.folded && root.timed-out != "": Hint { name: menu.is-open ? "" : Moderates.my-until; near: press.near; pressed: press.pressed; }
+        if root.folded: Hint { name: root.timed-out != "" ? Watching.me.name + ". " + root.timed-out : Watching.me.name; at: HintAt.right; near: press.near; pressed: press.pressed; }
         press := Press { corner: Sizes.field-corner * root.part; done => { menu.open(); } }
         menu := MyMenu {
             name: Watching.me.name;
@@ -378,8 +412,8 @@ component Me inherits Rectangle {
         if !root.folded: VerticalLayout {
             horizontal-stretch: 1;
             alignment: center;
-            LongName { text: Watching.me.name; style: Type.sized(Type.subheading, root.part); ink: root.dim ? Colours.text-mid : Colours.text; near: press.near; pressed: press.pressed; }
-            Lines { lines: Watching.me.lines; mine: true; }
+            LongName { text: Watching.me.name; style: Type.sized(Type.subheading, root.part); ink: Watching.stand != RoomStand.closed && root.dim ? Colours.text-mid : Colours.text; near: press.near; pressed: press.pressed; }
+            if root.timed-out != "" || Watching.me.lines.length > 0: Lines { lines: root.timed-out != "" ? [root.timed-out] : Watching.me.lines; mine: true; }
         }
     }
 }
@@ -469,6 +503,12 @@ export component PeopleColumn inherits Rectangle {
     in property <image> picture;
     in property <[Entry]> entries;
     in property <bool> may-invite;
+    // Why nobody can be invited, for now.
+    in property <string> no-invites;
+    in property <RailRoom> room;
+    // I'm its owner.
+    in property <bool> owner;
+    private property <bool> closed: Watching.stand == RoomStand.closed;
     callback chosen(id: string);
     callback manage-invites();
     callback my-settings();
@@ -480,7 +520,7 @@ export component PeopleColumn inherits Rectangle {
     private property <length> short-corner: RoomSizes.short-corner * root.part;
     private property <bool> among: !Watching.looks && !Watching.me-live;
     // I only look, and wait for nothing.
-    private property <bool> snoops: Watching.stand == RoomStand.out || Watching.stand == RoomStand.full;
+    private property <bool> snoops: root.closed || Watching.stand == RoomStand.out || Watching.stand == RoomStand.full;
     private property <string> way-in: Way.says;
     // The button that was pressed goes with the names, or comes back with them: the other one takes the keyboard.
     private property <bool> hands-over;
@@ -629,6 +669,8 @@ export component PeopleColumn inherits Rectangle {
                     padding-right: Space.snug * root.part;
                     padding-top: Space.wide * root.part;
                     padding-bottom: Space.wide * root.part;
+                    // A closed room says it on its stage.
+                    if root.room.kept == RoomKept.people: NoNewPeople { room: root.room; owner: root.owner; folded: root.folded; }
                     if Watching.live.length > 0 && !root.folded: Named { text: @tr("Live"); number: Watching.live.length; }
                     for person[index] in Watching.live: PersonRow { person: person; live: true; folded: root.folded; nth: index; }
                     if Watching.live.length > 0 && root.folded: VerticalLayout {
@@ -636,7 +678,7 @@ export component PeopleColumn inherits Rectangle {
                         padding-bottom: Space.snug * root.part;
                         Rectangle { height: Sizes.line; background: Colours.line; }
                     }
-                    if !root.folded: Rectangle {
+                    if !root.folded && !root.closed: Rectangle {
                         height: RoomSizes.part-head * root.part;
                         Named { x: 0; y: Space.normal * root.part; text: @tr("In This Room"); number: Watching.others.length + (Watching.me-live || Watching.looks ? 0 : 1); }
                         if root.may-invite: RoundButton {
@@ -645,6 +687,8 @@ export component PeopleColumn inherits Rectangle {
                             edge: true;
                             icon: Icons.invite;
                             name: @tr("Invite people");
+                            off: root.no-invites != "";
+                            why: root.no-invites;
                             clicked => { root.chosen("invite"); }
                         }
                     }
@@ -654,10 +698,10 @@ export component PeopleColumn inherits Rectangle {
                         height: RoomSizes.person-folded * root.part;
                         Me { y: (parent.height - self.height) / 2; width: 100%; folded: true; my-settings => { root.my-settings(); } sign-out => { root.sign-out(); } }
                     }
-                    if root.folded && root.may-invite: HorizontalLayout {
+                    if root.folded && root.may-invite && !root.closed: HorizontalLayout {
                         alignment: center;
                         padding-top: Space.tiny * root.part;
-                        Short { icon: Icons.invite; name: @tr("Invite people"); clicked => { root.chosen("invite"); } }
+                        Short { icon: Icons.invite; name: @tr("Invite people"); off: root.no-invites != ""; why: root.no-invites; clicked => { root.chosen("invite"); } }
                     }
                 }
             }
@@ -671,7 +715,7 @@ export component PeopleColumn inherits Rectangle {
             spacing: (Space.wide + RoomSizes.speaks-out) * root.part;
             Me { dim: root.snoops; my-settings => { root.my-settings(); } sign-out => { root.sign-out(); } }
             // My controls.
-            if Watching.looks: WayIn { }
+            if Watching.looks && !root.closed: WayIn { }
             if !Watching.looks: HorizontalLayout {
                 HorizontalLayout {
                     horizontal-stretch: 1;
@@ -699,7 +743,7 @@ export component PeopleColumn inherits Rectangle {
                 padding-bottom: RoomSizes.speaks-out * root.part;
                 Me { folded: true; dim: root.snoops; my-settings => { root.my-settings(); } sign-out => { root.sign-out(); } }
             }
-            if Watching.looks: HorizontalLayout {
+            if Watching.looks && !root.closed: HorizontalLayout {
                 alignment: center;
                 RoundButton { size: RoomSizes.control; edge: true; icon: root.snoops ? Icons.join : Watching.stand == RoomStand.offered ? Icons.check : Icons.close; name: root.way-in; off: Watching.trying; clicked => { root.go-in(); } }
             }

@@ -47,6 +47,8 @@ export component RoundButton inherits Rectangle {
     in property <bool> off;
     // What it waits for, while it's off.
     in property <string> why;
+    // What it does, when its name doesn't say it. It's shown by what it's in.
+    in property <string> about;
     // It has just come under the mouse: a press isn't meant for it yet.
     in property <bool> waits;
     // Where its name shows.
@@ -64,7 +66,7 @@ export component RoundButton inherits Rectangle {
     forward-focus: press;
     accessible-role: button;
     accessible-label: root.name;
-    accessible-description: root.off ? root.why : "";
+    accessible-description: root.off ? root.why : root.about;
     accessible-enabled: !root.off;
     accessible-checkable: root.can-be-on;
     accessible-checked: root.on;
@@ -85,7 +87,7 @@ export component RoundButton inherits Rectangle {
     }
     opacity: root.off ? Sizes.off : 1;
     animate opacity { duration: Motion.touch; }
-    Hint { name: root.off && root.why != "" ? root.why : root.name; at: root.hint-at; near: press.near; pressed: press.pressed; }
+    Hint { name: root.about != "" ? "" : root.off && root.why != "" ? root.why : root.name; at: root.hint-at; near: press.near; pressed: press.pressed; }
     press := Press { corner: root.border-radius; off: root.off; done => {
             if !root.waits {
                 root.clicked();

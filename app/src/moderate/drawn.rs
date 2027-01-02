@@ -1,0 +1,217 @@
+//! Looking after a room as it's really drawn, with made-up people. It needs a screen, so it only runs by hand. The window
+//! stays under every other one.
+use super::*;
+use crate::{
+    Gate, GateStep, Sharing, Voice, gate,
+    room::{
+        chat::drawn::{sized, stage, talks, wait},
+        tests::{now, place},
+    },
+    rooms::tests::press,
+};
+use serde_json::json;
+use slint::{
+    Image, LogicalPosition,
+    platform::{PointerEventButton, WindowEvent},
+};
+use xove_core::moderation::{Banned, TimeOut};
+
+const PEOPLE: &[&str] = &["BIA", "LEO", "RAFA", "GIL", "NINA", "DAVI"];
+/// On the clock of whoever looks at the pictures.
+const NOW: &str = "2027-01-01T21:13:00Z";
+
+fn name(code: &str) -> String {
+    format!("{}{}", &code[..1], code[1..].to_lowercase())
+}
+
+/// What the API says of the made-up room: its people, and who is timed out or banned.
+pub fn known(what: &str) -> Option<String> {
+    let person = |code: &str| json!({ "code": code, "name": name(code) });
+    let face = |code: &str| format!("/api/made-up/{code}");
+    let sanction = |code: &str, by: &str, at: &str, reason: Option<&str>, until: Option<&str>| {
+        json!({
+            "code": code, "name": name(code), "picture": face(code), "by": person(by), "at": at, "reason": reason,
+            "until": until,
+        })
+    };
+    let all = match what {
+        "GET /api/rooms/SOFA/members" => {
+            let role = |code: &str| match code {
+                "HUGO" => "OWNER",
+                "LEO" => "MODERATOR",
+                _ => "MEMBER",
+            };
+            let all = ["HUGO"].iter().chain(PEOPLE).map(|code| {
+                json!({
+                    "code": code, "name": name(code), "picture": face(code), "role": role(code),
+                    "since": "2026-10-01T10:00:00Z",
+                })
+            });
+            json!(all.collect::<Vec<_>>())
+        }
+        "GET /api/rooms/SOFA/bans" => {
+            let why = Some("Spoilers about the ending, after being asked twice");
+            json!({
+                "timeOuts": [
+                    sanction("NINA", "HUGO", "2027-01-01T21:00:00Z", why, Some("2027-01-02T02:13:00Z")),
+                    sanction("DAVI", "LEO", "2027-01-01T20:40:00Z", None, Some("2027-01-01T21:58:00Z")),
+                ],
+                "bans": [
+                    sanction("CAIO", "HUGO", "2027-01-01T18:00:00Z", Some("Ads in the chat"), None),
+                    sanction("LIA", "LEO", "2026-12-10T18:00:00Z", None, None),
+                ],
+            })
+        }
+        _ => return None,
+    };
+    Some(all.to_string())
+}
+
+fn right_click(window: &AppWindow, what: &str) {
+    let [x, y, wide, tall] = place(window, what);
+    let position = LogicalPosition::new(x + wide / 2.0, y + tall / 2.0);
+    let button = PointerEventButton::Right;
+    for event in [
+        WindowEvent::PointerMoved { position },
+        WindowEvent::PointerPressed { position, button },
+        WindowEvent::PointerReleased { position, button },
+    ] {
+        window.window().dispatch_event(event);
+    }
+}
+
+fn who(code: &str) -> Moderated {
+    Moderated {
+        code: code.into(),
+        name: name(code).into(),
+        initials: initials(&name(code)).into(),
+        picture: Image::default(),
+    }
+}
+
+#[test]
+#[ignore = "needs a screen, and folders for the pictures and the faces"]
+fn pictures_of_moderation() {
+    stage(async |stage| {
+        let only = crate::setting("XOVE_ONLY").unwrap_or_default();
+        let window = stage.window.clone_strong();
+        let at = || (NOW.parse().unwrap(), 0);
+        listen(
+            &window,
+            &stage.work,
+            &stage.api,
+            stage.now.subscribe(),
+            &stage.toasts,
+            Rc::new(at),
+        );
+        window.set_mine(window.get_open_room());
+        let goes = window.as_weak();
+        window.on_go_home(move || goes.unwrap().set_open("".into()));
+        let everyone = || now("BIA screen,LEO camera,RAFA screen", PEOPLE);
+        for (size, wide, tall) in [("full-hd", 1920.0, 1080.0), ("smallest", 1280.0, 720.0)] {
+            sized(&window, wide, tall);
+            stage.begins(talks());
+            for name in [
+                "list",
+                "hint",
+                "menu",
+                "menu-timed-out",
+                "chat-menu",
+                "time-out",
+                "custom",
+                "units",
+                "wrong",
+                "ban",
+                "page",
+                "mine",
+                "mine-empty",
+                "banned",
+                "outside",
+            ] {
+                if !only.is_empty() && !only.split(',').any(|one| one == name) {
+                    continue;
+                }
+                window.window().dispatch_event(WindowEvent::PointerExited);
+                wait(1100).await;
+                let (asks, settings) = (Moderates::get(&window), RoomSettings::get(&window));
+                let is_timed_out = |words: &str| {
+                    Sharing::get(&window).set_timed_out(words.into());
+                    Voice::get(&window).set_timed_out(words.into());
+                };
+                match name {
+                    "hint" => stage.point("Nina"),
+                    "menu" => right_click(&window, "Bia, live"),
+                    "menu-timed-out" => right_click(&window, "Nina"),
+                    "chat-menu" => {
+                        stage.point("Gil: me");
+                        wait(200).await;
+                        press(&window, "More");
+                    }
+                    "ban" => asks.invoke_ask(crate::ModerateAsks::Ban, who("GIL")),
+                    "time-out" | "custom" | "units" | "wrong" => {
+                        asks.invoke_ask(crate::ModerateAsks::TimeOut, who("GIL"));
+                        wait(500).await;
+                        asks.set_ready(if name == "time-out" { 1 } else { 4 });
+                        wait(400).await;
+                        if name == "units" {
+                            press(&window, "Of what");
+                        } else if name == "wrong" {
+                            asks.set_many(0);
+                            asks.set_reason("a".repeat(201).into());
+                        }
+                    }
+                    "page" => {
+                        settings.set_page(SettingsPage::Bans);
+                        Page::get(&window).invoke_read();
+                    }
+                    "mine" | "mine-empty" => {
+                        stage.now.send_modify(|now| {
+                            now.rooms[0].role = Role::Member;
+                            now.rooms[0].time_out = Some(TimeOut {
+                                until: "2027-01-01T22:13:00Z".parse().unwrap(),
+                                reason: Some("Spoilers".into()),
+                            });
+                        });
+                        is_timed_out(&mine(&stage.now.borrow(), at()));
+                        if name == "mine-empty" {
+                            stage.inside.show(&window, &now("", PEOPLE), &Pictures::default());
+                        }
+                    }
+                    "banned" => {
+                        let why = Banned {
+                            reason: Some("Ads in the chat".into()),
+                        };
+                        gate::show_banned(&window, "SOFA", "Sofá", Image::default(), &why);
+                    }
+                    "outside" => {
+                        let out = Now {
+                            seat: xove_core::now::Seat::Out,
+                            at: None,
+                            wants: None,
+                            ..everyone()
+                        };
+                        window.set_seated(false);
+                        stage.inside.show(&window, &out, &Pictures::default());
+                        stage.toasts.note("A moderator disconnected you");
+                    }
+                    _ => {}
+                }
+                wait(1200).await;
+                stage.save(&format!("{name}-{size}"));
+                asks.set_closes(asks.get_closes() + 1);
+                let floating = crate::Floating::get(&window);
+                floating.set_close_menu(floating.get_close_menu() + 1);
+                settings.set_page(SettingsPage::None);
+                Gate::get(&window).set_step(GateStep::None);
+                window.set_open("SOFA".into());
+                window.set_seated(true);
+                is_timed_out("");
+                stage.inside.show(&window, &everyone(), &Pictures::default());
+                stage.now.send_modify(|now| {
+                    now.rooms[0].time_out = None;
+                    now.rooms[0].role = Role::Owner;
+                });
+            }
+        }
+    });
+}

@@ -166,6 +166,9 @@ export global Colours {
     out property <color> veil-pointed: #ffffff14;
     // The menu of the icon in Windows' tray. It stands over other programs, so its edge and its lines are lighter.
     out property <color> tray-edge: #3a3a40;
+    // The chosen part of a choice as wide as its place, and what's under it.
+    out property <color> choice-chosen: #3a3a40;
+    out property <color> choice-ground: #111113;
     out property <color> tray-line: #34343a;
     out property <color> tray-icon: #c3c1c8;
     out property <color> tray-words: #a3a1a9;
@@ -378,6 +381,8 @@ export global Motion {
     // The cards of Home change place this slowly, so they can be followed, and are still a moment before anything else
     // happens on them.
     out property <duration> home-moves: 600ms;
+    // A picture of a stream there fades in over the one before it.
+    out property <duration> still-comes: 700ms;
     out property <easing> home-way: cubic-bezier(0.35, 0, 0.15, 1);
     out property <duration> home-settles: 680ms;
     // A neon sign comes on, and a code's boxes fill, one each.
@@ -464,6 +469,8 @@ export global Motion {
     out property <duration> passes-back: 450ms;
     // An answer that takes longer than this is waited for in words.
     out property <duration> answer-late: 500ms;
+    // How often what's counted of every room is read again, while an admin looks at it.
+    out property <duration> counts-again: 30s;
     // How long a browser may take to open, before there's a way to open it again.
     out property <duration> browser-opens: 3s;
     // The caret of a code, on and off, as Windows' own.
@@ -838,6 +845,8 @@ export global Sizes {
     out property <length> rail-here-corner: 6px;
     out property <length> rail-here-out: 11px;
     out property <float> rail-here-glow: 0.3;
+    // A room that's closed.
+    out property <float> rail-closed: 0.45;
     // How tall the logo is in it, and how far its corners go when it's pointed at.
     out property <length> rail-sign: 25px;
     out property <length> rail-sign-spreads: 1.67px;
@@ -859,6 +868,9 @@ export global Sizes {
     out property <length> rail-plus: 15px;
     out property <length> rail-face: 34px;
     out property <length> hint: 28px;
+    // As wide as one gets: what doesn't fit goes on another line, with this much over and under them.
+    out property <length> hint-most: 272px;
+    out property <length> hint-over: 8px;
     out property <length> hint-arrow: 5px;
     // A room's name, which opens its menu.
     out property <length> title-menu: 24px;
@@ -897,10 +909,21 @@ export global Sizes {
     // The same where the line under a name is a whole sentence.
     out property <length> settings-words: 340px;
     out property <length> settings-row: 64px;
+    // Over and under the words of one with two lines under its name.
+    out property <length> settings-wrapped-row: 11px;
     // One that belongs to the row over it, and the room's tile in it.
     out property <length> settings-sub: 48px;
     out property <length> settings-tile: 28px;
     out property <length> member-row: 56px;
+    // Every room, for an admin: how wide what's counted and when it was made are, and of what's left, how much is the
+    // room's name, which is also the restriction's. Its owner has the rest. Then its menu, and the page's name beside it.
+    out property <length> any-room-head: 34px;
+    out property <length> any-room-people: 70px;
+    out property <length> any-room-streams: 100px;
+    out property <length> any-room-created: 100px;
+    out property <float> any-room-name: 0.375;
+    out property <length> any-room-menu: 260px;
+    out property <length> any-room-title: 36px;
     // What someone wrote to join: how wide it gets with its arrow, what's lit past its words, and its arrow. Whole, it
     // starts this far over the row's foot, with this under it.
     out property <length> asked-wide: 633px;
@@ -920,6 +943,14 @@ export global Sizes {
     out property <length> member-role: 200px;
     out property <length> member-joined: 130px;
     out property <length> member-remove: 90px;
+    // Who is timed out or banned: until or since when, who did it and what ends it. The reason has this much of the
+    // person's width.
+    out property <length> sanction-head: 34px;
+    out property <length> sanction-when: 132px;
+    out property <length> sanction-by: 74px;
+    out property <length> sanction-end: 124px;
+    out property <float> sanction-reason: 1.35;
+    out property <length> sanction-apart: 34px;
     // A room's picture: where it's placed, and the small one that opens that.
     out property <length> room-placed: 220px;
     out property <length> room-tile: 72px;

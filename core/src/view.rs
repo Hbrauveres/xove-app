@@ -8,6 +8,18 @@ pub struct Which {
     pub kind: Kind,
 }
 
+/// What plays here of a room, as the API is told.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Playing {
+    /// The one on my stage, that the others see me watch.
+    pub main: Which,
+    /// The other ones that play side by side with it. These, and what's next, are only counted.
+    pub also: Vec<Which>,
+    pub full_screen: bool,
+    /// It plays in the small picture, over the other programs.
+    pub over: bool,
+}
+
 impl Which {
     pub fn new(code: &str, kind: Kind) -> Self {
         Self {
