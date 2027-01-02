@@ -188,7 +188,7 @@ The window's × leaves Xovê in Windows' tray. What the icon says, what closing 
 - **Exit ends everything,** and takes the icon away. Without an icon, as when Windows gives none, the × exits too.
 - **"This computer", in Settings, has two choices.** "Start with Windows" is Windows' own list of what it starts, read again each time the page opens, so it says what's true also when it was turned off in Windows. It starts with `--tray`, which opens no window and isn't a visit: after 3 days without one, Xovê asks who's there before it goes on. "Close to tray" is in `tray.json`, beside what Windows has said already.
 - **What Windows says comes from the icon,** with a title and a line, and a press on it opens Xovê. Buttons in it need a program that's installed.
-- **With the window closed nothing is drawn.** `a_closed_window_rests` in `app/src/rooms/drawn.rs` measures it, by hand.
+- **With the window closed nothing is drawn,** and nothing of the chat is made until the window is there again. `a_closed_window_rests` in `app/src/rooms/drawn.rs` measures it, by hand.
 
 ## When it crashes
 

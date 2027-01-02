@@ -236,13 +236,15 @@ pub fn closing_the_window_leaves_or_stays_and_windows_says_it() {
         made.is_in().await;
         let Made { window, icon, .. } = &made;
         let opens = || {
-            window.set_put_away(false);
+            window::come_forward(window);
+            assert!(!window.get_put_away() && Chat::get(window).get_seen());
             window.invoke_is_used();
         };
         // While I share I stay, and it's said every time.
         for _ in 0..2 {
             made.sends(SCREEN).await;
             assert!(window.invoke_stays() && window.get_put_away());
+            assert!(!Chat::get(window).get_seen(), "nothing moves in its chat");
             let says = words("You are still sharing your screen", "In Sofá, with Xovê closed.");
             assert_eq!(icon.last_said(), says);
             opens();

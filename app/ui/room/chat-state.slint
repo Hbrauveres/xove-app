@@ -117,6 +117,8 @@ export global Chat {
     in property <int> deleted;
 
     callback set-open(open: bool);
+    // The window is there again after it was closed to the tray: what was written meanwhile is drawn.
+    callback comes-back();
     callback typed();
     callback send();
     callback again(id: string);

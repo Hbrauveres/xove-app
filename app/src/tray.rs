@@ -13,7 +13,7 @@ pub use kept::Kept;
 pub use starts::{Registry, Starts, given};
 
 use crate::{
-    AppWindow, MyCamera, Showing, ThisComputer, TrayAbout, Voice,
+    AppWindow, Chat, MyCamera, Showing, ThisComputer, TrayAbout, Voice,
     place::Rect,
     sharing::{Controls, stops_sharing},
     window,
@@ -406,6 +406,7 @@ impl Tray {
             return false;
         };
         window.set_put_away(true);
+        Chat::get(&window).set_seen(false);
         if leaves {
             self.leaves();
         } else {

@@ -2,7 +2,9 @@
 //! they only run by hand. `WGPU_ADAPTER_NAME="Microsoft Basic Render Driver"` is a computer without a graphics card.
 use super::tests::press;
 use super::*;
-use crate::{App, Gate, GateStep, HomeAsk, HomeEvent, MarkMood, Member, Place, Showing};
+use crate::{
+    App, Gate, GateStep, HomeAsk, HomeEvent, MarkMood, Member, Place, Showing, Strike, TypingLights,
+};
 use slint::{platform::WindowEvent, winit_030::winit::platform::windows::EventLoopBuilderExtWindows};
 use std::{cell::Cell, time::Instant};
 
@@ -267,11 +269,12 @@ fn settings_for(window: &AppWindow, name: &str) {
             SettingsPage::Invites
         }
         _ if name.starts_with("asks") => SettingsPage::Invites,
-        "computer" => SettingsPage::Computer,
+        "computer" | "computer-off" => SettingsPage::Computer,
         "general" | "changed" | "delete" => SettingsPage::General,
         "members" | "hand-over" | "transfer" | "remove" | "long-name" => SettingsPage::Members,
         _ => SettingsPage::None,
     });
+    crate::ThisComputer::get(window).set_stays(name != "computer-off");
     settings.set_saved_name("Sofá".into());
     settings.set_saved_description("Anything, any night".into());
     settings.set_description("Anything, any night".into());
@@ -400,6 +403,7 @@ fn pictures_of_rooms() {
                 "title",
                 "title-member",
                 "computer",
+                "computer-off",
                 "create",
                 "general",
                 "changed",
@@ -992,9 +996,21 @@ fn a_closed_window_rests() {
         // Its menu was opened once, and is there too.
         let menu = crate::TrayMenu::new().unwrap();
         wait(3000).await;
+        // A room, with someone writing in its chat.
+        xove_design::typing_lights!(window, xove_design::Strikes::default());
+        window.set_open_room(rooms[0].clone());
+        window.set_open(rooms[0].code.clone());
+        window.set_in_room(rooms[0].code.clone());
+        let chat = crate::Chat::get(window);
+        chat.set_of(rooms[0].code.clone());
+        chat.set_types("Bia".into());
+        chat.set_is_typing(true);
+        wait(1000).await;
         for closed in [false, true] {
             if closed {
+                // As `tray.rs` does it.
                 window.set_put_away(true);
+                chat.set_seen(false);
                 window.hide().unwrap();
                 wait(2000).await;
             }

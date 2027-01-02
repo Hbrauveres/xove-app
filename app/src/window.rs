@@ -111,6 +111,7 @@ pub fn open(
     }
     if how == Opens::InTray {
         window.set_put_away(true);
+        Chat::get(window).set_seen(false);
         watch::in_tray(true);
     }
     settings::follow(
@@ -287,7 +288,7 @@ fn dress(
                 let now = this.is_minimized();
                 if minimized.replace(now) != now {
                     watch::minimized(now);
-                    Chat::get(&window).set_seen(!now);
+                    chat_is_seen(&window, !now);
                 }
                 let save = later.clone();
                 timer.start(TimerMode::SingleShot, SETTLED, move || save());
@@ -338,8 +339,9 @@ fn dress(
         if let WindowEvent::Focused(yes) = event {
             watch::in_front(*yes);
             // It goes away without the keyboard, and then there's nothing to look for.
-            if !*yes && weak.upgrade().is_some_and(|window| window.get_put_away()) {
+            if !*yes && let Some(window) = weak.upgrade().filter(AppWindow::get_put_away) {
                 elsewhere.stop();
+                window.set_in_use(false);
                 return EventResult::Propagate;
             }
             if *yes && let Some(seen) = maximize_later.take() {
@@ -360,7 +362,7 @@ fn dress(
                     && let Some(window) = shown.upgrade()
                 {
                     window.invoke_elsewhere(away);
-                    Chat::get(&window).set_seen(!away);
+                    chat_is_seen(&window, !away);
                 }
             };
             if *yes {
@@ -371,7 +373,7 @@ fn dress(
                     if let Some(window) = shown.upgrade() {
                         window.invoke_elsewhere(false);
                         window.invoke_is_used();
-                        Chat::get(&window).set_seen(true);
+                        chat_is_seen(&window, true);
                     }
                 });
             } else {
@@ -414,6 +416,11 @@ fn dress(
     Some(frame)
 }
 
+/// What moves in the chat rests while it can't be seen, and never moves in a window that's closed.
+fn chat_is_seen(window: &AppWindow, yes: bool) {
+    Chat::get(window).set_seen(yes && !window.get_put_away());
+}
+
 /// Nothing of it is on the screen: it's in the taskbar, or closed.
 pub fn is_away(window: &AppWindow) -> bool {
     window.get_put_away() || window.window().is_minimized()
@@ -425,6 +432,8 @@ pub fn come_forward(window: &AppWindow) {
     if window.get_put_away() {
         window.set_put_away(false);
         watch::in_tray(false);
+        chat_is_seen(window, true);
+        Chat::get(window).invoke_comes_back();
         // Seen once it's drawn, and not as it was before.
         if let Some(frame) = frame {
             frame.cover(true);
