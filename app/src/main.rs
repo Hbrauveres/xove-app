@@ -379,18 +379,34 @@ fn app(
                 .ok()
         }),
     };
-    let controls = sharing::connect(&window, work.handle(), &api, &core, video, &toasts, folder);
+    let controls = sharing::connect(
+        &window,
+        work.handle(),
+        &api,
+        &core,
+        video,
+        &toasts,
+        folder.clone(),
+    );
     let starts = watch::this_program()
         .ok()
         .map(|program| tray::Starts::new(tray::Registry, &program, &mine.name, addresses.api.as_str()));
     let ways = tray::Ways {
         icon: Box::new(tray::windows),
         kept,
+        chosen: tray::Chosen::of(folder.as_deref()),
+        allows: tray::Allows::windows(),
         starts,
         clock: SystemTime::now,
         see_through: xove_design::has_graphics_card(),
     };
-    let tray = tray::connect(&window, &core, &controls, standing, ways)?;
+    let reaches = tray::Reaches {
+        work: work.handle(),
+        api: &api,
+        core: &core,
+        inside: &inside,
+    };
+    let tray = tray::connect(&window, reaches, &controls, standing, ways)?;
     if lost {
         tray.says_it_was_lost();
     }

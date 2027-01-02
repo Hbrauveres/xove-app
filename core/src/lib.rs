@@ -20,6 +20,7 @@ pub mod live;
 pub mod log;
 pub mod look;
 pub mod networks;
+pub mod notify;
 pub mod now;
 pub mod people;
 pub mod pip;

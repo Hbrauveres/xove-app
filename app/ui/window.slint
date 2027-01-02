@@ -20,7 +20,7 @@ import { ShareHow, Shareable, SharePicker, Sharing, SharingStand, SoundApp, Soun
 import { Member, RoomSettings, RoomSettingsPage, SettingsPage } from "room-settings.slint";
 import { PersonPage } from "profile-page/page.slint";
 import { PageAccount, PageComment, PageLive, PageName, PageRoom, PageStand, PageStream, PageTool, ProfilePage } from "profile-page/state.slint";
-import { ThisComputer, ThisComputerPage } from "this-computer.slint";
+import { MySettingsPage, Notifications, ThisComputer } from "my-settings.slint";
 import { Above, App, BarAt, Brands, ButtonKind, CardAt, Cloth, Colours, Dialog, Entry, EntryKind, FadesIn, FillsScreen, Floating, GoesLive, HintAt, Home, Hinting, HomeAsk, HomeEvent, HomePart, HomePlan, HomeSpot, Keyboard, MarkMood, Motion, OnStage, PageWave, Place, Pressed, QuietAt, Strike, TypingLights, Rail, RailHint, RailRoom, RoomFace, RoomStream, Scene, Sizes, Squares, Stays, TitleBar, ToastCard, ToastKind, Toasts, Names, UnderLight, WindowButton } from "@design";
 
 // What fills the window under its bar.
@@ -31,7 +31,7 @@ export { CodeEdit, Codes, RoomRole } from "@design";
 export { Pip, PipSpace }
 export { OverWindow } from "over.slint";
 export { TrayAbout, TrayMenu } from "tray.slint";
-export { ThisComputer }
+export { Notifications, ThisComputer }
 export { PageAccount, PageComment, PageLive, PageName, PageRoom, PageStand, PageStream, PageTool, ProfilePage }
 export { Chat, ChatReaction, ChatRow } from "room/chat-state.slint";
 export { EmojiCell, EmojiPart, EmojiPicker } from "emojis.slint";
@@ -227,7 +227,8 @@ export component AppWindow inherits Window {
     // Home's place, for a room I'm not in yet, or a person's page.
     private property <GateStep> next-gate;
     private property <string> next-person;
-    private property <bool> in-mine: root.open == "" && RoomSettings.page == SettingsPage.computer;
+    private property <bool> in-mine: root.open == "" && root.is-mine(RoomSettings.page);
+    pure function is-mine(page: SettingsPage) -> bool { return page == SettingsPage.computer || page == SettingsPage.notifications; }
     private property <bool> in-person: root.open == "" && Gate.step == GateStep.none && !root.in-mine && ProfilePage.open != "";
     private property <bool> says-who: root.in-person && ProfilePage.stand != PageStand.gone && ProfilePage.name != "";
     private property <bool> at-home: root.open == "" && Gate.step == GateStep.none && !root.in-mine && !root.in-person;
@@ -307,7 +308,7 @@ export component AppWindow inherits Window {
             // Its page shows already, and I may be in another one.
             root.choose-room(root.next);
         }
-        if root.next-page != SettingsPage.none && root.next-page != SettingsPage.computer {
+        if root.next-page != SettingsPage.none && !root.is-mine(root.next-page) {
             root.open-settings();
         }
         if root.next-page == SettingsPage.invites {
@@ -422,7 +423,7 @@ export component AppWindow inherits Window {
             signing-out.close();
         }
         // Whoever signs in next starts on Home.
-        if root.showing == Showing.sign-in && RoomSettings.page == SettingsPage.computer {
+        if root.showing == Showing.sign-in && root.is-mine(RoomSettings.page) {
             RoomSettings.page = SettingsPage.none;
         }
         if root.showing != Showing.profile {
@@ -573,7 +574,7 @@ export component AppWindow inherits Window {
                         goes-room(code) => { root.go(code, SettingsPage.none); }
                         goes-person(code) => { root.go-person(code); }
                     }
-                    if root.in-mine: FadesIn { ThisComputerPage { taken: page.taken; } }
+                    if root.in-mine: FadesIn { MySettingsPage { taken: page.taken; rooms: root.rooms; goes(to) => { root.go("", to); } } }
                     // Home stays while a room's page is open: making all its cards again would hold up the press.
                     Rectangle {
                         private property <float> shown: root.at-home ? 1 : 0;

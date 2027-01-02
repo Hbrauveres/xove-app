@@ -269,12 +269,18 @@ fn settings_for(window: &AppWindow, name: &str) {
             SettingsPage::Invites
         }
         _ if name.starts_with("asks") => SettingsPage::Invites,
+        _ if name.starts_with("notifications") => SettingsPage::Notifications,
         "computer" | "computer-off" => SettingsPage::Computer,
         "general" | "changed" | "delete" => SettingsPage::General,
         "members" | "hand-over" | "transfer" | "remove" | "long-name" => SettingsPage::Members,
         _ => SettingsPage::None,
     });
     crate::ThisComputer::get(window).set_stays(name != "computer-off");
+    let notifies = crate::Notifications::get(window);
+    notifies.set_live(i32::from(name == "notifications-picked"));
+    notifies.set_all(name != "notifications-off");
+    notifies.set_blocked(name == "notifications-blocked");
+    notifies.on_picked(|room, _| room != "Movies");
     settings.set_saved_name("Sofá".into());
     settings.set_saved_description("Anything, any night".into());
     settings.set_description("Anything, any night".into());
@@ -404,6 +410,10 @@ fn pictures_of_rooms() {
                 "title-member",
                 "computer",
                 "computer-off",
+                "notifications",
+                "notifications-picked",
+                "notifications-off",
+                "notifications-blocked",
                 "create",
                 "general",
                 "changed",

@@ -17,6 +17,8 @@ export global Colours {
     out property <color> raised: #1e1e22;
     out property <color> high: #29292e;
     out property <color> line: #303036;
+    // Between rows that belong to the same one.
+    out property <color> sub-line: #222226;
     // The edge of what the mouse is on, or of the field being written in.
     out property <color> line-lit: #55555f;
     out property <color> text: #f1f0f2;
@@ -913,6 +915,9 @@ export global Sizes {
     // The same where the line under a name is a whole sentence.
     out property <length> settings-words: 340px;
     out property <length> settings-row: 64px;
+    // One that belongs to the row over it, and the room's tile in it.
+    out property <length> settings-sub: 48px;
+    out property <length> settings-tile: 28px;
     out property <length> member-row: 56px;
     // What someone wrote to join: how wide it gets with its arrow, what's lit past its words, and its arrow. Whole, it
     // starts this far over the row's foot, with this under it.

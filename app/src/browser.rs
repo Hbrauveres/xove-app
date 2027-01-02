@@ -1,4 +1,4 @@
-//! Opening the person's own browser.
+//! Opening the person's own browser, and one page of Windows' settings.
 use std::{io, ptr::null, ptr::null_mut, thread};
 use windows_sys::Win32::{
     System::Com::{COINIT_APARTMENTTHREADED, COINIT_DISABLE_OLE1DDE, CoInitializeEx, CoUninitialize},
@@ -12,7 +12,18 @@ pub fn open(address: &Url, failed: impl FnOnce(io::Error) + Send + 'static) {
     if !matches!(address.scheme(), "http" | "https") {
         return failed(io::ErrorKind::InvalidInput.into());
     }
-    let address: Vec<u16> = address.as_str().encode_utf16().chain([0]).collect();
+    opens(address.as_str(), failed);
+}
+
+/// Windows' own page where its notifications are turned on and off.
+pub fn open_notification_settings() {
+    opens("ms-settings:notifications", |error| {
+        eprintln!("Windows' settings didn't open: {error}");
+    });
+}
+
+fn opens(address: &str, failed: impl FnOnce(io::Error) + Send + 'static) {
+    let address: Vec<u16> = address.encode_utf16().chain([0]).collect();
     // Starting a browser can take Windows a moment, and the window goes on meanwhile.
     thread::spawn(move || {
         // SAFETY: texts that end in 0, alive during the call. This thread asks for what the call needs, and gives it back.

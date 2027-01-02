@@ -1,5 +1,5 @@
 //! The tray with the API, the icon and what goes out made up. Nothing of it is in the person's own tray.
-use super::*;
+use super::{notify::tests as notes, *};
 use crate::{
     MicStand, RoomSettings, SettingsPage, TrayMenu,
     made_up::{self, Answer, Asked, until},
@@ -17,13 +17,17 @@ use std::{
 use tokio::runtime::Runtime;
 use xove_core::version::Version;
 
-const SOFA: &str = "S0FA0000";
-const ME: &str = "MEMEMEME";
+pub(super) const SOFA: &str = "S0FA0000";
+pub(super) const ME: &str = "MEMEMEME";
 
 #[derive(Clone, Default)]
 pub struct MadeUpIcon {
     shown: Rc<RefCell<Option<(TraySign, String)>>>,
     said: Rc<RefCell<Vec<[String; 2]>>>,
+    /// Whether the last one had a picture of its own.
+    pub(super) pictured: Rc<Cell<bool>>,
+    pub(super) taken_back: Rc<Cell<u32>>,
+    pub(super) allows: notes::MadeUp,
     heard: Rc<RefCell<Option<mpsc::UnboundedSender<Press>>>>,
     startup: Startup,
 }
@@ -33,8 +37,17 @@ impl Icon for MadeUpIcon {
         self.shown.replace(Some((sign, tip.into())));
     }
 
-    fn says(&self, title: &str, line: &str) {
+    fn says(&self, title: &str, line: &str, picture: Option<&Pixels>) {
         self.said.borrow_mut().push([title.into(), line.into()]);
+        self.pictured.set(picture.is_some());
+    }
+
+    fn takes_back(&self) {
+        self.taken_back.set(self.taken_back.get() + 1);
+    }
+
+    fn picture_size(&self) -> u32 {
+        32
     }
 
     fn place(&self) -> Option<Rect> {
@@ -44,7 +57,7 @@ impl Icon for MadeUpIcon {
     fn takes_the_keyboard(&self) {}
 }
 
-thread_local!(static CLOCK: Cell<SystemTime> = const { Cell::new(UNIX_EPOCH) });
+thread_local!(pub(super) static CLOCK: Cell<SystemTime> = const { Cell::new(UNIX_EPOCH) });
 
 impl MadeUpIcon {
     pub fn ways(&self, folder: Option<&std::path::Path>) -> Ways {
@@ -56,6 +69,8 @@ impl MadeUpIcon {
                 Ok(Box::new(this))
             }),
             kept: Kept::of(folder),
+            chosen: Chosen::of(folder),
+            allows: self.allows.allows(),
             starts: Some(starts::tests::of(&self.startup)),
             clock: || CLOCK.get(),
             see_through: true,
@@ -69,6 +84,7 @@ impl MadeUpIcon {
         for by_keys in [true, false] {
             heard.send(Press::Menu { at: [1, 1], by_keys }).unwrap();
         }
+        heard.send(Press::Said).unwrap();
         heard.send(Press::Opens).unwrap();
     }
 
@@ -80,24 +96,28 @@ impl MadeUpIcon {
         self.shown.borrow().as_ref().unwrap().1.clone()
     }
 
-    fn last_said(&self) -> Option<[String; 2]> {
+    pub(super) fn is_pressed(&self, press: Press) {
+        self.heard.borrow().as_ref().unwrap().send(press).unwrap();
+    }
+
+    pub(super) fn last_said(&self) -> Option<[String; 2]> {
         self.said.borrow_mut().pop()
     }
 }
 
-struct Made {
-    window: AppWindow,
+pub(super) struct Made {
+    pub(super) window: AppWindow,
     menu: TrayMenu,
-    tray: Tray,
-    icon: MadeUpIcon,
-    core: Core,
+    pub(super) tray: Tray,
+    pub(super) icon: MadeUpIcon,
+    pub(super) core: Core,
     going: Going,
     standing: watch::Sender<Standing>,
-    asked: Arc<Mutex<Vec<Asked>>>,
+    pub(super) asked: Arc<Mutex<Vec<Asked>>>,
     _kept: (Runtime, tempfile::TempDir),
 }
 
-fn event(name: &str, data: &Value) -> String {
+pub(super) fn event(name: &str, data: &Value) -> String {
     format!("event: {name}\ndata: {data}\n\n")
 }
 
@@ -123,13 +143,30 @@ fn snapshot(inside: bool) -> String {
 /// In Sofá, watching Leo, or only signed in. `then` comes right after.
 fn made(inside: bool, then: &str) -> Made {
     let said = snapshot(inside) + then + made_up::STAYS;
-    let (api, asked) = made_up::api(move |what| match what {
+    made_with(
+        move |what| match what {
+            _ if what.starts_with("GET /api/events") => Answer::ok(said.clone()),
+            _ if what.ends_with("/enter") => Answer::ok(r#"{"status":"in"}"#),
+            _ if what.starts_with("GET") => Answer::no(404),
+            _ => Answer::no(204),
+        },
+        None,
+    )
+}
+
+/// With an API that answers all but who I am, and says these events when there are some.
+pub(super) fn made_with(
+    answer: impl Fn(&str) -> Answer + Send + Sync + 'static,
+    events: Option<std::sync::mpsc::Receiver<String>>,
+) -> Made {
+    let answer = move |what: &str| match what {
         "GET /api/me" => Answer::ok(format!(r#"{{"code":"{ME}","name":"Hugo","status":"MEMBER"}}"#)),
-        _ if what.starts_with("GET /api/events") => Answer::ok(said.clone()),
-        _ if what.ends_with("/enter") => Answer::ok(r#"{"status":"in"}"#),
-        _ if what.starts_with("GET") => Answer::no(404),
-        _ => Answer::no(204),
-    });
+        _ => answer(what),
+    };
+    let (api, asked) = match events {
+        Some(events) => made_up::api_that_says(answer, events),
+        None => made_up::api(answer),
+    };
     let work = Runtime::new().unwrap();
     let (core, following) = xove_core::live::start(api.clone());
     work.spawn(following);
@@ -145,7 +182,12 @@ fn made(inside: bool, then: &str) -> Made {
     let (standing, stands) = watch::channel(Standing::default());
     let tray = connect(
         &window,
-        &core,
+        Reaches {
+            work: work.handle(),
+            api: &api,
+            core: &core,
+            inside: &videos,
+        },
         &going.controls,
         stands,
         icon.ways(Some(folder.path())),
@@ -225,7 +267,7 @@ impl Made {
     }
 }
 
-fn words(title: &str, line: &str) -> Option<[String; 2]> {
+pub(super) fn words(title: &str, line: &str) -> Option<[String; 2]> {
     Some([title.into(), line.into()])
 }
 
