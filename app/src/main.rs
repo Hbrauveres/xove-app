@@ -35,6 +35,7 @@ mod e2e_stage;
 #[cfg(test)]
 mod e2e_watchers;
 mod earlier;
+mod emojis;
 mod frame;
 mod gate;
 mod invites;
@@ -393,6 +394,7 @@ fn app(
         tray.says_it_was_lost();
     }
     inside.has_controls(controls);
+    emojis::connect(&window);
     room::chat::connect(
         &window,
         work.handle(),
