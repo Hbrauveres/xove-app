@@ -366,6 +366,11 @@ impl Drawing {
     }
 
     /// Its picture, when it had to be a new one: the first, or of another size.
+    #[cfg(test)]
+    pub fn picture(&self) -> Option<&wgpu::Texture> {
+        self.picture.as_ref()
+    }
+
     pub fn draw(
         &mut self,
         device: &wgpu::Device,
@@ -377,7 +382,9 @@ impl Drawing {
         let fits = |picture: &wgpu::Texture| [picture.width(), picture.height()] == size;
         let is_new = !self.picture.as_ref().is_some_and(fits);
         if is_new {
-            let usage = wgpu::TextureUsages::RENDER_ATTACHMENT | wgpu::TextureUsages::TEXTURE_BINDING;
+            let mut usage = wgpu::TextureUsages::RENDER_ATTACHMENT | wgpu::TextureUsages::TEXTURE_BINDING;
+            // Only the tests read one back.
+            usage.set(wgpu::TextureUsages::COPY_SRC, cfg!(test));
             self.picture = Some(device.create_texture(&described(size, FORMAT, usage)));
         }
         let picture = self.picture.as_ref()?;

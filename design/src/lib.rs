@@ -22,6 +22,7 @@ pub use scene::{
     PageDrawn, PageWanted, SeenStream, StreamPlace, Wanted, banner_across, banner_squares, grid_around,
     has_graphics_card, whole_banner,
 };
+pub use scene::{LOST_FOR, lost};
 pub use toasts::{Card, ToastLine, follow};
 pub use tray::{TraySign, app_button, live_button, tray_icon};
 pub use typing::{Press as KeyPress, Strikes};

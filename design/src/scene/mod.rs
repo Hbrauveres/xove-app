@@ -6,12 +6,14 @@ mod banner;
 mod card;
 mod light;
 mod logo;
+mod lost;
 mod moves;
 mod page;
 
 pub use arrive::{Along, Arrivals, Arriving, Nothing, Seen as SeenStream};
 pub use banner::{across as banner_across, squares as banner_squares, whole as whole_banner};
 pub use card::has_graphics_card;
+pub use lost::{LOST_FOR, lost};
 pub use light::{Lights, Lit, REACH as LIGHT_REACH, grid_around};
 pub use moves::{Look, Mood};
 pub use page::{Goes, PageDrawn, PageWanted, StreamPlace};
@@ -406,7 +408,9 @@ macro_rules! background_of {
                 let banner = scene.get_banner_of();
                 let squares = Squares::get(window);
                 let (away, goes) = (squares.get_away(), squares.get_goes());
-                let quiet = if away {
+                let quiet = if squares.get_in_person() {
+                    squares.get_person()
+                } else if away {
                     squares.get_words()
                 } else {
                     squares.get_quiet()
@@ -415,6 +419,7 @@ macro_rules! background_of {
                 let people = squares.get_people();
                 let page = $crate::PageWanted {
                     home: squares.get_home(),
+                    person: squares.get_in_person(),
                     part: App::get(window).get_part(),
                     quiet: quiet
                         .on
