@@ -1,7 +1,7 @@
 //! The page as it's really drawn, beside its design: each state, and each movement on its way. It needs a screen, so it
 //! only runs by hand. `XOVE_PICTURES` is where they go, `XOVE_FACES` has the design's own pictures.
 use super::{
-    staged::{DAVI, LEO, ME, NINA, Stage, comments, mine, seated},
+    staged::{DAVI, LEO, ME, NINA, Stage, comments, mine, outside, seated},
     *,
 };
 use crate::{
@@ -296,6 +296,7 @@ impl Drawn {
             }
             // With LIVE's own card.
             "live" => {
+                stage.tells("GET /api/rooms/SOFA/outside", Answer::ok(outside(LEO, 72)));
                 self.page(LEO).await;
                 self.points("Live in Sofá. Go there", [0.5, 0.5]);
                 wait(600).await;
@@ -550,7 +551,8 @@ fn pictures_of_each_movement() {
             }
             let to_room = || window.invoke_go("SOFA".into(), SettingsPage::None);
             let home = || window.invoke_go("".into(), SettingsPage::None);
-            let steps: [(&str, [f32; 2], &dyn Fn()); 4] = [
+            type Step<'a> = (&'a str, [f32; 2], &'a dyn Fn());
+            let steps: [Step; 4] = [
                 ("1-person", [1000.0, 560.0], &|| stage.opens(LEO)),
                 ("2-another", [1000.0, 420.0], &|| stage.opens(NINA)),
                 ("3-room", [45.0, 152.0], &to_room),

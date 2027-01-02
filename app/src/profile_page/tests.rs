@@ -1,6 +1,6 @@
 //! What the page does with the API's answers and with what's pressed.
 use super::{
-    staged::{DAVI, LEO, ME, NINA, Stage, comments, on_leos, on_mine, own, seated},
+    staged::{DAVI, LEO, ME, NINA, Stage, comments, on_leos, on_mine, outside, own, seated},
     *,
 };
 use crate::{
@@ -636,6 +636,28 @@ pub fn live_is_only_from_my_rooms_and_goes_there() {
         });
         stage.opens(LEO);
         until("his page", || page.get_open() == LEO && page.get_whole()).await;
+        assert!(!page.get_is_live());
+    });
+}
+
+pub fn lives_card_has_the_streams_colours_and_since_when_from_outside() {
+    run(async {
+        let stage = stage();
+        let page = stage.page();
+        stage.tells("GET /api/rooms/SOFA/outside", Answer::ok(outside(LEO, 72)));
+        here(&stage, LEO).await;
+        let stream = || page.get_live().streams.row_data(0).unwrap();
+        until("how long", || stream().time == "1 h 12 min").await;
+        assert_eq!(page.get_live().time, "1 h 12 min");
+        assert!(stream().camera && stream().still.size().width > 0);
+        // Asked once for what he streams, and not with everything that happens.
+        stage.tells("GET /api/rooms/SOFA/outside", Answer::ok(outside(LEO, 5)));
+        stage.news(|now| now.comments_news += 1);
+        pause().await;
+        pause().await;
+        assert_eq!(page.get_live().time, "1 h 12 min");
+        // Another page has nothing of his.
+        here(&stage, NINA).await;
         assert!(!page.get_is_live());
     });
 }

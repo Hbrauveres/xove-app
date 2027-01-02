@@ -12,6 +12,7 @@ use crate::{
     pictures::{self, Pictures},
     rooms,
     rows::{and_who_leaves, arrange, made_here},
+    stills::soft,
 };
 use slint::{Color, ComponentHandle, Global, Image, ModelRc, SharedString, Timer, TimerMode, VecModel, Weak};
 use std::{
@@ -52,6 +53,17 @@ const MINUTE: Duration = Duration::from_secs(60);
 /// How many faces LIVE's card shows. The others are counted.
 const FACES: usize = 4;
 
+/// What they stream in a room, and since when, if that's known.
+type Streams = Vec<(Kind, Option<Timestamp>)>;
+
+/// What anyone outside sees of their streams: since when, and the colours until nothing can be told in them. It's asked
+/// for once for each room and what they stream there, and again each minute.
+#[derive(Default)]
+struct Looked {
+    at: Option<(Code, Vec<Kind>)>,
+    streams: Vec<(Kind, Timestamp, Image)>,
+}
+
 /// Everything here is on the window's thread. The API is asked on `work`.
 #[derive(Clone)]
 struct Desk(Rc<Inner>);
@@ -78,6 +90,7 @@ struct Inner {
     /// Who they were when the page opened: whoever's gone is still called by their name.
     called: RefCell<(String, Option<String>)>,
     rooms: RefCell<Option<Vec<SharedRoom>>>,
+    looked: RefCell<Looked>,
     next_name: Cell<Option<Timestamp>>,
     waits: Timer,
     minutes: Timer,
@@ -123,6 +136,7 @@ pub(crate) fn connect(window: &AppWindow, work: &Handle, api: &Api, core: &Core,
         trying: Cell::default(),
         called: RefCell::default(),
         rooms: RefCell::default(),
+        looked: RefCell::default(),
         next_name: Cell::default(),
         waits: Timer::default(),
         minutes: Timer::default(),
@@ -294,6 +308,7 @@ impl Desk {
         *inner.called.borrow_mut() = self.seen(code).unwrap_or_default();
         *inner.talk.borrow_mut() = comments::Talk::default();
         *inner.rooms.borrow_mut() = None;
+        *inner.looked.borrow_mut() = Looked::default();
         inner.trying.set(false);
         inner.next_name.set(None);
         if code.is_empty() {
@@ -327,6 +342,7 @@ impl Desk {
         });
         let here = self.clone();
         inner.minutes.start(TimerMode::Repeated, MINUTE, move || {
+            here.0.looked.borrow_mut().at = None;
             here.draw();
             here.draw_comments();
         });
@@ -527,7 +543,8 @@ impl Desk {
                 .filter(|_| inner.stand.get() != PageStand::Gone)
             {
                 Some((room, streams)) => {
-                    let live = self::live(room, &streams, &now, &pictures);
+                    self.looks(&room.code, &streams);
+                    let live = self::live(room, &streams, &now, &pictures, &inner.looked.borrow());
                     if !same_live(&page.get_live(), &live) {
                         page.set_live(live);
                     }
@@ -540,11 +557,37 @@ impl Desk {
         self.draw_edit();
     }
 
+    /// Looks at their streams as anyone outside does, when that wasn't done yet for these.
+    fn looks(&self, room: &Code, streams: &[(Kind, Option<Timestamp>)]) {
+        let at = Some((room.clone(), streams.iter().map(|(kind, _)| *kind).collect()));
+        let Some(code) = self.whose().filter(|_| self.0.looked.borrow().at != at) else {
+            return;
+        };
+        self.0.looked.borrow_mut().at.clone_from(&at);
+        let (api, room) = (self.0.api.clone(), room.clone());
+        let asking = self.0.work.spawn(async move { api.look(&room).await });
+        let here = self.clone();
+        let answer = async move {
+            let Ok(Ok(look)) = asking.await else { return };
+            if here.0.looked.borrow().at != at || here.whose().as_ref() != Some(&code) {
+                return;
+            }
+            let theirs = look.streams.into_iter().filter(|one| one.code == code);
+            let theirs = theirs.map(|one| {
+                let colours = one.cover.map(|cover| Image::from_rgba8(soft(&cover)));
+                (one.kind, one.since, colours.unwrap_or_default())
+            });
+            here.0.looked.borrow_mut().streams = theirs.collect();
+            here.draw();
+        };
+        slint::spawn_local(answer).expect("the window's thread is this one");
+    }
+
     /// The room of mine where they're live, mine of now first, with what they stream there and since when, when that's known.
-    fn live_in<'a>(&self, now: &'a Now) -> Option<(&'a MyRoom, Vec<(Kind, Option<Timestamp>)>)> {
+    fn live_in<'a>(&self, now: &'a Now) -> Option<(&'a MyRoom, Streams)> {
         let whose = self.0.whose.borrow();
         let code = whose.as_ref()?;
-        let streams = |room: &'a MyRoom| -> Vec<(Kind, Option<Timestamp>)> {
+        let streams = |room: &'a MyRoom| -> Streams {
             match now.room.as_ref().filter(|_| now.mine() == Some(&room.code)) {
                 Some(inside) => {
                     let theirs = inside.streams.iter().filter(|one| one.code == *code);
@@ -617,7 +660,14 @@ fn account(account: &Account) -> PageAccount {
     }
 }
 
-fn live(room: &MyRoom, streams: &[(Kind, Option<Timestamp>)], now: &Now, pictures: &Pictures) -> PageLive {
+fn live(
+    room: &MyRoom,
+    streams: &[(Kind, Option<Timestamp>)],
+    now: &Now,
+    pictures: &Pictures,
+    looked: &Looked,
+) -> PageLive {
+    let seen = |kind: Kind| looked.streams.iter().find(|(one, ..)| *one == kind);
     let inside = now.room.as_ref().filter(|_| now.mine() == Some(&room.code));
     let here: Vec<_> = match inside {
         Some(inside) => {
@@ -644,22 +694,26 @@ fn live(room: &MyRoom, streams: &[(Kind, Option<Timestamp>)], now: &Now, picture
             picture: pictures.get(picture),
             leaves: false,
         });
-    let time = |since: &Option<Timestamp>| since.map(|since| since::lasted(since, Timestamp::now()));
-    let said = |since: &Option<Timestamp>| time(since).unwrap_or_default().into();
+    let said = |(kind, since): &(Kind, Option<Timestamp>)| -> SharedString {
+        let since = since.or_else(|| seen(*kind).map(|(_, since, _)| *since));
+        let time = since.map(|since| since::lasted(since, Timestamp::now()));
+        time.unwrap_or_default().into()
+    };
     PageLive {
-        time: streams.first().map(|(_, since)| said(since)).unwrap_or_default(),
+        time: streams.first().map(said).unwrap_or_default(),
         room: room.code.as_str().into(),
         name: room.name.as_str().into(),
         letters: room.letters().into(),
         picture: pictures.get(room.picture.as_ref()),
         people: people as i32,
         faces: ModelRc::new(VecModel::from(faces.collect::<Vec<_>>())),
-        streams: ModelRc::new(VecModel::from_iter(streams.iter().map(|(kind, since)| {
+        streams: ModelRc::new(VecModel::from_iter(streams.iter().map(|one| {
             PageStream {
-                camera: *kind == Kind::Camera,
-                // Nobody sends its colours yet (#456).
-                still: Image::default(),
-                time: said(since),
+                camera: one.0 == Kind::Camera,
+                still: seen(one.0)
+                    .map(|(.., colours)| colours.clone())
+                    .unwrap_or_default(),
+                time: said(one),
             }
         }))),
     }

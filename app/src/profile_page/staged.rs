@@ -311,6 +311,26 @@ fn world(pictures: bool) -> Now {
 }
 
 /// The same with me seated in Sofá, which is known from inside then.
+/// Their room from outside, with a camera of this person's on for so many minutes: brown with something dark in the middle.
+pub fn outside(code: &str, minutes: i64) -> String {
+    let since = Timestamp::from_second(Timestamp::now().as_second() - minutes * 60).unwrap();
+    // Three bytes are four letters, so each point is the same four.
+    let point = |at: usize| {
+        if (8..24).contains(&(at % 32)) {
+            "DAwO"
+        } else {
+            "loJq"
+        }
+    };
+    let colours: String = (0..32 * 18).map(point).collect();
+    json!({
+        "total": 20, "taken": 1, "waiting": 0, "people": [],
+        "streams": [{ "kind": "camera", "code": code, "name": "Leo", "picture": null, "since": since.to_string(),
+            "cover": colours }],
+    })
+    .to_string()
+}
+
 pub fn seated(before: &Now) -> Now {
     let inside = now("LEO camera,BIA screen", &["LEO", "BIA"]);
     let mut room = inside.room.unwrap();
