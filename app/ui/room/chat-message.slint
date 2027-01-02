@@ -59,7 +59,8 @@ component Square inherits Rectangle {
     forward-focus: press;
     HorizontalLayout {
         alignment: center;
-        spacing: RoomSizes.chat-square-gap * root.part;
+        padding-right: RoomSizes.chat-square-after * root.part;
+        spacing: RoomSizes.chat-square-between * root.part;
         Words { text: root.reaction.emoji; style: Type.sized(Type.chat-reaction, root.part); }
         Words { text: root.reaction.many; style: Type.sized(Type.chat-count, root.part); color: press.pointed || root.reaction.mine ? Colours.text : Colours.text-mid; }
     }
@@ -353,18 +354,36 @@ export component ChatMessage inherits Rectangle {
                     }
                     goes-to-it := Press { corner: RoomSizes.chat-square-corner * root.part; off: !root.of.answers-there; alone: root.keyed; leaves-the-keyboard: true; done => { Chat.go-to-answered(root.of.id); } }
                 }
-                if root.of.linked && !root.of.deleted: StyledText {
-                    text: root.of.links;
-                    default-font-family: Type.chat-text.family; // own value: `Words` has one line, and this wraps and has links
-                    default-font-size: Type.sized(Type.chat-text, root.part).size; // own value: the same
-                    default-color: root.of.going ? Colours.text-muted : Colours.text-read;
-                    link-color: root.of.going ? Colours.text-mid : Colours.text;
-                    accessible-role: none;
-                    link-clicked(link) => { Chat.follow(link); }
+                if root.of.linked && !root.of.deleted: Rectangle {
+                    // It has no height of a line of its own to give: what its lines are short of is over and under them.
+                    height: links.preferred-height * Type.chat-text-line;
+                    links := StyledText {
+                        y: (parent.height - self.height) / 2;
+                        width: 100%;
+                        height: self.preferred-height;
+                        text: root.of.links;
+                        default-font-family: Type.chat-text.family; // own value: `Words` has one line, and this wraps and has links
+                        default-font-size: Type.sized(Type.chat-text, root.part).size; // own value: the same
+                        default-color: root.of.going ? Colours.text-muted : Colours.text-read;
+                        link-color: root.of.going ? Colours.text-mid : Colours.text;
+                        accessible-role: none;
+                        link-clicked(link) => { Chat.follow(link); }
+                    }
                 }
-                if !root.of.linked || root.of.deleted: Wrapped {
+                if root.of.big && !root.of.deleted: Rectangle {
+                    height: emojis.preferred-height;
+                    emojis := Wrapped {
+                        x: -RoomSizes.chat-big-before * root.part;
+                        width: parent.width - self.x;
+                        text: root.of.text;
+                        style: Type.sized(Type.chat-big, root.part);
+                        line-height-factor: Type.chat-big-line;
+                        color: root.of.going ? Colours.text-muted : Colours.text-read;
+                    }
+                }
+                if (!root.of.linked && !root.of.big) || root.of.deleted: Wrapped {
                     text: root.of.deleted ? @tr("Message deleted") : root.of.text;
-                    style: Type.sized(root.of.deleted ? Type.chat-deleted : root.of.big ? Type.chat-big : Type.chat-text, root.part);
+                    style: Type.sized(root.of.deleted ? Type.chat-deleted : Type.chat-text, root.part);
                     line-height-factor: Type.chat-text-line;
                     color: root.of.deleted || root.of.going ? Colours.text-muted : Colours.text-read;
                     animate color { duration: Motion.arrive; }

@@ -492,7 +492,12 @@ export global RoomSizes {
     // Its reactions, half out under it, and how many at a time when they don't all fit.
     out property <int> chat-squares: 4;
     out property <length> chat-square: 25px;
-    out property <length> chat-square-wide: 43.33px;
+    out property <length> chat-square-wide: 40px;
+    // The emoji and its number are this much nearer its start than its end.
+    out property <length> chat-square-after: 1.67px;
+    out property <length> chat-square-between: 4.17px;
+    // An emoji alone begins where words do: it has this much of nothing before it.
+    out property <length> chat-big-before: 4.5px;
     out property <length> chat-digit: 7.5px;
     out property <length> chat-square-corner: 7.5px;
     out property <length> chat-square-gap: 5px;

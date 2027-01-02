@@ -11,7 +11,10 @@ use serde_json::json;
 use slint::{
     LogicalPosition,
     platform::{PointerEventButton, WindowEvent},
-    winit_030::winit::{platform::windows::EventLoopBuilderExtWindows, window::WindowLevel},
+    winit_030::{
+        WinitWindowAccessor,
+        winit::{platform::windows::EventLoopBuilderExtWindows, window::WindowLevel},
+    },
 };
 use std::{path::PathBuf, time::Instant};
 use xove_core::chat::News;
@@ -181,13 +184,14 @@ fn stage(made_by: impl AsyncFnOnce(Stage) + 'static) {
     let faces = PathBuf::from(crate::setting("XOVE_FACES").expect("XOVE_FACES"));
     let mut events = slint::winit_030::winit::event_loop::EventLoop::with_user_event();
     events.with_any_thread(true);
+    let level = if edge() {
+        WindowLevel::AlwaysOnTop
+    } else {
+        WindowLevel::AlwaysOnBottom
+    };
     crate::window::drawn_by(xove_design::has_graphics_card())
         .with_winit_event_loop_builder(events)
-        .with_winit_window_attributes_hook(|window| {
-            window
-                .with_active(false)
-                .with_window_level(WindowLevel::AlwaysOnBottom)
-        })
+        .with_winit_window_attributes_hook(move |window| window.with_active(false).with_window_level(level))
         .select()
         .unwrap();
     let window = AppWindow::new().unwrap();
@@ -275,6 +279,58 @@ fn stage(made_by: impl AsyncFnOnce(Stage) + 'static) {
     })
     .unwrap();
     slint::run_event_loop_until_quit().unwrap();
+}
+
+/// Asked to be over the others, for Windows to show every frame of it. All but an edge of it is then out of the screen, so
+/// that nobody's work is under it.
+fn edge() -> bool {
+    crate::setting("XOVE_EDGE").is_some()
+}
+
+/// On the fastest screen, at a side with no other screen beside it.
+fn to_the_edge(window: &AppWindow) {
+    const SEEN: i32 = 60;
+    window.window().with_winit_window(|window| {
+        let screens: Vec<_> = window
+            .available_monitors()
+            .map(|one| {
+                let (at, size) = (one.position(), one.size());
+                (
+                    [at.x, at.y, size.width as i32, size.height as i32],
+                    one.refresh_rate_millihertz().unwrap_or_default(),
+                )
+            })
+            .collect();
+        let size = window.outer_size();
+        let (wide, tall) = (size.width as i32, size.height as i32);
+        let over = |x: i32, y: i32, of: &[i32; 4]| {
+            let across = (x + wide).min(of[0] + of[2]) - x.max(of[0]);
+            let down = (y + tall).min(of[1] + of[3]) - y.max(of[1]);
+            across > 0 && down > 0
+        };
+        let mut fastest: Vec<_> = (0..screens.len()).collect();
+        fastest.sort_by_key(|at| std::cmp::Reverse(screens[*at].1));
+        let place = fastest.iter().find_map(|at| {
+            let [x, y, across, down] = screens[*at].0;
+            [
+                [x + across - SEEN, y],
+                [x - wide + SEEN, y],
+                [x, y - tall + SEEN],
+                [x, y + down - SEEN],
+            ]
+            .into_iter()
+            .find(|[x, y]| {
+                screens
+                    .iter()
+                    .enumerate()
+                    .all(|(other, one)| other == *at || !over(*x, *y, &one.0))
+            })
+            .map(|place| (place, screens[*at].1))
+        });
+        let ([x, y], rate) = place.expect("a side with nothing beside it");
+        println!("at the edge of a screen of {} Hz", rate / 1000);
+        window.set_outer_position(slint::winit_030::winit::dpi::PhysicalPosition::new(x, y));
+    });
 }
 
 fn signing_toasts(window: &AppWindow) -> ToastLine {
@@ -444,6 +500,10 @@ fn frames_of_the_chat() {
         println!("part {}", App::get(&window).get_part());
         for (size, wide, tall) in [("1080p", 1920.0, 1080.0), ("1440p", 2560.0, 1440.0)] {
             sized(&window, wide, tall);
+            if edge() {
+                wait(200).await;
+                to_the_edge(&window);
+            }
             stage.begins(many());
             for streams in ["one stream", "multiview"] {
                 if streams == "multiview" {

@@ -285,10 +285,12 @@ export global Type {
     out property <TextStyle> chat-name: { family: root.body, size: 13.33px, weight: 600 };
     out property <TextStyle> chat-text: { family: root.body, size: 13.33px, weight: 500 };
     out property <float> chat-text-line: 1.1;
-    out property <TextStyle> chat-big: { family: root.body, size: 28.33px, weight: 500 };
+    // Windows' emojis are smaller in their square than letters, and their lines taller.
+    out property <float> chat-big-line: 0.916;
+    out property <TextStyle> chat-big: { family: root.body, size: 31.67px, weight: 500 };
     out property <TextStyle> chat-deleted: { family: root.body, size: 12.5px, weight: 500 };
     // A reaction and how many gave it, a button under a message, one in the picker, and how many are new.
-    out property <TextStyle> chat-reaction: { family: root.body, size: 12.5px, weight: 500 };
+    out property <TextStyle> chat-reaction: { family: root.body, size: 15px, weight: 500 };
     out property <TextStyle> chat-count: { family: root.body, size: 12px, weight: 600 };
     out property <TextStyle> chat-button: { family: root.body, size: 12px, weight: 600 };
     out property <TextStyle> chat-emoji: { family: root.body, size: 20px, weight: 500 };
