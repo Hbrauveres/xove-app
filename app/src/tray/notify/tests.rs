@@ -14,6 +14,7 @@ use std::{
     sync::{Arc, Mutex, mpsc},
     time::UNIX_EPOCH,
 };
+use xove_core::{update::Update, version::Version};
 
 /// Windows' own switch, and how many times its page was asked for.
 #[derive(Clone, Default)]
@@ -200,6 +201,51 @@ pub fn what_happens_out_of_sight_is_said_and_a_press_goes_there() {
             big.iter().any(|one| one.id == format!("{LEO} screen"))
         })
         .await;
+    });
+}
+
+/// A version that's too old, its update and a crash: a press on what Windows said only brings that screen.
+pub fn no_press_gets_past_a_screen_that_stops_xove() {
+    let talks = talks();
+    minutes(0);
+    made_up::run(async move {
+        let Made {
+            window, icon, core, ..
+        } = &talks.made;
+        let [mine, oldest] = ["0.1.0", "0.3.0"].map(|words| Version::read(words).unwrap());
+        let screens = [
+            (Showing::TooOld, Some(Update::TooOld { mine, oldest })),
+            (Showing::Updating, Some(Update::Working(0.5))),
+            (Showing::UpdateFailed, Some(Update::Failed)),
+            (Showing::Crashed, None),
+        ];
+        talks.leo_is_live(false).await;
+        for (after, (screen, update)) in (1..).zip(screens) {
+            crate::update::show(window, Showing::App, Update::Nothing);
+            talks.goes_away();
+            minutes(after * 30);
+            talks.leo_is_live(true).await;
+            let leo = words("Leo is live", "Sharing a screen in Sofá");
+            assert_eq!(talks.says_something().await, leo);
+            // It was said before that screen came.
+            match update {
+                Some(update) => crate::update::show(window, Showing::App, update),
+                None => window.set_showing(screen),
+            }
+            icon.is_pressed(Press::Said);
+            until("Xovê is open", || !window.get_put_away()).await;
+            made_up::pause().await;
+            assert!(window.get_showing() == screen, "{screen:?}");
+            assert!(window.get_open().is_empty() && core.now().borrow().wants.is_none());
+            // A seat and a request go to the same place.
+            for does in [Does::Join { room: SOFA.into() }, Does::Asks { room: SOFA.into() }] {
+                talks.made.tray.does(does);
+            }
+            made_up::pause().await;
+            assert!(window.get_open().is_empty(), "{screen:?}");
+            assert!(!talks.was_asked("/enter") && !talks.was_asked("/accept"));
+            talks.leo_is_live(false).await;
+        }
     });
 }
 

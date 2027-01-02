@@ -200,6 +200,7 @@ with_the_window_alive! {
     the_icon_follows_what_happens in tray::tests;
     days_without_the_window_ask_who_it_is in tray::tests;
     what_happens_out_of_sight_is_said_and_a_press_goes_there in tray::notify::tests;
+    no_press_gets_past_a_screen_that_stops_xove in tray::notify::tests;
     a_seat_and_a_request_are_answered_without_xove in tray::notify::tests;
     nothing_is_said_in_sight_or_of_what_is_off in tray::notify::tests;
     both_windows_say_the_same_and_ask_the_same_desks in sharing::e2e_over;
