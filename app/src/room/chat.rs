@@ -622,6 +622,7 @@ impl Desk {
             });
             rows.push(ChatRow {
                 id: id(one.number),
+                code: one.from.as_str().into(),
                 more,
                 after_reactions,
                 name: one.name.as_str().into(),

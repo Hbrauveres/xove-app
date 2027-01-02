@@ -1,9 +1,10 @@
 // A room's settings: their menu on the left, and General or Members.
+import { BansPage } from "bans.slint";
 import { InviteRow, InvitesPage, NotRead } from "invites.slint";
 import { App, Body, Button, ButtonKind, Choice, Colours, Count, Entry, EntryKind, Face, Fades, Field, IconButton, IconButtonKind, Icons, Icon, ListRow, ListRows, Loading, LongName, Motion, Pill, Press, Problem, RailRoom, RoleChip, Scrolls, Sizes, Space, Stays, Toggle, Type, Words } from "@design";
 
 // The last two are Xovê's own settings, which are no room's.
-export enum SettingsPage { none, general, members, invites, notifications, computer }
+export enum SettingsPage { none, general, members, invites, bans, notifications, computer }
 
 export struct Member {
     code: string,
@@ -41,6 +42,8 @@ export global RoomSettings {
     in property <[Member]> members;
     // The room I asked to leave, or to delete: its end is no surprise.
     in-out property <string> leaving;
+    // The one I gave to someone else: nor is that I don't own it any more.
+    in-out property <string> handed-over;
     // Why they couldn't be read.
     in-out property <string> members-failed;
     // They're being read.
@@ -113,8 +116,8 @@ component Side inherits SideFrame {
                 Words { text: @tr("Room settings"); style: Type.sized(Type.small, App.part); color: Colours.text-muted; horizontal-alignment: left; }
             }
         }
-        for one in root.owner ? [{ page: SettingsPage.general, name: @tr("General") }, { page: SettingsPage.members, name: @tr("Members") }, { page: SettingsPage.invites, name: @tr("Invites") }]
-            : [{ page: SettingsPage.invites, name: @tr("Invites") }]: Rectangle {
+        for one in root.owner ? [{ page: SettingsPage.general, name: @tr("General") }, { page: SettingsPage.members, name: @tr("Members") }, { page: SettingsPage.invites, name: @tr("Invites") }, { page: SettingsPage.bans, name: @tr("Bans and time-outs") }]
+            : [{ page: SettingsPage.invites, name: @tr("Invites") }, { page: SettingsPage.bans, name: @tr("Bans and time-outs") }]: Rectangle {
             height: pill.height;
             pill := Pill { width: 100%; text: one.name; can-be-on: true; quiet: true; on: RoomSettings.page == one.page; clicked => { root.goes(one.page); } }
             if one.page == SettingsPage.invites && root.asks > 0: Count { x: parent.width - self.width - Space.snug; number: root.asks; }
@@ -423,6 +426,13 @@ export component RoomSettingsPage inherits Rectangle {
             title: @tr("Invites");
             wide: beside.width;
             if invites-page.there: InvitesPage { room: root.room; asks-to-revoke(invite) => { root.asks-to-revoke(invite); } brings(top, tall, part) => { invites-page.brings(top, tall, part); } }
+        }
+        bans-page := Page {
+            on: root.page == SettingsPage.bans;
+            taken: root.taken;
+            title: @tr("Bans and time-outs");
+            wide: beside.width;
+            if bans-page.there: BansPage { }
         }
     }
 }

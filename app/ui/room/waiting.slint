@@ -2,7 +2,7 @@
 // that nobody shares. It has no panel: the squares of the stream, or the cloth, make room for it.
 import { App, Button, ButtonKind, CalmAround, Colours, FadesIn, Hint, HintAt, Icon, Icons, Logo, Motion, Problem, Sizes, Space, Type, Words } from "@design";
 import { CameraButton, CameraList } from "../camera.slint";
-import { ShareButton } from "../sharing.slint";
+import { ShareButton, Sharing } from "../sharing.slint";
 import { HeldRing, LiveFaces, QueueLine } from "marks.slint";
 import { RoomSizes, StageSays, TileAt, Watching } from "watching.slint";
 
@@ -269,7 +269,7 @@ export component StageWords inherits Rectangle {
             Changes {
                 most: root.most;
                 text: root.says == StageSays.live ? @tr("Join the room to watch")
-                    : root.says == StageSays.start ? @tr("Share a screen or a camera to start")
+                    : root.says == StageSays.start ? (Sharing.timed-out != "" ? @tr("Others can share a screen or a camera") : @tr("Share a screen or a camera to start"))
                     : root.says == StageSays.empty ? (root.who == "" ? @tr("No one is in the room") : root.many ? @tr("{} are in the room", root.who) : @tr("{} is in the room", root.who))
                     : root.says == StageSays.full ? root.queue
                     : root.says == StageSays.waiting ? @tr("A seat is offered when one becomes available")
@@ -298,7 +298,7 @@ export component StageWords inherits Rectangle {
                 if root.says == StageSays.waiting: StageButton { text: @tr("Leave queue"); off: !root.on; clicked => { Watching.go-out(); } }
                 if root.says == StageSays.offered: StageButton { text: @tr("Decline"); off: !root.on; clicked => { Watching.go-out(); } }
                 if root.says == StageSays.offered: StageButton { text: root.trying ? @tr("Joining") : @tr("Join room"); off: root.trying || !root.on; kind: ButtonKind.main; clicked => { Watching.accept(); } }
-                if root.says == StageSays.start: Begins {
+                if root.says == StageSays.start && Sharing.timed-out == "": Begins {
                     most: root.most;
                     opacity: root.begins;
                     init => {

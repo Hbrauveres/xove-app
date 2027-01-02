@@ -1,6 +1,6 @@
 //! Getting into a room with a code, and what the API says to me once: who asks to join, and what I was answered.
 use crate::{
-    AppWindow, Gate, GateStep, NewRoom, RoomSettings, SettingsPage,
+    AppWindow, Gate, GateStep, NewRoom, RoomSettings, SettingsPage, clock,
     join::{self, words},
     person::decoded,
     photo::FACE,
@@ -20,11 +20,12 @@ use xove_core::{
     coming_in::{Door, InvitedTo, Opens},
     event::Tell,
     live::Core,
+    moderation::{self, Banned},
     now::{Link, Now, Opening},
-    rooms::letters,
+    rooms::{Role, letters},
     rules,
     sign_in::Sent,
-    since,
+    since::{self, Timestamp},
 };
 use xove_design::{Picture, ToastLine};
 
@@ -338,7 +339,7 @@ impl Way {
         self.toasts.good(format!("You can now enter {name}."));
     }
 
-    fn told(&self, what: &Tell) {
+    fn told(&self, what: &Tell, news: &Now) {
         match what {
             Tell::Asked { name, who, .. } => self.toasts.note(format!("{who} asks to join {name}.")),
             Tell::Gone { room, name } => {
@@ -372,6 +373,51 @@ impl Way {
                         .toasts
                         .note(format!("Your request to join {name} was declined.")),
                 }
+            }
+            Tell::Banned { room, name, why, .. } => {
+                // Its page says it itself, in its place.
+                let says = self.gate(|window, gate| {
+                    window.get_open() == room.as_str()
+                        || (gate.get_step() == GateStep::Banned && gate.get_code() == room.as_str())
+                });
+                if says != Some(true) {
+                    let why = why.reason.as_ref().map(|why| format!(". Reason: {why}"));
+                    let why = why.unwrap_or_default();
+                    self.toasts.note(format!("You are banned from {name}{why}"));
+                }
+            }
+            Tell::Disconnected { by_admin, .. } => {
+                let who = if *by_admin { "A Xovê admin" } else { "A moderator" };
+                self.toasts.note(format!("{who} disconnected you"));
+            }
+            Tell::TimedOut { room, until } => {
+                let when = moderation::until(*until, Timestamp::now(), clock::ahead());
+                let place = news.rooms.iter().find(|one| one.code == *room);
+                // Of the one I'm in, everything there says it too.
+                let place = place.filter(|_| news.mine() != Some(room));
+                let place = place.map(|room| format!(" in {}", room.name)).unwrap_or_default();
+                self.toasts.warning(format!("You are timed out{place} until {when}"));
+            }
+            Tell::Role { room, name, was, now } => {
+                // It went to someone else by my own hand.
+                let mine = self.gate(|window, _| {
+                    let settings = RoomSettings::get(window);
+                    let mine = *was == Role::Owner && settings.get_handed_over() == room.as_str();
+                    if mine {
+                        settings.set_handed_over("".into());
+                    }
+                    mine
+                });
+                if mine == Some(true) {
+                    return;
+                }
+                let is = match now {
+                    Role::Owner => "now the owner",
+                    _ if *was == Role::Owner => "no longer the owner",
+                    Role::Moderator => "now a moderator",
+                    Role::Member => "no longer a moderator",
+                };
+                self.toasts.note(format!("You are {is} of {name}"));
             }
         }
     }
@@ -413,7 +459,7 @@ impl Way {
             // Counted from the start again: someone else is signed in.
             said = if last < said { 0 } else { said };
             for (_, what) in now.told.iter().filter(|(number, _)| *number > said) {
-                self.told(what);
+                self.told(what, &now);
             }
             said = last;
             let waits = self.gate(|_, gate| gate.get_step() == GateStep::Waiting);
@@ -449,6 +495,23 @@ async fn seen(api: Api, code: &str, invite: bool) -> Result<(Opens, Option<Pictu
     };
     let made = tokio::task::spawn_blocking(move || decoded(&bytes?, Some(FACE[0])));
     Ok((opens, made.await.ok().flatten()))
+}
+
+/// The card of a room I was banned from, in the place of its page or before anything else. `picture` is already read.
+pub fn show_banned(window: &AppWindow, room: &str, name: &str, picture: Image, why: &Banned) {
+    let gate = Gate::get(window);
+    gate.set_code(room.into());
+    gate.set_name(name.into());
+    gate.set_letters(letters(name).into());
+    gate.set_picture(picture);
+    gate.set_message("".into());
+    gate.set_failed("".into());
+    gate.set_busy(false);
+    let why = why.reason.as_ref().map(|why| format!("Reason: {why}"));
+    gate.set_why(why.unwrap_or_default().into());
+    // What isn't saved there can't be any more.
+    RoomSettings::get(window).set_page(SettingsPage::None);
+    window.invoke_go_to_gate(GateStep::Banned);
 }
 
 /// `asks`: also before opening a room I'm in.
@@ -1129,13 +1192,13 @@ pub mod tests {
 
             // A room that goes is said, unless it's me who asked for it.
             xove.now(|now| now.rooms.push(room("GAMES000")));
-            xove.now(|now| *now = std::mem::take(now).after(Event::RoomGone("GAMES000".into())));
+            xove.now(|now| *now = std::mem::take(now).after(Event::RoomGone { code: "GAMES000".into(), banned: None }));
             until("it's said", || xove.toast() == "You are no longer in GAMES000.").await;
             crate::Toasts::get(window).invoke_dismiss();
             until("no toast", || xove.toast().is_empty()).await;
             xove.now(|now| now.rooms.push(room("GAMES000")));
             RoomSettings::get(window).set_leaving("GAMES000".into());
-            xove.now(|now| *now = std::mem::take(now).after(Event::RoomGone("GAMES000".into())));
+            xove.now(|now| *now = std::mem::take(now).after(Event::RoomGone { code: "GAMES000".into(), banned: None }));
             until("I left it", || RoomSettings::get(window).get_leaving().is_empty()).await;
             assert_eq!(xove.toast(), "");
 

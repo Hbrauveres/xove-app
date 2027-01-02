@@ -1,5 +1,5 @@
 //! Lists on the screen that follow the news without being made again.
-use crate::{AskRow, HomeAsk, HomeEvent, InviteRow, Member, RailRoom, RoomFace};
+use crate::{AskRow, HomeAsk, HomeEvent, InviteRow, Member, RailRoom, RoomFace, Sanctioned};
 use slint::{Model, ModelRc, SharedString, Timer, VecModel};
 use std::time::Duration;
 
@@ -58,7 +58,7 @@ macro_rules! rows_that_leave {
         }
     )*};
 }
-rows_that_leave!(HomeAsk: id, HomeEvent: id, Member: code, AskRow: code, InviteRow: id, RailRoom: code, RoomFace: code);
+rows_that_leave!(HomeAsk: id, HomeEvent: id, Member: code, AskRow: code, InviteRow: id, RailRoom: code, RoomFace: code, Sanctioned: code);
 
 /// These rows, with those that were in the list and aren't any more still where they were, on their way out. They're
 /// taken from it once they're out of sight, unless they're back by then. `still`: nothing moves, so they're gone at once.

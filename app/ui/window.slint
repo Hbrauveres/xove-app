@@ -32,6 +32,9 @@ export { TrayAbout, TrayMenu } from "tray.slint";
 export { Notifications, ThisComputer }
 export { Chat, ChatReaction, ChatRow, EmojiCell, EmojiPart } from "room/chat-state.slint";
 import { ChatDelete } from "room/chat.slint";
+import { MayDo, Moderated, ModerateAsks, ModerateDialogs, Moderates } from "room/moderate.slint";
+import { Sanctioned, Sanctions } from "bans.slint";
+export { MayDo, Moderated, ModerateAsks, Moderates, Sanctioned, Sanctions }
 export { MyCamera }
 export { RoomBarAt }
 export { ShareHow, Shareable, Sharing, SharingStand, SoundApp, SoundApps }
@@ -153,10 +156,12 @@ export component AppWindow inherits Window {
     public function close-create() { about-rooms.close-create(); }
     public function close-room-picture() { about-rooms.close-picture(); }
     out property <bool> room-picture-open: about-rooms.picture-open;
-    // My role changed, and what was asked was for the last one.
+    // My role changed, and what was asked was for the last one. Someone's menu changes with it.
     public function close-questions() {
         about-rooms.close-all();
-        Floating.close-menu += 1;
+        if !PersonAt.is-open {
+            Floating.close-menu += 1;
+        }
     }
     // It's gone, or it's no longer mine to look after.
     public function close-settings() {
@@ -248,6 +253,7 @@ export component AppWindow inherits Window {
         let from-settings = RoomSettings.page != SettingsPage.none;
         // Whatever is asked is about where I was.
         about-rooms.close-all();
+        moderating.close-all();
         if root.next-gate != GateStep.none {
             // A link brings its card at any time, and nothing stays over it.
             if !NewRoom.busy {
@@ -280,7 +286,12 @@ export component AppWindow inherits Window {
             Invites.begin();
             Invites.read();
         }
+
         RoomSettings.page = root.next-page;
+        // It goes by the page that's open.
+        if root.next-page == SettingsPage.bans {
+            Sanctions.read();
+        }
         // After the wave has its copy of the page that was there.
         Gate.step = root.next-gate;
     }
@@ -698,6 +709,7 @@ export component AppWindow inherits Window {
 
     no-picture := Image { visible: false; }
     ChatDelete { x: 0; y: 0; width: 100%; height: 100%; }
+    moderating := ModerateDialogs { x: 0; y: 0; width: 100%; height: 100%; room: root.mine.name; }
     about-rooms := RoomDialogs {
         x: 0;
         y: 0;
