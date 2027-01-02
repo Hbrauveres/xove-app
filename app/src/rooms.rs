@@ -1,15 +1,17 @@
 //! The bar on the left and the page beside it: my rooms and who I am, with their pictures.
 use crate::{
-    AppWindow, Floating, GoesLive, HomePart, HomePlan, HomeSpot, Names, NewRoom, Pip, Pressed, RailRoom,
-    RoomFace, RoomSettings, RoomStream, Scene, SettingsPage, Squares, UnderLight,
+    AppWindow, Floating, GoesLive, HomePart, HomePlan, HomeSpot, Names, NewRoom, Pip, Pressed, ProfilePage,
+    RailRoom, RoomFace, RoomKept, RoomSettings, RoomStream, Scene, SettingsPage, Squares, UnderLight, gate,
     person::{initials, tag},
     pictures::Pictures,
+    restricted,
     room::Inside,
     rows::{and_who_leaves, arrange, arrange_by, made_here},
+    stills::Shown,
     trail::Trail,
     watch::Back,
 };
-use slint::{ComponentHandle, Global, Image, Model, ModelRc, SharedString, Timer, VecModel, Weak};
+use slint::{ComponentHandle, Global, Image, Model, ModelRc, SharedString, Timer, TimerMode, VecModel, Weak};
 use std::{cell::RefCell, collections::VecDeque, rc::Rc, time::Duration};
 use tokio::{
     runtime::Handle,
@@ -17,16 +19,19 @@ use tokio::{
 };
 use xove_core::{
     api::Api,
+    event::Tell,
     live::Core,
     now::{Link, Now, Opening},
     room::{Kind, Room},
     rooms::{Action, Face, MyRoom, Role, Share, in_order},
     status,
+    stills::One,
+    view::Which,
 };
 use xove_design::{FACES, MOVED, Picture, Seen, Turns, WENT_LIVE};
 
 /// Fills the bar and Home, and goes where they're pressed.
-pub fn connect(window: &AppWindow, work: &Handle, api: &Api, core: &Core, inside: &Inside) {
+pub fn connect(window: &AppWindow, work: &Handle, api: &Api, core: &Core, inside: &Inside, stills: Shown) {
     let model = Rc::new(VecModel::default());
     window.set_rooms(ModelRc::from(model.clone()));
     lights(window);
@@ -47,8 +52,8 @@ pub fn connect(window: &AppWindow, work: &Handle, api: &Api, core: &Core, inside
         model,
         trail,
         inside.clone(),
-        work.clone(),
-        api.clone(),
+        (work.clone(), api.clone()),
+        stills,
     );
     slint::spawn_local(following).expect("the window's thread is this one");
 }
@@ -63,11 +68,12 @@ fn leaves_mine(window: &AppWindow, core: Core) {
     });
 }
 
-/// Somewhere to be: a room by its code, and Home by nothing. A page of the room's settings is a place of its own.
+/// Somewhere to be: a room by its code, a person's page by theirs, and Home by nothing. A page of the room's settings is a place of its own.
 #[derive(Clone, PartialEq)]
-struct Spot {
+pub(crate) struct Spot {
     code: SharedString,
     page: SettingsPage,
+    person: SharedString,
 }
 
 impl Spot {
@@ -75,15 +81,16 @@ impl Spot {
         Self {
             code: window.get_open(),
             page: RoomSettings::get(window).get_page(),
+            person: ProfilePage::get(window).get_open(),
         }
     }
 }
 
 /// Where the person has been.
-type Been = Rc<RefCell<Trail<Spot>>>;
+pub(crate) type Been = Rc<RefCell<Trail<Spot>>>;
 
 /// Home, and back and forward over what showed before.
-fn arrows(window: &AppWindow, news: watch::Receiver<Now>) -> Been {
+pub(crate) fn arrows(window: &AppWindow, news: watch::Receiver<Now>) -> Been {
     let trail: Been = Rc::new(RefCell::new(Trail::new(Spot::shown(window))));
     let shown = window.as_weak();
     window.on_go_home(move || {
@@ -124,8 +131,10 @@ fn arrows(window: &AppWindow, news: watch::Receiver<Now>) -> Been {
                 let to = if way < 0 { been.before() } else { been.after() };
                 to.cloned()
             };
-            if let Some(Spot { code, page }) = to {
-                window.invoke_go_along(code, page, way);
+            match to {
+                Some(Spot { person, .. }) if !person.is_empty() => window.invoke_go_person_along(person, way),
+                Some(Spot { code, page, .. }) => window.invoke_go_along(code, page, way),
+                None => {}
             }
         }
     };
@@ -142,11 +151,15 @@ fn show_arrows(window: &AppWindow, trail: &Been) {
 
 /// A room that's gone isn't somewhere to go back to, and neither are settings that are no longer mine to change.
 fn forget_gone(window: &AppWindow, trail: &Been, now: &Now) {
-    trail.borrow_mut().keep(|Spot { code, page }| {
+    trail.borrow_mut().keep(|Spot { code, page, .. }| {
         let room = now.rooms.iter().find(|room| *code == room.code);
         match page {
             SettingsPage::None => code.is_empty() || room.is_some(),
             SettingsPage::Computer | SettingsPage::Notifications => true,
+            SettingsPage::EveryRoom => now.me.as_ref().is_some_and(|me| me.admin),
+            SettingsPage::Invites | SettingsPage::Bans => {
+                room.is_some_and(|room| room.role.may(Action::Invite))
+            }
             _ => room.is_some_and(|room| room.role.may(Action::Settings)),
         }
     });
@@ -213,6 +226,9 @@ fn once_each<T: Clone>(make: impl Fn(Option<&Picture>) -> T) -> impl Fn(Image) -
         new
     }
 }
+
+/// How late the words of a restriction may be.
+const WORDS_LAST: Duration = Duration::from_secs(20);
 
 /// Someone goes live: first their room goes to its place, then they're live in it, and then it's the next one's turn.
 #[derive(Clone)]
@@ -321,11 +337,12 @@ async fn follow(
     model: Rc<VecModel<RailRoom>>,
     trail: Been,
     inside: Inside,
-    work: Handle,
-    api: Api,
+    (work, api): (Handle, Api),
+    stills: Shown,
 ) {
     let (tell, mut read) = mpsc::unbounded_channel();
-    let mut pictures = Pictures::default();
+    let still = stills.news.clone();
+    let mut pictures = Pictures::with(stills);
     let mut link = Link::Connecting;
     let mut setting_up = false;
     let (free, mut turns) = mpsc::unbounded_channel();
@@ -336,6 +353,12 @@ async fn follow(
         turns: Rc::default(),
         free,
     };
+    // "Tomorrow at 21:13" is "21:13" after midnight.
+    let (tick, mut ticks) = watch::channel(());
+    let ticking = Timer::default();
+    ticking.start(TimerMode::Repeated, WORDS_LAST, move || {
+        tick.send_replace(());
+    });
     loop {
         let now = news.borrow_and_update().clone();
         // What happened while there was no news isn't happening now.
@@ -361,9 +384,12 @@ async fn follow(
             window.invoke_go(room.code.as_str().into(), SettingsPage::None);
         }
         drop(window);
+        let ends = now.rooms.iter().any(|room| room.restriction.is_some());
         tokio::select! {
             changed = news.changed() => if changed.is_err() { return },
+            _ = ticks.changed(), if ends => {}
             Some(()) = turns.recv() => {}
+            () = still.notified() => {}
             Some(answer) = answers.recv() => inside.answered(answer),
             Some(one) = read.recv() => pictures.came(one),
         }
@@ -371,9 +397,28 @@ async fn follow(
 }
 
 pub fn go_home(window: &AppWindow) {
-    with_a_wave(window, "", xove_design::tones_of(None), || {
-        window.set_open("".into())
+    with_a_wave(window, ["", ""], xove_design::tones_of(None), || {
+        window.set_open("".into());
+        leave_person(window);
     });
+}
+
+/// Shows the page of someone's profile, with a wave in these colours, their banner's.
+pub fn open_person(window: &AppWindow, code: &str, tones: [slint::Color; 2]) {
+    with_a_wave(window, ["", code], tones, || {
+        window.set_open("".into());
+        let page = ProfilePage::get(window);
+        page.set_open(code.into());
+        page.invoke_comes(code.into());
+    });
+}
+
+fn leave_person(window: &AppWindow) {
+    let page = ProfilePage::get(window);
+    if !page.get_open().is_empty() {
+        page.set_open("".into());
+        page.invoke_comes("".into());
+    }
 }
 
 /// Nothing is drawn in squares over the page: Windows shows no animations, or there's no graphics card to draw them.
@@ -394,12 +439,13 @@ fn starts_at(window: &AppWindow, to: &str) -> ([f32; 2], bool) {
     ([pressed.get_x(), pressed.get_y()], false)
 }
 
-/// Changes the page to this room's, or to Home, with a wave of squares from where the press was, or from the small
+/// Changes the page to this room's, this person's, or Home with neither, with a wave of squares from where the press was, or from the small
 /// picture that goes back to its stage. What it takes away is
 /// a copy of the page that was there, made at the press, before anything moves.
-fn with_a_wave(window: &AppWindow, to: &str, tones: [slint::Color; 2], change: impl FnOnce()) {
+fn with_a_wave(window: &AppWindow, [to, person]: [&str; 2], tones: [slint::Color; 2], change: impl FnOnce()) {
     // A dialog that's still leaving would be in the copy too.
-    let plays = window.get_open() != to && !is_plain(window) && !Floating::get(window).get_dialog_open();
+    let changes = window.get_open() != to || ProfilePage::get(window).get_open() != person;
+    let plays = changes && !is_plain(window) && !Floating::get(window).get_dialog_open();
     // The small picture isn't part of any page, nor is what it takes along from the stage.
     let pip = Pip::get(window);
     let (from, along) = starts_at(window, to);
@@ -424,9 +470,10 @@ pub fn open(window: &AppWindow, code: &str, now: &Now) -> bool {
     let mine = room.is_some();
     if let Some(room) = room {
         let tones = xove_design::tones_of(room.picture.to_rgba8_premultiplied().as_ref());
-        with_a_wave(window, code, tones, || {
+        with_a_wave(window, [code, ""], tones, || {
             window.set_open_room(room);
             window.set_open(code.into());
+            leave_person(window);
             show_place(window, now);
         });
     }
@@ -542,8 +589,11 @@ fn show_with(
     if !page.is_empty() && may(window) != [invite, settings, leave] {
         // What's open about it is for who I was there. A page I may still use stays.
         let stays = match RoomSettings::get(window).get_page() {
-            SettingsPage::None | SettingsPage::Computer | SettingsPage::Notifications => true,
-            SettingsPage::Invites => invite,
+            SettingsPage::None
+            | SettingsPage::Computer
+            | SettingsPage::Notifications
+            | SettingsPage::EveryRoom => true,
+            SettingsPage::Invites | SettingsPage::Bans => invite,
             SettingsPage::General | SettingsPage::Members => settings,
         };
         if stays {
@@ -554,8 +604,29 @@ fn show_with(
     }
     match model.iter().find(|room| room.code == page) {
         Some(room) => window.set_open_room(room),
+        // Nothing of a room is open.
+        None if page.is_empty() => {}
         // It's gone, or I am. Home comes as it does when it's asked for.
-        None if now.me.is_some() => go_home(window),
+        None if now.me.is_some() => match now.told.last() {
+            Some((
+                _,
+                Tell::Banned {
+                    room,
+                    name,
+                    picture,
+                    why,
+                },
+            )) if *room == page.as_str() => {
+                let picture = pictures.get(picture.as_ref());
+                gate::show_banned(window, room, name, picture, why);
+            }
+            Some((_, Tell::Deleted { room, name, picture }))
+                if *room == page.as_str() && !gate::i_deleted(window, room) =>
+            {
+                gate::show_deleted(window, room, name, pictures.get(picture.as_ref()));
+            }
+            _ => go_home(window),
+        },
         None => window.set_open("".into()),
     }
     let here = now.mine();
@@ -648,14 +719,14 @@ fn show_place(window: &AppWindow, now: &Now) {
     });
 }
 
-fn row(room: &MyRoom, now: &Now, pictures: &Pictures) -> RailRoom {
+pub fn row(room: &MyRoom, now: &Now, pictures: &Pictures) -> RailRoom {
     // What goes on in the room I'm in is known better, and sooner, from inside it.
     let inside = now.room.as_ref().filter(|_| now.mine() == Some(&room.code));
     let (faces, streams) = inside.map_or_else(
         || outside(room, now, pictures),
-        |inside| there(inside, now, pictures),
+        |inside| there(&room.code, inside, now, pictures),
     );
-    RailRoom {
+    let row = RailRoom {
         code: room.code.as_str().into(),
         name: room.name.as_str().into(),
         letters: room.letters().into(),
@@ -669,8 +740,22 @@ fn row(room: &MyRoom, now: &Now, pictures: &Pictures) -> RailRoom {
         faces: ModelRc::new(VecModel::from(faces)),
         streams: ModelRc::new(VecModel::from(streams)),
         about: room.description.as_deref().unwrap_or_default().into(),
+        admin: room.admin,
         moved: 0,
         leaves: false,
+        ..RailRoom::default()
+    };
+    let row = restricted::shown(row, room.restriction.as_ref(), restricted::time());
+    if row.kept != RoomKept::Closed {
+        return row;
+    }
+    // Nobody is in it, also while the last ones are on their way out.
+    RailRoom {
+        live: false,
+        people: 0,
+        faces: ModelRc::default(),
+        streams: ModelRc::default(),
+        ..row
     }
 }
 
@@ -687,14 +772,17 @@ fn face((code, name, picture): Who, pictures: &Pictures) -> RoomFace {
     }
 }
 
-fn stream((code, name, picture): Who, kind: Kind, pictures: &Pictures) -> RoomStream {
+fn stream(room: &str, (code, name, picture): Who, kind: Kind, pictures: &Pictures) -> RoomStream {
+    let one = One {
+        room: room.into(),
+        of: Which::new(code, kind),
+    };
     let camera = kind == Kind::Camera;
     RoomStream {
         of: format!("{code} {}", if camera { "camera" } else { "screen" }).into(),
         name: name.into(),
         camera,
-        // Nobody sends stills yet (#456).
-        still: Image::default(),
+        still: pictures.stills.get(&one),
         initials: initials(name).into(),
         picture: pictures.get(picture),
     }
@@ -709,16 +797,36 @@ fn me_first<'a>(here: impl Iterator<Item = Who<'a>>, now: &Now, pictures: &Pictu
 }
 
 /// Who's in the room I'm in, and who's live in it.
-fn there(room: &Room, now: &Now, pictures: &Pictures) -> (Vec<RoomFace>, Vec<RoomStream>) {
+fn there(code: &str, room: &Room, now: &Now, pictures: &Pictures) -> (Vec<RoomFace>, Vec<RoomStream>) {
     let here = room
         .here
         .iter()
         .map(|one| (&*one.code, &*one.name, one.picture.as_ref()));
     let streams = room.streams.iter().map(|one| {
         let who = (&*one.code, &*one.name, one.picture.as_ref());
-        stream(who, one.kind, pictures)
+        stream(code, who, one.kind, pictures)
     });
     (me_first(here, now, pictures), streams.collect())
+}
+
+/// What's live in a room, in its card's order, and whether Home may show more than its colours.
+pub fn live_in(room: &MyRoom, now: &Now) -> Vec<(Which, bool)> {
+    let may = |of: &Which| {
+        let mut all = room.streams.iter();
+        all.find(|one| one.code == of.code && one.kind == of.kind)
+            .is_none_or(|one| one.preview)
+    };
+    match now.room.as_ref().filter(|_| now.mine() == Some(&room.code)) {
+        Some(inside) => inside
+            .streams
+            .iter()
+            .map(Which::from)
+            .map(|of| (of.clone(), may(&of)))
+            .collect(),
+        None => named(room)
+            .map(|(one, _)| (Which::new(&one.code, one.kind), one.preview))
+            .collect(),
+    }
 }
 
 /// The same of a room I'm not in. An API that doesn't say it leaves both empty, and the card says only how many.
@@ -727,15 +835,17 @@ fn outside(room: &MyRoom, now: &Now, pictures: &Pictures) -> (Vec<RoomFace>, Vec
         .here
         .iter()
         .map(|one| (&*one.code, &*one.name, one.picture.as_ref()));
-    let streams = room.streams.iter().filter_map(|share| {
-        let one = face_of(room, share)?;
-        Some(stream(
-            (&one.code, &one.name, one.picture.as_ref()),
-            share.kind,
-            pictures,
-        ))
+    let streams = named(room).map(|(share, one)| {
+        let who = (&*one.code, &*one.name, one.picture.as_ref());
+        stream(&room.code, who, share.kind, pictures)
     });
     (me_first(here, now, pictures), streams.collect())
+}
+
+/// What's live in it, and whose each is: without that there's nothing to show.
+fn named(room: &MyRoom) -> impl Iterator<Item = (&Share, &Face)> {
+    let whose = |share| Some((share, face_of(room, share)?));
+    room.streams.iter().filter_map(whose)
 }
 
 /// Whose stream it is.
@@ -806,6 +916,9 @@ pub mod tests {
             version: 0,
             asks: 0,
             voice: Default::default(),
+            time_out: None,
+            restriction: None,
+            admin: false,
         }
     }
 
@@ -1138,6 +1251,7 @@ pub mod tests {
         let share = |code: &&str| Share {
             code: (*code).into(),
             kind: Kind::Screen,
+            preview: true,
         };
         MyRoom {
             description: Some("Anything, any night".into()),
@@ -1162,6 +1276,7 @@ pub mod tests {
         now.rooms[0].streams.push(Share {
             code: "GONE".into(),
             kind: Kind::Camera,
+            preview: true,
         });
         let none = Pictures::default();
         show(&window, &model, &now, &none);
@@ -1179,6 +1294,7 @@ pub mod tests {
         now.rooms[0].streams.push(Share {
             code: "BIA".into(),
             kind: camera,
+            preview: true,
         });
         show(&window, &model, &now, &none);
         let after = model.row_data(0).unwrap();

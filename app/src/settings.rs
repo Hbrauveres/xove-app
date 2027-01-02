@@ -22,6 +22,8 @@ struct Settings {
     glow_level: u8,
     /// The room's people are only their faces.
     people_folded: bool,
+    /// Who isn't in the room is only how many they are.
+    away_folded: bool,
     /// The room's chat is only its button.
     chat_hidden: bool,
     /// How much of the stage's width the small one over it takes, in hundredths.
@@ -47,6 +49,7 @@ impl Default for Settings {
             stage_glow: true,
             glow_level: 50,
             people_folded: false,
+            away_folded: false,
             chat_hidden: false,
             corner_size: 24,
             corner_at: [1000, 0],
@@ -82,6 +85,7 @@ pub fn follow(window: &AppWindow, file: Option<PathBuf>) {
     watching.set_glow(settings.get().stage_glow);
     watching.set_glow_level(f32::from(settings.get().glow_level.min(100)) / 100.0);
     watching.set_folded(settings.get().people_folded);
+    watching.set_away_folded(settings.get().away_folded);
     Chat::get(window).set_open(!settings.get().chat_hidden);
     let sizes = RoomSizes::get(window);
     let size = f32::from(settings.get().corner_size) / 100.0;
@@ -130,6 +134,7 @@ pub fn follow(window: &AppWindow, file: Option<PathBuf>) {
             stage_glow: watching.get_glow(),
             glow_level: (watching.get_glow_level() * 100.0).round() as u8,
             people_folded: watching.get_folded(),
+            away_folded: watching.get_away_folded(),
             chat_hidden: !Chat::get(&window).get_open(),
             corner_size: (watching.get_corner_size() * 100.0).round() as u8,
             corner_at: [watching.get_corner_across(), watching.get_corner_down()]
@@ -172,9 +177,10 @@ mod tests {
         // The room's own go in the same file, and neither forgets the other.
         let (window, _) = follows(&file);
         let watching = Watching::get(&window);
-        assert!(watching.get_glow() && !watching.get_folded());
+        assert!(watching.get_glow() && !watching.get_folded() && !watching.get_away_folded());
         watching.set_glow(false);
         watching.set_folded(true);
+        watching.set_away_folded(true);
         assert_eq!(
             (watching.get_corner_size(), watching.get_glow_level()),
             (0.24, 0.5)
@@ -189,7 +195,7 @@ mod tests {
         window.invoke_set_mouse_effect(true);
         let (window, on) = follows(&file);
         let watching = Watching::get(&window);
-        assert!(on && !watching.get_glow() && watching.get_folded());
+        assert!(on && !watching.get_glow() && watching.get_folded() && watching.get_away_folded());
         assert_eq!(watching.get_quality(), "720");
         assert_eq!(
             (watching.get_corner_size(), watching.get_glow_level()),

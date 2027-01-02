@@ -18,6 +18,8 @@ export global NewRoom {
 
 export component RoomDialogs inherits Rectangle {
     in property <RailRoom> room;
+    // How leaving without saving looks.
+    in property <ButtonKind> leaves: ButtonKind.bad;
     callback delete-room();
     callback leave-room();
     callback save-picture();
@@ -143,6 +145,7 @@ export component RoomDialogs inherits Rectangle {
         title: @tr("Leave without saving?");
         effect: @tr("Your changes are lost.");
         action: @tr("Leave");
+        kind: root.leaves;
         confirmed => { root.lets-go(); }
     }
     leave := Dialog {

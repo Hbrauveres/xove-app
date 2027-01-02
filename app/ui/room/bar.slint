@@ -13,6 +13,9 @@ import { ChatWays, RoomSizes, TileAt, Watching } from "watching.slint";
 // Where the one that shows is, in its window. Nothing at the foot goes over it.
 export global RoomBarAt {
     in-out property <TileAt> at;
+    // And the buttons at the foot's right: the cog and the views, or what full screen has in their place.
+    in-out property <TileAt> views;
+    in-out property <TileAt> full;
 }
 
 component Group inherits Rectangle {
@@ -147,6 +150,8 @@ export component RoomBar inherits Rectangle {
     // What my role in it opens, and how many wait to be let in.
     in property <bool> may-invite;
     in property <bool> may-settings;
+    // Why nobody can be invited, for now.
+    in property <string> no-invites;
     in property <int> asks;
     callback chosen(id: string);
     callback back();
@@ -160,6 +165,7 @@ export component RoomBar inherits Rectangle {
     out property <TileAt> share-at: { x: share.absolute-position.x, y: share.absolute-position.y, width: share.width, height: share.height };
     // To invite people, at its own button.
     public function invite() { inviting.open(); }
+    public function close-invites() { inviting.close(); }
 
     private property <float> part: App.part;
     private property <float> lower: root.low ? 1 : 0;
@@ -176,7 +182,7 @@ export component RoomBar inherits Rectangle {
     private property <bool> looks-after: root.may-invite || root.may-settings;
     private property <bool> has-more: root.settings || root.looks-after;
     private property <Entry> of-streams: { id: "streams", text: @tr("Stream settings"), icon: Icons.settings };
-    private property <Entry> of-people: { id: "invite", text: @tr("Invite people"), icon: Icons.invite };
+    private property <Entry> of-people: { id: "invite", text: @tr("Invite people"), icon: Icons.invite, off: root.no-invites != "", under: root.no-invites };
     private property <Entry> of-room: { id: "settings", text: @tr("Room settings"), icon: Icons.settings, note: root.asks > 0 ? @tr("{} waiting", root.asks) : "" };
     // What's before the first button.
     private property <length> away: RoomSizes.box-room-away * root.part;

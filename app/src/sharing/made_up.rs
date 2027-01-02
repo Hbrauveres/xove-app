@@ -45,6 +45,7 @@ impl MadeUp {
         camera.listen(window);
         screen.listen(window);
         let controls = Controls {
+            preview: super::Preview::kept_in(None),
             window: window.as_weak(),
             voice: buttons,
             camera,

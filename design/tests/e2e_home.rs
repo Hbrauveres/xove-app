@@ -754,7 +754,7 @@ fn forty_rooms_leave_the_rest_of_the_bar_where_it_was() {
         "Add a room",
         "Notifications",
         "Buy me a coffee",
-        "Admin",
+        "Administration",
         "Settings",
         "Hugo",
     ];

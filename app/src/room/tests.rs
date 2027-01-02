@@ -176,9 +176,20 @@ impl Watched {
     fn tells(&self, now: &mut Now) {
         now.rooms[0].version += 1;
         self.show(now);
-        let answer = self.answers.borrow_mut().blocking_recv().unwrap();
+        let answer = self.next_look();
         self.inside.answered(answer);
         self.show(now);
+    }
+
+    /// The next answer about a room from outside. Who belongs to it may come before.
+    fn next_look(&self) -> Answer {
+        loop {
+            let answer = self.answers.borrow_mut().blocking_recv().unwrap();
+            if matches!(answer, Answer::Look(..)) {
+                return answer;
+            }
+            self.inside.answered(answer);
+        }
     }
 
     pub(crate) fn says(&self, words: &str) -> bool {
@@ -548,7 +559,7 @@ fn a_full_room_shows_my_place_and_then_the_seat() {
     assert!(room.says("Sofá is full") && room.says("1 person is in the queue"));
     assert!(room.says("Join queue") && !room.says("Decline"));
     // Out of the queue, it asked again how many are in it.
-    room.answers.borrow_mut().blocking_recv().unwrap();
+    room.next_look();
     // A seat is free, and held for whoever waits first: I'd still go in the queue.
     now.at = None;
     room.look(&mut now, "BIA screen", &["BIA", "LEO"], [3, 1]);
@@ -797,6 +808,70 @@ fn the_api_hears_what_i_watch_and_again_after_a_cut() {
     hears(3, "LEO");
 }
 
+fn alone(id: &str) -> Option<Playing> {
+    Some(Playing {
+        main: which(id)?,
+        also: vec![],
+        full_screen: false,
+        over: false,
+    })
+}
+
+/// What the API is told plays here.
+pub(crate) fn told_of(room: &Watched) -> Option<Playing> {
+    room.inside.0.state.borrow().told.clone()?.1
+}
+
+#[test]
+fn the_api_hears_all_that_plays_side_by_side_and_full_screen() {
+    let room = Watched::new();
+    let watching = Watching::get(&room.window);
+    let all = "BIA screen,LEO camera,GIL camera,HUGO camera";
+    for id in ["BIA screen", "LEO camera", "HUGO camera"] {
+        grey(&room.feeds, &which(id).unwrap(), [16, 9]);
+    }
+    room.show(&now(all, &["BIA", "LEO", "GIL"]));
+    settle();
+    let bia = alone("BIA screen").unwrap();
+    assert_eq!(told_of(&room).as_ref(), Some(&bia), "the small ones don't count");
+    press(&room.window, "Multiview");
+    settle();
+    let also = vec![which("LEO camera").unwrap()];
+    let many = Playing { also, ..bia.clone() };
+    // Nothing of Gil's came, and the other one is mine.
+    assert_eq!(told_of(&room).as_ref(), Some(&many));
+    grey(&room.feeds, &which("GIL camera").unwrap(), [16, 9]);
+    room.inside.follow();
+    let also = vec![which("LEO camera").unwrap(), which("GIL camera").unwrap()];
+    let many = Playing { also, ..many };
+    assert_eq!(told_of(&room).as_ref(), Some(&many));
+    watching.set_filled(true);
+    settle();
+    let filled = Playing {
+        full_screen: true,
+        ..many.clone()
+    };
+    assert_eq!(told_of(&room).as_ref(), Some(&filled));
+    watching.set_filled(false);
+    settle();
+    assert_eq!(told_of(&room).as_ref(), Some(&many));
+    // In the small picture only one plays.
+    room.window.set_open("".into());
+    room.inside.follow();
+    assert_eq!(told_of(&room).as_ref(), Some(&bia));
+}
+
+#[test]
+fn full_screen_of_my_own_stream_says_nothing_of_it() {
+    let room = Watched::new();
+    grey(&room.feeds, &which("HUGO camera").unwrap(), [16, 9]);
+    room.show(&now("HUGO camera", &["BIA"]));
+    settle();
+    Watching::get(&room.window).set_filled(true);
+    settle();
+    assert_eq!(told_of(&room), alone("HUGO camera"));
+}
+
 #[test]
 fn nobody_hears_that_i_watch_what_never_got_here() {
     let room = Watched::new();
@@ -809,6 +884,7 @@ fn nobody_hears_that_i_watch_what_never_got_here() {
             .told
             .clone()
             .and_then(|(_, what)| what)
+            .map(|what| what.main)
     };
     room.show(&now("BIA screen", &["BIA"]));
     settle();
@@ -822,11 +898,11 @@ fn nobody_hears_that_i_watch_what_never_got_here() {
 
 #[test]
 fn what_stops_playing_is_told_only_when_nothing_takes_its_place() {
-    let (bia, leo) = (which("BIA screen"), which("LEO camera"));
-    let told = |what: &Option<Which>| Some(("SOFA".to_owned(), what.clone()));
+    let (bia, leo) = (alone("BIA screen"), alone("LEO camera"));
+    let told = |what: &Option<Playing>| Some(("SOFA".to_owned(), what.clone()));
     let (began, mut quiet) = (Instant::now(), None);
     let at = |ms| began + Duration::from_millis(ms);
-    let mut hears = |last: &Option<Told>, now: &Option<Which>, ms| {
+    let mut hears = |last: &Option<Told>, now: &Option<Playing>, ms| {
         news(last.as_ref(), told(now).unwrap(), &mut quiet, at(ms))
     };
     assert_eq!(
@@ -1781,7 +1857,7 @@ mod stress;
 async fn what_i_watch_is_said_again_until_it_arrives() {
     let said = Rc::new(RefCell::new(Vec::new()));
     let (tell, told) = mpsc::unbounded_channel();
-    let (bia, leo) = (which("BIA screen"), which("LEO camera"));
+    let (bia, leo) = (alone("BIA screen"), alone("LEO camera"));
     let answers = RefCell::new(vec![
         Ok(()),
         Err(Problem::NotReached),

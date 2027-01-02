@@ -166,6 +166,9 @@ export global Colours {
     out property <color> veil-pointed: #ffffff14;
     // The menu of the icon in Windows' tray. It stands over other programs, so its edge and its lines are lighter.
     out property <color> tray-edge: #3a3a40;
+    // The chosen part of a choice as wide as its place, and what's under it.
+    out property <color> choice-chosen: #3a3a40;
+    out property <color> choice-ground: #111113;
     out property <color> tray-line: #34343a;
     out property <color> tray-icon: #c3c1c8;
     out property <color> tray-words: #a3a1a9;
@@ -196,6 +199,41 @@ export global Colours {
     out property <color> reaction-mine-line: #5d5d68;
     out property <Shades> chat-box-shades: { rest: #1a1a1d, pointed: #1a1a1d, pressed: #17171a };
     out property <Shades> chat-new-shades: { rest: #2a2a2f, pointed: #3a3a40, pressed: #232327 };
+    // A profile's page. Over the banner: the glass of its buttons and its fields, their edges, and the strip that says
+    // what's wrong with one.
+    out property <color> page-glass: #0e0e11b8;
+    out property <color> page-glass-line: #ffffff2b;
+    out property <color> page-glass-lit: #ffffff59;
+    out property <color> page-glass-field: #0b0b0d8f;
+    out property <color> page-field-line: #ffffff38;
+    out property <color> page-field-near: #ffffff66;
+    out property <color> page-field-writes: #ffffffa6;
+    out property <color> page-field-deep: #0b0b0dba;
+    out property <color> page-strip: #0b0b0dd9;
+    out property <color> page-strip-ink: #ff8385;
+    out property <color> page-adds: #ffffff1a;
+    out property <color> page-dashes: #ffffff4d;
+    // What's said there, a comment, and what's quieter; an admin's light.
+    out property <color> page-text: #d5d3d9;
+    out property <color> page-words: #dddbe1;
+    out property <color> page-soft: #c3c1c8;
+    out property <color> page-quiet: #a5a3ab;
+    out property <color> page-admin: #35a8ff;
+    // An account's row, pointed at, being changed, open, and in someone's hand; the way to one more; a comment.
+    out property <color> page-row: #ffffff0d;
+    out property <color> page-row-near: #ffffff1c;
+    out property <color> page-row-edits: #ffffff17;
+    out property <color> page-row-open: #ffffff14;
+    out property <color> page-taken: #2b2b31;
+    out property <color> page-add: #44444c;
+    out property <color> page-add-near: #6a6972;
+    out property <color> page-comment-near: #1c1c20;
+    // Where it's written, the shadow under what floats there, and the dark under what a picture says of itself.
+    out property <color> page-field: #1a1a1d;
+    out property <color> page-form-field: #0f0f12;
+    out property <color> page-shadow: #000000cc;
+    out property <color> page-cover: #000000aa;
+    out property <color> page-foot: #ffffff05;
     // White can't get lighter: it gets darker, and darker again.
     out property <Shades> white-shades: { rest: #f4f3f5, pointed: #dad9dc, pressed: #bebdc2 };
 
@@ -340,6 +378,25 @@ export global Type {
     out property <TextStyle> face-large: { family: root.body, size: 15px, weight: 600 };
     out property <TextStyle> face-column: { family: root.body, size: 36px, weight: 600 };
     out property <TextStyle> face-huge: { family: root.body, size: 30px, weight: 600 };
+    // A profile's page: the name, the code, what they say of themselves, a panel's title, an account, a small button, the
+    // one who wrote and what, how many, the letters of a face by its size, and what's said when it isn't there.
+    out property <TextStyle> page-name: { family: root.body, size: 30px, weight: 700, spacing: -0.3px };
+    out property <TextStyle> page-code: { family: root.body, size: 12px, weight: 600, spacing: 0.3px };
+    out property <TextStyle> page-about: { family: root.body, size: 13px, weight: 500 };
+    out property <float> page-about-line: 1.1;
+    out property <TextStyle> page-title: { family: root.body, size: 17px, weight: 700 };
+    out property <TextStyle> page-account: { family: root.body, size: 13px, weight: 600 };
+    out property <TextStyle> page-button: { family: root.body, size: 13px, weight: 600 };
+    out property <TextStyle> page-comment-name: { family: root.body, size: 12.5px, weight: 600 };
+    out property <TextStyle> page-comment: { family: root.body, size: 12.5px, weight: 500 };
+    out property <float> page-comment-line: 1.078;
+    out property <TextStyle> page-count: { family: root.body, size: 12px, weight: 600 };
+    out property <TextStyle> page-face: { family: root.body, size: 36px, weight: 600 };
+    out property <TextStyle> page-face-small: { family: root.body, size: 11px, weight: 600 };
+    out property <TextStyle> page-face-tiny: { family: root.body, size: 9px, weight: 600 };
+    out property <TextStyle> page-face-live: { family: root.body, size: 20px, weight: 600 };
+    out property <TextStyle> page-tool-title: { family: root.body, size: 16px, weight: 700 };
+    out property <TextStyle> page-gone: { family: root.body, size: 28px, weight: 700 };
 }
 
 export global Space {
@@ -378,6 +435,8 @@ export global Motion {
     // The cards of Home change place this slowly, so they can be followed, and are still a moment before anything else
     // happens on them.
     out property <duration> home-moves: 600ms;
+    // A picture of a stream there fades in over the one before it.
+    out property <duration> still-comes: 700ms;
     out property <easing> home-way: cubic-bezier(0.35, 0, 0.15, 1);
     out property <duration> home-settles: 680ms;
     // A neon sign comes on, and a code's boxes fill, one each.
@@ -464,6 +523,8 @@ export global Motion {
     out property <duration> passes-back: 450ms;
     // An answer that takes longer than this is waited for in words.
     out property <duration> answer-late: 500ms;
+    // How often what's counted of every room is read again, while an admin looks at it.
+    out property <duration> counts-again: 30s;
     // How long a browser may take to open, before there's a way to open it again.
     out property <duration> browser-opens: 3s;
     // The caret of a code, on and off, as Windows' own.
@@ -838,6 +899,8 @@ export global Sizes {
     out property <length> rail-here-corner: 6px;
     out property <length> rail-here-out: 11px;
     out property <float> rail-here-glow: 0.3;
+    // A room that's closed.
+    out property <float> rail-closed: 0.45;
     // How tall the logo is in it, and how far its corners go when it's pointed at.
     out property <length> rail-sign: 25px;
     out property <length> rail-sign-spreads: 1.67px;
@@ -859,6 +922,9 @@ export global Sizes {
     out property <length> rail-plus: 15px;
     out property <length> rail-face: 34px;
     out property <length> hint: 28px;
+    // As wide as one gets: what doesn't fit goes on another line, with this much over and under them.
+    out property <length> hint-most: 272px;
+    out property <length> hint-over: 8px;
     out property <length> hint-arrow: 5px;
     // A room's name, which opens its menu.
     out property <length> title-menu: 24px;
@@ -897,10 +963,21 @@ export global Sizes {
     // The same where the line under a name is a whole sentence.
     out property <length> settings-words: 340px;
     out property <length> settings-row: 64px;
+    // Over and under the words of one with two lines under its name.
+    out property <length> settings-wrapped-row: 11px;
     // One that belongs to the row over it, and the room's tile in it.
     out property <length> settings-sub: 48px;
     out property <length> settings-tile: 28px;
     out property <length> member-row: 56px;
+    // Every room, for an admin: how wide what's counted and when it was made are, and of what's left, how much is the
+    // room's name, which is also the restriction's. Its owner has the rest. Then its menu, and the page's name beside it.
+    out property <length> any-room-head: 34px;
+    out property <length> any-room-people: 70px;
+    out property <length> any-room-streams: 100px;
+    out property <length> any-room-created: 100px;
+    out property <float> any-room-name: 0.375;
+    out property <length> any-room-menu: 260px;
+    out property <length> any-room-title: 36px;
     // What someone wrote to join: how wide it gets with its arrow, what's lit past its words, and its arrow. Whole, it
     // starts this far over the row's foot, with this under it.
     out property <length> asked-wide: 633px;
@@ -920,6 +997,14 @@ export global Sizes {
     out property <length> member-role: 200px;
     out property <length> member-joined: 130px;
     out property <length> member-remove: 90px;
+    // Who is timed out or banned: until or since when, who did it and what ends it. The reason has this much of the
+    // person's width.
+    out property <length> sanction-head: 34px;
+    out property <length> sanction-when: 132px;
+    out property <length> sanction-by: 74px;
+    out property <length> sanction-end: 124px;
+    out property <float> sanction-reason: 1.35;
+    out property <length> sanction-apart: 34px;
     // A room's picture: where it's placed, and the small one that opens that.
     out property <length> room-placed: 220px;
     out property <length> room-tile: 72px;
@@ -1027,4 +1112,305 @@ export global Sizes {
     out property <length> typing-foot: 12.5px;
     out property <length> typing-from: 4.17px;
     out property <length> typing-row: 16.67px;
+}
+
+// A profile's page.
+export global PageSizes {
+    // How tall its top is: in a small window, and there also over a room's bar. Under which size of the page it's small, in
+    // the parts of `App.part`. The left column, then with the room there is at the foot when no bar is.
+    out property <length> head: 246px;
+    out property <length> head-less: 196px;
+    out property <length> head-small: 158px;
+    out property <length> small-under: 1340px;
+    out property <length> small-low: 800px;
+    out property <length> left: 288px;
+    out property <length> left-small: 256px;
+    out property <length> foot: 10px;
+    // The comments, until something is between them and the left column.
+    out property <length> comments-alone: 560px;
+    // How much of itself what can't be used stays while the page is changed, and how much more the rooms give than the
+    // accounts then.
+    out property <float> dims: 0.3;
+    out property <float> rooms-give: 9;
+    out property <length> rooms-least: 62px;
+    out property <length> list-least: 114px;
+    out property <length> list-head: 50px;
+    out property <length> list-title: 22px;
+    out property <length> list-side: 16px;
+    out property <length> list-foot: 10px;
+    out property <length> accounts-foot: 18px;
+    out property <length> list-fades: 12px;
+    out property <length> bar-side: 1px;
+    out property <length> bar-room: 12px;
+
+    out property <length> corner: 16px;
+    out property <length> line: 20px;
+    out property <length> words-side: 7px;
+    out property <length> words-corner: 7px;
+    out property <length> button: 31px;
+    out property <length> button-side: 13px;
+    out property <length> button-icon: 17px;
+    out property <length> says-side: 34px;
+    out property <length> says-over: 20px;
+    out property <length> says-under: 34px;
+    out property <length> says-gap: 5px;
+    // Over the button, after only a title and after a line too.
+    out property <length> says-button-over: 12px;
+    out property <length> says-button-under-line: 15px;
+    out property <length> says-button-foot: 3px;
+    // By how much "Loading" is lower than what a panel says.
+    out property <length> loading-lower: 8px;
+    // A line of it, in the size of its letters.
+    out property <float> says-tall: 1.4;
+    out property <length> pen: 38px;
+    out property <length> pen-icon: 17px;
+    out property <length> strip: 25px;
+    out property <length> strip-over: 3.5px;
+    out property <length> strip-side: 10px;
+    out property <length> strip-corner: 8px;
+
+    // The top: where its banner fades into the page, how dark it's halfway, and how much of that while it's placed. What's
+    // in it, from its edges.
+    out property <percent> fade-from: 22%;
+    out property <percent> fade-middle: 66%;
+    out property <percent> fade-to: 90%;
+    out property <float> fade-half: 0.77;
+    out property <float> fade-less: 0.25;
+    out property <length> header-left: 22px;
+    out property <length> header-right: 20px;
+    out property <length> header-side: 18px;
+    out property <length> header-over: 16px;
+    out property <length> header-foot: 14px;
+    out property <length> header-gap: 18px;
+    out property <length> lines-foot: 3px;
+    out property <length> lines-over: 36px;
+    // Their picture, what's around it, and the small mark on mine while it can be changed.
+    out property <length> face: 104px;
+    out property <length> face-ring: 5px;
+    out property <length> face-beside: 10px;
+    out property <length> face-mark: 26px;
+    out property <length> face-badge: 30px;
+    out property <length> face-badge-ring: 3px;
+    out property <length> face-badge-mark: 13px;
+    out property <length> face-placed: 3px;
+    // The name's line, its field, and the arrow after it.
+    out property <length> name: 38px;
+    out property <length> name-field: 389px;
+    // From the field to the arrow of the names before.
+    out property <length> name-field-after: 11px;
+    out property <length> name-field-tall: 44px;
+    // How much higher its letters are than the middle of their line, so they look centred in it, and the air before the code.
+    out property <length> name-field-lift: 2.5px;
+    out property <length> name-field-under: 4px;
+    out property <length> name-letters: 52px;
+    out property <length> letters-side: 12px;
+    out property <length> name-arrow: 28px;
+    out property <length> name-arrow-corner: 8px;
+    out property <length> name-arrow-mark: 17px;
+    out property <length> name-lower: 2.5px;
+    // LIVE's frame is level with the name's capital, and a little further from it with no arrow between them.
+    out property <length> live-lower: 0.6px;
+    // The letters go to whole pixels: bigger, they are this much lower for each part that they grow.
+    out property <length> live-lower-still: 3.5px;
+    out property <length> live-apart: 3px;
+    out property <length> over-field-corner: 11px;
+    out property <length> over-field-side: 10px;
+    out property <length> about: 560px;
+    out property <length> about-over: 4px;
+    out property <length> about-around: 7px;
+    out property <length> about-field: 58px;
+    out property <length> about-field-wide: 582px;
+    out property <length> about-field-over: 1px;
+    out property <length> about-field-around: 5px;
+    out property <length> about-field-in: 5px;
+    out property <length> about-letters: 52px;
+    out property <length> about-letters-side: 11px;
+    out property <length> adds: 28px;
+    out property <length> adds-side: 13px;
+    out property <length> adds-before: 10px;
+    out property <length> adds-mark: 13px;
+    out property <length> adds-gap: 7px;
+    out property <length> badge: 25px;
+    out property <length> badge-side: 10px;
+    out property <length> badge-before: 8px;
+    out property <length> badge-mark: 13px;
+    // The names they had.
+    out property <length> names: 180px;
+    out property <length> names-corner: 14px;
+    out property <length> names-over: 9px;
+    out property <length> names-foot: 10px;
+    out property <length> names-side: 13px;
+    out property <length> names-row: 22px;
+    out property <length> names-row-edits: 28px;
+    out property <length> names-cross: 26px;
+
+    // LIVE after the name, in parts of Home's, how far its light goes past what's its place, and how much brighter it gets.
+    // Its card: how long the mouse is there before it opens and away before it closes, what it grows from, and its tip.
+    out property <float> live-sign: 1.316;
+    out property <length> live-room: 61px;
+    out property <length> live-past: 7px;
+    out property <length> live-sign-corner: 8px;
+    out property <duration> live-opens: 140ms;
+    out property <duration> live-closes: 220ms;
+    out property <float> live-from: 0.9;
+    out property <length> live: 276px;
+    out property <length> live-tall: 158px;
+    out property <length> live-cover: 104px;
+    out property <length> live-corner: 14px;
+    out property <length> live-shadow: 40px;
+    out property <length> live-shadow-down: 14px;
+    out property <length> live-face: 52px;
+    out property <length> live-side: 11px;
+    out property <length> live-foot: 8px;
+    out property <length> live-icon: 15px;
+    out property <length> live-who: 22px;
+    out property <length> live-over: 6px;
+    out property <length> live-middle: 60px;
+    out property <length> live-under: -2.3px;
+    out property <length> live-end: 10px;
+    out property <length> live-before: 8.5px;
+    out property <length> live-rest: 5px;
+    out property <length> live-away: 12px;
+    out property <length> live-arrow: 18px;
+
+    // An account: its row, then while it's changed, with what it's taken by, and its form.
+    out property <length> account: 46px;
+    out property <length> account-gap: 3px;
+    out property <length> account-corner: 12px;
+    out property <length> account-before: 7px;
+    out property <length> account-beside: 11px;
+    out property <length> account-after: 12px;
+    out property <length> account-tile: 30px;
+    out property <length> add-account: 38px;
+    out property <length> add-mark: 15px;
+    out property <length> edit-row: 48px;
+    out property <length> edit-name: 17px;
+    out property <length> edit-after: 5px;
+    out property <length> edit-cross: 28px;
+    out property <length> taken-shadow: 22px;
+    out property <length> grip: 24px;
+    out property <length> grip-mark: 12px;
+    out property <length> form-side: 10px;
+    out property <length> form-label: 16px;
+    out property <length> form-label-link: 18px;
+    out property <length> form-over: 8px;
+    out property <length> form-field: 34px;
+    out property <length> form-corner: 10px;
+    out property <length> form-in: 11px;
+    out property <length> form-gap: 4px;
+    out property <length> form-foot: 11px;
+    out property <length> pick: 34px;
+    out property <length> pick-gap: 6px;
+    out property <length> pick-corner: 10px;
+    out property <length> pick-ring: 1.6px;
+    out property <float> pick-taken: 0.25;
+    out property <float> pick-other: 0.55;
+
+    // A room.
+    out property <length> room: 44px;
+    out property <length> room-name: 18px;
+    out property <length> room-tile: 34px;
+    out property <length> room-corner: 10px;
+    out property <length> room-beside: 12px;
+    out property <length> room-sign: 13px;
+    out property <length> room-sign-beside: 5px;
+    out property <length> room-arrow: 16px;
+
+    // The comments: their top with its middle, and one of them, an answer, and what's done to it.
+    out property <length> comments-head: 59px;
+    out property <length> comments-middle: 31px;
+    out property <length> comments-side: 15px;
+    out property <length> comments-menu: 296px;
+    out property <length> comments-near: 400px;
+    out property <length> count: 20px;
+    out property <length> count-least: 20px;
+    out property <length> comment-face: 28px;
+    out property <length> comment-line: 17px;
+    // A line of its words.
+    out property <length> comment-words: 17px;
+    out property <length> answer-face: 20px;
+    out property <length> answer-left: 38px;
+    out property <length> answer-box-left: 48px;
+    out property <length> thread-gap: 3px;
+    out property <length> tool: 32px;
+    out property <length> tools: 28px;
+    out property <length> tool-mark: 16px;
+    out property <length> tools-over: 7px;
+    out property <length> tools-corner: 8px;
+    out property <length> tools-shadow: 12px;
+    // Where one is written: from two lines to six. What's left is said from so many letters on.
+    out property <length> box-over: 9px;
+    out property <length> box-under: 12px;
+    out property <length> box-side: 14px;
+    out property <length> box-in: 3px;
+    out property <length> box-lower: 1.5px;
+    out property <length> answer-over: 1.5px;
+    out property <length> answer-under: 11px;
+    out property <length> box-least: 39px;
+    out property <length> box-most: 101px;
+    out property <int> letters-said: 50;
+    out property <length> smile: 30px;
+    out property <length> smile-before: 5px;
+    out property <length> smile-corner: 9px;
+    out property <length> smile-mark: 18px;
+    out property <length> emojis: 292px;
+    out property <length> emojis-tall: 300px;
+    out property <length> emojis-least: 180px;
+    out property <length> emojis-corner: 14px;
+
+    // What changes the picture and the banner. The pieces that are also in the first screens are so much of their size there.
+    out property <length> tool-wide: 460px;
+    out property <length> tool-corner: 18px;
+    out property <length> tool-shadow: 48px;
+    out property <length> tool-left: 146px;
+    out property <length> tool-top: 54px;
+    out property <length> tool-head: 51.5px;
+    out property <length> tool-head-tabs: 52px;
+    out property <length> tool-note-under: 7.5px;
+    out property <length> tool-title: 22px;
+    out property <length> tool-tab: 36px;
+    out property <length> tool-tab-gap: 20px;
+    out property <length> tool-foot: 62px;
+    out property <length> tool-side: 20px;
+    out property <length> tool-over: 15px;
+    out property <length> tool-button: 34px;
+    out property <length> tool-percent: 40px;
+    out property <length> tool-label-gap: 7px;
+    out property <length> tool-hint: 28px;
+    out property <length> tool-choice: 26px;
+    out property <length> tool-choice-wide: 40px;
+    out property <float> tool-recent: 0.917;
+    out property <float> tool-strip: 0.95;
+    out property <float> tool-dot: 0.833;
+    out property <float> tool-tabs: 0.875;
+    out property <float> tool-colour: 0.85;
+
+    // Whoever isn't there: the logo that looks for them, for how long, and what's said under it.
+    out property <length> lost: 132px;
+    out property <duration> lost-for: 3.7s;
+    out property <float> lost-seconds: self.lost-for / 1s;
+    out property <length> lost-title: 50px;
+    out property <length> lost-under: 44px;
+    out property <length> lost-line: 34px;
+    // The dark behind it is round, as the empty stage's: how far inside what's said the calm is, never narrower than
+    // this to each side, and how far from there the cloth is whole again.
+    out property <length> lost-calm-in: 10px;
+    out property <length> lost-calm-down: 45px;
+    out property <length> lost-calm-least: 40px;
+    out property <length> lost-calm-fades: 200px;
+
+    // How it moves, where it isn't as everywhere else. What's new while the page is changed comes a little after the rest
+    // has gone to its place; the box to write opens and closes; a comment's tools; one that's deleted sinks; an account
+    // that's taken lifts; the banner's shade clears while it's changed.
+    out property <duration> later: 80ms;
+    out property <duration> box-opens: 260ms;
+    out property <duration> box-closes: 240ms;
+    out property <duration> tools-seen: 120ms;
+    out property <duration> sinks: 200ms;
+    out property <duration> lifts: 180ms;
+    out property <duration> clears: 250ms;
+    out property <duration> tool-leaves: 140ms;
+    // LIVE's card springs from the sign a little past its size, and goes from nearly all of it.
+    out property <easing> live-way: cubic-bezier(0.2, 0.9, 0.3, 1.2);
+    out property <float> live-to: 0.96;
 }

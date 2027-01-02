@@ -1,0 +1,441 @@
+// What changes my picture and my banner, over my page: both are placed on the page itself, where they always are. Nothing
+// is saved here: it's part of the page's own Save.
+import { BannerEditor, BannerTab } from "../banner-editor.slint";
+import { PictureEditor } from "../picture-editor.slint";
+import { PageTool, ProfilePage } from "state.slint";
+import { PageButton } from "parts.slint";
+import { App, ButtonKind, Choice, ColourDot, ColourRow, Colours, Fades, Floating, Icon, IconButton, IconButtonKind, Icons, Motion, Opens, PageSizes, Placer, RecentPicture, Scrolls, Sizes, Slider, Space, TextStyle, Tabs, Toggle, Type, Words } from "@design";
+
+component ToolButton inherits PageButton {
+    height: PageSizes.tool-button * App.part;
+    side: PageSizes.header-foot * App.part;
+}
+
+// The buttons at the foot's left: another file, and none at all.
+component Files inherits HorizontalLayout {
+    in property <bool> off;
+    in property <string> removes;
+    spacing: Space.snug * App.part;
+    ToolButton {
+        text: PictureEditor.photo.width > 0 ? @tr("Change") : @tr("Choose");
+        has-icon: true;
+        icon: Icons.picture;
+        off: root.off;
+        clicked => { PictureEditor.choose(); }
+    }
+    IconButton {
+        name: root.removes;
+        icon: Icons.trash;
+        kind: IconButtonKind.bad;
+        bare: true;
+        off: root.off || PictureEditor.photo.width == 0;
+        clicked => { ProfilePage.tool-removes(); }
+    }
+}
+
+// The small panel each of the two is in: what it is, what it has, and its buttons. It comes down into its place.
+component ToolPanel inherits Rectangle {
+    in property <bool> on;
+    in property <string> name;
+    in property <bool> off;
+    in property <bool> can-do;
+    in property <length> most;
+    // At its foot: another file, or new colours.
+    in property <bool> files;
+    in property <bool> files-off;
+    in property <string> removes;
+    in property <bool> cannot-roll;
+    private property <float> part: App.part;
+    in property <length> head: PageSizes.tool-head * root.part;
+    private property <length> foot: PageSizes.tool-foot * root.part;
+    private property <float> shown: root.on ? 1 : 0;
+    animate shown { duration: root.on ? Motion.arrive : PageSizes.tool-leaves; easing: root.on ? ease-out-quart : ease-in-quad; }
+    width: PageSizes.tool-wide * root.part;
+    height: min(root.most, root.head + inside.whole + root.foot);
+    opacity: root.shown;
+    visible: root.shown > 0;
+    accessible-role: groupbox;
+    accessible-label: root.name;
+    // What's under it isn't there for the mouse.
+    TouchArea { }
+    Rectangle {
+        y: (root.shown - 1) * Space.snug * root.part;
+        height: parent.height;
+        border-radius: PageSizes.tool-corner * root.part;
+        background: Colours.panel;
+        drop-shadow-color: Colours.page-shadow;
+        drop-shadow-blur: PageSizes.tool-shadow * root.part;
+        drop-shadow-offset-y: PageSizes.corner * root.part;
+        Words {
+            x: PageSizes.tool-side * root.part + Sizes.line;
+            y: PageSizes.tool-over * root.part + Sizes.line;
+            height: PageSizes.tool-title * root.part;
+            text: root.name;
+            style: Type.sized(Type.page-tool-title, root.part);
+        }
+        IconButton {
+            x: parent.width - self.width - Space.wide * root.part;
+            y: Space.wide * root.part;
+            name: @tr("Close");
+            icon: Icons.close;
+            off: !root.on || root.off;
+            clicked => { ProfilePage.tool-cancel(); }
+        }
+        inside := Scrolls {
+            y: root.head;
+            height: parent.height - root.head - root.foot;
+            behind: Colours.panel;
+            fades: root.most > root.head + self.whole + root.foot ? 0px : Space.wide * root.part;
+            VerticalLayout {
+                padding-left: PageSizes.tool-side * root.part + Sizes.line;
+                padding-right: PageSizes.tool-side * root.part + Sizes.line;
+                padding-bottom: PageSizes.header-foot * root.part;
+                @children
+            }
+        }
+        Rectangle {
+            y: parent.height - root.foot;
+            height: root.foot;
+            border-bottom-left-radius: parent.border-radius;
+            border-bottom-right-radius: parent.border-radius;
+            background: Colours.page-foot;
+            Rectangle { y: 0; height: Sizes.line; background: Colours.line; }
+            Fades {
+                on: root.files;
+                Files {
+                    x: PageSizes.header-foot * root.part;
+                    width: self.preferred-width;
+                    height: PageSizes.tool-button * root.part;
+                    off: !root.on || !root.files || root.files-off;
+                    removes: root.removes;
+                }
+            }
+            Fades {
+                on: !root.files;
+                IconButton {
+                    x: PageSizes.header-foot * root.part;
+                    name: @tr("Random colours");
+                    icon: Icons.dice;
+                    kind: IconButtonKind.plain;
+                    off: !root.on || root.files || root.cannot-roll;
+                    clicked => { BannerEditor.roll(); }
+                }
+            }
+            done := ToolButton {
+                x: parent.width - self.width - PageSizes.header-foot * root.part;
+                text: @tr("Done");
+                kind: ButtonKind.main;
+                off: !root.on || root.off || !root.can-do;
+                clicked => { ProfilePage.tool-done(); }
+            }
+            ToolButton {
+                x: done.x - self.width - Space.snug * root.part;
+                text: @tr("Cancel");
+                kind: ButtonKind.clear;
+                off: !root.on || root.off;
+                clicked => { ProfilePage.tool-cancel(); }
+            }
+        }
+        Rectangle { border-radius: parent.border-radius; border-width: Sizes.line; border-color: Colours.float-line; }
+    }
+}
+
+component Zooms inherits HorizontalLayout {
+    in property <bool> off;
+    private property <float> part: App.part;
+    private property <bool> stuck: root.off || PictureEditor.photo.width == 0;
+    spacing: Space.tiny * root.part;
+    IconButton {
+        name: @tr("Zoom out");
+        icon: Icons.zoom-out;
+        off: root.stuck || PictureEditor.zoom <= 1;
+        clicked => { PictureEditor.zoom-to(PictureEditor.zoom - 0.2); }
+    }
+    VerticalLayout {
+        alignment: center;
+        horizontal-stretch: 1;
+        Slider {
+            name: @tr("Zoom");
+            part: root.part;
+            value: PictureEditor.zoom;
+            least: 1;
+            most: PictureEditor.most;
+            step: 0.05;
+            said: round(PictureEditor.zoom * 100) + "%";
+            off: root.stuck || PictureEditor.most <= 1;
+            asks(value) => { PictureEditor.zoom-to(value); }
+        }
+    }
+    IconButton {
+        name: @tr("Zoom in");
+        icon: Icons.zoom-in;
+        off: root.stuck || PictureEditor.zoom >= PictureEditor.most;
+        clicked => { PictureEditor.zoom-to(PictureEditor.zoom + 0.2); }
+    }
+    Words {
+        width: PageSizes.tool-percent * root.part;
+        text: round(PictureEditor.zoom * 100) + "%";
+        style: Type.sized(Type.small, root.part);
+        color: Colours.text-mid;
+        opacity: root.stuck || PictureEditor.most <= 1 ? Sizes.off : 1;
+        animate opacity { duration: Motion.touch; }
+        horizontal-alignment: right;
+    }
+}
+
+component Recents inherits Opens {
+    in property <bool> off;
+    in property <bool> strip;
+    private property <float> part: App.part;
+    on: PictureEditor.recent.length > 0;
+    VerticalLayout {
+        padding-top: Space.wide * root.part;
+        spacing: PageSizes.tool-label-gap * root.part;
+        Words {
+            text: @tr("Recent");
+            style: Type.sized(Type.small, root.part);
+            height: PageSizes.says-tall * self.style.size;
+            color: Colours.text-muted;
+            horizontal-alignment: left;
+        }
+        FlexboxLayout {
+            spacing: Space.snug * root.part;
+            RecentPicture {
+                name: root.strip ? @tr("Add a new banner") : @tr("Add a new picture");
+                adds: true;
+                framed: true;
+                strip: root.strip;
+                part: (root.strip ? PageSizes.tool-strip : PageSizes.tool-recent) * root.part;
+                off: root.off;
+                clicked => { PictureEditor.choose(); }
+            }
+            for one[index] in PictureEditor.recent: RecentPicture {
+                name: root.strip ? @tr("Recent banner {}", index + 1) : @tr("Recent picture {}", index + 1);
+                picture: one.picture;
+                on: one.chosen;
+                strip: root.strip;
+                part: (root.strip ? PageSizes.tool-strip : PageSizes.tool-recent) * root.part;
+                off: root.off;
+                clicked => { PictureEditor.pick(index); }
+            }
+        }
+    }
+}
+
+component ToolNote inherits Text {
+    private property <float> part: App.part;
+    wrap: word-wrap;
+    line-height-factor: PageSizes.says-tall;
+    private property <TextStyle> style: Type.sized(Type.small, root.part);
+    font-family: self.style.family;
+    font-size: self.style.size;
+    font-weight: self.style.weight;
+    color: Colours.text-muted;
+    accessible-role: AccessibleRole.text;
+    accessible-live-region: polite;
+}
+
+component ToolProblem inherits Opens {
+    on: PictureEditor.failed != "";
+    VerticalLayout {
+        padding-top: Space.snug * App.part;
+        ToolNote { text: PictureEditor.failed; color: Colours.bad-words; }
+    }
+}
+
+export component PageTools inherits Rectangle {
+    // How tall the top of the page is.
+    in property <length> header;
+    private property <float> part: App.part;
+    private property <bool> on-picture: ProfilePage.tool == PageTool.picture;
+    private property <bool> on-banner: ProfilePage.tool == PageTool.banner;
+    private property <bool> free: !PictureEditor.busy;
+    private property <bool> on-image: BannerEditor.tab == BannerTab.image;
+    private property <bool> filled: PictureEditor.photo.width > 0;
+
+    // The banner is placed on itself.
+    if root.on-banner: Rectangle {
+        y: 0;
+        height: root.header;
+        border-top-left-radius: PageSizes.corner * root.part;
+        border-top-right-radius: PageSizes.corner * root.part;
+        Fades {
+            on: !root.on-image;
+            for one[index] in BannerEditor.colours: ColourDot {
+                private property <float> seen: index <= BannerEditor.count-at ? 1 : 0;
+                animate seen { duration: Motion.arrive; easing: ease-out; }
+                opacity: self.seen;
+                visible: self.seen > 0;
+                part: PageSizes.tool-dot * root.part;
+                ink: Colours.pure-white;
+                number: index + 1;
+                colour: one.colour;
+                at-x: one.x;
+                at-y: one.y;
+                keeps: one.keeps-place;
+                off: root.on-image || index > BannerEditor.count-at;
+                moved(x, y) => { BannerEditor.moved(index, x, y); }
+                keep => { BannerEditor.keep-place(index); }
+            }
+        }
+        Fades {
+            on: root.on-image;
+            placer := Placer {
+                name: root.filled ? @tr("Place the banner") : @tr("Choose a banner");
+                filled: root.filled;
+                border-radius: PageSizes.corner * root.part;
+                off: !root.free || !root.on-image;
+                moved(x, y) => { PictureEditor.moved(x, y); }
+                wheel(pixels, x, y) => { PictureEditor.wheel(pixels, x, y); }
+                wanted => { PictureEditor.choose(); }
+            }
+            Rectangle {
+                y: parent.height - self.height - PageSizes.header-over * root.part;
+                width: hint.preferred-width + 2 * PageSizes.header-foot * root.part;
+                height: PageSizes.tool-hint * root.part;
+                border-radius: self.height / 2;
+                background: Colours.over-picture;
+                opacity: placer.dragging ? 0 : 1;
+                animate opacity { duration: Motion.touch; }
+                hint := Words {
+                    text: root.filled ? @tr("Drag the picture to place it") : PictureEditor.busy ? @tr("Loading") : @tr("No picture yet");
+                    style: Type.sized(Type.small, root.part);
+                    accessible-role: AccessibleRole.text;
+                    accessible-label: self.text;
+                }
+            }
+        }
+    }
+
+    ToolPanel {
+        x: PageSizes.tool-left * root.part;
+        y: PageSizes.tool-top * root.part;
+        on: root.on-picture;
+        name: @tr("Your picture");
+        most: root.height - self.y - Space.snug * root.part;
+        off: PictureEditor.busy && PictureEditor.saving;
+        can-do: root.free && PictureEditor.changed-it;
+        files: true;
+        files-off: !root.free;
+        removes: @tr("Remove your picture");
+        ToolNote { text: root.filled ? @tr("Drag the picture to adjust it") : @tr("PNG, JPEG or WebP, up to 5 MB"); }
+        Rectangle { height: PageSizes.tool-note-under * root.part; }
+        Zooms { off: !root.on-picture || !root.free; }
+        Recents { off: !root.on-picture || !root.free; }
+        ToolProblem { }
+    }
+
+    ToolPanel {
+        x: parent.width - self.width - PageSizes.header-foot * root.part;
+        y: root.header - PageSizes.header-left * root.part;
+        on: root.on-banner;
+        name: @tr("Your banner");
+        head: PageSizes.tool-head-tabs * root.part;
+        most: root.height - self.y - Space.snug * root.part;
+        off: false;
+        can-do: (root.free || !root.on-image) && BannerEditor.can-save;
+        files: root.on-image;
+        files-off: !root.free;
+        removes: @tr("Remove your banner");
+        cannot-roll: BannerEditor.all-kept;
+        Tabs {
+            name: @tr("What the banner shows");
+            part: PageSizes.tool-tabs * root.part;
+            tall: PageSizes.tool-tab * root.part;
+            gap: PageSizes.tool-tab-gap * root.part;
+            side: 0px;
+            options: [@tr("Colours"), @tr("Picture")];
+            chosen: root.on-image ? 1 : 0;
+            off: !root.on-banner;
+            asks(index) => { BannerEditor.show-tab(index == 0 ? BannerTab.colours : BannerTab.image); }
+        }
+        Opens {
+            on: !root.on-image;
+            VerticalLayout {
+                padding-top: PageSizes.face-beside * root.part;
+                HorizontalLayout {
+                    Words {
+                        text: @tr("Palette");
+                        style: Type.sized(Type.page-about, root.part);
+                        color: Colours.text-mid;
+                        horizontal-alignment: left;
+                        horizontal-stretch: 1;
+                    }
+                    Choice {
+                        name: @tr("Palette");
+                        options: [{ text: "1" }, { text: "2" }, { text: "3" }];
+                        chosen <=> BannerEditor.count-at;
+                        tall: PageSizes.tool-choice * root.part;
+                        wide: PageSizes.tool-choice-wide * root.part;
+                        style: Type.sized(Type.page-button, root.part);
+                        off: !root.on-banner;
+                        changed-to => { BannerEditor.counted(); }
+                    }
+                }
+                for one[index] in BannerEditor.colours: Opens {
+                    on: index <= BannerEditor.count-at;
+                    VerticalLayout {
+                        padding-top: (index == 0 ? Space.small : Space.snug) * root.part;
+                        ColourRow {
+                            part: PageSizes.tool-colour * root.part;
+                            border-width: 0px;
+                            background: Colours.page-field;
+                            bare: true;
+                            number: index + 1;
+                            colour: one.colour;
+                            hue: one.hue;
+                            saturation: one.saturation;
+                            brightness: one.brightness;
+                            code: one.code;
+                            strength: one.strength;
+                            keeps-colour: one.keeps-colour;
+                            keeps-strength: one.keeps-strength;
+                            off: !root.on-banner || root.on-image;
+                            asks(hue, saturation, brightness) => { BannerEditor.asks(index, hue, saturation, brightness); }
+                            typed(code) => { BannerEditor.typed(index, code); }
+                            picked(colour) => { BannerEditor.picked(index, colour); }
+                            asks-strength(strength) => { BannerEditor.strength(index, strength); }
+                            keep-colour => { BannerEditor.keep-colour(index); }
+                            keep-strength => { BannerEditor.keep-strength(index); }
+                        }
+                    }
+                }
+                Rectangle { height: PageSizes.says-gap * root.part; }
+                ToolNote { text: BannerEditor.all-kept ? @tr("Everything is kept. Unlock something to roll.") : @tr("Drag a colour on the banner to move it."); }
+            }
+        }
+        Opens {
+            on: root.on-image;
+            VerticalLayout {
+                padding-top: PageSizes.face-beside * root.part;
+                Zooms { off: !root.on-banner || !root.on-image || !root.free; }
+                Recents { strip: true; off: !root.on-banner || !root.on-image || !root.free; }
+            }
+        }
+        Rectangle { height: PageSizes.header-over * root.part; }
+        HorizontalLayout {
+            VerticalLayout {
+                horizontal-stretch: 1;
+                alignment: center;
+                Words { text: @tr("Pixel effect"); style: Type.sized(Type.page-button, root.part); height: PageSizes.says-tall * self.style.size; horizontal-alignment: left; }
+                Words {
+                    text: @tr("Shows your banner in pixels across Xovê.");
+                    style: Type.sized(Type.small, root.part);
+                    height: PageSizes.says-tall * self.style.size;
+                    color: Colours.text-muted;
+                    horizontal-alignment: left;
+                }
+            }
+            VerticalLayout {
+                alignment: center;
+                Toggle {
+                    name: @tr("Pixel effect");
+                    on <=> BannerEditor.pixels;
+                    off: !root.on-banner;
+                    changed-to => { BannerEditor.pixels-changed(); }
+                }
+            }
+        }
+        ToolProblem { }
+    }
+}

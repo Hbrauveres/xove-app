@@ -11,6 +11,7 @@ use xove_design::Picture;
 /// The window tells a turn of the wheel in fewer pixels than a browser does, and the zoom is made for a browser's.
 const WHEEL: f64 = 100.0 / 60.0;
 
+#[derive(Clone)]
 pub struct Placing {
     pub size: Framed,
     pub shown: Picture,
