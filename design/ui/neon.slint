@@ -39,6 +39,23 @@ component Lit inherits Image {
     height: self.width;
 }
 
+// A platform's sign by itself, for a row that says the rest.
+export component NeonTile inherits Rectangle {
+    in property <int> network;
+    in property <bool> lit;
+    in property <length> size: Sizes.neon * App.part;
+    width: Math.round(root.size / 1phx) * 1phx;
+    height: self.width;
+    horizontal-stretch: 0;
+    Lit { size: root.width; part: Sizes.neon-past; source: Neon.all[root.network].light; }
+    Lit {
+        size: root.width; part: Sizes.neon-past;
+        source: Neon.all[root.network].more;
+        opacity: root.lit ? Colours.neon-pointed : 0;
+        animate opacity { duration: Motion.glide; easing: ease-out; }
+    }
+}
+
 // Where someone is on another platform. Its hint is their name there, and never the platform's: the logo says that.
 export component NeonAccount inherits Rectangle {
     in property <int> network;

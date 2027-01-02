@@ -1,0 +1,216 @@
+// What the owner and the moderators of a room can do about someone in it, and what a time-out says to everyone who sees it.
+import { App, ButtonKind, Check, Colours, Dialog, Icon, Icons, Sizes, Space, Type, Words } from "@design";
+import { HowLong, Reason } from "how-long.slint";
+import { RoomSizes } from "watching.slint";
+
+// What I may do about one of them, and makes sense now.
+export struct MayDo {
+    // Their microphone is on, and their screen has its sound: for everyone they can only be turned off.
+    mic: bool,
+    sound: bool,
+    // How many streams of theirs there are to stop.
+    stop: int,
+    time-out: bool,
+    ends: bool,
+    disconnect: bool,
+    ban: bool,
+}
+
+// Who it's about.
+export struct Moderated { code: string, name: string, initials: string, picture: image }
+
+export enum ModerateAsks { time-out, ban }
+
+export global Moderates {
+    // Goes up when what's below may say something else: a role changed, or a minute went by.
+    in property <int> turn;
+    pure callback may(code: string, turn: int) -> MayDo;
+    // "Timed out, 5 hours left" and "Until tomorrow at 02:13". Nothing of who isn't, and of what I can't know.
+    pure callback left(code: string, turn: int) -> string;
+    pure callback until(code: string, turn: int) -> string;
+    // The same about me, in the room I'm in, and why.
+    in property <string> my-left;
+    in property <string> my-until;
+    in property <string> my-title;
+    in property <string> my-reason;
+
+    // At once: each can be undone by its person, or by me.
+    callback microphone-off(code: string);
+    callback mute-stream(code: string);
+    // `of`: the one stream it's asked from, or anything else for all of theirs.
+    callback stop-streams(code: string, of: string);
+    callback disconnect(code: string);
+    callback end-time-out(code: string);
+
+    // What's asked first, and about whom.
+    in-out property <Moderated> who;
+    in-out property <ModerateAsks> what;
+    in-out property <int> asked;
+    // Goes up when it's done, or I may no longer.
+    in property <int> closes;
+    in-out property <bool> busy;
+    // Of a time-out: which of those that are ready, and the one that's written.
+    in-out property <int> ready: 1;
+    in-out property <int> many: 3;
+    in-out property <int> unit: 1;
+    in-out property <string> reason;
+    in-out property <bool> messages;
+    // "Until 22:13". Nothing when it can't last that long.
+    pure callback ends(ready: int, many: int, unit: int, turn: int) -> string;
+    pure callback reason-wrong(reason: string) -> string;
+    callback time-out();
+    callback ban();
+    // The members of another room show, or of none.
+    callback room-changed();
+
+    public function ask(what: ModerateAsks, who: Moderated) {
+        self.what = what;
+        self.who = who;
+        self.ready = 1;
+        self.many = 3;
+        self.unit = 1;
+        self.reason = "";
+        self.messages = false;
+        self.busy = false;
+        self.asked += 1;
+    }
+    // What a row of a menu is for.
+    public function do(id: string, who: Moderated, of: string) {
+        if id == "mic" {
+            self.microphone-off(who.code);
+        } else if id == "sound" {
+            self.mute-stream(who.code);
+        } else if id == "stop" {
+            self.stop-streams(who.code, of);
+        } else if id == "time-out" {
+            self.ask(ModerateAsks.time-out, who);
+        } else if id == "ban" {
+            self.ask(ModerateAsks.ban, who);
+        } else if id == "end-time-out" {
+            self.end-time-out(who.code);
+        } else if id == "disconnect" {
+            self.disconnect(who.code);
+        }
+    }
+}
+
+export component ModerateDialogs inherits Rectangle {
+    in property <string> room;
+    private property <int> asked: Moderates.asked;
+    changed asked => {
+        if Moderates.what == ModerateAsks.ban {
+            ban.open();
+        } else {
+            time-out.open();
+        }
+    }
+    private property <int> closes: Moderates.closes;
+    changed closes => { root.close-all(); }
+    public function close-all() {
+        time-out.close();
+        ban.close();
+    }
+    private property <string> wrong: Moderates.reason-wrong(Moderates.reason);
+    private property <string> about: @tr("Shown to {}, and in Bans and time-outs.", Moderates.who.name);
+
+    time-out := Dialog {
+        private property <string> ends: Moderates.ends(Moderates.ready, Moderates.many, Moderates.unit, Moderates.turn);
+        title: @tr("Time out {}", Moderates.who.name);
+        effect: @tr("Stays in the room. Can't write, speak or share.");
+        action: @tr("Time out");
+        doing: @tr("Timing out");
+        kind: ButtonKind.main;
+        face: Moderates.who.initials;
+        picture: Moderates.who.picture;
+        waits: true;
+        busy: Moderates.busy;
+        action-off: root.wrong != "" || self.ends == "";
+        // Opened, a choice of minutes moves nothing at the top.
+        grows: Moderates.ready == 4 ? 0px : (Space.small + Sizes.field) * App.part;
+        confirmed => { Moderates.time-out(); }
+        HowLong {
+            ready: [@tr("5 min"), @tr("1 hour"), @tr("1 day"), @tr("1 week"), @tr("Custom")];
+            ends: time-out.ends != "" ? time-out.ends : @tr("1 minute to 1 year");
+            off: Moderates.busy;
+            chosen <=> Moderates.ready;
+            many <=> Moderates.many;
+            unit <=> Moderates.unit;
+        }
+        Reason {
+            about: root.about;
+            wrong: root.wrong;
+            off: Moderates.busy;
+            text <=> Moderates.reason;
+            accepted => { if !time-out.action-off { time-out.confirm(); } }
+        }
+    }
+    ban := Dialog {
+        title: @tr("Ban {} from {}", Moderates.who.name, root.room);
+        effect: @tr("Can't come back to {} until unbanned.", root.room);
+        action: @tr("Ban");
+        doing: @tr("Banning");
+        face: Moderates.who.initials;
+        picture: Moderates.who.picture;
+        waits: true;
+        busy: Moderates.busy;
+        action-off: root.wrong != "";
+        confirmed => { Moderates.ban(); }
+        Reason {
+            about: root.about;
+            wrong: root.wrong;
+            off: Moderates.busy;
+            text <=> Moderates.reason;
+            accepted => { if !ban.action-off { ban.confirm(); } }
+        }
+        HorizontalLayout {
+            spacing: Space.snug * App.part;
+            VerticalLayout { alignment: center; too := Check { name: @tr("Delete their messages too"); on <=> Moderates.messages; off: Moderates.busy; } }
+            Rectangle {
+                horizontal-stretch: 1;
+                Words { x: 0; width: 100%; text: too.name; style: Type.sized(Type.field, App.part); horizontal-alignment: left; }
+                // Its words are as good as the box.
+                TouchArea { enabled: !Moderates.busy; clicked => { Moderates.messages = !Moderates.messages; } }
+            }
+        }
+    }
+}
+
+// Instead of the box to write in, while I'm timed out.
+export component TimedOutNote inherits Rectangle {
+    private property <float> part: App.part;
+    height: inside.preferred-height;
+    border-radius: RoomSizes.chat-box-corner * root.part;
+    border-width: Sizes.line;
+    border-color: Colours.line;
+    background: Colours.chat-box-shades.rest;
+    accessible-role: text;
+    accessible-label: Moderates.my-title + (Moderates.my-reason == "" ? "" : ". " + Moderates.my-reason);
+    accessible-live-region: polite;
+    inside := HorizontalLayout {
+        padding: RoomSizes.note-in * root.part;
+        padding-left: RoomSizes.note-side * root.part;
+        padding-right: RoomSizes.note-side * root.part;
+        spacing: RoomSizes.note-in * root.part;
+        VerticalLayout { alignment: start; padding-top: Sizes.line; Icon { shape: Icons.clock; size: RoomSizes.note-icon * root.part; color: Colours.text; } }
+        VerticalLayout {
+            horizontal-stretch: 1;
+            Text {
+                text: Moderates.my-title;
+                wrap: word-wrap;
+                color: Colours.text;
+                font-family: Type.chat-name.family; // own value: `Words` has one line, and this wraps
+                font-size: Type.small.size * root.part; // own value: the same
+                font-weight: Type.chat-name.weight; // own value: the same
+            }
+            if Moderates.my-reason != "": Text {
+                text: Moderates.my-reason;
+                wrap: word-wrap;
+                line-height-factor: Type.small-wrapped-line;
+                color: Colours.text-mid;
+                font-family: Type.small.family; // own value: as above
+                font-size: Type.small.size * root.part; // own value: as above
+                font-weight: Type.small.weight; // own value: as above
+            }
+        }
+    }
+}

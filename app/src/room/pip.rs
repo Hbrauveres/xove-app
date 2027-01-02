@@ -2,8 +2,8 @@
 //! of whom and where is in the core's `pip`.
 use super::{CELL, ENDS, Inside, RESIZED, RESTS, State, found, id, swaps, tile_at};
 use crate::{
-    App, AppWindow, Moving, Pip, PipSpace, Pressed, RoomSizes, Rows, Scene, SettingsPage, Sharing, Squares,
-    TileAt, Voice, Watching,
+    App, AppWindow, Moving, Pip, PipSpace, Pressed, RoomKept, RoomSizes, Rows, Scene, SettingsPage, Sharing,
+    Squares, TileAt, Voice, Watching,
     frame::Frame,
     over::{Desk, Over, corner_of, kept},
     place::{Rect, Screen},
@@ -362,7 +362,8 @@ impl Inside {
 
     fn tells_one(&self, window: &AppWindow, over: &Over) {
         Voice::get(&over.window).set_silent(Voice::get(window).get_silent());
-        over.window.set_may_invite(window.get_mine_may_invite());
+        let shut = [RoomKept::People, RoomKept::Closed].contains(&window.get_mine().kept);
+        over.window.set_may_invite(window.get_mine_may_invite() && !shut);
     }
 
     fn over(&self) -> Option<Rc<Over>> {

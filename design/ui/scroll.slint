@@ -11,6 +11,8 @@ export component Scrolls inherits Rectangle {
     in property <color> behind: Colours.ground;
     // Lines at its sides that don't fade.
     in property <length> beside;
+    // Of what holds it, when it goes down to its foot: what fades keeps inside its round corners and its line.
+    in property <length> corner;
     // As tall as everything in it.
     out property <length> whole: inside.preferred-height;
     // How much of it is over what's in sight.
@@ -65,7 +67,9 @@ export component Scrolls inherits Rectangle {
         x: root.beside;
         width: parent.width - 2 * root.beside;
         y: parent.height - root.fades;
-        height: root.fades + Sizes.line;
+        height: root.fades + (root.corner > 0px ? 0px : Sizes.line);
+        border-bottom-left-radius: root.corner;
+        border-bottom-right-radius: root.corner;
         opacity: root.dims * clamp((page.content-height - page.height + page.content-y) / root.fades-in, 0, 1);
         background: @linear-gradient(0deg, root.behind 0%, root.behind.with-alpha(0) 100%);
     }

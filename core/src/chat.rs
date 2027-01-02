@@ -2,7 +2,14 @@
 //!
 //! It's apart from [`crate::now::Now`], so a message redraws nothing but the chat. No words of a message are ever in an
 //! error, a log or what a crash writes down: [`Words`] doesn't print them.
-use crate::{api::Problem, live::Server, now::Me, room::Code, typing::LASTS};
+use crate::{
+    api::{self, Problem},
+    live::Server,
+    now::Me,
+    room::Code,
+    since,
+    typing::LASTS,
+};
 use jiff::Timestamp;
 use serde::Deserialize;
 use std::{collections::VecDeque, fmt};
@@ -420,6 +427,7 @@ impl Chat {
             Ok(Receipt { message, at }) => return one.is_sent(message, at),
             Err(Problem::TooMany(wait)) => (TOO_FAST.into(), wait.map(|wait| now + wait)),
             Err(Problem::Refused(why)) => (why, None),
+            Err(Problem::Banned(_)) => (api::BANNED.into(), None),
             Err(Problem::NotReached) => (NO_ANSWER.into(), None),
             Err(Problem::SignedOut) => (SIGNED_OUT.into(), None),
         };
@@ -516,9 +524,7 @@ pub(crate) type Touching = (Who, Touch, oneshot::Sender<Result<(), String>>);
 impl Message {
     /// When it was sent, such as "09:05", on a clock that's so many seconds ahead of UTC. One on its way is from now.
     pub fn clock(&self, ahead: i64) -> String {
-        let at = self.at.unwrap_or_else(Timestamp::now).as_second() + ahead;
-        let minutes = at.div_euclid(60).rem_euclid(24 * 60);
-        format!("{:02}:{:02}", minutes / 60, minutes % 60)
+        since::clock(self.at.unwrap_or_else(Timestamp::now), ahead)
     }
 
     /// What everyone gave it, with mine as I last pressed it.
@@ -614,6 +620,7 @@ pub(crate) async fn touch_each<S: Server>(
             (Problem::TooMany(_), Does::React(..)) => REACTS_FAST.into(),
             (Problem::TooMany(_), Does::Delete) => DELETES_FAST.into(),
             (Problem::Refused(why), _) => why,
+            (Problem::Banned(_), _) => api::BANNED.into(),
             (Problem::NotReached, _) => NO_ANSWER.into(),
             (Problem::SignedOut, _) => SIGNED_OUT.into(),
         }));

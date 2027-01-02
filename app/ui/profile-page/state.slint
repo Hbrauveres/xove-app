@@ -1,0 +1,245 @@
+// What the page of a person's profile shows, and what it asks for. The page is one: whoever's it is, by their code.
+import { RoomFace, RoomRole } from "@design";
+
+// gone: nobody has that code any more.
+export enum PageStand { loading, here, failed, gone }
+
+// What of my page is being changed over it.
+export enum PageTool { nothing, picture, banner }
+
+// There's at most one on each network. `says`: its link, as it's read. `leaves`: it's on its way out.
+export struct PageAccount { id: string, network: int, handle: string, link: string, says: string, has-page: bool, leaves: bool }
+
+// So many, and of what: hours, or nothing.
+export struct PageNumber { count: int, unit: string }
+
+// `what`: its place among all there are. `part`: how far along it is, while it isn't earned.
+export struct PageAchievement { what: int, name: string, rule: string, earned: bool, earned-on: string, progress: string, part: float }
+
+export struct PageName { name: string, leaves: bool }
+
+export struct PageRoom { code: string, name: string, letters: string, picture: image, role: RoomRole, leaves: bool }
+
+// Something they stream. Its colours, 32 by 18, or nothing yet; how long it's been live is known only from inside its room.
+export struct PageStream { camera: bool, still: image, time: string }
+
+// Where they stream: a room that's mine too.
+export struct PageLive {
+    // Since when, as it's read out.
+    time: string,
+    room: string,
+    name: string,
+    letters: string,
+    picture: image,
+    people: int,
+    faces: [RoomFace],
+    streams: [PageStream],
+}
+
+// A comment, or an answer to one, which comes right after it. `of` is the comment it's about, its own when it isn't an
+// answer, and `last` says that nothing more is about that one.
+export struct PageComment {
+    code: string,
+    of: string,
+    last: bool,
+    under: bool,
+    author: string,
+    name: string,
+    initials: string,
+    picture: image,
+    ink: color,
+    ago: string,
+    text: string,
+    can-delete: bool,
+    answers: int,
+    // It was just written.
+    comes: bool,
+    leaves: bool,
+}
+
+export global ProfilePage {
+    // Whose page it is. Empty: none is open.
+    in-out property <string> open;
+    in property <PageStand> stand;
+    // It was asked for again and the answer is on its way.
+    in property <bool> trying;
+    // The wait for it is long enough to be said.
+    in property <bool> slow;
+    in property <bool> mine;
+    in property <string> name;
+    in property <string> initials;
+    in property <string> tag;
+    // Without it, only what was known before is there.
+    in property <bool> whole;
+    in property <string> about;
+    in property <string> joined;
+    in property <image> picture;
+    in property <image> banner;
+    in property <bool> pixels;
+    in property <bool> admin;
+    in property <bool> founder;
+    // What they did is there to be shown, or may still come.
+    in property <bool> does;
+    // One for each page that has it, so that it starts from the beginning on each.
+    in property <[int]> does-runs;
+    in property <bool> may-do: true;
+    // The comments glide when that changes, but not as one page becomes another.
+    in property <bool> does-moves;
+    // How long what moves in it waits for the page's wave, in seconds.
+    in property <float> does-later;
+    in property <PageNumber> streamed;
+    in property <PageNumber> watched;
+    in property <PageNumber> streams;
+    in property <PageNumber> messages;
+    in property <[PageAchievement]> achievements;
+    in property <int> earned;
+    in property <[PageAchievement]> closest;
+    pure callback short(number: int) -> string;
+    in property <bool> is-live;
+    in property <PageLive> live;
+    in property <[PageName]> before;
+    in property <[PageAccount]> accounts;
+    in property <[PageRoom]> rooms;
+    in property <bool> rooms-known;
+    // From anywhere: this person's page.
+    callback opens(code: string);
+    // It's about to be the page that shows, or, with nothing, it no longer is.
+    callback comes(code: string);
+    callback try-again();
+    callback copied(says: string);
+    callback go-to(network: int);
+    callback goes-back();
+    callback goes-live();
+
+    // What's written on it, the newest first.
+    in property <[PageComment]> comments;
+    in property <int> count;
+    in property <bool> comments-known;
+    in property <bool> comments-failed;
+    in property <bool> comments-trying;
+    // Whether whose page it is takes them.
+    in property <bool> takes-comments: true;
+    in property <bool> taking;
+    // The box over them is open, and which one is answered: at most one of the two.
+    in-out property <bool> writes;
+    in-out property <string> answers;
+    in-out property <string> answers-name;
+    in-out property <string> text;
+    in property <int> letters;
+    in property <int> most-letters;
+    in property <string> wrong;
+    in property <bool> can-post;
+    in property <bool> posting;
+    callback written();
+    callback post();
+    callback delete(code: string);
+    callback take-comments(on: bool);
+    callback comments-again();
+    callback near-the-end();
+    // An emoji goes where the writing is. Gives where the writing goes on.
+    callback put(from: int, to: int, emoji: string) -> int;
+    // Puts the box away, with what's in it.
+    public function shut() {
+        root.writes = false;
+        root.answers = "";
+        root.written();
+    }
+    public function write() {
+        if root.answers != "" || !root.writes {
+            root.text = "";
+        }
+        root.answers = "";
+        root.writes = true;
+        root.written();
+    }
+    public function answer(of: string, name: string) {
+        root.text = "";
+        root.writes = false;
+        root.answers-name = name;
+        root.answers = of;
+        root.written();
+    }
+
+    // My page, being changed.
+    in property <bool> edits;
+    in-out property <string> new-name;
+    in-out property <string> new-about;
+    in property <int> name-letters;
+    in property <int> about-letters;
+    in property <int> most-name;
+    in property <int> most-about;
+    in property <string> name-wrong;
+    in property <string> about-wrong;
+    in property <[PageAccount]> new-accounts;
+    // By network: I have one there.
+    in property <[bool]> taken;
+    in property <int> most-accounts;
+    // Another than what's saved.
+    in property <bool> changed-it;
+    // What it all is now may be saved, once nothing of it is still open.
+    in property <bool> may-save;
+    out property <bool> can-save: root.may-save && root.account == -1 && root.tool == PageTool.nothing;
+    in property <bool> saving;
+    // What its pictures are now, saved or not.
+    in property <image> new-picture;
+    in property <image> new-banner;
+    in property <bool> new-pixels;
+    in property <PageTool> tool;
+    // The one that's open to be changed, by its network: -1 is none, and -2 is a new one.
+    in-out property <int> account: -1;
+    callback edit();
+    callback edited();
+    callback save();
+    // Out of it, with nothing saved.
+    callback stop();
+    // Over the one I have there, or after the others.
+    callback set-account(network: int, handle: string, link: string);
+    callback remove-account(network: int);
+    callback move-account(from: int, to: int);
+    callback hide-name(name: string);
+    callback change-picture();
+    callback change-banner();
+    callback tool-done();
+    callback tool-cancel();
+    callback tool-removes();
+    pure callback handle-wrong(typed: string) -> string;
+    pure callback link-wrong(typed: string) -> string;
+    // The picture of whoever left, so many seconds after it came.
+    pure callback lost(at: float, points: int) -> image;
+
+    // What's asked, which the window asks over everything.
+    in-out property <string> asks-about;
+    in-out property <int> asks-answers;
+    in-out property <int> asks-to-delete;
+    in-out property <int> asks-to-hide;
+    in-out property <int> asks-to-discard;
+    // Out of changing it, asking first when something would be lost.
+    public function cancel() {
+        if root.saving {
+            return;
+        }
+        if root.tool != PageTool.nothing {
+            root.tool-cancel();
+        }
+        if root.changed-it {
+            root.asks-to-discard += 1;
+        } else {
+            root.stop();
+        }
+    }
+    // The innermost thing that's open closes. Whether there was one.
+    public function escape() -> bool {
+        if root.tool != PageTool.nothing {
+            root.tool-cancel();
+        } else if root.account != -1 {
+            root.account = -1;
+        } else if root.writes || root.answers != "" {
+            root.shut();
+        } else if root.edits {
+            root.cancel();
+        } else {
+            return false;
+        }
+        true
+    }
+}

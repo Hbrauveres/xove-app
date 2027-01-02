@@ -1,0 +1,13 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="-16 -16 112 112">
+  <defs>
+    <path id="frame" d="M58 77H64A13 13 0 0 0 77 64V16A13 13 0 0 0 64 3H16A13 13 0 0 0 3 16V64A13 13 0 0 0 16 77H46"/>
+    <path id="icon" d="M13.5 2.5L5 13.5h6L10.5 21.5 19 10.5h-6z"/>
+    <filter id="glow" filterUnits="userSpaceOnUse" x="-16" y="-16" width="112" height="112" color-interpolation-filters="sRGB"><feGaussianBlur stdDeviation="2.6"/></filter>
+  </defs>
+  <rect x="3" y="3" width="74" height="74" rx="13" fill="#1c1628"/>
+  <g fill="none" stroke-linecap="round" stroke-linejoin="round">
+    <g stroke="#a06bff" filter="url(#glow)" opacity=".7"><use href="#frame" stroke-width="2.9"/><g transform="translate(23 23) scale(1.417)"><use href="#icon" stroke-width="2.1"/></g></g>
+    <g stroke="#a06bff"><use href="#frame" stroke-width="2.9"/><g transform="translate(23 23) scale(1.417)"><use href="#icon" stroke-width="2.1"/></g></g>
+    <g stroke="#dfcdff" stroke-width="1.1" opacity=".85"><use href="#frame"/><g transform="translate(23 23) scale(1.417)"><use href="#icon"/></g></g>
+  </g>
+</svg>

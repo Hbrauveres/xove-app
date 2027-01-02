@@ -3,7 +3,7 @@
 use crate::{
     App, AppWindow, BigStream, Cards, Floating, Moving, NextStream, PersonAt, Pressed, RoomPerson,
     RoomSettings, RoomSizes, RoomStand, RowAsk, RowPlace, Rows, Scene, SettingsPage, SmallStream, Squares,
-    StageSays, StreamAt, TileAt, Voice, Watcher, Watching,
+    StageSays, Stood, StreamAt, TileAt, Voice, Watcher, Watching,
     over::{Desk, Over},
     person::{initials, tag},
     pictures::Pictures,
@@ -11,9 +11,11 @@ use crate::{
     sharing::Controls,
     streams::{At, Feeds, New, Screen, Seen, Shown, Spot, Swap, Wanted},
 };
+use away::Away;
 use chosen::Chosen;
 use grid::Grid;
-use outside::{Answer, Outside};
+pub use outside::Answer;
+use outside::Outside;
 use slint::{
     ComponentHandle, Global, Image, Model, ModelRc, SharedString, Timer, TimerMode, VecModel, Weak,
     winit_030::WinitWindowAccessor,
@@ -41,7 +43,7 @@ use xove_core::{
     shapes::{Shapes, are_near},
     status::{Video, video_line},
     tiles::{SHAPE, Space, Tile},
-    view::{Next, View, Which},
+    view::{Next, Playing, View, Which},
     voice::Voices,
 };
 
@@ -109,6 +111,8 @@ struct Inner {
     over: RefCell<Option<Rc<Over>>>,
     controls: RefCell<Option<Controls>>,
     chat: RefCell<Option<chat::Desk>>,
+    /// Where each row of the people's list was, and of which room.
+    stood: Rc<RefCell<(SharedString, HashMap<SharedString, f32>)>>,
     /// That window has it now, or what's left of it.
     is_over: Cell<bool>,
 }
@@ -117,6 +121,7 @@ struct Inner {
 struct Models {
     live: Rc<VecModel<RoomPerson>>,
     others: Rc<VecModel<RoomPerson>>,
+    away: Rc<VecModel<RoomPerson>>,
     big: Rc<VecModel<BigStream>>,
     big_moving: Rc<VecModel<Moving>>,
     /// What the cloth makes room for.
@@ -133,9 +138,11 @@ struct Models {
     watchers: RefCell<HashMap<SharedString, Rc<VecModel<Watcher>>>>,
 }
 
-/// What the API is told: the room I'm in, and what's on my stage there.
-type Told = (Code, Option<Which>);
+/// What the API is told: the room I'm in, and what plays here of it.
+type Told = (Code, Option<Playing>);
 
+/// The API takes no more than these beside the one on the stage.
+const MOST_BESIDE: usize = 20;
 /// How long nothing has to play before the API hears it: another stream takes a moment to come.
 const STILL: Duration = Duration::from_secs(1);
 
@@ -178,6 +185,7 @@ struct State {
     /// Whose choices these are. It stays while nobody is signed in.
     whose: Option<Code>,
     outside: Outside,
+    away: Away,
     showed: Showed,
     /// Who I asked to watch from outside Xovê, until I'm in their room.
     asked_for: Option<(Code, Which)>,
@@ -232,14 +240,16 @@ pub fn connect(
         let api = to.clone();
         async move { api.watching(&room, what.as_ref()).await }
     }));
-    let (outside, answers) = Outside::new(work, api);
+    let (tells, answers) = mpsc::unbounded_channel();
+    let outside = Outside::new(work, api, tells.clone());
+    let away = Away::new(work, api, tells);
     let this = Inside(Rc::new(Inner {
         window: window.as_weak(),
         screen: screen.clone(),
         wants,
         tell,
         models: Models::default(),
-        state: RefCell::new(State::new(outside)),
+        state: RefCell::new(State::new(outside, away)),
         answers: RefCell::new(Some(answers)),
         pictures: RefCell::default(),
         resized: Timer::default(),
@@ -260,6 +270,7 @@ pub fn connect(
         over: RefCell::default(),
         controls: RefCell::default(),
         chat: RefCell::default(),
+        stood: Rc::default(),
         is_over: Cell::default(),
     }));
     this.fill(window);
@@ -317,6 +328,14 @@ impl Inside {
         let (watching, models) = (Watching::get(window), &self.0.models);
         watching.set_live(ModelRc::from(models.live.clone()));
         watching.set_others(ModelRc::from(models.others.clone()));
+        watching.set_away(ModelRc::from(models.away.clone()));
+        let stood = Stood::get(window);
+        let was = self.0.stood.clone();
+        stood.on_was(move |of| was.borrow().1.get(&of).copied().unwrap_or_default());
+        let is = self.0.stood.clone();
+        stood.on_is(move |of, at| {
+            is.borrow_mut().1.insert(of, at);
+        });
         watching.set_big(ModelRc::from(models.big.clone()));
         Squares::get(window).set_streams(ModelRc::from(models.on_cloth.clone()));
         watching.set_big_moving(ModelRc::from(models.big_moving.clone()));
@@ -814,6 +833,14 @@ impl Inside {
             state.outside.ask(&state.now);
         }
         state.outside.count_me(&state.now);
+        let shows = if page.is_empty() {
+            state.room.clone()
+        } else {
+            Some(page.as_str().into())
+        };
+        if let Some(room) = shows {
+            state.away.ask(&state.now, &room);
+        }
         // I can be in one room, and hear it, while I look into another.
         let mine = state.streams().to_vec();
         state.view = std::mem::take(&mut state.view).after(&mine);
@@ -833,6 +860,9 @@ impl Inside {
                 .keep(state.whose.as_deref(), room, mine);
         }
         let looks = !inside && !page.is_empty();
+        if state.now.is_closed(&page) {
+            state.outside.empties();
+        }
         let streams = if looks {
             let room = state.outside.room.as_ref();
             let streams = room.map_or_else(Vec::new, |room| room.streams.clone());
@@ -898,19 +928,26 @@ impl Inside {
     /// What the API told of the room I look into. It shows with the news.
     pub fn answered(&self, answer: Answer) {
         let mut state = self.0.state.borrow_mut();
-        state.outside.answered(answer);
-        if state.outside.failed {
+        match answer {
+            Answer::Look(asked, look) => state.outside.answered(&asked, look),
+            Answer::Members(asked, members) => state.away.answered(&asked, members),
+        }
+        if state.outside.failed || state.away.failed {
             let this = self.clone();
             self.0.again.start(TimerMode::SingleShot, AGAIN, move || {
-                this.0.state.borrow_mut().outside.ask_again();
+                let mut state = this.0.state.borrow_mut();
+                state.outside.ask_again();
+                state.away.ask_again();
+                drop(state);
                 this.follow();
             });
         }
     }
 
-    /// The pictures of who I see from outside.
+    /// The pictures of who I see from outside, and of who isn't here.
     pub fn faces_outside(&self) -> Vec<String> {
-        self.0.state.borrow().outside.faces().cloned().collect()
+        let state = self.0.state.borrow();
+        state.outside.faces().chain(state.away.faces()).cloned().collect()
     }
 
     /// Where I stand with the room whose page is open.
@@ -922,6 +959,7 @@ impl Inside {
         let about = now.at.as_deref() == Some(page.as_str()) && !leaving;
         let stand = match now.seat {
             Seat::In if state.room.as_deref() == Some(page.as_str()) => RoomStand::Inside,
+            _ if now.is_closed(&page) => RoomStand::Closed,
             Seat::Waiting { place } if about => {
                 watching.set_queue(place as i32);
                 RoomStand::Waiting
@@ -1011,6 +1049,7 @@ impl Inside {
                 RoomStand::Waiting => format!("Position {} in queue", watching.get_queue()),
                 _ if watching.get_trying() => "Joining".into(),
                 RoomStand::Offered => "A seat is available".into(),
+                RoomStand::Closed => String::new(),
                 _ => "Snooping".into(),
             };
             outside::people(now, room, &line)
@@ -1019,6 +1058,7 @@ impl Inside {
         };
         let goes = !looks && self.last_one_goes(window, state.streams());
         self.say(&watching, state, &all, looks, goes);
+        let away = state.away.of(&all);
         let People { live, others, me } = all;
         let fill = |model: &VecModel<RoomPerson>, rows: Vec<Row>| {
             let rows = rows.into_iter().map(row).collect();
@@ -1027,13 +1067,34 @@ impl Inside {
         watching.set_me_live(live.iter().any(|row| row.code == me.code));
         let menu = PersonAt::get(window);
         let is_whose = |row: &Row| row.code == menu.get_person().code.as_str();
-        if menu.get_is_open() && !live.iter().chain(&others).any(is_whose) {
+        menu.set_away(away.iter().any(is_whose));
+        if menu.get_is_open() && !live.iter().chain(&others).chain(&away).any(is_whose) {
             // They left, and there's nobody to be louder.
             let floats = Floating::get(window);
             floats.set_close_menu(floats.get_close_menu() + 1);
         }
+        let shows: HashSet<Code> = [&live, &others, &away]
+            .into_iter()
+            .flatten()
+            .map(|row| row.code.clone())
+            .collect();
+        {
+            let mut stood = self.0.stood.borrow_mut();
+            let page = window.get_open();
+            if stood.0 != page {
+                *stood = (page, HashMap::new());
+                let global = Stood::get(window);
+                global.set_room(global.get_room().wrapping_add(1));
+            }
+            // The titles are never anyone's code.
+            let is_title = |of: &str| of.chars().any(char::is_lowercase);
+            stood
+                .1
+                .retain(|of, _| is_title(of) || shows.contains(of.as_str()));
+        }
         fill(&self.0.models.live, live);
         fill(&self.0.models.others, others);
+        fill(&self.0.models.away, away);
         // Whoever's card is open may have gone, or have another name.
         Cards::get(window).invoke_people_changed();
         let me = row(me);
@@ -1056,6 +1117,7 @@ impl Inside {
     fn say(&self, watching: &Watching, state: &State, people: &People, looks: bool, goes: bool) {
         let live = !people.live.is_empty();
         let says = match watching.get_stand() {
+            RoomStand::Closed => StageSays::Closed,
             RoomStand::Waiting => StageSays::Waiting,
             RoomStand::Offered => StageSays::Offered,
             RoomStand::Full => StageSays::Full,
@@ -1659,11 +1721,7 @@ impl Inside {
             .clone()
             .filter(|_| state.now.link == Link::Live && !state.now.unconfirmed)
         {
-            let mine = |which: &Which| which.code == state.my_code();
-            let plays = state
-                .main()
-                .filter(|which| mine(which) || self.0.screen.size(which).is_some())
-                .cloned();
+            let plays = self.plays(state);
             let news = news(
                 state.told.as_ref(),
                 (room, plays),
@@ -1676,6 +1734,36 @@ impl Inside {
                 let _ = self.0.tell.send(news);
             }
         }
+    }
+
+    /// Only what really plays here. Of my own stream the API hears that it's on my stage, and nothing else.
+    fn plays(&self, state: &State) -> Option<Playing> {
+        let comes = |which: &Which| self.0.screen.size(which).is_some();
+        let main = state.main()?;
+        if main.code == state.my_code() {
+            return Some(Playing {
+                main: main.clone(),
+                also: vec![],
+                full_screen: false,
+                over: false,
+            });
+        }
+        let window = self.0.window.upgrade().filter(|_| comes(main))?;
+        let inside = state.room.as_deref() == Some(window.get_open().as_str());
+        let on_page = Self::is_on_stage(&window, inside) && state.shows(&window);
+        let wants = self.0.wants.borrow();
+        let plays_big = |which: &Which| wants.seen.iter().any(|seen| seen.big && seen.which == *which);
+        // In the room's order: two that change places are the same ones.
+        let others = state.streams().iter().map(Which::from);
+        let also =
+            others.filter(|one| one != main && one.code != state.my_code() && plays_big(one) && comes(one));
+        let over = self.0.is_over.get() && state.pip.shown().is_some();
+        Some(Playing {
+            main: main.clone(),
+            also: also.take(MOST_BESIDE).collect(),
+            full_screen: on_page && !over && Watching::get(&window).get_filled(),
+            over,
+        })
     }
 
     /// The time it has been live, the seconds a seat is held, and a window that comes back from the taskbar.
@@ -1799,11 +1887,12 @@ fn side_by_side(model: &VecModel<SmallStream>, moving: &VecModel<Moving>, rows: 
 }
 
 impl State {
-    fn new(outside: Outside) -> Self {
+    fn new(outside: Outside, away: Away) -> Self {
         Self {
             now: Now::default(),
             whose: None,
             outside,
+            away,
             showed: Showed::default(),
             pressed: None,
             room: None,
@@ -1892,6 +1981,7 @@ impl State {
     }
 }
 
+mod away;
 pub mod chat;
 mod chosen;
 mod grid;

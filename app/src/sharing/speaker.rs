@@ -20,6 +20,7 @@ use xove_core::{
     log::{Entry, Microphone as Did, Why},
     now::Now,
     press::Press,
+    room::Code,
     sharing::{Over, Tie},
     voice::{Sending, Speaks, Voices},
 };
@@ -81,6 +82,8 @@ pub trait Way: Send + Sync + 'static {
     /// Whether it lets me speak. It takes my voice away, too, when I no longer may.
     fn lets_me(&self, room: &Self::Room) -> bool;
     fn receives(&self, room: &Self::Room) -> bool;
+    /// Someone who looks after the room turned it off at the video server.
+    fn is_muted(&self, room: &Self::Room) -> bool;
 }
 
 pub struct ThisPc;
@@ -131,6 +134,15 @@ impl Way for ThisPc {
         room.connection_state() == ConnectionState::Connected
             && sent.values().any(|one| one.source() == TrackSource::Microphone)
     }
+
+    fn is_muted(&self, room: &Room) -> bool {
+        // Xovê itself never mutes it: off is closed.
+        let sent = room.local_participant().track_publications();
+        let mut mine = sent
+            .values()
+            .filter(|one| one.source() == TrackSource::Microphone);
+        mine.any(|one| one.is_muted())
+    }
 }
 
 pub struct Speaker<W: Way> {
@@ -140,6 +152,8 @@ pub struct Speaker<W: Way> {
     pub sending: watch::Receiver<Sending>,
     pub asks: mpsc::UnboundedReceiver<Ask>,
     pub stand: watch::Sender<Stand>,
+    /// The room that gets my voice now. None while it's off, or in a cut.
+    pub heard_in: watch::Sender<Option<Code>>,
     pub say: mpsc::UnboundedSender<Say>,
     pub log: Log,
     /// What was asked while the last one was on its way. Only the newest counts.
@@ -152,6 +166,8 @@ struct Live<W: Way> {
     tie: Tie<Speaks>,
     /// Who could speak when it was last looked at.
     voices: Voices,
+    /// How often mine had been turned off by someone else when it was last turned on.
+    offs: u32,
     open: Option<Open<W>>,
     again: Option<Instant>,
 }
@@ -200,7 +216,26 @@ impl<W: Way> Speaker<W> {
                 Some(Ask::Off) => self.stop(live, "asked").await,
                 None => self.follow(live, looks).await,
             };
+            self.says_where(live.as_ref());
         }
+    }
+
+    fn says_where(&self, live: Option<&Live<W>>) {
+        let open = live.and_then(|live| live.open.as_ref());
+        let joined = self.joined.borrow();
+        let room = open
+            .zip(joined.as_ref())
+            .filter(|(open, joined)| Arc::ptr_eq(&open.room, &joined.room) && self.way.receives(&open.room))
+            .and_then(|(_, joined)| joined.code.clone());
+        self.is_heard_in(room);
+    }
+
+    fn is_heard_in(&self, room: Option<Code>) {
+        self.heard_in.send_if_modified(|last| {
+            let changed = *last != room;
+            *last = room;
+            changed
+        });
     }
 
     fn may_speak(&self) -> bool {
@@ -215,7 +250,7 @@ impl<W: Way> Speaker<W> {
             .as_ref()
             .is_some_and(|now| Arc::ptr_eq(&now.room, &joined.room));
         let press = tie.press();
-        same && press.holds(&self.news.borrow().stay)
+        same && press.holds_for_a_voice(&self.news.borrow().stay)
             && press.is_for(joined.code.as_ref())
             && self.may_speak()
     }
@@ -223,8 +258,9 @@ impl<W: Way> Speaker<W> {
     async fn speak(&mut self, live: Option<Live<W>>, press: Press<Speaks>) -> Option<Live<W>> {
         if let Some(mut live) = self.follow(live, false).await {
             // It's on already: with another microphone, perhaps.
-            if press.holds(&self.news.borrow().stay) {
+            if press.holds_for_a_voice(&self.news.borrow().stay) {
                 live.tie.is_now(press);
+                live.offs = self.news.borrow().silenced.microphone;
             }
             return self.follow_the_microphone(live).await;
         }
@@ -232,6 +268,7 @@ impl<W: Way> Speaker<W> {
         let live = Live {
             tie: Tie::new(press),
             voices: Voices::of(&self.news.borrow()),
+            offs: self.news.borrow().silenced.microphone,
             open: None,
             again: None,
         };
@@ -366,6 +403,14 @@ impl<W: Way> Speaker<W> {
         if let Some(over) = over {
             return self.end(live, over).await;
         }
+        // It's closed here too: only its person opens it again.
+        let muted = live
+            .open
+            .as_ref()
+            .is_some_and(|open| self.way.is_muted(&open.room));
+        if muted || self.news.borrow().silenced.microphone != live.offs {
+            return self.stop(Some(live), "someone who looks after the room").await;
+        }
         let voices = Voices::of(&self.news.borrow());
         if !self.may_speak() {
             if voices != live.voices {
@@ -486,6 +531,8 @@ impl<W: Way> Speaker<W> {
     }
 
     async fn close(&self, open: Option<Open<W>>) {
+        // At once: closing it takes a moment.
+        self.is_heard_in(None);
         let Some(Open { mic, room }) = open else { return };
         close(mic).await;
         let _ = timeout(GOODBYE, self.way.take_back(&room)).await;

@@ -90,6 +90,8 @@ pub fn plan(rooms: impl IntoIterator<Item = (u32, bool)>) -> Plan {
 
 /// As many faces as a card shows (`Sizes.home-faces`).
 pub const FACES: usize = 5;
+/// And as many streams (`Sizes.home-streams`).
+pub const HOME_STREAMS: usize = 4;
 
 /// A card is in its new place after this long, and only then does its room go live there.
 pub const MOVED: Duration = Duration::from_millis(680);
