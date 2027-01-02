@@ -20,6 +20,7 @@ use std::{
     },
     time::Instant,
 };
+use xove_core::notify::Does;
 use xove_share::testing::camera::MadeUp;
 
 const ROOM: &str = "S0FA0000";
@@ -117,6 +118,29 @@ fn is_the_stream(what: &str) -> bool {
     })
 }
 
+/// All that a press on a notification can do, but to give up my seat, which would end this.
+fn said_by_windows() -> [Does; 6] {
+    let (room, who) = (ROOM.to_owned(), ME.to_owned());
+    [
+        Does::Watch {
+            room: room.clone(),
+            who: who.clone(),
+            kind: xove_core::room::Kind::Camera,
+        },
+        Does::Join { room: room.clone() },
+        Does::Asks { room: room.clone() },
+        Does::LetIn {
+            room: room.clone(),
+            who: who.clone(),
+        },
+        Does::TurnAway {
+            room: room.clone(),
+            who,
+        },
+        Does::Room { room },
+    ]
+}
+
 /// Run by `made_up`, with the window alive.
 pub fn no_door_from_outside_starts_a_share() {
     let folder = tempfile::tempdir().unwrap();
@@ -132,7 +156,7 @@ pub fn no_door_from_outside_starts_a_share() {
             let cut = counted.fetch_add(1, SeqCst) < 2;
             Answer::ok(lies() + if cut { "" } else { made_up::STAYS })
         }
-        _ if what.ends_with("/enter") => Answer::ok(r#"{"status":"in"}"#),
+        _ if what.ends_with("/enter") || what.ends_with("/accept") => Answer::ok(r#"{"status":"in"}"#),
         _ => Answer::no(404),
     });
     let work = tokio::runtime::Runtime::new().unwrap();
@@ -177,7 +201,13 @@ pub fn no_door_from_outside_starts_a_share() {
     // And so does the menu of its icon in the tray.
     let icon = crate::tray::tests::MadeUpIcon::default();
     let (_standing, stands) = watch::channel(xove_core::version::Standing::default());
-    let tray = crate::tray::connect(&window, &core, &controls, stands, icon.ways(None)).unwrap();
+    let reaches = crate::tray::Reaches {
+        work: work.handle(),
+        api: &api,
+        core: &core,
+        inside: &inside,
+    };
+    let tray = crate::tray::connect(&window, reaches, &controls, stands, icon.ways(None)).unwrap();
     // Nothing of this PC is ever looked at here.
     Sharing::get(&window).on_opened(|| panic!("the picker opened by itself"));
     let name = format!("doors {}", std::process::id());
@@ -251,6 +281,25 @@ pub fn no_door_from_outside_starts_a_share() {
             Way::get(&window).get_step() != crate::GateStep::None
         })
         .await;
+        // What Windows says for Xovê is pressed, and its buttons.
+        for does in said_by_windows() {
+            tray.does(does);
+            assert!(its_off() && sharing.get_stand() == SharingStand::None);
+            assert!(filming.get_stand() == SharingStand::None && voice.get_mic() == MicStand::Off);
+        }
+        let answers = |what: &str| what.contains("/asks/");
+        until("who asked was answered", || {
+            heard
+                .lock()
+                .unwrap()
+                .iter()
+                .filter(|asked| answers(&asked.what))
+                .count()
+                == 2
+        })
+        .await;
+        made_up::pause().await;
+        assert!(its_off() && now.borrow().seated_in().is_some());
         // The room's bar goes with me to Home, back to the room, and out of it from there.
         for _ in 0..3 {
             rooms::go_home(&window);

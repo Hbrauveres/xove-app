@@ -16,6 +16,8 @@ workspace = true
 png = "0.18"
 # `unstable-wgpu-30`: Slint's own connection to the graphics card, for the background (ADR-0162). It moves only with Slint.
 slint = { version = "~1.19.1", default-features = false, features = ["std", "compat-1-2", "backend-winit", "renderer-femtovg-wgpu", "accessibility", "unstable-wgpu-30"] }
+# The letters in a picture that Windows shows for Xovê. Slint's drawing already brings it.
+swash = "0.2"
 unicode-segmentation = "1"
 
 [target.'cfg(windows)'.dependencies]

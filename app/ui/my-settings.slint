@@ -1,0 +1,216 @@
+// Xovê's own settings: what Windows says for it, and what it does on this computer. A choice counts at once.
+import { App, Button, Choice, Colours, FaceSize, Initials, Motion, Pill, RailRoom, Sizes, Space, Toggle, Type, Words } from "@design";
+import { Page, Row, SettingsPage, RoomSettings, SideFrame } from "room-settings.slint";
+
+export global ThisComputer {
+    // What Windows really has, read each time the page opens: it's changed in its own settings too.
+    in-out property <bool> starts;
+    callback start-with-windows(on: bool);
+    callback look();
+    in-out property <bool> stays: true;
+    callback close-to-tray(on: bool);
+}
+
+export global Notifications {
+    // Windows itself has them off.
+    in property <bool> blocked;
+    in-out property <bool> all: true;
+    // Of the three: all rooms, those I pick, none.
+    in-out property <int> live;
+    // Whether this room is one of them. `picks` grows with each that's picked or not, so that it's asked again.
+    pure callback picked(room: string, picks: int) -> bool;
+    in property <int> picks;
+    in-out property <bool> seat: true;
+    in-out property <bool> asks: true;
+    callback look();
+    callback changed-it();
+    callback pick(room: string, on: bool);
+    callback open-windows-settings();
+}
+
+// A room of mine, under "Rooms I pick".
+component PickRow inherits VerticalLayout {
+    in property <RailRoom> room;
+    in property <bool> off;
+    HorizontalLayout {
+        height: Sizes.settings-sub * App.part;
+        HorizontalLayout {
+            width: Sizes.settings-words * App.part;
+            padding-right: Space.normal * App.part;
+            spacing: Space.normal * App.part;
+            opacity: root.off ? Sizes.off : 1;
+            animate opacity { duration: Motion.touch; }
+            VerticalLayout {
+                alignment: center;
+                Initials { square: true; part: App.part * Sizes.settings-tile / Sizes.face; initials: root.room.letters; picture: root.room.picture; }
+            }
+            Words { text: root.room.name; style: Type.sized(Type.field, App.part); horizontal-alignment: left; horizontal-stretch: 1; overflow: elide; }
+        }
+        VerticalLayout {
+            alignment: center;
+            HorizontalLayout {
+                alignment: start;
+                Toggle { name: root.room.name; on: Notifications.picked(root.room.code, Notifications.picks); off: root.off; changed-to(on) => { Notifications.pick(root.room.code, on); } }
+            }
+        }
+    }
+    Rectangle { height: Sizes.line; background: Colours.sub-line; }
+}
+
+component NotificationsRows inherits VerticalLayout {
+    in property <[RailRoom]> rooms;
+    private property <bool> off: Notifications.blocked || !Notifications.all;
+    private property <bool> picks: Notifications.live == 1 && !root.off;
+    private property <float> opened: root.picks ? 1 : 0;
+    animate opened { duration: Motion.glide; easing: ease-out-quart; }
+    alignment: start;
+    Row {
+        words: Sizes.settings-words;
+        name: @tr("Windows notifications");
+        under: Notifications.blocked ? @tr("Turned off in Windows.") : @tr("While Xovê is out of sight.");
+        warns: Notifications.blocked;
+        HorizontalLayout {
+            alignment: start;
+            if Notifications.blocked: Button { text: @tr("Open Windows settings"); clicked => { Notifications.open-windows-settings(); } }
+            if !Notifications.blocked: Toggle { name: @tr("Windows notifications"); about: @tr("While Xovê is out of sight."); on <=> Notifications.all; changed-to => { Notifications.changed-it(); } }
+        }
+    }
+    Row {
+        words: Sizes.settings-words;
+        off: root.off;
+        name: @tr("Someone is live");
+        under: @tr("In rooms I am in.");
+        HorizontalLayout {
+            alignment: start;
+            Choice {
+                name: @tr("Someone is live");
+                options: [{ text: @tr("All rooms") }, { text: @tr("Rooms I pick") }, { text: @tr("Off") }];
+                chosen <=> Notifications.live;
+                off: root.off;
+                changed-to => { Notifications.changed-it(); }
+            }
+        }
+    }
+    // They unfold under it.
+    Rectangle {
+        height: root.opened * rows.preferred-height;
+        clip: true;
+        opacity: root.opened;
+        visible: root.opened > 0;
+        rows := VerticalLayout {
+            y: 0;
+            height: self.preferred-height;
+            for room in root.rooms: PickRow { room: room; off: !root.picks; }
+        }
+    }
+    Row {
+        words: Sizes.settings-words;
+        off: root.off;
+        name: @tr("A seat for me");
+        under: @tr("When my turn comes in a full room.");
+        HorizontalLayout {
+            alignment: start;
+            Toggle { name: @tr("A seat for me"); about: @tr("When my turn comes in a full room."); on <=> Notifications.seat; off: root.off; changed-to => { Notifications.changed-it(); } }
+        }
+    }
+    Row {
+        words: Sizes.settings-words;
+        off: root.off;
+        name: @tr("Requests to join");
+        under: @tr("For my rooms, and my own requests.");
+        HorizontalLayout {
+            alignment: start;
+            Toggle { name: @tr("Requests to join"); about: @tr("For my rooms, and my own requests."); on <=> Notifications.asks; off: root.off; changed-to => { Notifications.changed-it(); } }
+        }
+    }
+}
+
+component ThisComputerRows inherits VerticalLayout {
+    alignment: start;
+    starts := Row {
+        words: Sizes.settings-words;
+        name: @tr("Start with Windows");
+        under: @tr("Opens in the tray when you sign in to Windows.");
+        HorizontalLayout {
+            alignment: start;
+            // Once Windows answered, it shows what's there, and not what was asked.
+            Toggle {
+                name: @tr("Start with Windows");
+                about: starts.under;
+                on <=> ThisComputer.starts;
+                changed-to(on) => { ThisComputer.start-with-windows(on); }
+            }
+        }
+    }
+    stays := Row {
+        words: Sizes.settings-words;
+        name: @tr("Close to tray");
+        under: ThisComputer.stays ? @tr("Closing the window keeps Xovê running in the tray.") : @tr("Closing the window exits Xovê and ends any active share.");
+        HorizontalLayout {
+            alignment: start;
+            Toggle {
+                name: @tr("Close to tray");
+                about: stays.under;
+                on <=> ThisComputer.stays;
+                changed-to(on) => { ThisComputer.close-to-tray(on); }
+            }
+        }
+    }
+}
+
+export component MySettingsPage inherits Rectangle {
+    // How much of its foot is taken.
+    in property <length> taken;
+    in property <[RailRoom]> rooms;
+    callback goes(page: SettingsPage);
+    // It keeps its page while it fades.
+    private property <bool> notifies: RoomSettings.page == SettingsPage.notifications;
+    private property <length> wide: min(Sizes.settings-column * App.part, beside.width - 2 * Sizes.page-right * App.part);
+    init => { self.look(); }
+    changed notifies => { self.look(); }
+    function look() {
+        if root.notifies {
+            Notifications.look();
+        } else {
+            ThisComputer.look();
+        }
+    }
+
+    side := SideFrame {
+        x: 0;
+        y: 0;
+        width: Sizes.settings-menu * App.part;
+        height: parent.height - Sizes.rail-away * App.part;
+        VerticalLayout {
+            padding: Sizes.page-side * App.part;
+            spacing: Space.small * App.part;
+            alignment: start;
+            HorizontalLayout {
+                padding-left: Space.normal * App.part;
+                padding-top: Space.small * App.part;
+                padding-bottom: Space.small * App.part;
+                Words { text: @tr("Settings"); style: Type.sized(Type.subheading, App.part); horizontal-alignment: left; }
+            }
+            Pill { text: @tr("Notifications"); can-be-on: true; quiet: true; on: root.notifies; clicked => { root.goes(SettingsPage.notifications); } }
+            Pill { text: @tr("This computer"); can-be-on: true; quiet: true; on: !root.notifies; clicked => { root.goes(SettingsPage.computer); } }
+        }
+    }
+    beside := Rectangle {
+        x: side.width + Sizes.settings-side * App.part;
+        width: parent.width - self.x;
+        notifications := Page {
+            on: root.notifies;
+            taken: root.taken;
+            title: @tr("Notifications");
+            wide: root.wide;
+            if notifications.there: NotificationsRows { rooms: root.rooms; }
+        }
+        computer := Page {
+            on: !root.notifies;
+            taken: root.taken;
+            title: @tr("This computer");
+            wide: root.wide;
+            if computer.there: ThisComputerRows { }
+        }
+    }
+}
