@@ -1,0 +1,141 @@
+// What the room's chat shows, and what it asks for. Everything in it is only ever in memory.
+
+export struct ChatReaction {
+    emoji: string,
+    many: int,
+    // Mine is one of them.
+    mine: bool,
+    // Everyone who gave it, me first: "You, Bia".
+    who: string,
+}
+
+export struct ChatRow {
+    // This app's own number of it.
+    id: string,
+    // It goes under the name that's over it already.
+    more: bool,
+    // The one before it has reactions, which hang under it.
+    after-reactions: bool,
+    name: string,
+    ink: color,
+    face: image,
+    initials: string,
+    at: string,
+    text: string,
+    // The same with its links, when it has any.
+    linked: bool,
+    links: styled-text,
+    // A few emojis and nothing else.
+    big: bool,
+    // On its way to the others.
+    going: bool,
+    deleted: bool,
+    // Why it wasn't sent, and in how many seconds it may go again. Empty: it was.
+    failed: string,
+    again-in: int,
+    // It can be answered, and get reactions.
+    there: bool,
+    may-delete: bool,
+    answers: bool,
+    answers-name: string,
+    answers-ink: color,
+    answers-text: string,
+    // What it answers is still in the chat.
+    answers-there: bool,
+    reactions: [ChatReaction],
+    // It has just come.
+    arrives: bool,
+}
+
+// `row` rows and `parts` names of a part are over it.
+export struct EmojiCell { emoji: string, name: string, column: int, row: int, parts: int }
+export struct EmojiPart { name: string, row: int, parts: int }
+
+export enum ChatOpens { nothing, menu, emojis }
+
+export global Chat {
+    // The room it's of: the one I'm in. Empty: none.
+    in property <string> of;
+    in-out property <bool> open: true;
+    // It's on its way down, or up.
+    in property <bool> moves;
+    in property <[ChatRow]> rows;
+    // There are older ones than those. Goes up each time more of them were put over the others.
+    in property <bool> has-older;
+    in property <int> older-came;
+    // I read the newest. If not, those that come are counted.
+    in-out property <bool> follows: true;
+    in property <int> unread;
+    // Goes up when they're another room's, or its page opens: the newest is in sight.
+    in property <int> begins;
+    // Goes up when I write one: it's to be seen.
+    in property <int> wrote;
+
+    in-out property <string> text;
+    // How many more characters it takes, and whether it can be sent.
+    in property <int> left: 500;
+    in property <bool> ready;
+
+    // Who is writing, but me. While the line goes it keeps its words. It moves only where it can be seen.
+    in property <string> types;
+    in property <string> types-too;
+    in property <int> typing: 1;
+    in property <bool> is-typing;
+    in property <bool> seen: true;
+
+    // The one I'm answering.
+    in property <string> answering;
+    in property <string> answering-name;
+    in property <string> answering-text;
+    // Goes up when there's something to write: the box takes the keyboard.
+    in-out property <int> writes;
+
+    // The one the keyboard is on, and its place among them.
+    in-out property <string> keyed;
+    in-out property <int> keyed-at: -1;
+    // Goes up when its menu is asked for with the keyboard.
+    in-out property <int> keyed-asks;
+    // What's open, and for which of them. Empty: for the box.
+    in-out property <string> held;
+    in-out property <ChatOpens> opens;
+    // The one to go to and light, as soon as it has its place.
+    in-out property <string> goes-to;
+    // A reaction I just gave, by its place, to be seen.
+    in property <string> reacted;
+    in property <int> reacted-at;
+    in property <int> reacted-turn;
+
+    in property <[EmojiCell]> emojis;
+    in property <[EmojiPart]> emoji-parts;
+    in property <int> emoji-rows;
+
+    // The one that's to be deleted, once it's confirmed.
+    in-out property <string> deletes;
+    in-out property <int> asks-to-delete;
+    in property <bool> deleting;
+    // Goes up when it's done, or was refused.
+    in property <int> deleted;
+
+    callback set-open(open: bool);
+    callback typed();
+    callback send();
+    callback again(id: string);
+    callback drop(id: string);
+    callback answer(id: string);
+    callback stop-answering();
+    callback react(id: string, emoji: string);
+    callback delete(id: string);
+    callback go-to-answered(id: string);
+    callback older();
+    callback follow(link: string);
+    callback copied();
+    // I see the newest of them, or not any more.
+    callback reads(newest: bool);
+    // The room's page is here, with all of them on it.
+    callback comes();
+    // This emoji in place of what's between two places of the text, in bytes. Says where the caret goes.
+    callback put(from: int, to: int, emoji: string) -> int;
+    callback search(words: string);
+    // From one emoji to the one beside it, or over or under it.
+    pure callback beside(at: int, across: int, down: int) -> int;
+}

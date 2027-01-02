@@ -43,7 +43,7 @@ export component Bench inherits Window {
             }
         }
 
-        Typing { name: "Marina"; }
+        Typing { moves: !Scene.still; name: "Marina"; }
     }
 
     Above { }
@@ -362,7 +362,7 @@ export component Kit inherits Window {
     toggle := Toggle { x: 120px; y: 180px; name: "Tray"; off: root.off; }
     tag := Tag { x: 220px; y: 180px; text: "party"; off: root.off; }
     boxes := CodeBoxes { x: 20px; y: 240px; width: 420px; name: "Room code"; }
-    title := TitleMenu { x: 20px; y: 320px; width: 300px; text: "Sofá"; name: "Sofá, room menu"; entries: [{ kind: EntryKind.action, id: "leave", text: "Leave room…" }]; chosen(id) => { root.did(id); } }
+    title := TitleMenu { x: 20px; y: 320px; width: 300px; text: "Sofá"; name: "Sofá, room menu"; entries: [{ kind: EntryKind.action, id: "leave", text: "Leave room" }]; chosen(id) => { root.did(id); } }
     role := RoleChip { x: 20px; y: 380px; role: "Member"; name: "Rafa's role: Member"; colour: white; off: root.off; entries: root.roles; chosen(id) => { root.did(id); } }
     VerticalLayout {
         x: 500px; y: 20px; width: 200px; alignment: start;

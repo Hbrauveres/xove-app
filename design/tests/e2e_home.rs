@@ -1,5 +1,7 @@
 //! What a person does on the bar and on Home, from one end to the other: many rooms, long names, only the keyboard.
-use i_slint_backend_testing::{ElementHandle, MotionPreference, mock_elapsed_time, set_motion_preference};
+use i_slint_backend_testing::{
+    AccessibleRole, ElementHandle, MotionPreference, mock_elapsed_time, set_motion_preference,
+};
 use slint::{
     ComponentHandle, LogicalPosition, LogicalSize, Model, ModelRc, SharedString, VecModel,
     platform::{Key, PointerEventButton, WindowEvent},
@@ -474,9 +476,8 @@ fn escape_closes_the_menu_of_the_plus_and_the_keyboard_is_back_on_it() {
     open.key(Key::Tab);
     open.key(Key::Return);
     let there = || {
-        ElementHandle::find_by_accessible_label(&open.window, "Create a room…")
-            .next()
-            .is_some()
+        ElementHandle::find_by_accessible_label(&open.window, "Create a room")
+            .any(|one| one.accessible_role() == Some(AccessibleRole::ListItem))
     };
     assert!(there());
     open.key(Key::Escape);

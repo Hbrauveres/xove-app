@@ -3,7 +3,7 @@
 import { App, Button, Colours, FadesIn, HintAt, Icon, Icons, Initials, Keyboard, LongName, Motion, Press, Pressed, Sizes, Space, Squares, Stays, StreamAt, Type, Words } from "@design";
 import { Pip } from "../pip.slint";
 import { ShareTools, Sharing } from "../sharing.slint";
-import { BigStream, Moving, PersonAt, RoomSizes, TileAt, Watching } from "watching.slint";
+import { ChatWays, BigStream, Moving, PersonAt, RoomSizes, TileAt, Watching } from "watching.slint";
 import { ExitFull, Glass, RoundButton, Sound, StreamSettings } from "controls.slint";
 import { Crowd, Watchers, WatchersList } from "watchers.slint";
 import { Corner, CornerButton } from "corner.slint";
@@ -41,12 +41,12 @@ component Placed inherits Rectangle {
     // Where the small pictures are, from the stage's top.
     in property <length> row-y;
     private property <TileAt> at: root.stream.leaves ? root.stream.stays : Watching.tile(root.stream.place, root.room-wide, root.room-tall, RoomSizes.tiles-gap * root.part, Watching.tile-turn);
-    private property <duration> way: Watching.glides ? RoomSizes.glides : 0ms;
+    private property <duration> way: Watching.glide-takes;
     private property <length> to-x: root.at.x;
     private property <length> to-y: root.at.y;
     private property <length> to-wide: root.at.width;
     private property <length> to-tall: root.at.height;
-    animate to-x, to-y, to-wide, to-tall { duration: root.way; delay: Watching.glides-after; easing: ease-in-out-quad; }
+    animate to-x, to-y, to-wide, to-tall { duration: root.way; delay: Watching.glides-after; easing: ChatWays.glides; }
     // From its small picture to its place.
     private property <bool> grows: root.stream.grows;
     private property <float> grown: root.grows ? 0 : 1;
@@ -472,7 +472,7 @@ export component Stage inherits Rectangle {
     private property <length> one-y: root.to-one.y;
     private property <length> one-wide: root.to-one.width;
     private property <length> one-tall: root.to-one.height;
-    animate one-x, one-y, one-wide, one-tall { duration: Watching.glides ? RoomSizes.glides : 0ms; delay: Watching.glides-after; easing: ease-in-out-quad; }
+    animate one-x, one-y, one-wide, one-tall { duration: Watching.glide-takes; delay: Watching.glides-after; easing: ChatWays.glides; }
     private property <TileAt> one: { x: root.one-x, y: root.one-y, width: root.one-wide, height: root.one-tall };
     function wake() {
         root.moved = true;

@@ -12,7 +12,9 @@ use crate::{
     signing,
     streams::{Feeds, Screen, Wanted},
 };
-use i_slint_backend_testing::{ElementHandle, MotionPreference, mock_elapsed_time, set_motion_preference};
+use i_slint_backend_testing::{
+    AccessibleRole, ElementHandle, MotionPreference, mock_elapsed_time, set_motion_preference,
+};
 use slint::{
     ComponentHandle, Global, LogicalPosition, LogicalSize, Model, ModelRc, SharedString, VecModel,
     platform::{Key, PointerEventButton, WindowEvent},
@@ -316,10 +318,15 @@ fn the_mouses_side_buttons_close_a_menu_and_go_but_never_behind_a_dialog() {
     open.window.set_can_go_back(true);
     press(&open.window, "Add a room");
     settle();
-    assert!(open.says("Create a room…"));
+    // Home has a card with the same words.
+    let menu = || {
+        ElementHandle::find_by_accessible_label(&open.window, "Create a room")
+            .any(|one| one.accessible_role() == Some(AccessibleRole::ListItem))
+    };
+    assert!(menu());
     open.window.invoke_mouse_goes(false);
     settle();
-    assert!(!open.says("Create a room…") && went.get() == 1);
+    assert!(!menu() && went.get() == 1);
     for forward in [false, true] {
         open.window.invoke_ask_for_room();
         settle();
@@ -423,7 +430,7 @@ fn a_room_that_goes_away_closes_what_was_open_about_it() {
     settle();
     press(&open.window, "ROOM01, room menu");
     settle();
-    press(&open.window, "Leave room…");
+    press(&open.window, "Leave room");
     settle();
     assert!(open.says("Leave ROOM01?"));
     now.rooms.pop();

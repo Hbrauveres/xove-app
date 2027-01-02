@@ -8,7 +8,7 @@ import { ShareControl } from "../sharing.slint";
 import { HeadphonesControl, MicControl, MicMenu } from "../voice.slint";
 import { RoundButton, StreamSettings } from "controls.slint";
 import { Tile } from "people.slint";
-import { RoomSizes, TileAt, Watching } from "watching.slint";
+import { ChatWays, RoomSizes, TileAt, Watching } from "watching.slint";
 
 // Where the one that shows is, in its window. Nothing at the foot goes over it.
 export global RoomBarAt {
@@ -202,7 +202,7 @@ export component RoomBar inherits Rectangle {
 
     private property <length> its-middle: root.middle;
     private property <length> its-foot: root.lies;
-    animate its-middle, its-foot { duration: root.glides ? RoomSizes.glides : 0ms; delay: root.glides ? Watching.glides-after : 0ms; easing: ease-in-out-quad; }
+    animate its-middle, its-foot { duration: root.glides ? Watching.glide-takes : 0ms; delay: root.glides ? Watching.glides-after : 0ms; easing: ChatWays.glides; }
     height: root.tall-at(root.lower);
     width: root.wide-at(root.lower, root.open);
     x: root.its-middle - self.width / 2;

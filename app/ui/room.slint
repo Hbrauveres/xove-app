@@ -8,9 +8,11 @@ import { Stage } from "room/stage.slint";
 import { Video } from "room/video.slint";
 import { StageWords } from "room/waiting.slint";
 import { NextPlaces } from "room/next.slint";
-import { RoomSizes, StageSays, StageSpace, TileAt, Watching } from "room/watching.slint";
+import { ChatWays, RoomSizes, StageSays, StageSpace, TileAt, Watching } from "room/watching.slint";
 import { Pip } from "pip.slint";
 import { Trouble } from "room/controls.slint";
+import { ChatBubble, ChatPanel } from "room/chat.slint";
+import { Chat } from "room/chat-state.slint";
 import { App, Colours, Entry, Fades, FadesIn, Icons, Keyboard, Motion, OnStage, Pressed, RailRoom, Scene, Sizes, Space, Squares, Type, Words } from "@design";
 
 export component RoomPage inherits Rectangle {
@@ -59,7 +61,7 @@ export component RoomPage inherits Rectangle {
     private property <Entry> invite: { id: "invite", text: @tr("Invite people"), icon: Icons.invite };
     private property <Entry> open-settings: { id: "settings", text: @tr("Room settings"), icon: Icons.settings, note: root.asks > 0 ? @tr("{} waiting", root.asks) : "" };
     private property <Entry> star: { id: "favorite", text: root.favorite ? @tr("Remove from favorites") : @tr("Add to favorites"), icon: root.favorite ? Icons.star-solid : Icons.star, line: root.may-invite };
-    private property <Entry> out-of-it: { id: "leave", text: @tr("Leave room…"), icon: Icons.leave, bad: true, line: true };
+    private property <Entry> out-of-it: { id: "leave", text: @tr("Leave room"), icon: Icons.leave, bad: true, line: true };
     private property <[Entry]> entries: root.may-settings ? [root.invite, root.open-settings, root.star]
         : root.may-invite ? [root.invite, root.open-settings, root.star, root.out-of-it]
         : [root.star, root.out-of-it];
@@ -81,6 +83,12 @@ export component RoomPage inherits Rectangle {
         // Where that ends once the people have folded or opened. The streams go straight there, at the same pace: following
         // the edge on its way they'd start again in every frame, and come late.
         private property <length> beside-then: root.filled ? 0px : column.x + column.goes-to + RoomSizes.gap * root.part;
+        // The chat is at the other side. The streams make room for it in one movement, and what follows their edge goes
+        // with it. Hidden, its button has a line of its own over them: never on top of one.
+        private property <bool> chat: Chat.of != "" && Chat.of == root.code && !Watching.looks && !root.filled;
+        private property <length> ends: self.width - (self.chat && Chat.open ? RoomSizes.chat-takes * root.part : 0px);
+        private property <length> ends-now: self.ends;
+        animate ends-now { duration: Watching.glides-for-chat ? Watching.glide-takes : 0ms; delay: Watching.glides-after; easing: ChatWays.glides; }
         private property <bool> has-row: !root.filled && Watching.small.length > 0;
         // The bar's own line, under everything else: under many streams, and on another room's page.
         private property <bool> lines: !root.filled && (Watching.many || root.elsewhere);
@@ -95,12 +103,13 @@ export component RoomPage inherits Rectangle {
         private property <length> foot: root.filled ? 0px : self.foot-of(self.to-the-foot, self.line);
         // The same stage once the multi-view button is pressed.
         private property <StageSpace> next-space: {
-            width: self.width - self.beside-then,
+            width: self.ends - self.beside-then,
             height: self.height - self.top - self.foot-of(Watching.next-is-all, self.line-of(RoomSizes.bar-low)),
         };
         // The row is never under the switch, also where there's none: joining the room moves nothing. With a line for the
         // bar the switch is on that.
-        private property <length> row-space: max(0px, self.width - self.beside - (self.lines ? 0px : (RoomSizes.views + Space.snug) * root.part));
+        private property <length> row-space: self.room-of(self.ends-now);
+        pure function room-of(ends: length) -> length { max(0px, ends - self.beside - (self.lines ? 0px : (RoomSizes.views + Space.snug) * root.part)) }
         // Over the stage's light, which comes through it, and under what's written on it.
         PeopleBack {
             z: 1;
@@ -111,9 +120,13 @@ export component RoomPage inherits Rectangle {
             visible: column.visible;
         }
         // A stage as wide as it can be has height to spare. It rests on its foot, at one distance from what's under it.
-        private property <length> top: root.filled ? 0px : Space.snug * root.part;
-        private property <length> spare: self.height - self.top - self.foot - (self.width - self.beside-then) * 9 / 16;
-        private property <length> lower: root.filled || Watching.many ? 0px : clamp(self.spare, 0px, 2 * RoomSizes.rests-lower * root.part);
+        private property <length> top: root.filled ? 0px : (self.chat ? RoomSizes.chat-streams-top : Space.snug) * root.part;
+        private property <length> spare: self.height - self.top - self.foot - (self.ends - self.beside-then) * 9 / 16;
+        private property <length> lower: root.filled || Watching.many || self.chat ? 0px : clamp(self.spare, 0px, 2 * RoomSizes.rests-lower * root.part);
+        // With the chat there, one stream is at the top, and the small ones right under it.
+        private property <bool> hangs: self.chat && Watching.any && !Watching.many;
+        private property <length> all-tall: self.height - self.top - self.lower - self.foot;
+        private property <TileAt> fits: Watching.tile(0, self.ends - self.beside-then, self.all-tall, 0px, Watching.tile-turn);
         column := PeopleColumn {
             x: root.filled ? -self.width - Sizes.page-side * root.part : 0px;
             y: -Sizes.rail-top * root.part;
@@ -132,10 +145,10 @@ export component RoomPage inherits Rectangle {
         stage := Stage {
             x: parent.beside;
             y: parent.top + parent.lower;
-            width: parent.width - parent.beside-then;
-            height: parent.height - parent.top - parent.lower - parent.foot;
+            width: parent.ends - parent.beside-then;
+            height: parent.hangs && parent.fits.height > 0px ? parent.fits.height : parent.all-tall;
             // As its streams do, or they'd jump before they glide.
-            animate y { duration: Watching.glides ? RoomSizes.glides : 0ms; delay: Watching.glides-after; easing: ease-in-out-quad; }
+            animate y { duration: Watching.glide-takes; delay: Watching.glides-after; easing: ChatWays.glides; }
             visible: Watching.any && !Pip.stage-hides;
             bar: Watching.any && (!Watching.many || root.filled) && bar.on ? { x: bar.x - self.x, y: bar.y - self.y, width: bar.width, height: bar.height } : { };
             bar-in-hand: bar.in-hand;
@@ -156,7 +169,7 @@ export component RoomPage inherits Rectangle {
         words := StageWords {
             x: stage.x;
             y: stage.y;
-            width: parent.width - self.x;
+            width: parent.ends-now - self.x;
             height: stage.height;
             name: root.name;
             people: root.count;
@@ -165,11 +178,13 @@ export component RoomPage inherits Rectangle {
         }
         previews := Previews {
             x: stage.x;
-            width: parent.width - self.x;
-            y: parent.height - self.height - parent.bar-foot - parent.line;
-            animate y { duration: Watching.glides ? RoomSizes.glides : 0ms; delay: Watching.glides-after; easing: ease-in-out-quad; }
+            width: parent.ends-now - self.x;
+            y: parent.hangs ? min(self.lowest, parent.top + stage.height + Space.snug * root.part - (RoomSizes.small-row - RoomSizes.small-tall) * root.part) : self.lowest;
+            private property <length> lowest: parent.height - self.height - parent.bar-foot - parent.line;
+            animate y { duration: Watching.glide-takes; delay: Watching.glides-after; easing: ChatWays.glides; }
             height: RoomSizes.small-row * root.part;
             space: parent.row-space;
+            space-then: parent.room-of(parent.ends);
             next-space: parent.next-space;
             strays => { stage.takes-the-keyboard(); }
             visible: (parent.has-row || self.opens) && !Pip.stage-hides;
@@ -186,14 +201,17 @@ export component RoomPage inherits Rectangle {
             visible: self.opacity > 0 && !root.filled && !Pip.stage-hides;
             // It ends where the streams do, beside what's in the middle of its line: never over that.
             private property <length> among: Watching.many ? bar.middle + bar.width / 2 : previews.x + previews.ends;
-            x: clamp(parent.streams-end - self.width, min(self.among + Space.snug * root.part, parent.width - self.width), parent.width - self.width);
-            animate x { duration: Watching.glides ? RoomSizes.glides : 0ms; delay: Watching.glides-after; easing: ease-in-out-quad; }
+            x: clamp(parent.streams-now - self.width, min(self.among + Space.snug * root.part, parent.ends-now - self.width), parent.ends-now - self.width);
+            // With the chat, all that it follows moves already.
+            animate x { duration: Watching.glides-for-chat ? 0ms : Watching.glide-takes; delay: Watching.glides-for-chat ? 0ms : Watching.glides-after; easing: ChatWays.glides; }
             // At one height with one stream and with many, on the line of my controls.
             y: parent.height - self.height - parent.bar-foot;
             width: views.width;
             height: views.height;
             views := ViewSwitch { away: root.filled; takes-the-keyboard: root.was-filled && Keyboard.in-use; came => { root.was-filled = false; } }
         }
+        private property <length> streams-now: self.streams-end;
+        animate streams-now { duration: Watching.glides-for-chat ? Watching.glide-takes : 0ms; delay: Watching.glides-after; easing: ChatWays.glides; }
         private property <length> streams-end: self.beside-then + Watching.tiles-end(stage.width, stage.height, RoomSizes.tiles-gap * root.part, Watching.tile-turn);
 
         // My controls. Over the one stream that's alone, or on their own line.
@@ -218,9 +236,9 @@ export component RoomPage inherits Rectangle {
             people: root.mine.people;
             glides: Watching.glides;
             // In the middle, but where the switch on the same line has no room beside it.
-            private property <length> center: (parent.beside-then + parent.width) / 2;
-            middle: self.low ? clamp(parent.width - RoomSizes.views * root.part - Space.snug * root.part - self.width / 2, min(self.center, parent.beside-then + self.width / 2), self.center) : self.center;
-            room: parent.width - parent.beside-then;
+            private property <length> center: (parent.beside-then + parent.ends) / 2;
+            middle: self.low ? clamp(parent.ends - RoomSizes.views * root.part - Space.snug * root.part - self.width / 2, min(self.center, parent.beside-then + self.width / 2), self.center) : self.center;
+            room: parent.ends - parent.beside-then;
             lies: root.filled ? parent.height - RoomSizes.bar-inside * root.part : parent.over ? parent.top + parent.lower + parent.alone.y + parent.alone.height - RoomSizes.bar-inside * root.part : parent.height - parent.bar-foot;
             chosen(id) => {
                 if root.elsewhere {
@@ -330,10 +348,38 @@ export component RoomPage inherits Rectangle {
             }
         }
         Trouble {
-            x: parent.beside + (parent.width - parent.beside - self.width) / 2;
+            x: parent.beside + (parent.ends-now - parent.beside - self.width) / 2;
             // Inside what plays, at its top, and never across its edge.
             y: Watching.any ? stage.y + max(0px, parent.alone.y) + Space.wide * root.part : Space.page * root.part;
             says: root.offline != "" ? root.offline : Watching.problem-of == "" || Watching.problem-of == root.code ? Watching.problem : "";
+        }
+        panel := ChatPanel {
+            z: 1;
+            x: parent.width + RoomSizes.chat-past * root.part - self.width;
+            y: column.y;
+            width: RoomSizes.chat * root.part;
+            height: column.height;
+            in-the-room: parent.chat;
+            room: root.name;
+        }
+        bubble := ChatBubble {
+            z: 1;
+            x: parent.width - self.width;
+            y: RoomSizes.chat-button-top * root.part;
+            on: parent.chat && !Chat.open;
+        }
+        private property <bool> reads: self.chat && Chat.open && Chat.follows;
+        changed reads => { Chat.reads(self.reads); }
+        // The keyboard goes on from what came in place of what it was on.
+        private property <bool> chat-open: Chat.open;
+        changed chat-open => {
+            if self.chat && Chat.moves {
+                if Chat.open {
+                    panel.write();
+                } else {
+                    bubble.takes-the-keyboard();
+                }
+            }
         }
         // How big each place is, for the videos to come at that size.
         private property <length> wide: stage.width;
@@ -354,6 +400,8 @@ export component RoomPage inherits Rectangle {
             self.measure();
             self.measure-place();
             Squares.stage = self.on-stage;
+            Chat.comes();
+            Chat.reads(self.reads);
         }
         changed left => { self.measure-place(); }
         changed high => { self.measure-place(); }

@@ -154,7 +154,7 @@ fn no_question_is_left_over_the_sign_in_screen() {
         window.set_me("Hugo".into());
         if opens == "signs out" {
             press(&window, "Hugo");
-            press(&window, "Sign out…");
+            press(&window, "Sign out");
         } else if opens == "makes a room" {
             window.invoke_ask_for_room();
         } else {

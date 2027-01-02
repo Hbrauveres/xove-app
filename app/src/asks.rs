@@ -191,7 +191,7 @@ impl Ways {
         let read = self.lists.read.borrow();
         let mut faces = self.lists.faces.borrow_mut();
         let shown = read.iter().filter_map(|ask| ask.who.picture.as_ref());
-        faces.read(shown, &self.work, &self.api, &self.lists.tell);
+        faces.read(shown, &self.work, &self.api, &self.lists.tell, |one| one);
         let answering = self.lists.answering.borrow();
         let row = |ask: &Ask| HomeAsk {
             answering: answering.contains(&ask.id()),

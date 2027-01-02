@@ -1,10 +1,13 @@
 //! What moves together stays together: the people, the stage and the cloth behind them, in every frame on the way.
 use crate::{
     App, Squares, Watching,
-    room::tests::{Watched, now, place, settle},
+    room::{
+        chat::tests::Talked,
+        tests::{Watched, now, place, settle},
+    },
     rooms::tests::press,
 };
-use i_slint_backend_testing::{MotionPreference, mock_elapsed_time, set_motion_preference};
+use i_slint_backend_testing::{ElementQuery, MotionPreference, mock_elapsed_time, set_motion_preference};
 use slint::{ComponentHandle, Global, LogicalSize, Model};
 use std::time::Duration;
 
@@ -148,4 +151,153 @@ fn many_keep_their_rows_while_the_edge_is_held() {
     settle();
     let after = rows();
     assert_ne!(after, before, "let go, they take the best places");
+}
+
+/// How tall the chat shows, and its first message (0 where nothing of it does), the streams' right edge, and that of what
+/// follows them.
+fn beside(talk: &Talked, stream: &str) -> [f32; 4] {
+    let query = |piece: &str| {
+        ElementQuery::from_root(talk.window())
+            .match_inherits(piece)
+            .find_first()
+    };
+    let panel = query("ChatPanel");
+    let back = panel.and_then(|panel| {
+        panel
+            .query_descendants()
+            .match_inherits("PeopleBack")
+            .find_first()
+    });
+    let [x, _, wide, _] = place(talk.window(), stream);
+    let switch = query("ViewSwitch").unwrap();
+    [
+        // Hidden, it's at its top, and nobody sees it.
+        back.map_or(HEAD, |back| back.size().height),
+        query("ChatMessage").map_or(0.0, |one| one.size().height),
+        x + wide,
+        switch.absolute_position().x + switch.size().width,
+    ]
+}
+
+/// The chat's top, which it folds into.
+const HEAD: f32 = 70.0;
+
+/// Each goes one way, by no more than `most` in a frame, and there's no frame on the way where nothing moves.
+fn goes_one_way(what: &str, frames: &[[f32; 4]], most: f32) {
+    let moves = |from: &[f32; 4], to: &[f32; 4]| [0, 2, 3].map(|one| to[one] - from[one]);
+    let whole = moves(&frames[0], frames.last().unwrap());
+    let last = frames.len()
+        - 1
+        - frames
+            .iter()
+            .rev()
+            .take_while(|one| *one == frames.last().unwrap())
+            .count();
+    let first = frames.iter().take_while(|one| **one == frames[0]).count();
+    for (at, pair) in frames.windows(2).enumerate() {
+        let now = moves(&pair[0], &pair[1]);
+        for (by, whole) in now.iter().zip(whole) {
+            assert!(
+                by * whole.signum() > -0.05,
+                "{what}, frame {at}: it went back by {by}"
+            );
+            assert!(by.abs() <= most, "{what}, frame {at}: it jumped by {by}");
+        }
+        if at >= first && at < last {
+            assert!(
+                now.iter().any(|by| by.abs() > 0.02),
+                "{what}, frame {at}: everything stopped"
+            );
+        }
+        let tall = [pair[0][1], pair[1][1]];
+        assert!(
+            tall[0] == tall[1] || tall.contains(&0.0),
+            "{what}, frame {at}: its words were wrapped again"
+        );
+    }
+}
+
+fn opens_in_one_movement(many: bool) {
+    let talk = Talked::new(ALL);
+    for at in 0..30 {
+        talk.says(
+            &format!("B{at}"),
+            "LEO",
+            "words enough to go on in another line of the chat",
+        );
+    }
+    if many {
+        press(talk.window(), "Multiview");
+    }
+    settle();
+    let stream = if many { "Leo's camera" } else { "Bia's screen" };
+    set_motion_preference(MotionPreference::NoPreference);
+    crate::Scene::get(talk.window()).set_still(false);
+    for open in [false, true] {
+        let frame = || beside(&talk, stream);
+        let mut frames = vec![frame()];
+        talk.shown().invoke_set_open(open);
+        for _ in 0..80 {
+            mock_elapsed_time(FRAME);
+            frames.push(frame());
+        }
+        let (from, to) = (frames[0], frames[80]);
+        assert!((to[0] - from[0]).abs() > 400.0 && (to[2] - from[2]).abs() > 100.0);
+        goes_one_way(if open { "opens" } else { "hides" }, &frames, 80.0);
+        if !many {
+            // The switch ends where the stream does, but for what it keeps free beside the buttons in the middle.
+            for (at, one) in frames.iter().enumerate() {
+                assert!((one[3] - one[2]).abs() < 4.0, "{at}: {} {}", one[2], one[3]);
+            }
+        }
+        // The order that was approved: first the room for it, then the chat; and the other way around.
+        let (chat, streams) = (frames[18][0] - from[0], frames[18][2] - from[2]);
+        if open {
+            assert!(chat == 0.0 && streams.abs() > 50.0);
+        } else {
+            assert!(chat.abs() > 300.0 && streams == 0.0);
+        }
+    }
+    set_motion_preference(MotionPreference::Reduced);
+}
+
+#[test]
+fn the_chat_opens_and_hides_in_one_movement_with_one_stream() {
+    opens_in_one_movement(false);
+}
+
+#[test]
+fn the_chat_opens_and_hides_in_one_movement_with_many() {
+    opens_in_one_movement(true);
+}
+
+#[test]
+fn a_message_that_comes_while_the_chat_opens_only_lifts_the_others() {
+    let talk = Talked::new("BIA screen");
+    for at in 0..30 {
+        talk.says(&format!("B{at}"), "LEO", &format!("line {at}"));
+    }
+    talk.shown().invoke_set_open(false);
+    settle();
+    set_motion_preference(MotionPreference::NoPreference);
+    crate::Scene::get(talk.window()).set_still(false);
+    talk.types("BIA", true);
+    talk.shown().invoke_set_open(true);
+    let top = || place(talk.window(), "Leo: line 29")[1];
+    let (mut last, first) = (top(), top());
+    for frame in 0..80 {
+        if frame == 40 {
+            talk.says("C1", "BIA", "starting in a minute");
+        }
+        mock_elapsed_time(FRAME);
+        let now = top();
+        assert!(
+            (-16.0..=0.05).contains(&(now - last)),
+            "frame {frame}: {}",
+            now - last
+        );
+        last = now;
+    }
+    assert!(last < first - 30.0, "{last} {first}");
+    set_motion_preference(MotionPreference::Reduced);
 }

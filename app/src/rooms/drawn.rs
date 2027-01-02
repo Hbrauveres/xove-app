@@ -530,8 +530,8 @@ fn pictures_of_rooms() {
                     }
                     "transfer" | "leave" => {
                         let (menu, row) = match name {
-                            "leave" => ("Sofá, room menu", "Leave room…"),
-                            _ => ("Rafa's role: Moderator", "Transfer ownership…"),
+                            "leave" => ("Sofá, room menu", "Leave room"),
+                            _ => ("Rafa's role: Moderator", "Transfer ownership"),
                         };
                         press(window, menu);
                         wait(300).await;

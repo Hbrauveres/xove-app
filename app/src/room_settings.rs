@@ -487,7 +487,7 @@ impl Settings {
         let all = self.people.all.borrow();
         let mut faces = self.people.faces.borrow_mut();
         let shown = all.iter().filter_map(|one| one.picture.as_ref());
-        faces.read(shown, &self.work, &self.api, &self.people.tell);
+        faces.read(shown, &self.work, &self.api, &self.people.tell, |one| one);
         let ahead = clock::ahead();
         let row = |one: &Member| Row {
             code: one.code.as_str().into(),
@@ -896,8 +896,8 @@ pub mod tests {
 
             // A role, from the menu on theirs.
             press(&window, "Rafa's role: Member").await;
-            until("the menu", || there(&window, "Transfer ownership…")).await;
-            press(&window, "Transfer ownership…").await;
+            until("the menu", || there(&window, "Transfer ownership")).await;
+            press(&window, "Transfer ownership").await;
             until("the question", || there(&window, "Transfer MINE to Rafa?")).await;
             assert!(off("Transfer"));
             type_in("Type MINE to confirm", "MINE");

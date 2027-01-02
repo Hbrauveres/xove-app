@@ -338,6 +338,15 @@ fn app(
     };
     let controls = sharing::connect(&window, work.handle(), &api, &core, video, &toasts, folder);
     inside.has_controls(controls);
+    room::chat::connect(
+        &window,
+        work.handle(),
+        &api,
+        &core,
+        room::chat::Hears::of(&core),
+        &inside,
+        &toasts,
+    );
     let form = profile::Form::new(api.clone());
     profile::connect(&window, work.handle(), &form, &core);
     let desk_of_images = picture::connect(&window, work.handle(), &api, &core, &toasts);
@@ -855,7 +864,7 @@ pub mod tests {
         window.set_me("Hugo".into());
         press(&window, "Hugo");
         settle();
-        press(&window, "Sign out…");
+        press(&window, "Sign out");
         settle();
         assert_eq!(asked.borrow().len(), 5, "it asks first");
         press(&window, "Sign out");

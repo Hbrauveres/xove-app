@@ -6,7 +6,9 @@ use slint::{ComponentHandle, Image, PhysicalSize, Rgb8Pixel, SharedPixelBuffer, 
 use std::{
     cell::RefCell, collections::VecDeque, error::Error, fs::File, path::PathBuf, rc::Rc, time::Duration,
 };
-use xove_design::{Page, ToastKind, ToastLine, background_of_page, codes_of_page, toasts_of_page};
+use xove_design::{
+    Page, ToastKind, ToastLine, background_of_page, codes_of_page, toasts_of_page, typing_of_page,
+};
 
 /// A picture: its name, the view, and what's open over it (`Page.open-one`'s number).
 const PICTURES: [(&str, i32, i32); 21] = [
@@ -55,6 +57,7 @@ fn main() -> Result<(), Box<dyn Error>> {
     codes_of_page(&page);
     page.set_banner(example());
     let _background = background_of_page(&page);
+    typing_of_page(&page);
     let toasts = toasts_of_page(&page);
     let said = toasts.clone();
     page.on_say(move |text, kind| match kind {

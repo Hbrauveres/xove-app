@@ -164,4 +164,5 @@ with_the_window_alive! {
     who_can_be_heard_is_asked_only_while_the_page_is_open in sharing::e2e_sound;
     both_windows_say_the_same_and_ask_the_same_desks in sharing::e2e_over;
     what_cannot_be_undone_asks_first_and_a_no_is_always_said in room_settings::tests;
+    all_of_it_goes_to_the_api_and_back in room::chat::tests;
 }

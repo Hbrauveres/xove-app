@@ -188,7 +188,7 @@ pub struct Chat {
 /// Each says whether something is different.
 impl Chat {
     /// Another room, or none, begins with nothing.
-    pub(crate) fn is_in(&mut self, room: Option<&Code>) -> bool {
+    pub fn is_in(&mut self, room: Option<&Code>) -> bool {
         if self.room.as_ref() == room {
             return false;
         }
@@ -291,7 +291,7 @@ impl Chat {
         self.messages.len() != before
     }
 
-    pub(crate) fn hears(&mut self, news: News) -> bool {
+    pub fn hears(&mut self, news: News) -> bool {
         match news {
             News::Sent(heard) => self.heard(*heard),
             News::Reacted(now) => {
@@ -340,7 +340,7 @@ impl Chat {
         let room = self.room.clone()?;
         let one = self.messages.iter_mut().find(|one| one.number == number)?;
         let message = one.code.clone().filter(|_| !one.deleted)?;
-        one.asked.retain(|(asked, _)| asked != emoji);
+        one.asked.retain(|(asked, _)| !same_emoji(asked, emoji));
         one.asked.push((emoji.to_owned(), on));
         Some(Touch {
             room,
@@ -467,9 +467,15 @@ impl Chat {
     }
 }
 
+/// The same one, also when only one of them says that it's drawn in colour: the API always says it, whatever it was sent.
+pub fn same_emoji(one: &str, other: &str) -> bool {
+    let plain = |sign: &char| *sign != '\u{fe0f}';
+    one.chars().filter(plain).eq(other.chars().filter(plain))
+}
+
 /// Adds someone to an emoji, or takes them away. One that nobody has any more goes.
 fn put(reactions: &mut Vec<Reaction>, who: &Who, emoji: &str, on: bool) {
-    let at = reactions.iter().position(|one| one.emoji == emoji);
+    let at = reactions.iter().position(|one| same_emoji(&one.emoji, emoji));
     let at = at.unwrap_or_else(|| {
         reactions.push(Reaction {
             emoji: emoji.to_owned(),
@@ -508,6 +514,13 @@ enum Does {
 pub(crate) type Touching = (Who, Touch, oneshot::Sender<Result<(), String>>);
 
 impl Message {
+    /// When it was sent, such as "09:05", on a clock that's so many seconds ahead of UTC. One on its way is from now.
+    pub fn clock(&self, ahead: i64) -> String {
+        let at = self.at.unwrap_or_else(Timestamp::now).as_second() + ahead;
+        let minutes = at.div_euclid(60).rem_euclid(24 * 60);
+        format!("{:02}:{:02}", minutes / 60, minutes % 60)
+    }
+
     /// What everyone gave it, with mine as I last pressed it.
     pub fn reactions(&self, me: &Who) -> Vec<Reaction> {
         let mut all = self.reactions.clone();
@@ -618,6 +631,52 @@ mod tests {
         serde_json::from_str(r#"{"code":"ANA","name":"Ana","picture":null,"status":"MEMBER"}"#).unwrap()
     }
 
+    #[test]
+    fn the_same_emoji_written_shorter_is_one_reaction() {
+        let mut chat = sofa();
+        assert!(chat.heard(heard("M1", None)));
+        let (number, mine) = (
+            chat.messages[0].number,
+            Who {
+                code: "ANA".into(),
+                name: "Ana".into(),
+            },
+        );
+        let has = |chat: &Chat| {
+            let all = chat.messages[0].reactions(&mine).into_iter();
+            all.map(|one| (one.emoji, one.people.len())).collect::<Vec<_>>()
+        };
+        let touch = chat.react(number, "❤", true).unwrap();
+        // The API gives it whole, before its answer.
+        let whole = vec![Reaction {
+            emoji: "❤️".into(),
+            people: vec![mine.clone()],
+        }];
+        let now = || {
+            News::Reacted(Reacted {
+                room: "SOFA".into(),
+                message: "M1".into(),
+                reactions: whole.clone(),
+            })
+        };
+        assert!(chat.hears(now()));
+        assert_eq!(has(&chat), [("❤️".to_owned(), 1)]);
+        chat.touched(&mine, &touch, true);
+        assert_eq!(has(&chat), [("❤️".to_owned(), 1)]);
+        // And taken back by either.
+        let touch = chat.react(number, "❤", false).unwrap();
+        assert_eq!(has(&chat), []);
+        chat.touched(&mine, &touch, true);
+        assert_eq!(has(&chat), []);
+        // One for a message that never came here is nothing.
+        let other = Reacted {
+            room: "SOFA".into(),
+            message: "M9".into(),
+            reactions: whole.clone(),
+        };
+        assert!(!chat.hears(News::Reacted(other)));
+    }
+
     fn sofa() -> Chat {
         let mut chat = Chat::default();
         assert!(chat.is_in(Some(&"SOFA".into())));
@@ -645,6 +704,14 @@ mod tests {
     fn receipt() -> Result<Receipt, Problem> {
         let message = "M1".into();
         Ok(Receipt { message, at: at() })
+    }
+
+    #[test]
+    fn its_time_is_by_the_clock_of_whoever_reads() {
+        let mut chat = sofa();
+        assert!(chat.heard(heard("M1", None)));
+        let clock = |ahead| chat.messages[0].clock(ahead * 60_i64);
+        assert_eq!([clock(0), clock(-185), clock(840)], ["10:00", "06:55", "00:00"]);
     }
 
     /// With one message of mine on its way.

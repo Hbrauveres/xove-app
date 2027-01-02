@@ -322,12 +322,14 @@ export component Previews inherits Rectangle {
 
     // How wide the row can be: what's at its right isn't covered. With less room than they need, all of them are smaller.
     in property <length> space;
+    // The same once the chat has come or gone: how big a picture is asked for doesn't change on the way.
+    in property <length> space-then: root.space;
     private property <int> count: Watching.small.length;
     private property <bool> piles: root.count + (root.wanted && !root.place.joins ? 1 : 0) > RoomSizes.row-most;
     out property <float> part: App.part * Watching.row-part(root.piles ? RoomSizes.row-most : min(root.count + root.open, RoomSizes.row-most), root.piles ? 0 : Watching.behinds, root.space);
     // How wide a picture is asked for. A place that opens asks for no other.
     private property <bool> has-piles: root.count > RoomSizes.row-most;
-    private property <float> rests-part: App.part * Watching.row-part(min(root.count, RoomSizes.row-most), root.has-piles ? 0 : Watching.behinds, root.space);
+    private property <float> rests-part: App.part * Watching.row-part(min(root.count, RoomSizes.row-most), root.has-piles ? 0 : Watching.behinds, root.space-then);
     pure function all-of(part: float) -> length { (RoomSizes.row-most * RoomSizes.small-wide + (RoomSizes.row-most - 1) * RoomSizes.small-gap) * part }
     out property <length> asks-for: Rows.lay({
         count: root.count,

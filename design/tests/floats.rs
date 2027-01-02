@@ -310,7 +310,7 @@ fn a_screen_reader_is_told_what_a_menu_holds() {
         ("Not now", "", false),
         ("Auto", "1080p now", true),
         ("Stage glow", "Colours around it", true),
-        ("Delete…", "", true),
+        ("Delete", "", true),
     ] {
         let row = open.piece(name);
         assert_eq!(row.accessible_role(), Some(AccessibleRole::ListItem), "{name}");

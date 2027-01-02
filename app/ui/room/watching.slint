@@ -1,5 +1,5 @@
 // What the room's screen shows, and what it asks for. The sizes are those of the drawings at 1280 by 720.
-import { App, RoomRole, Sizes, Space } from "@design";
+import { App, Motion, RoomRole, Sizes, Space } from "@design";
 
 export struct RoomPerson {
     code: string,
@@ -341,6 +341,9 @@ export global Watching {
     in-out property <bool> glides;
     // They start this much later: one that ended goes first.
     in property <duration> glides-after;
+    // The chat opens or hides, and this is its pace.
+    in property <bool> glides-for-chat;
+    out property <duration> glide-takes: !root.glides ? 0ms : root.glides-for-chat ? RoomSizes.chat-room : RoomSizes.glides;
     in-out property <bool> filled;
 
     // How much smaller the row is than it would be, for this many to fit in this much. It keeps its shape.
@@ -432,6 +435,117 @@ export global Watching {
 }
 
 export global RoomSizes {
+    // The chat, the people's pair: how wide, how much of the page it takes from the streams, and how far past the page's
+    // right it goes; its top, and its hide button from its edge. Hidden, its button is under the window's bar, and the
+    // streams' top is as far under that as it's under the bar.
+    out property <length> chat: 295.83px;
+    out property <length> chat-takes: 298.33px;
+    out property <length> chat-past: 8.33px;
+    out property <length> chat-top: 70px;
+    out property <length> chat-side: 15px;
+    out property <length> chat-button-side: 14.17px;
+    out property <length> chat-button-top: 1.67px;
+    out property <length> chat-streams-top: 43.33px;
+    out property <length> chat-badge-out: 5.83px;
+    out property <length> chat-badge: 16.67px;
+    out property <length> chat-badge-ring: 2.5px;
+    // Opening: the streams make room, and it comes down from its top. Hiding: it folds up, and then they grow.
+    out property <duration> chat-room: 480ms;
+    out property <duration> chat-comes: 620ms;
+    out property <duration> chat-comes-after: 360ms;
+    out property <duration> chat-goes: 360ms;
+    out property <duration> chat-room-after: 340ms;
+    out property <duration> chat-fades: 160ms;
+    out property <duration> chat-fades-in-after: 320ms;
+    out property <duration> chat-fades-after: 250ms;
+    // Its list: what's around the messages, and over how much it fades at each end.
+    out property <length> chat-list-left: 5.83px;
+    out property <length> chat-list-right: 10px;
+    out property <length> chat-list-top: 13.33px;
+    out property <length> chat-list-foot: 10px;
+    out property <length> chat-list-fades: 15px;
+    out property <length> chat-bar-side: 2.5px;
+    out property <length> chat-bar: 3.33px;
+    // A message: what's inside its sides, over and under its words, also under another of theirs, its corners, its face,
+    // and how far under another person's it is.
+    out property <length> chat-in: 8.33px;
+    out property <length> chat-over: 5.83px;
+    out property <length> chat-over-more: 1.67px;
+    out property <length> chat-under-more: 2.5px;
+    out property <length> chat-corner: 10px;
+    out property <length> chat-face: 31.67px;
+    out property <length> chat-first: 6.67px;
+    out property <length> chat-name: 16.67px;
+    out property <duration> chat-lit: 1400ms;
+    out property <duration> chat-finds: 20ms;
+    // What it answers, in a line.
+    out property <length> chat-answers: 20px;
+    out property <length> chat-answers-icon: 13.33px;
+    // What can be done with it, out over its corner.
+    out property <length> chat-tool: 28.33px;
+    out property <length> chat-tool-tall: 25px;
+    out property <length> chat-tool-icon: 14.17px;
+    out property <length> chat-tools-corner: 8.33px;
+    out property <length> chat-tools-out: 10px;
+    out property <length> chat-shadow: 10px;
+    out property <length> chat-shadow-down: 3.33px;
+    // Its reactions, half out under it, and how many at a time when they don't all fit.
+    out property <int> chat-squares: 4;
+    out property <length> chat-square: 25px;
+    out property <length> chat-square-wide: 43.33px;
+    out property <length> chat-digit: 7.5px;
+    out property <length> chat-square-corner: 7.5px;
+    out property <length> chat-square-gap: 5px;
+    out property <length> chat-squares-gap: 6.67px;
+    out property <length> chat-squares-over: 7.5px;
+    out property <length> chat-squares-in: 13.33px;
+    out property <length> chat-hangs: 26.67px;
+    out property <length> chat-arrow: 13.33px;
+    out property <length> chat-born: 6.67px;
+    out property <duration> chat-slides: 340ms;
+    out property <duration> chat-turns: 240ms;
+    // One that wasn't sent.
+    out property <length> chat-failed-over: 5px;
+    out property <length> chat-again: 23.33px;
+    // Down to the new ones, and how near an end of the list counts as being there.
+    out property <length> chat-new: 30px;
+    out property <length> chat-new-foot: 6.67px;
+    out property <length> chat-new-icon: 13.33px;
+    out property <duration> chat-scrolls: 300ms;
+    out property <length> chat-near-foot: 25px;
+    out property <length> chat-near-top: 200px;
+    // Who is typing, and what's written: around the box, its corners, its height with one line and at most, and its two
+    // buttons.
+    out property <length> chat-typing-side: 14.17px;
+    out property <length> chat-typing-over: 1.67px;
+    out property <length> chat-typing-under: 5.83px;
+    out property <length> chat-box-side: 11.67px;
+    out property <length> chat-box: 41.67px;
+    out property <length> chat-box-most: 133.33px;
+    out property <length> chat-box-corner: 13.33px;
+    out property <length> chat-box-words: 14.17px;
+    out property <length> chat-box-top: 12.5px;
+    out property <length> chat-box-button: 33.33px;
+    out property <length> chat-box-in: 4.17px;
+    out property <length> chat-box-icon: 16.67px;
+    out property <length> chat-over-box: 56.67px;
+    out property <length> chat-answering: 46.67px;
+    out property <length> chat-answering-side: 10.83px;
+    out property <duration> chat-answering-comes: 180ms;
+    out property <int> chat-left-from: 50;
+    // Its menu, and how far it is from a message's tools. The emojis: in columns, each this tall, under the search.
+    out property <length> chat-menu: 196.67px;
+    out property <length> chat-clear: 13.33px;
+    out property <length> emojis: 271.67px;
+    out property <length> emojis-tall: 316.67px;
+    out property <length> emojis-corner: 13.33px;
+    out property <length> emojis-side: 8.33px;
+    out property <length> emojis-search: 33.33px;
+    out property <int> emojis-columns: 7;
+    out property <length> emoji: 35px;
+    out property <length> emoji-corner: 7.5px;
+    out property <length> emoji-part: 29.17px;
+    out property <length> nothing-icon: 25px;
     // A person's card. How long the mouse rests on them before it opens, on the next one with a card open, and how long it
     // stays once the mouse has left; how it comes and leaves, and from how far.
     out property <duration> card-waits: 400ms;
@@ -847,4 +961,13 @@ export global RoomSizes {
     out property <length> away-button: 40px;
     out property <length> away-button-side: 19.17px;
     out property <duration> away-comes: 250ms;
+}
+
+// How what moves with the chat goes: the streams with it or with the people, the chat itself down and up, and its
+// reactions by. Apart from the sizes, because the app's code can't have them.
+export global ChatWays {
+    out property <easing> glides: Watching.glides-for-chat ? Motion.home-way : ease-in-out-quad;
+    out property <easing> comes: cubic-bezier(0.45, 0, 0.2, 1);
+    out property <easing> goes: cubic-bezier(0.4, 0, 0.2, 1);
+    out property <easing> slides: cubic-bezier(0.65, 0, 0.35, 1);
 }

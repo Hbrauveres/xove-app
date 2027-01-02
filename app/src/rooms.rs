@@ -337,7 +337,7 @@ async fn follow(
             pictures.clear();
         }
         let outside = inside.faces_outside();
-        pictures.read(shown(&now).chain(outside.iter()), &work, &api, &tell);
+        pictures.read(shown(&now).chain(outside.iter()), &work, &api, &tell, |one| one);
         let Some(window) = window.upgrade() else {
             return;
         };
@@ -1198,21 +1198,16 @@ pub mod tests {
             (
                 Role::Owner,
                 vec!["Invite people", "Room settings", "Add to favorites"],
-                vec!["Leave room…"],
+                vec!["Leave room"],
             ),
             (
                 Role::Moderator,
-                vec![
-                    "Invite people",
-                    "Room settings",
-                    "Add to favorites",
-                    "Leave room…",
-                ],
+                vec!["Invite people", "Room settings", "Add to favorites", "Leave room"],
                 vec![],
             ),
             (
                 Role::Member,
-                vec!["Add to favorites", "Leave room…"],
+                vec!["Add to favorites", "Leave room"],
                 vec!["Invite people", "Room settings"],
             ),
         ] {
@@ -1378,7 +1373,7 @@ pub mod tests {
             settings.set_page(SettingsPage::None);
             settle();
             assert_eq!(
-                shows_a_picture("Sofá, room menu", "Leave room…", "Leave Sofá?"),
+                shows_a_picture("Sofá, room menu", "Leave room", "Leave Sofá?"),
                 with
             );
             window.set_may_settings(true);
@@ -1398,7 +1393,7 @@ pub mod tests {
             assert_eq!(
                 shows_a_picture(
                     "Rafa's role: Member",
-                    "Transfer ownership…",
+                    "Transfer ownership",
                     "Transfer Sofá to Rafa?"
                 ),
                 with

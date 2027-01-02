@@ -1,5 +1,5 @@
 //! What a person chose about the window, on this PC, in a small file beside the one with its place.
-use crate::{AppWindow, Pip, RoomSizes, Scene, Watching, place};
+use crate::{AppWindow, Chat, Pip, RoomSizes, Scene, Watching, place};
 use serde::{Deserialize, Serialize};
 use serde_json::{Map, Value};
 use slint::{ComponentHandle, Global};
@@ -22,6 +22,8 @@ struct Settings {
     glow_level: u8,
     /// The room's people are only their faces.
     people_folded: bool,
+    /// The room's chat is only its button.
+    chat_hidden: bool,
     /// How much of the stage's width the small one over it takes, in hundredths.
     corner_size: u8,
     /// Where it is, in thousandths of the way there is to the right and down.
@@ -45,6 +47,7 @@ impl Default for Settings {
             stage_glow: true,
             glow_level: 50,
             people_folded: false,
+            chat_hidden: false,
             corner_size: 24,
             corner_at: [1000, 0],
             pip_size: 360,
@@ -79,6 +82,7 @@ pub fn follow(window: &AppWindow, file: Option<PathBuf>) {
     watching.set_glow(settings.get().stage_glow);
     watching.set_glow_level(f32::from(settings.get().glow_level.min(100)) / 100.0);
     watching.set_folded(settings.get().people_folded);
+    Chat::get(window).set_open(!settings.get().chat_hidden);
     let sizes = RoomSizes::get(window);
     let size = f32::from(settings.get().corner_size) / 100.0;
     watching.set_corner_size(size.clamp(sizes.get_corner_least(), 1.0));
@@ -126,6 +130,7 @@ pub fn follow(window: &AppWindow, file: Option<PathBuf>) {
             stage_glow: watching.get_glow(),
             glow_level: (watching.get_glow_level() * 100.0).round() as u8,
             people_folded: watching.get_folded(),
+            chat_hidden: !Chat::get(&window).get_open(),
             corner_size: (watching.get_corner_size() * 100.0).round() as u8,
             corner_at: [watching.get_corner_across(), watching.get_corner_down()]
                 .map(|part| (part * 1000.0).round() as u16),

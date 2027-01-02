@@ -1,0 +1,791 @@
+// The room's chat: the pair of its people, at the other side. It's laid out once at its full size; opening and hiding it
+// only move the edge that it's cut at.
+import { App, Colours, Dialog, Fades, Field, Hint, Icon, Icons, Keyboard, LongName, Motion, OpensAt, PopMenu, Popover, Press, Scene, SlimBar, Sizes, Space, Type, Typing, Words } from "@design";
+import { PeopleBack } from "people.slint";
+import { RoundButton } from "controls.slint";
+import { ChatWays, RoomSizes } from "watching.slint";
+import { Chat, ChatOpens, ChatRow } from "chat-state.slint";
+import { ChatMessage } from "chat-message.slint";
+
+component Emoji inherits Rectangle {
+    in property <string> emoji;
+    in property <string> name;
+    in property <bool> at;
+    callback clicked();
+    accessible-role: button;
+    accessible-label: root.name;
+    accessible-action-default => { press.act(); }
+    border-radius: RoomSizes.emoji-corner * App.part;
+    background: press.pointed || root.at ? Colours.float-line : Colours.float-line.with-alpha(0);
+    Words { text: root.emoji; style: Type.sized(Type.chat-emoji, App.part); }
+    press := Press { corner: root.border-radius; alone: false; done => { root.clicked(); } }
+}
+
+// Search, and every emoji in its part. The keyboard stays in the search, and its arrows go through them.
+component Emojis inherits Rectangle {
+    callback picked(emoji: string);
+    private property <float> part: App.part;
+    private property <length> side: RoomSizes.emojis-side * root.part;
+    private property <length> cell: (root.width - 2 * root.side) / RoomSizes.emojis-columns;
+    private property <length> tall: RoomSizes.emoji * root.part;
+    private property <length> named: RoomSizes.emoji-part * root.part;
+    private property <string> words;
+    private property <int> at: -1;
+    pure function top-of(row: int, parts: int) -> length { row * root.tall + parts * root.named }
+    function shows(index: int) {
+        root.at = index;
+        if index >= 0 && index < Chat.emojis.length {
+            let top = root.top-of(Chat.emojis[index].row, Chat.emojis[index].parts);
+            page.content-y = clamp(page.content-y, page.height - root.tall - top, -top);
+        }
+    }
+    search := Field {
+        x: root.side;
+        y: root.side;
+        width: parent.width - 2 * root.side;
+        height: RoomSizes.emojis-search * root.part;
+        name: @tr("Search");
+        empty-text: @tr("Search");
+        text <=> root.words;
+        edited => {
+            Chat.search(self.text);
+            root.at = self.text != "" && Chat.emojis.length > 0 ? 0 : -1;
+            page.content-y = 0px;
+        }
+        key(event) => {
+            let down = event.text == Key.DownArrow ? 1 : event.text == Key.UpArrow ? -1 : 0;
+            let across = event.text == Key.RightArrow ? 1 : event.text == Key.LeftArrow ? -1 : 0;
+            if down != 0 || (across != 0 && root.at >= 0) {
+                root.shows(Chat.beside(root.at, across, down));
+                return accept;
+            }
+            if event.text == Key.Return {
+                if root.at >= 0 && root.at < Chat.emojis.length && !event.repeat {
+                    root.picked(Chat.emojis[root.at].emoji);
+                }
+                return accept;
+            }
+            reject
+        }
+    }
+    page := Flickable {
+        x: root.side;
+        y: search.y + search.height + Space.small * root.part;
+        width: parent.width - 2 * root.side;
+        height: parent.height - self.y - Sizes.line;
+        interactive: false;
+        content-width: self.width;
+        content-height: max(self.height, root.top-of(Chat.emoji-rows, Chat.emoji-parts.length) + root.side);
+        for named in Chat.emoji-parts: Words {
+            x: Space.tiny * root.part;
+            y: root.top-of(named.row, named.parts) + (root.named - self.height) / 2;
+            text: named.name;
+            style: Type.sized(Type.small, root.part);
+            color: Colours.text-muted;
+        }
+        for one[index] in Chat.emojis: Emoji {
+            x: one.column * root.cell;
+            y: root.top-of(one.row, one.parts);
+            width: root.cell;
+            height: root.tall;
+            emoji: one.emoji;
+            name: one.name;
+            at: root.at == index;
+            clicked => { root.picked(one.emoji); }
+        }
+    }
+    if Chat.emojis.length == 0: Words {
+        y: page.y + Space.page * root.part;
+        text: @tr("Nothing found");
+        style: Type.sized(Type.small, root.part);
+        color: Colours.quiet;
+        accessible-role: text;
+        accessible-label: self.text;
+    }
+    init => { Chat.search(""); }
+    // What holds it takes the keyboard as it opens, and gives it on.
+    private property <bool> began;
+    Timer {
+        running: !root.began;
+        interval: RoomSizes.chat-finds;
+        triggered => {
+            root.began = true;
+            search.go-on();
+        }
+    }
+}
+
+// The two at the end of the box: emojis, and send.
+component BoxButton inherits Rectangle {
+    in property <string> name;
+    in property <bool> sends;
+    in property <bool> off;
+    in property <bool> on;
+    callback clicked();
+    private property <bool> fills: root.sends && !root.off;
+    width: RoomSizes.chat-box-button * App.part;
+    height: self.width;
+    border-radius: RoomSizes.chat-corner * App.part;
+    background: root.fills ? Colours.shade(Colours.white-shades, press.pointed, press.pressed) : Colours.shade(Colours.clear-shades, press.pointed || root.on, press.pressed);
+    animate background { duration: Motion.touch; }
+    accessible-role: button;
+    accessible-label: root.name;
+    accessible-enabled: !root.off;
+    accessible-action-default => { press.act(); }
+    Icon {
+        shape: root.sends ? Icons.arrow-up : Icons.emoji;
+        size: RoomSizes.chat-box-icon * App.part;
+        line: Sizes.icon-line-bar;
+        color: root.fills ? Colours.ink : root.off ? Colours.text-muted : press.pointed || root.on ? Colours.text : Colours.text-mid;
+        opacity: root.off ? Sizes.off : 1;
+        transform-scale: press.scale;
+    }
+    Hint { name: root.off || root.on ? "" : root.name; near: press.near; pressed: press.pressed; }
+    press := Press { corner: root.border-radius; off: root.off; leaves-the-keyboard: true; done => { root.clicked(); } }
+}
+
+// Where I write, with what I answer over it, and who else is writing over that.
+component Foot inherits Rectangle {
+    in property <string> room;
+    in property <bool> off;
+    callback emojis();
+    // Up, from a box with nothing in it.
+    callback goes-up();
+    private property <float> part: App.part;
+    private property <length> side: RoomSizes.chat-box-side * root.part;
+    private property <bool> answers: Chat.answering != "";
+    private property <float> strip: root.answers ? 1 : 0;
+    animate strip { duration: RoomSizes.chat-answering-comes; easing: ease-out-quart; }
+    private property <length> strip-tall: root.strip * RoomSizes.chat-answering * root.part;
+    private property <length> line: (RoomSizes.chat-typing-over + Sizes.typing-row + RoomSizes.chat-typing-under) * root.part;
+    height: root.line + root.strip-tall + box.height + root.side;
+
+    public function write() {
+        if !root.off {
+            box.go-on();
+        }
+    }
+    public function put(emoji: string) {
+        box.caret-to(Chat.put(min(box.caret, box.anchor), max(box.caret, box.anchor), emoji));
+    }
+    private property <int> writes: Chat.writes;
+    changed writes => { root.write(); }
+
+    // It always has this line, so nothing moves when someone begins.
+    Typing {
+        x: RoomSizes.chat-typing-side * root.part;
+        y: RoomSizes.chat-typing-over * root.part;
+        width: self.space;
+        space: parent.width - self.x - root.side;
+        name: Chat.types;
+        other: Chat.types-too;
+        many: Chat.typing;
+        on: Chat.is-typing;
+        moves: Chat.open && Chat.seen && !Scene.still;
+    }
+    if root.strip > 0: Rectangle {
+        x: root.side;
+        y: root.line;
+        width: root.width - 2 * root.side;
+        // The box covers its foot.
+        height: root.strip-tall + Sizes.line;
+        border-top-left-radius: RoomSizes.chat-box-corner * root.part;
+        border-top-right-radius: RoomSizes.chat-box-corner * root.part;
+        border-width: Sizes.line;
+        border-color: Colours.line;
+        background: Colours.raised;
+        // Cut by a plain edge: with round ones its words weren't drawn.
+        Rectangle {
+            height: root.strip-tall;
+            y: 0;
+            clip: true;
+            LongName {
+                x: RoomSizes.chat-answering-side * root.part;
+                y: Space.small * root.part;
+                width: parent.width - self.x - close.width - Space.normal * root.part;
+                height: RoomSizes.chat-name * root.part;
+                whole-place: true;
+                text: @tr("Replying to {}", Chat.answering-name);
+                style: Type.sized(Type.typing-name, root.part);
+            }
+            Words {
+                x: RoomSizes.chat-answering-side * root.part;
+                y: (Space.small + RoomSizes.chat-name) * root.part;
+                width: parent.width - self.x - close.width - Space.normal * root.part;
+                text: Chat.answering-text;
+                style: Type.sized(Type.small, root.part);
+                color: Colours.quiet;
+                overflow: elide;
+                one-line: true;
+                horizontal-alignment: left;
+            }
+            close := RoundButton {
+                x: parent.width - self.width - Space.small * root.part;
+                y: (RoomSizes.chat-answering * root.part - self.height) / 2;
+                size: RoomSizes.chat-again;
+                icon: Icons.close;
+                icon-size: RoomSizes.chat-tool-icon;
+                name: @tr("Cancel the reply");
+                clicked => {
+                    Chat.stop-answering();
+                    root.write();
+                }
+            }
+        }
+    }
+    box := Field {
+        x: root.side;
+        y: root.line + root.strip-tall;
+        width: parent.width - 2 * root.side;
+        height: clamp(self.whole, RoomSizes.chat-box * root.part, RoomSizes.chat-box-most * root.part);
+        border-radius: RoomSizes.chat-box-corner * root.part;
+        border-top-left-radius: RoomSizes.chat-box-corner * root.part * (1 - root.strip);
+        border-top-right-radius: RoomSizes.chat-box-corner * root.part * (1 - root.strip);
+        shades: Colours.chat-box-shades;
+        style: Type.sized(Type.chat-text, root.part);
+        side: RoomSizes.chat-box-words * root.part;
+        end-space: 2 * RoomSizes.chat-box-button * root.part;
+        long: true;
+        top: RoomSizes.chat-box-top * root.part;
+        off: root.off;
+        // Hidden, it's only out of sight.
+        opacity: 1;
+        name: @tr("Message {}", root.room);
+        empty-text: @tr("Message {}", root.room);
+        text <=> Chat.text;
+        edited => { Chat.typed(); }
+        key(event) => {
+            if event.text == Key.Return && !event.modifiers.shift {
+                if !event.repeat {
+                    Chat.send();
+                }
+                return accept;
+            }
+            if event.text == Key.Escape && root.answers {
+                Chat.stop-answering();
+                return accept;
+            }
+            if event.text == Key.UpArrow && self.text == "" {
+                root.goes-up();
+                return accept;
+            }
+            reject
+        }
+    }
+    BoxButton {
+        x: box.x + box.width - 2 * self.width - RoomSizes.chat-box-in * root.part;
+        y: box.y + box.height - self.height - RoomSizes.chat-box-in * root.part;
+        name: @tr("Emojis");
+        on: Chat.opens == ChatOpens.emojis && Chat.held == "";
+        clicked => { root.emojis(); }
+    }
+    BoxButton {
+        x: box.x + box.width - self.width - RoomSizes.chat-box-in * root.part;
+        y: box.y + box.height - self.height - RoomSizes.chat-box-in * root.part;
+        name: @tr("Send");
+        sends: true;
+        off: !Chat.ready;
+        clicked => {
+            Chat.send();
+            root.write();
+        }
+    }
+    if Chat.left <= RoomSizes.chat-left-from: Words {
+        x: box.x + box.width - self.width - RoomSizes.chat-answering-side * root.part;
+        y: RoomSizes.chat-typing-over * root.part;
+        text: Chat.left;
+        style: Type.sized(Type.small, root.part);
+        color: Chat.left < 0 ? Colours.bad-words : Colours.quiet;
+        accessible-role: text;
+        accessible-label: @tr("{} left", Chat.left);
+    }
+}
+
+// The messages, with the newest at the foot.
+component List inherits Rectangle {
+    callback menu(row: ChatRow, top: length, tall: length);
+    callback menu-at(row: ChatRow, x: length, y: length);
+    callback emojis(row: ChatRow, top: length, tall: length);
+    callback leaves();
+    private property <float> part: App.part;
+    private property <length> foot: min(0px, page.height - page.content-height);
+    private property <bool> needed: page.content-height > page.height;
+
+    // What moves the list moves all of it by this, once it's where it goes: nothing is laid out again on the way.
+    private property <length> slid-from;
+    private property <duration> slid-at;
+    private property <duration> slides: Motion.flip;
+    private property <bool> sliding;
+    private property <length> slide: root.sliding ? root.slid-from * pow(1 - clamp((animation-tick() - root.slid-at) / root.slides, 0, 1), 4) : 0px;
+    Timer { running: root.sliding; interval: root.slides + Motion.press; triggered => { root.sliding = false; } }
+
+    function go(to: length, takes: duration) {
+        let was = page.content-y + root.slide;
+        let there = clamp(to, root.foot, 0px);
+        page.content-y = there;
+        if Scene.still || !Chat.open || takes == 0ms {
+            root.sliding = false;
+        } else if abs(was - there) > Sizes.line {
+            root.slid-from = was - there;
+            root.slides = takes;
+            root.slid-at = animation-tick();
+            root.sliding = true;
+        }
+    }
+    function look() {
+        let follows = page.content-y <= root.foot + RoomSizes.chat-near-foot * root.part;
+        if follows != Chat.follows {
+            Chat.follows = follows;
+        }
+        if Chat.has-older && page.content-y > -RoomSizes.chat-near-top * root.part {
+            Chat.older();
+        }
+    }
+    public function to-foot(takes: duration) { root.go(root.foot, takes); }
+    function brings(top: length, tall: length, middle: bool) {
+        // Without what it slides by: where it's going to be.
+        let at = top - root.absolute-position.y - root.slide;
+        let fades = RoomSizes.chat-list-fades * root.part;
+        if middle {
+            root.go(page.content-y - at + (root.height - tall) / 2, RoomSizes.chat-scrolls);
+        } else if at < fades {
+            root.go(page.content-y - at + fades, Motion.glide);
+        } else if at + tall > root.height - fades {
+            root.go(page.content-y - at - tall + root.height - fades, Motion.glide);
+        }
+    }
+
+    private property <length> whole: messages.preferred-height;
+    private property <length> was-whole;
+    private property <int> older: Chat.older-came;
+    private property <int> was-older;
+    changed whole => {
+        if root.older != root.was-older {
+            page.content-y += root.was-whole - root.whole;
+        } else if Chat.follows {
+            root.go(root.foot, root.was-whole > 0px ? Motion.flip : 0ms);
+        } else {
+            page.content-y = clamp(page.content-y, root.foot, 0px);
+        }
+        root.was-whole = root.whole;
+    }
+    // Older ones come over the others in more than one turn.
+    Timer { running: root.older != root.was-older; interval: RoomSizes.chat-finds; triggered => { root.was-older = root.older; } }
+    changed height => {
+        if Chat.follows {
+            root.go(root.foot, 0ms);
+        }
+    }
+    private property <int> begins: Chat.begins;
+    changed begins => { root.go(root.foot, 0ms); }
+    private property <int> wrote: Chat.wrote;
+    changed wrote => { root.go(root.foot, Motion.flip); }
+    init => {
+        root.was-whole = root.whole;
+        root.was-older = root.older;
+        page.content-y = root.foot;
+    }
+
+    accessible-role: list;
+    accessible-label: @tr("Messages");
+    accessible-item-count: Chat.rows.length;
+    accessible-delegate-focus: Chat.keyed-at;
+    public function takes-the-keyboard() {
+        if Chat.rows.length > 0 {
+            keys.focus();
+            root.to(Chat.rows.length - 1);
+        }
+    }
+    function to(index: int) {
+        if index >= 0 && index < Chat.rows.length {
+            Keyboard.in-use = true;
+            Chat.keyed = Chat.rows[index].id;
+        }
+    }
+    keys := FocusScope {
+        focus-on-click: false;
+        enabled: Chat.open && Chat.rows.length > 0;
+        focus-gained(reason) => {
+            if reason == FocusReason.tab-navigation && Chat.keyed == "" {
+                root.to(Chat.rows.length - 1);
+            }
+        }
+        key-pressed(event) => {
+            if event.text == Key.UpArrow {
+                root.to(max(0, Chat.keyed-at - 1));
+            } else if event.text == Key.DownArrow {
+                if Chat.keyed-at >= Chat.rows.length - 1 {
+                    root.leaves();
+                } else {
+                    root.to(Chat.keyed-at + 1);
+                }
+            } else if event.text == Key.Home {
+                root.to(0);
+            } else if event.text == Key.End {
+                root.to(Chat.rows.length - 1);
+            } else if (event.text == Key.Return && !event.repeat) || event.text == Key.Menu || (event.text == Key.F10 && event.modifiers.shift) {
+                Chat.keyed-asks += 1;
+            } else if event.text == Key.Escape {
+                root.leaves();
+            } else {
+                return reject;
+            }
+            accept
+        }
+        page := Flickable {
+            width: 100%;
+            height: 100%;
+            interactive: false;
+            content-width: self.width;
+            content-height: max(self.height, messages.preferred-height);
+            changed content-y => { root.look(); }
+            messages := VerticalLayout {
+                x: RoomSizes.chat-list-left * root.part;
+                // A few of them stand on the foot.
+                y: page.content-height - self.height + root.slide;
+                width: page.width - (RoomSizes.chat-list-left + RoomSizes.chat-list-right) * root.part;
+                height: self.preferred-height;
+                padding-top: RoomSizes.chat-list-top * root.part;
+                padding-bottom: RoomSizes.chat-list-foot * root.part;
+                alignment: start;
+                for row[index] in Chat.rows: ChatMessage {
+                    of: row;
+                    index: index;
+                    still: root.sliding;
+                    brings(top, tall, middle) => { root.brings(top, tall, middle); }
+                    menu(row, top, tall) => { root.menu(row, top, tall); }
+                    menu-at(row, x, y) => { root.menu-at(row, x, y); }
+                    emojis(row, top, tall) => { root.emojis(row, top, tall); }
+                }
+            }
+        }
+    }
+    // Where there's more, it fades into the panel.
+    if root.needed: Rectangle {
+        y: 0;
+        height: RoomSizes.chat-list-fades * root.part;
+        opacity: clamp(-page.content-y / self.height, 0, 1);
+        background: @linear-gradient(180deg, Colours.chat-fades 0%, Colours.chat-fades.with-alpha(0) 100%);
+    }
+    if root.needed: Rectangle {
+        y: parent.height - self.height;
+        height: RoomSizes.chat-list-foot * root.part;
+        opacity: clamp((page.content-y - root.foot) / self.height, 0, 1);
+        background: @linear-gradient(0deg, Colours.chat-fades 0%, Colours.chat-fades.with-alpha(0) 100%);
+    }
+    SlimBar {
+        width: RoomSizes.chat-bar * root.part;
+        background: Colours.slim-bar.with-alpha(0);
+        x: parent.width - self.width - RoomSizes.chat-bar-side * root.part;
+        y: RoomSizes.chat-bar-side * root.part;
+        height: parent.height - 2 * self.y;
+        sees: page.content-height > 0px ? min(1, page.height / page.content-height) : 1;
+        at: root.foot < 0px ? page.content-y / root.foot : 0;
+        asks(at) => { root.go(at * root.foot, 0ms); }
+        wheel(by) => { root.go(page.content-y + by, 0ms); }
+    }
+}
+
+// Down to those that came while I was reading older ones.
+component NewOnes inherits Fades {
+    callback clicked();
+    private property <float> part: App.part;
+    private property <int> many: 1;
+    private property <int> unread: Chat.unread;
+    // It keeps its words while it goes.
+    changed unread => {
+        if root.unread > 0 {
+            root.many = root.unread;
+        }
+    }
+    private property <string> says: root.many == 1 ? @tr("1 new message") : @tr("{} new messages", root.many);
+    width: inside.preferred-width;
+    height: RoomSizes.chat-new * root.part;
+    accessible-role: button;
+    accessible-label: root.says;
+    accessible-live-region: polite;
+    accessible-action-default => { press.act(); }
+    Rectangle {
+        y: root.on ? 0px : RoomSizes.chat-new-foot * root.part;
+        animate y { duration: Motion.touch; easing: ease-out; }
+        height: root.height;
+        border-radius: self.height / 2;
+        border-width: Sizes.line;
+        border-color: Colours.float-line;
+        background: Colours.shade(Colours.chat-new-shades, press.pointed, press.pressed);
+        animate background { duration: Motion.touch; }
+        drop-shadow-color: Colours.near-shadow;
+        drop-shadow-offset-y: RoomSizes.chat-shadow-down * root.part;
+        drop-shadow-blur: RoomSizes.chat-shadow * root.part;
+        inside := HorizontalLayout {
+            padding-left: Space.snug * root.part;
+            padding-right: RoomSizes.chat-list-top * root.part;
+            spacing: RoomSizes.chat-square-gap * root.part;
+            VerticalLayout { alignment: center; Icon { shape: Icons.arrow-down; size: RoomSizes.chat-new-icon * root.part; line: Sizes.icon-line-bar; } }
+            Words { text: root.says; style: Type.sized(Type.chat-button, root.part); }
+        }
+    }
+    press := Press { corner: root.height / 2; off: !root.on; done => { root.clicked(); } }
+}
+
+export component ChatPanel inherits Rectangle {
+    in property <string> room;
+    in property <bool> in-the-room;
+    private property <float> part: App.part;
+    private property <length> head: RoomSizes.chat-top * root.part;
+    // From its top, where only its name is, to all of it. What's in it has its full size the whole time.
+    private property <float> reveal: Chat.open ? 1 : 0;
+    animate reveal {
+        duration: !Chat.moves ? 0ms : Chat.open ? RoomSizes.chat-comes : RoomSizes.chat-goes;
+        delay: Chat.moves && Chat.open ? RoomSizes.chat-comes-after : 0ms;
+        easing: Chat.open ? ChatWays.comes : ChatWays.goes;
+    }
+    private property <float> shown: Chat.open ? 1 : 0;
+    animate shown {
+        duration: Chat.moves ? RoomSizes.chat-fades : 0ms;
+        delay: !Chat.moves ? 0ms : Chat.open ? RoomSizes.chat-fades-in-after : RoomSizes.chat-fades-after;
+        easing: ease-out;
+    }
+    opacity: root.shown;
+    visible: root.in-the-room && self.opacity > 0;
+    out property <length> reaches: root.head + (root.height - root.head) * root.reveal;
+    public function write() { foot.write(); }
+
+    private property <ChatRow> of;
+    private property <length> of-top;
+    private property <length> of-tall;
+    private property <bool> menu-open: menu.is-open;
+    private property <bool> emojis-open: emojis.is-open;
+    changed menu-open => {
+        if !root.menu-open && Chat.opens == ChatOpens.menu {
+            Chat.opens = ChatOpens.nothing;
+        }
+    }
+    changed emojis-open => {
+        if !root.emojis-open && Chat.opens == ChatOpens.emojis {
+            Chat.opens = ChatOpens.nothing;
+        }
+    }
+    function is-about(row: ChatRow, top: length, tall: length, opens: ChatOpens) {
+        root.of = row;
+        root.of-top = top;
+        root.of-tall = tall;
+        Chat.held = row.id;
+        Chat.opens = opens;
+    }
+
+    PeopleBack { x: 0; y: 0; width: root.width; height: root.reaches; }
+    Rectangle {
+        x: 0;
+        y: 0;
+        width: root.width;
+        height: root.reaches;
+        clip: Chat.moves;
+        inside := Rectangle {
+            x: 0;
+            y: 0;
+            width: root.width;
+            height: root.height;
+            Words {
+                x: RoomSizes.chat-side * root.part;
+                y: (root.head - self.height) / 2;
+                text: @tr("Chat");
+                style: Type.sized(Type.chat-title, root.part);
+                accessible-role: text;
+                accessible-label: self.text;
+            }
+            RoundButton {
+                x: root.width - self.width - RoomSizes.chat-button-side * root.part;
+                y: (root.head - self.height) / 2;
+                icon: Icons.chevron-up;
+                edge: true;
+                name: @tr("Hide the chat");
+                clicked => { Chat.set-open(false); }
+            }
+            list := List {
+                x: 0;
+                y: root.head;
+                width: root.width;
+                height: root.height - self.y - foot.height;
+                menu(row, top, tall) => {
+                    root.is-about(row, top, tall, ChatOpens.menu);
+                    menu.open();
+                }
+                menu-at(row, x, y) => {
+                    root.is-about(row, y, 0px, ChatOpens.menu);
+                    menu.open-at(x - menu.absolute-position.x, y - menu.absolute-position.y);
+                }
+                emojis(row, top, tall) => {
+                    root.is-about(row, top, tall, ChatOpens.emojis);
+                    emojis.open();
+                }
+                leaves => {
+                    Chat.keyed = "";
+                    foot.write();
+                }
+            }
+            Fades {
+                x: 0;
+                y: list.y;
+                width: root.width;
+                height: list.height;
+                on: Chat.rows.length == 0;
+                VerticalLayout {
+                    alignment: center;
+                    spacing: RoomSizes.chat-failed-over * root.part;
+                    HorizontalLayout { alignment: center; padding-bottom: RoomSizes.chat-first * root.part; Icon { shape: Icons.message; size: RoomSizes.nothing-icon * root.part; color: Colours.text-mid; } }
+                    Words { text: @tr("No messages yet"); style: Type.sized(Type.subheading, root.part); horizontal-alignment: center; accessible-role: text; accessible-label: self.text; }
+                    Words { text: @tr("Messages aren't saved."); style: Type.sized(Type.card-text, root.part); color: Colours.quiet; horizontal-alignment: center; accessible-role: text; accessible-label: self.text; }
+                }
+            }
+            NewOnes {
+                x: (root.width - self.width) / 2;
+                y: list.y + list.height - self.height - RoomSizes.chat-new-foot * root.part;
+                on: Chat.unread > 0 && Chat.open;
+                clicked => { list.to-foot(RoomSizes.chat-scrolls); }
+            }
+            foot := Foot {
+                x: 0;
+                y: root.height - self.height;
+                width: root.width;
+                room: root.room;
+                off: !Chat.open;
+                emojis => {
+                    Chat.held = "";
+                    Chat.opens = ChatOpens.emojis;
+                    emojis.open();
+                }
+                goes-up => { list.takes-the-keyboard(); }
+            }
+        }
+    }
+    // One menu and one picker for all of them: one inside a message would go with it.
+    Rectangle {
+        x: root.width - self.width - RoomSizes.chat-side * root.part;
+        y: root.of-top - root.absolute-position.y - RoomSizes.chat-clear * root.part;
+        width: RoomSizes.chat-menu * root.part;
+        height: root.of-tall + RoomSizes.chat-clear * root.part;
+        menu := PopMenu {
+            width: 100%;
+            height: 100%;
+            name: @tr("Message");
+            opens-at: OpensAt.above;
+            wide: RoomSizes.chat-menu * root.part;
+            entries: root.of.may-delete ? [
+                { id: "copy", text: @tr("Copy text"), icon: Icons.copy },
+                { id: "delete", text: @tr("Delete"), icon: Icons.trash, bad: true, line: true },
+            ] : [{ id: "copy", text: @tr("Copy text"), icon: Icons.copy }];
+            chosen(id) => {
+                if id == "copy" {
+                    copying.select-all();
+                    copying.copy();
+                    Chat.copied();
+                } else if id == "delete" {
+                    Chat.deletes = root.of.id;
+                    Chat.asks-to-delete += 1;
+                }
+            }
+        }
+    }
+    // The toolkit's own way to the clipboard, from a field nobody sees.
+    copying := TextInput { width: 0px; height: 0px; visible: false; read-only: true; single-line: false; text: root.of.text; accessible-role: none; }
+    Rectangle {
+        private property <bool> for-the-box: Chat.held == "";
+        x: root.width - self.width - RoomSizes.chat-box-side * root.part;
+        y: self.for-the-box ? root.height - self.height : root.of-top - root.absolute-position.y - RoomSizes.chat-clear * root.part;
+        width: RoomSizes.emojis * root.part;
+        height: self.for-the-box ? RoomSizes.chat-over-box * root.part : root.of-tall + RoomSizes.chat-clear * root.part;
+        emojis := Popover {
+            name: @tr("Emojis");
+            opens-at: OpensAt.above;
+            wide: RoomSizes.emojis * root.part;
+            tall: RoomSizes.emojis-tall * root.part;
+            corner: RoomSizes.emojis-corner * root.part;
+            free: true;
+            Emojis {
+                x: 0;
+                y: 0;
+                width: RoomSizes.emojis * root.part;
+                height: RoomSizes.emojis-tall * root.part;
+                picked(emoji) => {
+                    emojis.close();
+                    if Chat.held == "" {
+                        foot.put(emoji);
+                    } else {
+                        Chat.react(Chat.held, emoji);
+                    }
+                }
+            }
+        }
+    }
+}
+
+// What's left of it while it's hidden.
+export component ChatBubble inherits Rectangle {
+    in property <bool> on;
+    // It comes as the chat folds into it.
+    opacity: root.on ? 1 : 0;
+    animate opacity {
+        duration: root.on ? Motion.arrive : Motion.leave;
+        delay: root.on && Chat.moves ? RoomSizes.chat-fades-after : 0ms;
+        easing: ease-out;
+    }
+    visible: self.opacity > 0;
+    private property <float> part: App.part;
+    private property <int> many: 1;
+    private property <int> unread: Chat.unread;
+    changed unread => {
+        if root.unread > 0 {
+            root.many = root.unread;
+        }
+    }
+    width: RoomSizes.hide * root.part;
+    height: self.width;
+    public function takes-the-keyboard() { button.focus(); }
+    button := RoundButton {
+        icon: Icons.message;
+        edge: true;
+        off: !root.on;
+        opacity: 1;
+        name: root.unread == 0 ? @tr("Show the chat") : root.unread == 1 ? @tr("Show the chat, 1 new message") : @tr("Show the chat, {} new messages", root.unread);
+        clicked => { Chat.set-open(true); }
+    }
+    badge := Rectangle {
+        private property <length> ring: RoomSizes.chat-badge-ring * root.part;
+        private property <length> tall: RoomSizes.chat-badge * root.part;
+        private property <float> shown: root.unread > 0 ? 1 : 0;
+        animate shown { duration: Motion.flip; easing: ease-out-quart; }
+        x: root.width - self.width + RoomSizes.chat-badge-out * root.part + self.ring;
+        y: -RoomSizes.chat-badge-out * root.part - self.ring;
+        width: max(self.tall, number.preferred-width + RoomSizes.chat-first * root.part) + 2 * self.ring;
+        height: self.tall + 2 * self.ring;
+        border-radius: self.height / 2;
+        background: Colours.ground;
+        opacity: self.shown;
+        visible: self.opacity > 0;
+        Rectangle {
+            width: badge.width - 2 * badge.ring;
+            height: badge.tall;
+            border-radius: self.height / 2;
+            background: Colours.text;
+            number := Words { text: root.many > 99 ? "99+" : root.many; style: Type.sized(Type.chat-badge, root.part); color: Colours.ground; }
+        }
+    }
+}
+
+// Asks before a message goes for everyone.
+export component ChatDelete inherits Rectangle {
+    private property <int> asks: Chat.asks-to-delete;
+    changed asks => { sure.open(); }
+    private property <int> done: Chat.deleted;
+    changed done => { sure.close(); }
+    sure := Dialog {
+        title: @tr("Delete this message?");
+        effect: @tr("It is removed from the chat for everyone.");
+        action: @tr("Delete");
+        doing: @tr("Deleting");
+        waits: true;
+        busy: Chat.deleting;
+        confirmed => { Chat.delete(Chat.deletes); }
+    }
+}

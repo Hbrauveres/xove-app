@@ -355,7 +355,7 @@ impl Ways {
             .flatten()
             .filter_map(|who| who.picture.as_ref());
         let shown = asks.iter().filter_map(|one| one.picture.as_ref()).chain(named);
-        faces.read(shown, &self.work, &self.api, &self.lists.tell);
+        faces.read(shown, &self.work, &self.api, &self.lists.tell, |one| one);
         let ahead = clock::ahead();
         let ask = |one: &Asker| AskRow {
             code: one.code.as_str().into(),
