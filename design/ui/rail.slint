@@ -304,15 +304,18 @@ component Place { in-out property <BarAt> at <=> Squares.bar; }
 
 // What opens from my face, wherever it is.
 export component MyMenu inherits PopMenu {
+    callback settings();
     callback sign-out();
     entries: [
         { kind: EntryKind.action, id: "profile", text: @tr("Profile"), icon: Icons.person, note: @tr("Soon"), off: true },
-        { kind: EntryKind.action, id: "settings", text: @tr("Settings"), icon: Icons.settings, note: @tr("Soon"), off: true },
+        { kind: EntryKind.action, id: "settings", text: @tr("Settings"), icon: Icons.settings },
         { kind: EntryKind.action, id: "sign-out", text: @tr("Sign out"), icon: Icons.sign-out, line: true },
     ];
     chosen(id) => {
         if id == "sign-out" {
             root.sign-out();
+        } else if id == "settings" {
+            root.settings();
         }
     }
 }
@@ -332,6 +335,9 @@ export component Rail inherits Rectangle {
     callback chosen(code: string);
     callback create();
     callback enter-code();
+    // Xovê's own. Their page is a place as Home is.
+    in property <bool> in-settings;
+    callback settings();
     callback sign-out();
 
     private property <float> part: App.part;
@@ -406,7 +412,7 @@ export component Rail inherits Rectangle {
 
     logo := Spot {
         name: @tr("Home");
-        current: root.open == "";
+        current: root.open == "" && !root.in-settings;
         y: Sizes.rail-top * root.part;
         width: Sizes.logo * root.part;
         corner: Sizes.tile-corner-medium * root.part;
@@ -523,7 +529,7 @@ export component Rail inherits Rectangle {
         HorizontalLayout { alignment: center; IconSpot { name: @tr("Notifications"); icon: Icons.bell-bar; soon: true; shows(on, of, name, soon, middle) => { root.show(on, of, name, soon, middle); } } }
         HorizontalLayout { alignment: center; IconSpot { name: @tr("Buy me a coffee"); icon: Icons.coffee; soon: true; shows(on, of, name, soon, middle) => { root.show(on, of, name, soon, middle); } } }
         if root.admin: HorizontalLayout { alignment: center; IconSpot { name: @tr("Admin"); icon: Icons.shield; soon: true; shows(on, of, name, soon, middle) => { root.show(on, of, name, soon, middle); } } }
-        HorizontalLayout { alignment: center; IconSpot { name: @tr("Settings"); icon: Icons.settings; soon: true; shows(on, of, name, soon, middle) => { root.show(on, of, name, soon, middle); } } }
+        HorizontalLayout { alignment: center; IconSpot { name: @tr("Settings"); icon: Icons.settings; current: root.in-settings; clicked => { root.settings(); } shows(on, of, name, soon, middle) => { root.show(on, of, name, soon, middle); } } }
         HorizontalLayout {
             alignment: center;
             face := Spot {
@@ -552,6 +558,7 @@ export component Rail inherits Rectangle {
                     opens-at: OpensAt.beside;
                     // Clear of the bar, which ends past my face.
                     gap: (Sizes.rail - Sizes.rail-face) / 2 * root.part + Space.snug;
+                    settings => { root.settings(); }
                     sign-out => { root.sign-out(); }
                 }
             }

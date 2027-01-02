@@ -289,6 +289,43 @@ fn hidden_it_counts_those_that_come_and_opening_it_reads_them() {
     assert_eq!(talk.shown().get_unread(), 0);
 }
 
+#[test]
+fn closed_to_the_tray_nothing_of_it_is_made_and_all_of_it_is_there_when_it_comes_back() {
+    let talk = Talked::new("");
+    talk.says("B1", "BIA", "one");
+    let window = talk.window();
+    let back = || {
+        window.set_put_away(false);
+        talk.shown().invoke_comes_back();
+        settle();
+    };
+    window.set_put_away(true);
+    talk.says("B2", "LEO", "two");
+    talk.types("BIA", true);
+    assert_eq!(talk.shown().get_rows().row_count(), 1);
+    assert!(!talk.shown().get_is_typing());
+    back();
+    assert!(talk.there("Leo: two") && talk.there("Bia is typing"));
+    assert!(!talk.row("two").arrives, "it came long ago");
+    assert_eq!(talk.shown().get_unread(), 0, "it's in sight");
+    talk.says("B3", "LEO", "three");
+    assert!(talk.row("three").arrives);
+    // With the chat hidden, those that came meanwhile are counted.
+    talk.opens(false);
+    window.set_put_away(true);
+    talk.says("B4", "LEO", "four");
+    talk.says("B5", "LEO", "five");
+    back();
+    assert!(talk.there("Show the chat, 2 new messages"));
+    // Out of the room meanwhile, nothing of it stays.
+    window.set_put_away(true);
+    talk.changes(|chat| {
+        chat.is_in(None);
+    });
+    back();
+    assert_eq!(talk.shown().get_of(), "");
+}
+
 fn gives_its_room(many: bool) {
     let talk = Talked::new("BIA screen,LEO camera");
     if many {

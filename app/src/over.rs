@@ -20,8 +20,7 @@ use xove_core::{
 };
 
 mod pane;
-use pane::Pane;
-pub use pane::is_another_in_use;
+pub use pane::{Pane, Use, is_another_in_use};
 
 /// How often it's looked at where the mouse is: over what isn't drawn it belongs to the program under it.
 const LOOKS: Duration = Duration::from_millis(30);
@@ -184,7 +183,7 @@ impl Over {
         let Ok(under) = self.window.window().winit_window().await else {
             return false;
         };
-        let Some(pane) = Pane::take(&under) else {
+        let Some(pane) = Pane::take(&under, Use::Never) else {
             return false;
         };
         let _ = self.pane.set(pane);

@@ -65,6 +65,7 @@ mod signing;
 mod sleep;
 mod streams;
 mod trail;
+mod tray;
 mod update;
 mod video;
 mod watch;
@@ -77,7 +78,7 @@ use std::{
     error::Error,
     path::{Path, PathBuf},
     rc::Rc,
-    time::Duration,
+    time::{Duration, SystemTime},
 };
 use streams::{Feeds, Screen, Wanted};
 use video::Pass;
@@ -128,8 +129,11 @@ fn main() -> Result<(), Box<dyn Error>> {
     };
     // Windows started this one for a link. It's for the Xovê that registered it, whatever this one's settings say.
     let linked = link::opened();
-    let addresses = Addresses::from_settings(|name| match &linked {
-        Some(linked) if name == "XOVE_API_URL" => Some(linked.api.clone()),
+    // Or for someone who signed in to Windows, and so for nobody who asked for Xovê's window.
+    let in_tray = tray::given();
+    let given = linked.as_ref().map(|linked| &linked.api).or(in_tray.as_ref());
+    let addresses = Addresses::from_settings(|name| match given {
+        Some(api) if name == "XOVE_API_URL" => Some(api.clone()),
         _ => setting(name),
     })?;
     // Each server's Xovê is a program of its own: two of them can be open side by side.
@@ -155,7 +159,7 @@ fn main() -> Result<(), Box<dyn Error>> {
         log::written();
         return Ok(());
     }
-    let only = match one::first(&name) {
+    let only = match one::first(&name, in_tray.is_none()) {
         Ok(Some(only)) => Some(only),
         Ok(None) => {
             if let Some(linked) = &linked
@@ -163,7 +167,7 @@ fn main() -> Result<(), Box<dyn Error>> {
             {
                 eprintln!("The open Xovê didn't take the link: {error}");
             }
-            println!("Xovê is already open: it's in front now.");
+            println!("Xovê is already open.");
             return Ok(());
         }
         // Two windows are better than none.
@@ -180,7 +184,11 @@ fn main() -> Result<(), Box<dyn Error>> {
     let session = folder.as_ref().map(|folder| folder.join("session"));
     let place = folder.map(|folder| folder.join("window.json"));
     let how = match &ended {
+        None if in_tray.is_some() => Opens::InTray,
         None => Opens::AsUsual,
+        // A second crash in a row is always said in a window.
+        Some(ended) if ended.was_in_tray && ended.again => Opens::Minimized,
+        Some(ended) if ended.was_in_tray => Opens::InTray,
         Some(ended) if ended.was_minimized => Opens::Minimized,
         Some(ended) if ended.was_in_front => Opens::InFront,
         Some(_) => Opens::Behind,
@@ -307,7 +315,8 @@ fn show(
             let _ = shown.upgrade_in_event_loop(|window| window::come_forward(&window));
         });
     }
-    Ok(slint::run_event_loop()?)
+    // Closing the window doesn't end Xovê by itself: whoever closes it says when it does.
+    Ok(slint::run_event_loop_until_quit()?)
 }
 
 fn app(
@@ -319,7 +328,9 @@ fn app(
     mine: signing::Mine,
     back_to: Option<watch::Back>,
 ) -> Result<(), Box<dyn Error>> {
-    let (core, following) = live::start(api.clone());
+    let folder = place.as_deref().and_then(Path::parent).map(Path::to_owned);
+    let kept = tray::Kept::of(folder.as_deref());
+    let (core, following) = live::start_after(api.clone(), kept.is_long_ago(SystemTime::now()));
 
     let window = AppWindow::new()?;
     let asks = core.clone();
@@ -368,6 +379,11 @@ fn app(
         feeds: feeds.clone(),
     };
     rooms::connect(&window, work.handle(), &api, &core, &inside);
+    // With its window closed it doesn't go back into a room: nobody is there, and nothing of theirs goes out any more.
+    let (back_to, lost) = match back_to {
+        Some(back) if how == Opens::InTray => (None, back.shared),
+        back_to => (back_to, false),
+    };
     slint::spawn_local(rooms::stays_known(core.clone(), window.as_weak(), back_to))?;
     let toasts = signing::toasts(&window);
     room_settings::connect(&window, work.handle(), &api, &core, &toasts);
@@ -377,7 +393,6 @@ fn app(
     invites::connect(&window, work.handle(), &api, &core, &toasts);
     gate::connect(&window, work.handle(), &api, &core, &toasts);
     let (lend, joined) = tokio::sync::watch::channel(None);
-    let folder = place.as_deref().and_then(Path::parent).map(Path::to_owned);
     let video = sharing::Video {
         joined,
         feeds,
@@ -390,8 +405,22 @@ fn app(
         }),
     };
     let controls = sharing::connect(&window, work.handle(), &api, &core, video, &toasts, folder);
-    let (updates, updating) = xove_core::update::start(&updater, standing, controls.is_sharing());
+    let (updates, updating) = xove_core::update::start(&updater, standing.clone(), controls.is_sharing());
     work.spawn(updating);
+    let starts = watch::this_program()
+        .ok()
+        .map(|program| tray::Starts::new(tray::Registry, &program, &mine.name, addresses.api.as_str()));
+    let ways = tray::Ways {
+        icon: Box::new(tray::windows),
+        kept,
+        starts,
+        clock: SystemTime::now,
+        see_through: xove_design::has_graphics_card(),
+    };
+    let tray = tray::connect(&window, &core, &controls, standing, ways)?;
+    if lost {
+        tray.says_it_was_lost();
+    }
     inside.has_controls(controls);
     room::chat::connect(
         &window,
@@ -445,6 +474,7 @@ fn app(
     awake::start();
     let shown = show(&window, only, place, how, Some(&screen));
     awake::ends();
+    tray.goes();
     shown?;
     watch::closed();
     // The video server is told we left, instead of finding out by itself.
@@ -491,8 +521,7 @@ async fn show_now(mut news: tokio::sync::watch::Receiver<Now>, window: Weak<AppW
     }
 }
 
-/// Only in the terminal. What a person whose version is too old sees belongs in `opening::follow`, which decides what
-/// the window shows.
+/// Only in the terminal. What a person whose version is too old sees is `update::show`'s.
 async fn show_version(mut standing: tokio::sync::watch::Receiver<Standing>) {
     let mut last = String::new();
     loop {

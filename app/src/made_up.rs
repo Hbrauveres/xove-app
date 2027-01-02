@@ -128,6 +128,7 @@ pub fn run(test: impl Future<Output = ()> + 'static) {
     slint::spawn_local(async move {
         test.await;
         said.set(true);
+        let _ = slint::quit_event_loop();
     })
     .unwrap();
     // Only for this one: it goes when the test ends.
@@ -162,6 +163,11 @@ with_the_window_alive! {
     people_are_invited_and_answered in gate::tests;
     no_door_from_outside_starts_a_share in sharing::doors;
     who_can_be_heard_is_asked_only_while_the_page_is_open in sharing::e2e_sound;
+    closing_the_window_leaves_or_stays_and_windows_says_it in tray::tests;
+    the_menu_has_what_can_be_done_now_and_does_it in tray::tests;
+    exit_ends_xove_and_asks_first_about_what_isnt_saved in tray::tests;
+    the_icon_follows_what_happens in tray::tests;
+    days_without_the_window_ask_who_it_is in tray::tests;
     both_windows_say_the_same_and_ask_the_same_desks in sharing::e2e_over;
     what_happened_is_read_while_home_shows_and_again_after_a_change in earlier::tests;
     older_ones_come_when_its_scrolled in earlier::tests;

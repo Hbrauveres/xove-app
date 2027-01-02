@@ -118,6 +118,8 @@ enum Ask {
     /// There's a new session. The answer: what the last one knew is forgotten.
     SignedIn(oneshot::Sender<()>),
     ItsMe,
+    /// The window hasn't been open for days: whoever is there says who they are first.
+    BeenAway,
     /// My profile is set up, with this name.
     SetUp(String),
     /// The banner of the one who has this code, as the API has it now.
@@ -253,6 +255,12 @@ impl Core {
         self.ask(Ask::ItsMe);
     }
 
+    /// Nobody has had the window open for days. "Is this you?" comes before anything more is heard, as when the API asks:
+    /// it can't know by itself, because it counts a Xovê that only runs as someone being here. Not while I'm in a room.
+    pub fn been_away(&self) {
+        self.ask(Ask::BeenAway);
+    }
+
     /// The API has my profile: it never comes first again.
     pub fn set_up(&self, name: String) {
         self.ask(Ask::SetUp(name));
@@ -303,7 +311,16 @@ pub fn start<S: Server>(server: S) -> (Core, impl Future<Output = ()> + Send) {
     start_with(server, chance)
 }
 
+/// The same. `away`: as after `been_away`, from the start.
+pub fn start_after<S: Server>(server: S, away: bool) -> (Core, impl Future<Output = ()> + Send) {
+    starting(server, chance, away)
+}
+
 fn start_with<S: Server>(server: S, chance: Chance) -> (Core, impl Future<Output = ()> + Send) {
+    starting(server, chance, false)
+}
+
+fn starting<S: Server>(server: S, chance: Chance, away: bool) -> (Core, impl Future<Output = ()> + Send) {
     let (tell, now) = watch::channel(Now::default());
     let (asks, asked) = mpsc::unbounded_channel();
     let (tell_chat, chat) = watch::channel(Chat::default());
@@ -352,6 +369,7 @@ fn start_with<S: Server>(server: S, chance: Chance) -> (Core, impl Future<Output
         waits: Waits::new(chance),
         session: None,
         had_none: false,
+        away,
     };
     let work = async move {
         tokio::select! {
@@ -380,6 +398,8 @@ fn random_word() -> String {
 
 /// Why following stopped.
 enum End {
+    /// It starts again, and asks who it is first.
+    Away,
     /// Also during a call, which isn't tried again over what was open.
     Slept,
     /// Nobody is interested any more.
@@ -449,6 +469,8 @@ struct Follower<S> {
     session: Option<String>,
     /// The no before this one was for having no session. One the API made for that isn't someone signed in.
     had_none: bool,
+    /// Who it is hasn't been said since the window was closed for days.
+    away: bool,
 }
 
 /// How far the room I want has come.
@@ -496,7 +518,7 @@ impl<S: Server> Follower<S> {
                 end => Some(end),
             };
             match end {
-                None | Some(End::Slept) => {}
+                None | Some(End::Slept | End::Away) => {}
                 Some(End::Dropped) => return,
                 Some(End::SignedIn(tell)) => self.start_over(tell),
                 Some(End::SignedOut) => {
@@ -615,7 +637,7 @@ impl<S: Server> Follower<S> {
         self.exits.clear();
         self.late.clear();
         (self.moved, self.seen, self.unread) = (None, 0, None);
-        (self.video, self.had_none) = (None, false);
+        (self.video, self.had_none, self.away) = (None, false, false);
         self.waits.start_over();
         self.held.clear();
         self.change(|now| *now = Now::default());
@@ -638,9 +660,12 @@ impl<S: Server> Follower<S> {
         self.had_none = false;
         // The API may have renewed it.
         self.session = self.server.session();
-        let asks_who = me.confirm;
+        let asks_who = me.confirm || self.away;
         self.change(|now| {
-            now.me = Some(me);
+            now.me = Some(Me {
+                confirm: asks_who,
+                ..me
+            });
             if asks_who {
                 (now.link, now.loaded) = (Link::Connecting, false);
             }
@@ -746,7 +771,9 @@ impl<S: Server> Follower<S> {
         }
         // The screen stays until there's something else to show.
         let server = self.server.clone();
-        Ok(self.during(server.confirm()).await??)
+        self.during(server.confirm()).await??;
+        self.away = false;
+        Ok(())
     }
 
     /// Asks the API what it hasn't answered yet. A no is an answer; anything else is asked again later.
@@ -1314,6 +1341,10 @@ impl<S: Server> Follower<S> {
                 self.slept();
                 Err(End::Slept)
             }
+            Some(Ask::BeenAway) if self.now.wants.is_none() && !self.away => {
+                self.away = true;
+                Err(End::Away)
+            }
             Some(ask) => {
                 self.keep(ask);
                 Ok(())
@@ -1423,7 +1454,7 @@ impl<S: Server> Follower<S> {
                 }
             }
             // For a wait that's already over, or a question already answered.
-            Ask::TryNow(_) | Ask::ItsMe => {}
+            Ask::TryNow(_) | Ask::ItsMe | Ask::BeenAway => {}
             Ask::Settled(tell) => drop(tell.send(())),
             Ask::SessionEnded | Ask::SignedIn(_) | Ask::SignOut | Ask::Slept => {
                 unreachable!("they end the following")
@@ -3651,6 +3682,52 @@ pub(crate) mod tests {
         pass(0).await;
         assert_eq!(core.now().borrow().opening(), Opening::Done);
         assert_eq!(api.asked(""), ["me", "confirm", "me", "confirm", "events"]);
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn with_the_window_closed_for_days_it_asks_who_it_is_by_itself() {
+        let api = MadeUp::new();
+        let line = api.will_connect();
+        let (core, _work) = following(&api);
+        picture(&line, 1, "null");
+        pass(0).await;
+        assert_eq!(core.now().borrow().opening(), Opening::Done);
+        core.been_away();
+        pass(500).await;
+        assert_eq!(core.now().borrow().opening(), Opening::WhoIsIt);
+        assert_eq!(api.asked("events").len(), 1, "nothing is followed meanwhile");
+        // Said twice, it's asked once. A sleep doesn't answer it.
+        core.been_away();
+        core.slept();
+        pass(0).await;
+        assert_eq!(core.now().borrow().opening(), Opening::WhoIsIt);
+        let line = api.will_connect();
+        core.its_me();
+        pass(0).await;
+        picture(&line, 1, "null");
+        pass(0).await;
+        assert_eq!(core.now().borrow().opening(), Opening::Done);
+        assert_eq!(api.asked("confirm").len(), 1);
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn who_it_is_is_asked_before_the_first_connection_and_never_in_a_room() {
+        let api = MadeUp::new();
+        let (core, work) = starting(api.clone(), || 0.0, true);
+        let _work = tokio::spawn(work);
+        pass(0).await;
+        assert_eq!(core.now().borrow().opening(), Opening::WhoIsIt);
+        assert!(api.asked("events").is_empty());
+
+        let api = MadeUp::new();
+        let line = api.will_connect();
+        let (core, _work) = following(&api);
+        picture(&line, 1, "null");
+        pass(0).await;
+        core.enter(SOFA.into());
+        core.been_away();
+        pass(0).await;
+        assert_eq!(core.now().borrow().opening(), Opening::Done);
     }
 
     #[tokio::test(start_paused = true)]

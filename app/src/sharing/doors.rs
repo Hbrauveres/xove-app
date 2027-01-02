@@ -174,6 +174,10 @@ pub fn no_door_from_outside_starts_a_share() {
         comes.set(comes.get() + 1);
         false
     });
+    // And so does the menu of its icon in the tray.
+    let icon = crate::tray::tests::MadeUpIcon::default();
+    let (_standing, stands) = watch::channel(xove_core::version::Standing::default());
+    let tray = crate::tray::connect(&window, &core, &controls, stands, icon.ways(None)).unwrap();
     // Nothing of this PC is ever looked at here.
     Sharing::get(&window).on_opened(|| panic!("the picker opened by itself"));
     let name = format!("doors {}", std::process::id());
@@ -219,15 +223,19 @@ pub fn no_door_from_outside_starts_a_share() {
         let voice = Voice::get(&window);
         let (its_share, its_camera) = (Sharing::get(&over), MyCamera::get(&over));
         let its_voice = Voice::get(&over);
+        let menu = tray.menu();
+        let menus_voice = Voice::get(&menu);
         let its_off = || {
             its_share.get_stand() == SharingStand::None
                 && its_camera.get_stand() == SharingStand::None
                 && its_voice.get_mic() == MicStand::Off
+                && menus_voice.get_mic() == MicStand::Off
         };
         // The room's video is there and gone, as after each cut, and the button can be pressed.
         let began = Instant::now();
         until("the API said it all again", || {
             lend.send_replace(None);
+            icon.is_pressed_in_every_way();
             sharing.set_can(true);
             assert!(sharing.get_stand() == SharingStand::None);
             assert!(filming.get_stand() == SharingStand::None);

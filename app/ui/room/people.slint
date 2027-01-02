@@ -339,6 +339,7 @@ component PersonRow inherits Rectangle {
 component Me inherits Rectangle {
     in property <bool> folded;
     in property <bool> dim;
+    callback my-settings();
     callback sign-out();
     private property <float> part: App.part;
     private property <length> out: root.folded ? 0px : Space.snug * root.part;
@@ -365,6 +366,7 @@ component Me inherits Rectangle {
             person-initials: Watching.me.initials;
             person-code: Watching.me.tag;
             person-picture: Watching.me.picture;
+            settings => { root.my-settings(); }
             sign-out => { root.sign-out(); }
         }
     }
@@ -469,6 +471,7 @@ export component PeopleColumn inherits Rectangle {
     in property <bool> may-invite;
     callback chosen(id: string);
     callback manage-invites();
+    callback my-settings();
     callback sign-out();
     private property <float> part: App.part;
     private property <bool> folded: Watching.folded;
@@ -649,7 +652,7 @@ export component PeopleColumn inherits Rectangle {
                     // I'm one of them. Live, I'm among those who are.
                     if root.folded && root.among: Rectangle {
                         height: RoomSizes.person-folded * root.part;
-                        Me { y: (parent.height - self.height) / 2; width: 100%; folded: true; sign-out => { root.sign-out(); } }
+                        Me { y: (parent.height - self.height) / 2; width: 100%; folded: true; my-settings => { root.my-settings(); } sign-out => { root.sign-out(); } }
                     }
                     if root.folded && root.may-invite: HorizontalLayout {
                         alignment: center;
@@ -666,7 +669,7 @@ export component PeopleColumn inherits Rectangle {
             padding-top: Space.normal * root.part;
             // The ring of who speaks is out of the face, and still has room.
             spacing: (Space.wide + RoomSizes.speaks-out) * root.part;
-            Me { dim: root.snoops; sign-out => { root.sign-out(); } }
+            Me { dim: root.snoops; my-settings => { root.my-settings(); } sign-out => { root.sign-out(); } }
             // My controls.
             if Watching.looks: WayIn { }
             if !Watching.looks: HorizontalLayout {
@@ -694,7 +697,7 @@ export component PeopleColumn inherits Rectangle {
             spacing: (Watching.looks ? Space.wide : Sizes.rail-gap) * root.part;
             if Watching.looks: VerticalLayout {
                 padding-bottom: RoomSizes.speaks-out * root.part;
-                Me { folded: true; dim: root.snoops; sign-out => { root.sign-out(); } }
+                Me { folded: true; dim: root.snoops; my-settings => { root.my-settings(); } sign-out => { root.sign-out(); } }
             }
             if Watching.looks: HorizontalLayout {
                 alignment: center;

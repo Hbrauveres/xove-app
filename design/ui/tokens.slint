@@ -162,6 +162,12 @@ export global Colours {
     out property <color> veil-line: #ffffff14;
     // Under words in a list that open something, pointed at.
     out property <color> veil-pointed: #ffffff14;
+    // The menu of the icon in Windows' tray. It stands over other programs, so its edge and its lines are lighter.
+    out property <color> tray-edge: #3a3a40;
+    out property <color> tray-line: #34343a;
+    out property <color> tray-icon: #c3c1c8;
+    out property <color> tray-words: #a3a1a9;
+    out property <Shades> tray-shades: { rest: transparent, pointed: #2e2e34, pressed: #17171a };
     // An app whose sound stays here: only its edge, and its words.
     out property <Shades> app-off-shades: { rest: transparent, pointed: #1e1e22, pressed: #17171a };
     out property <color> app-off-line: #26262b;
@@ -262,6 +268,10 @@ export global Type {
     out property <TextStyle> field-strong: { family: root.body, size: 13.5px, weight: 600 };
     // What a row of a menu or of a list of choices says.
     out property <TextStyle> menu: { family: root.body, size: 14px, weight: 600 };
+    // The menu in the tray, beside Windows' own: what it's about, its line, and a row.
+    out property <TextStyle> tray-title: { family: root.body, size: 15.5px, weight: 600 };
+    out property <TextStyle> tray-line: { family: root.body, size: 13.5px, weight: 500 };
+    out property <TextStyle> tray-row: { family: root.body, size: 15.5px, weight: 500 };
     out property <TextStyle> number: { family: root.mono, size: 13px, weight: 500 };
     out property <TextStyle> control: { family: root.body, size: 13.5px, weight: 600 };
     out property <TextStyle> toast: { family: root.body, size: 14px, weight: 500 };
@@ -698,6 +708,24 @@ export global Sizes {
     out property <length> menu-line: 9px;
     out property <length> menu-person: 48px;
     out property <length> menu-value: 20px;
+    // The menu in the tray. It's what Windows' menus are there: as big at every size of Xovê's window.
+    out property <length> tray-menu: 268px;
+    out property <length> tray-pad: 6px;
+    out property <length> tray-row: 40px;
+    out property <length> tray-row-corner: 9px;
+    out property <length> tray-row-side: 12px;
+    out property <length> tray-icon: 18px;
+    out property <length> tray-line: 13px;
+    out property <length> tray-line-side: 10px;
+    out property <length> tray-head-top: 8px;
+    out property <length> tray-head-foot: 10px;
+    out property <length> tray-tile: 36px;
+    out property <length> tray-sign: 26px;
+    out property <length> tray-title-tall: 20px;
+    out property <length> tray-line-tall: 18px;
+    // Around it, for its shadow, and how far it comes up.
+    out property <length> tray-around: 32px;
+    out property <length> tray-rises: 8px;
     // The arrow of a row that opens another menu.
     out property <length> menu-opens: 12px;
     out property <length> dialog: 460px;
@@ -864,6 +892,8 @@ export global Sizes {
     out property <length> settings-side: 18px;
     out property <length> settings-column: 640px;
     out property <length> settings-control: 300px;
+    // The same where the line under a name is a whole sentence.
+    out property <length> settings-words: 340px;
     out property <length> settings-row: 64px;
     out property <length> member-row: 56px;
     // What someone wrote to join: how wide it gets with its arrow, what's lit past its words, and its arrow. Whole, it

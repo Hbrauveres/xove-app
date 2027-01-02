@@ -11,6 +11,8 @@ pub mod e2e_over;
 mod e2e_people;
 #[cfg(test)]
 pub mod e2e_sound;
+#[cfg(test)]
+pub mod made_up;
 mod pictures;
 mod sharer;
 mod sounds;
@@ -21,7 +23,7 @@ pub use sharer::Joined;
 pub use sounds::Hears;
 
 use crate::{
-    AppWindow, OverWindow, ShareHow, Shareable, Sharing, SharingStand,
+    AppWindow, OverWindow, ShareHow, Shareable, Sharing, SharingStand, TrayMenu,
     frame::Frame,
     log::{self, Log},
     place,
@@ -30,7 +32,7 @@ use crate::{
 };
 use pictures::{Look, Seen};
 use serde::{Deserialize, Serialize};
-use sharer::{Ask, Say, Sharer, Stand};
+use sharer::{Ask, CLOSED, Say, Sharer, Stand};
 use slint::{
     ComponentHandle, Global, Image, Model, ModelRc, Timer, TimerMode, VecModel, Weak,
     winit_030::WinitWindowAccessor,
@@ -58,6 +60,7 @@ use xove_core::{
     room::{Code, Kind},
     sharing::{Choice, Mode, Offer, Quality},
     sound::{OFFERED, Sound},
+    tray::Sends,
     voice::Sending,
 };
 use xove_design::ToastLine;
@@ -126,25 +129,46 @@ pub struct Controls {
     joined: watch::Receiver<Option<Joined>>,
 }
 
+/// From the tray's menu. It only ever ends one.
+pub fn stops_sharing(window: &AppWindow) {
+    Sharing::get(window).invoke_stop();
+}
+
 impl Controls {
-    /// My screen or my camera is on its way to others, or there.
+    /// My microphone is in the tray's menu too. What's pressed there is a press as in Xovê's window, for the room that menu
+    /// shows, and goes through the same gate.
+    pub fn are_in_the_menu(&self, menu: &TrayMenu) {
+        self.voice.are_also_in(menu);
+    }
+
+    /// Says what goes out of this PC, each time it changes. One that's only starting counts.
+    pub fn follow_what_goes_out(&self, tell: impl Fn(Sends) + Clone + 'static) {
+        let sends = Rc::new(Cell::new(Sends::default()));
+        let change = move |how: &dyn Fn(&mut Sends)| {
+            let mut now = sends.get();
+            how(&mut now);
+            if sends.replace(now) != now {
+                tell(now);
+            }
+        };
+        let says = change.clone();
+        follow(self.shares.clone(), move |stand| {
+            says(&|sends| sends.screen = *stand != Stand::Not);
+        });
+        let says = change.clone();
+        follow(self.films.clone(), move |stand| {
+            says(&|sends| sends.camera = *stand != Stand::Not);
+        });
+        follow(self.voice.stands(), move |stand| {
+            change(&|sends| sends.microphone = *stand != voice::Stand::Off);
+        });
+    }
+
+    /// Others see my screen or my camera, or are about to.
     pub fn is_sharing(&self) -> watch::Receiver<bool> {
         let (tell, sharing) = watch::channel(false);
-        let (mut films, mut shares) = (self.films.clone(), self.shares.clone());
-        slint::spawn_local(async move {
-            loop {
-                let now = *films.borrow_and_update() != Stand::Not || *shares.borrow_and_update() != Stand::Not;
-                tell.send_if_modified(|sharing| std::mem::replace(sharing, now) != now);
-                let changed = tokio::select! {
-                    changed = films.changed() => changed,
-                    changed = shares.changed() => changed,
-                };
-                if changed.is_err() {
-                    return;
-                }
-            }
-        })
-        .expect("the window's thread is this one");
+        let tell = Rc::new(tell);
+        self.follow_what_goes_out(move |sends| _ = tell.send_replace(sends.screen || sends.camera));
         sharing
     }
 
@@ -370,6 +394,12 @@ async fn say_all(
             say = said.recv() => match say {
                 Some(Say::Note(words)) => toasts.note(words),
                 Some(Say::Bad(words)) => toasts.bad(words),
+                Some(Say::Gone) => {
+                    toasts.note(CLOSED);
+                    if let Some(window) = window.upgrade() {
+                        window.invoke_share_lost_its_window();
+                    }
+                }
                 Some(Say::Ended(room)) => {
                     ended = Some(Box::pin(says_it_ended(news.clone(), window.clone(), room)));
                 }

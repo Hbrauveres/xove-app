@@ -1,6 +1,6 @@
 use crate::{
     AppWindow, AskRow, Gate, GateStep, Hinting, InviteRow, Invites, Member, NewRoom, RailRoom, RoomPicture,
-    RoomSettings, Scene, SettingsPage, Sharing, Showing, Squares, Toasts, codes, gate, invites,
+    RoomSettings, Scene, SettingsPage, Sharing, Showing, Squares, ThisComputer, Toasts, codes, gate, invites,
     made_up::{self, Answer, pause, until},
     pictures::Pictures,
     room_settings,
@@ -618,6 +618,46 @@ fn closing_the_window_asks_only_when_something_isnt_saved() {
     settle();
     xove.press("Close");
     assert!(closed.get());
+}
+
+#[test]
+fn xoves_own_settings_are_a_page_and_what_is_chosen_there_counts_at_once() {
+    let xove = Xove::new(vec![mine("Sofa", Role::Owner)]);
+    let mine = ThisComputer::get(&xove.window);
+    // Windows says what it really has, each time the page opens.
+    let (looks, looked) = counts();
+    mine.on_look(looked);
+    let chosen = Rc::new(std::cell::RefCell::new(Vec::new()));
+    let (starts, stays) = (chosen.clone(), chosen.clone());
+    mine.on_start_with_windows(move |on| starts.borrow_mut().push(("starts", on)));
+    mine.on_close_to_tray(move |on| stays.borrow_mut().push(("stays", on)));
+    xove.press("Settings");
+    settle();
+    assert_eq!((xove.page(), looks.get()), (SettingsPage::Computer, 1));
+    xove.press("Start with Windows");
+    xove.press("Close to tray");
+    assert_eq!(*chosen.borrow(), [("starts", true), ("stays", false)]);
+    let stays = all(&xove.window, "Close to tray").next().unwrap();
+    assert_eq!(
+        stays.accessible_description().unwrap(),
+        "Closing the window exits Xovê and ends any active share."
+    );
+    assert!(!xove.there("Save"));
+    // It's no room's, so nothing that happens to one closes it.
+    xove.news(|now| now.rooms.clear());
+    assert_eq!(xove.page(), SettingsPage::Computer);
+    xove.press("Home");
+    settle();
+    assert_eq!(xove.page(), SettingsPage::None);
+    // From a room with something not saved it asks, as any other way out does.
+    xove.news(|now| now.rooms = vec![self::mine("Sofa", Role::Owner)]);
+    xove.general("Sofa");
+    RoomSettings::get(&xove.window).set_name("Couch".into());
+    settle();
+    xove.press("Settings");
+    settle();
+    assert_eq!(xove.page(), SettingsPage::General);
+    assert!(xove.there(LOST));
 }
 
 #[test]

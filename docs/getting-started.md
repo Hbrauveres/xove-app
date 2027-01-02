@@ -19,9 +19,9 @@ cd xove-app
 ./run
 ```
 
-`run` copies the source to `%LOCALAPPDATA%\xove-app-build` on Windows and builds it there, because Windows is slow on WSL's disk. The first build downloads LiveKit's video library and takes several minutes; later ones take seconds. What `./run` opens is built with fast libraries (the `look` profile in `Cargo.toml`), or what moves would stutter; the tests and checks use the usual build, so the first time each takes its own few minutes. Close the window before running it again: Windows can't replace a program that's open, and a second Xovê for the same API only brings the first one to the front.
+`run` copies the source to `%LOCALAPPDATA%\xove-app-build` on Windows and builds it there, because Windows is slow on WSL's disk. The first build downloads LiveKit's video library and takes several minutes; later ones take seconds. What `./run` opens is built with fast libraries (the `look` profile in `Cargo.toml`), or what moves would stutter; the tests and checks use the usual build, so the first time each takes its own few minutes. Exit Xovê from its icon in the tray before running it again, as its × only hides it: Windows can't replace a program that's open, and a second Xovê for the same API only brings the first one to the front.
 
-The window opens where it was closed. That's remembered in `%LOCALAPPDATA%\Xove\<the API's name>\window.json`; delete it to open as the first time. What the cog at the top sets is in `settings.json` beside it, and the multi-view chosen in each room in `multi-view.json`. **F11** fills the screen, and F11 or Escape goes back.
+The window opens where it was closed. That's remembered in `%LOCALAPPDATA%\Xove\<the API's name>\window.json`; delete it to open as the first time. What the cog at the top sets is in `settings.json` beside it, the multi-view chosen in each room in `multi-view.json`, and what "This computer" sets in `tray.json`. **F11** fills the screen, and F11 or Escape goes back.
 
 It says "Connection lost", and tries again by itself. The terminal prints the same lines as they change. Next, give it something to reach.
 
@@ -141,6 +141,8 @@ export XOVE_VIDEOS='C:\Users\you\Videos\xove' WSLENV=XOVE_PICTURES:XOVE_VIDEOS
 ```
 
 The states that begin with `voice`, my controls and who speaks, need no videos.
+
+The icon in the tray and its menu have theirs too, and nothing of them is put in the tray: `./run test -p xove-design pictures_of_the_tray_icon -- --ignored` and `./run test -p xove pictures_of_the_menu -- --ignored`.
 
 The states that begin with `away-`, `goes-`, `exits-` and `over-` have the small picture over other programs. Its window isn't shown then: what it would draw is laid over the room's picture.
 
