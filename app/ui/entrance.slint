@@ -90,7 +90,8 @@ export component Entrance inherits Column {
         : root.step == Step.ask ? Place.ask : root.step == Step.pending ? Place.pending
         : root.theirs(root.step) ? Place.profile : Place.stopped;
     // Its corners move only while Xovê itself works. In the browser it's the person who does.
-    mood: root.step == Step.opening || root.step == Step.finishing ? MarkMood.working : root.step == Step.stopped ? root.stop.mood : MarkMood.calm;
+    mood: root.step == Step.opening || root.step == Step.finishing ? MarkMood.working : root.step == Step.stopped ? root.stop.mood
+        : root.step == Step.crashed || root.step == Step.update-failed ? MarkMood.out : MarkMood.calm;
     banner-of: root.step == Step.banner ? BannerEditor.shown : root.person.banner;
     says-so: root.says-something(root.shown);
     stays-so: root.says-something(root.step);

@@ -22,7 +22,7 @@ export global Waits {
     in property <int> percent;
     in property <bool> full;
     in property <string> line;
-    in property <duration> line-stays: 1s;
+    in property <duration> line-stays;
 
     in-out property <MarkSays> says;
     // Xovê Stage's logo has no red.
@@ -156,7 +156,7 @@ export component WaitBar inherits VerticalLayout {
         }
         Timer {
             interval: Waits.line-stays;
-            running: !parent.leaves;
+            running: !parent.leaves && Waits.line-stays > 0ms;
             triggered => {
                 parent.leaves = true;
                 parent.way = 2;
