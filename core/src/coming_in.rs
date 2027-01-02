@@ -291,4 +291,25 @@ mod tests {
     fn a_word_from_a_newer_api_is_no_error() {
         assert_eq!(serde_json::from_str::<State>("\"LOST\"").unwrap(), State::Unknown);
     }
+
+    #[tokio::test]
+    async fn whoever_is_banned_hears_which_room_it_is_and_why() {
+        const BANNED: &str = r#"{"detail":"You're banned from this room.",
+            "banned":{"room":{"name":"Sofa","picture":"/p"},"reason":"Ads"}}"#;
+        let (api, _) = api(vec![
+            ("403 Forbidden", BANNED),
+            ("403 Forbidden", r#"{"detail":"No."}"#),
+        ])
+        .await;
+        let Err(Problem::Banned(from)) = api.what_opens("K7Q2PX9M").await else {
+            panic!("it opened");
+        };
+        assert_eq!(
+            (from.room.name.as_str(), from.why.reason.as_deref()),
+            ("Sofa", Some("Ads"))
+        );
+        assert!(!format!("{from:?}").contains("Ads"), "never in a log");
+        let other = api.what_opens("K7Q2PX9M").await;
+        assert_eq!(other, Err(Problem::Refused("No.".into())));
+    }
 }

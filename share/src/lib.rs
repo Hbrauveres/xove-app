@@ -209,6 +209,17 @@ impl Share {
         }
     }
 
+    /// Nothing of it is recorded any more. It's no way to record: that's `hear`'s, with a press.
+    pub fn silence(&self) {
+        *lock(&self.hearing) = None;
+    }
+
+    /// Someone who looks after the room turned its sound off at the video server.
+    pub fn is_silenced(&self, room: &Room) -> bool {
+        let sent = room.local_participant().track_publications();
+        !self.is_camera() && sent.values().any(|one| one.name() == SOUND && one.is_muted())
+    }
+
     /// Makes the room as it is here: with the sound while it's recorded, and without it when it isn't or can't be.
     pub async fn publish_sound(&self, room: &Room) -> Result<()> {
         // The sound that's in the room is my screen's.

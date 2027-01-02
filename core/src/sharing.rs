@@ -528,13 +528,17 @@ pub enum NotShown {
     Full(String),
     /// It has no seat of mine, as after it restarts: that comes first.
     NoSeat(String),
+    /// Whoever looks after the room stopped this very one. It's over, and the person may share again.
+    Stopped(String),
     Other(Problem),
 }
 
 impl From<NotShown> for Problem {
     fn from(why: NotShown) -> Self {
         match why {
-            NotShown::Full(words) | NotShown::NoSeat(words) => Self::Refused(words),
+            NotShown::Full(words) | NotShown::NoSeat(words) | NotShown::Stopped(words) => {
+                Self::Refused(words)
+            }
             NotShown::Other(problem) => problem,
         }
     }
@@ -779,10 +783,10 @@ impl Api {
         match answer.map_err(NotShown::Other)? {
             Ok(no) if no.status() == StatusCode::CONFLICT => {
                 let No { detail, reason } = read(no).await.map_err(NotShown::Other)?;
-                Err(if reason.as_deref() == Some("full") {
-                    NotShown::Full(detail)
-                } else {
-                    NotShown::NoSeat(detail)
+                Err(match reason.as_deref() {
+                    Some("full") => NotShown::Full(detail),
+                    Some("stopped") => NotShown::Stopped(detail),
+                    _ => NotShown::NoSeat(detail),
                 })
             }
             answer => answered(answer).await.map(drop).map_err(NotShown::Other),
@@ -1210,14 +1214,16 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn the_two_noes_to_a_share_are_told_apart() {
+    async fn the_noes_to_a_share_are_told_apart() {
         let from = Connection {
             participant: "PA_1".into(),
             track: "TR_1".into(),
         };
         let full = r#"{"detail":"The room already has 6 streams.","reason":"full"}"#;
+        let stopped = r#"{"detail":"Someone stopped this stream.","reason":"stopped"}"#;
         let (api, _) = api(vec![
             ("409 Conflict", full),
+            ("409 Conflict", stopped),
             ("409 Conflict", r#"{"detail":"Enter the room first."}"#),
             ("502 Bad Gateway", ""),
             ("404 Not Found", r#"{"detail":"No room"}"#),
@@ -1225,6 +1231,7 @@ mod tests {
         .await;
         for why in [
             NotShown::Full("The room already has 6 streams.".into()),
+            NotShown::Stopped("Someone stopped this stream.".into()),
             NotShown::NoSeat("Enter the room first.".into()),
             NotShown::Other(Problem::NotReached),
             NotShown::Other(Problem::Refused("No room".into())),

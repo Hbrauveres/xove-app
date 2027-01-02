@@ -825,6 +825,7 @@ pub mod tests {
             asks: 0,
             voice: Default::default(),
             time_out: None,
+            admin: false,
         }
     }
 

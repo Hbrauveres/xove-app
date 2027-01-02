@@ -135,6 +135,9 @@ pub struct MyRoom {
     /// I'm timed out in it. Nobody else's is here.
     #[serde(default, rename = "timeOut")]
     pub time_out: Option<TimeOut>,
+    /// I'm one of those who look after Xovê: here I may stop streams and disconnect people, whatever my role.
+    #[serde(default)]
+    pub admin: bool,
 }
 
 impl MyRoom {

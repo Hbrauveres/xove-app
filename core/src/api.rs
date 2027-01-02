@@ -4,6 +4,7 @@ use crate::{
     chat::{self, Receipt, Words},
     cookies::Cookies,
     live::{Done, Mark, Server},
+    moderation::BannedFrom,
     now::{Me, Seat},
     room::Code,
     sign_in::Door,
@@ -50,6 +51,8 @@ pub enum Problem {
     TooMany(Option<Duration>),
     /// The API said no; its words, safe to show.
     Refused(String),
+    /// I'm banned from the room this was about. Not printable either.
+    Banned(Box<BannedFrom>),
     /// No answer, or one that isn't the API's.
     NotReached,
 }
@@ -403,11 +406,15 @@ async fn seat(done: Done<Response>) -> Result<Done<Seat>, Problem> {
     })
 }
 
+pub const BANNED: &str = "You're banned from this room.";
+
 /// The answer when it's a yes; otherwise what went wrong.
 pub(crate) async fn answered(answer: reqwest::Result<Response>) -> Result<Response, Problem> {
     #[derive(Deserialize)]
     struct Said {
         detail: String,
+        #[serde(default)]
+        banned: Option<Box<BannedFrom>>,
     }
     let answer = answer.map_err(|_| Problem::NotReached)?;
     let status = answer.status();
@@ -415,10 +422,13 @@ pub(crate) async fn answered(answer: reqwest::Result<Response>) -> Result<Respon
         _ if status.is_success() => Ok(answer),
         StatusCode::UNAUTHORIZED => Err(Problem::SignedOut),
         StatusCode::TOO_MANY_REQUESTS => Err(Problem::TooMany(how_long(&answer))),
-        _ if status.is_client_error() => Err(Problem::Refused(match answer.json::<Said>().await {
-            Ok(said) => said.detail,
-            Err(_) => NOT_SAID.into(),
-        })),
+        _ if status.is_client_error() => Err(match answer.json::<Said>().await {
+            Ok(Said {
+                banned: Some(from), ..
+            }) => Problem::Banned(from),
+            Ok(said) => Problem::Refused(said.detail),
+            Err(_) => Problem::Refused(NOT_SAID.into()),
+        }),
         _ => Err(Problem::NotReached),
     }
 }

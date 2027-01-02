@@ -1071,11 +1071,14 @@ fn a_persons_menu_has_only_what_i_may_do_and_follows_it_while_open() {
     room.show(&now("BIA screen", &["BIA", "GIL"]));
     pass(300);
     let asks = crate::Moderates::get(&room.window);
-    let may = Rc::new(std::cell::Cell::new([false; 4]));
+    let may = Rc::new(std::cell::Cell::new([false; 7]));
     let told = may.clone();
     asks.on_may(move |_, _| {
-        let [time_out, ends, disconnect, ban] = told.get();
+        let [mic, sound, stops, time_out, ends, disconnect, ban] = told.get();
         crate::MayDo {
+            mic,
+            sound,
+            stop: if stops { 2 } else { 0 },
             time_out,
             ends,
             disconnect,
@@ -1101,7 +1104,18 @@ fn a_persons_menu_has_only_what_i_may_do_and_follows_it_while_open() {
         let mut all = ElementHandle::find_by_accessible_label(&room.window, name);
         all.next().is_some()
     };
-    let rows = || ["Time out", "End time-out", "Disconnect", "Ban"].map(says);
+    let rows = || {
+        [
+            "Turn off mic",
+            "Mute stream",
+            "Stop both streams",
+            "Time out",
+            "End time-out",
+            "Disconnect",
+            "Ban",
+        ]
+        .map(says)
+    };
     let now_i_may = |all| {
         may.set(all);
         asks.set_turn(asks.get_turn() + 1);
@@ -1109,13 +1123,13 @@ fn a_persons_menu_has_only_what_i_may_do_and_follows_it_while_open() {
         assert_eq!(rows(), all);
     };
     open();
-    assert!(says("View profile") && rows() == [false; 4]);
+    assert!(says("View profile") && rows() == [false; 7]);
     for all in [
-        [true, false, true, true],
-        [false, true, true, true],
-        [true, false, false, true],
-        [false; 4],
-        [true, false, true, true],
+        [true, true, true, true, false, true, true],
+        [false, false, true, false, true, true, true],
+        [true, false, false, true, false, false, true],
+        [false; 7],
+        [false, true, true, true, false, true, true],
     ] {
         now_i_may(all);
         assert!(PersonAt::get(&room.window).get_is_open());

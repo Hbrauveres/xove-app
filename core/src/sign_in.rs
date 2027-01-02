@@ -245,7 +245,9 @@ impl<D: Door> Work<D> {
             Err(Problem::NotReached) => self.fail(Failed::NotReached),
             Err(Problem::TooMany(wait)) => self.fail(Failed::TooManyTries(wait)),
             // The code was used, too old, or for another secret.
-            Err(Problem::Refused(_) | Problem::SignedOut) => self.failed_in_a_tab(Failed::NotCompleted),
+            Err(Problem::Refused(_) | Problem::Banned(_) | Problem::SignedOut) => {
+                self.failed_in_a_tab(Failed::NotCompleted)
+            }
         }
     }
 

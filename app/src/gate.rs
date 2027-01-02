@@ -18,9 +18,9 @@ use tokio::{
 use xove_core::{
     api::{Api, Problem},
     coming_in::{Door, InvitedTo, Opens},
-    event::Tell,
+    event::{Silenced, Tell},
     live::Core,
-    moderation::{self, Banned},
+    moderation::{self, Banned, BannedFrom},
     now::{Link, Now, Opening},
     rooms::{Role, letters},
     rules,
@@ -166,6 +166,15 @@ impl Way {
         if !last() {
             return;
         }
+        if let Err(Problem::Banned(from)) = answer {
+            self.gate(|_, gate| gate.set_looking(false));
+            let same = self.clone();
+            return self
+                .banned(&code, &from, || {
+                    last() && same.gate(|_, gate| gate.get_written() == code) == Some(true)
+                })
+                .await;
+        }
         self.gate(|window, gate| {
             // What's written can change meanwhile: then it's asked again.
             gate.set_looking(false);
@@ -207,6 +216,9 @@ impl Way {
             .await;
         if !last() {
             return;
+        }
+        if let Err(Problem::Banned(from)) = answer {
+            return self.banned(&sent.code, &from, last).await;
         }
         self.gate(|window, gate| match answer {
             Ok((opens, picture)) => {
@@ -278,6 +290,12 @@ impl Way {
         }
         // I may be somewhere else by now, and stay there.
         let here = self.still(&code, GateStep::Invite);
+        if let (Err(Problem::Banned(from)), true) = (&answer, here) {
+            let still = self.clone();
+            return self
+                .banned(&code, from, || still.still(&code, GateStep::Invite))
+                .await;
+        }
         self.gate(|window, gate| match answer {
             // The card stays busy until the room is in the list, which opens it.
             Ok((room, _)) if here => rooms::open_once_listed(window, &room),
@@ -308,6 +326,12 @@ impl Way {
             return;
         }
         let here = self.still(&code, GateStep::Door);
+        if let (Err(Problem::Banned(from)), true) = (&answer, here) {
+            let still = self.clone();
+            return self
+                .banned(&code, from, || still.still(&code, GateStep::Door))
+                .await;
+        }
         self.gate(|window, gate| match answer {
             Ok(door) if here => at_the_door(window, &door),
             Ok(_) => {}
@@ -325,6 +349,10 @@ impl Way {
         if self.whose.get() != whose || !self.still(&code, step) {
             return;
         }
+        if let Err(Problem::Banned(from)) = &answer {
+            let still = self.clone();
+            return self.banned(&code, from, || still.still(&code, step)).await;
+        }
         self.gate(|window, gate| match answer {
             Ok(door) => at_the_door(window, &door),
             // The no itself is already said.
@@ -333,6 +361,31 @@ impl Way {
             }
             Err(_) => {}
         });
+    }
+
+    /// Its card instead of what was asked for, once its picture has come.
+    async fn banned(&self, code: &str, from: &BannedFrom, still: impl Fn() -> bool) {
+        let path = from.room.picture.clone();
+        let picture = match path {
+            Some(path) => {
+                self.ask(async move |api| Ok(read_picture(&api, &path).await))
+                    .await
+            }
+            None => Ok(None),
+        };
+        if still() {
+            let picture = picture.ok().flatten().map(Image::from_rgba8_premultiplied);
+            self.gate(|window, _| {
+                window.invoke_close_code();
+                show_banned(
+                    window,
+                    code,
+                    &from.room.name,
+                    picture.unwrap_or_default(),
+                    &from.why,
+                );
+            });
+        }
     }
 
     fn can_enter(&self, name: &str) {
@@ -387,8 +440,15 @@ impl Way {
                 }
             }
             Tell::Disconnected { by_admin, .. } => {
-                let who = if *by_admin { "A Xovê admin" } else { "A moderator" };
-                self.toasts.note(format!("{who} disconnected you"));
+                self.toasts.note(format!("{} disconnected you", who(*by_admin)));
+            }
+            Tell::Silenced { what, by_admin } => {
+                let did = match what {
+                    Silenced::Microphone => "turned off your microphone",
+                    Silenced::Sound => "muted your stream",
+                    Silenced::Stream(_) => "stopped your stream",
+                };
+                self.toasts.note(format!("{} {did}", who(*by_admin)));
             }
             Tell::TimedOut { room, until } => {
                 let when = moderation::until(*until, Timestamp::now(), clock::ahead());
@@ -477,6 +537,11 @@ impl Way {
     }
 }
 
+/// Who did something to me. Never by name.
+fn who(admin: bool) -> &'static str {
+    if admin { "A Xovê admin" } else { "A moderator" }
+}
+
 /// What a code opens, and the picture of its room.
 /// `invite`: it may be an invite's.
 async fn seen(api: Api, code: &str, invite: bool) -> Result<(Opens, Option<Picture>), Problem> {
@@ -490,12 +555,17 @@ async fn seen(api: Api, code: &str, invite: bool) -> Result<(Opens, Option<Pictu
         Opens::Door(door) => &door.picture,
     };
     // One that can't be read is no reason to stay out.
-    let bytes = match path {
-        Some(path) => api.picture(path).await.ok(),
+    let picture = match path {
+        Some(path) => read_picture(&api, path).await,
         None => None,
     };
-    let made = tokio::task::spawn_blocking(move || decoded(&bytes?, Some(FACE[0])));
-    Ok((opens, made.await.ok().flatten()))
+    Ok((opens, picture))
+}
+
+async fn read_picture(api: &Api, path: &str) -> Option<Picture> {
+    let bytes = api.picture(path).await.ok()?;
+    let made = tokio::task::spawn_blocking(move || decoded(&bytes, Some(FACE[0])));
+    made.await.ok().flatten()
 }
 
 /// The card of a room I was banned from, in the place of its page or before anything else. `picture` is already read.
@@ -1242,6 +1312,7 @@ pub mod tests {
     /// Run by `made_up`, with the window alive.
     pub fn what_was_done_to_me_is_said_where_i_am() {
         use crate::room::tests::now as room_of;
+        use xove_core::room::Kind;
         let xove = Xove::new(vec![room("SOFA0000"), room("GAMES000")], |_| Answer::no(404));
         let test = async move {
             let window = &xove.window;
@@ -1282,7 +1353,21 @@ pub mod tests {
                 by_admin,
             };
             let (owner, moderator, member) = (Role::Owner, Role::Moderator, Role::Member);
+            let ended = |what, by_admin| Tell::Silenced { what, by_admin };
             for (what, says) in [
+                (
+                    ended(Silenced::Microphone, false),
+                    "A moderator turned off your microphone",
+                ),
+                (ended(Silenced::Sound, false), "A moderator muted your stream"),
+                (
+                    ended(Silenced::Stream(Kind::Screen), false),
+                    "A moderator stopped your stream",
+                ),
+                (
+                    ended(Silenced::Stream(Kind::Camera), true),
+                    "A Xovê admin stopped your stream",
+                ),
                 (out(false), "A moderator disconnected you"),
                 (out(true), "A Xovê admin disconnected you"),
                 (role(member, moderator), "You are now a moderator of Movies"),

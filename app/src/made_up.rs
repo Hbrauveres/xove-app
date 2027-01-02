@@ -214,6 +214,9 @@ with_the_window_alive! {
     a_time_out_and_a_ban_say_what_was_chosen in moderate::tests;
     a_refusal_is_said_and_all_of_it_is_read_again in moderate::tests;
     a_dialog_i_may_no_longer_use_closes in moderate::tests;
+    what_they_send_is_ended_from_their_menu_when_there_is_any in moderate::tests;
+    one_of_xoves_admins_only_stops_and_disconnects in moderate::tests;
+    several_are_only_those_who_show_as_chosen in moderate::tests;
     the_page_ends_what_my_role_allows in moderate::tests;
     what_was_done_to_me_is_said_where_i_am in gate::tests;
 }

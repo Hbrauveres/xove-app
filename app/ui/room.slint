@@ -14,6 +14,7 @@ import { Pip } from "pip.slint";
 import { Trouble } from "room/controls.slint";
 import { ChatBubble, ChatPanel } from "room/chat.slint";
 import { Chat } from "room/chat-state.slint";
+import { Several } from "room/several.slint";
 import { App, Colours, Entry, Fades, FadesIn, Icons, Keyboard, Motion, OnStage, Pressed, RailRoom, Scene, Sizes, Space, Squares, Type, Words } from "@design";
 
 export component RoomPage inherits Rectangle {
@@ -60,18 +61,29 @@ export component RoomPage inherits Rectangle {
         }
     }
     changed any => { root.was-filled = false; }
-    private property <Entry> invite: { id: "invite", text: @tr("Invite people"), icon: Icons.invite };
-    private property <Entry> open-settings: { id: "settings", text: @tr("Room settings"), icon: Icons.settings, note: root.asks > 0 ? @tr("{} waiting", root.asks) : "" };
-    private property <Entry> star: { id: "favorite", text: root.favorite ? @tr("Remove from favorites") : @tr("Add to favorites"), icon: root.favorite ? Icons.star-solid : Icons.star, line: root.may-invite };
-    private property <Entry> out-of-it: { id: "leave", text: @tr("Remove from my rooms"), icon: Icons.leave, bad: true, line: true };
-    private property <[Entry]> entries: root.may-settings ? [root.invite, root.open-settings, root.star]
-        : root.may-invite ? [root.invite, root.open-settings, root.star, root.out-of-it]
-        : [root.star, root.out-of-it];
+    // Of the room I'm in, which this may not be.
+    private property <bool> is-mine: !Watching.looks;
+    private property <bool> brings: root.may-invite || root.may-settings;
+    private property <bool> stops: root.is-mine && Several.may-stop;
+    private property <bool> disconnects: root.is-mine && Several.may-disconnect;
+    private property <bool> moderates: root.stops || root.disconnects;
+    private property <[Entry]> entries: [
+        { id: "invite", text: @tr("Invite people"), icon: Icons.invite, gone: !root.brings },
+        { id: "settings", text: @tr("Room settings"), icon: Icons.settings, note: root.asks > 0 ? @tr("{} waiting", root.asks) : "", gone: !root.brings },
+        { id: "stop", text: @tr("Stop streams"), icon: Icons.stop, gone: !root.stops, line: root.moderates && root.brings, title: root.moderates ? @tr("Moderation") : "" },
+        { id: "disconnect", text: @tr("Disconnect people"), icon: Icons.sign-out, gone: !root.disconnects },
+        { id: "favorite", text: root.favorite ? @tr("Remove from favorites") : @tr("Add to favorites"), icon: root.favorite ? Icons.star-solid : Icons.star, line: root.brings || root.moderates },
+        { id: "leave", text: @tr("Remove from my rooms"), icon: Icons.leave, bad: true, line: !root.may-settings, gone: root.may-settings },
+    ];
     function choose(id: string) {
         if id == "invite" {
             invites.open();
         } else if id == "settings" {
             root.settings();
+        } else if id == "stop" {
+            Several.ask(true);
+        } else if id == "disconnect" {
+            Several.ask(false);
         } else if id == "favorite" {
             root.mark(!root.favorite);
         } else if id == "leave" {

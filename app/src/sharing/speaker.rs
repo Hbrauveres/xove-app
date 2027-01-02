@@ -81,6 +81,8 @@ pub trait Way: Send + Sync + 'static {
     /// Whether it lets me speak. It takes my voice away, too, when I no longer may.
     fn lets_me(&self, room: &Self::Room) -> bool;
     fn receives(&self, room: &Self::Room) -> bool;
+    /// Someone who looks after the room turned it off at the video server.
+    fn is_muted(&self, room: &Self::Room) -> bool;
 }
 
 pub struct ThisPc;
@@ -131,6 +133,15 @@ impl Way for ThisPc {
         room.connection_state() == ConnectionState::Connected
             && sent.values().any(|one| one.source() == TrackSource::Microphone)
     }
+
+    fn is_muted(&self, room: &Room) -> bool {
+        // Xovê itself never mutes it: off is closed.
+        let sent = room.local_participant().track_publications();
+        let mut mine = sent
+            .values()
+            .filter(|one| one.source() == TrackSource::Microphone);
+        mine.any(|one| one.is_muted())
+    }
 }
 
 pub struct Speaker<W: Way> {
@@ -152,6 +163,8 @@ struct Live<W: Way> {
     tie: Tie<Speaks>,
     /// Who could speak when it was last looked at.
     voices: Voices,
+    /// How often mine had been turned off by someone else when it was last turned on.
+    offs: u32,
     open: Option<Open<W>>,
     again: Option<Instant>,
 }
@@ -225,6 +238,7 @@ impl<W: Way> Speaker<W> {
             // It's on already: with another microphone, perhaps.
             if press.holds(&self.news.borrow().stay) {
                 live.tie.is_now(press);
+                live.offs = self.news.borrow().silenced.microphone;
             }
             return self.follow_the_microphone(live).await;
         }
@@ -232,6 +246,7 @@ impl<W: Way> Speaker<W> {
         let live = Live {
             tie: Tie::new(press),
             voices: Voices::of(&self.news.borrow()),
+            offs: self.news.borrow().silenced.microphone,
             open: None,
             again: None,
         };
@@ -365,6 +380,14 @@ impl<W: Way> Speaker<W> {
         let over = live.tie.ends(&self.news.borrow());
         if let Some(over) = over {
             return self.end(live, over).await;
+        }
+        // It's closed here too: only its person opens it again.
+        let muted = live
+            .open
+            .as_ref()
+            .is_some_and(|open| self.way.is_muted(&open.room));
+        if muted || self.news.borrow().silenced.microphone != live.offs {
+            return self.stop(Some(live), "someone who looks after the room").await;
         }
         let voices = Voices::of(&self.news.borrow());
         if !self.may_speak() {

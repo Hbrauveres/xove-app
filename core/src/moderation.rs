@@ -2,12 +2,12 @@
 //! last word. What someone gives as a reason is only for its person and for those who look after the room: it's never logged.
 use crate::{
     api::{Api, PATIENCE, Problem, answered, read},
-    room::{Code, known},
+    room::{Code, Kind, known},
     rooms::Role,
 };
 use jiff::{SignedDuration, Timestamp, civil::DateTime, tz::TimeZone};
 use reqwest::Method;
-use serde::Deserialize;
+use serde::{Deserialize, Serialize};
 use serde_json::json;
 use std::fmt;
 
@@ -44,6 +44,41 @@ impl fmt::Debug for Banned {
     fn fmt(&self, f: &mut fmt::Formatter) -> fmt::Result {
         f.write_str("banned")
     }
+}
+
+/// The same, from a way into it: also which room it is.
+#[derive(Clone, PartialEq, Eq, Deserialize)]
+pub struct BannedFrom {
+    pub room: Named,
+    #[serde(flatten)]
+    pub why: Banned,
+}
+
+#[derive(Clone, PartialEq, Eq, Deserialize)]
+pub struct Named {
+    pub name: String,
+    pub picture: Option<String>,
+}
+
+impl fmt::Debug for BannedFrom {
+    fn fmt(&self, f: &mut fmt::Formatter) -> fmt::Result {
+        self.why.fmt(f)
+    }
+}
+
+/// A stream to stop: one of them, or all of that person's.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize)]
+pub struct Stops {
+    pub code: Code,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub kind: Option<Kind>,
+}
+
+/// What came of several at once. Who had just left, or had just stopped, is in neither.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct Several {
+    pub done: Vec<Code>,
+    pub refused: Vec<Code>,
 }
 
 /// Who did it.
@@ -245,6 +280,55 @@ impl Api {
         self.change(Method::DELETE, &path, |call| call).await.map(drop)
     }
 
+    async fn several(&self, path: &str, body: &serde_json::Value) -> Result<Several, Problem> {
+        #[derive(Deserialize)]
+        struct One {
+            code: Code,
+        }
+        #[derive(Deserialize)]
+        struct Answer {
+            #[serde(default)]
+            stopped: Vec<One>,
+            #[serde(default)]
+            disconnected: Vec<Code>,
+            #[serde(default)]
+            refused: Vec<Code>,
+        }
+        let Answer {
+            stopped,
+            disconnected,
+            refused,
+        } = read(self.change(Method::POST, path, |call| call.json(body)).await?).await?;
+        let stopped = stopped.into_iter().map(|one| one.code);
+        Ok(Several {
+            done: stopped.chain(disconnected).collect(),
+            refused,
+        })
+    }
+
+    /// For everyone. Its person may turn it on again.
+    pub async fn microphone_off(&self, room: &str, person: &str) -> Result<(), Problem> {
+        let path = format!("/api/rooms/{room}/members/{person}/microphone/off");
+        self.change(Method::POST, &path, |call| call).await.map(drop)
+    }
+
+    /// The sound of their screen, in the same way.
+    pub async fn mute_stream(&self, room: &str, person: &str) -> Result<(), Problem> {
+        let path = format!("/api/rooms/{room}/members/{person}/streams/screen/mute");
+        self.change(Method::POST, &path, |call| call).await.map(drop)
+    }
+
+    /// Each is checked alone: those I may not stop are refused, and the rest stops. `done` has one code for each stream.
+    pub async fn stop_streams(&self, room: &str, streams: &[Stops]) -> Result<Several, Problem> {
+        let path = format!("/api/rooms/{room}/streams/stop");
+        self.several(&path, &json!({ "streams": streams })).await
+    }
+
+    pub async fn disconnect_all(&self, room: &str, people: &[Code]) -> Result<Several, Problem> {
+        let path = format!("/api/rooms/{room}/disconnect");
+        self.several(&path, &json!({ "codes": people })).await
+    }
+
     /// `messages`: what they wrote that the chat still has goes too.
     pub async fn ban(
         &self,
@@ -407,6 +491,52 @@ mod tests {
         ];
         assert_eq!(asked.len(), expected.len());
         for (asked, [call, body]) in asked.iter().zip(expected) {
+            assert!(
+                asked.starts_with(call) && asked.contains(body),
+                "{call}{body} in {asked}"
+            );
+        }
+    }
+
+    #[tokio::test]
+    async fn of_several_it_says_who_was_done_and_who_wasnt() {
+        let (api, asked) = api(vec![
+            ("204 No Content", ""),
+            ("204 No Content", ""),
+            (
+                "200 OK",
+                r#"{"stopped":[{"code":"BIA","kind":"screen"},{"code":"BIA","kind":"camera"}],"refused":["LEO"]}"#,
+            ),
+            ("200 OK", r#"{"disconnected":["BIA"],"refused":[]}"#),
+        ])
+        .await;
+        api.microphone_off("SOFA", "BIA").await.unwrap();
+        api.mute_stream("SOFA", "BIA").await.unwrap();
+        let stops = [
+            Stops {
+                code: "BIA".into(),
+                kind: None,
+            },
+            Stops {
+                code: "LEO".into(),
+                kind: Some(Kind::Camera),
+            },
+        ];
+        let several = api.stop_streams("SOFA", &stops).await.unwrap();
+        assert_eq!(several.done, ["BIA", "BIA"]);
+        assert_eq!(several.refused, ["LEO"]);
+        let several = api.disconnect_all("SOFA", &["BIA".into(), "GIL".into()]).await;
+        assert_eq!(several.unwrap().done, ["BIA"]);
+        let asked = asked.await.unwrap();
+        for (asked, [call, body]) in asked.iter().zip([
+            ["post /api/rooms/sofa/members/bia/microphone/off ", ""],
+            ["post /api/rooms/sofa/members/bia/streams/screen/mute ", ""],
+            [
+                "post /api/rooms/sofa/streams/stop ",
+                r#"{"streams":[{"code":"bia"},{"code":"leo","kind":"camera"}]}"#,
+            ],
+            ["post /api/rooms/sofa/disconnect ", r#"{"codes":["bia","gil"]}"#],
+        ]) {
             assert!(
                 asked.starts_with(call) && asked.contains(body),
                 "{call}{body} in {asked}"

@@ -32,9 +32,10 @@ export { TrayAbout, TrayMenu } from "tray.slint";
 export { Notifications, ThisComputer }
 export { Chat, ChatReaction, ChatRow, EmojiCell, EmojiPart } from "room/chat-state.slint";
 import { ChatDelete } from "room/chat.slint";
+import { OneOf, Several, SeveralDialog } from "room/several.slint";
 import { MayDo, Moderated, ModerateAsks, ModerateDialogs, Moderates } from "room/moderate.slint";
 import { Sanctioned, Sanctions } from "bans.slint";
-export { MayDo, Moderated, ModerateAsks, Moderates, Sanctioned, Sanctions }
+export { OneOf, Several, MayDo, Moderated, ModerateAsks, Moderates, Sanctioned, Sanctions }
 export { MyCamera }
 export { RoomBarAt }
 export { ShareHow, Shareable, Sharing, SharingStand, SoundApp, SoundApps }
@@ -282,6 +283,7 @@ export component AppWindow inherits Window {
         // Whatever is asked is about where I was.
         about-rooms.close-all();
         moderating.close-all();
+        several.close();
         if root.next-gate != GateStep.none {
             // A link brings its card at any time, and nothing stays over it.
             if !NewRoom.busy {
@@ -744,6 +746,7 @@ export component AppWindow inherits Window {
     no-picture := Image { visible: false; }
     ChatDelete { x: 0; y: 0; width: 100%; height: 100%; }
     moderating := ModerateDialogs { x: 0; y: 0; width: 100%; height: 100%; room: root.mine.name; }
+    several := SeveralDialog { x: 0; y: 0; width: 100%; height: 100%; }
     about-rooms := RoomDialogs {
         x: 0;
         y: 0;

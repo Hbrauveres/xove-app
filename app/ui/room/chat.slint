@@ -680,24 +680,28 @@ export component ChatPanel inherits Rectangle {
     Rectangle {
         x: root.width - self.width - RoomSizes.chat-side * root.part;
         y: root.of-top - root.absolute-position.y - RoomSizes.chat-clear * root.part;
-        width: RoomSizes.chat-menu * root.part;
+        // As wide as any other when I look after them: its rows say more.
+        width: (menu.may.ban ? Sizes.menu : RoomSizes.chat-menu) * root.part;
         height: root.of-tall + RoomSizes.chat-clear * root.part;
         menu := PopMenu {
             width: 100%;
             height: 100%;
             name: @tr("Message");
             opens-at: OpensAt.above;
-            wide: RoomSizes.chat-menu * root.part;
+            wide: self.width;
             // Who wrote it, and what I may do about them. It may change while this is open.
-            private property <MayDo> may: Moderates.may(root.of.code, Moderates.turn);
-            private property <Entry> copy: { id: "copy", text: @tr("Copy text"), icon: Icons.copy };
-            private property <Entry> delete: { id: "delete", text: @tr("Delete"), icon: Icons.trash, bad: true, line: true };
-            private property <Entry> time-out: self.may.ends ? { id: "end-time-out", text: @tr("End time-out"), icon: Icons.clock, line: true, title: root.of.name } : { id: "time-out", text: @tr("Time out"), icon: Icons.clock, line: true, title: root.of.name };
-            private property <Entry> disconnect: { id: "disconnect", text: @tr("Disconnect"), icon: Icons.sign-out };
-            private property <Entry> ban: { id: "ban", text: @tr("Ban"), icon: Icons.block, bad: true };
-            entries: !self.may.ban ? (root.of.may-delete ? [self.copy, self.delete] : [self.copy])
-                : root.of.may-delete ? (self.may.disconnect ? [self.copy, self.delete, self.time-out, self.disconnect, self.ban] : [self.copy, self.delete, self.time-out, self.ban])
-                : self.may.disconnect ? [self.copy, self.time-out, self.disconnect, self.ban] : [self.copy, self.time-out, self.ban];
+            in property <MayDo> may: Moderates.may(root.of.code, Moderates.turn);
+            private property <bool> moderates: self.may.mic || self.may.sound || self.may.stop > 0 || self.may.time-out || self.may.ends || self.may.disconnect || self.may.ban;
+            entries: [
+                { id: "copy", text: @tr("Copy text"), icon: Icons.copy },
+                { id: "delete", text: @tr("Delete"), icon: Icons.trash, bad: true, line: root.of.may-delete, gone: !root.of.may-delete },
+                { id: "mic", text: @tr("Turn off mic"), icon: Icons.mic-off, note: @tr("Everyone"), gone: !self.may.mic, line: self.moderates, title: self.moderates ? root.of.name : "" },
+                { id: "sound", text: @tr("Mute stream"), icon: Icons.sound-muted, note: @tr("Everyone"), gone: !self.may.sound },
+                { id: "stop", text: self.may.stop > 1 ? @tr("Stop both streams") : @tr("Stop stream"), icon: Icons.stop, gone: self.may.stop == 0 },
+                { id: self.may.ends ? "end-time-out" : "time-out", text: self.may.ends ? @tr("End time-out") : @tr("Time out"), icon: Icons.clock, gone: !self.may.ends && !self.may.time-out },
+                { id: "disconnect", text: @tr("Disconnect"), icon: Icons.sign-out, gone: !self.may.disconnect },
+                { id: "ban", text: @tr("Ban"), icon: Icons.block, bad: true, gone: !self.may.ban },
+            ];
             chosen(id) => {
                 if id == "copy" {
                     copying.select-all();
@@ -707,7 +711,7 @@ export component ChatPanel inherits Rectangle {
                     Chat.deletes = root.of.id;
                     Chat.asks-to-delete += 1;
                 } else {
-                    Moderates.do(id, { code: root.of.code, name: root.of.name, initials: root.of.initials, picture: root.of.face });
+                    Moderates.do(id, { code: root.of.code, name: root.of.name, initials: root.of.initials, picture: root.of.face }, root.of.code);
                 }
             }
         }

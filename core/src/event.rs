@@ -52,6 +52,14 @@ pub enum Event {
         room: Code,
         time_out: Option<TimeOut>,
     },
+    /// Whoever looks after the room ended something of what I send in it. I may turn it on again.
+    Silenced {
+        room: Code,
+        what: Silenced,
+        by_admin: bool,
+    },
+    /// Who is banned from a room I look after, or timed out in it, changed.
+    Bans,
     /// Who is in one of my rooms for good, or their roles, changed.
     Members,
     /// Someone stopped being live in one of my rooms: there's more that happened earlier.
@@ -63,6 +71,15 @@ pub enum Event {
     Access(Access),
     /// Something was written in the room, got reactions or was deleted. It's told once, and never again.
     Chat(News),
+}
+
+/// What someone who looks after a room can end of what I send. Nothing of it is ever turned on for me.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Silenced {
+    Microphone,
+    /// What my screen sounds like. Its picture goes on.
+    Sound,
+    Stream(Kind),
 }
 
 /// What's said once, and is nowhere else.
@@ -89,6 +106,8 @@ pub enum Tell {
     },
     /// Someone put me out of the room I was in. I may come back.
     Disconnected { room: Code, by_admin: bool },
+    /// Someone ended this of mine, in the room I'm in.
+    Silenced { what: Silenced, by_admin: bool },
     /// I can't write, speak or share there until then.
     TimedOut { room: Code, until: Timestamp },
     /// Someone made me something else there.
@@ -141,6 +160,17 @@ pub fn read(name: &str, data: &str) -> Result<Option<Event>, Unreadable> {
     struct Ended {
         code: Code,
         kind: Kind,
+        /// Only to me, when it was mine and someone stopped it.
+        #[serde(default, rename = "byModerator")]
+        by_moderator: bool,
+        #[serde(default, rename = "byAdmin")]
+        by_admin: bool,
+    }
+    #[derive(Deserialize)]
+    struct Quiet {
+        room: Code,
+        #[serde(default, rename = "byAdmin")]
+        by_admin: bool,
     }
     #[derive(Deserialize)]
     struct Renamed {
@@ -251,6 +281,18 @@ pub fn read(name: &str, data: &str) -> Result<Option<Event>, Unreadable> {
                 }),
             }));
         }
+        "microphone.off" | "stream.muted" => {
+            return Ok(json(data).map(|quiet: Quiet| Event::Silenced {
+                room: quiet.room,
+                what: if name == "stream.muted" {
+                    Silenced::Sound
+                } else {
+                    Silenced::Microphone
+                },
+                by_admin: quiet.by_admin,
+            }));
+        }
+        "bans.updated" => return Ok(Some(Event::Bans)),
         "members.changed" => return Ok(Some(Event::Members)),
         "earlier.changed" => return Ok(Some(Event::Earlier)),
         "profile.changed" => return Ok(Some(Event::Profile)),
@@ -289,10 +331,22 @@ pub fn read(name: &str, data: &str) -> Result<Option<Event>, Unreadable> {
         "person.typing" => return Ok(json(data).map(|types| Event::Chat(News::Types(types)))),
         "access.updated" => return Ok(json(data).map(|s: Status| Event::Access(s.status))),
         "stream.updated" => json(data).map(Change::Stream),
-        "stream.ended" => json(data).map(|e: Ended| Change::StreamEnded {
-            code: e.code,
-            kind: e.kind,
-        }),
+        "stream.ended" => match json(data) {
+            // The same comes again, as everyone hears it.
+            Some(Ended {
+                kind,
+                by_moderator,
+                by_admin,
+                ..
+            }) if by_moderator || by_admin => {
+                return Ok(json(data).map(|of: Of<Code>| Event::Silenced {
+                    room: of.room,
+                    what: Silenced::Stream(kind),
+                    by_admin,
+                }));
+            }
+            ended => ended.map(|Ended { code, kind, .. }| Change::StreamEnded { code, kind }),
+        },
         "seats.updated" => json(data).map(Change::Seats),
         "watch.updated" => json(data).map(Change::Watches),
         "watch.cleared" => json(data).map(|w: Who| Change::WatchesNothing(w.code)),
@@ -382,6 +436,56 @@ mod tests {
         assert_eq!(room.streams[0].settings.quality, "1080p");
         assert_eq!(room.name_of("ANA"), Some("Ana"));
         assert_eq!(room.watching[0].sharer_code, "BIA");
+    }
+
+    #[test]
+    fn what_i_send_is_ended_only_in_the_room_im_in() {
+        let mut now = picture(&before());
+        now.wants = Some("SOFA".into());
+        now.follow_stay();
+        let stopped = json!({ "room": "SOFA", "code": "ANA", "kind": "camera", "byModerator": true });
+        let by_admin = json!({ "room": "SOFA", "code": "ANA", "kind": "screen", "byAdmin": true });
+        for (name, data, what, admin) in [
+            (
+                "microphone.off",
+                json!({ "room": "SOFA" }),
+                Silenced::Microphone,
+                false,
+            ),
+            (
+                "stream.muted",
+                json!({ "room": "SOFA", "kind": "screen" }),
+                Silenced::Sound,
+                false,
+            ),
+            ("stream.ended", stopped, Silenced::Stream(Kind::Camera), false),
+            ("stream.ended", by_admin, Silenced::Stream(Kind::Screen), true),
+        ] {
+            let after = told(now.clone(), name, &data);
+            assert_ne!(after.silenced, now.silenced, "{name}");
+            let (_, said) = after.told.last().unwrap();
+            assert_eq!(
+                *said,
+                Tell::Silenced {
+                    what,
+                    by_admin: admin
+                }
+            );
+            assert_eq!(after.room, now.room, "everyone's own news say it");
+            assert_eq!(after.stay, now.stay, "the rest goes on");
+            // With another Xovê of mine in there, nothing of this one's ends.
+            let other = Now {
+                wants: None,
+                ..now.clone()
+            };
+            assert_eq!(told(other.clone(), name, &data), other, "{name}");
+        }
+        let ended = json!({ "room": "SOFA", "code": "BIA", "kind": "screen" });
+        let after = told(now.clone(), "stream.ended", &ended);
+        assert_eq!((after.silenced, after.told.len()), (now.silenced, now.told.len()));
+        assert!(after.room.unwrap().streams.is_empty());
+        let bans = told(now.clone(), "bans.updated", &json!({ "room": "SOFA" }));
+        assert_ne!(bans.bans_news, now.bans_news);
     }
 
     #[test]

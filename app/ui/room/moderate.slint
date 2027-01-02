@@ -4,7 +4,17 @@ import { HowLong, Reason } from "how-long.slint";
 import { RoomSizes } from "watching.slint";
 
 // What I may do about one of them, and makes sense now.
-export struct MayDo { time-out: bool, ends: bool, disconnect: bool, ban: bool }
+export struct MayDo {
+    // Their microphone is on, and their screen has its sound: for everyone they can only be turned off.
+    mic: bool,
+    sound: bool,
+    // How many streams of theirs there are to stop.
+    stop: int,
+    time-out: bool,
+    ends: bool,
+    disconnect: bool,
+    ban: bool,
+}
 
 // Who it's about.
 export struct Moderated { code: string, name: string, initials: string, picture: image }
@@ -25,6 +35,10 @@ export global Moderates {
     in property <string> my-reason;
 
     // At once: each can be undone by its person, or by me.
+    callback microphone-off(code: string);
+    callback mute-stream(code: string);
+    // `of`: the one stream it's asked from, or anything else for all of theirs.
+    callback stop-streams(code: string, of: string);
     callback disconnect(code: string);
     callback end-time-out(code: string);
 
@@ -59,8 +73,14 @@ export global Moderates {
         self.asked += 1;
     }
     // What a row of a menu is for.
-    public function do(id: string, who: Moderated) {
-        if id == "time-out" {
+    public function do(id: string, who: Moderated, of: string) {
+        if id == "mic" {
+            self.microphone-off(who.code);
+        } else if id == "sound" {
+            self.mute-stream(who.code);
+        } else if id == "stop" {
+            self.stop-streams(who.code, of);
+        } else if id == "time-out" {
             self.ask(ModerateAsks.time-out, who);
         } else if id == "ban" {
             self.ask(ModerateAsks.ban, who);
