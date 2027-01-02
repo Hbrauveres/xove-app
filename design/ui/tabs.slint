@@ -29,7 +29,8 @@ export component Tabs inherits Rectangle {
     in property <bool> off;
     // The one that was asked for. Whoever owns `chosen` changes it.
     callback asks(index: int);
-    private property <float> part: Scene.part;
+    // For one that isn't in the first screens.
+    in property <float> part: Scene.part;
     private property <length> mark-x;
     private property <length> mark-width;
     private property <bool> placed;

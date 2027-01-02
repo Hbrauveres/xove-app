@@ -14,9 +14,11 @@ export component LockButton inherits Rectangle {
     in property <bool> on;
     in property <bool> off;
     in property <length> size: Sizes.lock;
+    // For one that isn't in the first screens, as for the row and the dot.
+    in property <float> part: Scene.part;
     out property <bool> in-use: press.pointed || press.has-focus;
     callback clicked();
-    width: root.size * Scene.part;
+    width: root.size * root.part;
     height: self.width;
     border-radius: self.width / 2;
     forward-focus: press;
@@ -33,7 +35,7 @@ export component LockButton inherits Rectangle {
     }
     Icon {
         shape: root.on ? Icons.lock : Icons.unlock;
-        size: root.size * Sizes.lock-icon * Scene.part;
+        size: root.size * Sizes.lock-icon * root.part;
         color: root.on ? Colours.ink : press.pointed ? Colours.text : Colours.text-mid;
         transform-scale: press.scale;
     }
@@ -58,7 +60,7 @@ export component ColourRow inherits Rectangle {
     callback asks-strength(strength: float);
     callback keep-colour();
     callback keep-strength();
-    private property <float> part: Scene.part;
+    in property <float> part: Scene.part;
 
     height: Sizes.colour-row * root.part;
     border-radius: Sizes.column-corner * root.part;
@@ -111,6 +113,7 @@ export component ColourRow inherits Rectangle {
         VerticalLayout {
             alignment: center;
             LockButton {
+                part: root.part;
                 name: @tr("Keep colour {}", root.number);
                 on: root.keeps-colour;
                 off: root.off;
@@ -120,7 +123,7 @@ export component ColourRow inherits Rectangle {
         VerticalLayout {
             alignment: center;
             Slider {
-                part: Scene.part;
+                part: root.part;
                 name: @tr("Colour {}'s strength", root.number);
                 value: root.strength;
                 most: 100;
@@ -133,6 +136,7 @@ export component ColourRow inherits Rectangle {
         VerticalLayout {
             alignment: center;
             LockButton {
+                part: root.part;
                 name: @tr("Keep colour {}'s strength", root.number);
                 on: root.keeps-strength;
                 off: root.off;
@@ -153,7 +157,7 @@ export component ColourDot inherits Rectangle {
     in property <bool> off;
     callback moved(x: float, y: float);
     callback keep();
-    private property <float> part: Scene.part;
+    in property <float> part: Scene.part;
     // How much light its colour gives, from 0 to 1.
     private property <float> light: 0.2126 * Math.pow(root.colour.red / 255, 2.2) + 0.7152 * Math.pow(root.colour.green / 255, 2.2)
         + 0.0722 * Math.pow(root.colour.blue / 255, 2.2);
@@ -243,6 +247,7 @@ export component ColourDot inherits Rectangle {
         x: root.middle-x - self.width / 2 + self.out-by * Sizes.dot-lock-away * root.part;
         y: root.middle-y - self.height / 2 - self.out-by * Sizes.dot-lock-away * root.part;
         size: Sizes.dot-lock;
+        part: root.part;
         opacity: self.out-by;
         visible: self.out-by > 0;
         name: @tr("Keep colour {}'s place", root.number);

@@ -133,10 +133,12 @@ export component RecentPicture inherits Rectangle {
     in property <bool> off;
     in property <bool> adds;
     in property <bool> strip;
+    // For one that isn't in the first screens.
+    in property <float> part: Scene.part;
     callback clicked();
-    width: (root.strip ? Sizes.column-strip : Sizes.column-recent) * Scene.part;
-    height: (root.strip ? Sizes.column-strip-tall : Sizes.column-recent) * Scene.part;
-    border-radius: root.strip ? Sizes.column-strip-corner * Scene.part : self.width / 2;
+    width: (root.strip ? Sizes.column-strip : Sizes.column-recent) * root.part;
+    height: (root.strip ? Sizes.column-strip-tall : Sizes.column-recent) * root.part;
+    border-radius: root.strip ? Sizes.column-strip-corner * root.part : self.width / 2;
     opacity: root.off ? Sizes.off : 1;
     animate opacity { duration: Motion.touch; }
     accessible-role: button;
@@ -179,7 +181,7 @@ export component RecentPicture inherits Rectangle {
         stroke-width: Sizes.line;
         commands: "M47.50 24.00A23.5 23.5 0 0 1 46.94 29.12 M45.71 32.99A23.5 23.5 0 0 1 43.23 37.51 M40.62 40.62A23.5 23.5 0 0 1 36.60 43.84 M32.99 45.71A23.5 23.5 0 0 1 28.05 47.15 M24.00 47.50A23.5 23.5 0 0 1 18.88 46.94 M15.01 45.71A23.5 23.5 0 0 1 10.49 43.23 M7.38 40.62A23.5 23.5 0 0 1 4.16 36.60 M2.29 32.99A23.5 23.5 0 0 1 0.85 28.05 M0.50 24.00A23.5 23.5 0 0 1 1.06 18.88 M2.29 15.01A23.5 23.5 0 0 1 4.77 10.49 M7.38 7.38A23.5 23.5 0 0 1 11.40 4.16 M15.01 2.29A23.5 23.5 0 0 1 19.95 0.85 M24.00 0.50A23.5 23.5 0 0 1 29.12 1.06 M32.99 2.29A23.5 23.5 0 0 1 37.51 4.77 M40.62 7.38A23.5 23.5 0 0 1 43.84 11.40 M45.71 15.01A23.5 23.5 0 0 1 47.15 19.95";
     }
-    if root.adds: Icon { shape: Icons.plus; size: Sizes.icon-large * Scene.part; color: Colours.text-mid; }
+    if root.adds: Icon { shape: Icons.plus; size: Sizes.icon-large * root.part; color: Colours.text-mid; }
     // The others are pictures, and show what they are.
     Hint { name: root.adds ? root.name : ""; near: press.near; pressed: press.pressed; }
     press := Press {
