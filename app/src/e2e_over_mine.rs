@@ -292,7 +292,10 @@ fn the_menu_has_exactly_what_the_box_has_no_room_for() {
         if across < 400.0 {
             Sharing::get(&over.window).set_stand(SharingStand::Live);
             settle();
-            assert_eq!(rows(&over)[1..3], ["Change source", "Stop sharing"]);
+            assert_eq!(
+                rows(&over)[1..4],
+                ["Change source", "Home preview", "Stop sharing"]
+            );
         }
     });
 }

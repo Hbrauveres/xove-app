@@ -1,0 +1,396 @@
+// What only Xovê's admins see: every room, how many are in each, and what's done to a whole one. Never who is in it.
+import { NotRead } from "invites.slint";
+import { Page, SideFrame } from "room-settings.slint";
+import { HowLong, Reason } from "room/how-long.slint";
+import { RoomSizes } from "room/watching.slint";
+import { App, ButtonKind, Choice, Colours, Dialog, Entry, Face, Field, Floating, Hint, IconButton, Icons, ListRow, ListRows, Loading, LongName, Motion, Pill, PopMenu, Press, RoomTile, Sizes, Space, Type, Words, WrappedWords } from "@design";
+
+export struct AnyRoom {
+    code: string,
+    name: string,
+    letters: string,
+    picture: image,
+    owner: string,
+    owner-initials: string,
+    owner-picture: image,
+    people: int,
+    streams: int,
+    // What it's kept from, or nothing, and until when.
+    restriction: string,
+    until: string,
+    // Which of the three that is, whether it ends by itself, and why.
+    kind: int,
+    ends: bool,
+    reason: string,
+    created: string,
+    // Who would get it. Nobody, when no one else is in it.
+    next: string,
+    next-code: string,
+    next-initials: string,
+    next-picture: image,
+    leaves: bool,
+}
+
+export enum AdminAsks { stop, disconnect, restrict, transfer, delete }
+
+export global Admin {
+    in property <[AnyRoom]> rooms;
+    // They were read once.
+    in property <bool> known;
+    in property <string> failed;
+    in property <bool> reading;
+    callback read();
+
+    // What's asked first, and about which room.
+    in-out property <AnyRoom> room;
+    in-out property <AdminAsks> what;
+    in-out property <int> asked;
+    // One of its dialogs is open.
+    in-out property <bool> asks;
+    // Goes up when it's done, or I may no longer.
+    in property <int> closes;
+    in-out property <bool> busy;
+    // The room something is being done to with nothing to ask.
+    in property <string> busy-with;
+    // Of a restriction: what from, which of the times that are ready, and the one that's written.
+    in-out property <int> kind;
+    in-out property <int> ready: 1;
+    in-out property <int> many: 3;
+    in-out property <int> unit: 2;
+    in-out property <string> reason;
+    // Goes up each minute, as the end of what's chosen moves on.
+    in property <int> turn;
+    // "Until January 8 at 21:13". Nothing for one that's lifted by hand, or when it can't last that long.
+    pure callback ends(ready: int, many: int, unit: int, turn: int) -> string;
+    pure callback reason-wrong(reason: string) -> string;
+    pure callback is-empty(reason: string) -> bool;
+    // A room of mine that I'm doing something to from here: what its people hear of it isn't said to me again.
+    in-out property <string> by-me;
+    callback confirm();
+    callback lift(code: string);
+
+    public function ask(what: AdminAsks, room: AnyRoom) {
+        self.what = what;
+        self.room = room;
+        self.busy = false;
+        self.kind = max(0, room.kind);
+        self.ready = room.restriction != "" && !room.ends ? 3 : 1;
+        self.many = 3;
+        self.unit = 2;
+        self.reason = room.reason;
+        self.asked += 1;
+    }
+    // What a row of the menu is for.
+    public function do(id: string, room: AnyRoom) {
+        if id == "stop" {
+            self.ask(AdminAsks.stop, room);
+        } else if id == "disconnect" {
+            self.ask(AdminAsks.disconnect, room);
+        } else if id == "restrict" {
+            self.ask(AdminAsks.restrict, room);
+        } else if id == "transfer" {
+            self.ask(AdminAsks.transfer, room);
+        } else if id == "delete" {
+            self.ask(AdminAsks.delete, room);
+        } else if id == "lift" {
+            self.lift(room.code);
+        }
+    }
+}
+
+component Head inherits Words {
+    style: Type.sized(Type.small, App.part);
+    color: Colours.text-muted;
+    horizontal-alignment: left;
+}
+
+component Cell inherits Words {
+    style: Type.sized(Type.field, App.part);
+    horizontal-alignment: left;
+}
+
+component RoomsTable inherits VerticalLayout {
+    private property <length> gap: Sizes.settings-side * App.part;
+    private property <length> shared: max(0px, root.width - 6 * root.gap - (Sizes.any-room-people + Sizes.any-room-streams + Sizes.any-room-created + Sizes.icon-button) * App.part);
+    private property <length> named: root.shared * Sizes.any-room-name;
+    private property <length> restricted: root.named;
+    private property <length> owned: root.shared - root.named - root.restricted;
+    alignment: start;
+    HorizontalLayout {
+        height: Sizes.any-room-head * App.part;
+        spacing: root.gap;
+        Head { width: root.named; text: @tr("Room"); }
+        Head { width: root.owned; text: @tr("Owner"); }
+        Head { width: Sizes.any-room-people * App.part; text: @tr("People"); }
+        Head { width: Sizes.any-room-streams * App.part; text: @tr("Streams"); }
+        Head { width: root.restricted; text: @tr("Restriction"); }
+        Head { width: Sizes.any-room-created * App.part; text: @tr("Created"); }
+        Rectangle { width: Sizes.icon-button * App.part; }
+    }
+    Rectangle { height: Sizes.line; background: Colours.line; }
+    list := ListRows {
+        many: Admin.rooms.length;
+        tall: Sizes.member-row * App.part + Sizes.line;
+        for one[index] in Admin.rooms: ListRow {
+            index: index;
+            tall: list.tall;
+            leaves: one.leaves;
+            accessible-role: groupbox;
+            accessible-label: one.name;
+            accessible-description: @tr("Owner: {}. People: {}. Streams: {}.", one.owner, one.people, one.streams)
+                + (one.restriction == "" ? "" : " " + one.restriction + ". " + one.until + ". " + one.reason + ".");
+            HorizontalLayout {
+                height: parent.height - Sizes.line;
+                spacing: root.gap;
+                HorizontalLayout {
+                    width: root.named;
+                    spacing: Space.normal * App.part;
+                    VerticalLayout { alignment: center; RoomTile { name: one.name; initials: one.letters; picture: one.picture; part: App.part; } }
+                    VerticalLayout { alignment: center; LongName { text: one.name; style: Type.sized(Type.field-strong, App.part); alone: true; } }
+                }
+                HorizontalLayout {
+                    width: root.owned;
+                    spacing: Space.normal * App.part;
+                    VerticalLayout { alignment: center; Face { name: one.owner; initials: one.owner-initials; picture: one.owner-picture; part: App.part; } }
+                    VerticalLayout { alignment: center; LongName { text: one.owner; style: Type.sized(Type.field, App.part); alone: true; } }
+                }
+                Cell { width: Sizes.any-room-people * App.part; text: one.people == 0 ? @tr("None") : one.people; }
+                Cell { width: Sizes.any-room-streams * App.part; text: one.streams == 0 ? @tr("None") : one.streams; }
+                Rectangle {
+                    width: root.restricted;
+                    if one.restriction != "": VerticalLayout {
+                        y: (parent.height - self.height) / 2;
+                        height: self.preferred-height;
+                        HorizontalLayout { alignment: start; Words { text: one.restriction; style: Type.sized(Type.field-strong, App.part); } }
+                        HorizontalLayout { alignment: start; Words { text: one.until; style: Type.sized(Type.small, App.part); color: Colours.text-muted; } }
+                        // Close over the words: the row above has its own.
+                        Rectangle { height: 0px; Hint { y: -parent.y; height: parent.y; name: one.reason; near: over.has-hover; } }
+                    }
+                    over := TouchArea { enabled: one.restriction != ""; }
+                }
+                Cell { width: Sizes.any-room-created * App.part; text: one.created; }
+                VerticalLayout {
+                    width: Sizes.icon-button * App.part;
+                    alignment: center;
+                    IconButton {
+                        name: @tr("More for {}", one.name);
+                        icon: Icons.more-small;
+                        on: menu.is-open;
+                        off: one.leaves || Admin.busy-with == one.code;
+                        // What's behind a dialog can still be asked to act by a program that reads the screen.
+                        clicked => { if !Floating.dialog-open { menu.open(); } }
+                        private property <Entry> stop: { id: "stop", text: @tr("Stop every stream"), icon: Icons.stop };
+                        private property <Entry> disconnect: { id: "disconnect", text: @tr("Disconnect everyone"), icon: Icons.sign-out };
+                        private property <Entry> restrict: { id: "restrict", text: one.restriction == "" ? @tr("Restrict room") : @tr("Change the restriction"), icon: Icons.block, line: one.streams > 0 || one.people > 0 };
+                        private property <Entry> lift: { id: "lift", text: @tr("Lift the restriction"), icon: Icons.check };
+                        private property <Entry> transfer: { id: "transfer", text: @tr("Transfer room"), icon: Icons.crown-solid, note: one.next-code == "" ? @tr("No one else in it") : "", off: one.next-code == "", line: true };
+                        private property <Entry> delete: { id: "delete", text: @tr("Delete room"), icon: Icons.trash, bad: true };
+                        menu := PopMenu {
+                            name: @tr("More for {}", one.name);
+                            wide: Sizes.any-room-menu * App.part;
+                            entries: one.restriction == "" ? (one.streams > 0 ? [parent.stop, parent.disconnect, parent.restrict, parent.transfer, parent.delete]
+                                    : one.people > 0 ? [parent.disconnect, parent.restrict, parent.transfer, parent.delete] : [parent.restrict, parent.transfer, parent.delete])
+                                : one.streams > 0 ? [parent.stop, parent.disconnect, parent.restrict, parent.lift, parent.transfer, parent.delete]
+                                : one.people > 0 ? [parent.disconnect, parent.restrict, parent.lift, parent.transfer, parent.delete] : [parent.restrict, parent.lift, parent.transfer, parent.delete];
+                            chosen(id) => { Admin.do(id, one); }
+                        }
+                    }
+                }
+            }
+            Rectangle { y: parent.height - self.height; height: Sizes.line; background: Colours.line; }
+        }
+    }
+}
+
+export component AdminPage inherits Rectangle {
+    // How much of its foot is taken.
+    in property <length> taken;
+    // Someone is at this window: the counts are of now.
+    in property <bool> in-use;
+    changed in-use => {
+        if root.in-use {
+            Admin.read();
+        }
+    }
+    Timer {
+        interval: Motion.counts-again;
+        running: root.in-use;
+        triggered => { Admin.read(); }
+    }
+    side := SideFrame {
+        x: 0;
+        y: 0;
+        width: Sizes.settings-menu * App.part;
+        height: parent.height - Sizes.rail-away * App.part;
+        VerticalLayout {
+            padding: Sizes.page-side * App.part;
+            spacing: Space.small * App.part;
+            alignment: start;
+            Words { height: Sizes.any-room-title * App.part; text: @tr("Administration"); style: Type.sized(Type.field-strong, App.part); horizontal-alignment: left; }
+            Pill { text: @tr("Rooms"); can-be-on: true; quiet: true; on: true; }
+        }
+    }
+    beside := Rectangle {
+        x: side.width + Sizes.settings-side * App.part;
+        width: parent.width - self.x;
+        Page {
+            on: true;
+            taken: root.taken;
+            title: @tr("Rooms");
+            wide: beside.width;
+            NotRead { text: Admin.failed; above: Space.normal; busy: Admin.reading; again => { Admin.read(); } }
+            Loading { waits: !Admin.known && Admin.failed == ""; above: Space.normal; }
+            if Admin.known && Admin.rooms.length == 0: Words {
+                text: @tr("There are no rooms.");
+                style: Type.sized(Type.field, App.part);
+                color: Colours.text-mid;
+                horizontal-alignment: left;
+                accessible-role: text;
+                accessible-label: self.text;
+            }
+            if Admin.rooms.length > 0: RoomsTable { }
+        }
+    }
+}
+
+// The name, typed again before what can't be taken back.
+component TypeAgain inherits VerticalLayout {
+    in property <string> name;
+    in-out property <string> typed;
+    in property <bool> off;
+    callback accepted();
+    spacing: Space.snug;
+    WrappedWords { text: @tr("Type {} to confirm", root.name); style: Type.sized(Type.field-strong, App.part); color: Colours.text-mid; }
+    Field { name: @tr("Type {} to confirm", root.name); text <=> root.typed; off: root.off; accepted => { root.accepted(); } }
+}
+
+export component AdminDialogs inherits Rectangle {
+    private property <string> typed;
+    private property <int> asked: Admin.asked;
+    changed asked => {
+        root.close-all();
+        root.typed = "";
+        if Admin.what == AdminAsks.stop {
+            stop.open();
+        } else if Admin.what == AdminAsks.disconnect {
+            disconnect.open();
+        } else if Admin.what == AdminAsks.transfer {
+            transfer.open();
+        } else if Admin.what == AdminAsks.delete {
+            delete.open();
+        } else {
+            restrict.open();
+        }
+    }
+    private property <bool> asks: stop.is-open || disconnect.is-open || restrict.is-open || transfer.is-open || delete.is-open;
+    changed asks => { Admin.asks = root.asks; }
+    private property <int> closes: Admin.closes;
+    changed closes => { root.close-all(); }
+    public function close-all() {
+        stop.close();
+        disconnect.close();
+        restrict.close();
+        transfer.close();
+        delete.close();
+    }
+
+    stop := Dialog {
+        title: @tr("Stop every stream in {}?", Admin.room.name);
+        effect: @tr("Everyone stays in the room, and can share again.");
+        action: Admin.room.streams == 1 ? @tr("Stop stream") : @tr("Stop {} streams", Admin.room.streams);
+        doing: @tr("Stopping");
+        kind: ButtonKind.main;
+        room: Admin.room.letters;
+        picture: Admin.room.picture;
+        waits: true;
+        busy: Admin.busy;
+        confirmed => { Admin.confirm(); }
+    }
+    disconnect := Dialog {
+        title: @tr("Disconnect everyone from {}?", Admin.room.name);
+        effect: @tr("They stay members, and can come back.");
+        action: Admin.room.people == 1 ? @tr("Disconnect 1 person") : @tr("Disconnect {} people", Admin.room.people);
+        doing: @tr("Disconnecting");
+        kind: ButtonKind.main;
+        room: Admin.room.letters;
+        picture: Admin.room.picture;
+        waits: true;
+        busy: Admin.busy;
+        confirmed => { Admin.confirm(); }
+    }
+    restrict := Dialog {
+        private property <string> ends: Admin.ends(Admin.ready, Admin.many, Admin.unit, Admin.turn);
+        private property <string> wrong: Admin.reason-wrong(Admin.reason);
+        private property <bool> is-new: Admin.room.restriction == "";
+        title: @tr("Restrict {}", Admin.room.name);
+        effect: Admin.kind == 0 ? @tr("Streams stop now, and no one can share.")
+            : Admin.kind == 1 ? @tr("Members still enter. No one new can join.") : @tr("Everyone is disconnected, and no one can enter.");
+        action: self.is-new ? @tr("Restrict") : @tr("Save");
+        doing: self.is-new ? @tr("Restricting") : @tr("Saving");
+        kind: ButtonKind.main;
+        room: Admin.room.letters;
+        picture: Admin.room.picture;
+        waits: true;
+        busy: Admin.busy;
+        action-off: self.wrong != "" || Admin.is-empty(Admin.reason) || (Admin.ready != 3 && self.ends == "");
+        // Opened, what's written for how long moves nothing at the top.
+        grows: Admin.ready == 4 ? 0px : (Space.small + Sizes.field) * App.part;
+        confirmed => { Admin.confirm(); }
+        VerticalLayout {
+            spacing: Space.small * App.part;
+            Words { text: @tr("Restriction"); style: Type.sized(Type.field-strong, App.part); horizontal-alignment: left; }
+            Choice {
+                name: @tr("Restriction");
+                options: [{ text: @tr("No sharing") }, { text: @tr("No new people") }, { text: @tr("Closed") }];
+                fills: true;
+                tall: RoomSizes.how-long * App.part;
+                side: Space.tiny * App.part;
+                off: Admin.busy;
+                chosen <=> Admin.kind;
+            }
+        }
+        HowLong {
+            ready: [@tr("1 day"), @tr("1 week"), @tr("1 month"), @tr("Until lifted"), @tr("Custom")];
+            ends: restrict.ends != "" || Admin.ready == 3 ? restrict.ends : @tr("1 minute to 1 year");
+            off: Admin.busy;
+            chosen <=> Admin.ready;
+            many <=> Admin.many;
+            unit <=> Admin.unit;
+        }
+        Reason {
+            about: @tr("Shown to its members.");
+            needed: true;
+            wrong: restrict.wrong;
+            off: Admin.busy;
+            text <=> Admin.reason;
+            accepted => { if !restrict.action-off { restrict.confirm(); } }
+        }
+    }
+    transfer := Dialog {
+        title: @tr("Transfer {} to {}?", Admin.room.name, Admin.room.next);
+        effect: @tr("{} gets every permission. {} becomes a member.", Admin.room.next, Admin.room.owner);
+        action: @tr("Transfer");
+        doing: @tr("Transferring");
+        kind: ButtonKind.main;
+        face: Admin.room.next-initials;
+        picture: Admin.room.next-picture;
+        waits: true;
+        busy: Admin.busy;
+        action-off: root.typed != Admin.room.name;
+        confirmed => { Admin.confirm(); }
+        TypeAgain { name: Admin.room.name; typed <=> root.typed; off: Admin.busy; accepted => { if !transfer.action-off { transfer.confirm(); } } }
+    }
+    delete := Dialog {
+        title: @tr("Delete {}?", Admin.room.name);
+        effect: @tr("The room and its invites are deleted for everyone. This can't be undone.");
+        action: @tr("Delete room");
+        doing: @tr("Deleting");
+        room: Admin.room.letters;
+        picture: Admin.room.picture;
+        waits: true;
+        busy: Admin.busy;
+        action-off: root.typed != Admin.room.name;
+        confirmed => { Admin.confirm(); }
+        TypeAgain { name: Admin.room.name; typed <=> root.typed; off: Admin.busy; accepted => { if !delete.action-off { delete.confirm(); } } }
+    }
+}

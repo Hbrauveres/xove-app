@@ -4,10 +4,11 @@ use crate::{
     chat::{self, Receipt, Words},
     cookies::Cookies,
     live::{Done, Mark, Server},
+    moderation::BannedFrom,
     now::{Me, Seat},
     room::Code,
     sign_in::Door,
-    view::Which,
+    view::{Playing, Which},
 };
 use bytes::Bytes;
 use futures_util::{StreamExt, future::join_all};
@@ -50,6 +51,8 @@ pub enum Problem {
     TooMany(Option<Duration>),
     /// The API said no; its words, safe to show.
     Refused(String),
+    /// I'm banned from the room this was about. Not printable either.
+    Banned(Box<BannedFrom>),
     /// No answer, or one that isn't the API's.
     NotReached,
 }
@@ -71,6 +74,8 @@ pub struct Api {
     apart: Client,
     cookies: Arc<Cookies>,
     address: Url,
+    /// How many seconds this PC's clock is ahead of UTC now.
+    ahead: Option<fn() -> i64>,
 }
 
 impl Api {
@@ -93,7 +98,21 @@ impl Api {
             apart: client().build()?,
             cookies,
             address: addresses.api.clone(),
+            ahead: None,
         })
+    }
+
+    /// From now on, going into a room says what time it is where I am: `ahead` is asked each time, as summer time
+    /// begins and ends.
+    pub fn knows_the_time(self, ahead: fn() -> i64) -> Self {
+        let ahead = Some(ahead);
+        Self { ahead, ..self }
+    }
+
+    /// In minutes. One that no place has would be a no to going in.
+    fn utc_offset(&self) -> Option<i64> {
+        let minutes = self.ahead?() / 60;
+        (-12 * 60..=14 * 60).contains(&minutes).then_some(minutes)
     }
 
     /// Signs in with a session copied from a browser. Only for an API on this same PC.
@@ -133,15 +152,7 @@ impl Api {
             return Err(Problem::NotReached);
         }
         let call = self.request(Method::GET, path)?.timeout(patience);
-        let mut answer = answered(call.send().await).await?;
-        let mut whole = Vec::new();
-        while let Some(part) = answer.chunk().await.map_err(|_| Problem::NotReached)? {
-            if whole.len() + part.len() > largest {
-                return Err(Problem::NotReached);
-            }
-            whole.extend_from_slice(&part);
-        }
-        Ok(whole.into())
+        whole(answered(call.send().await).await?, largest).await
     }
 
     /// The way into a room's video, for the next two minutes. Only for someone with a seat in it.
@@ -149,11 +160,19 @@ impl Api {
         read(self.post(&format!("/api/rooms/{room}/video"), None).await?).await
     }
 
-    /// Tells what's on my stage in a room, so the others see it. Nothing: an empty stage.
-    pub async fn watching(&self, room: &str, what: Option<&Which>) -> Result<(), Problem> {
+    /// Tells what's on my stage in a room, so the others see it. Nothing: an empty stage. The rest of what plays is only
+    /// counted, and nobody is told.
+    pub async fn watching(&self, room: &str, what: Option<&Playing>) -> Result<(), Problem> {
+        let one = |Which { code, kind }: &Which| json!({ "sharerCode": code, "kind": kind.word() });
         let body = what.map_or_else(
             || json!({}),
-            |Which { code, kind }| json!({ "sharerCode": code, "kind": kind.word() }),
+            |what| {
+                let mut body = one(&what.main);
+                body["also"] = what.also.iter().map(one).collect();
+                body["fullScreen"] = what.full_screen.into();
+                body["over"] = what.over.into();
+                body
+            },
         );
         let path = format!("/api/rooms/{room}/watching");
         self.change(Method::PUT, &path, |call| call.json(&body))
@@ -274,7 +293,18 @@ impl Server for Api {
         self.post("/api/me/confirm", None).await.map(drop)
     }
 
-    fn sign_out(&self, rooms: Vec<(Code, Mark)>) -> impl Future<Output = ()> + Send + 'static {
+    async fn talked(&self, room: &str, seconds: u64) -> Result<(), Problem> {
+        let body = json!({ "seconds": seconds });
+        self.post(&format!("/api/rooms/{room}/talked"), Some(body))
+            .await
+            .map(drop)
+    }
+
+    fn sign_out(
+        &self,
+        talked: Option<(Code, u64)>,
+        rooms: Vec<(Code, Mark)>,
+    ) -> impl Future<Output = ()> + Send + 'static {
         let token = self.cookies.value("XSRF-TOKEN", &self.address);
         let session = self.session();
         // First, so a new sign-in can't be mixed up with this one.
@@ -292,11 +322,21 @@ impl Server for Api {
             Some(call(&format!("/api/rooms/{room}/exit"))?.header(MOVE, mark.to_string()))
         });
         let exits: Vec<_> = exits.map(RequestBuilder::send).collect();
+        let talked = talked.and_then(|(room, seconds)| {
+            Some(call(&format!("/api/rooms/{room}/talked"))?.json(&json!({ "seconds": seconds })))
+        });
         let ends = call("/api/auth/logout");
         async move {
             let all = async {
                 // While there's still a session to be put out with.
-                let _ = timeout(OUT_FIRST, join_all(exits)).await;
+                let _ = timeout(OUT_FIRST, async {
+                    // It counts only with a seat.
+                    if let Some(talked) = talked {
+                        let _ = talked.send().await;
+                    }
+                    join_all(exits).await;
+                })
+                .await;
                 if let Some(ends) = ends {
                     let _ = ends.send().await;
                 }
@@ -327,7 +367,14 @@ impl Server for Api {
     }
 
     async fn enter(&self, room: &str, video: Option<&str>, mark: &Mark) -> Result<Done<Seat>, Problem> {
-        let body = video.map(|sid| json!({ "participantSid": sid }));
+        let mut body = serde_json::Map::new();
+        if let Some(sid) = video {
+            body.insert("participantSid".into(), sid.into());
+        }
+        if let Some(minutes) = self.utc_offset() {
+            body.insert("utcOffset".into(), minutes.into());
+        }
+        let body = Some(body).filter(|body| !body.is_empty()).map(Value::Object);
         seat(self.moves(room, "enter", body, mark).await?).await
     }
 
@@ -403,11 +450,15 @@ async fn seat(done: Done<Response>) -> Result<Done<Seat>, Problem> {
     })
 }
 
+pub const BANNED: &str = "You're banned from this room.";
+
 /// The answer when it's a yes; otherwise what went wrong.
 pub(crate) async fn answered(answer: reqwest::Result<Response>) -> Result<Response, Problem> {
     #[derive(Deserialize)]
     struct Said {
         detail: String,
+        #[serde(default)]
+        banned: Option<Box<BannedFrom>>,
     }
     let answer = answer.map_err(|_| Problem::NotReached)?;
     let status = answer.status();
@@ -415,16 +466,31 @@ pub(crate) async fn answered(answer: reqwest::Result<Response>) -> Result<Respon
         _ if status.is_success() => Ok(answer),
         StatusCode::UNAUTHORIZED => Err(Problem::SignedOut),
         StatusCode::TOO_MANY_REQUESTS => Err(Problem::TooMany(how_long(&answer))),
-        _ if status.is_client_error() => Err(Problem::Refused(match answer.json::<Said>().await {
-            Ok(said) => said.detail,
-            Err(_) => NOT_SAID.into(),
-        })),
+        _ if status.is_client_error() => Err(match answer.json::<Said>().await {
+            Ok(Said {
+                banned: Some(from), ..
+            }) => Problem::Banned(from),
+            Ok(said) => Problem::Refused(said.detail),
+            Err(_) => Problem::Refused(NOT_SAID.into()),
+        }),
         _ => Err(Problem::NotReached),
     }
 }
 
+/// What came, when it's no more than `largest`.
+pub(crate) async fn whole(mut answer: Response, largest: usize) -> Result<Bytes, Problem> {
+    let mut whole = Vec::new();
+    while let Some(part) = answer.chunk().await.map_err(|_| Problem::NotReached)? {
+        if whole.len() + part.len() > largest {
+            return Err(Problem::NotReached);
+        }
+        whole.extend_from_slice(&part);
+    }
+    Ok(whole.into())
+}
+
 /// `Retry-After`, in seconds: the API never says it as a date.
-fn how_long(answer: &Response) -> Option<Duration> {
+pub(crate) fn how_long(answer: &Response) -> Option<Duration> {
     let said = answer.headers().get("Retry-After")?.to_str().ok()?;
     said.trim().parse().ok().map(Duration::from_secs)
 }
@@ -557,13 +623,52 @@ pub(crate) mod tests {
     #[tokio::test]
     async fn the_others_are_told_what_is_on_my_stage() {
         let (api, asked) = api(vec![("204 No Content", ""), ("204 No Content", "")]).await;
-        let bia = Which::new("BIA", Kind::Camera);
+        let bia = Playing {
+            main: Which::new("BIA", Kind::Camera),
+            also: vec![Which::new("LEO", Kind::Screen)],
+            full_screen: true,
+            over: false,
+        };
         assert_eq!(api.watching("SOFA", Some(&bia)).await, Ok(()));
         assert_eq!(api.watching("SOFA", None).await, Ok(()));
         let asked = asked.await.unwrap();
         assert!(asked[0].starts_with("put /api/rooms/sofa/watching "));
-        assert!(asked[0].contains(r#""sharercode":"bia""#) && asked[0].contains(r#""kind":"camera""#));
+        let body = asked[0].split("\r\n\r\n").nth(1).unwrap();
+        let body: Value = serde_json::from_str(body).unwrap();
+        // The test's server writes everything small.
+        let all = json!({
+            "sharercode": "bia", "kind": "camera",
+            "also": [{ "sharercode": "leo", "kind": "screen" }], "fullscreen": true, "over": false
+        });
+        assert_eq!(body, all);
         assert!(asked[1].ends_with("{}"));
+    }
+
+    #[tokio::test]
+    async fn going_in_says_what_time_it_is_here_and_a_wrong_clock_doesnt_keep_me_out() {
+        let yes = ("200 OK", r#"{"status":"in"}"#);
+        let (api, asked) = api(vec![yes, yes, yes]).await;
+        let mark = Mark::of("this-app", 1, 0);
+        let api = api.knows_the_time(|| -3 * 3600);
+        api.enter("SOFA", None, &mark).await.unwrap();
+        api.enter("SOFA", Some("PA_1"), &mark).await.unwrap();
+        let api = api.knows_the_time(|| 15 * 3600);
+        api.enter("SOFA", None, &mark).await.unwrap();
+        let asked = asked.await.unwrap();
+        assert!(asked[0].ends_with(r#"{"utcoffset":-180}"#), "{}", asked[0]);
+        assert!(asked[1].ends_with(r#"{"participantsid":"pa_1","utcoffset":-180}"#));
+        assert!(asked[2].ends_with("\r\n\r\n"), "the API would say no to it");
+    }
+
+    #[tokio::test]
+    async fn an_api_that_doesnt_know_how_long_i_talked_only_says_no() {
+        let (api, asked) = api(vec![("204 No Content", ""), ("404 Not Found", "{}")]).await;
+        assert_eq!(api.talked("SOFA", 41).await, Ok(()));
+        assert!(matches!(api.talked("SOFA", 1).await, Err(Problem::Refused(_))));
+        let asked = asked.await.unwrap();
+        assert!(
+            asked[0].starts_with("post /api/rooms/sofa/talked ") && asked[0].ends_with(r#"{"seconds":41}"#)
+        );
     }
 
     #[tokio::test]
@@ -633,6 +738,7 @@ pub(crate) mod tests {
             ("200 OK\r\nSet-Cookie: XSRF-TOKEN=xt; Path=/", ANA),
             ("204 No Content", ""),
             ("204 No Content", ""),
+            ("204 No Content", ""),
             (
                 "204 No Content\r\nSet-Cookie: XOVE_SESSION=stray; Path=/; Secure",
                 "",
@@ -648,16 +754,19 @@ pub(crate) mod tests {
         assert_eq!(api.session().as_deref(), Some("mine"));
         api.me().await.unwrap();
         assert_eq!(api.confirm().await, Ok(()));
-        api.sign_out(vec![("SOFA".into(), Mark::of("this-app", 8, 1000))])
+        let mark = Mark::of("this-app", 8, 1000);
+        api.sign_out(Some(("SOFA".into(), 41)), vec![("SOFA".into(), mark)])
             .await;
         assert_eq!(api.session(), None, "whatever the answer brings");
 
         let asked = asked.await.unwrap();
         assert!(asked[0].starts_with("post /api/auth/app/session "));
         assert!(asked[0].contains(r#"{"code":"the-code","secret":"the-secret"}"#));
-        assert!(asked[3].contains("x-xove-move: this-app 8 1000\r\n"));
+        assert!(asked[3].ends_with(r#"{"seconds":41}"#));
+        assert!(asked[4].contains("x-xove-move: this-app 8 1000\r\n"));
         for (asked, start) in asked[2..].iter().zip([
             "post /api/me/confirm ",
+            "post /api/rooms/sofa/talked ",
             "post /api/rooms/sofa/exit ",
             "post /api/auth/logout ",
         ]) {
@@ -678,7 +787,7 @@ pub(crate) mod tests {
             &mut [&"XSRF-TOKEN=xt; Path=/".parse().unwrap()].into_iter(),
             &api.address,
         );
-        let leaving = tokio::spawn(api.sign_out(vec![("SOFA".into(), Mark::of("this-app", 8, 1000))]));
+        let leaving = tokio::spawn(api.sign_out(None, vec![("SOFA".into(), Mark::of("this-app", 8, 1000))]));
         let mut asked = Vec::new();
         let mut kept = Vec::new();
         while asked.len() < 2 {

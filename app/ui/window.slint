@@ -1,5 +1,6 @@
 // The app's window: its title bar, the screens before Xovê is open, and then the bar on the left with a page beside it.
 import { BannerColour, BannerEditor, BannerKind, BannerTab } from "banner-editor.slint";
+import { Admin, AdminAsks, AdminDialogs, AdminPage, AnyRoom } from "admin.slint";
 import { Entrance, Step, Updating } from "entrance.slint";
 import { Joining } from "join.slint";
 import { Person } from "person.slint";
@@ -19,7 +20,7 @@ import { MicStand, Voice } from "voice.slint";
 import { ShareHow, Shareable, SharePicker, Sharing, SharingStand, SoundApp, SoundApps } from "sharing.slint";
 import { Member, RoomSettings, RoomSettingsPage, SettingsPage } from "room-settings.slint";
 import { MySettingsPage, Notifications, ThisComputer } from "my-settings.slint";
-import { Above, App, BarAt, Brands, ButtonKind, CardAt, Cloth, Colours, Copies, Dialog, Entry, EntryKind, FadesIn, FillsScreen, Floating, GoesLive, HintAt, Home, Hinting, HomeAsk, HomeEvent, HomePart, HomePlan, HomeSpot, Keyboard, MarkMood, MarkSays, Motion, OnStage, PageWave, Place, Pressed, QuietAt, Strike, TypingLights, Rail, RailHint, RailRoom, RoomFace, RoomStream, Scene, Sizes, Squares, Stays, TitleBar, ToastCard, ToastKind, Toasts, Names, UnderLight, WaitCounts, Waits, WindowButton } from "@design";
+import { Above, App, BarAt, Brands, ButtonKind, CardAt, Cloth, Colours, Copies, Dialog, Entry, EntryKind, FadesIn, FillsScreen, Floating, GoesLive, HintAt, Home, Hinting, HomeAsk, HomeEvent, HomePart, HomePlan, HomeSpot, Keyboard, MarkMood, MarkSays, Motion, OnStage, PageWave, Place, Pressed, QuietAt, Strike, TypingLights, Rail, RailHint, RailRoom, RoomFace, RoomKept, RoomStream, Scene, Sizes, Squares, Stays, TitleBar, ToastCard, ToastKind, Toasts, Names, UnderLight, WaitCounts, Waits, WindowButton } from "@design";
 
 // What fills the window under its bar.
 // finishing: back from the browser, and the session is on its way.
@@ -30,14 +31,20 @@ export { Pip, PipSpace }
 export { OverWindow } from "over.slint";
 export { TrayAbout, TrayMenu } from "tray.slint";
 export { Notifications, ThisComputer }
-export { Chat, ChatReaction, ChatRow, EmojiCell, EmojiPart } from "room/chat-state.slint";
+import { Chat, ChatReaction, ChatRow, EmojiCell, EmojiPart } from "room/chat-state.slint";
+export { Chat, ChatReaction, ChatRow, EmojiCell, EmojiPart }
 import { ChatDelete } from "room/chat.slint";
+import { OneOf, Several, SeveralDialog } from "room/several.slint";
+import { MayDo, Moderated, ModerateAsks, ModerateDialogs, Moderates } from "room/moderate.slint";
+import { Sanctioned, Sanctions } from "bans.slint";
+export { OneOf, Several, MayDo, Moderated, ModerateAsks, Moderates, Sanctioned, Sanctions }
 export { MyCamera }
+export { Admin, AdminAsks, AnyRoom }
 export { RoomBarAt }
 export { ShareHow, Shareable, Sharing, SharingStand, SoundApp, SoundApps }
 export { MicStand, Voice }
 export { BigStream, CardAccount, CardList, Cards, Moving, PersonCard, NextStream, PersonAt, RoomPerson, RoomSizes, RoomStand, RowAsk, RowLaid, RowPlace, Rows, SmallStream, StageSays, TileAt, Watcher, Watching }
-export { AskRow, Gate, GateStep, InviteRow, Invites, Account, App, BannerColour, BannerEditor, BannerKind, BannerTab, BarAt, Brands, CardAt, Entry, EntryKind, Floating, GoesLive, HintAt, Hinting, HomeAsk, HomeEvent, HomePart, HomePlan, HomeSpot, Joining, MarkMood, Member, MyProfile, NewRoom, OnStage, Person, PictureEditor, Place, Pressed, ProfileView, QuietAt, RailRoom, RecentPhoto, RoomFace, Strike, TypingLights, RoomPicture, RoomSettings, RoomStream, Scene, SettingsPage, Squares, ToastCard, ToastKind, Toasts, Names, UnderLight, MarkSays, WaitCounts, Waits }
+export { AskRow, Gate, GateStep, InviteRow, Invites, Account, App, BannerColour, BannerEditor, BannerKind, BannerTab, BarAt, Brands, CardAt, Entry, EntryKind, Floating, GoesLive, HintAt, Hinting, HomeAsk, HomeEvent, HomePart, HomePlan, HomeSpot, Joining, MarkMood, Member, MyProfile, NewRoom, OnStage, Person, PictureEditor, Place, Pressed, ProfileView, QuietAt, RailRoom, RecentPhoto, RoomFace, Strike, TypingLights, RoomPicture, RoomSettings, RoomKept, RoomStream, Scene, SettingsPage, Squares, ToastCard, ToastKind, Toasts, Names, UnderLight, MarkSays, WaitCounts, Waits }
 
 export component AppWindow inherits Window {
     in property <Showing> showing: Showing.opening;
@@ -130,6 +137,10 @@ export component AppWindow inherits Window {
     out property <bool> home-shows: root.showing == Showing.app && root.at-home;
     callback home-comes-or-goes();
     changed home-shows => { root.home-comes-or-goes(); }
+    // And it can be seen: nothing is in front of it, and it isn't in the taskbar.
+    out property <bool> home-seen: root.home-shows && Chat.seen && !root.put-away;
+    callback home-seen-or-not();
+    changed home-seen => { root.home-seen-or-not(); }
     // The room whose page shows, and its code. Empty on Home, whatever room I'm in.
     in-out property <string> open;
     in property <RailRoom> open-room;
@@ -144,6 +155,12 @@ export component AppWindow inherits Window {
     callback exit-mine();
     private property <bool> follows: root.showing == Showing.app && root.seated && root.in-room != "" && root.mine.code == root.in-room && !(root.room-shows && root.open == root.in-room);
     private property <bool> invites-next;
+    private property <bool> has-gate: Gate.step != GateStep.none;
+    changed has-gate => {
+        if !root.has-gate {
+            Gate.left();
+        }
+    }
     // On the page of the room I'm in. It's another one when I was asked about what isn't saved, and may stay.
     out property <bool> at-mine: root.room-shows && root.open == root.in-room;
     public function invite-people() { root.invites-next = root.at-mine; }
@@ -180,11 +197,14 @@ export component AppWindow inherits Window {
     public function ask-for-room() { about-rooms.open-create(); }
     public function close-create() { about-rooms.close-create(); }
     public function close-room-picture() { about-rooms.close-picture(); }
+    public function close-every-room() { about-every-room.close-all(); }
     out property <bool> room-picture-open: about-rooms.picture-open;
-    // My role changed, and what was asked was for the last one.
+    // My role changed, and what was asked was for the last one. Someone's menu changes with it.
     public function close-questions() {
         about-rooms.close-all();
-        Floating.close-menu += 1;
+        if !PersonAt.is-open {
+            Floating.close-menu += 1;
+        }
     }
     // It's gone, or it's no longer mine to look after.
     public function close-settings() {
@@ -241,7 +261,8 @@ export component AppWindow inherits Window {
     // Home's place, for a room I'm not in yet.
     private property <GateStep> next-gate;
     private property <bool> in-mine: root.open == "" && root.is-mine(RoomSettings.page);
-    pure function is-mine(page: SettingsPage) -> bool { return page == SettingsPage.computer || page == SettingsPage.notifications; }
+    pure function is-mine(page: SettingsPage) -> bool { return page == SettingsPage.computer || page == SettingsPage.notifications || page == SettingsPage.every-room; }
+    private property <bool> in-admin: root.in-mine && RoomSettings.page == SettingsPage.every-room;
     private property <bool> at-home: root.open == "" && Gate.step == GateStep.none && !root.in-mine;
     public function go(code: string, page: SettingsPage) { root.go-along(code, page, 0); }
     // The same, by a step back or forward: `way` is -1 or 1.
@@ -254,6 +275,15 @@ export component AppWindow inherits Window {
     }
     // Xovê's own settings.
     public function open-mine() { root.go("", SettingsPage.computer); }
+    // The admins'. Whoever is no longer one is out of it, also by a step back.
+    changed admin => { root.leaves-admin(); }
+    function leaves-admin() {
+        if !root.admin && RoomSettings.page == SettingsPage.every-room {
+            about-every-room.close-all();
+            Floating.close-menu += 1;
+            root.go("", SettingsPage.none);
+        }
+    }
     public function go-to-gate(step: GateStep) {
         root.next-gate = step;
         root.start("", SettingsPage.none, 0);
@@ -276,6 +306,12 @@ export component AppWindow inherits Window {
         let from-settings = RoomSettings.page != SettingsPage.none;
         // Whatever is asked is about where I was.
         about-rooms.close-all();
+        about-every-room.close-all();
+        if root.next-page == SettingsPage.every-room && !root.admin {
+            root.next-page = SettingsPage.none;
+        }
+        moderating.close-all();
+        several.close();
         if root.next-gate != GateStep.none {
             // A link brings its card at any time, and nothing stays over it.
             if !NewRoom.busy {
@@ -308,7 +344,15 @@ export component AppWindow inherits Window {
             Invites.begin();
             Invites.read();
         }
+
         RoomSettings.page = root.next-page;
+        if root.next-page == SettingsPage.every-room {
+            Admin.read();
+        }
+        // It goes by the page that's open.
+        if root.next-page == SettingsPage.bans {
+            Sanctions.read();
+        }
         // After the wave has its copy of the page that was there.
         Gate.step = root.next-gate;
     }
@@ -411,6 +455,7 @@ export component AppWindow inherits Window {
         if root.showing != Showing.app {
             about-rooms.close-all();
             about-rooms.close-create();
+            about-every-room.close-all();
             choosing-share.close();
             entering.close();
             signing-out.close();
@@ -522,7 +567,9 @@ export component AppWindow inherits Window {
                     chosen(code) => { root.go(code, SettingsPage.none); }
                     create => { root.ask-for-room(); }
                     enter-code => { root.ask-for-code(); }
-                    in-settings: root.in-mine;
+                    in-settings: root.in-mine && !root.in-admin;
+                    in-admin: root.in-admin;
+                    administration => { root.go("", SettingsPage.every-room); }
                     settings => { root.open-mine(); }
                     sign-out => { signing-out.open(); }
                 }
@@ -560,7 +607,8 @@ export component AppWindow inherits Window {
                     if root.open == "" && Gate.step != GateStep.none: FadesIn {
                         GatePage { home => { root.go("", SettingsPage.none); } }
                     }
-                    if root.in-mine: FadesIn { MySettingsPage { taken: page.taken; rooms: root.rooms; goes(to) => { root.go("", to); } } }
+                    if root.in-admin: FadesIn { AdminPage { taken: page.taken; in-use: root.in-use && !root.put-away; } }
+                    if root.in-mine && !root.in-admin: FadesIn { MySettingsPage { taken: page.taken; rooms: root.rooms; goes(to) => { root.go("", to); } } }
                     // Home stays while a room's page is open: making all its cards again would hold up the press.
                     Rectangle {
                         private property <float> shown: root.at-home ? 1 : 0;
@@ -607,6 +655,7 @@ export component AppWindow inherits Window {
                             name: root.open-room.name;
                             letters: root.open-room.letters;
                             picture: root.open-room.picture;
+                            room: root.open-room;
                             count: root.open-room.people;
                             favorite: root.open-room.favorite;
                             may-invite: root.may-invite;
@@ -702,7 +751,7 @@ export component AppWindow inherits Window {
             y: 0;
             width: parent.width;
             visible: !root.full-screen;
-            where: root.showing != Showing.app ? "" : root.in-mine ? @tr("Settings") : root.open == "" ? @tr("Home") : root.open-room.name;
+            where: root.showing != Showing.app ? "" : root.in-admin ? @tr("Administration") : root.in-mine ? @tr("Settings") : root.open == "" ? @tr("Home") : root.open-room.name;
             tile: root.open == "" ? "" : root.open-room.letters;
             tile-picture: root.open == "" ? no-picture.source : root.open-room.picture;
             arrows: root.showing == Showing.app;
@@ -732,6 +781,8 @@ export component AppWindow inherits Window {
 
     no-picture := Image { visible: false; }
     ChatDelete { x: 0; y: 0; width: 100%; height: 100%; }
+    moderating := ModerateDialogs { x: 0; y: 0; width: 100%; height: 100%; room: root.mine.name; }
+    several := SeveralDialog { x: 0; y: 0; width: 100%; height: 100%; }
     about-rooms := RoomDialogs {
         x: 0;
         y: 0;
@@ -744,6 +795,7 @@ export component AppWindow inherits Window {
         save-picture => { root.save-room-picture(); }
         remove-picture => { root.remove-room-picture(); }
     }
+    about-every-room := AdminDialogs { x: 0; y: 0; width: 100%; height: 100%; }
     choosing-share := SharePicker { x: 0; y: 0; width: 100%; height: 100%; }
     entering := EnterCode { x: 0; y: 0; width: 100%; height: 100%; }
     signing-out := Dialog {

@@ -22,6 +22,7 @@ struct MadeUp {
     hangs: AtomicBool,
     refuses: AtomicU32,
     cut: AtomicBool,
+    muted: AtomicBool,
     /// The video server lets nobody speak.
     silenced: AtomicBool,
 }
@@ -112,6 +113,10 @@ impl Way for MadeUp {
     fn receives(&self, _: &u32) -> bool {
         !self.cut.load(SeqCst)
     }
+
+    fn is_muted(&self, _: &u32) -> bool {
+        self.muted.load(SeqCst)
+    }
 }
 
 /// Someone in SOFA, with a microphone they can press.
@@ -122,6 +127,7 @@ struct Rig {
     sends: watch::Sender<Sending>,
     asks: mpsc::UnboundedSender<Ask>,
     stand: watch::Receiver<Stand>,
+    heard_in: watch::Receiver<Option<Code>>,
     said: mpsc::UnboundedReceiver<Say>,
 }
 
@@ -152,6 +158,7 @@ impl Rig {
         let (sends, sending) = watch::channel(Sending::default());
         let (asks, asked) = mpsc::unbounded_channel();
         let (tell, stand) = watch::channel(Stand::Off);
+        let (hears, heard_in) = watch::channel(None);
         let (say, said) = mpsc::unbounded_channel();
         let speaker = Speaker {
             way: way.clone(),
@@ -160,6 +167,7 @@ impl Rig {
             sending,
             asks: asked,
             stand: tell,
+            heard_in: hears,
             say,
             log: Log::new(None),
             later: None,
@@ -172,6 +180,7 @@ impl Rig {
             sends,
             asks,
             stand,
+            heard_in,
             said,
         }
     }
@@ -261,6 +270,35 @@ async fn a_press_turns_it_on_and_another_closes_it() {
 }
 
 #[tokio::test(start_paused = true)]
+async fn a_room_hears_me_only_while_it_gets_my_voice() {
+    let mut rig = Rig::new(Voices::Everyone);
+    let hears = |rig: &Rig| rig.heard_in.borrow().clone();
+    a_while().await;
+    assert_eq!(hears(&rig), None, "never pressed");
+    rig.press(None);
+    rig.stands(Stand::On).await;
+    a_while().await;
+    assert_eq!(hears(&rig).as_deref(), Some("SOFA"));
+    // A cut that the video server's library mends by itself, and one that it doesn't.
+    rig.way.cut.store(true, SeqCst);
+    a_while().await;
+    assert_eq!((hears(&rig), *rig.stand.borrow()), (None, Stand::On));
+    rig.way.cut.store(false, SeqCst);
+    a_while().await;
+    assert!(hears(&rig).is_some());
+    rig.lend.send_replace(None);
+    a_while().await;
+    assert_eq!((hears(&rig), *rig.stand.borrow()), (None, Stand::On));
+    rig.lend.send_replace(Some(joined(2, "SOFA")));
+    a_while().await;
+    assert!(hears(&rig).is_some());
+    rig.asks.send(Ask::Off).unwrap();
+    rig.is_all_off().await;
+    assert_eq!(hears(&rig), None);
+    assert_eq!(rig.way.used().len(), 2, "listening to it opened nothing more");
+}
+
+#[tokio::test(start_paused = true)]
 async fn nothing_but_a_press_opens_it() {
     let rig = Rig::new(Voices::Nobody);
     for voice in [Voices::Everyone, Voices::Streams, Voices::Everyone] {
@@ -275,6 +313,31 @@ async fn nothing_but_a_press_opens_it() {
     rig.asks.send(Ask::Off).unwrap();
     a_while().await;
     assert!(rig.way.used().is_empty());
+}
+
+#[tokio::test(start_paused = true)]
+async fn someone_else_can_only_turn_it_off_and_its_person_turns_it_on_again() {
+    let mut rig = Rig::on(Voices::Everyone).await;
+    rig.change(|now| now.silenced.microphone += 1);
+    rig.is_all_off().await;
+    a_while().await;
+    assert!(!rig.way.is_open(), "nothing but a press");
+    rig.press(None);
+    rig.stands(Stand::On).await;
+    a_while().await;
+    assert!(rig.way.is_open(), "it isn't for good");
+
+    // The video server says it too, and its news can be the only one.
+    rig.way.muted.store(true, SeqCst);
+    rig.is_all_off().await;
+    rig.way.muted.store(false, SeqCst);
+    a_while().await;
+    assert!(!rig.way.is_open());
+    // What's done to one that's off is no reason to open it.
+    rig.change(|now| now.silenced.microphone += 1);
+    a_while().await;
+    assert!(!rig.way.is_open());
+    assert_eq!(rig.says(), [], "the API's own news say it");
 }
 
 #[tokio::test(start_paused = true)]

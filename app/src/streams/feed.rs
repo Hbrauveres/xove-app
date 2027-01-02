@@ -30,6 +30,7 @@ use tokio::{
 };
 use windows::Win32::System::Com::{COINIT_MULTITHREADED, CoInitializeEx};
 use xove_core::{
+    hearing::Sound,
     log::{Entry, Why},
     quality::Freezes,
     room::{Code, Kind},
@@ -114,6 +115,8 @@ struct Inside {
     plays: Notify,
     /// Who speaks now, by their codes.
     speaking: watch::Sender<HashSet<Code>>,
+    /// The sounds that others send now, whether they come here or not.
+    sounding: watch::Sender<HashSet<Sound>>,
 }
 
 /// What the room's connection and the window share.
@@ -200,6 +203,7 @@ impl Feeds {
     pub fn clear(&self) {
         self.keep(|_| false);
         self.speak(HashSet::new());
+        self.sound(HashSet::new());
     }
 
     /// As the video server says it: only of those whose voice comes here, and of me.
@@ -213,6 +217,19 @@ impl Feeds {
 
     pub fn speaking(&self) -> watch::Receiver<HashSet<Code>> {
         self.0.speaking.subscribe()
+    }
+
+    /// As the video server says it: a microphone that's on, and a screen with its sound.
+    pub fn sound(&self, all: HashSet<Sound>) {
+        self.0.sounding.send_if_modified(|last| {
+            let changed = *last != all;
+            *last = all;
+            changed
+        });
+    }
+
+    pub fn sounding(&self) -> watch::Receiver<HashSet<Sound>> {
+        self.0.sounding.subscribe()
     }
 
     pub fn are_shown(&self, spots: Vec<Spot>) {

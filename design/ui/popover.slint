@@ -49,7 +49,9 @@ export component Popover inherits Rectangle {
     private property <length> from-left: root.absolute-position.x;
     private property <length> from-top: root.absolute-position.y;
     // Beside something at the foot of the window, it ends where the bar on the left does.
-    private property <length> from-edge: root.opens-at == OpensAt.beside ? Sizes.rail-away * App.part : 0px;
+    private property <length> from-edge: root.opens-at == OpensAt.beside ? Sizes.rail-away * App.part : root.from-side;
+    // What opens where the mouse is never lies on the window's own edge.
+    private property <length> from-side: root.opens-at == OpensAt.point ? Space.snug * App.part : 0px;
     private property <length> arrow: root.opens-at == OpensAt.beside ? Sizes.menu-arrow : 0px;
     private property <bool> fits-under: root.from-top + root.height + root.gap + root.tall <= Floating.height;
     private property <bool> goes-over: root.from-top - root.gap - root.tall >= 0px || !root.fits-under;
@@ -163,7 +165,7 @@ export component Popover inherits Rectangle {
 
         panel := Panel {
             private property <length> arrow-y: clamp(root.from-top + root.height / 2 - self.y, root.corner + root.arrow, self.height - root.corner - root.arrow);
-            x: clamp(root.ideal-x, 0px, max(0px, Floating.width - root.wide)) + root.away-x;
+            x: clamp(root.ideal-x, 0px, max(0px, Floating.width - root.wide - root.from-side)) + root.away-x;
             y: clamp(root.ideal-y, 0px, max(0px, Floating.height - root.tall - root.from-edge)) + root.away-y;
             width: root.wide;
             height: root.tall;

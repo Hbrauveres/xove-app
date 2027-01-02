@@ -2,7 +2,10 @@
 use crate::log;
 use std::{fs, io, path::Path};
 use windows_sys::Win32::System::SystemInformation::GetLocalTime;
-use xove_core::log::{Entry, Place, Why};
+use xove_core::{
+    log::{Entry, Place, Why},
+    since,
+};
 
 /// How many crashes the file keeps.
 const KEPT: usize = 20;
@@ -12,6 +15,8 @@ pub const FILE: &str = "crash.txt";
 const CRASHED: &str = " Xovê crashed: ";
 const BEFORE: usize = 200;
 const AFTER: usize = 50;
+/// The error of a crash that said nothing.
+const ENDED: &str = "Windows ended it";
 /// Longer than any error needs, and short enough that nothing else fits.
 const LONGEST: usize = 300;
 
@@ -28,7 +33,7 @@ pub struct Crash {
 impl Crash {
     /// The file's text.
     fn text(&self, when: &str) -> String {
-        let error = self.error.as_deref().unwrap_or("Windows ended it");
+        let error = self.error.as_deref().unwrap_or(ENDED);
         let place = self.place.as_deref().unwrap_or("not known");
         format!(
             "Xovê {}\r\nWhen: {when}\r\nError: {}\r\nWhere: {}\r\nCode: 0x{:08X}\r\n",
@@ -39,24 +44,11 @@ impl Crash {
         )
     }
 
-    /// What the crash screen copies, for whoever helps: this crash, and what the log says around it. Nothing else of this
-    /// PC: both files only ever have what `Entry` and `text` let in.
+    /// What the crash screen copies: the last one that's kept, or this one when none could be.
     pub fn copied(&self, folder: Option<&Path>) -> String {
-        let read = |folder: &Path| fs::read(folder.join(FILE)).unwrap_or_default();
-        let kept = folder.map(read).unwrap_or_default();
-        let kept = String::from_utf8_lossy(&kept);
-        let last = kept
-            .rsplit("\r\n\r\n")
-            .map(str::trim_end)
-            .find(|one| !one.is_empty());
-        let crash = last.map_or_else(|| self.text(&now()), |one| format!("{one}\r\n"));
-        let log = folder.map(log::text).unwrap_or_default();
-        let around = around(&log);
-        if around.is_empty() {
-            crash
-        } else {
-            format!("{crash}\r\n{around}")
-        }
+        folder
+            .and_then(copied)
+            .unwrap_or_else(|| to_hand_over(&self.text(&now())))
     }
 
     /// For the log, which a person may hand over: only what's known of it.
@@ -64,10 +56,7 @@ impl Crash {
         Entry::Crashed {
             code: self.code,
             place: Place::of(self.place.as_deref().unwrap_or_default()),
-            why: self
-                .error
-                .as_deref()
-                .map_or(Why::ours("Windows ended it"), Why::of),
+            why: self.error.as_deref().map_or(Why::ours(ENDED), Why::of),
         }
     }
 
@@ -88,6 +77,44 @@ impl Crash {
             .collect();
         all.push_str(&self.text(&now()));
         fs::write(file, all)
+    }
+}
+
+/// The last crash in this folder and what the log says around it, for whoever helps. Nothing when there was none. It reads
+/// files: not for the window's thread.
+pub fn copied(folder: &Path) -> Option<String> {
+    let crash = to_hand_over(&last(folder)?);
+    let around = around(&log::text(folder));
+    Some(if around.is_empty() {
+        crash
+    } else {
+        format!("{crash}\r\n{around}")
+    })
+}
+
+/// When the last one was, in words: "1 January, 21:07".
+pub fn last_was(folder: &Path) -> Option<String> {
+    let last = last(folder)?;
+    let when = last.lines().find_map(|line| line.strip_prefix("When: "))?;
+    since::recorded(when, &now())
+}
+
+fn last(folder: &Path) -> Option<String> {
+    let kept = fs::read(folder.join(FILE)).ok()?;
+    let kept = String::from_utf8_lossy(&kept);
+    let mut all = kept.rsplit("\r\n\r\n").map(str::trim_end);
+    all.find(|one| !one.is_empty()).map(|one| format!("{one}\r\n"))
+}
+
+/// An error's text can have anything in it, such as a folder with its person's name. Only what's known of it is handed over.
+fn to_hand_over(crash: &str) -> String {
+    let (error, place) = ("\r\nError: ", "\r\nWhere: ");
+    let parts = crash
+        .split_once(error)
+        .and_then(|(before, rest)| Some((before, rest.rsplit_once(place)?)));
+    match parts {
+        Some((_, (ENDED, _))) | None => crash.to_owned(),
+        Some((before, (said, after))) => format!("{before}{error}{}{place}{after}", Why::of(said)),
     }
 }
 
@@ -190,11 +217,12 @@ mod tests {
         };
         // With no folder, or nothing in it, it's the crash alone.
         for folder in [None, Some(folder.as_path())] {
-            let alone = crash("no more seats").copied(folder);
-            assert!(alone.contains("Error: no more seats\r\n") && alone.ends_with("Code: 0x00000001\r\n"));
+            let alone = crash("no device").copied(folder);
+            assert!(alone.contains("Error: no device\r\n") && alone.ends_with("Code: 0x00000001\r\n"));
         }
-        crash("the first one").write(&folder.join(FILE)).unwrap();
-        crash("the second one").write(&folder.join(FILE)).unwrap();
+        assert_eq!((copied(&folder), last_was(&folder)), (None, None));
+        crash("no texture").write(&folder.join(FILE)).unwrap();
+        crash("half a picture").write(&folder.join(FILE)).unwrap();
         let line = |second: usize, says: &str| {
             format!("2026-12-27 14:{:02}:{:02} {says}\r\n", second / 60, second % 60)
         };
@@ -202,20 +230,63 @@ mod tests {
         (0..300).for_each(|second| log += &line(second, &format!("before {second}")));
         log += &line(
             300,
-            "Xovê crashed: 0x00000001 at app/src/main.rs:12: the second one",
+            "Xovê crashed: 0x00000001 at app/src/main.rs:12: half a picture",
         );
         (301..400).for_each(|second| log += &line(second, &format!("after {second}")));
         fs::write(folder.join(log::XOVE), log).unwrap();
         fs::write(folder.join("window.json"), "where it was").unwrap();
-        let copied = crash("the second one").copied(Some(&folder));
+        let copied = crash("no device").copied(Some(&folder));
+        assert_eq!(super::copied(&folder).as_ref(), Some(&copied));
         let [crash, around] = copied.split("\r\n\r\n").collect::<Vec<_>>()[..] else {
             panic!("{copied}");
         };
-        assert!(crash.contains("Error: the second one") && !crash.contains("the first one"));
+        assert!(crash.contains("Error: half a picture\r\n") && !crash.contains("no texture"));
         let around: Vec<_> = around.lines().map(|line| &line[TIME..]).collect();
         assert_eq!(around.len(), BEFORE + 1 + AFTER);
         assert_eq!((around[0], around[BEFORE + AFTER]), ("before 100", "after 350"));
         assert!(around[BEFORE].starts_with("Xovê crashed"));
+    }
+
+    #[test]
+    fn whats_handed_over_has_only_the_known_words_of_an_error() {
+        let folder = tempfile::tempdir().unwrap();
+        let said = "called `Result::unwrap()` on an `Err` value: \"C:\\Users\\Ana\\notes.txt\"\r\nWhere: Movie night";
+        let crash = Crash {
+            error: Some(said.into()),
+            place: Some("app/src/main.rs:12".into()),
+            code: 1,
+        };
+        crash.write(&folder.path().join(FILE)).unwrap();
+        for copied in [crash.copied(None), copied(folder.path()).unwrap()] {
+            let lines: Vec<_> = copied.lines().skip(2).collect();
+            assert_eq!(
+                lines,
+                [
+                    "Error: called `Result::unwrap()` on an `Err` value",
+                    "Where: app/src/main.rs:12",
+                    "Code: 0x00000001"
+                ]
+            );
+        }
+        assert!(
+            Crash::default()
+                .copied(None)
+                .contains("Error: Windows ended it\r\n")
+        );
+    }
+
+    #[test]
+    fn the_last_ones_time_is_read_from_the_file_whatever_is_after_it() {
+        let folder = tempfile::tempdir().unwrap();
+        let one = |when: &str| format!("Xovê 0.3.0\r\nWhen: {when}\r\nError: no device\r\n\r\n");
+        let year = &now()[..4];
+        let all = [one("2026-12-27 14:03:22"), one(&format!("{year}-01-01 21:07:09"))].concat();
+        fs::write(folder.path().join(FILE), all).unwrap();
+        assert_eq!(last_was(folder.path()).unwrap(), "1 January, 21:07");
+        // The everyday log alone is no crash.
+        let other = tempfile::tempdir().unwrap();
+        fs::write(other.path().join(log::XOVE), "Xovê's log, 1\r\n").unwrap();
+        assert_eq!(last_was(other.path()), None);
     }
 
     const TIME: usize = "2026-12-27 14:00:00 ".len();

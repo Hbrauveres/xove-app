@@ -12,7 +12,7 @@ use tokio::{
 };
 use xove_core::{
     again::{Chance, Waits, chance},
-    api::{Api, Problem, VideoPass},
+    api::{Api, BANNED, Problem, VideoPass},
     live::Core,
     log::{Call as Logged, Entry},
     now::{Link, Now},
@@ -166,6 +166,7 @@ async fn stay<W: Way>(
             let pass = way.pass().await.map_err(|problem| match problem {
                 Problem::SignedOut => None,
                 Problem::Refused(why) => Some(why),
+                Problem::Banned(_) => Some(BANNED.into()),
                 Problem::TooMany(_) | Problem::NotReached => Some(String::new()),
             })?;
             way.join(pass).await.map_err(Some)

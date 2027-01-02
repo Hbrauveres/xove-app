@@ -1066,6 +1066,85 @@ fn a_room_that_goes_leaves_no_menu_of_a_person_and_nothing_dragged() {
 }
 
 #[test]
+fn a_persons_menu_has_only_what_i_may_do_and_follows_it_while_open() {
+    let room = Watched::new();
+    room.show(&now("BIA screen", &["BIA", "GIL"]));
+    pass(300);
+    let asks = crate::Moderates::get(&room.window);
+    let may = Rc::new(std::cell::Cell::new([false; 7]));
+    let told = may.clone();
+    asks.on_may(move |_, _| {
+        let [mic, sound, stops, time_out, ends, disconnect, ban] = told.get();
+        crate::MayDo {
+            mic,
+            sound,
+            stop: if stops { 2 } else { 0 },
+            time_out,
+            ends,
+            disconnect,
+            ban,
+        }
+    });
+    let gone = Rc::new(std::cell::Cell::new(0));
+    let count = gone.clone();
+    asks.on_disconnect(move |code| {
+        assert_eq!(code, "GIL");
+        count.set(count.get() + 1);
+    });
+    let open = || {
+        let gil = RoomPerson {
+            code: "GIL".into(),
+            name: "Gil".into(),
+            ..Default::default()
+        };
+        PersonAt::get(&room.window).invoke_open(gil, "GIL".into(), 100.0, 200.0);
+        pass(300);
+    };
+    let says = |name: &str| {
+        let mut all = ElementHandle::find_by_accessible_label(&room.window, name);
+        all.next().is_some()
+    };
+    let rows = || {
+        [
+            "Turn off mic",
+            "Mute stream",
+            "Stop both streams",
+            "Time out",
+            "End time-out",
+            "Disconnect",
+            "Ban",
+        ]
+        .map(says)
+    };
+    let now_i_may = |all| {
+        may.set(all);
+        asks.set_turn(asks.get_turn() + 1);
+        pass(100);
+        assert_eq!(rows(), all);
+    };
+    open();
+    assert!(says("View profile") && rows() == [false; 7]);
+    for all in [
+        [true, true, true, true, false, true, true],
+        [false, false, true, false, true, true, true],
+        [true, false, false, true, false, false, true],
+        [false; 7],
+        [false, true, true, true, false, true, true],
+    ] {
+        now_i_may(all);
+        assert!(PersonAt::get(&room.window).get_is_open());
+    }
+    crate::rooms::tests::press(&room.window, "Disconnect");
+    pass(300);
+    assert!(gone.get() == 1 && !PersonAt::get(&room.window).get_is_open());
+    open();
+    crate::rooms::tests::press(&room.window, "Ban");
+    pass(500);
+    assert!(asks.get_what() == crate::ModerateAsks::Ban && asks.get_who().code == "GIL");
+    assert!(says("Cancel"), "it asks first");
+}
+
+#[test]
 fn losing_my_seat_while_my_shares_menu_closes_is_only_that() {
     let mut now = now("BIA screen", &["BIA"]);
     let mut out = now.clone();
