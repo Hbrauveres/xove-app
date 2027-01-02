@@ -39,6 +39,7 @@ mod gate;
 mod invites;
 mod join;
 mod link;
+mod log;
 #[cfg(test)]
 mod made_up;
 mod one;
@@ -84,6 +85,7 @@ use xove_core::{
     addresses::{Addresses, link_of},
     api::Api,
     live::{self, Core},
+    log::Entry as Logged,
     now::Now,
     room::Code,
     sign_in,
@@ -134,6 +136,12 @@ fn main() -> Result<(), Box<dyn Error>> {
         .port()
         .map_or(host.to_owned(), |port| format!("{host}:{port}"));
     let folder = setting("LOCALAPPDATA").map(|local| place::folder(Path::new(&local), &name));
+    if let Some(folder) = &folder {
+        log::keep_in(folder);
+    }
+    if let Some(ended) = &ended {
+        log::note(ended.crash.entry());
+    }
     if let (Some(ended), Some(folder)) = (&ended, &folder)
         && let Err(error) = ended.crash.write(&folder.join("crash.txt"))
     {
@@ -141,6 +149,7 @@ fn main() -> Result<(), Box<dyn Error>> {
     }
     // It's in the file, and that's all.
     if ended.as_ref().is_some_and(|ended| ended.was_closed) {
+        log::written();
         return Ok(());
     }
     let only = match one::first(&name) {
@@ -160,6 +169,11 @@ fn main() -> Result<(), Box<dyn Error>> {
             None
         }
     };
+    log::note(Logged::Opened {
+        version: env!("CARGO_PKG_VERSION"),
+        again: ended.is_some(),
+    });
+    log::describe_this_pc();
     let session = folder.as_ref().map(|folder| folder.join("session"));
     let place = folder.map(|folder| folder.join("window.json"));
     let how = match &ended {
@@ -289,7 +303,13 @@ fn app(
     let work = tokio::runtime::Runtime::new()?;
     work.spawn(following);
     let sleeps = core.clone();
-    if let Err(error) = sleep::follow(move || sleeps.slept()) {
+    if let Err(error) = sleep::follow(move |does| {
+        sleeps.slept();
+        log::note(match does {
+            sleep::Does::Sleeps => Logged::Sleeps,
+            sleep::Does::Wakes => Logged::Wakes,
+        });
+    }) {
         eprintln!("Windows won't say when the PC sleeps: {error}");
     }
     work.spawn(show_now(core.now(), window.as_weak()));
@@ -392,6 +412,8 @@ fn app(
     let left = async { tokio::join!(video, leaving.settled()) };
     let _ = work.block_on(async { tokio::time::timeout(LEAVING, left).await });
     work.shutdown_background();
+    log::note(Logged::Closed);
+    log::written();
     Ok(())
 }
 
@@ -401,8 +423,12 @@ async fn closed(mut closing: tokio::sync::watch::Receiver<bool>) {
 
 async fn show_now(mut news: tokio::sync::watch::Receiver<Now>, window: Weak<AppWindow>) {
     let mut last: [String; 5] = Default::default();
+    let mut link = None;
     loop {
         let now = news.borrow_and_update().clone();
+        if link.replace(now.link) != Some(now.link) {
+            log::note(Logged::Api(now.link));
+        }
         let lines = [
             ("API", status::link_line(now.link).to_owned()),
             ("Signed in", status::me_line(&now)),
@@ -495,6 +521,9 @@ fn show_video(window: Weak<AppWindow>, room: Option<Code>) -> impl FnMut(Video) 
     let mut last = String::new();
     move |video| {
         let line = status::video_line(&video);
+        if line != last {
+            log::note(Logged::Video((&video).into()));
+        }
         log("Video server", &line, &mut last);
         let room = room.clone();
         let _ = window.upgrade_in_event_loop(move |window| room::say_video(&window, room.as_deref(), &video));

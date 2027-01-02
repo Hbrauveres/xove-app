@@ -114,7 +114,7 @@ Windows captures the picture (`share/src/capture.rs`), the graphics card makes i
 - **`app/src/sharing/sharer.rs` keeps it in the room:** it tells the API, sends it again after a cut, tells the API again if it forgot, and stops when the person leaves the room or the window closes, also one that only hides by the clock. Stop never waits for an answer: nothing more goes at once. After a cut, a try that fails is made again every 3 seconds, and three noes in a row end it. Two noes are different: with every place taken it ends at once, and with no seat of mine yet it waits until I'm back in. When the video server takes the connection to another room, Xovê leaves the room, and that ends it too.
 - **It never starts again by itself.** One rule says when it's over (`Tie` in `core/src/sharing.rs`, with the press that began it). It goes on after a cut of less than a minute, and while an API that restarted hasn't given my seat back yet. It ends when the PC sleeps, however briefly, when the API says that I lost my seat, also if I get it back at once, and when nobody could receive it for a minute. Then "Your share ended" says so once the room's video is there, with a button to share again. Going out by choice, or signing out, says nothing.
 - **The picker** shows the open windows, never Xovê's own, and the screens. Their pictures are taken again every second and a half, only while it's open, and stay on this PC. Before a window's picture, or without one, its program's icon is there. A window that is closed, minimised or on another desktop leaves the list, unless it's the one that's shared.
-- **What it did is in `sharing.txt`,** beside `crash.txt`: the card, which way it's encoded, the pictures and bits of a second now and then, and why something changed. It has no names, is never sent, and stays under 256 KB. How the person shared the last time is in `sharing.json`.
+- **What it did is in [the log](#the-log),** in `sharing.txt`: the card, which way it's encoded, the pictures and bits of a second now and then, and why something changed. How the person shared the last time is in `sharing.json`.
 
 ### My camera
 
@@ -126,7 +126,7 @@ It goes the same way as my screen, with its own copy of `sharer.rs`, so each one
 - **It has 5 seconds to give its first picture.** Going out of the room, or the PC's sleep, ends that wait too. One that was on and gives nothing for 10 seconds is over.
 - **Off closes it at once,** before the API and the room are told, so its light doesn't wait for them.
 - **It never turns on by itself,** by the same rule as a share. When it ends with nobody pressing, a line says so.
-- **What it did is in `camera.txt`,** as `sharing.txt`, with no names. The one I used the last time is in `camera.json`, as a number.
+- **What it did is in `camera.txt`,** another part of [the log](#the-log). The one I used the last time is in `camera.json`, as a number.
 
 ### My microphone
 
@@ -149,7 +149,7 @@ A window sends its own program's sound, with that of the programs it opened. A s
 
 - **What's turned off is never recorded.** Windows records a program with everything it opened, so one that opened a blocked app stays out too. Who opens a sound, or a program, is looked at 5 times a second.
 - **After a change nothing more goes of what was turned off,** not even what was on its way. The others stop for some hundredths of a second then, because they were added up with it. Turning one on stops nobody.
-- **One app that can't be recorded is only that app.** Each has a thread of its own. One that fails is tried again after half a second and after 2 more; one that Windows doesn't answer isn't asked again while it waits. `sharing.txt` says which one and why. Only when none can be recorded there's no sound.
+- **One app that can't be recorded is only that app.** Each has a thread of its own. One that fails is tried again after half a second and after 2 more; one that Windows doesn't answer isn't asked again while it waits. `sharing.txt` says why, and not which one. Only when none can be recorded there's no sound.
 - **Together they can be louder than a sound can be:** then all of it gets quieter for a moment (`Mix` in `core/src/sound.rs`), and nothing crackles.
 - **An app is its program's file,** whatever folder it's in. Apps that play through the same helper, as some do through Edge's WebView2, are one. The desktop can't be chosen: it opened nearly everything.
 
@@ -183,7 +183,23 @@ A card that was reset can be away for a moment, and what draws the window is cho
 
 A program that crashed can't do any of that, so a second, hidden copy of Xovê waits for the first one to end (`app/src/watch.rs`). It takes about 4 MB and no processor. When Xovê ended by an error, that copy becomes the new Xovê. It has heard which room I was in, or was on the way back to, whether I was sharing and whether a card drew the window, and keeps that only in its memory. Closing Xovê, or ending it from the Task Manager, brings nothing back, not even when it crashes while it closes.
 
-Each crash is written on the PC, in `crash.txt`, and sent to nobody (`app/src/crash.rs`): the time, the error, and where in the code. The last 20 are kept. An error in any thread ends the program, so there's never a window that looks alive and isn't.
+Each crash is written on the PC, in `crash.txt`, and sent to nobody (`app/src/crash.rs`): the time, the error, and where in the code. The last 20 are kept. That it crashed, with what's known of why, is in [the log](#the-log) too. An error in any thread ends the program, so there's never a window that looks alive and isn't.
+
+## The log
+
+What Xovê did is written on the PC, for whoever helps with a problem, in `%LOCALAPPDATA%\Xove\<the API's name>\`. It's sent to nobody: Xovê only writes it, and a person decides who reads it.
+
+| File | Says |
+| --- | --- |
+| `xove.txt` | Xovê's version, Windows' version, each graphics card with its driver, what draws the window, crashes, sleep, the connections to the API and to the video server with each cut, where the room's sound plays, and videos that can't be decoded |
+| `sharing.txt` | My screen's share, its sound and my microphone: what encodes it, the pictures captured and sent in a second, why it fell back, and why it stopped |
+| `camera.txt` | The same of my camera |
+
+- **It can't say who, where or what.** No token, address, folder, window's title, program's name, person's name or code, room, chat or Windows user is ever in it. Each line is one of the kinds in `core/src/log.rs`, which hold numbers and words that are in the code already. A text made while Xovê runs doesn't compile there. Only a card's model and a place in the code are read from outside, word by word.
+- **An error's text is never kept.** Windows, the video server and the API can put anything in theirs. `Why` looks in it for the words in its list, and for Windows' number for the error, and only those are written. A new error of ours goes in that list, and a test says when it's missing.
+- **It never grows.** Each part is two files of 64 KB at most, such as `xove.txt` and `xove.old.txt`: a full one takes the older one's place. Nothing that was written is written again, so a crash or a power cut can only break the last line, which is then left out. The last lines before a power cut may be missing.
+- **Nobody waits for it.** One thread writes (`app/src/log.rs`), and whoever says something only hands it over. Nothing is written for each picture: a share writes its first five seconds, then one every 30, and up to three more in between while it falls behind.
+- **`log::text` gives all of it in order,** for a button that isn't there yet.
 
 ## Run it
 

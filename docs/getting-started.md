@@ -70,7 +70,7 @@ The session is who you are to the API: never share it. The app takes a borrowed 
 
 It needs a graphics card, and Docker for a video server, which it starts and stops. It opens a small window with pictures of its own (and, for a few seconds, 30 tiny ones for the picker's list), shares it through each way of encoding, and compares what a friend's end shows with what the window drew: the colours, the shape, and that no picture is missing or late. It also changes the quality and the window while it's live, cuts the connection, and gives it the hardest picture there is, to see that the upload stays within its limit. Nothing else on the screen is ever captured. It takes about three minutes.
 
-What sharing did in the real app is in `%LOCALAPPDATA%\Xove\<the API's name>\sharing.txt`.
+What sharing did in the real app is in `%LOCALAPPDATA%\Xove\<the API's name>\sharing.txt`, a part of [the log](../README.md#the-log). The terminal shows the same lines, after `Log:`.
 
 ## Crash it on purpose
 

@@ -1,6 +1,7 @@
 //! What a crash was, and the small file that keeps it on this PC. It's never sent.
 use std::{fs, io, path::Path};
 use windows_sys::Win32::System::SystemInformation::GetLocalTime;
+use xove_core::log::{Entry, Place, Why};
 
 /// How many crashes the file keeps.
 const KEPT: usize = 20;
@@ -29,6 +30,18 @@ impl Crash {
             cut(place),
             self.code
         )
+    }
+
+    /// For the log, which a person may hand over: only what's known of it.
+    pub fn entry(&self) -> Entry {
+        Entry::Crashed {
+            code: self.code,
+            place: Place::of(self.place.as_deref().unwrap_or_default()),
+            why: self
+                .error
+                .as_deref()
+                .map_or(Why::ours("Windows ended it"), Why::of),
+        }
     }
 
     /// After the ones before it, leaving out the oldest.
@@ -105,6 +118,24 @@ mod tests {
         assert_eq!(
             sudden.text("now").lines().skip(2).collect::<Vec<_>>(),
             ["Error: Windows ended it", "Where: not known", "Code: 0xC0000409"]
+        );
+    }
+
+    #[test]
+    fn the_log_says_where_and_not_what_was_in_the_error() {
+        let crash = Crash {
+            error: Some(r#"called `Result::unwrap()` on an `Err` value: "C:\Users\Ana\notes.txt""#.into()),
+            place: Some("app/src/main.rs:12".into()),
+            code: 0xE058_4F56,
+        };
+        assert_eq!(
+            crash.entry().to_string(),
+            "Xovê crashed: 0xE0584F56 at app/src/main.rs:12: called `Result::unwrap()` on an `Err` value"
+        );
+        let sudden = Crash::default().entry().to_string();
+        assert!(
+            sudden.ends_with("at a place with no known name: Windows ended it"),
+            "{sudden}"
         );
     }
 
