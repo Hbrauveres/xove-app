@@ -219,6 +219,18 @@ export global Colours {
     out property <color> page-soft: #c3c1c8;
     out property <color> page-quiet: #a5a3ab;
     out property <color> page-admin: #35a8ff;
+    // What someone did, by what it's about: each achievement has one. The founder's red is only on that sign.
+    out property <color> does-streams: #a06bff;
+    out property <color> does-watches: #35a8ff;
+    out property <color> does-rooms: #f2b632;
+    out property <color> does-talks: #ff5fae;
+    out property <color> does-founds: #ff4a4a;
+    out property <color> does-dark: #2a2a30;
+    out property <color> does-off: #6f6d77;
+    out property <color> does-near: #b9b7be;
+    out property <color> does-box: #ffffff0a;
+    out property <color> page-tip: #1e1e22;
+    out property <color> does-tip-line: #3a3a40;
     // An account's row, pointed at, being changed, open, and in someone's hand; the way to one more; a comment.
     out property <color> page-row: #ffffff0d;
     out property <color> page-row-near: #ffffff1c;
@@ -396,6 +408,15 @@ export global Type {
     out property <TextStyle> page-face-tiny: { family: root.body, size: 9px, weight: 600 };
     out property <TextStyle> page-face-live: { family: root.body, size: 20px, weight: 600 };
     out property <TextStyle> page-tool-title: { family: root.body, size: 16px, weight: 700 };
+    // A number of what someone did, its unit, and the big one's, also in a small window.
+    out property <TextStyle> page-number: { family: root.body, size: 17px, weight: 600 };
+    out property <TextStyle> page-number-unit: { family: root.body, size: 13px, weight: 600 };
+    out property <TextStyle> page-number-big: { family: root.body, size: 36px, weight: 700, spacing: -0.8px };
+    out property <TextStyle> page-number-big-unit: { family: root.body, size: 19px, weight: 600 };
+    out property <TextStyle> page-number-big-small: { family: root.body, size: 30px, weight: 700, spacing: -0.8px };
+    out property <TextStyle> page-number-big-unit-small: { family: root.body, size: 16px, weight: 600 };
+    out property <TextStyle> page-tip: { family: root.body, size: 13.5px, weight: 600 };
+    out property <float> page-tip-line: 1.12;
     out property <TextStyle> page-gone: { family: root.body, size: 28px, weight: 700 };
 }
 
@@ -1126,7 +1147,9 @@ export global PageSizes {
     out property <length> left: 288px;
     out property <length> left-small: 256px;
     out property <length> foot: 10px;
-    // The comments, until something is between them and the left column.
+    // The comments, and how wide they get with nothing between them and the left column.
+    out property <length> comments: 376px;
+    out property <length> comments-small: 322px;
     out property <length> comments-alone: 560px;
     // How much of itself what can't be used stays while the page is changed, and how much more the rooms give than the
     // accounts then.
@@ -1142,6 +1165,110 @@ export global PageSizes {
     out property <length> list-fades: 12px;
     out property <length> bar-side: 1px;
     out property <length> bar-room: 12px;
+
+    // What they did. Each that says `small` is for a small window. The numbers' panel, and the boxes in it.
+    out property <length> does-title: 17px;
+    out property <length> does-gap: 8px;
+    out property <length> numbers: 128px;
+    out property <length> numbers-small: 113px;
+    out property <length> boxes-y: 49px;
+    out property <length> boxes-y-small: 45px;
+    out property <length> boxes: 62px;
+    out property <length> boxes-small: 55px;
+    out property <float> number-big-part: 1.15;
+    // The middle of each line, from the top of the box, and how much lower a unit is than its number's.
+    out property <length> number-big-y: 19.5px;
+    out property <length> number-big-y-small: 17px;
+    out property <length> number-big-unit: 6.5px;
+    out property <length> number-big-unit-small: 5px;
+    out property <length> number-big-says: 54px;
+    out property <length> number-big-says-small: 47px;
+    out property <length> number-unit: 4px;
+    out property <length> number-unit-lower: 1.5px;
+    out property <length> number-corner: 12px;
+    out property <length> number-side: 14px;
+    out property <length> number-side-small: 11px;
+    out property <length> number-mark: 21px;
+    out property <length> number-mark-small: 18px;
+    // Its picture with its light around it, in parts of the mark.
+    out property <float> number-mark-all: 2;
+    out property <length> number-words: 48px;
+    out property <length> number-words-small: 39px;
+    out property <length> number-title: 19.5px;
+    out property <length> number-title-small: 16px;
+    out property <length> number-line: 38.5px;
+    out property <length> number-line-small: 35px;
+    // The achievements: so many across, from the top of their panel.
+    out property <int> signs-across: 8;
+    out property <length> signs-y: 53px;
+    out property <length> signs-y-small: 49px;
+    out property <length> signs-gap: 10px;
+    out property <length> signs-gap-small: 7px;
+    // The least air between them and the closest two.
+    out property <length> signs-under: 10px;
+    // One of them, in parts of its width, or on its grid: its light goes past it.
+    out property <float> sign-grid: 80;
+    out property <float> sign-past: 0.2;
+    out property <float> sign-icon: 0.425;
+    out property <float> sign-icon-line: 1.9;
+    out property <float> sign-filled: 2.2;
+    out property <float> sign-tone: 0.7;
+    out property <float> sign-corner: 0.2;
+    // The two that are closest.
+    out property <length> close: 45px;
+    out property <length> close-small: 39px;
+    out property <length> close-head: 24px;
+    out property <length> close-head-small: 19px;
+    out property <length> close-foot: 16px;
+    out property <length> close-foot-small: 12px;
+    out property <length> close-title: 16px;
+    out property <length> close-side: 10px;
+    out property <length> close-side-small: 9px;
+    out property <length> close-right: 12px;
+    out property <length> close-right-small: 11px;
+    out property <length> close-mark: 22px;
+    out property <length> close-gap: 11px;
+    out property <length> close-line: 17.5px;
+    out property <length> close-line-small: 14.5px;
+    out property <length> close-along: 32px;
+    out property <length> close-along-small: 27px;
+    out property <length> along: 4px;
+    // What's said of the one that's pointed at. It goes over the panel's top by so much at most.
+    out property <length> tip: 232px;
+    out property <length> tip-side: 13px;
+    out property <length> tip-over: 10px;
+    out property <length> tip-foot: 11px;
+    out property <length> tip-title: 19px;
+    out property <length> tip-line: 17px;
+    out property <length> tip-along: 8px;
+    out property <length> tip-last: 5px;
+    out property <length> tip-away: 10px;
+    out property <length> tip-past: 60px;
+    out property <length> tip-shadow: 24px;
+    out property <length> tip-shadow-down: 8px;
+    // In seconds, as it opens: how long a number counts; when the first light comes on, the next after it, and how long
+    // one takes; what's on its way starts once they're on, or so soon with none, one after the other.
+    out property <float> counts-for: 0.75;
+    out property <float> lights-after: 0.12;
+    out property <float> lights-each: 0.07;
+    out property <float> lights-for: 0.55;
+    out property <float> lights-then: 0.5;
+    out property <float> fills-alone: 0.25;
+    out property <float> fills-each: 0.045;
+    out property <float> fills-for: 0.8;
+    // A light this far on its way: it flickers, and stays.
+    public pure function lights(way: float) -> float {
+        way < 0.18 ? 0
+            : way < 0.22 ? (way - 0.18) / 0.04 * 0.8
+            : way < 0.3 ? 0.8 - (way - 0.22) / 0.08 * 0.65
+            : way < 0.42 ? 0.15 + (way - 0.3) / 0.12 * 0.75
+            : way < 0.52 ? 0.9 - (way - 0.42) / 0.1 * 0.45
+            : way < 1 ? 0.45 + (way - 0.52) / 0.48 * 0.55 : 1
+    }
+    // The same for what fills: fast at first, and slowly to its place.
+    public pure function fills(way: float) -> float {
+        1 - pow(1 - clamp(way, 0, 1), 2.6)
+    }
 
     out property <length> corner: 16px;
     out property <length> line: 20px;
@@ -1230,6 +1357,7 @@ export global PageSizes {
     out property <length> adds-before: 10px;
     out property <length> adds-mark: 13px;
     out property <length> adds-gap: 7px;
+    out property <length> badge-gap: 9px;
     out property <length> badge: 25px;
     out property <length> badge-side: 10px;
     out property <length> badge-before: 8px;

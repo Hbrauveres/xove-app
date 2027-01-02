@@ -1,0 +1,95 @@
+// Achievements as neon signs: switched off at first, then lit, or with their frame filled as far as they are.
+import { App } from "app.slint";
+import { Drawing } from "icon.slint";
+import { Icons, Shape } from "icons.slint";
+import { Press } from "press.slint";
+import { Colours, Motion, PageSizes, Sizes } from "tokens.slint";
+
+export struct AchievementLook { icon: Shape, tone: color, light: image, more: image }
+
+export global Achievements {
+    // In the order the core has them.
+    out property <[AchievementLook]> all: [
+        { icon: Icons.first-stream, tone: Colours.does-streams, light: @image-url("achievements/first-stream.svg"), more: @image-url("achievements/first-stream-lit.svg") },
+        { icon: Icons.clock, tone: Colours.does-streams, light: @image-url("achievements/hundred-hours.svg"), more: @image-url("achievements/hundred-hours-lit.svg") },
+        { icon: Icons.moon, tone: Colours.does-streams, light: @image-url("achievements/night-owl.svg"), more: @image-url("achievements/night-owl-lit.svg") },
+        { icon: Icons.people, tone: Colours.does-streams, light: @image-url("achievements/full-house.svg"), more: @image-url("achievements/full-house-lit.svg") },
+        { icon: Icons.house, tone: Colours.does-rooms, light: @image-url("achievements/room-builder.svg"), more: @image-url("achievements/room-builder-lit.svg") },
+        { icon: Icons.message, tone: Colours.does-talks, light: @image-url("achievements/chatterbox.svg"), more: @image-url("achievements/chatterbox-lit.svg") },
+        { icon: Icons.star, tone: Colours.does-founds, light: @image-url("achievements/founder.svg"), more: @image-url("achievements/founder-lit.svg") },
+        { icon: Icons.grid, tone: Colours.does-watches, light: @image-url("achievements/multi-viewer.svg"), more: @image-url("achievements/multi-viewer-lit.svg") },
+        { icon: Icons.eye, tone: Colours.does-watches, light: @image-url("achievements/front-row.svg"), more: @image-url("achievements/front-row-lit.svg") },
+        { icon: Icons.camera, tone: Colours.does-streams, light: @image-url("achievements/face-to-face.svg"), more: @image-url("achievements/face-to-face-lit.svg") },
+        { icon: Icons.bolt, tone: Colours.does-streams, light: @image-url("achievements/marathon.svg"), more: @image-url("achievements/marathon-lit.svg") },
+        { icon: Icons.share-screen, tone: Colours.does-streams, light: @image-url("achievements/double-feature.svg"), more: @image-url("achievements/double-feature-lit.svg") },
+        { icon: Icons.film, tone: Colours.does-watches, light: @image-url("achievements/movie-night.svg"), more: @image-url("achievements/movie-night-lit.svg") },
+        { icon: Icons.fullscreen, tone: Colours.does-watches, light: @image-url("achievements/big-screen.svg"), more: @image-url("achievements/big-screen-lit.svg") },
+        { icon: Icons.pip, tone: Colours.does-watches, light: @image-url("achievements/side-by-side.svg"), more: @image-url("achievements/side-by-side-lit.svg") },
+        { icon: Icons.coffee, tone: Colours.does-watches, light: @image-url("achievements/early-bird.svg"), more: @image-url("achievements/early-bird-lit.svg") },
+        { icon: Icons.invite, tone: Colours.does-rooms, light: @image-url("achievements/host.svg"), more: @image-url("achievements/host-lit.svg") },
+        { icon: Icons.calendar, tone: Colours.does-rooms, light: @image-url("achievements/regular.svg"), more: @image-url("achievements/regular-lit.svg") },
+        { icon: Icons.shield, tone: Colours.does-rooms, light: @image-url("achievements/trusted.svg"), more: @image-url("achievements/trusted-lit.svg") },
+        { icon: Icons.swap, tone: Colours.does-rooms, light: @image-url("achievements/neighbour.svg"), more: @image-url("achievements/neighbour-lit.svg") },
+        { icon: Icons.reply, tone: Colours.does-talks, light: @image-url("achievements/good-answer.svg"), more: @image-url("achievements/good-answer-lit.svg") },
+        { icon: Icons.emoji, tone: Colours.does-talks, light: @image-url("achievements/crowd-pleaser.svg"), more: @image-url("achievements/crowd-pleaser-lit.svg") },
+        { icon: Icons.mic, tone: Colours.does-talks, light: @image-url("achievements/on-the-air.svg"), more: @image-url("achievements/on-the-air-lit.svg") },
+        { icon: Icons.heart, tone: Colours.does-talks, light: @image-url("achievements/well-wisher.svg"), more: @image-url("achievements/well-wisher-lit.svg") },
+    ];
+    // The frame, clockwise from its small gap, as far as this much of it.
+    pure callback frame(part: float) -> string;
+}
+
+// One of them, as big as its place.
+export component AchievementSign inherits Rectangle {
+    in property <int> what;
+    in property <string> name;
+    in property <bool> earned;
+    // How much of its light is on, and how much of its frame is filled.
+    in property <float> light: 1;
+    in property <float> part;
+    in property <bool> off;
+    out property <bool> near: press.near;
+    private property <AchievementLook> look: Achievements.all[root.what];
+    private property <length> past: root.width * PageSizes.sign-past;
+    private property <float> on: root.earned ? 1 : 0;
+    animate on { duration: Motion.glide; }
+    height: self.width;
+    forward-focus: press;
+    accessible-role: AccessibleRole.image;
+    accessible-label: root.name;
+    Image { width: 100%; height: 100%; source: @image-url("achievements/off.svg"); }
+    if root.part > 0: Drawing {
+        width: root.width;
+        height: root.height;
+        grid: PageSizes.sign-grid;
+        thickness: PageSizes.sign-filled;
+        lines: Achievements.frame(root.part);
+        color: root.look.tone.mix(Colours.does-dark, PageSizes.sign-tone);
+    }
+    Drawing {
+        width: root.width * PageSizes.sign-icon;
+        height: self.width;
+        lines: root.look.icon.lines;
+        thickness: PageSizes.sign-icon-line;
+        color: root.near && !root.earned ? Colours.does-near : Colours.does-off;
+        answers: Motion.glide;
+    }
+    if root.on > 0: Image {
+        x: -root.past;
+        y: -root.past;
+        width: root.width + 2 * root.past;
+        height: self.width;
+        source: root.look.light;
+        opacity: root.on * root.light;
+    }
+    if root.on > 0: Image {
+        x: -root.past;
+        y: -root.past;
+        width: root.width + 2 * root.past;
+        height: self.width;
+        source: root.look.more;
+        opacity: root.near && root.light >= 1 ? 1 : 0;
+        animate opacity { duration: Motion.glide; }
+    }
+    press := Press { off: root.off; corner: root.width * PageSizes.sign-corner; cursor: MouseCursor.default; }
+}
