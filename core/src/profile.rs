@@ -39,29 +39,36 @@ pub struct Profile {
     /// One of Xovê's admins. An older API doesn't say it.
     #[serde(default)]
     pub admin: bool,
+    /// They joined in Xovê's first month. An older API doesn't say it.
+    #[serde(default)]
+    pub founder: bool,
 }
 
 impl Profile {
     /// "12 October 2026".
     pub fn joined_on(&self) -> Option<String> {
-        const MONTHS: [&str; 12] = [
-            "January",
-            "February",
-            "March",
-            "April",
-            "May",
-            "June",
-            "July",
-            "August",
-            "September",
-            "October",
-            "November",
-            "December",
-        ];
-        let day = self.joined?;
-        let month = MONTHS[usize::from(day.month().unsigned_abs()) - 1];
-        Some(format!("{} {month} {}", day.day(), day.year()))
+        self.joined.map(written)
     }
+}
+
+/// A day as it's read: "12 October 2026".
+pub(crate) fn written(day: Date) -> String {
+    const MONTHS: [&str; 12] = [
+        "January",
+        "February",
+        "March",
+        "April",
+        "May",
+        "June",
+        "July",
+        "August",
+        "September",
+        "October",
+        "November",
+        "December",
+    ];
+    let month = MONTHS[usize::from(day.month().unsigned_abs()) - 1];
+    format!("{} {month} {}", day.day(), day.year())
 }
 
 /// Someone's profile, as the other members see it.
@@ -416,7 +423,7 @@ mod tests {
         let (api, asked) = api(vec![
             (
                 "200 OK",
-                r#"{"name":"Leo","about":null,"picture":null,"joined":"2026-10-02","admin":true}"#,
+                r#"{"name":"Leo","about":null,"picture":null,"joined":"2026-10-02","admin":true,"founder":true}"#,
             ),
             (
                 "200 OK",
@@ -430,11 +437,11 @@ mod tests {
         .await;
         let leo = api.find_person("LEO").await.unwrap().unwrap().profile;
         assert_eq!(
-            (leo.joined_on().as_deref(), leo.admin),
-            (Some("2 October 2026"), true)
+            (leo.joined_on().as_deref(), leo.admin, leo.founder),
+            (Some("2 October 2026"), true, true)
         );
         let leo = api.find_person("LEO").await.unwrap().unwrap().profile;
-        assert_eq!((leo.joined_on(), leo.admin), (None, false));
+        assert_eq!((leo.joined_on(), leo.admin, leo.founder), (None, false, false));
         assert_eq!(api.find_person("LEO").await, Ok(None));
         let shared = api.shared_rooms("LEO").await.unwrap().unwrap();
         assert_eq!(
