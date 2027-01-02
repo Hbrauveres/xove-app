@@ -209,4 +209,11 @@ with_the_window_alive! {
     an_api_without_it_leaves_home_without_it in earlier::tests;
     what_cannot_be_undone_asks_first_and_a_no_is_always_said in room_settings::tests;
     all_of_it_goes_to_the_api_and_back in room::chat::tests;
+    what_i_may_do_goes_by_both_roles in moderate::tests;
+    what_is_left_counts_down_by_itself in moderate::tests;
+    a_time_out_and_a_ban_say_what_was_chosen in moderate::tests;
+    a_refusal_is_said_and_all_of_it_is_read_again in moderate::tests;
+    a_dialog_i_may_no_longer_use_closes in moderate::tests;
+    the_page_ends_what_my_role_allows in moderate::tests;
+    what_was_done_to_me_is_said_where_i_am in gate::tests;
 }

@@ -161,7 +161,10 @@ component PersonInside inherits VerticalLayout {
     }
     if root.moderates: Rectangle { height: Sizes.line; background: Colours.line; }
     if root.moderates: VerticalLayout {
-        Words { height: RoomSizes.person-menu-title * root.part; text: @tr("Moderation"); style: Type.sized(Type.small, root.part); color: Colours.text-muted; horizontal-alignment: left; vertical-alignment: top; }
+        Rectangle {
+            height: RoomSizes.person-menu-title * root.part;
+            Words { x: 0; y: 0; width: 100%; text: @tr("Moderation"); style: Type.sized(Type.small, root.part); color: Colours.text-muted; horizontal-alignment: left; }
+        }
         if root.may.time-out: MenuLine { text: @tr("Time out"); icon: Icons.clock; clicked => { root.moderate("time-out"); } }
         if root.may.ends: MenuLine { text: @tr("End time-out"); icon: Icons.clock; clicked => { root.moderate("end-time-out"); } }
         if root.may.disconnect: MenuLine { text: @tr("Disconnect"); icon: Icons.sign-out; clicked => { root.moderate("disconnect"); } }

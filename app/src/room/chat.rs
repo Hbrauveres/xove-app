@@ -810,6 +810,6 @@ fn put(text: &str, from: i32, to: i32, what: &str) -> (String, i32) {
 }
 
 #[cfg(test)]
-mod drawn;
+pub mod drawn;
 #[cfg(test)]
 pub(crate) mod tests;

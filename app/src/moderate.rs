@@ -1,8 +1,14 @@
 //! What the owner and the moderators of a room can do about someone in it: a time-out, out of the room now, or banned. Who
 //! may act on whom is the API's to say (ADR-0164): what's offered here follows the same rule, and a no is said and read
 //! again.
+#[cfg(test)]
+pub mod drawn;
+#[cfg(test)]
+pub mod tests;
+
 use crate::{
-    AppWindow, MayDo, Moderated, Moderates, RoomSettings, Sanctioned, Sanctions as Page, Scene, SettingsPage, clock,
+    AppWindow, MayDo, Moderated, Moderates, RoomSettings, Sanctioned, Sanctions as Page, Scene, SettingsPage,
+    clock,
     join::words,
     person::{initials, tag},
     pictures::{Pictures, Read},
@@ -318,7 +324,8 @@ impl Desk {
         }
         self.show();
         let (api, asked) = (self.0.api.clone(), room.clone());
-        let asking = (self.0.work).spawn(async move { tokio::join!(api.members(&asked), api.sanctions(&asked)) });
+        let asking =
+            (self.0.work).spawn(async move { tokio::join!(api.members(&asked), api.sanctions(&asked)) });
         self.later(async move |here| {
             let none = (Err(Problem::NotReached), Err(Problem::NotReached));
             let (members, sanctions) = asking.await.unwrap_or(none);
@@ -489,7 +496,9 @@ impl Desk {
             Some(until) => moderation::until_when(until, at, ahead),
             None => moderation::since_when(one.at, at, ahead),
         };
-        let left = one.until.map(|until| format!("{} left", moderation::left(until, at)));
+        let left = one
+            .until
+            .map(|until| format!("{} left", moderation::left(until, at)));
         Sanctioned {
             code: one.code.as_str().into(),
             name: one.name.as_str().into(),
@@ -578,7 +587,9 @@ impl Desk {
         let asked = asks.get_asked();
         self.later(async move |here| {
             let answer = here.act(room, who.code.into(), who.name.into(), what).await;
-            let Some(window) = here.0.window.upgrade() else { return };
+            let Some(window) = here.0.window.upgrade() else {
+                return;
+            };
             let asks = Moderates::get(&window);
             // It may have been closed, and another one opened.
             if asks.get_asked() == asked {
@@ -611,7 +622,8 @@ impl Desk {
     async fn follow(self, mut news: watch::Receiver<Now>, mut read: mpsc::UnboundedReceiver<Read>) {
         let (ticks, here) = (Timer::default(), self.clone());
         ticks.start(TimerMode::Repeated, TICK, move || {
-            let lasts = |known: &Known| (known.sanctions.as_ref()).is_some_and(|all| !all.time_outs.is_empty());
+            let lasts =
+                |known: &Known| (known.sanctions.as_ref()).is_some_and(|all| !all.time_outs.is_empty());
             let mine = here.0.news.borrow().timed_out().is_some();
             let any = mine || here.0.rooms.borrow().values().any(lasts);
             if any {

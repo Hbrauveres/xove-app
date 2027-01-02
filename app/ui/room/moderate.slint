@@ -1,5 +1,6 @@
 // What the owner and the moderators of a room can do about someone in it, and what a time-out says to everyone who sees it.
-import { App, ButtonKind, Check, Choice, Colours, Dialog, Dropdown, Field, Icon, Icons, NumberField, Press, Problem, Sizes, Space, Type, Words } from "@design";
+import { App, ButtonKind, Check, Colours, Dialog, Icon, Icons, Sizes, Space, Type, Words } from "@design";
+import { HowLong, Reason } from "how-long.slint";
 import { RoomSizes } from "watching.slint";
 
 // What I may do about one of them, and makes sense now.
@@ -69,85 +70,6 @@ export global Moderates {
             self.disconnect(who.code);
         }
     }
-}
-
-component Named inherits HorizontalLayout {
-    in property <string> name;
-    in property <string> says;
-    spacing: Space.normal * App.part;
-    Words { text: root.name; style: Type.sized(Type.field-strong, App.part); horizontal-alignment: left; horizontal-stretch: 1; }
-    Words { text: root.says; style: Type.sized(Type.small, App.part); color: Colours.text-mid; accessible-role: text; accessible-label: self.text; accessible-live-region: polite; }
-}
-
-// How long something lasts: one of a few that are ready, or a number of minutes, hours or days.
-export component HowLong inherits VerticalLayout {
-    in property <[string]> ready;
-    in property <string> ends;
-    in-out property <int> chosen;
-    in-out property <int> many;
-    in-out property <int> unit;
-    in property <bool> off;
-    private property <bool> custom: root.chosen == root.ready.length - 1;
-    private property <float> open: root.custom ? 1 : 0;
-    animate open { duration: RoomSizes.how-long-opens; easing: ease-out-quart; }
-    // The most of each that makes a year.
-    private property <int> most: root.unit == 0 ? 525600 : root.unit == 1 ? 8760 : 365;
-    Named { name: @tr("For how long"); says: root.ends; }
-    Rectangle { height: Space.small * App.part; }
-    Choice {
-        name: @tr("For how long");
-        options: root.ready.length == 5 ? [{ text: root.ready[0] }, { text: root.ready[1] }, { text: root.ready[2] }, { text: root.ready[3] }, { text: root.ready[4] }] : [];
-        fills: true;
-        tall: RoomSizes.how-long * App.part;
-        side: Space.tiny * App.part;
-        off: root.off;
-        chosen <=> root.chosen;
-    }
-    Rectangle {
-        height: root.open * (Space.small * App.part + Sizes.field * App.part);
-        // Open, the outline of the keyboard goes past it.
-        clip: root.open < 1;
-        visible: root.open > 0;
-        opacity: root.open;
-        number := NumberField {
-            private property <length> half: (parent.width - Space.small * App.part) / 2;
-            x: 0;
-            y: Space.small * App.part;
-            width: self.half;
-            name: @tr("How many");
-            least: 1;
-            most: root.most;
-            off: root.off || !root.custom;
-            init => { self.value = root.many; }
-            changed-to(many) => { root.many = many; }
-            // Until it's left it may be no number, or too many.
-            edited => { root.many = self.text.is-float() ? round(self.text.to-float()) : 0; }
-        }
-        Dropdown {
-            x: number.width + Space.small * App.part;
-            y: number.y;
-            width: number.width;
-            name: @tr("Of what");
-            options: [@tr("minutes"), @tr("hours"), @tr("days")];
-            off: root.off || !root.custom;
-            chosen <=> root.unit;
-        }
-    }
-}
-
-// Why. Its person reads it, and who looks after the room.
-export component Reason inherits VerticalLayout {
-    in property <string> about;
-    in property <bool> needed;
-    in property <string> wrong;
-    in-out property <string> text;
-    in property <bool> off;
-    callback accepted();
-    spacing: Space.small * App.part;
-    Named { name: @tr("Reason"); says: root.needed ? @tr("Required") : @tr("Optional"); }
-    Field { name: @tr("Reason"); text <=> root.text; off: root.off; accepted => { root.accepted(); } }
-    Words { text: root.about; style: Type.sized(Type.small, App.part); color: Colours.text-muted; horizontal-alignment: left; overflow: elide; }
-    Problem { text: root.wrong; }
 }
 
 export component ModerateDialogs inherits Rectangle {
@@ -221,16 +143,11 @@ export component ModerateDialogs inherits Rectangle {
         HorizontalLayout {
             spacing: Space.snug * App.part;
             VerticalLayout { alignment: center; too := Check { name: @tr("Delete their messages too"); on <=> Moderates.messages; off: Moderates.busy; } }
-            VerticalLayout {
+            Rectangle {
                 horizontal-stretch: 1;
-                alignment: center;
-                Words {
-                    text: too.name;
-                    style: Type.sized(Type.field, App.part);
-                    horizontal-alignment: left;
-                    // Its words are as good as the box.
-                    TouchArea { enabled: !Moderates.busy; clicked => { Moderates.messages = !Moderates.messages; } }
-                }
+                Words { x: 0; width: 100%; text: too.name; style: Type.sized(Type.field, App.part); horizontal-alignment: left; }
+                // Its words are as good as the box.
+                TouchArea { enabled: !Moderates.busy; clicked => { Moderates.messages = !Moderates.messages; } }
             }
         }
     }
