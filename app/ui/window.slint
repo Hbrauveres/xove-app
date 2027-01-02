@@ -1,6 +1,6 @@
 // The app's window: its title bar, the screens before Xovê is open, and then the bar on the left with a page beside it.
 import { BannerColour, BannerEditor, BannerKind, BannerTab } from "banner-editor.slint";
-import { Entrance, Step } from "entrance.slint";
+import { Entrance, Step, Updating } from "entrance.slint";
 import { Joining } from "join.slint";
 import { Person } from "person.slint";
 import { PictureInPicture, Pip, PipSpace } from "pip.slint";
@@ -19,11 +19,11 @@ import { MicStand, Voice } from "voice.slint";
 import { ShareHow, Shareable, SharePicker, Sharing, SharingStand, SoundApp, SoundApps } from "sharing.slint";
 import { Member, RoomSettings, RoomSettingsPage, SettingsPage } from "room-settings.slint";
 import { MySettingsPage, Notifications, ThisComputer } from "my-settings.slint";
-import { Above, App, BarAt, Brands, ButtonKind, CardAt, Cloth, Colours, Dialog, Entry, EntryKind, FadesIn, FillsScreen, Floating, GoesLive, HintAt, Home, Hinting, HomeAsk, HomeEvent, HomePart, HomePlan, HomeSpot, Keyboard, MarkMood, Motion, OnStage, PageWave, Place, Pressed, QuietAt, Strike, TypingLights, Rail, RailHint, RailRoom, RoomFace, RoomStream, Scene, Sizes, Squares, Stays, TitleBar, ToastCard, ToastKind, Toasts, Names, UnderLight, WindowButton } from "@design";
+import { Above, App, BarAt, Brands, ButtonKind, CardAt, Cloth, Colours, Copies, Dialog, Entry, EntryKind, FadesIn, FillsScreen, Floating, GoesLive, HintAt, Home, Hinting, HomeAsk, HomeEvent, HomePart, HomePlan, HomeSpot, Keyboard, MarkMood, MarkSays, Motion, OnStage, PageWave, Place, Pressed, QuietAt, Strike, TypingLights, Rail, RailHint, RailRoom, RoomFace, RoomStream, Scene, Sizes, Squares, Stays, TitleBar, ToastCard, ToastKind, Toasts, Names, UnderLight, WaitCounts, Waits, WindowButton } from "@design";
 
 // What fills the window under its bar.
 // finishing: back from the browser, and the session is on its way.
-export enum Showing { opening, no-connection, too-many, crashed, sign-in, browser, finishing, is-this-you, ask, declined, pending, profile, app }
+export enum Showing { opening, no-connection, too-many, crashed, sign-in, browser, finishing, is-this-you, ask, declined, pending, profile, too-old, updating, update-failed, app }
 
 export { CodeEdit, Codes, RoomRole } from "@design";
 export { Pip, PipSpace }
@@ -37,7 +37,7 @@ export { RoomBarAt }
 export { ShareHow, Shareable, Sharing, SharingStand, SoundApp, SoundApps }
 export { MicStand, Voice }
 export { BigStream, CardAccount, CardList, Cards, Moving, PersonCard, NextStream, PersonAt, RoomPerson, RoomSizes, RoomStand, RowAsk, RowLaid, RowPlace, Rows, SmallStream, StageSays, TileAt, Watcher, Watching }
-export { AskRow, Gate, GateStep, InviteRow, Invites, Account, App, BannerColour, BannerEditor, BannerKind, BannerTab, BarAt, Brands, CardAt, Entry, EntryKind, Floating, GoesLive, HintAt, Hinting, HomeAsk, HomeEvent, HomePart, HomePlan, HomeSpot, Joining, MarkMood, Member, MyProfile, NewRoom, OnStage, Person, PictureEditor, Place, Pressed, ProfileView, QuietAt, RailRoom, RecentPhoto, RoomFace, Strike, TypingLights, RoomPicture, RoomSettings, RoomStream, Scene, SettingsPage, Squares, ToastCard, ToastKind, Toasts, Names, UnderLight }
+export { AskRow, Gate, GateStep, InviteRow, Invites, Account, App, BannerColour, BannerEditor, BannerKind, BannerTab, BarAt, Brands, CardAt, Entry, EntryKind, Floating, GoesLive, HintAt, Hinting, HomeAsk, HomeEvent, HomePart, HomePlan, HomeSpot, Joining, MarkMood, Member, MyProfile, NewRoom, OnStage, Person, PictureEditor, Place, Pressed, ProfileView, QuietAt, RailRoom, RecentPhoto, RoomFace, Strike, TypingLights, RoomPicture, RoomSettings, RoomStream, Scene, SettingsPage, Squares, ToastCard, ToastKind, Toasts, Names, UnderLight, MarkSays, WaitCounts, Waits }
 
 export component AppWindow inherits Window {
     in property <Showing> showing: Showing.opening;
@@ -63,6 +63,34 @@ export component AppWindow inherits Window {
     callback share-lost-its-window();
     callback try-now();
     callback reopen();
+    // What the crash screen copies: it's read when it's asked for.
+    in property <Copies> crash-log;
+    callback asks-for-crash-log();
+
+    // A version that's too old, and its update.
+    in property <Updating> update;
+    callback updates();
+    callback downloads();
+    // A full bar is looked at for a moment before what comes next, which waits here.
+    in-out property <Showing> after-update;
+    in-out property <bool> update-done;
+    in-out property <bool> full-stayed;
+    callback goes-on-after-update();
+    Timer {
+        interval: Motion.full-stays;
+        running: root.showing == Showing.updating && Waits.full && !root.full-stayed;
+        triggered => {
+            root.full-stayed = true;
+            if root.update-done {
+                root.goes-on-after-update();
+            }
+        }
+    }
+    // Xovê comes by the page's own wave, so nothing else fades.
+    in-out property <bool> comes-at-once;
+    // The middle of the logo.
+    out property <length> logo-x: entrance.says-x;
+    out property <length> logo-y: entrance.says-y;
 
     in property <Person> person;
     in property <bool> been-here;
@@ -376,6 +404,9 @@ export component AppWindow inherits Window {
     changed showing => {
         root.going = false;
         root.slow = false;
+        if root.showing != Showing.app {
+            root.comes-at-once = false;
+        }
         // What's asked, or open, belongs to the screen it came from.
         if root.showing != Showing.app {
             about-rooms.close-all();
@@ -393,7 +424,7 @@ export component AppWindow inherits Window {
             MyProfile.opened = ProfileView.form;
         }
         Floating.close-menu += 1;
-        if root.showing == Showing.no-connection || root.showing == Showing.too-many || root.showing == Showing.crashed {
+        if root.showing == Showing.no-connection || root.showing == Showing.too-many {
             root.reason = root.showing;
         }
         if root.showing == Showing.ask || root.showing == Showing.declined {
@@ -422,6 +453,10 @@ export component AppWindow inherits Window {
                 : root.showing == Showing.is-this-you ? Step.is-this-you
                 : root.showing == Showing.ask || root.showing == Showing.declined ? Step.ask
                 : root.showing == Showing.pending ? Step.pending
+                : root.showing == Showing.crashed ? Step.crashed
+                : root.showing == Showing.too-old ? Step.too-old
+                : root.showing == Showing.updating ? Step.updating
+                : root.showing == Showing.update-failed ? Step.update-failed
                 : root.showing != Showing.profile ? Step.stopped
                 : root.view == ProfileView.picture ? Step.picture
                 : root.view == ProfileView.banner ? Step.banner
@@ -462,6 +497,7 @@ export component AppWindow inherits Window {
         // Signed out, it leaves as the first screen comes.
         app := Stays {
             on: root.showing == Showing.app;
+            at-once: root.comes-at-once;
             if app.there: Rectangle {
                 private property <length> top: root.full-screen ? 0px : bar.height;
                 private property <length> beside: rail.x + rail.width + Sizes.page-side * App.part;
@@ -621,8 +657,7 @@ export component AppWindow inherits Window {
             bar: root.bar-under-pip;
             gives-the-keyboard => { root.takes-the-keyboard(); }
         }
-        Entrance {
-            private property <bool> crashed: root.reason == Showing.crashed;
+        entrance := Entrance {
             private property <string> retrying: root.seconds < 0 ? @tr("Connecting") : @tr("Retrying in {} s.", root.seconds);
             width: 100%;
             height: 100%;
@@ -635,19 +670,24 @@ export component AppWindow inherits Window {
             email: root.email;
             declined: root.declined;
             stop: {
-                title: self.crashed ? @tr("Something went wrong") : root.reason == Showing.too-many ? @tr("Too many open") : @tr("Connection lost"),
-                line: self.crashed ? @tr("Xovê closed unexpectedly.")
-                    : root.reason == Showing.too-many && root.seconds >= 0 ? @tr("Close Xovê on another device. {}", self.retrying) : self.retrying,
-                action: self.crashed ? @tr("Reopen Xovê") : @tr("Try again"),
-                kind: self.crashed ? ButtonKind.main : ButtonKind.plain,
-                mood: self.crashed ? MarkMood.out : root.seconds < 0 ? MarkMood.working : MarkMood.trying,
-                off: !self.crashed && root.seconds < 0,
+                title: root.reason == Showing.too-many ? @tr("Too many open") : @tr("Connection lost"),
+                line: root.reason == Showing.too-many && root.seconds >= 0 ? @tr("Close Xovê on another device. {}", self.retrying) : self.retrying,
+                action: @tr("Try again"),
+                kind: ButtonKind.plain,
+                mood: root.seconds < 0 ? MarkMood.working : MarkMood.trying,
+                off: root.seconds < 0,
             };
             busy: root.showing == Showing.finishing || root.going;
             in-use: root.in-use;
             opacity: self.on ? 1 : 0;
             visible: self.opacity > 0;
-            animate opacity { duration: Motion.arrive; easing: ease-out; }
+            animate opacity { duration: root.comes-at-once ? 0ms : Motion.arrive; easing: ease-out; }
+            crash-log: root.crash-log;
+            asks-for-crash-log => { root.asks-for-crash-log(); }
+            reopen => { root.reopen(); }
+            update: root.update;
+            updates => { root.updates(); }
+            downloads => { root.downloads(); }
             google => { root.sign-in(); }
             another => { root.another-account(); }
             cancel => { root.cancel-sign-in(); }
@@ -655,13 +695,7 @@ export component AppWindow inherits Window {
                 root.going = true;
                 root.its-me();
             }
-            unstop => {
-                if self.crashed {
-                    root.reopen();
-                } else {
-                    root.try-now();
-                }
-            }
+            unstop => { root.try-now(); }
         }
         bar := TitleBar {
             x: 0;

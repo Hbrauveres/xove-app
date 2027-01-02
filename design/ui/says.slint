@@ -1,0 +1,95 @@
+// What goes under a logo that says something (`SaysMark`): its title, its button and another way on. They're as the first
+// screens' own pieces, in a small window a little bigger: here they're all there is to read.
+import { ButtonKind } from "button.slint";
+import { ColumnButton } from "column.slint";
+import { Press } from "press.slint";
+import { Scene } from "scene.slint";
+import { Colours, Motion, Sizes, Type } from "tokens.slint";
+import { Words } from "words.slint";
+
+// What the logo says in words: its title, and a line under it or none.
+export component SaysWords inherits VerticalLayout {
+    in property <string> title;
+    in property <string> text;
+    // Said by a screen reader as it comes.
+    in property <bool> announced;
+    alignment: start;
+    Words {
+        text: root.title;
+        style: Type.sized(Type.column-title, Scene.part);
+        height: self.style.size * Type.column-title-line;
+        horizontal-alignment: center;
+        accessible-role: AccessibleRole.text;
+        accessible-label: root.title;
+        accessible-live-region: root.announced ? AccessibleLiveness.polite : AccessibleLiveness.off;
+    }
+    if root.text != "": VerticalLayout {
+        padding-top: Sizes.column-words-gap * Scene.part;
+        Words {
+            text: root.text;
+            style: Type.sized-from(Type.column-text, Scene.part, Type.says-least);
+            height: self.style.size * Type.says-line;
+            color: Colours.text-mid;
+            horizontal-alignment: center;
+            accessible-role: AccessibleRole.text;
+            accessible-label: root.text;
+        }
+    }
+}
+
+// The button under them.
+export component SaysButton inherits ColumnButton {
+    kind: ButtonKind.main;
+    style: Type.sized-from(Type.column-button, Scene.part, Type.says-least);
+}
+
+// Another way on, under the button: words with a line under them only when they're pointed at.
+export component SaysLink inherits VerticalLayout {
+    in property <string> text;
+    in property <bool> off;
+    callback clicked();
+    alignment: start;
+    padding-top: Sizes.says-link-gap * Scene.part;
+    HorizontalLayout {
+        alignment: center;
+        Rectangle {
+            width: words.preferred-width;
+            height: words.style.size * Type.says-line;
+            opacity: root.off ? Sizes.off : 1;
+            animate opacity { duration: Motion.touch; }
+            accessible-role: button;
+            accessible-label: root.text;
+            accessible-enabled: !root.off;
+            accessible-action-default => { press.act(); }
+            words := Words {
+                height: 100%;
+                text: root.text;
+                style: Type.sized-from(Type.column-small-button, Scene.part, Type.says-link-least);
+                color: Colours.text-link;
+            }
+            Rectangle {
+                y: parent.height - self.height;
+                height: Sizes.line;
+                background: press.pointed ? Colours.text-link : Colours.none;
+                animate background { duration: Motion.touch; }
+            }
+            press := Press { off: root.off; corner: Sizes.check-corner; done => { root.clicked(); } }
+        }
+    }
+}
+
+// Something small to know, at the end.
+export component SaysNote inherits VerticalLayout {
+    in property <string> text;
+    alignment: start;
+    padding-top: Sizes.says-note-gap * Scene.part;
+    Words {
+        text: root.text;
+        style: Type.sized-from(Type.column-note, Scene.part, Type.says-note-least);
+        height: self.style.size * Type.says-line;
+        color: Colours.text-muted;
+        horizontal-alignment: center;
+        accessible-role: AccessibleRole.text;
+        accessible-label: root.text;
+    }
+}

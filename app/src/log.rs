@@ -149,10 +149,6 @@ pub fn written() {
 }
 
 /// All of the log in this folder, the oldest first, for the person to hand over. It reads files: not for the window's thread.
-#[cfg_attr(
-    not(test),
-    expect(dead_code, reason = "the button that copies it isn't drawn yet")
-)]
 pub fn text(folder: &Path) -> String {
     written();
     let mut lines = Vec::new();

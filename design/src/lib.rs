@@ -5,12 +5,14 @@ mod banner;
 mod beside;
 pub mod code;
 mod home;
+mod lines;
 pub mod name;
 mod said;
 mod scene;
 mod toasts;
 mod tray;
 mod typing;
+mod waits;
 
 pub use ambilight::{Grid, Picture, ambilight};
 pub use banner::{Hsv, Kept, MOST, Palette, Random, Spot, colour, drawn, from_code, written};
@@ -18,15 +20,22 @@ pub use beside::{fitted, glow_around, tone_of, tones_of};
 pub use home::{
     FACES, MOVED, Part, Plan, Seen, Spot as RoomSpot, Taken, Turns, WENT_LIVE, plan, without_colour,
 };
+pub use lines::{LEAVING, Lines, WAITING};
 pub use said::said_picture;
 pub use scene::{
     Along, Arrivals, Arriving, Background, Drawn, Goes, LIGHT_REACH, Lights, Lit, Look, Mood, Nothing,
     PageDrawn, PageWanted, SeenStream, StreamPlace, Wanted, banner_across, banner_squares, grid_around,
     has_graphics_card, whole_banner,
 };
+pub use scene::{
+    bar::Counts,
+    built::{Act, MIDDLE as BUILT_MIDDLE},
+    faces::Face,
+};
 pub use toasts::{Card, ToastLine, follow};
 pub use tray::{TraySign, app_button, live_button, tray_icon};
 pub use typing::{Press as KeyPress, Strikes};
+pub use waits::{Mark, WaitDrawn, Waited, Waiting};
 
 slint::include_modules!();
 
@@ -173,4 +182,9 @@ pub fn background_of_page(window: &Page) -> Background {
 /// The background behind the window that only has it, to be measured.
 pub fn background_of_behind(window: &Behind) -> Background {
     background_of!(window)
+}
+
+/// The logos that say something, and the wait, of the page with every piece.
+pub fn waits_of_page(window: &Page) {
+    waits_of!(window);
 }

@@ -1,5 +1,6 @@
 // A button that copies some words, and says it did for a moment. The copying is the toolkit's own, from a field nobody sees.
 import { Button, ButtonKind } from "button.slint";
+import { SaysLink } from "says.slint";
 import { Motion } from "tokens.slint";
 import { Words } from "words.slint";
 
@@ -37,6 +38,48 @@ export component CopyButton inherits Rectangle {
         height: 0px;
         visible: false;
         read-only: true;
+        accessible-role: none;
+    }
+    Timer {
+        interval: Motion.said;
+        running: root.did;
+        triggered => { root.did = false; }
+    }
+}
+
+// What was asked for, to copy. Another number each time, also for the same words.
+export struct Copies { turn: int, words: string }
+
+// The same as words to press. What it copies is only asked for at the press: it may take a moment to read.
+export component CopyLink inherits Rectangle {
+    in property <string> text: @tr("Copy");
+    in property <bool> off;
+    in property <Copies> copies;
+    callback asks();
+    private property <bool> did;
+    preferred-height: link.preferred-height;
+    changed copies => {
+        if root.copies.words != "" {
+            hidden.text = root.copies.words;
+            hidden.select-all();
+            hidden.copy();
+            // It can be a lot, and nobody needs it here any more.
+            hidden.text = "";
+            root.did = true;
+        }
+    }
+    link := SaysLink {
+        width: 100%;
+        text: root.did ? @tr("Copied") : root.text;
+        off: root.off;
+        clicked => { root.asks(); }
+    }
+    hidden := TextInput {
+        width: 0px;
+        height: 0px;
+        visible: false;
+        read-only: true;
+        single-line: false;
         accessible-role: none;
     }
     Timer {

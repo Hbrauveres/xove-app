@@ -330,7 +330,7 @@ pub mod tests {
         alive(async move {
             let nina = "Nina was live in SOFA0000, 2 hours ago";
             until("Nina", || home.says(nina)).await;
-            assert!(home.says("Earlier"));
+            until("its title", || home.says("Earlier")).await;
             assert_eq!(home.many(), 1, "one of a room that isn't known yet is left out");
             home.now(|now| now.rooms.push(room("GAMES000")));
             until("Davi", || home.says("Davi joined GAMES000, Wednesday")).await;

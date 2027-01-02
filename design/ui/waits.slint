@@ -1,0 +1,178 @@
+// A logo in squares that says something, and a wait with how far it is: an update, and later the program that installs
+// Xovê. What's drawn and how it moves is in Rust (`design/src/waits.rs`), which asks for nothing but the time and the
+// progress: a window has it by `waits_of!`, and needs no graphics card.
+import { Scene } from "scene.slint";
+import { Colours, Motion, Sizes, Type } from "tokens.slint";
+import { Words } from "words.slint";
+
+// update: blue, with two arrows for its ring. done: a green check. asks: a yellow "!". failed: a red X, and four red corners.
+// builds: the progress makes it, out of falling squares. dust: the progress takes it away.
+export enum MarkSays { nothing, update, done, asks, failed, builds, dust }
+
+// What the bar counts. Only an update is blue.
+export enum WaitCounts { nothing, update, install, uninstall }
+
+export global Waits {
+    // Made in Rust.
+    in property <image> logo;
+    in property <image> bar;
+    in property <image> number;
+    in property <bool> moves;
+    // As much as the bar shows, and whether all of it is lit.
+    in property <int> percent;
+    in property <bool> full;
+    in property <string> line;
+    in property <duration> line-stays;
+
+    in-out property <MarkSays> says;
+    // Xovê Stage's logo has no red.
+    in-out property <bool> plain;
+    // An update's arrows turn while it works.
+    in-out property <bool> works;
+    in-out property <WaitCounts> counts;
+    // How much of it is done, from 0 to 1.
+    in-out property <float> part;
+    // In the screen's points.
+    in-out property <float> logo-points;
+    in-out property <float> bar-points;
+    // The logo is new on the screen: it comes again.
+    callback begins();
+    callback step(now: duration);
+    // `first`: a wait begins.
+    callback says-next(first: bool);
+}
+
+// A picture on whole points of the screen, in the middle of its place, and never stretched.
+component OnPoints inherits Rectangle {
+    in property <image> source;
+    Image {
+        x: Math.round((root.absolute-position.x + (root.width - self.width) / 2) / 1phx) * 1phx - root.absolute-position.x;
+        y: Math.round((root.absolute-position.y + (root.height - self.height) / 2) / 1phx) * 1phx - root.absolute-position.y;
+        width: root.source.width * 1phx;
+        height: root.source.height * 1phx;
+        source: root.source;
+        image-rendering: pixelated;
+        accessible-role: none;
+    }
+}
+
+// The logo. Its squares go out of its place: round it, and over it all the way up while it's built.
+export component SaysMark inherits Rectangle {
+    in property <MarkSays> says;
+    in property <bool> works;
+    in property <bool> plain;
+    // What `WaitBar` counts under it, and how much of it is done.
+    in property <WaitCounts> counts;
+    in property <float> part;
+    width: Sizes.says-mark * Scene.part;
+    height: self.width;
+    accessible-role: image;
+    accessible-label: @tr("Xovê");
+    private property <{ says: MarkSays, works: bool, plain: bool, counts: WaitCounts, part: float, points: float }> wanted: {
+        says: root.says,
+        works: root.works,
+        plain: root.plain,
+        counts: root.counts,
+        part: root.part,
+        points: root.width / 1phx,
+    };
+    function tell() {
+        Waits.says = root.says;
+        Waits.works = root.works;
+        Waits.plain = root.plain;
+        Waits.counts = root.counts;
+        Waits.part = root.part;
+        Waits.logo-points = root.width / 1phx;
+        Waits.step(animation-tick());
+    }
+    init => {
+        Waits.begins();
+        root.tell();
+    }
+    changed wanted => { root.tell(); }
+    // Only while something moves: a still one asks for no frame.
+    private property <duration> now: Waits.moves ? animation-tick() : 0ms;
+    changed now => {
+        if Waits.moves {
+            Waits.step(root.now);
+        }
+    }
+    OnPoints { width: 100%; height: 100%; source: Waits.logo; }
+}
+
+// How far a wait is, under what it's for: a bar in the logo's squares, its number, and a funny line. It needs the logo
+// over it, whose squares it has. A screen reader hears only the progress.
+export component WaitBar inherits VerticalLayout {
+    // What's on its way, for a screen reader.
+    in property <string> name;
+    alignment: start;
+    padding-top: Sizes.wait-gap * Scene.part;
+
+    private property <float> points: bar.width / 1phx;
+    function tell() {
+        Waits.bar-points = root.points;
+        Waits.step(animation-tick());
+    }
+    changed points => { root.tell(); }
+    init => {
+        root.tell();
+        Waits.says-next(true);
+    }
+
+    Rectangle {
+        height: bar.height;
+        bar := OnPoints {
+            width: Sizes.wait-bar * Scene.part;
+            height: Sizes.wait-bar-tall * Scene.part;
+            source: Waits.bar;
+            accessible-role: progress-indicator;
+            accessible-label: root.name;
+            accessible-value: @tr("{}%", Waits.percent);
+            accessible-value-minimum: 0;
+            accessible-value-maximum: 100;
+        }
+    }
+    Rectangle { height: Sizes.wait-number-gap * Scene.part; }
+    Rectangle {
+        height: Sizes.wait-number-tall * Scene.part;
+        OnPoints { width: Sizes.wait-number * Scene.part; height: 100%; source: Waits.number; }
+    }
+    Rectangle { height: Sizes.wait-line-gap * Scene.part; }
+    Rectangle {
+        height: Sizes.wait-line;
+        // 0: still to come, from under its place. 1: there. 2: gone, over it.
+        private property <float> way: 1;
+        private property <bool> jumps;
+        animate way { duration: self.jumps ? 0ms : Motion.line-fades; easing: Motion.line-way; }
+        private property <bool> leaves;
+        Words {
+            y: (1 - parent.way) * Sizes.wait-line-goes;
+            height: 100%;
+            text: Waits.line;
+            style: Type.sized-from(Type.column-note, Scene.part, Type.says-link-least);
+            color: Colours.text-mid;
+            opacity: 1 - abs(1 - parent.way);
+            horizontal-alignment: center;
+        }
+        Timer {
+            interval: Waits.line-stays;
+            running: !parent.leaves && Waits.line-stays > 0ms;
+            triggered => {
+                parent.leaves = true;
+                parent.way = 2;
+            }
+        }
+        Timer {
+            interval: Scene.still ? Motion.at-once : Motion.line-changes;
+            running: parent.leaves;
+            triggered => {
+                Waits.says-next(false);
+                parent.jumps = true;
+                parent.way = 0;
+                parent.jumps = false;
+                parent.way = 1;
+                parent.leaves = false;
+            }
+        }
+    }
+}

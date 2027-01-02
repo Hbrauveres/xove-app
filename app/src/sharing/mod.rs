@@ -164,6 +164,14 @@ impl Controls {
         });
     }
 
+    /// Others see my screen or my camera, or are about to.
+    pub fn is_sharing(&self) -> watch::Receiver<bool> {
+        let (tell, sharing) = watch::channel(false);
+        let tell = Rc::new(tell);
+        self.follow_what_goes_out(move |sends| _ = tell.send_replace(sends.screen || sends.camera));
+        sharing
+    }
+
     /// `comes_forward` puts Xovê in front, in the room I'm in, and says whether it's there.
     pub fn are_also_in(&self, over: &OverWindow, comes_forward: impl Fn() -> bool + Clone + 'static) {
         Sharing::get(over).set_has_sound(OFFERED);

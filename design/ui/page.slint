@@ -8,12 +8,15 @@ import {
     ToastKind, Toggle, Type, Typing, Words
 } from "design.slint";
 export { Behind, Bench, Coded, Colouring, Columned, Kit, Placing, Roomed, Sleeping, Topped } from "bench.slint";
+export { MarkSays, WaitCounts, Waits } from "design.slint";
 export { HomeAsk, HomeEvent, HomePart, HomePlan, HomeSpot, RailRoom, RoomFace, RoomStream } from "design.slint";
 export { Floats } from "floats.slint";
 import { Scene } from "scene.slint";
 export { MarkMood, Place, Scene } from "scene.slint";
 export { App, BarAt, CardAt, GoesLive, QuietAt, Squares, Strike, TypingLights } from "design.slint";
 export { CodeEdit, Codes, Names, ToastCard, ToastKind, Toasts, UnderLight } from "design.slint";
+
+import { MarkSays, SaysLink, SaysMark, SaysNote, SaysWords, SaysButton, WaitBar, WaitCounts } from "design.slint";
 
 component Group inherits VerticalLayout {
     in property <string> name;
@@ -478,13 +481,57 @@ component Columns inherits Column {
     }
 }
 
+// The logo when it says something, one at a time: what moves it is the window's.
+component EverySays inherits Rectangle {
+    in-out property <int> chosen;
+    private property <[{ text: string }]> names: [{ text: "Update" }, { text: "Updating" }, { text: "Done" }, { text: "Asks" }, { text: "Failed" }, { text: "Installing" }, { text: "Uninstalling" }];
+    private property <bool> waits: root.chosen == 1 || root.chosen > 4;
+    private property <WaitCounts> counts: root.chosen == 1 ? WaitCounts.update : root.chosen == 5 ? WaitCounts.install : root.chosen == 6 ? WaitCounts.uninstall : WaitCounts.nothing;
+    private property <bool> plain;
+    // Done in eight seconds, and then again.
+    private property <float> done: root.waits ? min(1, mod(animation-tick(), 10s) / 8s) : 0;
+    HorizontalLayout {
+        x: 0;
+        y: 0;
+        alignment: start;
+        spacing: Space.wide;
+        Choice { name: "What it says"; options: [{ text: "Update" }, { text: "Updating" }, { text: "Done" }, { text: "Asks" }, { text: "Failed" }, { text: "Installing" }, { text: "Uninstalling" }]; chosen <=> root.chosen; }
+        Toggle { name: "Xovê Stage"; on <=> root.plain; }
+    }
+    VerticalLayout {
+        y: 300px;
+        width: Sizes.column;
+        alignment: start;
+        HorizontalLayout {
+            alignment: center;
+            padding-bottom: Sizes.says-mark-gap;
+            SaysMark {
+                says: root.chosen == 2 ? MarkSays.done : root.chosen == 3 ? MarkSays.asks : root.chosen == 4 ? MarkSays.failed
+                    : root.chosen == 5 ? MarkSays.builds : root.chosen == 6 ? MarkSays.dust : MarkSays.update;
+                works: root.chosen == 1;
+                plain: root.plain;
+                counts: root.counts;
+                part: root.done;
+            }
+        }
+        SaysWords { title: root.chosen >= 0 && root.chosen < 7 ? root.names[root.chosen].text : ""; text: root.waits ? "" : "What happened, in one line."; }
+        if root.waits: WaitBar { name: "Updating"; }
+        if !root.waits: ColumnActions { SaysButton { text: "Try again"; } }
+        if !root.waits: SaysLink { text: "Another way on"; }
+        if !root.waits: SaysNote { text: "Something small to know."; }
+    }
+}
+
 export component Page inherits Window {
     in-out property <int> view;
+    // Which of `EverySays`.
+    in-out property <int> says-one;
     in property <image> banner;
     callback say(text: string, kind: ToastKind);
 
     // One thing open at a time, for its picture: four menus, then four dialogs. Any other number closes them.
     public function open-one(index: int) {
+        root.says-one = root.view == 9 ? index : 0;
         floating.close-menus();
         room.close();
         member.close();
@@ -506,7 +553,7 @@ export component Page inherits Window {
 
     // They have the whole window, as in the app.
     Columns {
-        visible: root.view >= 5;
+        visible: root.view >= 5 && root.view < 9;
         bar: Sizes.title-bar;
         view: root.view - 5;
         banner-of: root.banner;
@@ -514,10 +561,10 @@ export component Page inherits Window {
 
     Choice {
         x: Space.page;
-        y: root.view >= 5 ? (Sizes.title-bar - self.height) / 2 : Space.page;
+        y: root.view >= 5 && root.view < 9 ? (Sizes.title-bar - self.height) / 2 : Space.page;
         width: self.preferred-width;
         name: "What to show";
-        options: [{ text: "Pieces" }, { text: "In every state" }, { text: "Icons" }, { text: "Colours and text" }, { text: "Menus, dialogs and toasts" }, { text: "First screens" }, { text: "First screens, a person" }, { text: "First screens, tall" }, { text: "First screens, a profile" }];
+        options: [{ text: "Pieces" }, { text: "In every state" }, { text: "Icons" }, { text: "Colours and text" }, { text: "Menus, dialogs and toasts" }, { text: "First screens" }, { text: "First screens, a person" }, { text: "First screens, tall" }, { text: "First screens, a profile" }, { text: "Waits" }];
         chosen <=> root.view;
     }
 
@@ -530,6 +577,7 @@ export component Page inherits Window {
         if root.view == 1: HorizontalLayout { alignment: start; InEveryState { } }
         if root.view == 2: EveryIcon { }
         if root.view == 3: HorizontalLayout { alignment: start; ColoursAndText { } }
+        if root.view == 9: EverySays { chosen <=> root.says-one; }
         HorizontalLayout {
             visible: root.view == 4;
             alignment: start;
