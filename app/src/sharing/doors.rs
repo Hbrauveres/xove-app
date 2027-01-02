@@ -327,12 +327,16 @@ pub fn no_door_from_outside_starts_a_share() {
         // refused.
         sharing.set_chosen("w1".into());
         sharing.invoke_share();
-        until("it was asked for", || file.exists()).await;
-        assert!(sharing.get_stand() == SharingStand::None);
+        until("it was asked for, and refused", || {
+            file.exists() && sharing.get_stand() == SharingStand::None
+        })
+        .await;
         // And so does the camera's, which there's no video to send to.
         filming.invoke_turn_on();
-        until("it was asked for", || log.exists()).await;
-        assert!(filming.get_stand() == SharingStand::None);
+        until("it was asked for, and refused", || {
+            log.exists() && filming.get_stand() == SharingStand::None
+        })
+        .await;
         assert_eq!(cameras.opened(), 0, "not even for a moment");
         // So does the microphone's. There's no video here, so it's never opened.
         voice.invoke_speak(true);
