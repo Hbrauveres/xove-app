@@ -7,8 +7,7 @@ use super::{
 use crate::{
     AppWindow, Entry, EntryKind, MicStand, Voice,
     log::{self, Log},
-    moderate,
-    place,
+    moderate, place,
 };
 use serde::{Deserialize, Serialize};
 use slint::{ComponentHandle, Global, ModelRc, VecModel};
@@ -224,7 +223,9 @@ where
     let here = window.as_weak();
     moderate::follow_mine(follows.news.clone(), move |words| {
         let window = here.upgrade();
-        window.map(|window| Voice::get(&window).set_timed_out(words)).is_some()
+        window
+            .map(|window| Voice::get(&window).set_timed_out(words))
+            .is_some()
     });
     let here = window.as_weak();
     async move {

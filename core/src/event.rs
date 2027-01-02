@@ -213,16 +213,14 @@ pub fn read(name: &str, data: &str) -> Result<Option<Event>, Unreadable> {
                 by_admin: bool,
             }
             let (place, seat) = (json(data), json(data));
-            return Ok(place
-                .zip(seat)
-                .map(|(place, seat): (Place, _)| Event::Seat {
-                    room: place.room,
-                    disconnected: place.disconnected && seat == Seat::Out,
-                    by_admin: place.by_admin,
-                    seat,
-                    moved: place.moved,
-                    by: place.by,
-                }));
+            return Ok(place.zip(seat).map(|(place, seat): (Place, _)| Event::Seat {
+                room: place.room,
+                disconnected: place.disconnected && seat == Seat::Out,
+                by_admin: place.by_admin,
+                seat,
+                moved: place.moved,
+                by: place.by,
+            }));
         }
         "room.updated" => return Ok(json(data).map(|of: Of<MyRoom>| Event::MyRoom(of.room))),
         "room.gone" => {
@@ -398,14 +396,34 @@ mod tests {
         let until = "2027-01-02T12:00:00Z";
         let now = told(now, "room.updated", &role("MODERATOR"));
         let now = told(now, "room.updated", &role("MODERATOR"));
-        let now = told(now, "time-out.updated", &json!({ "room": "SOFA", "until": until, "reason": "Loud" }));
+        let now = told(
+            now,
+            "time-out.updated",
+            &json!({ "room": "SOFA", "until": until, "reason": "Loud" }),
+        );
         assert_eq!(now.timed_out().unwrap().reason.as_deref(), Some("Loud"));
-        let now = told(now, "time-out.updated", &json!({ "room": "SOFA", "until": null, "reason": null }));
+        let now = told(
+            now,
+            "time-out.updated",
+            &json!({ "room": "SOFA", "until": null, "reason": null }),
+        );
         assert_eq!(now.timed_out(), None);
         // A seat isn't lost by whoever puts me out of another room, or is given.
-        let now = told(now, "seat.updated", &json!({ "room": "GAMES", "status": "out", "disconnected": true }));
-        let now = told(now, "seat.updated", &json!({ "room": "SOFA", "status": "out", "disconnected": true, "byAdmin": true }));
-        let now = told(now, "room.gone", &json!({ "code": "GAMES", "banned": { "reason": null } }));
+        let now = told(
+            now,
+            "seat.updated",
+            &json!({ "room": "GAMES", "status": "out", "disconnected": true }),
+        );
+        let now = told(
+            now,
+            "seat.updated",
+            &json!({ "room": "SOFA", "status": "out", "disconnected": true, "byAdmin": true }),
+        );
+        let now = told(
+            now,
+            "room.gone",
+            &json!({ "code": "GAMES", "banned": { "reason": null } }),
+        );
         let now = told(now, "room.gone", &json!({ "code": "SOFA" }));
         let told: Vec<_> = now.told.into_iter().map(|(_, tell)| tell).collect();
         let (sofa, games) = ("SOFA".to_owned(), "GAMES".to_owned());

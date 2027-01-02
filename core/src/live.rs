@@ -394,7 +394,9 @@ fn starting<S: Server>(server: S, chance: Chance, away: bool) -> (Core, impl Fut
 /// How long until then, by this PC's clock, which may be put right meanwhile: it's looked at again after a minute.
 fn until_or_soon(then: Timestamp) -> Duration {
     let left = then.duration_since(Timestamp::now());
-    Duration::try_from(left).unwrap_or_default().min(Duration::from_secs(60))
+    Duration::try_from(left)
+        .unwrap_or_default()
+        .min(Duration::from_secs(60))
 }
 
 fn random_word() -> String {
@@ -2606,7 +2608,11 @@ pub(crate) mod tests {
         assert!(core.now().borrow().timed_out().is_none());
         // And the API's word ends one before its time.
         times_out(Timestamp::now() + hour);
-        say(&line, "time-out.updated", r#"{"room":"SOFA","until":null,"reason":null}"#);
+        say(
+            &line,
+            "time-out.updated",
+            r#"{"room":"SOFA","until":null,"reason":null}"#,
+        );
         pass(1).await;
         assert!(core.now().borrow().timed_out().is_none());
     }

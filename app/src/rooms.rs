@@ -1,10 +1,9 @@
 //! The bar on the left and the page beside it: my rooms and who I am, with their pictures.
 use crate::{
     AppWindow, Floating, GoesLive, HomePart, HomePlan, HomeSpot, Names, NewRoom, Pip, Pressed, RailRoom,
-    RoomFace, RoomSettings, RoomStream, Scene, SettingsPage, Squares, UnderLight,
+    RoomFace, RoomSettings, RoomStream, Scene, SettingsPage, Squares, UnderLight, gate,
     person::{initials, tag},
     pictures::Pictures,
-    gate,
     room::Inside,
     rows::{and_who_leaves, arrange, arrange_by, made_here},
     trail::Trail,
@@ -149,7 +148,9 @@ fn forget_gone(window: &AppWindow, trail: &Been, now: &Now) {
         match page {
             SettingsPage::None => code.is_empty() || room.is_some(),
             SettingsPage::Computer | SettingsPage::Notifications => true,
-            SettingsPage::Invites | SettingsPage::Bans => room.is_some_and(|room| room.role.may(Action::Invite)),
+            SettingsPage::Invites | SettingsPage::Bans => {
+                room.is_some_and(|room| room.role.may(Action::Invite))
+            }
             _ => room.is_some_and(|room| room.role.may(Action::Settings)),
         }
     });
@@ -559,7 +560,15 @@ fn show_with(
         Some(room) => window.set_open_room(room),
         // It's gone, or I am. Home comes as it does when it's asked for.
         None if now.me.is_some() => match now.told.last() {
-            Some((_, Tell::Banned { room, name, picture, why })) if *room == page.as_str() => {
+            Some((
+                _,
+                Tell::Banned {
+                    room,
+                    name,
+                    picture,
+                    why,
+                },
+            )) if *room == page.as_str() => {
                 let picture = pictures.get(picture.as_ref());
                 gate::show_banned(window, room, name, picture, why);
             }

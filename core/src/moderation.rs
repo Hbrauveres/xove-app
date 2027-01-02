@@ -204,7 +204,11 @@ pub fn left(then: Timestamp, now: Timestamp) -> String {
         _ => (near(minutes, 1440), "day"),
     };
     // 23 hours and a half are nearer to a day.
-    let (many, what) = if (many, what) == (24, "hour") { (1, "day") } else { (many, what) };
+    let (many, what) = if (many, what) == (24, "hour") {
+        (1, "day")
+    } else {
+        (many, what)
+    };
     format!("{many} {what}{}", if many == 1 { "" } else { "s" })
 }
 

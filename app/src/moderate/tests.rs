@@ -242,7 +242,8 @@ pub fn a_time_out_and_a_ban_say_what_was_chosen() {
         }
         there.asks_about(crate::ModerateAsks::TimeOut, "GIL");
         asks.set_ready(4);
-        (asks.set_many(2), asks.set_unit(1));
+        asks.set_many(2);
+        asks.set_unit(1);
         asks.set_reason("  Too  loud ".into());
         // It lasts from when it's confirmed.
         there.clock.set(MINUTE);
