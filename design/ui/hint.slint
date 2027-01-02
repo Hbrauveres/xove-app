@@ -2,7 +2,7 @@ import { App } from "app.slint";
 import { Colours, Motion, Sizes, Space, Type } from "tokens.slint";
 import { Floating } from "floating-state.slint";
 import { Keyboard } from "press.slint";
-import { Words } from "words.slint";
+import { Words, WrappedWords } from "words.slint";
 
 // Where it shows. `right`: beside it, for what has something over it. `below`: for what has its label over it.
 // `whole`: over a name that's cut, with an arrow to it.
@@ -16,6 +16,7 @@ export global Hinting {
     out property <length> middle;
     out property <length> top;
     out property <length> bottom;
+    out property <length> left;
     out property <length> right;
     out property <HintAt> at;
     // It goes up while the button is still there: one that's gone can't say that it left.
@@ -26,6 +27,7 @@ export global Hinting {
         root.middle = x + width / 2;
         root.top = y;
         root.bottom = y + height;
+        root.left = x;
         root.right = x + width;
         root.at = at;
         root.beats += 1;
@@ -71,6 +73,7 @@ export component Hint inherits Rectangle {
 }
 
 // Every window has one, every dialog and every menu: over everything, above the button, or under it with no room there.
+// More words than fit on a line go on others, unless it's a whole name.
 export component HintView inherits Rectangle {
     // It's in what's open, and not under it.
     in property <bool> in-menu;
@@ -80,6 +83,10 @@ export component HintView inherits Rectangle {
     animate shown { duration: Motion.touch; }
     private property <bool> right: Hinting.at == HintAt.right;
     private property <bool> whole: Hinting.at == HintAt.whole;
+    private property <bool> many: !root.whole && one.preferred-width + 2 * Space.normal * App.part > Sizes.hint-most * App.part;
+    private property <length> edge: Space.small * App.part;
+    // Beside it, on the side with room.
+    private property <bool> fits-right: Hinting.right + root.away + root.width + root.edge <= Floating.width || Hinting.left - root.away - root.width < root.edge;
     private property <length> away: (root.whole ? Space.small + Space.hair : Space.small) * App.part;
     private property <bool> fits-below: Hinting.bottom + root.away + self.height <= Floating.height;
     private property <bool> above: Hinting.top - self.height - root.away >= Sizes.title-bar && !(Hinting.at == HintAt.below && root.fits-below);
@@ -88,12 +95,12 @@ export component HintView inherits Rectangle {
     animate popped { duration: Motion.arrive; easing: Motion.pops-way; }
     private property <length> rises: (1 - root.shown) * Space.tiny * App.part;
     // One that leaves for another place doesn't fly there.
-    x: root.right ? Hinting.right + root.away - root.rises
-        : max(Space.small * App.part, min(Floating.width - self.width - Space.small * App.part, Hinting.middle - self.width / 2));
-    y: root.right ? (Hinting.top + Hinting.bottom - self.height) / 2
+    x: root.right ? max(root.edge, min(Floating.width - self.width - root.edge, root.fits-right ? Hinting.right + root.away - root.rises : Hinting.left - root.away - self.width + root.rises))
+        : max(root.edge, min(Floating.width - self.width - root.edge, Hinting.middle - self.width / 2));
+    y: root.right ? max(root.edge, min(Floating.height - self.height - root.edge, (Hinting.top + Hinting.bottom - self.height) / 2))
         : root.above ? Hinting.top - self.height - root.away + root.rises : Hinting.bottom + root.away - root.rises;
-    width: min(said.preferred-width + 2 * Space.normal * App.part, Floating.width - 2 * Space.small * App.part);
-    height: Sizes.hint * App.part;
+    width: min(root.many ? Sizes.hint-most * App.part : one.preferred-width + 2 * Space.normal * App.part, Floating.width - 2 * root.edge);
+    height: root.many ? said.preferred-height + 2 * Sizes.hint-over * App.part : Sizes.hint * App.part;
     opacity: root.shown;
     visible: root.shown > 0;
     // The words don't change size with it: Slint cuts letters that do.
@@ -121,7 +128,8 @@ export component HintView inherits Rectangle {
             stroke-width: Sizes.line;
         }
     }
-    said := Words { x: Space.normal * App.part; y: (parent.height - self.height) / 2; width: parent.width - 2 * self.x; text: Hinting.name; style: Type.sized(Type.control, App.part); overflow: elide; }
+    one := Words { visible: !root.many; x: Space.normal * App.part; y: (parent.height - self.height) / 2; width: parent.width - 2 * self.x; text: Hinting.name; style: Type.sized(Type.control, App.part); overflow: elide; }
+    said := WrappedWords { visible: root.many; x: Space.normal * App.part; y: (parent.height - self.height) / 2; width: parent.width - 2 * self.x; height: self.preferred-height; text: root.many ? Hinting.name : ""; style: Type.sized(Type.control, App.part); }
     Timer {
         interval: Motion.hint-gone;
         running: Hinting.on;

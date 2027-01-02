@@ -661,6 +661,57 @@ fn xoves_own_settings_are_a_page_and_what_is_chosen_there_counts_at_once() {
 }
 
 #[test]
+fn crash_logs_are_in_settings_only_once_there_was_a_crash() {
+    let folder = tempfile::tempdir().unwrap();
+    // The everyday log is always there.
+    std::fs::write(folder.path().join(crate::log::XOVE), "Xovê's log, 1\r\n").unwrap();
+    let opened = Rc::new(std::cell::RefCell::new(Vec::new()));
+    let xove = Xove::new(vec![mine("Sofa", Role::Owner)]);
+    let begins = || {
+        let opened = opened.clone();
+        crate::has_crash_logs(&xove.window, Some(folder.path()), move |folder| {
+            opened.borrow_mut().push(folder.to_owned());
+        });
+        settle();
+    };
+    xove.press("Settings");
+    begins();
+    assert!(xove.there("Close to tray") && !xove.there("Open folder"));
+
+    let crash = crate::crash::Crash {
+        error: Some("no device".into()),
+        ..Default::default()
+    };
+    crash.write(&folder.path().join(crate::crash::FILE)).unwrap();
+    begins();
+    let when = crate::crash::last_was(folder.path()).unwrap();
+    let says = format!("Last record: {when}. Names, messages and window titles are never included.");
+    assert!(xove.there(&says), "{says}");
+    let middle = |name: &str| {
+        let button = all(&xove.window, name).next().unwrap();
+        button.absolute_position().y + button.size().height / 2.0
+    };
+    assert!((middle("Copy the crash log") - middle("Open folder")).abs() < 0.5);
+    xove.press("Open folder");
+    assert_eq!(*opened.borrow(), [folder.path()]);
+    // What it copies is there only after it was read, and then the button says so for two seconds.
+    let this = ThisComputer::get(&xove.window);
+    let asked = counts();
+    this.on_asks_for_crash_log(asked.1);
+    xove.press("Copy the crash log");
+    assert_eq!(asked.0.get(), 1);
+    assert!(!xove.there("Copied"));
+    this.set_crash_log(crate::Copies {
+        turn: 1,
+        words: "the crash".into(),
+    });
+    settle();
+    assert!(xove.there("Copied"));
+    i_slint_backend_testing::mock_elapsed_time(Duration::from_millis(2100));
+    assert!(xove.there("Copy the crash log") && !xove.there("Copied"));
+}
+
+#[test]
 fn what_windows_says_is_chosen_on_a_page_of_its_own() {
     let xove = Xove::new(vec![mine("Sofa", Role::Owner), room("Racing")]);
     let page = crate::Notifications::get(&xove.window);

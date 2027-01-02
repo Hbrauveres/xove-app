@@ -4,6 +4,7 @@
 //! connection is good. What the room writes is beside it, in a [`chat::Chat`]. [`sign_in::start`] signs in through the browser. Screens read it and hear when it changes; nothing is asked on a timer.
 #![forbid(unsafe_code)]
 pub mod addresses;
+pub mod admin;
 pub mod again;
 pub mod api;
 pub mod apps;
@@ -18,6 +19,7 @@ pub mod hearing;
 pub mod live;
 pub mod log;
 pub mod look;
+pub mod moderation;
 pub mod networks;
 pub mod notify;
 pub mod now;

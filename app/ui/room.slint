@@ -1,4 +1,5 @@
 // The room that's open: who is there, and what they share. Each part of it is in `room/`.
+import { Sharing } from "sharing.slint";
 import { InvitePanel } from "invites.slint";
 import { Glide, RoomBar } from "room/bar.slint";
 import { PersonCards } from "room/card.slint";
@@ -219,7 +220,7 @@ export component RoomPage inherits Rectangle {
         // My controls. Over the one stream that's alone, or on their own line.
         private property <bool> over: Watching.any && !root.elsewhere && (!Watching.many || root.filled);
         // Nobody shares, and both ways to begin are in the middle of the stage.
-        private property <bool> begins: Watching.says == StageSays.start && !Watching.looks;
+        private property <bool> begins: Watching.says == StageSays.start && !Watching.looks && Sharing.timed-out == "";
         bar := RoomBar {
             on: !Watching.looks || root.elsewhere;
             low: parent.lines && !root.elsewhere;

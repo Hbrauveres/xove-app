@@ -125,6 +125,7 @@ fn settings(
     });
     let here = settings.clone();
     screen.on_hand_over(move |who| {
+        here.screen(|_, screen| screen.set_handed_over(here.room().as_str().into()));
         here.about_one(who, async |api, room, who| {
             api.hand_over(&room, &who).await.map(|()| None)
         });
@@ -470,6 +471,7 @@ impl Settings {
             if let Err(problem) = &answer {
                 // Said even when I went somewhere else: I'd think it was done.
                 here.toasts.bad(words(problem.clone(), NOT_DONE));
+                here.screen(|_, screen| screen.set_handed_over("".into()));
             }
             if here.open_room().is_none_or(|open| open.code != room) {
                 return;
