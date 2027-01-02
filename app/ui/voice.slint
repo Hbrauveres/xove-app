@@ -10,6 +10,10 @@ export global Voice {
     in property <MicStand> mic;
     // Why it can't be turned on now. Empty: it can.
     in property <string> why-not;
+    // I'm timed out there, and until when, in words.
+    in property <string> timed-out;
+    // The one that's said.
+    out property <string> why: root.timed-out != "" ? root.timed-out : root.why-not;
     callback speak(on: bool);
     // The menu of its button has the ones there are. It opens when `listed` goes up.
     in property <[Entry]> microphones;
@@ -68,8 +72,8 @@ export component MicControl inherits RoundButton {
     edge: true;
     can-be-on: true;
     on: self.live;
-    off: Voice.why-not != "" && Voice.mic == MicStand.off;
-    why: Voice.why-not;
+    off: Voice.why != "" && Voice.mic == MicStand.off;
+    why: Voice.why;
     icon: self.live ? Icons.mic : Icons.mic-off;
     name: self.live ? @tr("Mute microphone") : @tr("Unmute microphone");
     // While it's opening, a press takes it back.

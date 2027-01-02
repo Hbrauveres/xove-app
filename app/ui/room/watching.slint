@@ -713,7 +713,7 @@ export global RoomSizes {
     // Folded, each is on the line of one at the foot of the bar beside it: as big, and as far apart.
     out property <length> short: Sizes.rail-face;
     out property <length> short-corner: 8.33px;
-    out property <length> send-menu: 183.33px;
+    out property <length> send-menu: 200px;
     // The menu of the microphones: Windows' names for them are long.
     out property <length> microphones: 320px;
     out property <length> full-steps: 1.5px;
@@ -820,9 +820,17 @@ export global RoomSizes {
     out property <length> menu: 260px;
     // Wider, for its longest words beside a switch.
     out property <length> settings-menu: 276px;
+    // How long something lasts: a choice as tall as a field's words need, and how fast what's written opens under it.
+    out property <length> how-long: 33.33px;
+    out property <duration> how-long-opens: 200ms;
+    // What's in the place of the chat's box: around its words, and its icon.
+    out property <length> note-in: 8.33px;
+    out property <length> note-side: 10px;
+    out property <length> note-icon: 13.33px;
     out property <length> person-menu: 260px;
     // As tall as it's taken to be until it has been measured.
     out property <length> person-menu-tall: 170px;
+    out property <length> person-menu-title: 20px;
     // What the stage says: the space around it, between its lines, over its buttons and under each mark.
     // How much of me shows while I only look.
     out property <float> snoops: 0.55;

@@ -425,7 +425,8 @@ fn the_keyboard_reaches_the_first_window_when_none_is_chosen() {
         .window
         .window()
         .dispatch_event(WindowEvent::PointerReleased { position, button });
-    there.key(Key::Tab);
+    // Home's preview comes first.
+    (0..2).for_each(|_| there.key(Key::Tab));
     assert_eq!(there.chosen(), "", "reaching it chooses nothing");
     there.key(Key::Space);
     assert_eq!(there.chosen(), "w1");
@@ -566,6 +567,26 @@ fn shares_again(motion: MotionPreference) {
     sharing.set_can(true);
     settle();
     assert!(!there.says(ENDED), "once");
+}
+
+#[test]
+fn an_open_picker_closes_when_i_am_timed_out_and_nothing_can_be_shared() {
+    let there = There::new();
+    let sharing = Sharing::get(&there.window);
+    sharing.invoke_choose();
+    settle();
+    there.lists(2);
+    assert!(there.says("What to share"));
+    sharing.set_timed_out("Timed out until 22:13".into());
+    settle();
+    assert!(!there.says("What to share"));
+    assert!(sharing.get_off() && sharing.get_why() == "Timed out until 22:13");
+    sharing.set_timed_out("".into());
+    settle();
+    assert!(
+        !sharing.get_off() && !there.says("What to share"),
+        "nothing comes back by itself"
+    );
 }
 
 #[test]
@@ -868,7 +889,8 @@ fn the_keyboard_starts_on_what_to_share_and_ends_on_the_action() {
     there.key(Key::RightArrow);
     assert_eq!(Sharing::get(&there.window).get_part(), 1);
     there.key(Key::LeftArrow);
-    there.key(Key::Tab);
+    // Home's preview, and then the cards.
+    (0..2).for_each(|_| there.key(Key::Tab));
     there.key(Key::RightArrow);
     assert_ne!(there.chosen(), "");
     // Quality, frame rate, mode, and the action.

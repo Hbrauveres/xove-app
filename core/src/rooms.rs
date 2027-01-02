@@ -2,6 +2,7 @@
 use crate::{
     api::{Api, PATIENCE, Problem, answered, read},
     crop::Crop,
+    moderation::TimeOut,
     profile::FileKind,
     room::{Code, Kind, known},
     rules,
@@ -77,6 +78,13 @@ pub struct Face {
 pub struct Share {
     pub code: Code,
     pub kind: Kind,
+    /// Home may show it. Otherwise only its colours. An older API has none to show.
+    #[serde(default = "yes")]
+    pub preview: bool,
+}
+
+fn yes() -> bool {
+    true
 }
 
 /// What changes in a room. What isn't said stays.
@@ -131,6 +139,9 @@ pub struct MyRoom {
     /// How many wait to be let in. Only for whoever can answer them.
     #[serde(default)]
     pub asks: u32,
+    /// I'm timed out in it. Nobody else's is here.
+    #[serde(default, rename = "timeOut")]
+    pub time_out: Option<TimeOut>,
 }
 
 impl MyRoom {

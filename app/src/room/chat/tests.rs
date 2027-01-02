@@ -908,7 +908,7 @@ pub fn all_of_it_goes_to_the_api_and_back() {
     let screen = crate::streams::Screen::new(&Default::default());
     let (wants, _wanted) = watch::channel(Default::default());
     let inside = crate::room::connect(&window, work.handle(), &api, &core, &screen, wants);
-    crate::rooms::connect(&window, work.handle(), &api, &core, &inside);
+    crate::rooms::connect(&window, work.handle(), &api, &core, &inside, Default::default());
     connect(
         &window,
         work.handle(),

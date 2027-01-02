@@ -14,9 +14,11 @@ pub mod e2e_sound;
 #[cfg(test)]
 pub mod made_up;
 mod pictures;
+mod preview;
 mod sharer;
 mod sounds;
 mod speaker;
+mod still;
 mod voice;
 
 pub use sharer::Joined;
@@ -26,11 +28,12 @@ use crate::{
     AppWindow, OverWindow, ShareHow, Shareable, Sharing, SharingStand, TrayMenu,
     frame::Frame,
     log::{self, Log},
-    place,
+    moderate, place,
     rows::arrange,
     streams::Feeds,
 };
 use pictures::{Look, Seen};
+use preview::Preview;
 use serde::{Deserialize, Serialize};
 use sharer::{Ask, CLOSED, Say, Sharer, Stand};
 use slint::{
@@ -127,6 +130,7 @@ pub struct Controls {
     screen: Rc<Desk>,
     shares: watch::Receiver<Stand>,
     joined: watch::Receiver<Option<Joined>>,
+    preview: Rc<Preview>,
 }
 
 /// From the tray's menu. It only ever ends one.
@@ -175,6 +179,7 @@ impl Controls {
     /// `comes_forward` puts Xovê in front, in the room I'm in, and says whether it's there.
     pub fn are_also_in(&self, over: &OverWindow, comes_forward: impl Fn() -> bool + Clone + 'static) {
         Sharing::get(over).set_has_sound(OFFERED);
+        self.preview.is_in(over);
         self.voice.are_also_in(over);
         self.camera.listen(over);
         let here = over.as_weak();
@@ -204,6 +209,12 @@ impl Controls {
                 Sharing::get(&over).set_can(joined.is_some());
             }
         });
+        let here = over.as_weak();
+        moderate::follow_mine(self.camera.news.clone(), move |words| {
+            let over = here.upgrade();
+            over.map(|over| Sharing::get(&over).set_timed_out(words))
+                .is_some()
+        });
     }
 }
 
@@ -224,6 +235,8 @@ pub fn connect(
 ) -> Controls {
     let gate = Rc::new(Gate::only().expect("one window shares"));
     let in_folder = |name: &str| folder.as_ref().map(|folder| folder.join(name));
+    let preview = Preview::kept_in(in_folder("home-preview.json"));
+    preview.is_in(window);
     // My screen and my camera, each by itself: one goes on when the other one ends.
     let shares = |kind, log| {
         let (asks, asked) = mpsc::unbounded_channel();
@@ -241,6 +254,7 @@ pub fn connect(
             say,
             log: Log::new(in_folder(log)),
             feeds: feeds.clone(),
+            preview: preview.follow(),
             later: Default::default(),
         };
         work.spawn(sharer.run());
@@ -285,10 +299,18 @@ pub fn connect(
         screen: desk.clone(),
         shares: stands.clone(),
         joined: joined.clone(),
+        preview,
     };
     Sharing::get(window).set_has_sound(OFFERED);
     desk.listen(window);
     desk.has_sound(window, &desk.kept().sound);
+    let here = window.as_weak();
+    moderate::follow_mine(core.now(), move |words| {
+        let window = here.upgrade();
+        window
+            .map(|window| Sharing::get(&window).set_timed_out(words))
+            .is_some()
+    });
     let here = window.as_weak();
     let (asking, api) = (work.clone(), api.clone());
     follow(joined, move |joined| {
@@ -1098,6 +1120,77 @@ pub mod tests {
             there(&window, "Share my screen").unwrap().accessible_enabled(),
             Some(false)
         );
+    }
+
+    /// The mouse rests on the middle of it.
+    fn points_at(window: &AppWindow, name: &str) {
+        let one = there(window, name).expect(name);
+        let (at, size) = (one.absolute_position(), one.size());
+        let position = slint::LogicalPosition::new(at.x + size.width / 2.0, at.y + size.height / 2.0);
+        let moved = slint::platform::WindowEvent::PointerMoved { position };
+        window.window().dispatch_event(moved);
+        settle();
+    }
+
+    const SEEN: &str = "On Home, members of the room see a small preview of your share.";
+    const NOT_SEEN: &str = "On Home, members of the room see only blurred colors of your share.";
+
+    #[test]
+    fn home_preview_is_one_choice_everywhere_and_stays_as_it_was_left() {
+        let window = in_a_room();
+        let folder = tempfile::tempdir().unwrap();
+        let file = folder.path().join("home-preview.json");
+        let preview = Preview::kept_in(Some(file.clone()));
+        let heard = preview.follow();
+        preview.listen(&window);
+        let (desk, _asked) = desk(None);
+        desk.listen(&window);
+        Sharing::get(&window).on_opened(|| {});
+        let (sharing, hint) = (Sharing::get(&window), crate::Hinting::get(&window));
+        // What the watch tells comes with the window's loop, which a test doesn't have.
+        let shows = || {
+            sharing.set_preview(*heard.borrow());
+            settle();
+        };
+        let is_on = || {
+            let all = ElementHandle::find_by_accessible_label(&window, "Home preview");
+            all.last().unwrap().accessible_checked().unwrap()
+        };
+        assert!(*heard.borrow(), "on until it's turned off");
+
+        // In the picker: what it does is said under it.
+        press(&window, "Share my screen");
+        settle();
+        assert!(is_on());
+        points_at(&window, "Home preview");
+        assert!(hint.get_on());
+        assert_eq!(hint.get_name(), SEEN);
+        press(&window, "Home preview");
+        shows();
+        assert!(!is_on() && !*heard.borrow());
+        assert_eq!(hint.get_name(), NOT_SEEN);
+        press(&window, "Close");
+        settle();
+
+        // In my share's menu, which stays open.
+        let live = Stand::Live(Source::Window(WindowId(5)), Choice::default(), Sound::default());
+        show(&window, &live);
+        stage(&window, "ME");
+        settle();
+        press(&window, "Your share, menu");
+        settle();
+        assert!(!is_on());
+        points_at(&window, "Home preview");
+        assert_eq!((hint.get_on(), hint.get_name().as_str()), (true, NOT_SEEN));
+        press(&window, "Home preview");
+        shows();
+        assert!(is_on() && *heard.borrow(), "and it's still there");
+        assert_eq!(hint.get_name(), SEEN);
+        press(&window, "Home preview");
+        shows();
+
+        // The next time Xovê opens.
+        assert!(!*Preview::kept_in(Some(file)).follow().borrow());
     }
 
     #[test]
