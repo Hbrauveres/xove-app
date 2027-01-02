@@ -81,11 +81,14 @@ component MenuLine inherits Rectangle {
     in property <Shape> icon;
     // It takes someone away.
     in property <bool> bad;
+    // Quiet, at the right.
+    in property <string> note;
     callback clicked();
     private property <color> ink: root.bad ? Colours.bad-words : Colours.text;
     height: Sizes.menu-row * App.part;
     accessible-role: button;
     accessible-label: root.text;
+    accessible-description: root.note;
     accessible-action-default => { press.act(); }
     forward-focus: press;
     Body {
@@ -96,6 +99,7 @@ component MenuLine inherits Rectangle {
     }
     Icon { x: 0; shape: root.icon; size: Sizes.icon * App.part; color: root.ink; }
     Words { x: (Sizes.icon + Space.normal) * App.part; width: parent.width - self.x; text: root.text; style: Type.sized(Type.menu, App.part); color: root.ink; horizontal-alignment: left; }
+    if root.note != "": Words { x: parent.width - self.width; width: self.preferred-width; text: root.note; style: Type.sized(Type.small, App.part); color: Colours.text-muted; }
     press := Press { corner: Space.small * App.part; done => { root.clicked(); } }
 }
 
@@ -115,7 +119,10 @@ component PersonInside inherits VerticalLayout {
     private property <float> volume: Watching.person-volume(root.person.code, Watching.sound-turn);
     // It may change while this is open.
     private property <MayDo> may: Moderates.may(root.person.code, Moderates.turn);
-    private property <bool> moderates: root.may.time-out || root.may.ends || root.may.disconnect || root.may.ban;
+    // From one of two streams only that one stops, and only a screen has a sound of its own.
+    private property <bool> of-one: PersonAt.from == root.person.code + " screen" || PersonAt.from == root.person.code + " camera";
+    private property <bool> mutes: root.may.sound && PersonAt.from != root.person.code + " camera";
+    private property <bool> moderates: root.may.mic || root.mutes || root.may.stop > 0 || root.may.time-out || root.may.ends || root.may.disconnect || root.may.ban;
     padding: Space.wide * root.part;
     spacing: Space.wide * root.part;
     HorizontalLayout {
@@ -167,6 +174,9 @@ component PersonInside inherits VerticalLayout {
             height: RoomSizes.person-menu-title * root.part;
             Words { x: 0; y: 0; width: 100%; text: @tr("Moderation"); style: Type.sized(Type.small, root.part); color: Colours.text-muted; horizontal-alignment: left; }
         }
+        if root.may.mic: MenuLine { text: @tr("Turn off mic"); icon: Icons.mic-off; note: @tr("Everyone"); clicked => { root.moderate("mic"); } }
+        if root.mutes: MenuLine { text: @tr("Mute stream"); icon: Icons.sound-muted; note: @tr("Everyone"); clicked => { root.moderate("sound"); } }
+        if root.may.stop > 0: MenuLine { text: root.may.stop > 1 && !root.of-one ? @tr("Stop both streams") : @tr("Stop stream"); icon: Icons.stop; clicked => { root.moderate("stop"); } }
         if root.may.time-out: MenuLine { text: @tr("Time out"); icon: Icons.clock; clicked => { root.moderate("time-out"); } }
         if root.may.ends: MenuLine { text: @tr("End time-out"); icon: Icons.clock; clicked => { root.moderate("end-time-out"); } }
         if root.may.disconnect: MenuLine { text: @tr("Disconnect"); icon: Icons.sign-out; clicked => { root.moderate("disconnect"); } }
@@ -206,7 +216,7 @@ export component PersonMenu inherits Rectangle {
             }
             moderate(id) => {
                 pop.close();
-                Moderates.do(id, { code: PersonAt.person.code, name: PersonAt.person.name, initials: PersonAt.person.initials, picture: PersonAt.person.picture });
+                Moderates.do(id, { code: PersonAt.person.code, name: PersonAt.person.name, initials: PersonAt.person.initials, picture: PersonAt.person.picture }, PersonAt.from);
             }
             measured(height) => { root.tall = height; }
         }

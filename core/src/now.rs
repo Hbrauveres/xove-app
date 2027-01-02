@@ -1,7 +1,7 @@
 //! Everything the app knows right now, in one place.
 use crate::{
     admin::{Kept, Restriction},
-    event::{Event, Tell},
+    event::{Event, Silenced, Tell},
     moderation::TimeOut,
     press::Stay,
     profile::Profile,
@@ -155,6 +155,34 @@ pub enum Link {
 
 const MOST_TOLD: usize = 8;
 
+/// Counts: what sends one of them remembers how often it was when it began.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct Silences {
+    pub microphone: u32,
+    pub sound: u32,
+    screen: u32,
+    camera: u32,
+}
+
+impl Silences {
+    pub fn stream(&self, kind: Kind) -> u32 {
+        match kind {
+            Kind::Screen => self.screen,
+            Kind::Camera => self.camera,
+        }
+    }
+
+    fn again(&mut self, what: Silenced) {
+        let count = match what {
+            Silenced::Microphone => &mut self.microphone,
+            Silenced::Sound => &mut self.sound,
+            Silenced::Stream(Kind::Screen) => &mut self.screen,
+            Silenced::Stream(Kind::Camera) => &mut self.camera,
+        };
+        *count += 1;
+    }
+}
+
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct Now {
     pub link: Link,
@@ -164,6 +192,10 @@ pub struct Now {
     pub rooms: Vec<MyRoom>,
     /// Goes up when who is in one of my rooms may have changed: whoever shows them reads them again.
     pub members_news: u32,
+    /// The same, when who is banned from a room I look after, or timed out in it, may have changed.
+    pub bans_news: u32,
+    /// How often each thing I send was ended by whoever looks after the room I'm in. Whoever sends it ends it here too.
+    pub silenced: Silences,
     /// The same, when someone's profile may have changed.
     pub profile_news: u32,
     /// The same, when what's written on someone's profile may have changed.
@@ -345,6 +377,14 @@ impl Now {
                     }
                 }
             }
+            // Another Xovê of mine sends it when I'm not in there: that one hears it too.
+            Event::Silenced { room, what, by_admin } => {
+                if self.seated_in() == Some(&room) {
+                    self.silenced.again(what);
+                    self.tell(Tell::Silenced { what, by_admin });
+                }
+            }
+            Event::Bans => self.bans_news += 1,
             // The chat keeps it: nothing else shows it.
             Event::Chat(_) => {}
             Event::StillWanted(wanted) => {

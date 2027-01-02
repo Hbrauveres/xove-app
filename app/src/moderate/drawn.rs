@@ -95,12 +95,17 @@ fn pictures_of_moderation() {
     stage(async |stage| {
         let only = crate::setting("XOVE_ONLY").unwrap_or_default();
         let window = stage.window.clone_strong();
+        let hears = watch::channel(
+            [("BIA", Part::Voice), ("BIA", Part::Screen), ("GIL", Part::Voice)]
+                .map(|(code, part)| Sound::new(code, part))
+                .into(),
+        );
         let at = || (NOW.parse().unwrap(), 0);
         listen(
             &window,
             &stage.work,
             &stage.api,
-            stage.now.subscribe(),
+            (stage.now.subscribe(), hears.1),
             &stage.toasts,
             Rc::new(at),
         );
@@ -115,7 +120,16 @@ fn pictures_of_moderation() {
                 "list",
                 "hint",
                 "menu",
+                "menu-two",
                 "menu-timed-out",
+                "room-menu",
+                "room-menu-admin",
+                "stop-streams",
+                "stop-some",
+                "stop-none",
+                "disconnect-people",
+                "mic-off",
+                "refused",
                 "chat-menu",
                 "time-out",
                 "custom",
@@ -141,6 +155,35 @@ fn pictures_of_moderation() {
                 match name {
                     "hint" => stage.point("Nina"),
                     "menu" => right_click(&window, "Bia, live"),
+                    "menu-two" => {
+                        let both = || now("BIA screen,BIA camera,LEO camera,RAFA screen", PEOPLE);
+                        stage.now.send_modify(|now| now.room = both().room);
+                        stage.inside.show(&window, &both(), &Pictures::default());
+                        wait(300).await;
+                        right_click(&window, "Bia, live");
+                    }
+                    "room-menu" => press(&window, "Sofá, room menu"),
+                    "room-menu-admin" => {
+                        let mut room = window.get_open_room();
+                        room.admin = true;
+                        window.set_open_room(room);
+                        wait(300).await;
+                        press(&window, "Sofá, room menu");
+                    }
+                    "stop-streams" | "stop-some" | "stop-none" | "disconnect-people" => {
+                        let several = crate::Several::get(&window);
+                        several.invoke_ask(name != "disconnect-people");
+                        match name {
+                            "stop-some" => several.invoke_turn("LEO".into()),
+                            "stop-none" => several.invoke_turn_all(),
+                            _ => {}
+                        }
+                    }
+                    "mic-off" => stage.toasts.good("Gil's microphone is off for everyone"),
+                    "refused" => {
+                        stage.toasts.good("2 streams were stopped");
+                        stage.toasts.bad("You can't stop the streams of Leo");
+                    }
                     "menu-timed-out" => right_click(&window, "Nina"),
                     "chat-menu" => {
                         stage.point("Gil: me");
@@ -199,6 +242,8 @@ fn pictures_of_moderation() {
                 wait(1200).await;
                 stage.save(&format!("{name}-{size}"));
                 asks.set_closes(asks.get_closes() + 1);
+                let several = crate::Several::get(&window);
+                several.set_closes(several.get_closes() + 1);
                 let floating = crate::Floating::get(&window);
                 floating.set_close_menu(floating.get_close_menu() + 1);
                 settings.set_page(SettingsPage::None);
@@ -209,6 +254,7 @@ fn pictures_of_moderation() {
                 stage.inside.show(&window, &everyone(), &Pictures::default());
                 stage.now.send_modify(|now| {
                     now.rooms[0].time_out = None;
+                    now.room = everyone().room;
                     now.rooms[0].role = Role::Owner;
                 });
             }

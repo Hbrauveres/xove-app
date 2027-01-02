@@ -26,6 +26,7 @@ fn then(seconds: i64) -> Timestamp {
 struct There {
     window: AppWindow,
     tell: watch::Sender<Now>,
+    sounds: watch::Sender<HashSet<Sound>>,
     /// Seconds after noon.
     clock: Rc<Cell<i64>>,
     changes: Arc<Mutex<Vec<Asked>>>,
@@ -84,19 +85,21 @@ impl There {
         let mut now = room_of("LEO screen", &["LEO", "NINA", "GIL"]);
         now.rooms[0].role = mine;
         let (tell, news) = watch::channel(now);
+        let (sounds, sounding) = watch::channel(HashSet::new());
         let clock = Rc::new(Cell::new(0));
         let hands = clock.clone();
         listen(
             &window,
             work.handle(),
             &api,
-            news,
+            (news, sounding),
             &signing::toasts(&window),
             Rc::new(move || (then(hands.get()), 0)),
         );
         Self {
             window,
             tell,
+            sounds,
             clock,
             changes,
             reads,
@@ -138,6 +141,11 @@ impl There {
         changes.drain(..).map(|one| (one.what, one.body)).collect()
     }
 
+    fn streams(&self, streams: &str) {
+        let room = room_of(streams, &["LEO", "NINA", "GIL"]).room;
+        self.tell.send_modify(|now| now.room = room);
+    }
+
     fn read(&self) -> usize {
         self.reads.load(SeqCst)
     }
@@ -148,6 +156,148 @@ impl There {
 }
 
 const NOTHING: [bool; 4] = [false; 4];
+
+pub fn what_they_send_is_ended_from_their_menu_when_there_is_any() {
+    let there = There::new(Role::Moderator, || {
+        let stopped = r#"{"stopped":[{"code":"NINA","kind":"camera"}],"refused":[]}"#;
+        Some(Answer::ok(stopped))
+    });
+    made_up::run(async move {
+        there.knows().await;
+        let asks = there.asks();
+        let may = |code: &str| {
+            let may = asks.invoke_may(code.into(), 0);
+            (may.mic, may.sound, may.stop)
+        };
+        assert_eq!(may("NINA"), (false, false, 0), "nothing of theirs goes out");
+        there.streams("NINA screen,NINA camera,LEO screen");
+        let on = |all: &[(&str, Part)]| {
+            let all = all.iter().map(|(code, part)| Sound::new(code, *part));
+            there.sounds.send_replace(all.collect());
+        };
+        on(&[
+            ("NINA", Part::Voice),
+            ("NINA", Part::Screen),
+            ("LEO", Part::Voice),
+            ("LEO", Part::Screen),
+            ("GIL", Part::Voice),
+        ]);
+        until("all of it", || may("NINA") == (true, true, 2)).await;
+        assert_eq!(may("GIL"), (true, false, 0));
+        assert_eq!(may("LEO"), (false, false, 0), "another moderator");
+        on(&[]);
+        until("they're silent", || may("NINA") == (false, false, 2)).await;
+
+        asks.invoke_microphone_off("NINA".into());
+        until("it's off", || {
+            there.toast() == "Nina's microphone is off for everyone"
+        })
+        .await;
+        asks.invoke_mute_stream("NINA".into());
+        until("it's muted", || {
+            there.toast() == "Nina's stream is muted for everyone"
+        })
+        .await;
+        asks.invoke_stop_streams("NINA".into(), "NINA camera".into());
+        until("one stopped", || there.toast() == "Nina's stream was stopped").await;
+        asks.invoke_stop_streams("NINA".into(), "NINA".into());
+        until("both", || there.toast() == "Nina's streams were stopped").await;
+        asks.invoke_stop_streams("LEO".into(), "HUGO".into());
+        let [mic, sound, one, both] = &there.sent()[..] else {
+            panic!("four of them");
+        };
+        assert_eq!(mic.0, "POST /api/rooms/SOFA/members/NINA/microphone/off");
+        assert_eq!(sound.0, "POST /api/rooms/SOFA/members/NINA/streams/screen/mute");
+        assert_eq!(one.1, r#"{"streams":[{"code":"NINA","kind":"camera"}]}"#);
+        let all = r#"{"streams":[{"code":"NINA","kind":"screen"},{"code":"NINA","kind":"camera"}]}"#;
+        assert_eq!(both.1, all);
+    });
+}
+
+pub fn one_of_xoves_admins_only_stops_and_disconnects() {
+    let there = There::new(Role::Member, || None);
+    made_up::run(async move {
+        let read = there.read();
+        there.streams("LEO screen");
+        there.tell.send_modify(|now| now.rooms[0].admin = true);
+        until("they may", || there.may("LEO") == [false, false, true, false]).await;
+        let may = there.asks().invoke_may("LEO".into(), 0);
+        assert_eq!((may.stop, may.mic, may.sound), (1, false, false));
+        assert_eq!(there.may("HUGO"), NOTHING);
+        pause().await;
+        assert_eq!(there.read(), read, "who is banned isn't theirs to read");
+    });
+}
+
+pub fn several_are_only_those_who_show_as_chosen() {
+    static SAYS: Mutex<&str> = Mutex::new("");
+    let there = There::new(Role::Owner, || Some(Answer::ok(*SAYS.lock().unwrap())));
+    made_up::run(async move {
+        there.knows().await;
+        let several = crate::Several::get(&there.window);
+        there.streams("");
+        until("no streams", || !several.get_may_stop()).await;
+        assert!(!several.get_may_stop() && several.get_may_disconnect());
+        there.streams("LEO screen,NINA screen,NINA camera");
+        until("there are streams", || several.get_may_stop()).await;
+        let list = || several::listed(&several);
+        let row = |code: &str, on| (code.to_owned(), on);
+
+        several.invoke_ask(true);
+        assert_eq!(list(), [row("Leo", true), row("Nina", true)]);
+        assert_eq!((several.get_chosen(), several.get_streams()), (2, 3));
+        // Whoever starts now wasn't chosen by anyone.
+        there.streams("LEO screen,NINA screen,NINA camera,GIL screen");
+        until("Gil is there", || list().len() == 3).await;
+        assert_eq!(list()[2], row("Gil", false));
+        several.invoke_turn("LEO".into());
+        assert_eq!((several.get_chosen(), several.get_streams()), (1, 2));
+        several.invoke_turn_all();
+        assert_eq!(several.get_chosen(), 3, "first all of them");
+        several.invoke_turn_all();
+        assert_eq!(several.get_chosen(), 0);
+        several.invoke_go();
+        several.invoke_turn("NINA".into());
+        several.invoke_turn("GIL".into());
+        *SAYS.lock().unwrap() = r#"{"stopped":[{"code":"NINA","kind":"screen"},{"code":"NINA","kind":"camera"}],"refused":["GIL"]}"#;
+        let closes = several.get_closes();
+        several.invoke_go();
+        several.invoke_go();
+        assert!(several.get_busy());
+        until("who wasn't", || {
+            there.toast() == "You can't stop the streams of Gil"
+        })
+        .await;
+        until("it closes", || {
+            several.get_closes() > closes && !several.get_busy()
+        })
+        .await;
+        several.invoke_closed();
+        let sent = there.sent();
+        assert_eq!(sent.len(), 1, "once, and never with nobody");
+        assert!(!sent[0].1.contains("LEO") && sent[0].1.contains("GIL"));
+
+        // A bad one stays for longer than the next would wait.
+        while !there.toast().is_empty() {
+            crate::Toasts::get(&there.window).invoke_dismiss();
+            pause().await;
+        }
+        several.invoke_ask(false);
+        assert_eq!(several.get_chosen(), 3);
+        *SAYS.lock().unwrap() = r#"{"disconnected":["GIL","LEO","NINA"],"refused":[]}"#;
+        several.invoke_go();
+        until("they're out", || there.toast() == "3 people were disconnected").await;
+        until("it's over", || !several.get_busy()).await;
+        several.invoke_closed();
+
+        // I may no longer: it closes by itself.
+        several.invoke_ask(false);
+        let closes = several.get_closes();
+        there.tell.send_modify(|now| now.rooms[0].role = Role::Member);
+        until("not mine to do", || several.get_closes() > closes).await;
+        assert!(!several.get_may_stop() && !several.get_may_disconnect());
+    });
+}
 
 pub fn what_i_may_do_goes_by_both_roles() {
     let there = There::new(Role::Owner, || None);

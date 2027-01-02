@@ -16,7 +16,7 @@ use xove_core::{
     camera::{NoCamera, SENT},
     log::{CardName, Entry, Pace, Second, Share as Did, What, Why},
     look::Cover,
-    now::Now,
+    now::{Now, Silences},
     press::Press,
     room::{Code, Kind},
     sharing::{Choice, Connection, Ended, Limits, NotShown, Note, Offer, Over, Report, Tie, Way},
@@ -35,6 +35,7 @@ const NO_LONGER: &str = "Your screen could not be sent any more.";
 pub const NOT_ON: &str = "Couldn't turn on your camera.";
 const NOT_ANOTHER: &str = "Couldn't change your camera.";
 const CAMERA_NO_LONGER: &str = "Your camera could not be sent any more.";
+const STOPPED: &str = "A moderator stopped your stream";
 pub const CLOSED: &str = "What you shared was closed.";
 const HALVED: &str = "The graphics card could not keep up. Now sending at 30 fps.";
 const ON_THE_PROCESSOR: &str =
@@ -53,6 +54,8 @@ const GOODBYE: Duration = Duration::from_secs(1);
 
 /// For the log.
 const ELSEWHERE: &str = "it was pressed in another room, before I was in this one, or before the PC slept";
+
+const BY_SOMEONE: &str = "whoever looks after the room stopped it";
 
 /// Whoever looks into the room from outside sees this much of it, so often.
 const COVERS: Duration = Duration::from_secs(15);
@@ -134,6 +137,8 @@ struct Live {
     code: Option<Code>,
     /// What it was begun or last changed with, and when that's over with nobody pressing Stop.
     tie: Tie<Shown>,
+    /// How often whoever looks after the room had stopped mine, and muted it, when this began.
+    silenced: Silences,
     /// None during a cut.
     joined: Option<Joined>,
     /// It's in that room.
@@ -192,6 +197,7 @@ impl Sharer {
                 },
                 Ok(()) = self.news.changed() => {
                     live = self.unless_over(live).await;
+                    live = self.unless_muted(live).await;
                     if let Some(live) = &mut live {
                         self.still(live).await;
                     }
@@ -288,10 +294,33 @@ impl Sharer {
     async fn unless_over(&mut self, live: Option<Live>) -> Option<Live> {
         let live = live?;
         let over = live.tie.ends(&self.news.borrow());
-        match over {
-            None => Some(live),
-            Some(over) => self.end(live, over).await,
+        if let Some(over) = over {
+            return self.end(live, over).await;
         }
+        let stops = self.news.borrow().silenced.stream(self.kind);
+        if stops != live.silenced.stream(self.kind) {
+            // It's said already.
+            return self.stop(Some(live), Why::ours(BY_SOMEONE)).await;
+        }
+        Some(live)
+    }
+
+    /// Whoever looks after the room turned its sound off: it's recorded no more, and its person may turn it on again.
+    async fn unless_muted(&mut self, live: Option<Live>) -> Option<Live> {
+        let mut live = live?;
+        let mutes = self.news.borrow().silenced.sound;
+        let joined = live.joined.as_ref().filter(|_| live.sent);
+        let muted = joined.is_some_and(|joined| live.share.is_silenced(&joined.room));
+        if self.kind == Kind::Screen && (muted || mutes != live.silenced.sound) {
+            live.silenced.sound = mutes;
+            live.share.silence();
+            self.stand.send_if_modified(|stand| match stand {
+                Stand::Live(_, _, sound) => std::mem::take(&mut sound.on),
+                _ => false,
+            });
+            self.publish_sound(&live).await;
+        }
+        Some(live)
     }
 
     /// Nobody pressed Stop.
@@ -416,6 +445,7 @@ impl Sharer {
             choice,
             code: joined.code.clone(),
             tie: Tie::new(press),
+            silenced: self.news.borrow().silenced,
             joined: Some(joined),
             sent: false,
             asked: false,
@@ -570,6 +600,11 @@ impl Sharer {
                 let _ = self.say.send(Say::Bad(why));
                 return self.stop(Some(live), Why::ours("every place was taken")).await;
             }
+            // The news of it was lost in a cut.
+            Err(Not::Let(NotShown::Stopped(_))) => {
+                let _ = self.say.send(Say::Note(STOPPED.into()));
+                return self.stop(Some(live), Why::ours(BY_SOMEONE)).await;
+            }
             Err(Not::Let(NotShown::Other(Problem::Refused(why)))) => Some(why),
             // It isn't there now, or I'm on my way back in. The others go on seeing what's sent.
             Err(Not::Let(_)) => None,
@@ -682,7 +717,8 @@ impl Sharer {
 
     /// Once a second.
     async fn look(&mut self, live: Option<Live>) -> Option<Live> {
-        let mut live = self.unless_over(live).await?;
+        let live = self.unless_over(live).await;
+        let mut live = self.unless_muted(live).await?;
         let report = live.share.report();
         live.seconds += 1;
         self.write(&report, &mut live.pace);
@@ -1059,7 +1095,11 @@ mod tests {
         let (sharer, made) = sharer(api, news, Log::new(Some(file.clone())));
         let runs = tokio::spawn(sharer.run());
         for _ in 0..20 {
-            now.send_modify(|now| *now = in_the_room());
+            // And that someone who looks after it muted it, and stopped it.
+            now.send_modify(|now| {
+                *now = in_the_room();
+                now.silenced.sound += 1;
+            });
             made.lend.send_replace(None);
             tokio::time::sleep(Duration::from_millis(5)).await;
         }

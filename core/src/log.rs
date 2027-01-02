@@ -264,10 +264,11 @@ impl From<&NotShown> for Why {
         use crate::api::Problem;
         Self::ours(match why {
             NotShown::Full(_) => "every place is taken",
+            NotShown::Stopped(_) => "whoever looks after the room stopped it",
             NotShown::NoSeat(_) => "it has no seat of mine",
             NotShown::Other(Problem::SignedOut) => "I'm signed out",
             NotShown::Other(Problem::TooMany(_)) => "it was asked too often",
-            NotShown::Other(Problem::Refused(_)) => "it refused",
+            NotShown::Other(Problem::Refused(_) | Problem::Banned(_)) => "it refused",
             NotShown::Other(Problem::NotReached) => "it didn't answer",
         })
     }

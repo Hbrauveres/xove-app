@@ -432,7 +432,7 @@ fn app(
     invites::connect(&window, work.handle(), &api, &core, &toasts);
     admin::connect(&window, work.handle(), &api, &core, &toasts);
     gate::connect(&window, work.handle(), &api, &core, &toasts);
-    moderate::connect(&window, work.handle(), &api, &core, &toasts);
+    moderate::connect(&window, work.handle(), &api, &core, &toasts, &feeds);
     let (lend, joined) = tokio::sync::watch::channel(None);
     let video = sharing::Video {
         joined,

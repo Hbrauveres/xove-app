@@ -22,6 +22,7 @@ struct MadeUp {
     hangs: AtomicBool,
     refuses: AtomicU32,
     cut: AtomicBool,
+    muted: AtomicBool,
     /// The video server lets nobody speak.
     silenced: AtomicBool,
 }
@@ -111,6 +112,10 @@ impl Way for MadeUp {
 
     fn receives(&self, _: &u32) -> bool {
         !self.cut.load(SeqCst)
+    }
+
+    fn is_muted(&self, _: &u32) -> bool {
+        self.muted.load(SeqCst)
     }
 }
 
@@ -308,6 +313,31 @@ async fn nothing_but_a_press_opens_it() {
     rig.asks.send(Ask::Off).unwrap();
     a_while().await;
     assert!(rig.way.used().is_empty());
+}
+
+#[tokio::test(start_paused = true)]
+async fn someone_else_can_only_turn_it_off_and_its_person_turns_it_on_again() {
+    let mut rig = Rig::on(Voices::Everyone).await;
+    rig.change(|now| now.silenced.microphone += 1);
+    rig.is_all_off().await;
+    a_while().await;
+    assert!(!rig.way.is_open(), "nothing but a press");
+    rig.press(None);
+    rig.stands(Stand::On).await;
+    a_while().await;
+    assert!(rig.way.is_open(), "it isn't for good");
+
+    // The video server says it too, and its news can be the only one.
+    rig.way.muted.store(true, SeqCst);
+    rig.is_all_off().await;
+    rig.way.muted.store(false, SeqCst);
+    a_while().await;
+    assert!(!rig.way.is_open());
+    // What's done to one that's off is no reason to open it.
+    rig.change(|now| now.silenced.microphone += 1);
+    a_while().await;
+    assert!(!rig.way.is_open());
+    assert_eq!(rig.says(), [], "the API's own news say it");
 }
 
 #[tokio::test(start_paused = true)]

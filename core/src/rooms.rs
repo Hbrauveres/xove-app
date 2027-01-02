@@ -146,7 +146,7 @@ pub struct MyRoom {
     /// What the whole room is kept from, by one of those who look after Xovê.
     #[serde(default, deserialize_with = "if_known")]
     pub restriction: Option<Restriction>,
-    /// I'm one of them, and may restrict it too.
+    /// I'm one of them: I may restrict it, stop streams and disconnect people, whatever my role.
     #[serde(default)]
     pub admin: bool,
 }

@@ -3,6 +3,7 @@
 //! again.
 #[cfg(test)]
 pub mod drawn;
+mod several;
 #[cfg(test)]
 pub mod tests;
 
@@ -13,6 +14,7 @@ use crate::{
     person::{initials, tag},
     pictures::{Pictures, Read},
     rows::{and_who_leaves, arrange, made_here},
+    streams::Feeds,
 };
 use slint::{ComponentHandle, Global, ModelRc, SharedString, Timer, TimerMode, VecModel, Weak};
 use std::{
@@ -27,10 +29,11 @@ use tokio::{
 };
 use xove_core::{
     api::{Api, Problem},
+    hearing::{Part, Sound},
     live::Core,
-    moderation::{self, Lasts, Sanction, Sanctions, Unit},
+    moderation::{self, Lasts, Sanction, Sanctions, Several, Stops, Unit},
     now::{Link, Now},
-    room::Code,
+    room::{Code, Kind},
     rooms::{Member, Role},
     rules,
     since::Timestamp,
@@ -38,6 +41,7 @@ use xove_core::{
 use xove_design::ToastLine;
 
 const NOT_DONE: &str = "Couldn't reach Xovê. Try again.";
+const NOT_STOPPED: &str = "You can't stop that stream.";
 const NOT_READ: &str = "Couldn't read who is banned or timed out.";
 /// How late what's left of a time-out may be.
 const TICK: Duration = Duration::from_millis(if cfg!(test) { 50 } else { 5000 });
@@ -56,6 +60,8 @@ struct Inner {
     work: Handle,
     api: Api,
     news: watch::Receiver<Now>,
+    /// Whose microphone is on, and whose screen has its sound.
+    sounding: watch::Receiver<HashSet<Sound>>,
     toasts: ToastLine,
     clock: Clock,
     /// The room I'm in, and the one whose page is open, when I look after them.
@@ -72,6 +78,7 @@ struct Inner {
     tell: mpsc::UnboundedSender<Read>,
     /// What the window was last told of each person.
     said: RefCell<Vec<Line>>,
+    several: several::Asked,
     again: Timer,
 }
 
@@ -82,6 +89,8 @@ struct Known {
     members: Option<Vec<Member>>,
     sanctions: Option<Sanctions>,
     asked: u32,
+    /// What I was in it then: with more, there's more to read.
+    role: Role,
     reading: bool,
     failed: bool,
 }
@@ -91,12 +100,18 @@ struct Known {
 struct Line {
     code: Code,
     may: MayDo,
+    /// What they share.
+    shares: Vec<Kind>,
     left: String,
     until: String,
 }
 
 /// What's done about someone.
 enum Act {
+    MicrophoneOff,
+    MuteStream,
+    /// These of theirs.
+    Stop(Vec<Kind>),
     TimeOut(Timestamp, Option<String>),
     EndTimeOut,
     Disconnect,
@@ -107,6 +122,21 @@ enum Act {
 impl Act {
     async fn ask(&self, api: &Api, room: &str, person: &str) -> Result<(), Problem> {
         match self {
+            Self::MicrophoneOff => api.microphone_off(room, person).await,
+            Self::MuteStream => api.mute_stream(room, person).await,
+            Self::Stop(kinds) => {
+                let stops = |kind: &Kind| Stops {
+                    code: person.into(),
+                    kind: Some(*kind),
+                };
+                let stops: Vec<Stops> = kinds.iter().map(stops).collect();
+                let Several { refused, .. } = api.stop_streams(room, &stops).await?;
+                if refused.is_empty() {
+                    Ok(())
+                } else {
+                    Err(Problem::Refused(NOT_STOPPED.into()))
+                }
+            }
             Self::TimeOut(until, why) => api.time_out(room, person, *until, why.as_deref()).await,
             Self::EndTimeOut => api.end_time_out(room, person).await,
             Self::Disconnect => api.disconnect(room, person).await,
@@ -117,6 +147,10 @@ impl Act {
 
     fn done(&self, name: &str) -> String {
         match self {
+            Self::MicrophoneOff => format!("{name}'s microphone is off for everyone"),
+            Self::MuteStream => format!("{name}'s stream is muted for everyone"),
+            Self::Stop(kinds) if kinds.len() > 1 => format!("{name}'s streams were stopped"),
+            Self::Stop(_) => format!("{name}'s stream was stopped"),
             Self::TimeOut(..) => format!("{name} is timed out"),
             Self::EndTimeOut => format!("{name}'s time-out ended"),
             Self::Disconnect => format!("{name} was disconnected"),
@@ -175,15 +209,16 @@ pub fn follow_words(
     slint::spawn_local(following).expect("the window's thread is this one");
 }
 
-pub fn connect(window: &AppWindow, work: &Handle, api: &Api, core: &Core, toasts: &ToastLine) {
-    listen(window, work, api, core.now(), toasts, Rc::new(time));
+pub fn connect(window: &AppWindow, work: &Handle, api: &Api, core: &Core, toasts: &ToastLine, feeds: &Feeds) {
+    let news = (core.now(), feeds.sounding());
+    listen(window, work, api, news, toasts, Rc::new(time));
 }
 
 pub fn listen(
     window: &AppWindow,
     work: &Handle,
     api: &Api,
-    news: watch::Receiver<Now>,
+    (news, sounding): (watch::Receiver<Now>, watch::Receiver<HashSet<Sound>>),
     toasts: &ToastLine,
     clock: Clock,
 ) {
@@ -193,6 +228,7 @@ pub fn listen(
         work: work.clone(),
         api: api.clone(),
         news: news.clone(),
+        sounding: sounding.clone(),
         toasts: toasts.clone(),
         clock,
         rooms: RefCell::default(),
@@ -204,6 +240,7 @@ pub fn listen(
         faces: RefCell::default(),
         tell,
         said: RefCell::default(),
+        several: several::Asked::default(),
         again: Timer::default(),
     }));
     let page = Page::get(window);
@@ -216,7 +253,15 @@ pub fn listen(
     let here = desk.clone();
     page.on_unban(move |code| here.end(&code, Act::Unban));
 
+    desk.several(window);
+
     let asks = Moderates::get(window);
+    let here = desk.clone();
+    asks.on_microphone_off(move |code| here.at_once(&code, Act::MicrophoneOff));
+    let here = desk.clone();
+    asks.on_mute_stream(move |code| here.at_once(&code, Act::MuteStream));
+    let here = desk.clone();
+    asks.on_stop_streams(move |code, of| here.stop(&code, &of));
     let here = desk.clone();
     asks.on_may(move |code, _| here.line(&code).map(|line| line.may).unwrap_or_default());
     let here = desk.clone();
@@ -234,12 +279,17 @@ pub fn listen(
     asks.on_time_out(move || here.time_out());
     let here = desk.clone();
     asks.on_ban(move || here.ban());
-    slint::spawn_local(desk.follow(news, read)).expect("the window's thread is this one");
+    slint::spawn_local(desk.follow(news, sounding, read)).expect("the window's thread is this one");
 }
 
 fn role_in(now: &Now, room: &str) -> Option<Role> {
     let mine = now.rooms.iter().find(|one| one.code == room);
     mine.map(|one| one.role)
+}
+
+/// One of Xovê's, who may stop streams and disconnect people in a room they're in.
+fn is_admin(now: &Now, room: &str) -> bool {
+    now.rooms.iter().any(|one| one.code == room && one.admin)
 }
 
 fn looks_after(now: &Now, room: &str) -> bool {
@@ -309,10 +359,29 @@ impl Desk {
         (shows && looks_after(&self.0.news.borrow(), &open)).then(|| open.into())
     }
 
-    /// The room I'm in, when I look after it.
+    /// The room I'm in, when I may act on someone there.
     fn here(&self) -> Option<Code> {
         let now = self.0.news.borrow();
-        now.mine().filter(|room| looks_after(&now, room)).cloned()
+        let may = |room: &&Code| looks_after(&now, room) || is_admin(&now, room);
+        now.mine().filter(may).cloned()
+    }
+
+    /// Stops this stream of theirs, or all they have.
+    fn stop(&self, person: &str, of: &str) {
+        let Some(Line { shares, .. }) = self.line(person) else {
+            return;
+        };
+        let one = [Kind::Screen, Kind::Camera];
+        let one = one
+            .into_iter()
+            .find(|kind| of == format!("{person} {}", kind.word()));
+        let kinds = match one {
+            Some(one) => vec![one],
+            None => shares,
+        };
+        if !kinds.is_empty() {
+            self.at_once(person, Act::Stop(kinds));
+        }
     }
 
     fn read_page(&self) {
@@ -325,16 +394,29 @@ impl Desk {
     fn read(&self, room: Code) {
         let turn = self.0.turn.get().wrapping_add(1);
         self.0.turn.set(turn);
+        let (role, looks) = {
+            let now = self.0.news.borrow();
+            (role_in(&now, &room).unwrap_or_default(), looks_after(&now, &room))
+        };
         {
             let mut rooms = self.0.rooms.borrow_mut();
             let known = rooms.entry(room.clone()).or_default();
-            known.asked = turn;
+            (known.asked, known.role) = (turn, role);
             known.reading = true;
         }
         self.show();
         let (api, asked) = (self.0.api.clone(), room.clone());
-        let asking =
-            (self.0.work).spawn(async move { tokio::join!(api.members(&asked), api.sanctions(&asked)) });
+        let asking = self.0.work.spawn(async move {
+            // Who is banned isn't for everyone who may stop a stream.
+            let sanctions = async {
+                if looks {
+                    api.sanctions(&asked).await
+                } else {
+                    Ok(Sanctions::default())
+                }
+            };
+            tokio::join!(api.members(&asked), sanctions)
+        });
         self.later(async move |here| {
             let none = (Err(Problem::NotReached), Err(Problem::NotReached));
             let (members, sanctions) = asking.await.unwrap_or(none);
@@ -376,6 +458,7 @@ impl Desk {
         if let Some(window) = self.0.window.upgrade() {
             self.show_me(&window);
             self.show_people(&window);
+            self.show_several(&window);
             self.show_page(&window);
         }
     }
@@ -425,6 +508,8 @@ impl Desk {
         let (Some(mine), Some(known)) = (role_in(&now, &room), rooms.get(&room)) else {
             return Vec::new();
         };
+        let admin = is_admin(&now, &room);
+        let sounding = self.0.sounding.borrow();
         let me = now.me.as_ref().map(|me| &me.code);
         let inside = now.room.as_ref();
         let is_inside = |code: &Code| inside.is_some_and(|room| room.name_of(code).is_some());
@@ -438,15 +523,23 @@ impl Desk {
         all.dedup();
         let line = |code: &Code| {
             let may = known.may(mine, code);
+            let streams = inside.iter().flat_map(|room| &room.streams);
+            let theirs = streams.filter(|one| one.code == *code);
+            let shares: Vec<Kind> = theirs.map(|one| one.kind).collect();
+            let sounds = |part| may && sounding.contains(&Sound::new(code, part));
             let over = known.sanctions.as_ref().and_then(|all| all.until(code, at));
             Line {
                 code: code.clone(),
                 may: MayDo {
+                    mic: is_inside(code) && sounds(Part::Voice),
+                    sound: shares.contains(&Kind::Screen) && sounds(Part::Screen),
+                    stop: if may || admin { shares.len() as i32 } else { 0 },
                     time_out: may && over.is_none(),
                     ends: may && over.is_some(),
-                    disconnect: may && is_inside(code),
+                    disconnect: (may || admin) && is_inside(code),
                     ban: may,
                 },
+                shares,
                 left: over.map(|over| left(over, at)).unwrap_or_default(),
                 until: over.map(|over| until(over, at, ahead)).unwrap_or_default(),
             }
@@ -477,8 +570,7 @@ impl Desk {
         let mine = role_in(&now, &room).unwrap_or_default();
         let may = |code: &str| known.is_some_and(|known| known.may(mine, code));
         let pictures = all.bans.iter().chain(&all.time_outs);
-        let pictures = pictures.filter_map(|one| one.picture.as_ref());
-        (self.0.faces.borrow_mut()).read(pictures, &self.0.work, &self.0.api, &self.0.tell, |read| read);
+        self.read_faces(pictures.filter_map(|one| one.picture.as_ref()));
         let (at, _) = self.time();
         let lasting = (all.time_outs.iter()).filter(|one| one.until.is_some_and(|until| until > at));
         let timed_out = lasting.map(|one| self.row(one, may(&one.code), &now));
@@ -491,6 +583,17 @@ impl Desk {
             let rows = and_who_leaves(list, rows, still);
             arrange(made_here(list), rows, |row| &row.code);
         }
+    }
+
+    fn read_faces<'a>(&self, pictures: impl Iterator<Item = &'a String>) {
+        let Inner {
+            work,
+            api,
+            tell,
+            faces,
+            ..
+        } = &*self.0;
+        faces.borrow_mut().read(pictures, work, api, tell, |read| read);
     }
 
     fn row(&self, one: &Sanction, may_end: bool, now: &Now) -> Sanctioned {
@@ -628,7 +731,12 @@ impl Desk {
         answer.map(drop)
     }
 
-    async fn follow(self, mut news: watch::Receiver<Now>, mut read: mpsc::UnboundedReceiver<Read>) {
+    async fn follow(
+        self,
+        mut news: watch::Receiver<Now>,
+        mut sounding: watch::Receiver<HashSet<Sound>>,
+        mut read: mpsc::UnboundedReceiver<Read>,
+    ) {
         let (ticks, here) = (Timer::default(), self.clone());
         ticks.start(TimerMode::Repeated, TICK, move || {
             let lasts =
@@ -639,7 +747,7 @@ impl Desk {
                 here.show();
             }
         });
-        let (mut link, mut members_news, mut who) = (Link::Connecting, 0, None);
+        let (mut link, mut heard, mut who) = (Link::Connecting, (0, 0), None);
         loop {
             let now = news.borrow_and_update().clone();
             let me = now.me.as_ref().map(|me| me.code.clone());
@@ -649,8 +757,8 @@ impl Desk {
                 who = me;
             }
             let fresh = now.link == Link::Live && link != Link::Live;
-            let changed = now.members_news != members_news;
-            (link, members_news) = (now.link, now.members_news);
+            let changed = (now.members_news, now.bans_news) != heard;
+            (link, heard) = (now.link, (now.members_news, now.bans_news));
             if fresh {
                 self.0.faces.borrow_mut().try_again();
             }
@@ -659,7 +767,8 @@ impl Desk {
             wanted.dedup();
             self.0.rooms.borrow_mut().retain(|room, _| wanted.contains(room));
             for room in wanted {
-                let known = self.0.rooms.borrow().contains_key(&room);
+                let role = role_in(&now, &room).unwrap_or_default();
+                let known = (self.0.rooms.borrow().get(&room)).is_some_and(|known| known.role == role);
                 if !known || fresh || changed {
                     self.read(room);
                 }
@@ -667,6 +776,10 @@ impl Desk {
             self.show();
             tokio::select! {
                 changed = news.changed() => if changed.is_err() { return },
+                Ok(()) = sounding.changed() => {
+                    sounding.mark_unchanged();
+                    self.show();
+                }
                 Some(one) = read.recv() => {
                     self.0.faces.borrow_mut().came(one);
                     self.show();

@@ -38,9 +38,10 @@ import { Chat, ChatReaction, ChatRow } from "room/chat-state.slint";
 export { Chat, ChatReaction, ChatRow }
 export { EmojiCell, EmojiPart, EmojiPicker } from "emojis.slint";
 import { ChatDelete } from "room/chat.slint";
+import { OneOf, Several, SeveralDialog } from "room/several.slint";
 import { MayDo, Moderated, ModerateAsks, ModerateDialogs, Moderates } from "room/moderate.slint";
 import { Sanctioned, Sanctions } from "bans.slint";
-export { MayDo, Moderated, ModerateAsks, Moderates, Sanctioned, Sanctions }
+export { OneOf, Several, MayDo, Moderated, ModerateAsks, Moderates, Sanctioned, Sanctions }
 export { MyCamera }
 export { Admin, AdminAsks, AnyRoom }
 export { RoomBarAt }
@@ -342,6 +343,7 @@ export component AppWindow inherits Window {
             root.next-page = SettingsPage.none;
         }
         moderating.close-all();
+        several.close();
         if root.next-gate != GateStep.none {
             // A link brings its card at any time, and nothing stays over it.
             if !NewRoom.busy {
@@ -841,6 +843,7 @@ export component AppWindow inherits Window {
     no-picture := Image { visible: false; }
     ChatDelete { x: 0; y: 0; width: 100%; height: 100%; }
     moderating := ModerateDialogs { x: 0; y: 0; width: 100%; height: 100%; room: root.mine.name; }
+    several := SeveralDialog { x: 0; y: 0; width: 100%; height: 100%; }
     about-rooms := RoomDialogs {
         leaves: root.in-person ? ButtonKind.main : ButtonKind.bad;
         x: 0;
