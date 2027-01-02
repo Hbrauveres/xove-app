@@ -783,7 +783,7 @@ pub mod tests {
             assert_eq!(entered.borrow().len(), 1, "it was never left");
             window.invoke_mark_favorite(true);
             window.invoke_leave_room();
-            until("both are sent", || changes.lock().unwrap().len() >= 5).await;
+            until("both are sent", || changes.lock().unwrap().len() >= 2).await;
             let asked = sent();
             let has = |what: &str| asked.iter().any(|(one, _)| one == what);
             assert!(

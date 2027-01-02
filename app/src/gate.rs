@@ -1555,7 +1555,12 @@ pub mod tests {
             })
             .await;
             press(window, "Room settings").await;
-            until("the page", || there(window, "Create invite")).await;
+            until("the page", || {
+                RoomSettings::get(window).get_page() == SettingsPage::General
+            })
+            .await;
+            press(window, "Invites").await;
+            until("the invites", || there(window, "Create invite")).await;
 
             // Nothing of this room is left for another.
             window.invoke_go("OTHER".into(), SettingsPage::None);
