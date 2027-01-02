@@ -118,7 +118,7 @@ export component OverBox inherits Rectangle {
     accessible-label: @tr("My controls");
 
     // What the menu has, by what's missing beside it.
-    private property <Entry> of-room: { id: "hear", text: Voice.silent ? @tr("Hear the room") : @tr("Mute the room"), icon: Voice.silent ? Icons.headphones-off : Icons.headphones };
+    private property <Entry> of-room: { id: "hear", text: Voice.silent ? @tr("Unmute sound") : @tr("Mute sound"), icon: Voice.silent ? Icons.headphones-off : Icons.headphones };
     private property <Entry> of-share: Sharing.live ? { id: "share", text: @tr("Change source"), icon: Icons.share-screen } : { id: "share", text: @tr("Share my screen"), icon: Icons.share-screen, off: Sharing.off };
     private property <Entry> of-stop: { id: "stop", text: @tr("Stop sharing"), icon: Icons.stop };
     private property <Entry> of-camera: { id: "camera", text: MyCamera.name, icon: Icons.camera, off: MyCamera.off };
@@ -257,7 +257,7 @@ export component OverBox inherits Rectangle {
             icon-size: RoomSizes.over-exit-icon;
             bad: true;
             icon: Icons.exit;
-            name: @tr("Exit room");
+            name: @tr("Leave room");
             clicked => { root.goes-out(); }
         }
     }

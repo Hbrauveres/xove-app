@@ -1128,7 +1128,7 @@ fn pictures_of_the_room() {
                 }
                 if name == "voice-unavailable" {
                     // Why it can't be used shows under the mouse.
-                    let [x, y, wide, tall] = place(&window, "Turn on microphone");
+                    let [x, y, wide, tall] = place(&window, "Unmute microphone");
                     let position = slint::LogicalPosition::new(x + wide / 2.0, y + tall / 2.0);
                     window.window().dispatch_event(WindowEvent::PointerMoved { position });
                     wait(1200).await;

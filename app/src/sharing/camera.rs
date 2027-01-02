@@ -720,11 +720,11 @@ mod tests {
             };
             let all = || {
                 [
-                    "Turn on microphone",
-                    "Mute the room",
+                    "Unmute microphone",
+                    "Mute sound",
                     ON,
                     "Share my screen",
-                    "Exit room",
+                    "Leave room",
                 ]
                 .map(place)
             };
@@ -750,10 +750,10 @@ mod tests {
             // One button for both, and I'm among the others.
             assert!(held(&made.window, "PeopleColumn", ON).is_none());
             let names = [
-                "Turn on microphone",
-                "Mute the room",
+                "Unmute microphone",
+                "Mute sound",
                 "Share a screen or a camera",
-                "Exit room",
+                "Leave room",
             ];
             let column = names.map(place);
             let middle = |one: &(slint::LogicalPosition, slint::LogicalSize)| one.0.x + one.1.width / 2.0;

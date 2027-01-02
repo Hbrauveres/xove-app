@@ -71,7 +71,7 @@ export component MicControl inherits RoundButton {
     off: Voice.why-not != "" && Voice.mic == MicStand.off;
     why: Voice.why-not;
     icon: self.live ? Icons.mic : Icons.mic-off;
-    name: self.live ? @tr("Turn off microphone") : @tr("Turn on microphone");
+    name: self.live ? @tr("Mute microphone") : @tr("Unmute microphone");
     // While it's opening, a press takes it back.
     clicked => { Voice.speak(Voice.mic == MicStand.off); }
     right(x, y) => { menu.ask-at(x, y); }
@@ -83,6 +83,6 @@ export component HeadphonesControl inherits RoundButton {
     size: RoomSizes.control;
     edge: true;
     icon: Voice.silent ? Icons.headphones-off : Icons.headphones;
-    name: Voice.silent ? @tr("Hear the room") : @tr("Mute the room");
+    name: Voice.silent ? @tr("Unmute sound") : @tr("Mute sound");
     clicked => { Voice.silence(!Voice.silent); }
 }

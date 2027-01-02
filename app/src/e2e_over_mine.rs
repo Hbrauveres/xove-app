@@ -15,13 +15,13 @@ use std::{
 };
 
 const BOX: &str = "OverBox";
-const MIC: &str = "Turn on microphone";
-const HEAR: &str = "Mute the room";
+const MIC: &str = "Unmute microphone";
+const HEAR: &str = "Mute sound";
 const CAMERA: &str = "Turn on camera";
 const SHARE: &str = "Share my screen";
 const BOTH: &str = "Share a screen or a camera";
 const MORE: &str = "Options";
-const LEAVE: &str = "Exit room";
+const LEAVE: &str = "Leave room";
 const SMALL: &[&str] = &[MIC, MORE, LEAVE];
 const MIDDLE: &[&str] = &[MIC, HEAR, BOTH, MORE, LEAVE];
 const EVERY: &[&str] = &[MIC, HEAR, CAMERA, SHARE, MORE, LEAVE];
@@ -542,8 +542,8 @@ fn what_i_hear_is_the_same_in_both_whichever_was_pressed() {
     assert_eq!(both(), (false, false));
     presses(&over, HEAR);
     assert_eq!(both(), (true, true));
-    assert!(in_box(&over, "Hear the room").is_some());
-    presses_in_xove(&room.window, "Hear the room");
+    assert!(in_box(&over, "Unmute sound").is_some());
+    presses_in_xove(&room.window, "Unmute sound");
     assert_eq!(both(), (false, false));
     assert!(in_box(&over, HEAR).is_some());
 }

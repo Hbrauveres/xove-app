@@ -252,7 +252,7 @@ fn tabs_answer_the_mouse_and_the_arrows_and_stop_at_the_ends() {
 fn the_name_of_a_page_opens_its_menu_and_escape_gives_the_keyboard_back() {
     let open = Open::new();
     open.click("Sofá, room menu");
-    assert_eq!((open.popups(), open.there("Leave room…")), (1, true));
+    assert_eq!((open.popups(), open.there("Remove from my rooms")), (1, true));
     open.key(Key::Escape);
     assert_eq!(open.popups(), 0);
     open.key(Key::Return);
