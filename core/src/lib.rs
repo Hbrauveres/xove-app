@@ -37,6 +37,7 @@ pub mod sound;
 pub mod status;
 pub mod tiles;
 pub mod typing;
+pub mod update;
 pub mod version;
 pub mod view;
 pub mod voice;

@@ -8,10 +8,11 @@ use std::{
 };
 use xove_design::{
     Page, ToastKind, ToastLine, background_of_page, codes_of_page, toasts_of_page, typing_of_page,
+    waits_of_page,
 };
 
 /// A picture: its name, the view, and what's open over it (`Page.open-one`'s number).
-const PICTURES: [(&str, i32, i32); 21] = [
+const PICTURES: [(&str, i32, i32); 28] = [
     ("pieces", 0, NOTHING),
     ("states", 1, NOTHING),
     ("icons", 2, NOTHING),
@@ -20,6 +21,13 @@ const PICTURES: [(&str, i32, i32); 21] = [
     ("first-person", 6, NOTHING),
     ("first-tall", 7, NOTHING),
     ("first-profile", 8, NOTHING),
+    ("says-update", 9, 0),
+    ("says-updating", 9, 1),
+    ("says-done", 9, 2),
+    ("says-asks", 9, 3),
+    ("says-failed", 9, 4),
+    ("says-installing", 9, 5),
+    ("says-uninstalling", 9, 6),
     ("menu-message", 4, 0),
     ("menu-me", 4, 1),
     ("menu-person", 4, 2),
@@ -58,6 +66,7 @@ fn main() -> Result<(), Box<dyn Error>> {
     page.set_banner(example());
     let _background = background_of_page(&page);
     typing_of_page(&page);
+    waits_of_page(&page);
     let toasts = toasts_of_page(&page);
     let said = toasts.clone();
     page.on_say(move |text, kind| match kind {

@@ -127,6 +127,27 @@ pub struct Controls {
 }
 
 impl Controls {
+    /// My screen or my camera is on its way to others, or there.
+    pub fn is_sharing(&self) -> watch::Receiver<bool> {
+        let (tell, sharing) = watch::channel(false);
+        let (mut films, mut shares) = (self.films.clone(), self.shares.clone());
+        slint::spawn_local(async move {
+            loop {
+                let now = *films.borrow_and_update() != Stand::Not || *shares.borrow_and_update() != Stand::Not;
+                tell.send_if_modified(|sharing| std::mem::replace(sharing, now) != now);
+                let changed = tokio::select! {
+                    changed = films.changed() => changed,
+                    changed = shares.changed() => changed,
+                };
+                if changed.is_err() {
+                    return;
+                }
+            }
+        })
+        .expect("the window's thread is this one");
+        sharing
+    }
+
     /// `comes_forward` puts Xovê in front, in the room I'm in, and says whether it's there.
     pub fn are_also_in(&self, over: &OverWindow, comes_forward: impl Fn() -> bool + Clone + 'static) {
         Sharing::get(over).set_has_sound(OFFERED);

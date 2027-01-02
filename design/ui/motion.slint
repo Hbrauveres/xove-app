@@ -12,8 +12,10 @@ export component FadesIn inherits Rectangle {
 // Fades in when it's on and out when it isn't. It keeps its place, and nothing in it can be used once it's gone.
 export component Fades inherits Rectangle {
     in property <bool> on;
+    // It's just there, or gone: something else brings it.
+    in property <bool> at-once;
     opacity: root.on ? 1 : 0;
-    animate opacity { duration: root.on ? Motion.touch : Motion.leave; easing: ease-out; }
+    animate opacity { duration: root.at-once ? 0ms : root.on ? Motion.touch : Motion.leave; easing: ease-out; }
     visible: self.opacity > 0;
 }
 

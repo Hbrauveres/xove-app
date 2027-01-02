@@ -1,10 +1,17 @@
 //! What a crash was, and the small file that keeps it on this PC. It's never sent.
+use crate::log;
 use std::{fs, io, path::Path};
 use windows_sys::Win32::System::SystemInformation::GetLocalTime;
 use xove_core::log::{Entry, Place, Why};
 
 /// How many crashes the file keeps.
 const KEPT: usize = 20;
+/// The crashes' own file, in Xovê's folder.
+pub const FILE: &str = "crash.txt";
+/// How the log says one, and how many of its lines go with it: some minutes of a share that doesn't go well.
+const CRASHED: &str = " Xovê crashed: ";
+const BEFORE: usize = 200;
+const AFTER: usize = 50;
 /// Longer than any error needs, and short enough that nothing else fits.
 const LONGEST: usize = 300;
 
@@ -30,6 +37,26 @@ impl Crash {
             cut(place),
             self.code
         )
+    }
+
+    /// What the crash screen copies, for whoever helps: this crash, and what the log says around it. Nothing else of this
+    /// PC: both files only ever have what `Entry` and `text` let in.
+    pub fn copied(&self, folder: Option<&Path>) -> String {
+        let read = |folder: &Path| fs::read(folder.join(FILE)).unwrap_or_default();
+        let kept = folder.map(read).unwrap_or_default();
+        let kept = String::from_utf8_lossy(&kept);
+        let last = kept
+            .rsplit("\r\n\r\n")
+            .map(str::trim_end)
+            .find(|one| !one.is_empty());
+        let crash = last.map_or_else(|| self.text(&now()), |one| format!("{one}\r\n"));
+        let log = folder.map(log::text).unwrap_or_default();
+        let around = around(&log);
+        if around.is_empty() {
+            crash
+        } else {
+            format!("{crash}\r\n{around}")
+        }
     }
 
     /// For the log, which a person may hand over: only what's known of it.
@@ -62,6 +89,19 @@ impl Crash {
         all.push_str(&self.text(&now()));
         fs::write(file, all)
     }
+}
+
+/// The log's last crash, with what came before and after it. The crash before that is usually among them.
+fn around(log: &str) -> String {
+    let lines: Vec<&str> = log.lines().collect();
+    let Some(crash) = lines.iter().rposition(|line| line.contains(CRASHED)) else {
+        return String::new();
+    };
+    let to = lines.len().min(crash + AFTER + 1);
+    lines[crash.saturating_sub(BEFORE)..to]
+        .iter()
+        .map(|line| format!("{line}\r\n"))
+        .collect()
 }
 
 fn cut(text: &str) -> String {
@@ -138,6 +178,44 @@ mod tests {
             "{sudden}"
         );
     }
+
+    #[test]
+    fn what_is_copied_is_the_crash_and_the_log_around_it() {
+        let folder = Path::new(env!("OUT_DIR")).join("crash-copied");
+        let _ = fs::remove_dir_all(&folder);
+        let crash = |error: &str| Crash {
+            error: Some(error.into()),
+            place: Some("app/src/main.rs:12".into()),
+            code: 1,
+        };
+        // With no folder, or nothing in it, it's the crash alone.
+        for folder in [None, Some(folder.as_path())] {
+            let alone = crash("no more seats").copied(folder);
+            assert!(alone.contains("Error: no more seats\r\n") && alone.ends_with("Code: 0x00000001\r\n"));
+        }
+        crash("the first one").write(&folder.join(FILE)).unwrap();
+        crash("the second one").write(&folder.join(FILE)).unwrap();
+        let line = |second: usize, says: &str| {
+            format!("2026-12-27 14:{:02}:{:02} {says}\r\n", second / 60, second % 60)
+        };
+        let mut log = String::from("Xovê's log, 1\r\n");
+        (0..300).for_each(|second| log += &line(second, &format!("before {second}")));
+        log += &line(300, "Xovê crashed: 0x00000001 at app/src/main.rs:12: the second one");
+        (301..400).for_each(|second| log += &line(second, &format!("after {second}")));
+        fs::write(folder.join(log::XOVE), log).unwrap();
+        fs::write(folder.join("window.json"), "where it was").unwrap();
+        let copied = crash("the second one").copied(Some(&folder));
+        let [crash, around] = copied.split("\r\n\r\n").collect::<Vec<_>>()[..] else {
+            panic!("{copied}");
+        };
+        assert!(crash.contains("Error: the second one") && !crash.contains("the first one"));
+        let around: Vec<_> = around.lines().map(|line| &line[TIME..]).collect();
+        assert_eq!(around.len(), BEFORE + 1 + AFTER);
+        assert_eq!((around[0], around[BEFORE + AFTER]), ("before 100", "after 350"));
+        assert!(around[BEFORE].starts_with("Xovê crashed"));
+    }
+
+    const TIME: usize = "2026-12-27 14:00:00 ".len();
 
     #[test]
     fn a_long_error_is_cut() {

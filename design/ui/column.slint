@@ -13,6 +13,7 @@ import { Press } from "press.slint";
 import { Backdrop, MarkMood, Place, Scene, SceneBanner, SceneMark } from "scene.slint";
 import { Scrolls } from "scroll.slint";
 import { Colours, Motion, Sizes, Space, Type } from "tokens.slint";
+import { MarkSays, SaysMark, WaitCounts } from "waits.slint";
 import { Words } from "words.slint";
 
 export component Column inherits Rectangle {
@@ -36,6 +37,16 @@ export component Column inherits Rectangle {
     // to the other they stay, and only go to their new place.
     in property <bool> headed;
     in property <bool> stays-headed: root.headed;
+    // Or under a logo that says something, in place of the everyday one.
+    in property <bool> says-so;
+    in property <bool> stays-so: root.says-so;
+    in property <MarkSays> says;
+    in property <bool> works;
+    in property <WaitCounts> counts;
+    in property <float> done;
+    // Where its middle is in the window.
+    out property <length> says-x: box.x + box.width / 2;
+    out property <length> says-y: box.y + root.room + Sizes.says-mark / 2 * root.part;
     in property <string> face-initials;
     in property <image> face-picture;
     // How big the face gets, and the room that what's in the column now needs under it.
@@ -103,6 +114,20 @@ export component Column inherits Rectangle {
 
                 Rectangle {
                     y: root.room;
+                    height: Sizes.says-mark * root.part;
+                    private property <bool> seen: root.says-so && root.stays-so;
+                    opacity: self.seen ? 1 : 0;
+                    animate opacity { duration: self.seen ? 0ms : Motion.leave; easing: ease-out; }
+                    if root.says-so: SaysMark {
+                        says: root.says;
+                        works: root.works;
+                        counts: root.counts;
+                        part: root.done;
+                    }
+                }
+
+                Rectangle {
+                    y: root.room;
                     height: Sizes.column-banner * root.part;
                     private property <bool> seen: root.headed && root.stays-headed;
                     opacity: self.seen ? 1 : 0;
@@ -126,7 +151,8 @@ export component Column inherits Rectangle {
                     width: 100%;
                     alignment: start;
                     padding: root.room;
-                    padding-top: root.room + (root.marked ? (Sizes.column-mark + Sizes.column-mark-gap) * root.part
+                    padding-top: root.room + (root.says-so ? (Sizes.says-mark + Sizes.says-mark-gap) * root.part
+                        : root.marked ? (Sizes.column-mark + Sizes.column-mark-gap) * root.part
                         : root.headed ? root.face-room * root.part : 0px);
                     opacity: root.seen;
                     @children

@@ -22,7 +22,7 @@ use slint::{
 };
 use std::{cell::Cell, path::PathBuf, rc::Rc, time::Duration};
 use xove_core::log::Entry;
-use xove_design::{Background, background_of};
+use xove_design::{Background, background_of, waits_of};
 
 /// How long after it last moved its place is saved: a crash loses no more than that.
 const SETTLED: Duration = Duration::from_millis(500);
@@ -87,6 +87,12 @@ pub enum Opens {
     Minimized,
 }
 
+/// What its logo says and how far a wait is are drawn here.
+pub fn says(window: &AppWindow) {
+    use crate::{MarkSays, WaitCounts, Waits};
+    waits_of!(window);
+}
+
 /// Shows it once it's ready, in its place, when the event loop starts. `file` remembers that place.
 pub fn open(
     window: &AppWindow,
@@ -94,6 +100,7 @@ pub fn open(
     how: Opens,
     videos: Option<&Screen>,
 ) -> Result<(), slint::EventLoopError> {
+    says(window);
     let background = background_of!(window);
     if let Some(videos) = videos.cloned() {
         let steps = videos.clone();

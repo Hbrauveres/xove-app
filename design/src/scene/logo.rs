@@ -155,4 +155,33 @@ mod tests {
         assert!(solid(&half, 12, -12) < 60, "and the corners are still to come");
         assert!(solid(&whole, 12, -12) > 200);
     }
+
+    /// The everyday logo is fixed: what it says something with is drawn apart from it (`faces.rs`). These were read from it
+    /// before there was anything else.
+    #[test]
+    fn it_never_changes_by_a_point() {
+        let hash = |picture: &Picture| {
+            picture.as_bytes().iter().fold(0xcbf2_9ce4_8422_2325_u64, |hash, byte| {
+                (hash ^ u64::from(*byte)).wrapping_mul(0x0100_0000_01b3)
+            })
+        };
+        let now = [
+            (2, 0.0, 1.0, 1.0),
+            (3, 0.0, 1.0, 1.0),
+            (4, 0.0, 1.0, 1.0),
+            (3, 0.6, 1.0, 1.0),
+            (3, 1.0, 0.12, 1.0),
+            (3, 0.0, 1.0, 0.4),
+        ]
+        .map(|(point, open, light, came)| hash(&logo(point, open, light, came)));
+        let then = [
+            7_387_829_536_877_940_266,
+            431_510_938_208_924_105,
+            7_254_536_943_626_501_056,
+            15_008_900_209_340_320_426,
+            14_887_578_745_813_230_973,
+            17_571_732_381_311_229_622,
+        ];
+        assert_eq!(now, then);
+    }
 }

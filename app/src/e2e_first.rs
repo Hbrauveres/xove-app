@@ -126,11 +126,14 @@ fn views(window: &AppWindow, view: &str) {
     settle();
 }
 
-const SCREENS: [(&str, Showing); 13] = [
+const SCREENS: [(&str, Showing); 16] = [
     ("opening", Showing::Opening),
     ("no connection", Showing::NoConnection),
     ("too many", Showing::TooMany),
     ("crashed", Showing::Crashed),
+    ("too old", Showing::TooOld),
+    ("updating", Showing::Updating),
+    ("update failed", Showing::UpdateFailed),
     ("sign in", Showing::SignIn),
     ("browser", Showing::Browser),
     ("is this you", Showing::IsThisYou),

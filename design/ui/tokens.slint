@@ -22,6 +22,8 @@ export global Colours {
     out property <color> text: #f1f0f2;
     out property <color> text-mid: #b9b7be;
     out property <color> text-muted: #8e8c94;
+    // Words to press with nothing around them, under a button.
+    out property <color> text-link: #c3c1c8;
     // Many lines that someone wrote.
     out property <color> text-read: #d5d3d9;
     out property <color> white: #f4f3f5;
@@ -216,6 +218,11 @@ export global Type {
         { family: style.family, size: max(style.size * part, min(style.size, root.least)), weight: style.weight, spacing: style.spacing * part }
     }
 
+    // The same, never smaller than `least`, for words that have nothing bigger beside them to be read by.
+    public pure function sized-from(style: TextStyle, part: float, least: length) -> TextStyle {
+        { family: style.family, size: max(style.size * part, least), weight: style.weight, spacing: style.spacing * part }
+    }
+
     out property <string> body: "Wix Madefor Text";
     out property <string> mono: "IBM Plex Mono";
 
@@ -233,6 +240,12 @@ export global Type {
     out property <TextStyle> column-name: { family: root.body, size: 19px, weight: 600 };
     out property <TextStyle> column-tag: { family: root.body, size: 16px, weight: 500 };
     // How tall their lines are, as parts of the size.
+    // Under a logo that says something: how small its words get, its button's, its link's and the versions', and how tall
+    // a line of them is.
+    out property <length> says-least: 13.5px;
+    out property <length> says-link-least: 13px;
+    out property <length> says-note-least: 12.5px;
+    out property <float> says-line: 1.45;
     out property <float> column-title-line: 1.25;
     out property <float> column-line: 1.4;
     out property <TextStyle> code-box: { family: root.mono, size: 16px, weight: 500 };
@@ -384,6 +397,12 @@ export global Motion {
     out property <duration> sign-comes: 550ms;
     // A check grows in from this.
     out property <float> check-from: 0.4;
+    // The funny line under a wait leaves and the next one comes, the empty moment between them, and a full bar that's
+    // still looked at before anything else happens.
+    out property <duration> line-fades: 220ms;
+    out property <easing> line-way: cubic-bezier(0.25, 0.1, 0.25, 1);
+    out property <duration> line-changes: 230ms;
+    out property <duration> full-stays: 600ms;
     out property <duration> arrive: 200ms;
     out property <duration> leave: 130ms;
     // For waiting on what leaves: longer than `leave`.
@@ -467,6 +486,23 @@ export global Sizes {
     out property <length> column-mark-gap: 28px;
     out property <length> column-words-gap: 10px;
     out property <length> column-part-gap: 36px;
+    // The logo when it says something, and the gap under it.
+    out property <length> says-mark: 104px;
+    out property <length> says-mark-gap: 20px;
+    // A wait under its title: the bar, its gap from the title, the number's place under it, and the line of words, which
+    // goes this far as it changes.
+    out property <length> wait-gap: 26px;
+    out property <length> wait-bar: 304px;
+    out property <length> wait-bar-tall: 16px;
+    out property <length> wait-number-gap: 20px;
+    out property <length> wait-number: 100px;
+    out property <length> wait-number-tall: 21px;
+    out property <length> wait-line-gap: 12px;
+    out property <length> wait-line: 24px;
+    out property <length> wait-line-goes: 5px;
+    // Under the button: a link, and the versions.
+    out property <length> says-link-gap: 20px;
+    out property <length> says-note-gap: 24px;
     out property <length> column-gap: 18px;
     out property <length> column-button: 54px;
     out property <length> column-small-button: 42px;

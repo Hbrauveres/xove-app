@@ -65,6 +65,7 @@ mod signing;
 mod sleep;
 mod streams;
 mod trail;
+mod update;
 mod video;
 mod watch;
 mod window;
@@ -91,6 +92,7 @@ use xove_core::{
     room::Code,
     sign_in,
     status::{self, Video},
+    update::Updater,
     version::{self, Standing},
 };
 
@@ -144,7 +146,7 @@ fn main() -> Result<(), Box<dyn Error>> {
         log::note(ended.crash.entry());
     }
     if let (Some(ended), Some(folder)) = (&ended, &folder)
-        && let Err(error) = ended.crash.write(&folder.join("crash.txt"))
+        && let Err(error) = ended.crash.write(&folder.join(crash::FILE))
     {
         eprintln!("The crash wasn't saved: {error}");
     }
@@ -185,10 +187,11 @@ fn main() -> Result<(), Box<dyn Error>> {
     };
     let had_card = ended.as_ref().is_some_and(|ended| ended.had_card);
     let (restarted, again) = (ended.is_some(), ended.as_ref().is_some_and(|ended| ended.again));
-    let back_to = ended.and_then(|ended| ended.back_to).or_else(watch::Back::given);
-    if again {
+    let (crash, back_to) = ended.map_or((None, None), |ended| (Some(ended.crash), ended.back_to));
+    let back_to = back_to.or_else(watch::Back::given);
+    if let Some(crash) = crash.filter(|_| again) {
         window::pick_drawing(how, had_card)?;
-        return crash_screen(only, place, how, name, addresses.api.as_str(), back_to);
+        return crash_screen(only, place, how, name, addresses.api.as_str(), back_to, crash);
     }
     // After a crash it opens again by itself. It only says that my share ended, if there was one: the rest is in the file.
     let api = Api::new(&addresses)?;
@@ -232,9 +235,11 @@ fn crash_screen(
     name: String,
     api: &str,
     back_to: Option<watch::Back>,
+    crash: crash::Crash,
 ) -> Result<(), Box<dyn Error>> {
     let window = AppWindow::new()?;
     window.set_showing(Showing::Crashed);
+    copies_the_crash(&window, place.as_deref().and_then(Path::parent), crash);
     let again = Rc::new(Cell::new(false));
     let asked = again.clone();
     window.on_reopen(move || {
@@ -266,6 +271,25 @@ fn crash_screen(
         watch::reopen(given.as_ref().map_or(&[], |given| given.as_slice()))?;
     }
     Ok(())
+}
+
+/// The crash and the log around it, for whoever presses "Copy the crash log". They're read away from the window.
+fn copies_the_crash(window: &AppWindow, folder: Option<&Path>, crash: crash::Crash) {
+    let (here, folder) = (window.as_weak(), folder.map(Path::to_owned));
+    let crash = std::sync::Arc::new(crash);
+    window.on_asks_for_crash_log(move || {
+        let (here, folder, crash) = (here.clone(), folder.clone(), crash.clone());
+        std::thread::spawn(move || {
+            let words = crash.copied(folder.as_deref());
+            let _ = here.upgrade_in_event_loop(move |window| {
+                let turn = window.get_crash_log().turn.wrapping_add(1);
+                window.set_crash_log(Copies {
+                    turn,
+                    words: words.into(),
+                });
+            });
+        });
+    });
 }
 
 /// The window, until it's closed. From then on, opening Xovê opens a new one.
@@ -316,7 +340,10 @@ fn app(
     work.spawn(show_now(core.now(), window.as_weak()));
     let (standing, asking) = version::start(api.clone(), core.now());
     work.spawn(asking);
-    work.spawn(show_version(standing));
+    work.spawn(show_version(standing.clone()));
+    // Nothing updates Xovê yet, so nothing in the window offers it.
+    let updater = Updater::new(None);
+    update::connect(&window, &updater);
     let shown = window.as_weak();
     let (desk, to_do, signing) = sign_in::start(api.clone(), core.clone(), mine.scheme.into());
     work.spawn(signing);
@@ -363,6 +390,8 @@ fn app(
         }),
     };
     let controls = sharing::connect(&window, work.handle(), &api, &core, video, &toasts, folder);
+    let (updates, updating) = xove_core::update::start(&updater, standing, controls.is_sharing());
+    work.spawn(updating);
     inside.has_controls(controls);
     room::chat::connect(
         &window,
@@ -382,10 +411,11 @@ fn app(
         core.now(),
         desk.step(),
         ready,
-        move |showing, seconds| {
+        updates,
+        move |showing, seconds, update| {
             let _ = shown.upgrade_in_event_loop(move |window| {
                 window.set_seconds(seconds.map_or(-1, |seconds| seconds as i32));
-                window.set_showing(showing);
+                update::show(&window, showing, update);
             });
         },
     ));

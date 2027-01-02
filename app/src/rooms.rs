@@ -376,7 +376,7 @@ pub fn go_home(window: &AppWindow) {
 }
 
 /// Nothing is drawn in squares over the page: Windows shows no animations, or there's no graphics card to draw them.
-fn is_plain(window: &AppWindow) -> bool {
+pub fn is_plain(window: &AppWindow) -> bool {
     Scene::get(window).get_still() || Squares::get(window).get_plain()
 }
 
@@ -413,7 +413,7 @@ fn with_a_wave(window: &AppWindow, to: &str, tones: [slint::Color; 2], change: i
     change();
     if let Some(before) = before {
         let ([x, y], [one, other]) = (from, tones);
-        Squares::get(window).invoke_start_wave(Image::from_rgba8(before), x, y, one, other, along);
+        Squares::get(window).invoke_start_wave(Image::from_rgba8(before), x, y, one, other, along, false);
     }
 }
 
