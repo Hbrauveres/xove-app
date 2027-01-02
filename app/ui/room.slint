@@ -85,12 +85,12 @@ export component RoomPage inherits Rectangle {
     private property <bool> moderates: root.stops || root.disconnects || root.room.admin;
     private property <[Entry]> entries: [
         { id: "invite", text: @tr("Invite people"), icon: Icons.invite, gone: !root.brings, off: root.no-invites != "", under: root.no-invites },
-        { id: "settings", text: @tr("Room settings"), icon: Icons.settings, note: root.asks > 0 ? @tr("{} waiting", root.asks) : "", gone: !root.brings },
-        { id: "stop", text: @tr("Stop streams"), icon: Icons.stop, gone: !root.stops, line: root.moderates && root.brings, title: root.moderates ? @tr("Moderation") : "" },
+        { id: "settings", text: root.brings ? @tr("Room settings") : @tr("Members"), icon: root.brings ? Icons.settings : Icons.person, note: root.brings && root.asks > 0 ? @tr("{} waiting", root.asks) : "" },
+        { id: "stop", text: @tr("Stop streams"), icon: Icons.stop, gone: !root.stops, line: root.moderates, title: root.moderates ? @tr("Moderation") : "" },
         { id: "disconnect", text: @tr("Disconnect people"), icon: Icons.sign-out, gone: !root.disconnects },
         { id: "restrict", text: root.restricted ? @tr("Change the restriction") : @tr("Restrict room"), icon: Icons.block, gone: !root.room.admin },
         { id: "lift", text: @tr("Lift the restriction"), icon: Icons.check, gone: !root.room.admin || !root.restricted },
-        { id: "favorite", text: root.favorite ? @tr("Remove from favorites") : @tr("Add to favorites"), icon: root.favorite ? Icons.star-solid : Icons.star, line: root.brings || root.moderates },
+        { id: "favorite", text: root.favorite ? @tr("Remove from favorites") : @tr("Add to favorites"), icon: root.favorite ? Icons.star-solid : Icons.star, line: true },
         { id: "leave", text: @tr("Remove from my rooms"), icon: Icons.leave, bad: true, line: !root.may-settings, gone: root.may-settings },
     ];
     function choose(id: string) {

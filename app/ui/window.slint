@@ -170,7 +170,7 @@ export component AppWindow inherits Window {
             root.back-to-the-room();
             root.invite-people();
         } else {
-            root.go(root.in-room, root.mine-may-settings ? SettingsPage.general : SettingsPage.invites);
+            root.go(root.in-room, root.mine-may-invite ? SettingsPage.general : SettingsPage.members);
         }
     }
     // What's under the small picture that goes along: it's never on the room's own page.
@@ -219,6 +219,11 @@ export component AppWindow inherits Window {
         // So is a menu, or the panel to invite.
         root.close-questions();
     }
+    // I no longer look after it, and may still see who belongs to it.
+    public function only-members() {
+        RoomSettings.page = SettingsPage.members;
+        root.close-questions();
+    }
 
     callback go-home();
     // The bar's rooms are in their places, and another one may be under the mouse.
@@ -244,6 +249,9 @@ export component AppWindow inherits Window {
     }
     private property <SettingsPage> settings-page: RoomSettings.page;
     changed settings-page => { root.went(); }
+    // Whose members show: what may be done about someone there is about that room.
+    private property <string> members-of: RoomSettings.page == SettingsPage.members ? root.open : "";
+    changed members-of => { Moderates.room-changed(); }
     // One step along where I've been was taken: 1 forward, or -1 back.
     callback stepped(way: int);
     // Only its page.
@@ -649,6 +657,7 @@ export component AppWindow inherits Window {
                         RoomSettingsPage {
                             room: root.open-room;
                             owner: root.may-settings;
+                            runs: root.may-invite;
                             taken: page.taken;
                             goes(page) => { root.go(root.open, page); }
                             back => { root.go(root.open, SettingsPage.none); }
@@ -684,7 +693,7 @@ export component AppWindow inherits Window {
                                     root.go(root.open, SettingsPage.invites);
                                 }
                             }
-                            settings => { root.go(root.open, root.may-settings ? SettingsPage.general : SettingsPage.invites); }
+                            settings => { root.go(root.open, root.may-invite ? SettingsPage.general : SettingsPage.members); }
                             mark(favorite) => { root.mark-favorite(favorite); }
                             leave => { about-rooms.ask-to-leave(); }
                             my-settings => { root.open-mine(); }
@@ -788,7 +797,7 @@ export component AppWindow inherits Window {
 
     no-picture := Image { visible: false; }
     ChatDelete { x: 0; y: 0; width: 100%; height: 100%; }
-    moderating := ModerateDialogs { x: 0; y: 0; width: 100%; height: 100%; room: root.mine.name; }
+    moderating := ModerateDialogs { x: 0; y: 0; width: 100%; height: 100%; room: root.members-of != "" ? root.open-room.name : root.mine.name; }
     several := SeveralDialog { x: 0; y: 0; width: 100%; height: 100%; }
     about-rooms := RoomDialogs {
         x: 0;

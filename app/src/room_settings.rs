@@ -1,4 +1,5 @@
-//! Making a room, and what its Owner changes in it: its name, picture and description, who can ask to join, and its people.
+//! Making a room, and what's changed in it: its name, picture and description, who can ask to join, and its people.
+//! Its Moderators change all but its name, its people's roles and its end.
 use crate::{
     AppWindow, Member as Row, NewRoom, RoomPicture, RoomSettings, Scene, SettingsPage, clock,
     join::{said, words},
@@ -109,6 +110,13 @@ fn settings(
         // Now, as above.
         here.screen(|_, screen| screen.set_reading(true));
         here.later(Settings::read_members);
+    });
+    let known = settings.news.clone();
+    let here = settings.clone();
+    screen.on_is_here(move |code| {
+        let now = known.borrow();
+        let inside = now.room.as_ref().filter(|_| now.mine() == Some(&here.room()));
+        inside.is_some_and(|room| room.name_of(&code).is_some())
     });
     let here = settings.clone();
     screen.on_give(move |who, moderator| {
@@ -307,8 +315,13 @@ impl Settings {
 
     /// What someone else changed shows, except over what's being changed here.
     fn follow_room(&self, room: &MyRoom) {
+        // An answer doesn't say my role: the news do.
+        let owns = self
+            .known(&room.code)
+            .is_some_and(|known| known.role == Role::Owner);
         self.screen(|_, screen| {
-            if screen.get_name() == screen.get_saved_name() {
+            // A name that was being written is for nothing once it's someone else's to change.
+            if screen.get_name() == screen.get_saved_name() || !owns {
                 screen.set_name(room.name.as_str().into());
             }
             if screen.get_description() == screen.get_saved_description() {
@@ -362,9 +375,11 @@ impl Settings {
         let window = self.window.upgrade()?;
         let screen = RoomSettings::get(&window);
         let name = rules::tidy_line(&screen.get_name());
+        let owns = self.open_room().is_some_and(|room| room.role == Role::Owner);
         let description = rules::tidy_line(&screen.get_description());
         Some(Change {
-            name: (screen.get_saved_name() != name).then_some(name),
+            // Only the owner's. Anyone else would be told no, and nothing of it saved.
+            name: (owns && screen.get_saved_name() != name).then_some(name),
             description: (screen.get_saved_description() != description).then_some(description),
             asking: (screen.get_asking() != screen.get_saved_asking()).then(|| screen.get_asking()),
             voice: (screen.get_voice() != screen.get_saved_voice()).then(|| voices_at(screen.get_voice())),
@@ -508,7 +523,9 @@ impl Settings {
         let shown = all.iter().filter_map(|one| one.picture.as_ref());
         faces.read(shown, &self.work, &self.api, &self.people.tell, |one| one);
         let ahead = clock::ahead();
+        let me = self.news.borrow().me.as_ref().map(|me| me.code.clone());
         let row = |one: &Member| Row {
+            me: Some(&one.code) == me.as_ref(),
             code: one.code.as_str().into(),
             name: one.name.as_str().into(),
             tag: tag(&one.code).into(),
@@ -739,13 +756,29 @@ pub mod tests {
             assert_eq!(screen.get_members().row_count(), 2);
             REFUSES.store(false, SeqCst);
 
-            // Handed over: the page is the Owner's, so it closes, and the room stays.
+            // Handed over: the page stays, as a moderator has it too. A name that was being written is let go, and never sent.
+            screen.set_name("Mine for ever".into());
+            screen.set_description("What we watch".into());
             screen.invoke_hand_over("RAFA0001".into());
             now(&|now| now.rooms[0].role = Role::Moderator);
             assert_eq!(
                 (screen.get_page(), window.get_open()),
-                (SettingsPage::None, "NEW".into())
+                (SettingsPage::Members, "NEW".into())
             );
+            until("the name is as it's saved", || screen.get_name() == "NEW").await;
+            until("it's handed over", || screen.get_busy_with().is_empty()).await;
+            sent();
+            screen.set_name("Mine for ever".into());
+            screen.invoke_save();
+            until("it's sent", || !changes.lock().unwrap().is_empty()).await;
+            assert_eq!(
+                sent(),
+                [(
+                    "PUT /api/rooms/NEW".into(),
+                    r#"{"description":"What we watch"}"#.into()
+                )]
+            );
+            until("it's answered", || !screen.get_saving()).await;
             assert!(!window.get_may_settings() && window.get_may_leave());
             assert_eq!(entered.borrow().len(), 1, "it was never left");
             window.invoke_mark_favorite(true);

@@ -1484,10 +1484,10 @@ pub mod tests {
             press(window, "Invite people").await;
             press(window, "Manage invites").await;
 
-            // The page: a Moderator has only this one.
+            // The page, among the others that a Moderator has.
             until("the lists", || screen.get_asks().row_count() == 1).await;
             assert_eq!(RoomSettings::get(window).get_page(), SettingsPage::Invites);
-            assert!(!there(window, "General"));
+            assert!(there(window, "General") && there(window, "Bans and time-outs"));
             let unused: Vec<_> = screen.get_unused().iter().collect();
             assert_eq!(unused.len(), 2);
             assert!(unused[0].link.ends_with("/i/K7Q2-PX9M") && unused[0].code == "K7Q2-PX9M");

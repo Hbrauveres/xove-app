@@ -34,6 +34,9 @@ use xove_core::{
 const LOST: &str = "Your changes are lost.";
 const OWNER_OF_IT: &str = "You are its owner. Only the people you invite can enter.";
 const NO_ROOM: &str = "This code doesn't open a room.";
+
+mod roles;
+
 struct Xove {
     window: AppWindow,
     model: Rc<VecModel<RailRoom>>,
@@ -842,7 +845,7 @@ fn a_room_is_deleted_only_by_its_exact_name_and_once() {
 }
 
 #[test]
-fn whoever_is_no_longer_the_owner_loses_the_page_and_its_question() {
+fn whoever_no_longer_looks_after_the_room_loses_the_page_and_its_question() {
     let xove = Xove::new(vec![mine("ONE", Role::Owner)]);
     xove.general("ONE");
     xove.press("Delete the room");
@@ -851,7 +854,7 @@ fn whoever_is_no_longer_the_owner_loses_the_page_and_its_question() {
     assert!(!xove.there("Delete ONE?"));
     assert_eq!(
         (xove.page(), xove.window.get_open()),
-        (SettingsPage::None, "ONE".into())
+        (SettingsPage::Members, "ONE".into())
     );
 }
 

@@ -106,7 +106,7 @@ impl Away {
             code: one.code.clone(),
             name: one.name.clone(),
             picture: one.picture.clone(),
-            lines: vec![said(one.role).into()],
+            lines: vec![one.role.name().into()],
         };
         away.into_iter().map(row).collect()
     }
@@ -122,13 +122,5 @@ fn first(role: Role) -> u8 {
         Role::Owner => 0,
         Role::Moderator => 1,
         Role::Member => 2,
-    }
-}
-
-fn said(role: Role) -> &'static str {
-    match role {
-        Role::Owner => "Owner",
-        Role::Moderator => "Moderator",
-        Role::Member => "Member",
     }
 }

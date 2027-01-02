@@ -4,7 +4,7 @@ use super::*;
 use crate::{
     Gate, GateStep, Sharing, Voice, gate,
     room::{
-        chat::drawn::{sized, stage, talks, wait},
+        chat::drawn::{Stage, sized, stage, talks, wait},
         tests::{now, place},
     },
     rooms::tests::press,
@@ -83,6 +83,12 @@ fn right_click(window: &AppWindow, what: &str) {
     }
 }
 
+fn is_mine(window: &AppWindow, stage: &Stage, role: Role) {
+    window.set_may_settings(role == Role::Owner);
+    window.set_may_invite(role != Role::Member);
+    stage.now.send_modify(|now| now.rooms[0].role = role);
+}
+
 /// To the end of the people's list.
 fn scrolls(window: &AppWindow) {
     let [x, y, wide, tall] = place(window, "Gil");
@@ -125,6 +131,13 @@ fn pictures_of_moderation() {
             Rc::new(at),
         );
         stage.answers();
+        crate::room_settings::tests::listen(
+            &window,
+            &stage.work,
+            &stage.api,
+            stage.now.subscribe(),
+            &stage.toasts,
+        );
         window.set_mine(window.get_open_room());
         let goes = window.as_weak();
         window.on_go_home(move || goes.unwrap().set_open("".into()));
@@ -162,6 +175,14 @@ fn pictures_of_moderation() {
                 "mine-empty",
                 "banned",
                 "outside",
+                "room-menu-member",
+                "members-member",
+                "members-moderator",
+                "members-owner",
+                "members-roles",
+                "members-menu",
+                "general-moderator",
+                "general-owner",
             ] {
                 if !only.is_empty() && !only.split(',').any(|one| one == name) {
                     continue;
@@ -221,6 +242,31 @@ fn pictures_of_moderation() {
                     "refused" => {
                         stage.toasts.good("2 streams were stopped");
                         stage.toasts.bad("You can't stop the streams of Leo");
+                    }
+                    name if name.starts_with("members-") || name.starts_with("general-") => {
+                        let role = match name {
+                            "members-member" => Role::Member,
+                            "members-moderator" | "general-moderator" => Role::Moderator,
+                            _ => Role::Owner,
+                        };
+                        is_mine(&window, &stage, role);
+                        window.invoke_open_settings();
+                        settings.set_page(if name.starts_with("g") {
+                            SettingsPage::General
+                        } else {
+                            SettingsPage::Members
+                        });
+                        wait(1200).await;
+                        if name == "members-roles" {
+                            press(&window, "Nina's role: Member");
+                        } else if name == "members-menu" {
+                            right_click(&window, "Nina");
+                        }
+                    }
+                    "room-menu-member" => {
+                        is_mine(&window, &stage, Role::Member);
+                        wait(300).await;
+                        press(&window, "Sofá, room menu");
                     }
                     "menu-timed-out" => right_click(&window, "Nina"),
                     "chat-menu" => {
@@ -289,6 +335,7 @@ fn pictures_of_moderation() {
                 window.set_open("SOFA".into());
                 crate::Watching::get(&window).set_away_folded(false);
                 window.set_seated(true);
+                is_mine(&window, &stage, Role::Owner);
                 is_timed_out("");
                 stage.inside.show(&window, &everyone(), &Pictures::default());
                 stage.now.send_modify(|now| {

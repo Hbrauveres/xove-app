@@ -220,6 +220,7 @@ with_the_window_alive! {
     one_of_xoves_admins_only_stops_and_disconnects in moderate::tests;
     several_are_only_those_who_show_as_chosen in moderate::tests;
     the_page_ends_what_my_role_allows in moderate::tests;
+    the_members_of_another_room_are_moderated_in_that_one in moderate::tests;
     what_was_done_to_me_is_said_where_i_am in gate::tests;
     a_restricted_room_lets_nobody_in_and_never_says_why in gate::tests;
     what_an_admin_did_to_a_room_is_said_and_never_twice in gate::tests;

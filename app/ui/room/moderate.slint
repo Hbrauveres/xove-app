@@ -60,6 +60,8 @@ export global Moderates {
     pure callback reason-wrong(reason: string) -> string;
     callback time-out();
     callback ban();
+    // The members of another room show, or of none.
+    callback room-changed();
 
     public function ask(what: ModerateAsks, who: Moderated) {
         self.what = what;

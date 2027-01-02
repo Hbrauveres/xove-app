@@ -71,6 +71,12 @@ export component RoleChip inherits Rectangle {
             menu.close();
         }
     }
+    // It's no longer mine to change.
+    changed opens => {
+        if !root.opens {
+            menu.close();
+        }
+    }
 
     height: Sizes.role * App.part;
     min-width: inside.preferred-width;
