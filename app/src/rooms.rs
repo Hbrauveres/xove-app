@@ -149,18 +149,28 @@ fn show_arrows(window: &AppWindow, trail: &Been) {
     window.set_can_go_forward(trail.after().is_some());
 }
 
+/// Whether this page of a room's settings is for who I am there. Xovê's own are for everyone.
+fn may_see(page: SettingsPage, role: Option<Role>) -> bool {
+    match page {
+        SettingsPage::None
+        | SettingsPage::Computer
+        | SettingsPage::Notifications
+        | SettingsPage::EveryRoom => true,
+        SettingsPage::Members => role.is_some(),
+        SettingsPage::General | SettingsPage::Invites | SettingsPage::Bans => {
+            role.is_some_and(|role| role.may(Action::Invite))
+        }
+    }
+}
+
 /// A room that's gone isn't somewhere to go back to, and neither are settings that are no longer mine to change.
 fn forget_gone(window: &AppWindow, trail: &Been, now: &Now) {
     trail.borrow_mut().keep(|Spot { code, page, .. }| {
         let room = now.rooms.iter().find(|room| *code == room.code);
         match page {
             SettingsPage::None => code.is_empty() || room.is_some(),
-            SettingsPage::Computer | SettingsPage::Notifications => true,
             SettingsPage::EveryRoom => now.me.as_ref().is_some_and(|me| me.admin),
-            SettingsPage::Invites | SettingsPage::Bans => {
-                room.is_some_and(|room| room.role.may(Action::Invite))
-            }
-            _ => room.is_some_and(|room| room.role.may(Action::Settings)),
+            page => may_see(*page, room.map(|room| room.role)),
         }
     });
     show_arrows(window, trail);
@@ -588,16 +598,15 @@ fn show_with(
     // On Home nothing is open about a room, and what's open there stays.
     if !page.is_empty() && may(window) != [invite, settings, leave] {
         // What's open about it is for who I was there. A page I may still use stays.
-        let stays = match RoomSettings::get(window).get_page() {
-            SettingsPage::None
-            | SettingsPage::Computer
-            | SettingsPage::Notifications
-            | SettingsPage::EveryRoom => true,
-            SettingsPage::Invites | SettingsPage::Bans => invite,
-            SettingsPage::General | SettingsPage::Members => settings,
-        };
-        if stays {
+        let role = now
+            .rooms
+            .iter()
+            .find(|room| page == room.code)
+            .map(|room| room.role);
+        if may_see(RoomSettings::get(window).get_page(), role) {
             window.invoke_close_questions();
+        } else if may_see(SettingsPage::Members, role) {
+            window.invoke_only_members();
         } else {
             window.invoke_close_settings();
         }

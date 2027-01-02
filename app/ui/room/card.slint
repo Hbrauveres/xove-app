@@ -545,10 +545,6 @@ export component PersonCards inherits Rectangle {
     changed busy => {
         if root.busy {
             Cards.close();
-        } else if Cards.wanted != "" {
-            Cards.open-now(Cards.wanted);
-            Cards.held = Cards.open != "";
-            Cards.wanted = "";
         }
     }
     // Back to the mouse, the keyboard isn't in the card any more.

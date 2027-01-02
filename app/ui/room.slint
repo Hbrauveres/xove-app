@@ -1,7 +1,7 @@
 // The room that's open: who is there, and what they share. Each part of it is in `room/`.
 import { Sharing } from "sharing.slint";
 import { InvitePanel } from "invites.slint";
-import { Glide, RoomBar } from "room/bar.slint";
+import { Glide, RoomBar, RoomBarAt } from "room/bar.slint";
 import { PersonCards } from "room/card.slint";
 import { PeopleBack, PeopleColumn, PersonMenu } from "room/people.slint";
 import { Previews, ViewSwitch } from "room/previews.slint";
@@ -85,12 +85,12 @@ export component RoomPage inherits Rectangle {
     private property <bool> moderates: root.stops || root.disconnects || root.room.admin;
     private property <[Entry]> entries: [
         { id: "invite", text: @tr("Invite people"), icon: Icons.invite, gone: !root.brings, off: root.no-invites != "", under: root.no-invites },
-        { id: "settings", text: @tr("Room settings"), icon: Icons.settings, note: root.asks > 0 ? @tr("{} waiting", root.asks) : "", gone: !root.brings },
-        { id: "stop", text: @tr("Stop streams"), icon: Icons.stop, gone: !root.stops, line: root.moderates && root.brings, title: root.moderates ? @tr("Moderation") : "" },
+        { id: "settings", text: root.brings ? @tr("Room settings") : @tr("Members"), icon: root.brings ? Icons.settings : Icons.person, note: root.brings && root.asks > 0 ? @tr("{} waiting", root.asks) : "" },
+        { id: "stop", text: @tr("Stop streams"), icon: Icons.stop, gone: !root.stops, line: root.moderates, title: root.moderates ? @tr("Moderation") : "" },
         { id: "disconnect", text: @tr("Disconnect people"), icon: Icons.sign-out, gone: !root.disconnects },
         { id: "restrict", text: root.restricted ? @tr("Change the restriction") : @tr("Restrict room"), icon: Icons.block, gone: !root.room.admin },
         { id: "lift", text: @tr("Lift the restriction"), icon: Icons.check, gone: !root.room.admin || !root.restricted },
-        { id: "favorite", text: root.favorite ? @tr("Remove from favorites") : @tr("Add to favorites"), icon: root.favorite ? Icons.star-solid : Icons.star, line: root.brings || root.moderates },
+        { id: "favorite", text: root.favorite ? @tr("Remove from favorites") : @tr("Add to favorites"), icon: root.favorite ? Icons.star-solid : Icons.star, line: true },
         { id: "leave", text: @tr("Remove from my rooms"), icon: Icons.leave, bad: true, line: !root.may-settings, gone: root.may-settings },
     ];
     function choose(id: string) {
@@ -258,6 +258,9 @@ export component RoomPage inherits Rectangle {
             y: parent.height - self.height - parent.bar-foot;
             width: views.width;
             height: views.height;
+            private property <TileAt> there: self.visible && self.on ? { x: self.absolute-position.x, y: self.absolute-position.y, width: self.width, height: self.height } : { };
+            init => { RoomBarAt.views = self.there; }
+            changed there => { RoomBarAt.views = self.there; }
             views := ViewSwitch { away: root.filled; takes-the-keyboard: root.was-filled && Keyboard.in-use; came => { root.was-filled = false; } }
         }
         private property <length> streams-now: self.streams-end;

@@ -30,8 +30,9 @@ pub enum Role {
 /// What can be done in a room. The API has the last word; this is only what's worth showing.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Action {
+    /// And everything else of looking after it: its picture, what it's for, who can come in and who speaks.
     Invite,
-    /// Its name, its picture, who can come in, its people, and the end of it.
+    /// What's only its owner's: its name, the roles of its people, and the end of it.
     Settings,
     /// For good. The owner hands it over or deletes it.
     Leave,

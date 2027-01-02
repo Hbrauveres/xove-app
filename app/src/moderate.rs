@@ -279,6 +279,8 @@ pub fn listen(
     asks.on_time_out(move || here.time_out());
     let here = desk.clone();
     asks.on_ban(move || here.ban());
+    let here = desk.clone();
+    asks.on_room_changed(move || here.room_changed());
     slint::spawn_local(desk.follow(news, sounding, read)).expect("the window's thread is this one");
 }
 
@@ -364,6 +366,30 @@ impl Desk {
         let now = self.0.news.borrow();
         let may = |room: &&Code| looks_after(&now, room) || is_admin(&now, room);
         now.mine().filter(may).cloned()
+    }
+
+    /// The room that what I may do to someone is about: the one whose members show in its settings, or the one I'm in.
+    fn about(&self) -> Option<Code> {
+        let window = self.0.window.upgrade()?;
+        let open = Code::from(window.get_open());
+        let members = RoomSettings::get(&window).get_page() == SettingsPage::Members;
+        {
+            let now = self.0.news.borrow();
+            if members && now.mine() != Some(&open) {
+                return looks_after(&now, &open).then_some(open);
+            }
+        }
+        self.here()
+    }
+
+    /// What was known of the room stays, so its menus are there at once.
+    fn room_changed(&self) {
+        if let Some(room) = self.about()
+            && !self.0.rooms.borrow().contains_key(&room)
+        {
+            self.read(room);
+        }
+        self.show();
     }
 
     /// Stops this stream of theirs, or all they have.
@@ -499,7 +525,7 @@ impl Desk {
     }
 
     fn lines(&self) -> Vec<Line> {
-        let Some(room) = self.here() else {
+        let Some(room) = self.about() else {
             return Vec::new();
         };
         let (at, ahead) = self.time();
@@ -511,7 +537,7 @@ impl Desk {
         let admin = is_admin(&now, &room);
         let sounding = self.0.sounding.borrow();
         let me = now.me.as_ref().map(|me| &me.code);
-        let inside = now.room.as_ref();
+        let inside = now.room.as_ref().filter(|_| now.mine() == Some(&room));
         let is_inside = |code: &Code| inside.is_some_and(|room| room.name_of(code).is_some());
         let here = inside.iter().flat_map(|room| {
             let here = room.here.iter().map(|one| &one.code);
@@ -650,7 +676,7 @@ impl Desk {
 
     /// From a menu, with nothing to ask first.
     fn at_once(&self, person: &str, what: Act) {
-        if let (Some(room), Some(name)) = (self.here(), self.name_of(person)) {
+        if let (Some(room), Some(name)) = (self.about(), self.name_of(person)) {
             let person = person.to_owned();
             self.later(async move |here| {
                 let _ = here.act(room, person, name, what).await;
@@ -659,11 +685,12 @@ impl Desk {
     }
 
     fn name_of(&self, person: &str) -> Option<String> {
+        let about = self.about()?;
         let now = self.0.news.borrow();
         let inside = now.room.as_ref().and_then(|room| room.name_of(person));
         inside.map(str::to_owned).or_else(|| {
             let rooms = self.0.rooms.borrow();
-            let members = rooms.get(now.mine()?)?.members.as_ref()?;
+            let members = rooms.get(&about)?.members.as_ref()?;
             let member = members.iter().find(|one| one.code == person);
             member.map(|one| one.name.clone())
         })
@@ -692,7 +719,7 @@ impl Desk {
     /// From a dialog. It stays until the API answers, and then too if nobody could be reached: what was written is kept.
     fn asked(&self, asks: &Moderates, what: Act) {
         let who = asks.get_who();
-        let Some(room) = self.here().filter(|_| !who.code.is_empty()) else {
+        let Some(room) = self.about().filter(|_| !who.code.is_empty()) else {
             return;
         };
         asks.set_busy(true);
@@ -763,7 +790,10 @@ impl Desk {
                 self.0.faces.borrow_mut().try_again();
             }
             // The one I'm in, and the one that shows: any other is read when it's needed.
-            let mut wanted: Vec<Code> = self.here().into_iter().chain(self.page_room()).collect();
+            let mut wanted: Vec<Code> = (self.here().into_iter())
+                .chain(self.about())
+                .chain(self.page_room())
+                .collect();
             wanted.dedup();
             self.0.rooms.borrow_mut().retain(|room, _| wanted.contains(room));
             for room in wanted {

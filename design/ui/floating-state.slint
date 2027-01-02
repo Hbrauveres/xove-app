@@ -7,6 +7,9 @@ export global Floating {
     in-out property <length> foot;
     // And how far that's from the window's own middle: they stand over the middle of it.
     in-out property <length> foot-aside;
+    // How much of its foot some buttons at the right take, and where they begin. With no foot there are none.
+    in-out property <length> side-foot;
+    in-out property <length> side-from;
     in-out property <bool> menu-open;
     // Where its panel is. With no height there's none.
     in-out property <length> menu-x;

@@ -143,10 +143,14 @@ export component ToastView inherits Rectangle {
     changed in-use => { Toasts.hold(root.in-use); }
 
     // Whatever comes to the foot, or goes from it, takes it along.
-    private property <length> above: max(Sizes.toast-above * App.part, Floating.foot > 0px ? Floating.foot + Sizes.toast-over * App.part : 0px);
+    private property <length> above: max(Sizes.toast-above * App.part, max(root.over-of(Floating.foot), root.meets ? root.over-of(Floating.side-foot) : 0px));
+    pure function over-of(foot: length) -> length { foot > 0px ? foot + Sizes.toast-over * App.part : 0px }
+    // The one in front would touch what's at the foot's right, or come too near.
+    private property <bool> meets: (root.width + root.front-width) / 2 + root.aside-then + Sizes.toast-over * App.part > Floating.side-from;
     // Never so far that a long one leaves the window.
     private property <length> most-aside: max(0px, (root.width - root.front-width) / 2 - Space.page);
-    private property <length> aside: clamp(Floating.foot-aside, -root.most-aside, root.most-aside);
+    private property <length> aside-then: clamp(Floating.foot-aside, -root.most-aside, root.most-aside);
+    private property <length> aside: root.aside-then;
     animate above, aside { duration: Motion.pile; easing: ease-out-quart; }
 
     pile := Rectangle {

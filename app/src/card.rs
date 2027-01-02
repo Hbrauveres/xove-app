@@ -354,7 +354,8 @@ fn in_the_list(window: &AppWindow, code: &str) -> Option<(RoomPerson, bool)> {
     let watching = Watching::get(window);
     let of = |rows: ModelRc<RoomPerson>| rows.iter().find(|row| row.code == code);
     let live = of(watching.get_live()).map(|row| (row, true));
-    live.or_else(|| of(watching.get_others()).map(|row| (row, false)))
+    let others = || of(watching.get_others()).or_else(|| of(watching.get_away()));
+    live.or_else(|| others().map(|row| (row, false)))
 }
 
 /// What someone says of themselves, and their banner: their picture, their colours or their code's.

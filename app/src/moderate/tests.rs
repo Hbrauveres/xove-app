@@ -12,7 +12,7 @@ use std::sync::{
     Arc, Mutex,
     atomic::{AtomicBool, AtomicUsize, Ordering::SeqCst},
 };
-use xove_core::moderation::TimeOut;
+use xove_core::{moderation::TimeOut, now::Seat, rooms::MyRoom};
 
 const NOON: i64 = 1_798_804_800;
 const MINUTE: i64 = 60;
@@ -485,6 +485,56 @@ pub fn a_dialog_i_may_no_longer_use_closes() {
             until("mine again", || there.may("LEO")[3]).await;
         }
         assert!(there.sent().is_empty());
+    });
+}
+
+pub fn the_members_of_another_room_are_moderated_in_that_one() {
+    let there = There::new(Role::Moderator, || None);
+    there.tell.send_modify(|now| {
+        // I'm in Movies, where I only belong, and Nina is there too.
+        let movies = MyRoom {
+            role: Role::Member,
+            ..crate::rooms::tests::room("MOVIES")
+        };
+        now.rooms.push(movies);
+        now.seat = Seat::In;
+        (now.at, now.wants) = (Some("MOVIES".into()), Some("MOVIES".into()));
+    });
+    made_up::run(async move {
+        pause().await;
+        let mine = there.tell.borrow().mine().cloned();
+        assert_eq!(mine.as_deref(), Some("MOVIES"));
+        assert_eq!(there.may("NINA"), NOTHING, "not where I am");
+        let settings = RoomSettings::get(&there.window);
+        settings.set_page(SettingsPage::Members);
+        there.knows().await;
+        assert_eq!(
+            there.may("NINA"),
+            [false, true, false, true],
+            "she isn't in that one to disconnect"
+        );
+        assert_eq!(there.may("LEO"), NOTHING);
+        there.asks_about(crate::ModerateAsks::Ban, "GIL");
+        there.asks().invoke_ban();
+        until("it's done", || there.toast() == "GIL is banned").await;
+        assert_eq!(there.sent()[0].0, "PUT /api/rooms/SOFA/bans/GIL");
+
+        // The members of one where I only belong, from one that I look after.
+        there.tell.send_modify(|now| {
+            now.rooms.iter_mut().for_each(|room| {
+                room.role = if room.code == "MOVIES" {
+                    Role::Owner
+                } else {
+                    Role::Member
+                };
+            });
+        });
+        until("nothing in this one", || there.may("NINA") == NOTHING).await;
+        settings.set_page(SettingsPage::None);
+        until("where I am again", || {
+            there.may("NINA") == [true, false, true, true]
+        })
+        .await;
     });
 }
 

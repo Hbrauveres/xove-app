@@ -111,6 +111,8 @@ export global PersonAt {
     in-out property <bool> is-open;
     // Goes up each time it's asked for.
     in-out property <int> asked;
+    // They belong to the room and aren't in it: there's nothing of theirs to hear.
+    in-out property <bool> away;
     // They're live, and not the only one on the stage.
     in-out property <bool> can-watch;
     public function open(person: RoomPerson, from: string, x: length, y: length) {
@@ -175,8 +177,6 @@ export global Cards {
     in-out property <bool> card-near;
     // It was asked for by name: it doesn't wait for the mouse to come to it.
     in-out property <bool> held;
-    // To open once the menu that asked for it has gone.
-    in-out property <string> wanted;
     // The keyboard is in the card.
     in-out property <bool> inside;
     in-out property <int> enters;
@@ -274,6 +274,9 @@ export global Watching {
     in property <int> seats;
     in property <[RoomPerson]> live;
     in property <[RoomPerson]> others;
+    // Who belongs to the room and isn't in it, each with their role for a line.
+    in property <[RoomPerson]> away;
+    in-out property <bool> away-folded;
     in property <RoomPerson> me;
     // I'm in `live` too.
     in property <bool> me-live;
@@ -618,6 +621,9 @@ export global RoomSizes {
     // Folded, a face, and one with LIVE hanging from it.
     out property <length> person-folded: 40px;
     out property <length> live-folded: 43.33px;
+    // Who isn't here is fainter, and comes back under the mouse.
+    out property <float> away: 0.5;
+    out property <float> away-near: 0.85;
     out property <length> person-line: 17px;
     out property <length> face: 32px;
     // The ring of who speaks: how far out of the face it is, and how slowly it goes.
