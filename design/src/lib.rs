@@ -7,6 +7,7 @@ pub mod code;
 mod home;
 mod lines;
 pub mod name;
+mod said;
 mod scene;
 mod toasts;
 mod tray;
@@ -20,6 +21,7 @@ pub use home::{
     FACES, MOVED, Part, Plan, Seen, Spot as RoomSpot, Taken, Turns, WENT_LIVE, plan, without_colour,
 };
 pub use lines::{LEAVING, Lines, WAITING};
+pub use said::said_picture;
 pub use scene::{
     Along, Arrivals, Arriving, Background, Drawn, Goes, LIGHT_REACH, Lights, Lit, Look, Mood, Nothing,
     PageDrawn, PageWanted, SeenStream, StreamPlace, Wanted, banner_across, banner_squares, grid_around,

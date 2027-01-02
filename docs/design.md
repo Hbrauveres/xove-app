@@ -120,6 +120,11 @@ A window that uses any of these ends with `Above { }`, its last piece. It tells 
 - **Its menu is a menu of ours** (`app/ui/tray.slint`): 268 px wide, rows of 40 px, and at its top where I am and what I do there. It has only what can be done now; what can't for a moment is quiet. "Stop sharing" and "Turn off camera" are red. "Mute" and "Unmute" leave it open, and everything else closes it.
 - **It's beside the icon,** 8 px from it and inside the screen's free part, at any side the taskbar is and at any scale. It's smaller only where it wouldn't fit.
 - **It comes up 8 px and fades in, and only fades out.** Without a graphics card it's just there.
+
+## What Windows says for Xovê
+
+- **A title with who or what, and one line with where** (`core/src/notify.rs`): "Leo is live", "Sharing a screen in Sofá". Full neutral sentences, and what someone wrote is in quotes.
+- **Its picture is the person's, round, or the room's, square with round corners** (`said_picture`, `design/src/said.rs`), drawn for the size Windows asks for. Without one it has their letters, as everywhere. What's about Xovê itself has Xovê's sign.
 - **By the keyboard its first row is ready.** The arrows go around it, past what can't be used; Escape closes it, and the keyboard goes back to the icon.
 
 ## The bar on the left, and Home
@@ -160,7 +165,9 @@ A window that uses any of these ends with `Above { }`, its last piece. It tells 
 - **What's asked goes with the screen it's about.** When the session ends, or another screen comes, every dialog and menu closes.
 - **A menu that stays, on the left of a page, is made of `quiet` pills:** their words start at the left, and only the one that's open has a body. "Cancel" and "Save" show at the top right only when there's something to save.
 - **A setting is a row:** its name on the left, what changes it on the right, and a line under it.
-- **Xovê's own settings have the same form** (`app/ui/this-computer.slint`), from the cog in the bar, in my menu and in the tray's: "This computer" has what's about this PC. What's chosen there is kept at once, with nothing to save.
+- **Xovê's own settings have the same form** (`app/ui/my-settings.slint`), from the cog in the bar, in my menu and in the tray's: "Notifications" has what Windows says for Xovê, and "This computer" what's about this PC. What's chosen there is kept at once, with nothing to save.
+- **A row that belongs to the one over it is smaller:** 48 px, with a fainter line under it. They unfold when the choice they belong to is made, as the rooms under "Rooms I pick".
+- **What a switch turns off stays, dimmed,** and can't be used. When Windows is what turned it off, the line says so in the warning colour, and a button to Windows' settings is in the switch's place.
 - **"Description" is one line of up to 80 characters,** which may be empty. What's wrong with it shows under it while it's written, as with the name, and "Save" is off meanwhile.
 - **"Voice" is one of three,** "Everyone", "Only who's streaming" and "Nobody", in the General page, and the line under it says what the chosen one does.
 - **`RoleChip` says a role with its colour.** The arrow is there only when it can be changed. The owner has a gold crown and not a dot: a dot looks like someone's status, and red is only for what is live.

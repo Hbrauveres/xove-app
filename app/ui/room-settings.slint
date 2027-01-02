@@ -1,9 +1,9 @@
 // A room's settings: their menu on the left, and General or Members.
 import { InviteRow, InvitesPage, NotRead } from "invites.slint";
-import { App, Body, Button, ButtonKind, Choice, Colours, Count, Entry, EntryKind, Face, Fades, Field, IconButton, IconButtonKind, Icons, Icon, ListRow, ListRows, Loading, LongName, Pill, Press, Problem, RailRoom, RoleChip, Scrolls, Sizes, Space, Stays, Toggle, Type, Words } from "@design";
+import { App, Body, Button, ButtonKind, Choice, Colours, Count, Entry, EntryKind, Face, Fades, Field, IconButton, IconButtonKind, Icons, Icon, ListRow, ListRows, Loading, LongName, Motion, Pill, Press, Problem, RailRoom, RoleChip, Scrolls, Sizes, Space, Stays, Toggle, Type, Words } from "@design";
 
-// computer: Xovê's own settings, which are no room's.
-export enum SettingsPage { none, general, members, invites, computer }
+// The last two are Xovê's own settings, which are no room's.
+export enum SettingsPage { none, general, members, invites, notifications, computer }
 
 export struct Member {
     code: string,
@@ -61,14 +61,21 @@ export component Row inherits VerticalLayout {
     in property <string> under;
     // How wide both are: what changes it begins after them.
     in property <length> words: Sizes.settings-control;
+    // What's under the name is something wrong.
+    in property <bool> warns;
+    // It can't be changed now. What changes it is turned off by whoever puts it there.
+    in property <bool> off;
     HorizontalLayout {
         min-height: Sizes.settings-row * App.part;
         VerticalLayout {
             width: root.words * App.part;
             alignment: center;
             spacing: Space.hair;
+            opacity: root.off ? Sizes.off : 1;
+            animate opacity { duration: Motion.touch; }
             Words { text: root.name; style: Type.sized(Type.field-strong, App.part); horizontal-alignment: left; }
-            if root.under != "": Words { text: root.under; style: Type.sized(Type.small, App.part); color: Colours.text-muted; horizontal-alignment: left; }
+            if root.under != "" && !root.warns: Words { text: root.under; style: Type.sized(Type.small, App.part); color: Colours.text-muted; horizontal-alignment: left; }
+            if root.under != "" && root.warns: Words { text: root.under; style: Type.sized(Type.small, App.part); color: Colours.warning; horizontal-alignment: left; accessible-role: text; accessible-label: self.text; }
         }
         VerticalLayout {
             alignment: center;

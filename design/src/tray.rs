@@ -250,7 +250,7 @@ fn on_tile(sign: TraySign, size: u32) -> SharedPixelBuffer<Rgba8Pixel> {
 }
 
 #[cfg(test)]
-mod tests {
+pub mod tests {
     use super::*;
     use std::collections::HashSet;
 
@@ -339,18 +339,20 @@ mod tests {
         }
     }
 
-    /// Writes them all in `XOVE_PICTURES`, to look at.
+    /// In `XOVE_PICTURES`, to look at.
+    pub fn save(name: String, picture: SharedPixelBuffer<Rgba8Pixel>) {
+        let folder = std::path::PathBuf::from(std::env::var("XOVE_PICTURES").unwrap());
+        let file = std::fs::File::create(folder.join(name)).unwrap();
+        let mut to = png::Encoder::new(file, picture.width(), picture.height());
+        to.set_color(png::ColorType::Rgba);
+        let mut to = to.write_header().unwrap();
+        to.write_image_data(picture.as_bytes()).unwrap();
+    }
+
+    /// Writes them all.
     #[test]
     #[ignore = "writes pictures"]
     fn pictures_of_the_tray_icon() {
-        let folder = std::path::PathBuf::from(std::env::var("XOVE_PICTURES").unwrap());
-        let save = |name: String, picture: SharedPixelBuffer<Rgba8Pixel>| {
-            let file = std::fs::File::create(folder.join(name)).unwrap();
-            let mut to = png::Encoder::new(file, picture.width(), picture.height());
-            to.set_color(png::ColorType::Rgba);
-            let mut to = to.write_header().unwrap();
-            to.write_image_data(picture.as_bytes()).unwrap();
-        };
         for size in [16, 20, 24, 32, 40] {
             for sign in TraySign::ALL {
                 for on_light in [false, true] {

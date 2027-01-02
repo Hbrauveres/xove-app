@@ -1122,6 +1122,7 @@ pub mod tests {
                 room: "SOFA0000".into(),
                 name: "Sofá".into(),
                 who: "Leo".into(),
+                code: "LEO00000".into(),
             });
             until("the toast", || xove.toast() == "Leo asks to join Sofá.").await;
             until("the list", || screen.get_asks().row_count() == 1).await;

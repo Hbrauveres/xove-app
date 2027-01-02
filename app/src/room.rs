@@ -179,6 +179,8 @@ struct State {
     whose: Option<Code>,
     outside: Outside,
     showed: Showed,
+    /// Who I asked to watch from outside Xovê, until I'm in their room.
+    asked_for: Option<(Code, Which)>,
     /// Where a small one was pressed, until the stage shows it.
     pressed: Option<[f32; 2]>,
     /// The room all of this is about.
@@ -815,6 +817,14 @@ impl Inside {
         // I can be in one room, and hear it, while I look into another.
         let mine = state.streams().to_vec();
         state.view = std::mem::take(&mut state.view).after(&mine);
+        // Once its streams are known.
+        let is_in = |(of, _): &mut (Code, Which)| state.room.as_ref() == Some(of) && state.now.room.is_some();
+        if let Some((_, which)) = state.asked_for.take_if(is_in) {
+            let which = state.has_it_or_the_other(which);
+            if which.is_live(&mine) {
+                state.view.pick(which);
+            }
+        }
         if let Some(room) = &state.room {
             let mine = state.view.mine();
             self.0
@@ -873,6 +883,12 @@ impl Inside {
         watching.set_corner_moving(Moving::default());
         watching.set_any(false);
         self.0.screen.starts_again();
+    }
+
+    /// This stream is on the stage once I'm in its room.
+    pub fn will_watch(&self, room: &str, which: Which) {
+        self.0.state.borrow_mut().asked_for = Some((room.into(), which));
+        self.follow();
     }
 
     pub fn answers(&self) -> Option<mpsc::UnboundedReceiver<Answer>> {
@@ -1791,6 +1807,7 @@ impl State {
             showed: Showed::default(),
             pressed: None,
             room: None,
+            asked_for: None,
             view: View::default(),
             hearing: Hearing::default(),
             quality: Quality::default(),

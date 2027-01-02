@@ -661,6 +661,62 @@ fn xoves_own_settings_are_a_page_and_what_is_chosen_there_counts_at_once() {
 }
 
 #[test]
+fn what_windows_says_is_chosen_on_a_page_of_its_own() {
+    let xove = Xove::new(vec![mine("Sofa", Role::Owner), room("Racing")]);
+    let page = crate::Notifications::get(&xove.window);
+    let (looks, looked) = counts();
+    page.on_look(looked);
+    let (changes, changed) = counts();
+    page.on_changed_it(changed);
+    let (opens, opened) = counts();
+    page.on_open_windows_settings(opened);
+    let picked = Rc::new(std::cell::RefCell::new(Vec::new()));
+    let picks = picked.clone();
+    page.on_pick(move |room, on| picks.borrow_mut().push((room.to_string(), on)));
+    page.on_picked(|_, _| true);
+    xove.press("Settings");
+    settle();
+    xove.press("Notifications");
+    settle();
+    assert_eq!((xove.page(), looks.get()), (SettingsPage::Notifications, 1));
+    let under = all(&xove.window, "Windows notifications").find_map(|one| one.accessible_description());
+    assert_eq!(under.unwrap(), "While Xovê is out of sight.");
+    let switches = |name: &str| {
+        all(&xove.window, name)
+            .filter(|one| one.accessible_checked() == Some(true))
+            .count()
+    };
+    assert_eq!(switches("Racing"), 0, "only with the rooms I pick");
+    page.set_live(1);
+    settle();
+    let racing = all(&xove.window, "Racing")
+        .find(|one| one.accessible_checked() == Some(true))
+        .unwrap();
+    racing.invoke_accessible_default_action();
+    assert_eq!(*picked.borrow(), [("Racing".to_owned(), false)]);
+    xove.press("A seat for me");
+    xove.press("Requests to join");
+    assert_eq!(
+        (changes.get(), page.get_seat(), page.get_asks()),
+        (2, false, false)
+    );
+    // All off: the others say so, and can't be pressed.
+    xove.press("Windows notifications");
+    settle();
+    assert!(!page.get_all() && switches("Racing") == 0);
+    xove.press("A seat for me");
+    assert!(!page.get_seat());
+    page.set_blocked(true);
+    settle();
+    assert!(xove.there("Turned off in Windows."));
+    xove.press("Open Windows settings");
+    assert_eq!(opens.get(), 1);
+    xove.press("This computer");
+    settle();
+    assert_eq!(xove.page(), SettingsPage::Computer);
+}
+
+#[test]
 fn every_way_out_of_general_asks_about_what_isnt_saved() {
     let xove = Xove::new(vec![mine("ONE", Role::Owner), room("TWO")]);
     let settings = RoomSettings::get(&xove.window);

@@ -55,7 +55,13 @@ pub enum Event {
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum Tell {
     /// Someone asks to join a room I look after.
-    Asked { room: Code, name: String, who: String },
+    Asked {
+        room: Code,
+        name: String,
+        who: String,
+        /// Theirs.
+        code: Code,
+    },
     /// What I asked was answered.
     Answered { room: Code, name: String, let_in: bool },
     /// A room of mine isn't mine any more: it was deleted, or I was removed, or I left it.
@@ -133,6 +139,8 @@ pub fn read(name: &str, data: &str) -> Result<Option<Event>, Unreadable> {
     }
     #[derive(Deserialize)]
     struct Asker {
+        #[serde(default)]
+        code: Code,
         name: String,
     }
     #[derive(Deserialize)]
@@ -199,6 +207,7 @@ pub fn read(name: &str, data: &str) -> Result<Option<Event>, Unreadable> {
                     room: asked.code,
                     name: asked.name,
                     who: asked.asker.name,
+                    code: asked.asker.code,
                 })
             }));
         }
