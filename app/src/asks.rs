@@ -23,6 +23,7 @@ use xove_core::{
     live::Core,
     now::{Link, Now},
     room::Code,
+    rooms::MyRoom,
 };
 use xove_design::ToastLine;
 
@@ -60,6 +61,8 @@ struct Lists {
     tell: mpsc::UnboundedSender<Read>,
     /// The rooms someone waits at, by the last news.
     rooms: RefCell<Vec<(Code, String)>>,
+    /// Those that take nobody new for now: who waits at one can only be declined.
+    shut: RefCell<HashSet<Code>>,
     /// Those whose answer is on its way: a second press says nothing new.
     answering: RefCell<HashSet<String>>,
     /// Counts what was asked: an answer to an older question is dropped.
@@ -84,6 +87,7 @@ pub fn listen(window: &AppWindow, work: &Handle, api: &Api, news: watch::Receive
             faces: RefCell::default(),
             tell,
             rooms: RefCell::default(),
+            shut: RefCell::default(),
             answering: RefCell::default(),
             turn: Cell::default(),
             again: Timer::default(),
@@ -193,6 +197,7 @@ impl Ways {
         let shown = read.iter().filter_map(|ask| ask.who.picture.as_ref());
         faces.read(shown, &self.work, &self.api, &self.lists.tell, |one| one);
         let answering = self.lists.answering.borrow();
+        let shut = self.lists.shut.borrow();
         let row = |ask: &Ask| HomeAsk {
             answering: answering.contains(&ask.id()),
             leaves: false,
@@ -201,6 +206,7 @@ impl Ways {
             initials: initials(&ask.who.name).into(),
             picture: faces.get(ask.who.picture.as_ref()),
             room: ask.named.as_str().into(),
+            shut: shut.contains(&ask.room),
         };
         let still = self
             .window
@@ -234,6 +240,17 @@ impl Ways {
                 self.later(Self::read);
             }
             seen = (now.members_news, asks);
+            let keeps = |room: &&MyRoom| {
+                room.restriction
+                    .as_ref()
+                    .is_some_and(|one| one.kind.keeps_people_out())
+            };
+            let shut = now.rooms.iter().filter(keeps).map(|room| room.code.clone());
+            let shut: HashSet<_> = shut.collect();
+            if *self.lists.shut.borrow() != shut {
+                self.lists.shut.replace(shut);
+                self.show();
+            }
             tokio::select! {
                 changed = news.changed() => if changed.is_err() { return },
                 Some(one) = read.recv() => {

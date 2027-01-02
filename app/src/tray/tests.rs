@@ -175,7 +175,7 @@ pub(super) fn made_with(
     let screen = crate::streams::Screen::new(&feeds);
     let wants = watch::channel(Default::default()).0;
     let videos = crate::room::connect(&window, work.handle(), &api, &core, &screen, wants);
-    rooms::connect(&window, work.handle(), &api, &core, &videos);
+    rooms::connect(&window, work.handle(), &api, &core, &videos, Default::default());
     let going = Going::new(&window, work.handle());
     let folder = tempfile::tempdir().unwrap();
     let icon = MadeUpIcon::default();

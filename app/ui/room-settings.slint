@@ -3,8 +3,8 @@ import { BansPage } from "bans.slint";
 import { InviteRow, InvitesPage, NotRead } from "invites.slint";
 import { App, Body, Button, ButtonKind, Choice, Colours, Count, Entry, EntryKind, Face, Fades, Field, IconButton, IconButtonKind, Icons, Icon, ListRow, ListRows, Loading, LongName, Motion, Pill, Press, Problem, RailRoom, RoleChip, Scrolls, Sizes, Space, Stays, Toggle, Type, Words } from "@design";
 
-// The last two are Xovê's own settings, which are no room's.
-export enum SettingsPage { none, general, members, invites, bans, notifications, computer }
+// The last three are Xovê's own, which are no room's: its settings, and its admins' page.
+export enum SettingsPage { none, general, members, invites, bans, notifications, computer, every-room }
 
 export struct Member {
     code: string,
@@ -64,6 +64,8 @@ export component Row inherits VerticalLayout {
     in property <string> under;
     // How wide both are: what changes it begins after them.
     in property <length> words: Sizes.settings-control;
+    // What's under the name goes on to another line.
+    in property <bool> wraps;
     // What's under the name is something wrong.
     in property <bool> warns;
     // It can't be changed now. What changes it is turned off by whoever puts it there.
@@ -74,10 +76,24 @@ export component Row inherits VerticalLayout {
             width: root.words * App.part;
             alignment: center;
             spacing: Space.hair;
+            padding-top: root.wraps ? Sizes.settings-wrapped-row * App.part : 0px;
+            padding-bottom: self.padding-top;
+            padding-right: root.wraps ? Space.wide * App.part : 0px;
             opacity: root.off ? Sizes.off : 1;
             animate opacity { duration: Motion.touch; }
             Words { text: root.name; style: Type.sized(Type.field-strong, App.part); horizontal-alignment: left; }
-            if root.under != "" && !root.warns: Words { text: root.under; style: Type.sized(Type.small, App.part); color: Colours.text-muted; horizontal-alignment: left; }
+            if root.under != "" && root.wraps: Text {
+                text: root.under;
+                wrap: word-wrap;
+                line-height-factor: Type.small-wrapped-line;
+                color: Colours.text-muted;
+                font-family: Type.small.family; // own value: `Words` has one line, and this wraps
+                font-size: Type.small.size * App.part; // own value: the same
+                font-weight: Type.small.weight; // own value: the same
+                accessible-role: text;
+                accessible-label: self.text;
+            }
+            if root.under != "" && !root.warns && !root.wraps: Words { text: root.under; style: Type.sized(Type.small, App.part); color: Colours.text-muted; horizontal-alignment: left; }
             if root.under != "" && root.warns: Words { text: root.under; style: Type.sized(Type.small, App.part); color: Colours.warning; horizontal-alignment: left; accessible-role: text; accessible-label: self.text; }
         }
         VerticalLayout {

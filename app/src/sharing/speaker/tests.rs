@@ -127,6 +127,7 @@ struct Rig {
     sends: watch::Sender<Sending>,
     asks: mpsc::UnboundedSender<Ask>,
     stand: watch::Receiver<Stand>,
+    heard_in: watch::Receiver<Option<Code>>,
     said: mpsc::UnboundedReceiver<Say>,
 }
 
@@ -157,6 +158,7 @@ impl Rig {
         let (sends, sending) = watch::channel(Sending::default());
         let (asks, asked) = mpsc::unbounded_channel();
         let (tell, stand) = watch::channel(Stand::Off);
+        let (hears, heard_in) = watch::channel(None);
         let (say, said) = mpsc::unbounded_channel();
         let speaker = Speaker {
             way: way.clone(),
@@ -165,6 +167,7 @@ impl Rig {
             sending,
             asks: asked,
             stand: tell,
+            heard_in: hears,
             say,
             log: Log::new(None),
             later: None,
@@ -177,6 +180,7 @@ impl Rig {
             sends,
             asks,
             stand,
+            heard_in,
             said,
         }
     }
@@ -263,6 +267,35 @@ async fn a_press_turns_it_on_and_another_closes_it() {
     rig.stands(Stand::On).await;
     assert_eq!(rig.way.used(), ["desk", "desk"]);
     assert_eq!(rig.says(), []);
+}
+
+#[tokio::test(start_paused = true)]
+async fn a_room_hears_me_only_while_it_gets_my_voice() {
+    let mut rig = Rig::new(Voices::Everyone);
+    let hears = |rig: &Rig| rig.heard_in.borrow().clone();
+    a_while().await;
+    assert_eq!(hears(&rig), None, "never pressed");
+    rig.press(None);
+    rig.stands(Stand::On).await;
+    a_while().await;
+    assert_eq!(hears(&rig).as_deref(), Some("SOFA"));
+    // A cut that the video server's library mends by itself, and one that it doesn't.
+    rig.way.cut.store(true, SeqCst);
+    a_while().await;
+    assert_eq!((hears(&rig), *rig.stand.borrow()), (None, Stand::On));
+    rig.way.cut.store(false, SeqCst);
+    a_while().await;
+    assert!(hears(&rig).is_some());
+    rig.lend.send_replace(None);
+    a_while().await;
+    assert_eq!((hears(&rig), *rig.stand.borrow()), (None, Stand::On));
+    rig.lend.send_replace(Some(joined(2, "SOFA")));
+    a_while().await;
+    assert!(hears(&rig).is_some());
+    rig.asks.send(Ask::Off).unwrap();
+    rig.is_all_off().await;
+    assert_eq!(hears(&rig), None);
+    assert_eq!(rig.way.used().len(), 2, "listening to it opened nothing more");
 }
 
 #[tokio::test(start_paused = true)]

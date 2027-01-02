@@ -425,7 +425,8 @@ fn the_keyboard_reaches_the_first_window_when_none_is_chosen() {
         .window
         .window()
         .dispatch_event(WindowEvent::PointerReleased { position, button });
-    there.key(Key::Tab);
+    // Home's preview comes first.
+    (0..2).for_each(|_| there.key(Key::Tab));
     assert_eq!(there.chosen(), "", "reaching it chooses nothing");
     there.key(Key::Space);
     assert_eq!(there.chosen(), "w1");
@@ -888,7 +889,8 @@ fn the_keyboard_starts_on_what_to_share_and_ends_on_the_action() {
     there.key(Key::RightArrow);
     assert_eq!(Sharing::get(&there.window).get_part(), 1);
     there.key(Key::LeftArrow);
-    there.key(Key::Tab);
+    // Home's preview, and then the cards.
+    (0..2).for_each(|_| there.key(Key::Tab));
     there.key(Key::RightArrow);
     assert_ne!(there.chosen(), "");
     // Quality, frame rate, mode, and the action.

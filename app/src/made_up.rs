@@ -209,6 +209,8 @@ with_the_window_alive! {
     an_api_without_it_leaves_home_without_it in earlier::tests;
     what_cannot_be_undone_asks_first_and_a_no_is_always_said in room_settings::tests;
     all_of_it_goes_to_the_api_and_back in room::chat::tests;
+    an_admin_acts_on_a_whole_room_and_a_no_is_said in admin::tests;
+    home_asks_for_its_pictures_only_while_its_seen in stills::tests;
     what_i_may_do_goes_by_both_roles in moderate::tests;
     what_is_left_counts_down_by_itself in moderate::tests;
     a_time_out_and_a_ban_say_what_was_chosen in moderate::tests;
@@ -219,4 +221,7 @@ with_the_window_alive! {
     several_are_only_those_who_show_as_chosen in moderate::tests;
     the_page_ends_what_my_role_allows in moderate::tests;
     what_was_done_to_me_is_said_where_i_am in gate::tests;
+    a_restricted_room_lets_nobody_in_and_never_says_why in gate::tests;
+    what_an_admin_did_to_a_room_is_said_and_never_twice in gate::tests;
+    bans_from_while_xove_was_closed_are_said_one_at_a_time_and_once in gate::tests;
 }
