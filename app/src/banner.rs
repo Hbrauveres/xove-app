@@ -2,7 +2,7 @@
 use crate::{
     AppWindow, BannerColour, BannerEditor, BannerKind, BannerTab, MyProfile, PictureEditor, ProfileView,
     Scene,
-    picture::{Desk, News},
+    picture::{Desk, News, Open},
 };
 use slint::{Color, ComponentHandle, Global, Image, Model, ModelRc, VecModel};
 use std::{cell::RefCell, rc::Rc};
@@ -12,7 +12,8 @@ use xove_core::{
     profile::{Kind, Look, Shows},
 };
 use xove_design::{
-    Hsv, MOST, Palette, Picture, Random, Spot, colour, drawn, from_code, whole_banner, written,
+    Hsv, MOST, Palette, Picture, Random, Spot, banner_squares, colour, drawn, from_code, whole_banner,
+    written,
 };
 
 /// The person's own colours, or their code's.
@@ -42,7 +43,8 @@ pub fn kind(banner: &Banner) -> BannerKind {
 }
 
 /// What's changed and not saved yet, beside how it was.
-struct Draft {
+#[derive(Clone)]
+pub struct Draft {
     palette: Palette,
     /// Each colour as the picker has it, so a grey keeps its hue.
     parts: [Hsv; MOST],
@@ -51,6 +53,7 @@ struct Draft {
     was: Was,
 }
 
+#[derive(Clone)]
 struct Was {
     spots: Vec<Spot>,
     tab: BannerTab,
@@ -90,7 +93,7 @@ impl Draft {
 
     /// What's sent after the image. Nothing when the image was all of it, and only the pixels when it's only them: who
     /// never chose a colour goes on with their code's.
-    fn look(&self, image_sent: bool) -> Option<Look> {
+    pub fn look(&self, image_sent: bool) -> Option<Look> {
         let pixels = (self.pixels != self.was.pixels).then_some(self.pixels);
         // A new image shows at once, so what shows is said again.
         let shows = self.tab != self.was.tab || (image_sent && self.tab == BannerTab::Colours);
@@ -136,7 +139,8 @@ fn dot(spot: &Spot) -> Dot {
     }
 }
 
-struct Editor {
+/// Places my banner, in its own screen or over my page.
+pub struct Editor {
     window: slint::Weak<AppWindow>,
     desk: Desk,
     rows: Rc<VecModel<BannerColour>>,
@@ -144,9 +148,26 @@ struct Editor {
     random: RefCell<Random>,
     /// The image was sent, and what's after it wasn't yet.
     image_sent: std::cell::Cell<bool>,
+    page: RefCell<Option<OnPage>>,
 }
 
-pub fn connect(window: &AppWindow, desk: &Desk) {
+/// My page shows it, and not the first screens.
+struct OnPage {
+    /// What my banner was when it was opened, whole.
+    was: Image,
+    /// Hears how it is after each change, and whether in pixels.
+    shows: Box<dyn Fn(Image, bool)>,
+}
+
+/// A banner that was changed on my page, and isn't saved yet.
+#[derive(Clone)]
+pub struct Kept {
+    pub draft: Draft,
+    pub image: Option<Open>,
+    pub taken_away: bool,
+}
+
+pub fn connect(window: &AppWindow, desk: &Desk) -> Rc<Editor> {
     let editor = Rc::new(Editor {
         window: window.as_weak(),
         desk: desk.clone(),
@@ -154,6 +175,7 @@ pub fn connect(window: &AppWindow, desk: &Desk) {
         draft: RefCell::default(),
         random: RefCell::new(Random::any()),
         image_sent: std::cell::Cell::default(),
+        page: RefCell::default(),
     });
     let screen = BannerEditor::get(window);
     screen.set_colours(ModelRc::from(editor.rows.clone()));
@@ -246,22 +268,72 @@ pub fn connect(window: &AppWindow, desk: &Desk) {
     });
     let here = editor.clone();
     screen.on_pixels_changed(move || here.change(false, |draft, screen| draft.pixels = screen.get_pixels()));
+    let here = editor.clone();
     screen.on_save(move || {
-        let here = editor.clone();
+        let here = here.clone();
         slint::spawn_local(here.save()).expect("the window's thread is this one");
     });
+    editor
 }
 
 impl Editor {
     fn start(&self) {
         let Some(me) = self.desk.me() else { return };
         *self.draft.borrow_mut() = Some(Draft::of(&me.banner, me.code.as_str()));
+        *self.page.borrow_mut() = None;
         self.image_sent.set(false);
         self.desk.start(Kind::Banner, me.banner.picture.is_some());
         self.show(false);
         if let Some(window) = self.window.upgrade() {
             MyProfile::get(&window).set_view(ProfileView::Banner);
         }
+    }
+
+    /// The same over my page, which goes on from what was changed there before.
+    pub fn start_on_page(
+        &self,
+        banner: &Banner,
+        code: &str,
+        kept: Option<Kept>,
+        was: Image,
+        shows: impl Fn(Image, bool) + 'static,
+    ) {
+        let has_one = banner.picture.is_some() && !kept.as_ref().is_some_and(|kept| kept.taken_away);
+        let (draft, image, taken_away) = match kept {
+            Some(kept) => (kept.draft, kept.image, kept.taken_away),
+            None => (Draft::of(banner, code), None, false),
+        };
+        *self.draft.borrow_mut() = Some(draft);
+        *self.page.borrow_mut() = Some(OnPage {
+            was,
+            shows: Box::new(shows),
+        });
+        self.desk.start_with(Kind::Banner, has_one, image);
+        if taken_away {
+            self.desk.take_away();
+        }
+        self.show(false);
+    }
+
+    /// What's changed, for the page to save. Nothing of it is there any more.
+    pub fn ends_on_page(&self) -> Option<Kept> {
+        self.page.borrow_mut().take()?;
+        let draft = self.draft.borrow_mut().take()?;
+        let kept = Kept {
+            draft,
+            image: self.desk.kept(),
+            taken_away: self.desk.is_taken_away(),
+        };
+        self.desk.close();
+        Some(kept)
+    }
+
+    /// My banner has no image from now on, so its colours show.
+    pub fn take_away(&self) {
+        if let Some(draft) = &mut *self.draft.borrow_mut() {
+            draft.tab = BannerTab::Colours;
+        }
+        self.desk.take_away();
     }
 
     fn change(&self, by_hand: bool, how: impl FnOnce(&mut Draft, &BannerEditor)) {
@@ -312,16 +384,27 @@ impl Editor {
         screen.set_can_save(draft.can_save(
             // One that couldn't be seen is there all the same.
             self.desk.has_open() || images.get_in_use(),
-            self.desk.changed(),
+            self.desk.changed() || self.desk.is_taken_away(),
         ));
         Scene::get(&window).set_by_hand(by_hand);
         let on_image = draft.tab == BannerTab::Image;
         let image = on_image.then(|| self.desk.cut()).flatten();
+        let page = self.page.borrow();
         if on_image && image.is_none() && images.get_in_use() && draft.was.tab == BannerTab::Image {
             // Its photo is on its way, and this is what was cut from it.
-            screen.set_shown(window.get_person().banner);
-        } else if let Some(shown) = painted(image, draft.palette.shown()) {
-            screen.set_shown(shown);
+            match &*page {
+                Some(page) => (page.shows)(page.was.clone(), draft.pixels),
+                None => screen.set_shown(window.get_person().banner),
+            }
+        } else if let Some(shown) = picture_of(image, draft.palette.shown()) {
+            match &*page {
+                Some(page) => {
+                    let squares = draft.pixels.then(|| banner_squares(&shown)).flatten();
+                    let squares = squares.unwrap_or(shown);
+                    (page.shows)(Image::from_rgba8_premultiplied(squares), draft.pixels);
+                }
+                None => screen.set_shown(Image::from_rgba8_premultiplied(shown)),
+            }
         }
     }
 
@@ -402,10 +485,12 @@ impl Editor {
 
 /// An image, or these colours, as the banner shows them.
 fn painted(image: Option<Picture>, spots: &[Spot]) -> Option<Image> {
-    let whole = image
-        .or_else(|| drawn(spots))
-        .and_then(|picture| whole_banner(&picture));
-    whole.map(Image::from_rgba8_premultiplied)
+    picture_of(image, spots).map(Image::from_rgba8_premultiplied)
+}
+
+fn picture_of(image: Option<Picture>, spots: &[Spot]) -> Option<Picture> {
+    let picture = image.or_else(|| drawn(spots))?;
+    whole_banner(&picture)
 }
 
 #[cfg(test)]

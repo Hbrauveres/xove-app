@@ -138,7 +138,7 @@ export component ProfileForm inherits VerticalLayout {
         }
         VerticalLayout {
             alignment: start;
-            ColumnLabel { name: @tr("Find me on"); note: @tr("Optional"); }
+            ColumnLabel { name: @tr("Accounts"); note: @tr("Optional"); }
             FlexboxLayout {
                 spacing: Sizes.column-chip-gap * Scene.part;
                 for account[index] in MyProfile.accounts: AccountChip {

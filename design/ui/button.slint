@@ -113,13 +113,15 @@ export component IconButton inherits Rectangle {
     in property <bool> can-be-on;
     in property <bool> on;
     in property <float> line: Sizes.icon-line;
+    // Nothing around it until it's pointed at.
+    in property <bool> bare;
     in property <length> icon-size: root.kind == IconButtonKind.square ? Sizes.icon-large * App.part : Sizes.icon * App.part;
     in property <bool> off;
     in property <Pose> pose;
     callback clicked();
 
     private property <Shades> shades: root.on ? Colours.veil-shades
-        : root.kind == IconButtonKind.clear ? Colours.clear-shades : Colours.raised-shades;
+        : root.kind == IconButtonKind.clear || root.bare ? Colours.clear-shades : Colours.raised-shades;
 
     width: root.kind == IconButtonKind.square ? Sizes.button * App.part : Sizes.icon-button * App.part;
     height: self.width;
@@ -139,7 +141,7 @@ export component IconButton inherits Rectangle {
         border-radius: root.border-radius;
         border-width: Sizes.line;
         border-color: root.on ? Colours.veil-line
-            : root.kind == IconButtonKind.clear ? Colours.none
+            : root.kind == IconButtonKind.clear || root.bare ? Colours.none
             : press.pointed ? Colours.line-lit : Colours.line;
         background: Colours.shade(root.shades, press.pointed, press.pressed);
         transform-scale: press.scale;

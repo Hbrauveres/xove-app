@@ -1,0 +1,144 @@
+// Several people at once, from the room's menu: whose streams stop, or who goes out of the room. Everyone is chosen at
+// first. Whoever comes in meanwhile isn't.
+import { App, Body, ButtonKind, CheckShape, Colours, Dialog, FadesIn, Initials, LongName, Press, Scrolls, Sizes, Space, Type, Words } from "@design";
+import { RoomSizes } from "watching.slint";
+
+// Someone who can be chosen, and what they share.
+export struct OneOf { code: string, name: string, initials: string, picture: image, about: string, on: bool }
+
+export global Several {
+    // Whether there's anyone to do each to.
+    in property <bool> may-stop;
+    in property <bool> may-disconnect;
+    // What's asked: to stop streams, or to disconnect people.
+    in-out property <bool> stops;
+    in-out property <int> asked;
+    in property <int> closes;
+    in property <bool> busy;
+    in property <[OneOf]> people;
+    // How many of them are chosen, and how many streams those have.
+    in property <int> chosen;
+    in property <int> streams;
+    callback opened();
+    callback closed();
+    callback turn(code: string);
+    callback turn-all();
+    callback go();
+    public function ask(stops: bool) {
+        self.stops = stops;
+        self.opened();
+        self.asked += 1;
+    }
+}
+
+component Choosable inherits Rectangle {
+    in property <string> name;
+    in property <string> about;
+    in property <bool> has-face;
+    in property <string> initials;
+    in property <image> picture;
+    in property <bool> on;
+    in property <bool> some;
+    in property <bool> off;
+    callback turned();
+    out property <bool> has-focus: press.has-focus;
+    forward-focus: press;
+    accessible-role: checkbox;
+    accessible-label: root.name;
+    accessible-description: root.about;
+    accessible-checkable: true;
+    accessible-checked: root.on;
+    accessible-enabled: !root.off;
+    accessible-action-default => { press.act(); }
+    Body {
+        border-radius: Sizes.field-corner * App.part;
+        background: Colours.shade(Colours.clear-shades, press.pointed, press.pressed);
+    }
+    HorizontalLayout {
+        padding-left: RoomSizes.several-side * App.part;
+        padding-right: RoomSizes.several-side * App.part;
+        spacing: RoomSizes.several-side * App.part;
+        if root.has-face: VerticalLayout { alignment: center; Initials { part: App.part; initials: root.initials; picture: root.picture; } }
+        VerticalLayout {
+            horizontal-stretch: 1;
+            alignment: center;
+            LongName { text: root.name; style: Type.sized(Type.field-strong, App.part); near: press.near; pressed: press.pressed; }
+            if root.about != "": Words { text: root.about; style: Type.sized(Type.small, App.part); color: Colours.text-muted; horizontal-alignment: left; }
+        }
+        VerticalLayout { alignment: center; CheckShape { on: root.on; some: root.some; pointed: press.pointed; pressed: press.pressed; scale: press.scale; } }
+    }
+    press := Press { off: root.off; corner: Sizes.field-corner * App.part; done => { root.turned(); } }
+}
+
+export component SeveralDialog inherits Rectangle {
+    private property <int> asked: Several.asked;
+    changed asked => { dialog.open(); }
+    private property <int> closes: Several.closes;
+    changed closes => { dialog.close(); }
+    public function close() { dialog.close(); }
+    private property <length> row-tall: RoomSizes.several-row * App.part;
+
+    dialog := Dialog {
+        title: Several.stops ? @tr("Stop streams") : @tr("Disconnect people");
+        effect: Several.stops ? @tr("They stay in the room, and can share again.") : @tr("They stay members, and can come back.");
+        action: Several.stops ? (Several.streams > 1 ? @tr("Stop {} streams", Several.streams) : @tr("Stop stream"))
+            : Several.chosen > 1 ? @tr("Disconnect {} people", Several.chosen) : @tr("Disconnect");
+        doing: Several.stops ? @tr("Stopping") : @tr("Disconnecting");
+        kind: ButtonKind.main;
+        waits: true;
+        busy: Several.busy;
+        action-off: Several.chosen == 0;
+        confirmed => { Several.go(); }
+        changed is-open => {
+            if !self.is-open {
+                Several.closed();
+            }
+        }
+        Rectangle {
+            preferred-height: all.height + Space.tiny * App.part + list.preferred-height;
+            min-height: min(self.preferred-height, all.height + Space.tiny * App.part + 2 * root.row-tall);
+            all := Choosable {
+                x: -RoomSizes.several-side * App.part;
+                y: 0;
+                width: parent.width - 2 * self.x;
+                height: RoomSizes.several-all * App.part;
+                name: @tr("Everyone");
+                on: Several.chosen == Several.people.length;
+                some: Several.chosen > 0 && !self.on;
+                off: Several.busy;
+                turned => { Several.turn-all(); }
+            }
+            list := Scrolls {
+                x: all.x;
+                y: all.height + Space.tiny * App.part;
+                width: all.width;
+                height: parent.height - self.y;
+                preferred-height: min(Several.people.length * root.row-tall, RoomSizes.several-most * App.part);
+                behind: Colours.panel;
+                rows := VerticalLayout {
+                    alignment: start;
+                    for one[at] in Several.people: FadesIn {
+                        height: root.row-tall;
+                        Choosable {
+                            width: 100%;
+                            height: 100%;
+                            name: one.name;
+                            about: one.about;
+                            has-face: true;
+                            initials: one.initials;
+                            picture: one.picture;
+                            on: one.on;
+                            off: Several.busy;
+                            turned => { Several.turn(one.code); }
+                            changed has-focus => {
+                                if self.has-focus {
+                                    list.brings(self.absolute-position.y, self.height, 1);
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+}

@@ -4,7 +4,7 @@ use slint::{ComponentHandle, Global, SharedString};
 use std::time::Duration;
 use tokio::runtime::Handle;
 use xove_core::{
-    api::{Api, Problem},
+    api::{Api, BANNED, Problem},
     live::{Core, Server},
     now::Access,
     rules,
@@ -111,6 +111,7 @@ pub fn words(problem: Problem, not_reached: &str) -> String {
     match problem {
         Problem::TooMany(wait) => too_many(wait),
         Problem::Refused(why) if !why.is_empty() => why,
+        Problem::Banned(_) => BANNED.into(),
         _ => not_reached.into(),
     }
 }

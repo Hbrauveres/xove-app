@@ -17,6 +17,7 @@ use slint::{
 };
 use std::{
     cell::RefCell,
+    rc::Rc,
     sync::{
         Arc, Mutex,
         atomic::{AtomicUsize, Ordering},
@@ -30,12 +31,18 @@ use xove_core::{
     status::Video,
 };
 
+mod away;
+
+/// Who belongs to the room, each with their role.
+type Members = Arc<Mutex<Vec<(&'static str, &'static str)>>>;
+
 struct There {
     window: AppWindow,
     inside: Inside,
     wanted: watch::Receiver<Wanted>,
     look: Arc<Mutex<Option<String>>>,
     looks: Arc<AtomicUsize>,
+    members: Members,
     /// Gives the window the next answer about a room from outside, if one came.
     hear: RefCell<Box<dyn FnMut() -> bool>>,
     _work: tokio::runtime::Runtime,
@@ -58,7 +65,17 @@ impl There {
         let look = Arc::new(Mutex::new(None::<String>));
         let looks = Arc::new(AtomicUsize::new(0));
         let (theirs, count) = (look.clone(), looks.clone());
+        let members = Members::default();
+        let belong = members.clone();
         let (api, _) = made_up::api(move |what| {
+            if what.ends_with("/members") {
+                let one = |(name, role): (&str, &str)| {
+                    serde_json::json!({ "code": name.to_uppercase(), "name": name, "picture": null, "role": role,
+                        "since": "2026-10-01T10:00:00Z" })
+                };
+                let all: Vec<_> = belong.lock().unwrap().iter().copied().map(one).collect();
+                return made_up::Answer::ok(serde_json::json!(all).to_string());
+            }
             if !what.ends_with("/outside") {
                 return made_up::Answer::no(404);
             }
@@ -76,8 +93,9 @@ impl There {
             let Ok(answer) = answers.try_recv() else {
                 return false;
             };
+            let is_look = matches!(answer, room::Answer::Look(..));
             tell.answered(answer);
-            true
+            is_look
         };
         Self {
             window,
@@ -85,6 +103,7 @@ impl There {
             wanted,
             look,
             looks,
+            members,
             hear: RefCell::new(Box::new(hear)),
             _work: work,
         }
@@ -935,6 +954,9 @@ fn a_click_on_who_is_live_watches_and_their_card_stays_away_until_the_mouse_has_
 #[test]
 fn the_menu_closes_the_card_and_none_comes_over_it() {
     let room = some_people();
+    let went = Rc::new(RefCell::new(String::new()));
+    let to = went.clone();
+    crate::ProfilePage::get(&room.window).on_opens(move |code| *to.borrow_mut() = code.into());
     points(&room, "Rafa");
     passes(500);
     click(&room.window, "Rafa", PointerEventButton::Right);
@@ -944,8 +966,8 @@ fn the_menu_closes_the_card_and_none_comes_over_it() {
     assert_eq!(open(&room), "");
     press(&room.window, "View profile");
     passes(1000);
-    assert!(!room.says("Mute Rafa for me"));
-    assert_eq!(open(&room), "RAFA");
+    assert!(!room.says("Mute Rafa for me") && open(&room).is_empty());
+    assert_eq!(*went.borrow(), "RAFA", "to their page");
     room.window.window().dispatch_event(WindowEvent::PointerExited);
     passes(1000);
     // Of who is live there's one more thing to do.

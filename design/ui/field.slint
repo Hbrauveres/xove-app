@@ -37,6 +37,8 @@ component Writing inherits Rectangle {
     in property <length> top;
     // As tall as everything written in it.
     out property <length> whole: input.preferred-height + 2 * root.top;
+    // How much higher than the middle of their line its words are, for big ones: their letters aren't in its middle.
+    in property <length> lift;
     in property <bool> off;
     in property <Pose> pose;
     out property <bool> has-focus: input.has-focus;
@@ -55,7 +57,7 @@ component Writing inherits Rectangle {
     border-width: Sizes.line;
     // Its quieter words light up with it: muted ones are too dim there.
     out property <color> quiet: root.lit ? Colours.text-mid : Colours.text-muted;
-    private property <bool> lit: input.has-focus || (over.has-hover && !root.off) || root.pose == Pose.pointed;
+    out property <bool> lit: input.has-focus || (over.has-hover && !root.off) || root.pose == Pose.pointed;
     border-color: root.lit ? Colours.line-lit : Colours.line;
     background: Colours.shade(root.shades, root.lit, root.pose == Pose.pressed);
     animate background, border-color, opacity { duration: Motion.touch; }
@@ -135,7 +137,7 @@ component Writing inherits Rectangle {
             clip: true;
 
             if input.text == "" && input.preedit-text == "": Words {
-                y: root.long ? root.top - Sizes.line : (parent.height - self.height) / 2;
+                y: root.long ? root.top - Sizes.line - root.lift : (parent.height - self.height) / 2 - root.lift;
                 width: 100%;
                 text: root.empty-text;
                 style: root.style;
@@ -148,7 +150,7 @@ component Writing inherits Rectangle {
                 private property <length> slide;
                 private property <length> margin: root.long ? root.top - Sizes.line : 0px;
                 x: root.long ? 0px : min(0px, max(parent.width - self.width, self.slide));
-                y: root.long ? self.margin + min(0px, max(parent.height - 2 * self.margin - self.height, self.slide)) : 0px;
+                y: root.long ? self.margin - root.lift + min(0px, max(parent.height - 2 * self.margin - self.height, self.slide)) : -root.lift;
                 width: root.long ? parent.width : max(parent.width, self.preferred-width + Sizes.caret);
                 height: root.long ? max(parent.height - 2 * self.margin, self.preferred-height) : parent.height;
                 single-line: !root.long;

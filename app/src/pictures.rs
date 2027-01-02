@@ -1,5 +1,5 @@
 //! The pictures of rooms and people, read once each and kept for a while.
-use crate::{person::decoded, photo::FACE};
+use crate::{person::decoded, photo::FACE, stills::Shown};
 use slint::Image;
 use std::{collections::HashMap, time::Duration};
 use tokio::{
@@ -48,9 +48,18 @@ pub struct Pictures {
     all: HashMap<String, One>,
     /// Counts the times it was said what shows.
     turn: u64,
+    /// And those of streams, which are read elsewhere.
+    pub stills: Shown,
 }
 
 impl Pictures {
+    pub fn with(stills: Shown) -> Self {
+        Self {
+            stills,
+            ..Self::default()
+        }
+    }
+
     pub fn get(&self, path: Option<&String>) -> Image {
         path.and_then(|path| self.all.get(path)?.image.clone())
             .unwrap_or_default()

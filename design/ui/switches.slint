@@ -105,6 +105,10 @@ export component Choice inherits Rectangle {
     in property <length> wide;
     in property <TextStyle> style: Type.sized(Type.control, App.part);
     in property <length> side: Space.wide * App.part;
+    // As wide as its place, with all of them the same. It's darker then, with a field's corners: it's among fields.
+    in property <bool> fills;
+    private property <length> corner: root.fills ? Sizes.field-corner * App.part : root.height / 2;
+    private property <length> part-corner: root.fills ? root.corner - Sizes.line - Sizes.toggle-gap * App.part : root.tall / 2;
     callback changed-to(index: int);
     private property <length> mark-x;
     private property <length> mark-width;
@@ -119,13 +123,13 @@ export component Choice inherits Rectangle {
     height: root.tall + 2 * (Sizes.line + Sizes.toggle-gap * App.part);
     preferred-width: parts.preferred-width;
     min-width: parts.min-width;
-    horizontal-stretch: 0;
+    horizontal-stretch: root.fills ? 1 : 0;
     opacity: root.off ? Sizes.off : 1;
-    border-radius: self.height / 2;
-    border-width: Sizes.line;
+    border-radius: root.corner;
+    border-width: root.fills ? 0px : Sizes.line;
     border-color: Colours.line;
     animate opacity { duration: Motion.touch; }
-    background: Colours.raised;
+    background: root.fills ? Colours.choice-ground : Colours.raised;
     forward-focus: press;
 
     accessible-role: tab-list;
@@ -163,7 +167,8 @@ export component Choice inherits Rectangle {
         x: root.mark-x;
         width: root.mark-width;
         height: root.tall;
-        border-radius: self.height / 2;
+        border-radius: root.part-corner;
+        background: root.fills ? Colours.choice-chosen : Colours.high;
         on: root.chosen >= 0 && root.chosen < root.options.length;
     }
 
@@ -184,8 +189,11 @@ export component Choice inherits Rectangle {
             changed x => { self.mark(); }
             changed width => { self.mark(); }
             height: root.tall;
-            min-width: max(root.wide, label.min-width);
-            border-radius: self.height / 2;
+            // With none of their own, all of them get the same.
+            min-width: root.fills ? 0px : max(root.wide, label.min-width);
+            preferred-width: self.min-width;
+            horizontal-stretch: root.fills ? 1 : 0;
+            border-radius: root.part-corner;
             background: Colours.shade(Colours.clear-shades,
                 !self.is-chosen && (touch.pointed || root.pose == Pose.pointed),
                 !self.is-chosen && (touch.pressed || root.pose == Pose.pressed));

@@ -55,6 +55,15 @@ impl Sent {
         Some(Which::new(&self.code, kind))
     }
 
+    /// What it sounds like, if it's a sound.
+    pub fn part(&self) -> Option<Part> {
+        match self.source {
+            TrackSource::ScreenshareAudio => Some(Part::Screen),
+            TrackSource::Microphone => Some(Part::Voice),
+            _ => None,
+        }
+    }
+
     /// The big one of a screen: what says whether my connection keeps up. A camera has no small one to go to.
     pub fn is_big(&self) -> bool {
         self.source == TrackSource::Screenshare && !self.is_small()
@@ -68,12 +77,7 @@ impl Sent {
 /// What to do with each track, in their order. `behind`: this stream's big track doesn't arrive whole.
 pub fn orders(sent: &[Sent], wanted: &Wanted, behind: impl Fn(&Which) -> bool) -> Vec<Order> {
     let one = |track: &Sent| {
-        let sound = match track.source {
-            TrackSource::ScreenshareAudio => Some(Part::Screen),
-            TrackSource::Microphone => Some(Part::Voice),
-            _ => None,
-        };
-        if let Some(part) = sound {
+        if let Some(part) = track.part() {
             let sound = Sound::new(&track.code, part);
             let heard = wanted.heard.iter().find(|(one, _)| *one == sound);
             return heard.map_or(Order::No, |(_, volume)| Order::Audio(*volume));

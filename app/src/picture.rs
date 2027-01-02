@@ -19,6 +19,7 @@ use xove_core::{
     now::{Banner, Me},
     profile::{FileKind, Kind, Profile, Recent},
     room::Code,
+    whole_profile::NewImage,
 };
 use xove_design::{Picture, ToastLine};
 
@@ -32,7 +33,9 @@ enum From {
     Used(String),
 }
 
-struct Open {
+/// One that's being placed, or that was and isn't saved yet.
+#[derive(Clone)]
+pub struct Open {
     from: From,
     at: Placing,
     /// How it was when it opened. None for a new one, which is always there to save.
@@ -40,8 +43,28 @@ struct Open {
 }
 
 impl Open {
-    fn changed(&self) -> bool {
+    pub fn changed(&self) -> bool {
         self.was != Some(self.at.crop())
+    }
+
+    /// As it's sent with the rest of my profile. None when it's the one in use, where it was.
+    pub fn to_send(&self) -> Option<NewImage> {
+        let crop = self.at.crop();
+        self.changed().then(|| match &self.from {
+            From::File(bytes, kind) => NewImage::File {
+                bytes: bytes.clone().into(),
+                kind: *kind,
+                crop,
+            },
+            From::Used(code) => NewImage::Used {
+                code: code.clone(),
+                crop,
+            },
+        })
+    }
+
+    pub fn cut(&self) -> Option<Picture> {
+        self.at.cut()
     }
 }
 
@@ -59,6 +82,8 @@ type Tell = Box<dyn Fn(News<'_>)>;
 struct Editor {
     kind: Kind,
     open: Option<Open>,
+    /// The one in use goes with the page's own Save.
+    taken_away: bool,
     recent: Vec<(Recent, Picture)>,
     /// Counts what was opened and closed: an answer for something that's gone is dropped.
     turn: u32,
@@ -101,6 +126,7 @@ pub fn connect(window: &AppWindow, work: &Handle, api: &Api, core: &Core, toasts
         editor: Rc::new(RefCell::new(Editor {
             kind: Kind::Picture,
             open: None,
+            taken_away: false,
             recent: Vec::new(),
             turn: 0,
             visit: 0,
@@ -186,9 +212,15 @@ impl Desk {
 
     /// Opens on the one in use, where it was left. Nothing of the last time is there, and it may have been someone else's.
     pub fn start(&self, kind: Kind, has_one: bool) {
+        self.start_with(kind, has_one, None);
+    }
+
+    /// The same, on one that was placed before and isn't saved yet.
+    pub fn start_with(&self, kind: Kind, has_one: bool, kept: Option<Open>) {
         {
             let mut editor = self.editor.borrow_mut();
             editor.kind = kind;
+            editor.taken_away = false;
             editor.visit += 1;
             editor.recent.clear();
             editor.whose = self.me().map(|me| me.code);
@@ -196,12 +228,40 @@ impl Desk {
         self.screen(|_, screen| {
             screen.set_for_banner(kind == Kind::Banner);
             screen.set_in_use(has_one);
-            screen.set_busy(has_one);
+            screen.set_busy(has_one && kept.is_none());
             screen.set_saving(false);
             screen.set_failed(SharedString::default());
         });
+        let loads = has_one && kept.is_none();
+        self.show(kept);
+        self.later(move |desk| desk.load(loads));
+    }
+
+    /// What's placed now, to go on from later.
+    pub fn kept(&self) -> Option<Open> {
+        self.editor.borrow().open.clone()
+    }
+
+    /// None from now on, and nothing is asked of the API: that's for whoever saves.
+    pub fn take_away(&self) {
+        {
+            let mut editor = self.editor.borrow_mut();
+            editor.taken_away = true;
+            for (recent, _) in &mut editor.recent {
+                recent.in_use = false;
+            }
+        }
+        self.screen(|_, screen| {
+            screen.set_in_use(false);
+            screen.set_busy(false);
+            screen.set_failed(SharedString::default());
+        });
         self.show(None);
-        self.later(move |desk| desk.load(has_one));
+    }
+
+    pub fn is_taken_away(&self) -> bool {
+        let editor = self.editor.borrow();
+        editor.taken_away && editor.open.is_none()
     }
 
     /// The ones used before, and the one in use.
@@ -314,7 +374,7 @@ impl Desk {
         self.screen(|_, screen| {
             let open = editor.open.as_ref();
             screen.set_zoom(open.map_or(1.0, |open| open.at.view.zoom as f32));
-            screen.set_changed_it(open.is_some_and(Open::changed));
+            screen.set_changed_it(open.map_or(editor.taken_away, Open::changed));
             if let Some(open) = open {
                 screen.set_placed(open.at.placed());
             }

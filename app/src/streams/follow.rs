@@ -9,9 +9,12 @@ use livekit::{
     publication::RemoteTrackPublication,
     track::{RemoteTrack, TrackDimension, TrackKind},
 };
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 use tokio::time::Instant;
-use xove_core::log::{Entry, Why};
+use xove_core::{
+    hearing::Sound,
+    log::{Entry, Why},
+};
 
 /// What's asked for now, of one connection.
 pub struct Tracks {
@@ -50,6 +53,8 @@ impl Tracks {
             }
             RoomEvent::TrackPublished { .. }
             | RoomEvent::TrackUnpublished { .. }
+            | RoomEvent::TrackMuted { .. }
+            | RoomEvent::TrackUnmuted { .. }
             | RoomEvent::ParticipantDisconnected(_)
             | RoomEvent::Reconnected => true,
             RoomEvent::ActiveSpeakersChanged { speakers } => {
@@ -69,6 +74,7 @@ impl Tracks {
 
     pub fn follow(&mut self, room: &Room, wanted: &Wanted) {
         let mut all: Vec<(Sent, RemoteTrackPublication)> = Vec::new();
+        let mut sounding = HashSet::new();
         for (code, person) in room.remote_participants() {
             for (track, publication) in person.track_publications() {
                 let sent = Sent {
@@ -78,9 +84,15 @@ impl Tracks {
                     source: publication.source(),
                     name: publication.name(),
                 };
+                if let Some(part) = sent.part()
+                    && !publication.is_muted()
+                {
+                    sounding.insert(Sound::new(&sent.code, part));
+                }
                 all.push((sent, publication));
             }
         }
+        self.feeds.sound(sounding);
         // In one order every time: they come from a map.
         all.sort_by(|(one, _), (other, _)| one.track.cmp(&other.track));
         let (sent, publications): (Vec<_>, Vec<_>) = all.into_iter().unzip();

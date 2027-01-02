@@ -168,7 +168,8 @@ pub fn no_door_from_outside_starts_a_share() {
     let screen = Screen::new(&feeds);
     let (wants, _wanted) = watch::channel(Wanted::default());
     let inside = crate::room::connect(&window, work.handle(), &api, &core, &screen, wants);
-    rooms::connect(&window, work.handle(), &api, &core, &inside);
+    let stills = crate::stills::connect(&window, work.handle(), &api, &core);
+    rooms::connect(&window, work.handle(), &api, &core, &inside, stills);
     crate::gate::connect(&window, work.handle(), &api, &core, &toasts);
     let (lend, joined) = watch::channel(None);
     let asked_who_plays = Arc::new(AtomicU32::new(0));

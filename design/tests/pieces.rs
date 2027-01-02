@@ -712,3 +712,30 @@ fn the_sleeping_logo_breathes_calmly_and_only_when_windows_shows_animations() {
         assert_eq!(ups * 3 < downs * 2, moves, "{ups} {downs}");
     }
 }
+
+#[test]
+fn the_brighter_live_sign_is_the_same_drawing() {
+    let shape = |sign: &str| -> Vec<String> {
+        let drawn = sign.split('"').skip(1).step_by(2);
+        drawn
+            .filter(|value| value.starts_with('M'))
+            .map(str::to_owned)
+            .collect()
+    };
+    let (sign, lit) = (
+        include_str!("../ui/live-sign.svg"),
+        include_str!("../ui/live-sign-lit.svg"),
+    );
+    assert_eq!(shape(sign).len(), 2, "its frame and its letters");
+    assert_eq!(shape(sign), shape(lit));
+    let size = |sign: &str| {
+        sign.split("viewBox=\"")
+            .nth(1)
+            .unwrap()
+            .split('"')
+            .next()
+            .unwrap()
+            .to_owned()
+    };
+    assert_eq!(size(sign), size(lit));
+}

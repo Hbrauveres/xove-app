@@ -4,9 +4,12 @@ use crate::{
     e2e_stage::{big, click, goes, is_on, key, many, of, room, shows, tab_to},
     over::{Desk, Over},
     place::{Rect, Screen},
-    room::tests::{Watched, now, place, settle},
+    room::tests::{Watched, now, place, settle, told_of},
     rooms::tests::press,
-    streams::{card::tests::drawing, feed::tests::coloured},
+    streams::{
+        card::tests::drawing,
+        feed::tests::{coloured, grey},
+    },
 };
 use i_slint_backend_testing::{
     AccessibleRole, ElementHandle, ElementQuery, MotionPreference, mock_elapsed_time, set_motion_preference,
@@ -471,6 +474,28 @@ fn from_full_screen_the_room_is_back() {
     settle();
     assert!(is_out(&over) && !Watching::get(&room.window).get_filled());
     assert!(room.says(EXIT));
+}
+
+#[test]
+fn the_api_hears_that_it_plays_over_another_program() {
+    let (room, over, _) = ready(many(ALL, &PEOPLE));
+    for id in ["BIA screen", "LEO camera", "RAFA screen"] {
+        let (code, kind) = id.split_once(' ').unwrap();
+        let kind = if kind == "screen" {
+            Kind::Screen
+        } else {
+            Kind::Camera
+        };
+        grey(&room.feeds, &Which::new(code, kind), [16, 9]);
+    }
+    room.inside.follow();
+    let told = || told_of(&room).map(|what| (what.also.len(), what.full_screen, what.over));
+    assert_eq!(told(), Some((2, false, false)));
+    elsewhere(&room, true);
+    assert!(is_out(&over));
+    assert_eq!(told(), Some((0, false, true)), "only one is in it");
+    elsewhere(&room, false);
+    assert_eq!(told(), Some((2, false, false)));
 }
 
 #[test]

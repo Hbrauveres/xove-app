@@ -2,7 +2,7 @@
 
 [Xovê](https://xove.app) is a private place where invited friends share their screens and cameras and watch each other. This is its desktop app: a Windows program written in Rust, with no web page inside.
 
-**It's being built, screen by screen.** You sign in with your own browser, see your rooms, look into one, join it, watch what is shared there and share your own screen and camera.
+**It's being built, screen by screen.** You sign in with your own browser, see your rooms, look into one, join it, watch what is shared there, share your own screen and camera, and read and write on people's pages.
 
 ## The parts
 
@@ -60,11 +60,27 @@ Someone new asks to join, with a message or none, and waits for an admin's answe
 
 `app/src/rooms.rs` keeps the bar on the left and Home as `Now` says: favorites first, then the rooms I own, then the rest. Each room says who is in it and what each one shares, and what it's for; the room I'm in is read from inside it, where it's known sooner. Only what changed is redrawn, so a room that stays keeps its place and the keyboard, and the faces and streams on its card can move. Only the faces a card shows are read. A picture is read once, away from the window; one that couldn't be read is tried again after 5 seconds, then after longer and longer waits, five times at most, and when the connection comes back. The last 40 that don't show any more stay in memory, for when they show again. `app/src/trail.rs` remembers what showed, for the arrows and the mouse's side buttons: going back never enters or leaves a room, and a room that's gone is skipped.
 
-`app/src/room_settings.rs` makes a room, and has what its Owner changes: the picture, the name and the description, who can ask to join, and its people. It asks the API away from the window and says a no where it was asked, or in a toast. What someone else changes meanwhile shows, except over what's being written. `room_picture.rs` is the square a room's picture is placed in; `placing.rs` is what it shares with my own picture and banner. `rows.rs` keeps a list on the screen as the news say, touching only what changed.
+`app/src/room_settings.rs` makes a room, and has what is changed in it: the picture, the description, who can ask to join and who speaks, by its Owner and Moderators; its name and its people's roles, by its Owner alone. A change never sends the name unless the Owner wrote another one. It asks the API away from the window and says a no where it was asked, or in a toast. What someone else changes meanwhile shows, except over what's being written. `room_picture.rs` is the square a room's picture is placed in; `placing.rs` is what it shares with my own picture and banner. `rows.rs` keeps a list on the screen as the news say, touching only what changed.
+
+`app/src/admin.rs` is the page of Xovê's admins, with every room: whose it is, how many people and streams are in it and never who, and what it's kept from. A whole room is restricted, emptied, given to someone else or deleted from there (`core/src/admin.rs`). The list is read when the page opens, after everything that's done or refused, and every 30 seconds while it's looked at. The API says who is an admin; whoever stops being one is taken to Home, and what was read is forgotten.
 
 `app/src/invites.rs` is how its Owner and Moderators bring people in: an invite for one person, the room's own link, and who asks to join. `app/src/asks.rs` shows those who ask at any of my rooms on Home, with the answer right there. `app/src/earlier.rs` shows what happened in them, who was live and who joined: what it asks for, and when, is `core/src/earlier.rs`. It asks only while Home shows: the newest ones when it opens and after a change, at most once every 2 seconds, and older ones while it's scrolled. What was read stays until something newer comes. `app/src/gate.rs` is the other side: a code or a link shows its room first, on a card in Home's place, and then the person goes in, asks, or reads why it can't be used, in the API's own words. What the API says once, that someone asks or that I was answered, is `Now.told`. A code is only read here: what it opens is the API's answer.
+`app/src/moderate.rs` is how they keep it in order: a microphone turned off, a stream muted or stopped, a time-out, out of the room, or banned, from a person's menu or from a message of theirs, and the page with who is timed out or banned. In the page of a room's members it's about that room, and elsewhere about the one I'm in. `app/src/moderate/several.rs` is several people at once, from the room's menu: only those who show as chosen are sent, and who comes in meanwhile isn't chosen. `core/src/moderation.rs` has who may act on whom, the calls and the words for a time. What's offered follows my role and theirs, and the API has the last word: after every answer, a no included, the room is read again.
+
+- **A time-out counts down by this PC's clock** and ends by itself, mine too. The API says when one is given or ended early; of one that runs out it says nothing.
+- **Being timed out ends what goes out of this PC, and never starts anything.** My microphone, my camera and my share end, every press from before it is dead (`core/src/press.rs`), and nothing comes back by itself when it's over.
+- **Someone else can only ever turn off what goes out of this PC.** The API says that my microphone is off, my stream is muted or it was stopped (`Now.silenced`), and this PC ends it itself too, whatever the video server did. Only its person turns it on again, with a press.
+- **Put out of a room, the app doesn't go back in by itself.** I see it from outside, and may.
+- **A ban from while Xovê was closed is told once,** when it opens: a card for each, one at a time. The API says each one again until it hears that it was shown.
+
+`app/src/restricted.rs` has the words of a whole room that Xovê restricts: no sharing, no new people, or closed. They come with the room itself (`MyRoom::restriction`), with until when and why, and everything that follows is asked of `Now`: whether I may share, whether anyone may be in it. It ends by this PC's clock too. A share or a wait that it ended needs a new press, and nobody is taken back into a room that opens again. Someone outside who uses its code, its link or an invite reads that it takes nobody, and until when, never why (`gate.rs`); the card asks again when that time comes and when the window is looked at again. Who restricted, gave away or deleted a room is only ever "a Xovê admin".
 
 Someone new can put an invite in their request for access. After their profile, the room it was for opens by itself.
+
+**The pictures of streams on Home** (`core/src/stills.rs`, `app/src/stills.rs`) are asked for only while Home is on the screen, each stream's at its own moment, and asking is what makes whoever shares send them. Closed, hidden or in the taskbar, the API is told, and they're forgotten. They're only ever in memory. A stream without one shows its cover, read from outside when its room's `version` changes, at most once every 5 seconds.
+
+- **Whoever shares makes them** (`app/src/sharing/sharer.rs`, `still.rs`): from the picture that's being sent, made small on the graphics card, and only after the API says that someone looks. It never starts a share nor a look at the screen. At most 640 px and 200 KB.
+- **"Home preview" off** (`app/src/sharing/preview.rs`), none is made. The API is told with each stream, also when it's registered again because the API started again, which would otherwise show it.
 
 Choosing a room shows its page without going in; "Join room" there does. Home, or another room, shows over the room I'm in, and doesn't leave it.
 
@@ -79,9 +95,10 @@ What is shown and heard is decided in `core/`, as plain functions: who is where 
 - **Over other programs it has a window of its own** (`app/src/over.rs`), with the same piece in it. It goes out by itself when another program is in use and Xovê is out of sight, in the taskbar or mostly covered (`Sight`, in `app/src/place.rs`), and by its button on the stage. The stream's settings turn the first off. That window is as big as the free part of one screen and see-through: only the picture moves in it, so nothing is resized or lags behind the mouse. The mouse goes past it wherever nothing is drawn: `takes` in `app/ui/over.slint` says where something is, my controls, their menus and hints too. It never takes the keyboard, isn't in the taskbar, and is made when I begin to watch, hidden, so that it's ready. `over/pane.rs` is all it asks of Windows. Without a graphics card there's none, and the small picture stays in Xovê.
 - **What I share never has the small picture in it.** Its window is left out of what's captured, only while I share a whole screen.
 - **The others see that I watch someone only once their video plays here,** and no longer when nothing has played for a second.
+- **What a profile's numbers count is said too,** and told to nobody (`Playing` in `core/src/view.rs`): which other streams play side by side with that one, whether the room is in full screen, and whether the small picture is over another program. Only what really plays here is said, never the small ones, and again when any of it changes. Going into a room says how far this PC's clock is from UTC, for which day or night it is. An API that doesn't know these ignores them.
 - **The display stays on while someone's video plays here,** and the PC stays awake while I watch or share (`app/src/awake.rs`). Both end with it. `powercfg /requests` shows what is asked.
 - **The sound goes where Windows' does** (`app/src/streams/ears.rs`): once a second it's looked at which output Windows has for conversations, and another one, such as headphones that were plugged in, goes on there. My microphone stays as it is.
-- **Who speaks is what the room's owner chose** (`core/src/voice.rs`): "everyone" is heard whatever I watch, "streams" goes with what I watch, and in "nobody" no voice is played. An API that says nothing means "streams". The headphones silence it all, and it stays ready to be heard.
+- **Who speaks is what the room's Owner or a Moderator chose** (`core/src/voice.rs`): "everyone" is heard whatever I watch, "streams" goes with what I watch, and in "nobody" no voice is played. An API that says nothing means "streams". The headphones silence it all, and it stays ready to be heard.
 - **The voices of a whole room come at once,** when everyone speaks: each is one more track, with no video, that sends almost nothing while its person is quiet. WebRTC mixes them all.
 - **Who has the green ring** is what the video server says of who speaks (`Feeds::speak`), for those whose voice comes here, and for me.
 - **Two Direct3Ds share each picture** (`card.rs`): 11 writes it and 12 draws it. Before 11 writes over one, 12 has read it and given it back in the common state (`take_back`). Direct3D 12 also leaves it to us to keep the counters they wait on until the card is past them (`Counters`).
@@ -95,6 +112,16 @@ What is shown and heard is decided in `core/`, as plain functions: who is where 
 ### A link to a room
 
 An invite and a room have links on Xovê's site, `/i/<code>` and `/r/<code>`. Their page is the API's, and opens `xove://invite?code=…` or `xove://room?code=…`. Any site can open such a link, so the app takes only a code from it, shows the room on the same card, and waits for a press, also for a room the person is in. It's kept while they sign in, and used once. Someone who isn't a member yet finds an invite's code in their request for access. Any other link only brings the window forward.
+
+## Someone's page
+
+`app/src/profile_page.rs` is anyone's page, mine too: opened from my face, a person's card, their menu or their name over a comment, and a place to go back to like a room or Home.
+
+- **What's known shows at once,** the name and the picture from a room, or all of it when a card has read it, and the rest is asked for. An answer that comes late for another page changes nothing. Everything a card or a page reads is kept in one place (`Read`, `app/src/card.rs`).
+- **The comments are asked for apart** (`profile_page/comments.rs`, `core/src/comments.rs`), again when an event says they changed. They can fail alone, and what was read stays. The first 40 are made, and a few more each time the end is near, so a long list scrolls evenly. One that's turned off while I write keeps my words.
+- **Changing mine is one save** (`profile_page/edit.rs`, `core/src/whole_profile.rs`): only what's different goes, the picture and the banner in the same call, so it's all saved or nothing is. When it isn't, everything written stays. A previous name is taken away at once, as it can't come back.
+- **Live is only said from rooms of mine.** Nobody else's page says it. Its card has what anyone outside that room sees of the stream, its colours and since when, asked for when the page opens and then once a minute. It takes me to the room as anyone outside sees it, or to the stream when I have a seat there.
+- **An API without the rooms in common or the comments** leaves the page without the first, and says the second couldn't be read.
 
 ## Sharing my screen
 
@@ -142,6 +169,7 @@ It goes the same way as my screen, with its own copy of `sharer.rs`, so each one
 - **It's LiveKit's own recording,** through WebRTC, which takes out the echo and the noise and evens how loud I am. That's done to our copy. How loud the microphone is in Windows is never changed, and other programs can use it at the same time.
 - **The one Windows has for conversations is used,** unless I chose another, which is kept in `voice.json`. Once a second it's looked at again: one that's unplugged gives its place to the next.
 - **It's sent as a microphone,** as the site sends it, at up to 48 kbit/s in one channel, twice over so that a lost part isn't missed, and almost nothing while I'm quiet.
+- **For how long I talked is said in whole seconds** (`core/src/talk.rs`), for the same numbers: once a minute, only if I talked, and before I go out, which waits for it a second at most. Nothing here listens to a sound for that. The video server says who speaks, which is what lights the ring round my face, and it counts while that's me and my microphone is on with the room getting it (`heard_in` in `speaker.rs`). It opens nothing, and only the seconds are kept, in memory, until they're said.
 - **Its tests have a microphone that's made up** (`speaker/tests.rs`). None opens this PC's.
 
 ### The screen's sound
@@ -187,7 +215,7 @@ The window's × leaves Xovê in Windows' tray. What the icon says, what closing 
 - **Closing the window when I only watch leaves the room,** and the seat is free at once. With my microphone, my camera or my screen on, I stay. The seat is also free when my last share ends while the window is closed. Windows says each once, and every time while I share (`closing`).
 - **What's important is what changes what I may do in a room:** for now a new role. `Notice` is the one place to add to.
 - **Exit ends everything,** and takes the icon away. Without an icon, as when Windows gives none, the × exits too.
-- **"This computer", in Settings (`app/ui/my-settings.slint`), has two choices.** "Start with Windows" is Windows' own list of what it starts, read again each time the page opens, so it says what's true also when it was turned off in Windows. It starts with `--tray`, which opens no window and isn't a visit: after 3 days without one, Xovê asks who's there before it goes on. "Close to tray" is in `tray.json`, beside what Windows has said already.
+- **"This computer", in Settings (`app/ui/my-settings.slint`), has two choices.** "Start with Windows" is Windows' own list of what it starts, read again each time the page opens, so it says what's true also when it was turned off in Windows. It starts with `--tray`, which opens no window and isn't a visit: after 3 days without one, Xovê asks who's there before it goes on. "Close to tray" is in `tray.json`, beside what Windows has said already. Once Xovê crashed, a third row is there, ["Crash logs"](#when-it-crashes).
 - **What Windows says comes from the icon,** with a title, a line and a picture. `Icon::says` is its only way out. Buttons in it, and Xovê's own name and sign over it, need a program that's installed.
 - **Out of sight, it also says what happens in my rooms:** someone is live, a seat is mine, someone asks to join, my request was accepted. `core/src/notify.rs` decides what is said, its words, what a press does and until when it's true; `app/src/tray/notify.rs` finds the picture and carries it out. The same person live again within 10 minutes isn't said. What's no longer true is taken away, and a press on it only opens Xovê.
 - **A press on one does what the same press in the window would,** and never turns on my microphone, my camera or a share: `no_door_from_outside_starts_a_share` tries each. Windows doesn't say which one was pressed, so it's taken as the last.
@@ -202,7 +230,7 @@ A card that was reset can be away for a moment, and what draws the window is cho
 
 A program that crashed can't do any of that, so a second, hidden copy of Xovê waits for the first one to end (`app/src/watch.rs`). It takes about 4 MB and no processor. When Xovê ended by an error, that copy becomes the new Xovê. It has heard which room I was in, or was on the way back to, whether I was sharing and whether a card drew the window, and keeps that only in its memory. Closing Xovê, or ending it from the Task Manager, brings nothing back, not even when it crashes while it closes.
 
-Each crash is written on the PC, in `crash.txt`, and sent to nobody (`app/src/crash.rs`): the time, the error, and where in the code. The last 20 are kept. That it crashed, with what's known of why, is in [the log](#the-log) too. An error in any thread ends the program, so there's never a window that looks alive and isn't.
+Each crash is written on the PC, in `crash.txt`, and sent to nobody (`app/src/crash.rs`): the time, the error, and where in the code. The last 20 are kept. In Settings, under "This computer", "Crash logs" says when the last one was, copies it with what the log says around it, and opens the folder. The row is there only once there was a crash. What's copied, there and on the crash screen, has no name, message or window's title: of an error, only the words of `Why` are in it (`to_hand_over`). The file keeps the error's own text. That it crashed, with what's known of why, is in [the log](#the-log) too. An error in any thread ends the program, so there's never a window that looks alive and isn't.
 
 ## The log
 
@@ -218,7 +246,7 @@ What Xovê did is written on the PC, for whoever helps with a problem, in `%LOCA
 - **An error's text is never kept.** Windows, the video server and the API can put anything in theirs. `Why` looks in it for the words in its list, and for Windows' number for the error, and only those are written. A new error of ours goes in that list, and a test says when it's missing.
 - **It never grows.** Each part is two files of 64 KB at most, such as `xove.txt` and `xove.old.txt`: a full one takes the older one's place. Nothing that was written is written again, so a crash or a power cut can only break the last line, which is then left out. The last lines before a power cut may be missing.
 - **Nobody waits for it.** One thread writes (`app/src/log.rs`), and whoever says something only hands it over. Nothing is written for each picture: a share writes its first five seconds, then one every 30, and up to three more in between while it falls behind.
-- **`log::text` gives all of it in order.** The crash screen copies the part around the crash.
+- **`log::text` gives all of it in order.** The crash screen and "Crash logs", in Settings, copy the part around the crash.
 
 ## Run it
 

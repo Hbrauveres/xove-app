@@ -1,5 +1,6 @@
 //! Xovê for Windows. For now, its window says what the app knows, in plain text.
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
+mod admin;
 mod asks;
 mod awake;
 mod banner;
@@ -35,6 +36,7 @@ mod e2e_stage;
 #[cfg(test)]
 mod e2e_watchers;
 mod earlier;
+mod emojis;
 mod frame;
 mod gate;
 mod invites;
@@ -43,6 +45,7 @@ mod link;
 mod log;
 #[cfg(test)]
 mod made_up;
+mod moderate;
 mod one;
 mod opening;
 mod over;
@@ -53,6 +56,8 @@ mod pictures;
 mod place;
 mod placing;
 mod profile;
+mod profile_page;
+mod restricted;
 mod room;
 mod room_picture;
 mod room_settings;
@@ -63,6 +68,7 @@ mod settings;
 mod sharing;
 mod signing;
 mod sleep;
+mod stills;
 mod streams;
 mod trail;
 mod tray;
@@ -93,6 +99,7 @@ use xove_core::{
     room::Code,
     sign_in,
     status::{self, Video},
+    talk::say_last,
     update::Updater,
     version::{self, Standing},
 };
@@ -202,7 +209,7 @@ fn main() -> Result<(), Box<dyn Error>> {
         return crash_screen(only, place, how, name, addresses.api.as_str(), back_to, crash);
     }
     // After a crash it opens again by itself. It only says that my share ended, if there was one: the rest is in the file.
-    let api = Api::new(&addresses)?;
+    let api = Api::new(&addresses)?.knows_the_time(clock::ahead);
     if let Some(session) = setting("XOVE_SESSION") {
         api.use_test_session(&session)?;
     }
@@ -300,6 +307,36 @@ fn copies_the_crash(window: &AppWindow, folder: Option<&Path>, crash: crash::Cra
     });
 }
 
+/// "Crash logs" in Settings, once Xovê crashed on this PC. A crash ends it, so there's no new one while it's open.
+fn has_crash_logs(window: &AppWindow, folder: Option<&Path>, opens: impl Fn(&Path) + 'static) {
+    let Some((folder, crashed)) =
+        folder.and_then(|folder| Some((folder.to_owned(), crash::last_was(folder)?)))
+    else {
+        return;
+    };
+    let page = ThisComputer::get(window);
+    page.set_crashed(crashed.into());
+    let (here, from) = (window.as_weak(), folder.clone());
+    page.on_asks_for_crash_log(move || {
+        let (here, folder) = (here.clone(), from.clone());
+        std::thread::spawn(move || {
+            let words = crash::copied(&folder);
+            let _ = here.upgrade_in_event_loop(move |window| {
+                let page = ThisComputer::get(&window);
+                match words {
+                    Some(words) => page.set_crash_log(Copies {
+                        turn: page.get_crash_log().turn.wrapping_add(1),
+                        words: words.into(),
+                    }),
+                    // Someone took the file away.
+                    None => page.set_crashed("".into()),
+                }
+            });
+        });
+    });
+    page.on_open_log_folder(move || opens(&folder));
+}
+
 /// The window, until it's closed. From then on, opening Xovê opens a new one.
 fn show(
     window: &AppWindow,
@@ -335,6 +372,7 @@ fn app(
     let window = AppWindow::new()?;
     let asks = core.clone();
     window.on_try_now(move || asks.try_now());
+    has_crash_logs(&window, folder.as_deref(), browser::open_folder);
 
     let work = tokio::runtime::Runtime::new()?;
     work.spawn(following);
@@ -378,7 +416,8 @@ fn app(
         wanted,
         feeds: feeds.clone(),
     };
-    rooms::connect(&window, work.handle(), &api, &core, &inside);
+    let stills = stills::connect(&window, work.handle(), &api, &core);
+    rooms::connect(&window, work.handle(), &api, &core, &inside, stills);
     // With its window closed it doesn't go back into a room: nobody is there, and nothing of theirs goes out any more.
     let (back_to, lost) = match back_to {
         Some(back) if how == Opens::InTray => (None, back.shared),
@@ -387,11 +426,13 @@ fn app(
     slint::spawn_local(rooms::stays_known(core.clone(), window.as_weak(), back_to))?;
     let toasts = signing::toasts(&window);
     room_settings::connect(&window, work.handle(), &api, &core, &toasts);
-    card::connect(&window, work.handle(), &api, core.now(), &toasts);
+    let read = card::connect(&window, work.handle(), &api, core.now(), &toasts);
     asks::connect(&window, work.handle(), &api, &core, &toasts);
     earlier::connect(&window, work.handle(), &api, &core);
     invites::connect(&window, work.handle(), &api, &core, &toasts);
+    admin::connect(&window, work.handle(), &api, &core, &toasts);
     gate::connect(&window, work.handle(), &api, &core, &toasts);
+    moderate::connect(&window, work.handle(), &api, &core, &toasts, &feeds);
     let (lend, joined) = tokio::sync::watch::channel(None);
     let video = sharing::Video {
         joined,
@@ -438,6 +479,7 @@ fn app(
         tray.says_it_was_lost();
     }
     inside.has_controls(controls);
+    emojis::connect(&window);
     room::chat::connect(
         &window,
         work.handle(),
@@ -450,7 +492,15 @@ fn app(
     let form = profile::Form::new(api.clone());
     profile::connect(&window, work.handle(), &form, &core);
     let desk_of_images = picture::connect(&window, work.handle(), &api, &core, &toasts);
-    banner::connect(&window, &desk_of_images);
+    let banners = banner::connect(&window, &desk_of_images);
+    let around = profile_page::Around {
+        read,
+        desk_of_images,
+        banners,
+        toasts: toasts.clone(),
+        news: core.now(),
+    };
+    profile_page::connect(&window, work.handle(), &api, &core, around);
     let ready = signing::connect(&window, &work, &api, &core, &desk, to_do, mine, form, toasts);
     work.spawn(opening::follow(
         core.now(),
@@ -465,7 +515,7 @@ fn app(
         },
     ));
     let (close, closing) = tokio::sync::watch::channel(false);
-    let leaving = core.clone();
+    let (leaving, last) = (core.clone(), api.clone());
     let video = match setting("XOVE_LIVEKIT_TOKEN") {
         Some(token) => {
             let address = addresses.livekit.to_string();
@@ -495,8 +545,9 @@ fn app(
     watch::closed();
     // The video server is told we left, instead of finding out by itself.
     let _ = close.send(true);
-    // And the API of a sign out that was just asked.
-    let left = async { tokio::join!(video, leaving.settled()) };
+    // And the API of a sign out that was just asked, or for how long I talked since it last heard.
+    let talk = leaving.talk();
+    let left = async { tokio::join!(video, leaving.settled(), say_last(&last, &talk)) };
     let _ = work.block_on(async { tokio::time::timeout(LEAVING, left).await });
     work.shutdown_background();
     log::note(Logged::Closed);
