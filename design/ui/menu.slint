@@ -22,7 +22,7 @@ export enum EntryKind { action, option, toggle, slider }
 // One row of a menu.
 export struct Entry {
     kind: EntryKind,
-    // What `chosen` says when it's used.
+    // What `chosen` says when it's used. Of one that `turns`, `turn` does.
     id: string,
     text: string,
     icon: Shape,
@@ -304,6 +304,7 @@ export component PopMenu inherits Rectangle {
     // For the toggle that turns.
     in property <bool> turned;
     in property <string> turned-says;
+    callback turn();
 
     // The row the keyboard or the mouse is on. None when the mouse opened it.
     private property <int> at: -1;
@@ -357,7 +358,11 @@ export component PopMenu inherits Rectangle {
             if entry.kind != EntryKind.toggle {
                 pop.close();
             }
-            root.chosen(entry.id);
+            if entry.turns {
+                root.turn();
+            } else {
+                root.chosen(entry.id);
+            }
         }
     }
 
@@ -449,6 +454,7 @@ export component HoverMenu inherits Rectangle {
     // For the toggle that turns.
     in property <bool> turned;
     in property <string> turned-says;
+    callback turn();
     out property <bool> is-open;
     // Asks for the rows.
     callback look();
@@ -570,7 +576,11 @@ export component HoverMenu inherits Rectangle {
                         if entry.kind != EntryKind.toggle {
                             root.close();
                         }
-                        root.chosen(entry.id);
+                        if entry.turns {
+                            root.turn();
+                        } else {
+                            root.chosen(entry.id);
+                        }
                     }
                 }
             }

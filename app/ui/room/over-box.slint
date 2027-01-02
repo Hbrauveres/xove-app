@@ -228,10 +228,9 @@ export component OverBox inherits Rectangle {
                 entries: root.level == 0 ? root.few : root.rest;
                 turned: Sharing.preview;
                 turned-says: Sharing.preview-says;
+                turn => { Sharing.turn-preview(); }
                 chosen(id) => {
-                    if id == "preview" {
-                        Sharing.turn-preview();
-                    } else if id == "hear" {
+                    if id == "hear" {
                         Voice.silence(!Voice.silent);
                     } else if id == "share" {
                         Sharing.choose();
@@ -251,7 +250,7 @@ export component OverBox inherits Rectangle {
                 }
             }
             mics := MicMenu { opens-at: OpensAt.above; gap: RoomSizes.over-menu-gap * root.part; }
-            cameras := CameraMenu { opens-at: OpensAt.above; gap: RoomSizes.over-menu-gap * root.part; picked(id) => { MyCamera.choose-camera(id); } }
+            cameras := CameraMenu { opens-at: OpensAt.above; gap: RoomSizes.over-menu-gap * root.part; chosen(id) => { MyCamera.choose-camera(id); } }
         }
         exit := RoundButton {
             x: root.width - root.end - self.width;

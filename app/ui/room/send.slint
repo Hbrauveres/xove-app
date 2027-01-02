@@ -46,10 +46,9 @@ export component SendControl inherits RoundButton {
         ];
         turned: Sharing.preview;
         turned-says: Sharing.preview-says;
+        turn => { Sharing.turn-preview(); }
         chosen(id) => {
-            if id == "preview" {
-                Sharing.turn-preview();
-            } else if id == "camera" {
+            if id == "camera" {
                 MyCamera.press-camera();
             } else if id == "stop" {
                 Sharing.stop();

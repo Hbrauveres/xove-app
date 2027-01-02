@@ -229,7 +229,13 @@ impl Stills {
     }
 
     /// Whether this answer is still waited for. `apart`: how long until the next one.
-    pub fn came(&mut self, ask: &Ask, answer: &Result<Still, Problem>, now: Instant, apart: Duration) -> bool {
+    pub fn came(
+        &mut self,
+        ask: &Ask,
+        answer: &Result<Still, Problem>,
+        now: Instant,
+        apart: Duration,
+    ) -> bool {
         let Some(kept) = self.all.get_mut(&ask.one) else {
             return false;
         };
@@ -375,7 +381,10 @@ mod tests {
             ("304 Not Modified", ""),
             ("204 No Content", ""),
             ("404 Not Found", ""),
-            ("429 Too Many Requests\r\nRetry-After: 20", r#"{"detail":"Wait."}"#),
+            (
+                "429 Too Many Requests\r\nRetry-After: 20",
+                r#"{"detail":"Wait."}"#,
+            ),
             ("204 No Content", ""),
         ])
         .await;
@@ -515,7 +524,7 @@ mod tests {
         let (start, room) = (Instant::now(), "SOFA".to_owned());
         let after = |seconds| start + Duration::from_secs(seconds);
         let mut sends = Sends::default();
-        let mut hears = |sends: &mut Sends, now: &Now, at| sends.hears(now, Kind::Screen, Some(&room), at);
+        let hears = |sends: &mut Sends, now: &Now, at| sends.hears(now, Kind::Screen, Some(&room), at);
         let now = Now::default();
         hears(&mut sends, &now, start);
         assert!(!sends.is_due(start), "nobody looks");
@@ -569,7 +578,10 @@ mod tests {
         let mut sends = Sends::default();
         wanted(&mut sends, 1);
         sends.came(&Err(NotTaken::TooLarge), at);
-        assert!(sends.is_due(at) && sends.longest == LONGEST / 2, "a smaller one at once");
+        assert!(
+            sends.is_due(at) && sends.longest == LONGEST / 2,
+            "a smaller one at once"
+        );
         sends.goes(at, APART);
         sends.came(&Err(NotTaken::Wait(Duration::from_secs(20))), at);
         assert!(!sends.is_due(at + APART) && sends.is_due(at + Duration::from_secs(20)));

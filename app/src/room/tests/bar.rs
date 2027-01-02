@@ -414,6 +414,16 @@ fn an_arrow_opens_a_list_and_starts_nothing() {
         press(&room.window, other);
         settle();
     }
+    // Whether Home shows small pictures of it is no camera.
+    let sharing = crate::Sharing::get(&room.window);
+    camera.set_cameras(ModelRc::new(VecModel::from(vec![sharing.get_of_preview()])));
+    let turned = Rc::new(Cell::new(0));
+    let count = turned.clone();
+    sharing.on_turn_preview(move || count.set(count.get() + 1));
+    clicks(&room, "Choose the camera");
+    settle();
+    press(&room.window, "Home preview");
+    assert_eq!(turned.get(), 1);
     assert_eq!(*chosen.borrow(), ["Headset", "Door camera"]);
     assert_eq!(times.get(), 0, "nothing was turned on");
 }

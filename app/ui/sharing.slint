@@ -1025,10 +1025,9 @@ export component ShareControl inherits RoundButton {
         ];
         turned: Sharing.preview;
         turned-says: Sharing.preview-says;
+        turn => { Sharing.turn-preview(); }
         chosen(id) => {
-            if id == "preview" {
-                Sharing.turn-preview();
-            } else if id == "stop" {
+            if id == "stop" {
                 Sharing.stop();
             } else if id == "sound" {
                 Sharing.open-sound();

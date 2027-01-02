@@ -1353,7 +1353,10 @@ mod tests {
         api.stop_sharing(room, kind).await.unwrap();
         let asked = asked.await.unwrap();
         assert!(asked[1].contains(r#""kind":"camera""#) && asked[1].contains(r#""quality":"720p""#));
-        assert!(asked[1].contains(r#""preview":false"#), "its colours are all Home shows");
+        assert!(
+            asked[1].contains(r#""preview":false"#),
+            "its colours are all Home shows"
+        );
         assert!(asked[2].starts_with("post /api/rooms/k7q2px9m/streams/camera/settings "));
         assert!(asked[3].starts_with("post /api/rooms/k7q2px9m/streams/camera/stop "));
     }

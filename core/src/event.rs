@@ -629,8 +629,7 @@ mod tests {
                         "streams": [{ "code": "BIA", "kind": "screen", "preview": true }, { "code": "ANA", "kind": "screen", "preview": false }] }),
                 {
                     let mut room = mine("GAMES", 1, true);
-                    room["streams"] =
-                        json!([{ "code": "BIA", "kind": "screen" }, { "code": "ANA", "kind": "screen", "preview": false }]);
+                    room["streams"] = json!([{ "code": "BIA", "kind": "screen" }, { "code": "ANA", "kind": "screen", "preview": false }]);
                     with("/rooms/1", room)
                 },
             ),

@@ -375,10 +375,21 @@ mod tests {
         assert_eq!((turned.get(), made.asked()), (1, None));
         assert!(there(&made.window, "Home preview").is_some(), "the menu stays");
         assert_eq!(made.checked(), ["Desk camera"]);
-        // As on the empty stage, where choosing one turns it on.
-        MyCamera::get(&made.window).invoke_choose_camera("preview".into());
-        MyCamera::get(&made.window).invoke_start_with("preview".into());
-        assert_eq!(made.asked(), None);
+    }
+
+    /// On the empty stage choosing a camera turns it on.
+    #[test]
+    fn the_empty_stages_list_has_home_preview_which_turns_no_camera_on() {
+        let mut stage = Stage::new();
+        let turned = Rc::new(Cell::new(0));
+        let count = turned.clone();
+        Sharing::get(&stage.made.window).on_turn_preview(move || count.set(count.get() + 1));
+        stage.rests_on_it();
+        settle();
+        stage.made.click("Home preview");
+        assert_eq!((turned.get(), stage.made.asked()), (1, None));
+        assert!(stage.is_open(), "and the list stays");
+        assert_eq!(stage.made.desk.kept(), Kept::default());
     }
 
     #[test]
