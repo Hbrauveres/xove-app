@@ -2,7 +2,7 @@
   <!-- The dark glass, the light of its tubes, the tubes, then what burns inside them. -->
   <defs>
     <path id="frame" d="M38 17.8H38.3A4.3 4.3 0 0 0 42.6 13.5V5.5A4.3 4.3 0 0 0 38.3 1.2H5.5A4.3 4.3 0 0 0 1.2 5.5V13.5A4.3 4.3 0 0 0 5.5 17.8H34"/>
-    <path id="letters" d="M7.6 5V14H12M16.3 5V14M20.1 5L23.5 14M27.1 5L24.8 11.2M35.4 5H31V14H35.4M33.4 9.5H35.1"/>
+    <path id="letters" d="M8.1 5V14H12.5M16.8 5V14M20.6 5L24 14M27.6 5L25.3 11.2M35.9 5H31.5V14H35.9M33.9 9.5H35.6"/>
     <filter id="wide" filterUnits="userSpaceOnUse" x="-9" y="-9" width="62" height="37" color-interpolation-filters="sRGB"><feGaussianBlur stdDeviation="2.6"/></filter>
     <filter id="near" filterUnits="userSpaceOnUse" x="-9" y="-9" width="62" height="37" color-interpolation-filters="sRGB"><feGaussianBlur stdDeviation="1.6"/></filter>
   </defs>
