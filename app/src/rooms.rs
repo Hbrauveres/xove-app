@@ -51,8 +51,7 @@ pub fn connect(window: &AppWindow, work: &Handle, api: &Api, core: &Core, inside
         model,
         trail,
         inside.clone(),
-        work.clone(),
-        api.clone(),
+        (work.clone(), api.clone()),
         stills,
     );
     slint::spawn_local(following).expect("the window's thread is this one");
@@ -330,8 +329,7 @@ async fn follow(
     model: Rc<VecModel<RailRoom>>,
     trail: Been,
     inside: Inside,
-    work: Handle,
-    api: Api,
+    (work, api): (Handle, Api),
     stills: Shown,
 ) {
     let (tell, mut read) = mpsc::unbounded_channel();
