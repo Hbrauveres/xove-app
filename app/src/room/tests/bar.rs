@@ -712,7 +712,7 @@ fn folded_my_controls_are_level_with_what_is_at_the_foot_of_the_rail() {
             settle();
             let mut rail = vec!["Hugo", "Settings", "Buy me a coffee", "Notifications"];
             if admin {
-                rail.insert(2, "Admin");
+                rail.insert(2, "Administration");
             }
             let mine = [
                 "Leave room",

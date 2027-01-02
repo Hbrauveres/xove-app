@@ -1,11 +1,13 @@
 //! The API's events, by name: a full picture first, then one per change. The contract is xove-api's docs/events.md.
 use crate::{
     chat::News,
+    moderation::{Banned, TimeOut},
     now::{Access, Me, Seat},
     room::{Change, Code, Kind, Room, known, known_if_any},
-    rooms::{Face, MyRoom, Share},
+    rooms::{Face, MyRoom, Role, Share},
     stills::Wanted,
 };
+use jiff::Timestamp;
 use serde::{Deserialize, de::DeserializeOwned};
 
 #[derive(Clone, Debug, PartialEq)]
@@ -24,6 +26,10 @@ pub enum Event {
         moved: Option<u64>,
         /// Which of my Xovês did that, by its marks. None for one that doesn't mark what it asks.
         by: Option<String>,
+        /// Someone who looks after the room put me out of it.
+        disconnected: bool,
+        /// They're one of those who look after Xovê.
+        by_admin: bool,
     },
     /// A room I'm in, as it is now, or one I just came into.
     MyRoom(MyRoom),
@@ -38,7 +44,15 @@ pub enum Event {
         streams: Vec<Share>,
     },
     /// I'm no longer in this room, or there's no such room any more.
-    RoomGone(Code),
+    RoomGone {
+        code: Code,
+        banned: Option<Banned>,
+    },
+    /// I'm timed out in this room, or no longer.
+    TimeOut {
+        room: Code,
+        time_out: Option<TimeOut>,
+    },
     /// Who is in one of my rooms for good, or their roles, changed.
     Members,
     /// Someone stopped being live in one of my rooms: there's more that happened earlier.
@@ -69,6 +83,24 @@ pub enum Tell {
     Answered { room: Code, name: String, let_in: bool },
     /// A room of mine isn't mine any more: it was deleted, or I was removed, or I left it.
     Gone { room: Code, name: String },
+    /// The same, because I was banned from it.
+    Banned {
+        room: Code,
+        name: String,
+        picture: Option<String>,
+        why: Banned,
+    },
+    /// Someone put me out of the room I was in. I may come back.
+    Disconnected { room: Code, by_admin: bool },
+    /// I can't write, speak or share there until then.
+    TimedOut { room: Code, until: Timestamp },
+    /// Someone made me something else there.
+    Role {
+        room: Code,
+        name: String,
+        was: Role,
+        now: Role,
+    },
 }
 
 #[derive(Clone, Debug, PartialEq, Deserialize)]
@@ -178,19 +210,50 @@ pub fn read(name: &str, data: &str) -> Result<Option<Event>, Unreadable> {
                 moved: Option<u64>,
                 #[serde(default)]
                 by: Option<String>,
+                #[serde(default)]
+                disconnected: bool,
+                #[serde(default, rename = "byAdmin")]
+                by_admin: bool,
             }
             let (place, seat) = (json(data), json(data));
-            return Ok(place
-                .zip(seat)
-                .map(|(Place { room, moved, by }, seat)| Event::Seat {
-                    room,
-                    seat,
-                    moved,
-                    by,
-                }));
+            return Ok(place.zip(seat).map(|(place, seat): (Place, _)| Event::Seat {
+                room: place.room,
+                disconnected: place.disconnected && seat == Seat::Out,
+                by_admin: place.by_admin,
+                seat,
+                moved: place.moved,
+                by: place.by,
+            }));
         }
         "room.updated" => return Ok(json(data).map(|of: Of<MyRoom>| Event::MyRoom(of.room))),
-        "room.gone" => return Ok(json(data).map(|w: Who| Event::RoomGone(w.code))),
+        "room.gone" => {
+            #[derive(Deserialize)]
+            struct Gone {
+                code: Code,
+                #[serde(default)]
+                banned: Option<Banned>,
+            }
+            return Ok(json(data).map(|gone: Gone| Event::RoomGone {
+                code: gone.code,
+                banned: gone.banned,
+            }));
+        }
+        "time-out.updated" => {
+            #[derive(Deserialize)]
+            struct Mine {
+                room: Code,
+                until: Option<Timestamp>,
+                #[serde(default)]
+                reason: Option<String>,
+            }
+            return Ok(json(data).map(|mine: Mine| Event::TimeOut {
+                room: mine.room,
+                time_out: mine.until.map(|until| TimeOut {
+                    until,
+                    reason: mine.reason,
+                }),
+            }));
+        }
         "members.changed" => return Ok(Some(Event::Members)),
         "earlier.changed" => return Ok(Some(Event::Earlier)),
         "profile.changed" => return Ok(Some(Event::Profile)),
@@ -327,6 +390,80 @@ mod tests {
         assert_eq!(room.streams[0].settings.quality, "1080p");
         assert_eq!(room.name_of("ANA"), Some("Ana"));
         assert_eq!(room.watching[0].sharer_code, "BIA");
+    }
+
+    #[test]
+    fn whats_done_to_me_is_told_once() {
+        let mut now = picture(&before());
+        (now.wants, now.me.as_mut().unwrap().admin) = (Some("SOFA".into()), false);
+        let role = |role: &str| {
+            let mut room = mine("SOFA", 2, true);
+            room["role"] = role.into();
+            json!({ "room": room })
+        };
+        let until = "2027-01-02T12:00:00Z";
+        let now = told(now, "room.updated", &role("MODERATOR"));
+        let now = told(now, "room.updated", &role("MODERATOR"));
+        let now = told(
+            now,
+            "time-out.updated",
+            &json!({ "room": "SOFA", "until": until, "reason": "Loud" }),
+        );
+        assert_eq!(now.timed_out().unwrap().reason.as_deref(), Some("Loud"));
+        let now = told(
+            now,
+            "time-out.updated",
+            &json!({ "room": "SOFA", "until": null, "reason": null }),
+        );
+        assert_eq!(now.timed_out(), None);
+        // A seat isn't lost by whoever puts me out of another room, or is given.
+        let now = told(
+            now,
+            "seat.updated",
+            &json!({ "room": "GAMES", "status": "out", "disconnected": true }),
+        );
+        let now = told(
+            now,
+            "seat.updated",
+            &json!({ "room": "SOFA", "status": "out", "disconnected": true, "byAdmin": true }),
+        );
+        let now = told(
+            now,
+            "room.gone",
+            &json!({ "code": "GAMES", "banned": { "reason": null } }),
+        );
+        let now = told(now, "room.gone", &json!({ "code": "SOFA" }));
+        let told: Vec<_> = now.told.into_iter().map(|(_, tell)| tell).collect();
+        let (sofa, games) = ("SOFA".to_owned(), "GAMES".to_owned());
+        assert_eq!(
+            told,
+            [
+                Tell::Role {
+                    room: sofa.clone(),
+                    name: sofa.clone(),
+                    was: Role::Owner,
+                    now: Role::Moderator,
+                },
+                Tell::TimedOut {
+                    room: sofa.clone(),
+                    until: until.parse().unwrap(),
+                },
+                Tell::Disconnected {
+                    room: sofa.clone(),
+                    by_admin: true,
+                },
+                Tell::Banned {
+                    room: games.clone(),
+                    name: games,
+                    picture: None,
+                    why: Banned::default(),
+                },
+                Tell::Gone {
+                    room: sofa.clone(),
+                    name: sofa,
+                },
+            ]
+        );
     }
 
     #[test]

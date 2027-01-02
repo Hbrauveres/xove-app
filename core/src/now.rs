@@ -1,11 +1,13 @@
 //! Everything the app knows right now, in one place.
 use crate::{
     event::{Event, Tell},
+    moderation::TimeOut,
     press::Stay,
     room::{Change, Code, Kind, Room, if_known},
-    rooms::MyRoom,
+    rooms::{MyRoom, Role},
     stills::Wanted,
 };
+use jiff::Timestamp;
 use serde::{Deserialize, Serialize};
 use std::collections::HashMap;
 use tokio::time::Instant;
@@ -265,11 +267,15 @@ impl Now {
                 let before = std::mem::replace(&mut self.rooms, whole.rooms.unwrap_or_default());
                 // Gone while nothing was heard. Someone else's rooms were never here: a sign out forgets them.
                 for room in before.into_iter().filter(|_| still) {
-                    if self.rooms.iter().all(|mine| mine.code != room.code) {
-                        self.tell(Tell::Gone {
+                    match self.rooms.iter().find(|mine| mine.code == room.code) {
+                        Some(mine) => {
+                            let now = mine.role;
+                            self.tell_role(room, now);
+                        }
+                        None => self.tell(Tell::Gone {
                             room: room.code,
                             name: room.name,
-                        });
+                        }),
                     }
                 }
                 self.members_news += 1;
@@ -281,7 +287,30 @@ impl Now {
                     self.room = inside.view;
                 }
             }
-            Event::Seat { room, seat, .. } => self.stand(&room, seat),
+            Event::Seat {
+                room,
+                seat,
+                disconnected,
+                by_admin,
+                ..
+            } => {
+                // Another Xovê of mine was in it: that one says so.
+                if disconnected && self.at.as_ref() == Some(&room) && self.wants.as_ref() == Some(&room) {
+                    self.tell(Tell::Disconnected {
+                        room: room.clone(),
+                        by_admin,
+                    });
+                }
+                self.stand(&room, seat);
+            }
+            Event::TimeOut { room, time_out } => {
+                if let Some(mine) = self.rooms.iter_mut().find(|mine| mine.code == room) {
+                    mine.time_out.clone_from(&time_out);
+                    if let Some(TimeOut { until, .. }) = time_out {
+                        self.tell(Tell::TimedOut { room, until });
+                    }
+                }
+            }
             // The chat keeps it: nothing else shows it.
             Event::Chat(_) => {}
             Event::StillWanted(wanted) => {
@@ -291,7 +320,11 @@ impl Now {
                 }
             }
             Event::MyRoom(room) => match self.rooms.iter_mut().find(|mine| mine.code == room.code) {
-                Some(mine) => *mine = room,
+                Some(mine) => {
+                    let now = room.role;
+                    let before = std::mem::replace(mine, room);
+                    self.tell_role(before, now);
+                }
                 None => self.rooms.push(room),
             },
             Event::RoomNow {
@@ -314,13 +347,19 @@ impl Now {
             Event::Earlier => self.earlier_news += 1,
             Event::Profile => self.profile_news += 1,
             Event::Tell(what) => self.tell(what),
-            Event::RoomGone(code) => {
+            Event::RoomGone { code, banned } => {
                 self.earlier_news += 1;
                 if let Some(at) = self.rooms.iter().position(|mine| mine.code == code) {
-                    let name = self.rooms.remove(at).name;
-                    self.tell(Tell::Gone {
-                        room: code.clone(),
-                        name,
+                    let MyRoom { name, picture, .. } = self.rooms.remove(at);
+                    let room = code.clone();
+                    self.tell(match banned {
+                        Some(why) => Tell::Banned {
+                            room,
+                            name,
+                            picture,
+                            why,
+                        },
+                        None => Tell::Gone { room, name },
                     });
                 }
                 self.stand(&code, Seat::Out);
@@ -357,6 +396,17 @@ impl Now {
         self
     }
 
+    fn tell_role(&mut self, before: MyRoom, now: Role) {
+        if before.role != now {
+            self.tell(Tell::Role {
+                room: before.code,
+                name: before.name,
+                was: before.role,
+                now,
+            });
+        }
+    }
+
     /// Said once, by whoever reads it.
     fn tell(&mut self, what: Tell) {
         let number = self.told.last().map_or(1, |(number, _)| number + 1);
@@ -389,6 +439,26 @@ impl Now {
             .as_ref()
             .filter(|room| self.at.as_ref() == Some(room) && self.seat == Seat::In)
             .filter(|room| self.leaving.as_ref() != Some(room))
+    }
+
+    /// I'm in the room I chose here, and can only see and hear.
+    pub fn timed_out(&self) -> Option<&TimeOut> {
+        let here = self.seated_in()?;
+        let mine = self.rooms.iter().find(|room| room.code == *here);
+        mine.and_then(|room| room.time_out.as_ref())
+    }
+
+    /// When the first of my time-outs ends.
+    pub(crate) fn next_end(&self) -> Option<Timestamp> {
+        let all = self.rooms.iter().filter_map(|room| room.time_out.as_ref());
+        all.map(|time_out| time_out.until).min()
+    }
+
+    /// The ones that are over by then. The API says nothing when one runs out.
+    pub(crate) fn end_time_outs(&mut self, by: Timestamp) {
+        for room in &mut self.rooms {
+            room.time_out = room.time_out.take().filter(|time_out| time_out.until > by);
+        }
     }
 
     /// To be called after any change to who I am or where.

@@ -138,17 +138,24 @@ fn a_room_says_what_its_marks_mean_and_opens() {
 }
 
 #[test]
+fn only_an_admin_has_the_way_to_every_room() {
+    let open = Open::with(vec![room("Games")]);
+    open.click(&open.piece("Administration"));
+    assert_eq!(*open.did.borrow(), ["administration"]);
+    open.window.set_admin(false);
+    open.settle();
+    assert!(!open.there("Administration"));
+}
+
+#[test]
 fn what_doesnt_exist_yet_says_so_and_does_nothing() {
     let open = Open::with(vec![room("Games")]);
-    for name in ["Notifications", "Buy me a coffee", "Admin"] {
+    for name in ["Notifications", "Buy me a coffee"] {
         let piece = open.piece(name);
         assert_eq!(piece.accessible_description().unwrap(), "Soon", "{name}");
         open.click(&piece);
     }
     assert!(open.did.borrow().is_empty());
-    open.window.set_admin(false);
-    open.settle();
-    assert!(!open.there("Admin"));
     for row in ["Create a room", "Enter a room code"] {
         open.click(&open.piece("Add a room"));
         open.click(&open.piece(row));

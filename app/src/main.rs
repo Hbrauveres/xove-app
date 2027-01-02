@@ -1,5 +1,6 @@
 //! Xovê for Windows. For now, its window says what the app knows, in plain text.
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
+mod admin;
 mod asks;
 mod awake;
 mod banner;
@@ -43,6 +44,7 @@ mod link;
 mod log;
 #[cfg(test)]
 mod made_up;
+mod moderate;
 mod one;
 mod opening;
 mod over;
@@ -300,6 +302,36 @@ fn copies_the_crash(window: &AppWindow, folder: Option<&Path>, crash: crash::Cra
     });
 }
 
+/// "Crash logs" in Settings, once Xovê crashed on this PC. A crash ends it, so there's no new one while it's open.
+fn has_crash_logs(window: &AppWindow, folder: Option<&Path>, opens: impl Fn(&Path) + 'static) {
+    let Some((folder, crashed)) =
+        folder.and_then(|folder| Some((folder.to_owned(), crash::last_was(folder)?)))
+    else {
+        return;
+    };
+    let page = ThisComputer::get(window);
+    page.set_crashed(crashed.into());
+    let (here, from) = (window.as_weak(), folder.clone());
+    page.on_asks_for_crash_log(move || {
+        let (here, folder) = (here.clone(), from.clone());
+        std::thread::spawn(move || {
+            let words = crash::copied(&folder);
+            let _ = here.upgrade_in_event_loop(move |window| {
+                let page = ThisComputer::get(&window);
+                match words {
+                    Some(words) => page.set_crash_log(Copies {
+                        turn: page.get_crash_log().turn.wrapping_add(1),
+                        words: words.into(),
+                    }),
+                    // Someone took the file away.
+                    None => page.set_crashed("".into()),
+                }
+            });
+        });
+    });
+    page.on_open_log_folder(move || opens(&folder));
+}
+
 /// The window, until it's closed. From then on, opening Xovê opens a new one.
 fn show(
     window: &AppWindow,
@@ -335,6 +367,7 @@ fn app(
     let window = AppWindow::new()?;
     let asks = core.clone();
     window.on_try_now(move || asks.try_now());
+    has_crash_logs(&window, folder.as_deref(), browser::open_folder);
 
     let work = tokio::runtime::Runtime::new()?;
     work.spawn(following);
@@ -391,7 +424,9 @@ fn app(
     asks::connect(&window, work.handle(), &api, &core, &toasts);
     earlier::connect(&window, work.handle(), &api, &core);
     invites::connect(&window, work.handle(), &api, &core, &toasts);
+    admin::connect(&window, work.handle(), &api, &core, &toasts);
     gate::connect(&window, work.handle(), &api, &core, &toasts);
+    moderate::connect(&window, work.handle(), &api, &core, &toasts);
     let (lend, joined) = tokio::sync::watch::channel(None);
     let video = sharing::Video {
         joined,

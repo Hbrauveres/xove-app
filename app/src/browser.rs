@@ -1,5 +1,5 @@
-//! Opening the person's own browser, and one page of Windows' settings.
-use std::{io, ptr::null, ptr::null_mut, thread};
+//! Opening the person's own browser, one page of Windows' settings, and the folder with Xovê's log.
+use std::{ffi::OsStr, io, os::windows::ffi::OsStrExt, path::Path, ptr::null, ptr::null_mut, thread};
 use windows_sys::Win32::{
     System::Com::{COINIT_APARTMENTTHREADED, COINIT_DISABLE_OLE1DDE, CoInitializeEx, CoUninitialize},
     UI::{Shell::ShellExecuteW, WindowsAndMessaging::SW_SHOWNORMAL},
@@ -12,18 +12,27 @@ pub fn open(address: &Url, failed: impl FnOnce(io::Error) + Send + 'static) {
     if !matches!(address.scheme(), "http" | "https") {
         return failed(io::ErrorKind::InvalidInput.into());
     }
-    opens(address.as_str(), failed);
+    opens(address.as_str().as_ref(), failed);
 }
 
 /// Windows' own page where its notifications are turned on and off.
 pub fn open_notification_settings() {
-    opens("ms-settings:notifications", |error| {
+    opens("ms-settings:notifications".as_ref(), |error| {
         eprintln!("Windows' settings didn't open: {error}");
     });
 }
 
-fn opens(address: &str, failed: impl FnOnce(io::Error) + Send + 'static) {
-    let address: Vec<u16> = address.encode_utf16().chain([0]).collect();
+/// A folder in Windows' own Explorer. What isn't a folder isn't opened: it could be a program.
+pub fn open_folder(folder: &Path) {
+    if folder.is_dir() {
+        opens(folder.as_os_str(), |error| {
+            eprintln!("The folder didn't open: {error}")
+        });
+    }
+}
+
+fn opens(address: &OsStr, failed: impl FnOnce(io::Error) + Send + 'static) {
+    let address: Vec<u16> = address.encode_wide().chain([0]).collect();
     // Starting a browser can take Windows a moment, and the window goes on meanwhile.
     thread::spawn(move || {
         // SAFETY: texts that end in 0, alive during the call. This thread asks for what the call needs, and gives it back.

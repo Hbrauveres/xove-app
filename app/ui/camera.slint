@@ -22,7 +22,7 @@ export global MyCamera {
     // What each of its buttons says and does.
     out property <bool> live: self.stand == SharingStand.live;
     out property <bool> starting: self.stand == SharingStand.starting;
-    out property <bool> off: self.starting || (!Sharing.can && !self.live);
+    out property <bool> off: self.starting || (Sharing.why-not != "" && !self.live);
     // Why it can't be pressed.
     out property <string> why: self.starting ? @tr("Starting") : Sharing.why-not;
     out property <string> name: self.live ? @tr("Turn off camera") : @tr("Turn on camera");
