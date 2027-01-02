@@ -1,13 +1,16 @@
-//! The calls of the first login: asking to join, and my own profile.
+//! What people say of themselves, mine and the others', and the calls of the first login. Saving all of mine at once is in
+//! `whole_profile.rs`.
 use crate::{
-    api::{Api, PATIENCE, PHOTO, Problem, answered, read},
+    api::{Api, PATIENCE, PHOTO, Problem, answered, found, read},
     crop::{Crop, Shape},
     live::Server,
     networks::Account,
     now::{Banner, Colours},
-    room::known,
+    room::{Code, if_known, known},
+    rooms::Role,
 };
 use bytes::Bytes;
+use jiff::{Timestamp, civil::Date};
 use reqwest::{
     Method, Response,
     multipart::{Form, Part},
@@ -30,6 +33,35 @@ pub struct Profile {
     pub accounts: Vec<Account>,
     /// The address of their picture.
     pub picture: Option<String>,
+    /// The day their account was made.
+    #[serde(default, deserialize_with = "if_known")]
+    pub joined: Option<Date>,
+    /// One of Xovê's admins. An older API doesn't say it.
+    #[serde(default)]
+    pub admin: bool,
+}
+
+impl Profile {
+    /// "12 October 2026".
+    pub fn joined_on(&self) -> Option<String> {
+        const MONTHS: [&str; 12] = [
+            "January",
+            "February",
+            "March",
+            "April",
+            "May",
+            "June",
+            "July",
+            "August",
+            "September",
+            "October",
+            "November",
+            "December",
+        ];
+        let day = self.joined?;
+        let month = MONTHS[usize::from(day.month().unsigned_abs()) - 1];
+        Some(format!("{} {month} {}", day.day(), day.year()))
+    }
 }
 
 /// Someone's profile, as the other members see it.
@@ -40,6 +72,25 @@ pub struct Person {
     /// The names they had, the newest first. Not the ones they hid.
     #[serde(default, rename = "previousNames")]
     pub previous: Vec<String>,
+}
+
+/// My own, with how many new names I can still have for now.
+#[derive(Clone, Debug, Default, PartialEq, Deserialize)]
+pub struct MyOwn {
+    #[serde(rename = "profile")]
+    pub person: Person,
+    #[serde(default, rename = "nextNameChangeAt", deserialize_with = "if_known")]
+    pub next_name: Option<Timestamp>,
+}
+
+/// A room we're both in, and what they are in it.
+#[derive(Clone, Debug, PartialEq, Eq, Deserialize)]
+pub struct SharedRoom {
+    pub code: Code,
+    pub name: String,
+    pub picture: Option<String>,
+    #[serde(default)]
+    pub role: Role,
 }
 
 /// A picture they used before, or use now.
@@ -158,6 +209,38 @@ impl Api {
         read(answered(call.send().await).await?).await
     }
 
+    /// The same, or None when nobody has this code any more.
+    pub async fn find_person(&self, code: &str) -> Result<Option<Person>, Problem> {
+        let call = self.request(Method::GET, &format!("/api/people/{code}"))?;
+        match found(call.timeout(PATIENCE).send().await).await? {
+            Some(answer) => read(answer).await.map(Some),
+            None => Ok(None),
+        }
+    }
+
+    /// Mine, with the names I had.
+    pub async fn my_own(&self) -> Result<MyOwn, Problem> {
+        let call = self.request(Method::GET, "/api/me/profile")?.timeout(PATIENCE);
+        read(answered(call.send().await).await?).await
+    }
+
+    /// The rooms we're both in. None from an API that doesn't know this yet, or for a code nobody has.
+    pub async fn shared_rooms(&self, code: &str) -> Result<Option<Vec<SharedRoom>>, Problem> {
+        let call = self.request(Method::GET, &format!("/api/people/{code}/rooms"))?;
+        match found(call.timeout(PATIENCE).send().await).await? {
+            Some(answer) => read(answer).await.map(Some),
+            None => Ok(None),
+        }
+    }
+
+    /// Takes one of my previous names away, for good.
+    pub async fn hide_name(&self, name: &str) -> Result<MyOwn, Problem> {
+        let body = json!({ "name": name });
+        let path = "/api/me/previous-names/hide";
+        let call = self.change(Method::POST, path, |call| call.json(&body));
+        read(call.await?).await
+    }
+
     /// Saves my name, my About and my accounts. Another name than the one it has counts as a rename.
     pub async fn save_profile(&self, name: &str, about: &str, accounts: &[Account]) -> Result<(), Problem> {
         let body = json!({ "name": name, "about": about, "accounts": accounts });
@@ -239,13 +322,7 @@ impl Api {
         kind: FileKind,
         crop: Crop,
     ) -> Result<Response, Problem> {
-        let (name, mime) = match kind {
-            FileKind::Png => ("picture.png", "image/png"),
-            FileKind::Jpeg => ("picture.jpg", "image/jpeg"),
-        };
-        // Never the file's own name: it can say more than the person means to.
-        let part = Part::stream(file).file_name(name).mime_str(mime);
-        let part = part.map_err(|_| Problem::NotReached)?;
+        let part = file_part(file, kind)?;
         let sides = [("x", crop.x), ("y", crop.y), ("w", crop.w), ("h", crop.h)];
         let form = sides
             .into_iter()
@@ -273,6 +350,16 @@ impl Api {
         let call = self.change(Method::PUT, "/api/me/banner-look", |call| call.json(look));
         read(call.await?).await.map(profile)
     }
+}
+
+pub(crate) fn file_part(file: Bytes, kind: FileKind) -> Result<Part, Problem> {
+    let (name, mime) = match kind {
+        FileKind::Png => ("picture.png", "image/png"),
+        FileKind::Jpeg => ("picture.jpg", "image/jpeg"),
+    };
+    // Never the file's own name: it can say more than the person means to.
+    let part = Part::stream(file).file_name(name).mime_str(mime);
+    part.map_err(|_| Problem::NotReached)
 }
 
 fn profile(mine: Mine) -> Profile {
@@ -320,6 +407,48 @@ mod tests {
         assert!(person.profile.banner.pixels && person.profile.banner.colours.is_some());
         assert!(api.person("GONE").await.is_err());
         assert!(asked.await.unwrap()[0].starts_with("get /api/people/le0x9t4m "));
+    }
+
+    #[tokio::test]
+    async fn a_page_reads_the_day_they_joined_and_the_rooms_we_share() {
+        let rooms = r#"[{"code":"SOFA","name":"Sofá","picture":null,"role":"OWNER"},{"code":"GAMES","name":"Games",
+            "picture":"/api/rooms/GAMES/picture?v=2","role":"SOMETHING NEW"}]"#;
+        let (api, asked) = api(vec![
+            (
+                "200 OK",
+                r#"{"name":"Leo","about":null,"picture":null,"joined":"2026-10-02","admin":true}"#,
+            ),
+            (
+                "200 OK",
+                r#"{"name":"Leo","about":null,"picture":null,"joined":"soon"}"#,
+            ),
+            ("404 Not Found", ""),
+            ("200 OK", rooms),
+            ("404 Not Found", ""),
+            ("200 OK", MINE),
+        ])
+        .await;
+        let leo = api.find_person("LEO").await.unwrap().unwrap().profile;
+        assert_eq!(
+            (leo.joined_on().as_deref(), leo.admin),
+            (Some("2 October 2026"), true)
+        );
+        let leo = api.find_person("LEO").await.unwrap().unwrap().profile;
+        assert_eq!((leo.joined_on(), leo.admin), (None, false));
+        assert_eq!(api.find_person("LEO").await, Ok(None));
+        let shared = api.shared_rooms("LEO").await.unwrap().unwrap();
+        assert_eq!(
+            shared.iter().map(|room| room.role).collect::<Vec<_>>(),
+            [Role::Owner, Role::Member]
+        );
+        assert_eq!(api.shared_rooms("LEO").await, Ok(None));
+        api.hide_name("Ana B").await.unwrap();
+        let asked = asked.await.unwrap();
+        assert!(asked[3].starts_with("get /api/people/leo/rooms "));
+        assert!(
+            asked[5].starts_with("post /api/me/previous-names/hide ")
+                && asked[5].contains(r#"{"name":"ana b"}"#)
+        );
     }
 
     #[tokio::test]

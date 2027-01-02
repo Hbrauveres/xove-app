@@ -160,6 +160,8 @@ pub struct Now {
     pub members_news: u32,
     /// The same, when someone's profile may have changed.
     pub profile_news: u32,
+    /// The same, when what's written on someone's profile may have changed.
+    pub comments_news: u32,
     /// The same, when what happened earlier in my rooms may have changed.
     pub earlier_news: u32,
     /// The last things said to me once, each with its number: whoever says them remembers the last one it said.
@@ -270,6 +272,7 @@ impl Now {
                 }
                 self.members_news += 1;
                 self.profile_news += 1;
+                self.comments_news += 1;
                 self.earlier_news += 1;
                 self.go_out();
                 if let Some(inside) = whole.inside {
@@ -303,6 +306,7 @@ impl Now {
             }
             Event::Earlier => self.earlier_news += 1,
             Event::Profile => self.profile_news += 1,
+            Event::Comments => self.comments_news += 1,
             Event::Tell(what) => self.tell(what),
             Event::RoomGone(code) => {
                 self.earlier_news += 1;

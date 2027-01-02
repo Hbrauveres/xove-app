@@ -44,6 +44,8 @@ pub enum Event {
     Earlier,
     /// What someone says of themselves changed.
     Profile,
+    /// What's written on someone's profile changed.
+    Comments,
     /// Something to say to me once.
     Tell(Tell),
     Access(Access),
@@ -183,6 +185,7 @@ pub fn read(name: &str, data: &str) -> Result<Option<Event>, Unreadable> {
         "members.changed" => return Ok(Some(Event::Members)),
         "earlier.changed" => return Ok(Some(Event::Earlier)),
         "profile.changed" => return Ok(Some(Event::Profile)),
+        "comments.changed" => return Ok(Some(Event::Comments)),
         "room.now" => {
             return Ok(json(data).map(|o: Outside| Event::RoomNow {
                 code: o.code,
@@ -502,6 +505,7 @@ mod tests {
             let told = |now: Now| Now {
                 members_news: picture(&before()).members_news,
                 profile_news: picture(&before()).profile_news,
+                comments_news: picture(&before()).comments_news,
                 earlier_news: picture(&before()).earlier_news,
                 // What's said once is no part of the picture.
                 told: Vec::new(),
@@ -574,6 +578,18 @@ mod tests {
             panic!("no picture");
         };
         assert_ne!(changed.clone().after(whole).profile_news, changed.profile_news);
+    }
+
+    #[test]
+    fn comments_are_worth_reading_again_after_a_change_and_after_a_cut() {
+        let was = picture(&before());
+        let changed = told(was.clone(), "comments.changed", &json!({ "code": "BIA" }));
+        assert_ne!(changed.comments_news, was.comments_news);
+        assert_eq!(changed.profile_news, was.profile_news);
+        let Ok(Some(whole)) = read("snapshot", &before().to_string()) else {
+            panic!("no picture");
+        };
+        assert_ne!(changed.clone().after(whole).comments_news, changed.comments_news);
     }
 
     #[test]

@@ -423,6 +423,14 @@ pub(crate) async fn answered(answer: reqwest::Result<Response>) -> Result<Respon
     }
 }
 
+/// The same, or None when there's no such thing.
+pub(crate) async fn found(answer: reqwest::Result<Response>) -> Result<Option<Response>, Problem> {
+    if answer.as_ref().is_ok_and(|answer| is_unknown(answer.status())) {
+        return Ok(None);
+    }
+    answered(answer).await.map(Some)
+}
+
 /// `Retry-After`, in seconds: the API never says it as a date.
 fn how_long(answer: &Response) -> Option<Duration> {
     let said = answer.headers().get("Retry-After")?.to_str().ok()?;
