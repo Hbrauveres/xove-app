@@ -5,7 +5,7 @@ use crate::{
     person::{initials, tag},
     pictures::Pictures,
     room::Inside,
-    rows::{and_who_leaves, arrange_by, made_here},
+    rows::{and_who_leaves, arrange, arrange_by, made_here},
     trail::Trail,
     watch::Back,
 };
@@ -20,10 +20,10 @@ use xove_core::{
     live::Core,
     now::{Link, Now, Opening},
     room::{Kind, Room},
-    rooms::{Action, MyRoom, Role, in_order},
+    rooms::{Action, Face, MyRoom, Role, Share, in_order},
     status,
 };
-use xove_design::{MOVED, Picture, Seen, Turns, WENT_LIVE};
+use xove_design::{FACES, MOVED, Picture, Seen, Turns, WENT_LIVE};
 
 /// Fills the bar and Home, and goes where they're pressed.
 pub fn connect(window: &AppWindow, work: &Handle, api: &Api, core: &Core, inside: &Inside) {
@@ -225,7 +225,7 @@ impl Stage {
         at_once: bool,
     ) -> Vec<RailRoom> {
         let seen = rows.iter().map(|row| {
-            let streams = row.streams.iter().map(|one| format!("{} {}", one.of, one.camera));
+            let streams = row.streams.iter().map(|one| one.of.to_string());
             let seen = Seen {
                 live: row.live,
                 streams: streams.collect(),
@@ -293,15 +293,19 @@ impl Stage {
     }
 }
 
-/// The pictures there are of my rooms, of me, and of the people in the room I'm in.
+/// The pictures there are of my rooms, of me, of the people in the room I'm in, and of those Home shows in the others.
 fn shown(now: &Now) -> impl Iterator<Item = &String> {
+    let outside = now.rooms.iter().flat_map(|room| {
+        let live = room.streams.iter().filter_map(|share| face_of(room, share));
+        room.here.iter().take(FACES).chain(live).map(|face| &face.picture)
+    });
     let there = now.room.iter().flat_map(|room| {
         let live = room.streams.iter().map(|stream| &stream.picture);
         room.here.iter().map(|person| &person.picture).chain(live)
     });
     let mine = now.me.iter().map(|me| &me.picture);
     let rooms = now.rooms.iter().map(|room| &room.picture);
-    rooms.chain(mine).chain(there).flatten()
+    rooms.chain(mine).chain(there).chain(outside).flatten()
 }
 
 async fn follow(
@@ -520,7 +524,8 @@ fn show_with(
         .into_iter()
         .map(|room| row(room, now, pictures))
         .collect();
-    let rows = staged(rows);
+    let mut rows = staged(rows);
+    keep_lists(model, &mut rows, Scene::get(window).get_still());
     show_bar(window, rows.clone());
     arrange_by(model, moved(model, rows), |room| &room.code, same);
     place_on_home(window, model);
@@ -637,9 +642,12 @@ fn show_place(window: &AppWindow, now: &Now) {
 }
 
 fn row(room: &MyRoom, now: &Now, pictures: &Pictures) -> RailRoom {
-    // The API says who's in the room I'm in, and only how many are in the others.
+    // What goes on in the room I'm in is known better, and sooner, from inside it.
     let inside = now.room.as_ref().filter(|_| now.mine() == Some(&room.code));
-    let (faces, streams) = inside.map_or_else(Default::default, |inside| there(inside, now, pictures));
+    let (faces, streams) = inside.map_or_else(
+        || outside(room, now, pictures),
+        |inside| there(inside, now, pictures),
+    );
     RailRoom {
         code: room.code.as_str().into(),
         name: room.name.as_str().into(),
@@ -653,32 +661,100 @@ fn row(room: &MyRoom, now: &Now, pictures: &Pictures) -> RailRoom {
         asks: room.asks as i32,
         faces: ModelRc::new(VecModel::from(faces)),
         streams: ModelRc::new(VecModel::from(streams)),
-        // Rooms have no description yet.
-        about: "".into(),
+        about: room.description.as_deref().unwrap_or_default().into(),
         moved: 0,
         leaves: false,
     }
 }
 
-/// Who's in a room, me first, and who's live in it.
-fn there(room: &Room, now: &Now, pictures: &Pictures) -> (Vec<RoomFace>, Vec<RoomStream>) {
-    let me = now.me.as_ref().map(|me| &me.code);
-    let (mine, others): (Vec<_>, Vec<_>) = room.here.iter().partition(|person| Some(&person.code) == me);
-    let faces = mine.into_iter().chain(others).map(|person| RoomFace {
-        name: person.name.as_str().into(),
-        initials: initials(&person.name).into(),
-        picture: pictures.get(person.picture.as_ref()),
-    });
-    let streams = room.streams.iter().map(|stream| RoomStream {
-        of: stream.code.as_str().into(),
-        name: stream.name.as_str().into(),
-        camera: stream.kind == Kind::Camera,
-        // Nobody sends stills yet.
+/// Someone in a room, and something live in it, from wherever they're known.
+type Who<'a> = (&'a str, &'a str, Option<&'a String>);
+
+fn face((code, name, picture): Who, pictures: &Pictures) -> RoomFace {
+    RoomFace {
+        code: code.into(),
+        name: name.into(),
+        initials: initials(name).into(),
+        picture: pictures.get(picture),
+        leaves: false,
+    }
+}
+
+fn stream((code, name, picture): Who, kind: Kind, pictures: &Pictures) -> RoomStream {
+    let camera = kind == Kind::Camera;
+    RoomStream {
+        of: format!("{code} {}", if camera { "camera" } else { "screen" }).into(),
+        name: name.into(),
+        camera,
+        // Nobody sends stills yet (#456).
         still: Image::default(),
-        initials: initials(&stream.name).into(),
-        picture: pictures.get(stream.picture.as_ref()),
+        initials: initials(name).into(),
+        picture: pictures.get(picture),
+    }
+}
+
+/// The faces a card shows, me first.
+fn me_first<'a>(here: impl Iterator<Item = Who<'a>>, now: &Now, pictures: &Pictures) -> Vec<RoomFace> {
+    let me = now.me.as_ref().map(|me| me.code.as_str());
+    let (mine, others): (Vec<_>, Vec<_>) = here.partition(|(code, ..)| Some(*code) == me);
+    let all = mine.into_iter().chain(others).take(FACES);
+    all.map(|who| face(who, pictures)).collect()
+}
+
+/// Who's in the room I'm in, and who's live in it.
+fn there(room: &Room, now: &Now, pictures: &Pictures) -> (Vec<RoomFace>, Vec<RoomStream>) {
+    let here = room
+        .here
+        .iter()
+        .map(|one| (&*one.code, &*one.name, one.picture.as_ref()));
+    let streams = room.streams.iter().map(|one| {
+        let who = (&*one.code, &*one.name, one.picture.as_ref());
+        stream(who, one.kind, pictures)
     });
-    (faces.collect(), streams.collect())
+    (me_first(here, now, pictures), streams.collect())
+}
+
+/// The same of a room I'm not in. An API that doesn't say it leaves both empty, and the card says only how many.
+fn outside(room: &MyRoom, now: &Now, pictures: &Pictures) -> (Vec<RoomFace>, Vec<RoomStream>) {
+    let here = room
+        .here
+        .iter()
+        .map(|one| (&*one.code, &*one.name, one.picture.as_ref()));
+    let streams = room.streams.iter().filter_map(|share| {
+        let one = face_of(room, share)?;
+        Some(stream(
+            (&one.code, &one.name, one.picture.as_ref()),
+            share.kind,
+            pictures,
+        ))
+    });
+    (me_first(here, now, pictures), streams.collect())
+}
+
+/// Whose stream it is.
+fn face_of<'a>(room: &'a MyRoom, share: &Share) -> Option<&'a Face> {
+    room.here.iter().find(|face| face.code == share.code)
+}
+
+/// A room's faces and streams stay in the lists its card already has, changed only where they're different: a new list
+/// would make them all again, and nothing in them could move.
+fn keep_lists(old: &VecModel<RailRoom>, rows: &mut [RailRoom], still: bool) {
+    for row in rows {
+        let Some(was) = old.iter().find(|was| was.code == row.code) else {
+            continue;
+        };
+        if was.faces.as_any().is::<VecModel<RoomFace>>() {
+            let faces = and_who_leaves(&was.faces, row.faces.iter().collect(), still);
+            arrange(made_here(&was.faces), faces, |face| &face.code);
+            row.faces = was.faces;
+        }
+        if was.streams.as_any().is::<VecModel<RoomStream>>() && was.streams != row.streams {
+            arrange(made_here(&was.streams), row.streams.iter().collect(), |stream| {
+                &stream.of
+            });
+            row.streams = was.streams;
+        }
+    }
 }
 
 /// Whether two rows show the same: two lists with the same in them aren't equal to Slint.
@@ -712,11 +788,14 @@ pub mod tests {
             code: code.into(),
             name: code.into(),
             picture: None,
+            description: None,
             role: Role::Member,
             favorite: false,
             asking: false,
             people: 0,
             live: false,
+            here: vec![],
+            streams: vec![],
             version: 0,
             asks: 0,
             voice: Default::default(),
@@ -1040,6 +1119,106 @@ pub mod tests {
         now.rooms[1].people = 1;
         show(&window, &model, &now, &none);
         assert_eq!(window.get_home_plan().turn, turn + 1);
+    }
+
+    /// A room with these people in it, the first one with their screen live.
+    fn with_people(code: &str, people: &[&str]) -> MyRoom {
+        let face = |code: &&str| Face {
+            code: (*code).into(),
+            name: (*code).into(),
+            picture: Some(format!("/{code}")),
+        };
+        let share = |code: &&str| Share {
+            code: (*code).into(),
+            kind: Kind::Screen,
+        };
+        MyRoom {
+            description: Some("Anything, any night".into()),
+            people: people.len() as u32,
+            live: !people.is_empty(),
+            here: people.iter().map(face).collect(),
+            streams: people.iter().take(1).map(share).collect(),
+            ..room(code)
+        }
+    }
+
+    #[test]
+    fn home_shows_who_is_in_a_room_im_not_in_what_is_live_and_what_its_for() {
+        let window = window();
+        let model = Rc::new(VecModel::default());
+        window.set_rooms(ModelRc::from(model.clone()));
+        let mut now = Now {
+            rooms: vec![with_people("ONE", &["BIA", "LEO"]), room("TWO")],
+            ..Now::default()
+        };
+        // Of someone who isn't there, as never comes: no stream without a name.
+        now.rooms[0].streams.push(Share {
+            code: "GONE".into(),
+            kind: Kind::Camera,
+        });
+        let none = Pictures::default();
+        show(&window, &model, &now, &none);
+        let row = model.row_data(0).unwrap();
+        let names: Vec<_> = row.faces.iter().map(|face| face.name.to_string()).collect();
+        assert_eq!(names, ["BIA", "LEO"]);
+        let streams: Vec<_> = row.streams.iter().map(|one| (one.name, one.camera)).collect();
+        assert_eq!(streams, [("BIA".into(), false)]);
+        assert_eq!(row.about, "Anything, any night");
+        assert_eq!(model.row_data(1).unwrap().about, "");
+
+        // Who comes and what starts go into the same lists, so the others can make room for them.
+        now.rooms[0] = with_people("ONE", &["BIA", "LEO", "ANA"]);
+        let camera = Kind::Camera;
+        now.rooms[0].streams.push(Share {
+            code: "BIA".into(),
+            kind: camera,
+        });
+        show(&window, &model, &now, &none);
+        let after = model.row_data(0).unwrap();
+        assert!(
+            after.faces == row.faces && after.streams == row.streams,
+            "the same lists"
+        );
+        assert_eq!((row.faces.row_count(), row.streams.row_count()), (3, 2));
+    }
+
+    #[test]
+    fn only_the_faces_a_card_shows_are_read_and_whose_streams_they_are() {
+        let mut room = with_people("ONE", &["A", "B", "C", "D", "E", "F", "G"]);
+        room.streams[0].code = "G".into();
+        let now = Now {
+            rooms: vec![room],
+            ..Now::default()
+        };
+        assert_eq!(
+            shown(&now).collect::<Vec<_>>(),
+            ["/A", "/B", "/C", "/D", "/E", "/G"]
+        );
+    }
+
+    #[test]
+    fn who_goes_out_of_a_room_leaves_its_card_little_by_little() {
+        let window = window();
+        Scene::get(&window).set_still(false);
+        let model = Rc::new(VecModel::default());
+        window.set_rooms(ModelRc::from(model.clone()));
+        let mut now = Now {
+            rooms: vec![with_people("ONE", &["A", "B", "C", "D", "E", "F"])],
+            ..Now::default()
+        };
+        let none = Pictures::default();
+        show(&window, &model, &now, &none);
+        let faces = || -> Vec<(String, bool)> {
+            let faces = model.row_data(0).unwrap().faces;
+            faces.iter().map(|face| (face.code.into(), face.leaves)).collect()
+        };
+        assert_eq!(faces().len(), FACES);
+        now.rooms[0].here.remove(1);
+        show(&window, &model, &now, &none);
+        assert!(faces().contains(&("B".into(), true)));
+        mock_elapsed_time(Duration::from_millis(200));
+        let codes: Vec<_> = faces().into_iter().map(|(code, _)| code).collect();
+        assert_eq!(codes, ["A", "C", "D", "E", "F"], "and the next one is seen");
     }
 
     #[test]

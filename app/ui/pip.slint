@@ -1,6 +1,6 @@
 // Picture in picture: what I was watching, small, over the pages that aren't its room's. What it shows and where it is
 // come from outside, so any window can have one.
-import { App, Button, ButtonKind, Colours, HintAt, Icon, Icons, Keyboard, LongName, Motion, Press, Sizes, Type } from "@design";
+import { App, Colours, HintAt, Icon, Icons, Keyboard, LongName, Motion, Press, Sizes, Type } from "@design";
 import { Glass, RoundButton, Sound, Trouble } from "room/controls.slint";
 import { BigStream, Moving, RoomSizes, SmallStream, TileAt, Watching } from "room/watching.slint";
 import { StreamRow } from "room/row.slint";
@@ -256,7 +256,7 @@ export component PictureInPicture inherits Rectangle {
     private property <length> pulled-x;
     private property <length> pulled-y;
 
-    private property <bool> has-keyboard: press.has-focus || holds.has-focus || back.has-focus || close.has-focus || sound.has-focus || stop.has-focus || swap.has-focus || root.row-keyed;
+    private property <bool> has-keyboard: press.has-focus || holds.has-focus || back.has-focus || close.has-focus || sound.has-focus || swap.has-focus || root.row-keyed;
     private property <bool> on: Pip.on && !Pip.closes;
     // It's in its place, and not on its way there.
     out property <bool> shows: root.on && !Pip.travels;
@@ -277,21 +277,21 @@ export component PictureInPicture inherits Rectangle {
     }
     private property <bool> is-mine: Pip.mine;
     changed is-mine => {
-        if sound.has-focus || stop.has-focus {
+        if sound.has-focus {
             press.focus();
         }
     }
 
-    // What's at its foot already: how far from its left the sound or the way to stop goes, now and with the sound closed, and
+    // What's at its foot already: how far from its left the sound goes, now and with the sound closed, and
     // its other picture, with the camera or the screen.
     out property <length> left-now: !Pip.mine ? sound.x + sound.width : root.left-least;
-    out property <length> left-least: !Pip.mine ? sound.x + sound.height : Pip.stream.camera ? 0px : stop.x + stop.width;
+    out property <length> left-least: !Pip.mine ? sound.x + sound.height : 0px;
     out property <length> camera-from: corner-place.x;
     out property <length> camera-tall: corner-place.height;
     // On one line with my controls, which are taller.
     private property <length> foot-in: (root.has-mine ? RoomSizes.pip-in + (RoomSizes.over-box - RoomSizes.pip-tall) / 2 : RoomSizes.pip-in) * root.part;
 
-    private property <bool> near-now: root.mine-in-hand || over.has-hover || press.ringed || back.near || close.near || sound.near || sound.has-focus || stop.near || swap.near || corners.near || beside.has-hover || row.near || (root.keyed >= 0 && Keyboard.in-use);
+    private property <bool> near-now: root.mine-in-hand || over.has-hover || press.ringed || back.near || close.near || sound.near || sound.has-focus || swap.near || corners.near || beside.has-hover || row.near || (root.keyed >= 0 && Keyboard.in-use);
     // The keyboard leaves one before it's on the next, and finds only what shows: until then nothing goes.
     private property <bool> stays-near;
     changed near-now => {
@@ -540,19 +540,6 @@ export component PictureInPicture inherits Rectangle {
                 on: Pip.stream.sound;
                 volume: Pip.stream.volume;
             }
-            stop := Button {
-                visible: Pip.mine && !Pip.stream.camera;
-                x: RoomSizes.pip-in * root.part;
-                y: parent.height - self.height - root.foot-in;
-                width: self.preferred-width;
-                height: RoomSizes.pip-tall * root.part;
-                side: RoomSizes.pip-stop-side * root.part;
-                style: Type.sized(Type.pip-name, root.part);
-                kind: ButtonKind.bad;
-                text: @tr("Stop sharing");
-                opacity: root.shown;
-                clicked => { root.stops(); }
-            }
             Trouble {
                 x: (parent.width - self.width) / 2;
                 y: (parent.height - self.height) / 2;
@@ -708,6 +695,4 @@ export component PictureInPicture inherits Rectangle {
         foot-left := Pull { enabled: corners.can; across: -1; down: 1; x: -corners.out; y: parent.height - self.height + corners.out; taken => { corners.take(-1, 1); } pulled(x, y) => { corners.pull(x, y); } let-go(done) => { corners.let-go(done); } }
         foot-right := Pull { enabled: corners.can; across: 1; down: 1; x: parent.width - self.width + corners.out; y: parent.height - self.height + corners.out; taken => { corners.take(1, 1); } pulled(x, y) => { corners.pull(x, y); } let-go(done) => { corners.let-go(done); } }
     }
-    // I share this, and stop.
-    callback stops();
 }

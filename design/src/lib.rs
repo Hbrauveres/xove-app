@@ -12,7 +12,9 @@ mod typing;
 pub use ambilight::{Grid, Picture, ambilight};
 pub use banner::{Hsv, Kept, MOST, Palette, Random, Spot, colour, drawn, from_code, written};
 pub use beside::{fitted, glow_around, tone_of, tones_of};
-pub use home::{MOVED, Part, Plan, Seen, Spot as RoomSpot, Taken, Turns, WENT_LIVE, plan, without_colour};
+pub use home::{
+    FACES, MOVED, Part, Plan, Seen, Spot as RoomSpot, Taken, Turns, WENT_LIVE, plan, without_colour,
+};
 pub use scene::{
     Along, Arrivals, Arriving, Background, Drawn, Goes, LIGHT_REACH, Lights, Lit, Look, Mood, Nothing,
     PageDrawn, PageWanted, SeenStream, StreamPlace, Wanted, banner_across, banner_squares, grid_around,

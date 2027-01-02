@@ -88,6 +88,7 @@ use xove_core::{
     room::Code,
     sign_in,
     status::{self, Video},
+    version::{self, Standing},
 };
 
 slint::include_modules!();
@@ -292,6 +293,9 @@ fn app(
         eprintln!("Windows won't say when the PC sleeps: {error}");
     }
     work.spawn(show_now(core.now(), window.as_weak()));
+    let (standing, asking) = version::start(api.clone(), core.now());
+    work.spawn(asking);
+    work.spawn(show_version(standing));
     let shown = window.as_weak();
     let (desk, to_do, signing) = sign_in::start(api.clone(), core.clone(), mine.scheme.into());
     work.spawn(signing);
@@ -424,6 +428,19 @@ async fn show_now(mut news: tokio::sync::watch::Receiver<Now>, window: Weak<AppW
             w.set_email(email.into());
         });
         if news.changed().await.is_err() {
+            return;
+        }
+    }
+}
+
+/// Only in the terminal. What a person whose version is too old sees belongs in `opening::follow`, which decides what
+/// the window shows.
+async fn show_version(mut standing: tokio::sync::watch::Receiver<Standing>) {
+    let mut last = String::new();
+    loop {
+        let line = status::version_line(*standing.borrow_and_update());
+        log("Version", &line, &mut last);
+        if standing.changed().await.is_err() {
             return;
         }
     }

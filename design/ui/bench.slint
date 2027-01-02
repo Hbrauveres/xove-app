@@ -285,6 +285,7 @@ export component Roomed inherits Window {
     in property <[HomeAsk]> asks;
     in property <[HomeEvent]> earlier;
     out property <string> hint: rail.says.on ? rail.says.name : "";
+    out property <string> hinted: Hinting.on ? Hinting.name : "";
     preferred-width: 1280px;
     preferred-height: 720px;
     rail := Rail {

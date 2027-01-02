@@ -2,8 +2,8 @@
 use crate::{
     chat::News,
     now::{Access, Me, Seat},
-    room::{Change, Code, Kind, Room, known_if_any},
-    rooms::MyRoom,
+    room::{Change, Code, Kind, Room, known, known_if_any},
+    rooms::{Face, MyRoom, Share},
 };
 use serde::{Deserialize, de::DeserializeOwned};
 
@@ -33,6 +33,8 @@ pub enum Event {
         live: bool,
         /// It grows with anything that's seen from outside.
         version: u64,
+        here: Vec<Face>,
+        streams: Vec<Share>,
     },
     /// I'm no longer in this room, or there's no such room any more.
     RoomGone(Code),
@@ -118,6 +120,10 @@ pub fn read(name: &str, data: &str) -> Result<Option<Event>, Unreadable> {
         /// Missing from an older API.
         #[serde(default)]
         version: u64,
+        #[serde(default, deserialize_with = "known")]
+        here: Vec<Face>,
+        #[serde(default, deserialize_with = "known")]
+        streams: Vec<Share>,
     }
     #[derive(Deserialize)]
     struct Status {
@@ -180,6 +186,8 @@ pub fn read(name: &str, data: &str) -> Result<Option<Event>, Unreadable> {
                 people: o.people,
                 live: o.live,
                 version: o.version,
+                here: o.here,
+                streams: o.streams,
             }));
         }
         "room.asked" => {
@@ -255,6 +263,10 @@ mod tests {
     fn mine(code: &str, people: u32, live: bool) -> Value {
         json!({ "code": code, "name": code, "picture": null, "role": "OWNER", "favorite": false, "asking": true,
                 "people": people, "live": live })
+    }
+
+    fn face(code: &str) -> Value {
+        json!({ "code": code, "name": code, "picture": null })
     }
 
     fn stream(code: &str, name: &str, kind: &str, at: &str, quality: &str) -> Value {
@@ -437,6 +449,19 @@ mod tests {
                 {
                     let mut room = mine("GAMES", 3, true);
                     room["version"] = json!(7);
+                    with("/rooms/1", room)
+                },
+            ),
+            // Who's in it and what's live. A kind from a newer API is left out, and not the rest.
+            (
+                "room.now",
+                json!({ "code": "GAMES", "people": 1, "live": true, "version": 8,
+                        "here": [face("BIA")], "streams": [{ "code": "BIA", "kind": "screen" }, { "code": "BIA", "kind": "smell" }] }),
+                {
+                    let mut room = mine("GAMES", 1, true);
+                    room["version"] = json!(8);
+                    room["here"] = json!([face("BIA")]);
+                    room["streams"] = json!([{ "code": "BIA", "kind": "screen" }]);
                     with("/rooms/1", room)
                 },
             ),

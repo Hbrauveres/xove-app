@@ -1,4 +1,4 @@
-//! Making a room, and what its Owner changes in it: its name and picture, who can ask to join, and its people.
+//! Making a room, and what its Owner changes in it: its name, picture and description, who can ask to join, and its people.
 use crate::{
     AppWindow, Member as Row, NewRoom, RoomPicture, RoomSettings, Scene, SettingsPage, clock,
     join::{said, words},
@@ -89,6 +89,7 @@ fn settings(
     let screen = RoomSettings::get(window);
     screen.set_members(settings.people.rows.clone());
     screen.on_name_wrong(|name| said(rules::name(&name)));
+    screen.on_description_wrong(|description| said(rules::description(&description)));
     NewRoom::get(window).on_letters(|name| letters(&name).into());
     let here = settings.clone();
     NewRoom::get(window).on_create(move || {
@@ -158,6 +159,11 @@ fn place_of(voices: Voices) -> i32 {
 fn voices_at(place: i32) -> Voices {
     let at = usize::try_from(place).ok();
     at.and_then(|at| VOICES.get(at)).copied().unwrap_or_default()
+}
+
+/// What its owner says it's for, or nothing.
+fn described(room: &MyRoom) -> SharedString {
+    room.description.as_deref().unwrap_or_default().into()
 }
 
 async fn send(api: &Api, room: &str, picture: ToSend) -> Result<(), Problem> {
@@ -281,6 +287,7 @@ impl Settings {
         self.screen(|_, screen| {
             if let Some(room) = known.filter(|_| screen.get_page() == SettingsPage::None) {
                 screen.set_saved_name(room.name.as_str().into());
+                screen.set_saved_description(described(&room));
                 screen.set_saved_asking(room.asking);
                 screen.set_saved_voice(place_of(room.voice));
                 screen.set_saving(false);
@@ -290,6 +297,7 @@ impl Settings {
                 self.later(Self::read_members);
             }
             screen.set_name(screen.get_saved_name());
+            screen.set_description(screen.get_saved_description());
             screen.set_asking(screen.get_saved_asking());
             screen.set_voice(screen.get_saved_voice());
             screen.set_failed("".into());
@@ -302,6 +310,9 @@ impl Settings {
             if screen.get_name() == screen.get_saved_name() {
                 screen.set_name(room.name.as_str().into());
             }
+            if screen.get_description() == screen.get_saved_description() {
+                screen.set_description(described(room));
+            }
             if screen.get_asking() == screen.get_saved_asking() {
                 screen.set_asking(room.asking);
             }
@@ -309,6 +320,7 @@ impl Settings {
                 screen.set_voice(place_of(room.voice));
             }
             screen.set_saved_name(room.name.as_str().into());
+            screen.set_saved_description(described(room));
             screen.set_saved_asking(room.asking);
             screen.set_saved_voice(place_of(room.voice));
         });
@@ -349,8 +361,10 @@ impl Settings {
         let window = self.window.upgrade()?;
         let screen = RoomSettings::get(&window);
         let name = rules::tidy_line(&screen.get_name());
+        let description = rules::tidy_line(&screen.get_description());
         Some(Change {
             name: (screen.get_saved_name() != name).then_some(name),
+            description: (screen.get_saved_description() != description).then_some(description),
             asking: (screen.get_asking() != screen.get_saved_asking()).then(|| screen.get_asking()),
             voice: (screen.get_voice() != screen.get_saved_voice()).then(|| voices_at(screen.get_voice())),
         })
@@ -363,6 +377,9 @@ impl Settings {
                 Ok(room) => {
                     for set in [RoomSettings::set_name, RoomSettings::set_saved_name] {
                         set(screen, room.name.as_str().into());
+                    }
+                    for set in [RoomSettings::set_description, RoomSettings::set_saved_description] {
+                        set(screen, described(&room));
                     }
                     for set in [RoomSettings::set_asking, RoomSettings::set_saved_asking] {
                         set(screen, room.asking);
@@ -583,9 +600,9 @@ pub mod tests {
             "POST /api/rooms" => {
                 Answer::ok(r#"{"code":"NEW","name":"Movies","picture":null,"asking":false}"#)
             }
-            "PUT /api/rooms/NEW" => {
-                Answer::ok(r#"{"code":"NEW","name":"Films","picture":null,"asking":false,"voice":"nobody"}"#)
-            }
+            "PUT /api/rooms/NEW" => Answer::ok(
+                r#"{"code":"NEW","name":"Films","picture":null,"description":"A film a week","asking":false,"voice":"nobody"}"#,
+            ),
             "PUT /api/rooms/NEW/picture" => Answer::no(503),
             _ => Answer::ok(""),
         });
@@ -668,6 +685,7 @@ pub mod tests {
                 "as the news have it"
             );
             screen.set_voice(place_of(Voices::Nobody));
+            screen.set_description("  A film  a week ".into());
             now(&|now| now.rooms[0].asking = true);
             until("the news", || screen.get_saved_asking()).await;
             assert!(screen.get_asking() && screen.get_name() == "Films");
@@ -681,11 +699,24 @@ pub mod tests {
                 sent(),
                 [(
                     "PUT /api/rooms/NEW".into(),
-                    r#"{"name":"Films","voice":"nobody"}"#.into()
+                    r#"{"name":"Films","description":"A film a week","voice":"nobody"}"#.into()
                 )]
             );
             assert!(!screen.get_changed_it());
             assert_eq!(voices_at(screen.get_voice()), Voices::Nobody);
+            assert_eq!(screen.get_description(), "A film a week", "as it's kept");
+            // An empty one takes it away, and what someone else writes shows here.
+            screen.set_description("".into());
+            screen.invoke_save();
+            until("it's sent", || !changes.lock().unwrap().is_empty()).await;
+            assert_eq!(sent()[0].1, r#"{"description":""}"#);
+            until("it's answered", || !screen.get_saving()).await;
+            now(&|now| now.rooms[0].description = Some("Races".into()));
+            until("another PC of mine wrote it", || {
+                screen.get_saved_description() == "Races"
+            })
+            .await;
+            assert!(screen.get_description() == "Races" && !screen.get_changed_it());
             now(&|now| now.rooms[0].voice = Voices::Everyone);
             until("another PC of mine changed it", || screen.get_saved_voice() == 0).await;
             assert!(screen.get_voice() == 0 && !screen.get_changed_it());

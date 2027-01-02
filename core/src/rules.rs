@@ -6,6 +6,7 @@ use url::Url;
 
 pub const NAME_MAX: usize = 32;
 pub const ABOUT_MAX: usize = 160;
+pub const DESCRIPTION_MAX: usize = 80;
 pub const HANDLE_MAX: usize = 64;
 /// What a request to join may say.
 const MESSAGE_MAX: usize = 500;
@@ -31,6 +32,10 @@ pub const ABOUT_LONG: &str = "About holds up to 160 characters.";
 pub const ABOUT_ANGLES: &str = "About can't have < or >.";
 pub const ABOUT_UNSEEN: &str =
     "About has characters Xovê can't show. Use letters, numbers, spaces, punctuation or emoji.";
+pub const DESCRIPTION_LONG: &str = "A description holds up to 80 characters.";
+pub const DESCRIPTION_ANGLES: &str = "A description can't have < or >.";
+pub const DESCRIPTION_UNSEEN: &str =
+    "That description has characters Xovê can't show. Use letters, numbers, spaces, punctuation or emoji.";
 pub const MESSAGE_LONG: &str = "A message holds up to 500 characters.";
 pub const CHAT_EMPTY: &str = "A message needs some text.";
 pub const CHAT_LINES_MANY: &str = "A message holds up to 10 lines.";
@@ -144,6 +149,18 @@ pub fn about(typed: &str) -> Option<&'static str> {
     }
 }
 
+/// What's wrong with what a room is for, in one line. It may be empty.
+pub fn description(typed: &str) -> Option<&'static str> {
+    let description = tidy_line(typed);
+    if description.contains(['<', '>']) {
+        Some(DESCRIPTION_ANGLES)
+    } else if has_unseen(&description) {
+        Some(DESCRIPTION_UNSEEN)
+    } else {
+        longer(&description, DESCRIPTION_MAX).then_some(DESCRIPTION_LONG)
+    }
+}
+
 /// What's wrong with the name of an account somewhere else.
 pub fn handle(typed: &str) -> Option<&'static str> {
     let handle = tidy_line(typed);
@@ -200,6 +217,21 @@ mod tests {
         assert_eq!(about(&"a".repeat(161)), Some(ABOUT_LONG));
         assert_eq!(about("a > b"), Some(ABOUT_ANGLES));
         assert_eq!(about("a\u{200B}b"), Some(ABOUT_UNSEEN));
+    }
+
+    #[test]
+    fn a_rooms_description_is_one_line_and_may_be_empty() {
+        for good in ["", "  ", "Anything, any night 🎮", &"a".repeat(80)] {
+            assert_eq!(description(good), None, "{good}");
+        }
+        for (typed, wrong) in [
+            (&*"a".repeat(81), DESCRIPTION_LONG),
+            ("a > b", DESCRIPTION_ANGLES),
+            ("a\u{200B}b", DESCRIPTION_UNSEEN),
+            ("one\ntwo", DESCRIPTION_UNSEEN),
+        ] {
+            assert_eq!(description(typed), Some(wrong), "{typed:?}");
+        }
     }
 
     #[test]

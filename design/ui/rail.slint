@@ -14,10 +14,10 @@ import { Dashes } from "tile.slint";
 import { Colours, Motion, Sizes, Space, Type } from "tokens.slint";
 import { Words } from "words.slint";
 
-// Someone in a room.
-export struct RoomFace { name: string, initials: string, picture: image }
+// Someone in a room. `leaves`: they went out of it, and are on their way out of the card.
+export struct RoomFace { code: string, name: string, initials: string, picture: image, leaves: bool }
 
-// Someone live in it, by their code: a still of their stream, or nothing yet, and who they are.
+// A stream that's live in it. `of` is their code and which of their two it is. A still of it, or nothing yet, and whose it is.
 export struct RoomStream { of: string, name: string, camera: bool, still: image, initials: string, picture: image }
 
 export struct RailRoom {
