@@ -59,6 +59,10 @@ pub struct Buttons {
 }
 
 impl Buttons {
+    pub fn stands(&self) -> watch::Receiver<Stand> {
+        self.stands.clone()
+    }
+
     /// They're in this window too, with the same behind them.
     pub fn are_also_in<W>(&self, window: &W)
     where

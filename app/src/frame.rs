@@ -15,8 +15,8 @@ use windows_sys::Win32::{
     Graphics::{
         Dwm::{
             DWM_BB_ENABLE, DWM_BLURBEHIND, DWM_CLOAKED_SHELL, DWMWA_CLOAK, DWMWA_CLOAKED,
-            DWMWA_EXTENDED_FRAME_BOUNDS, DwmEnableBlurBehindWindow, DwmGetWindowAttribute,
-            DwmSetWindowAttribute,
+            DWMWA_EXTENDED_FRAME_BOUNDS, DWMWA_WINDOW_CORNER_PREFERENCE, DWMWCP_ROUND,
+            DwmEnableBlurBehindWindow, DwmGetWindowAttribute, DwmSetWindowAttribute,
         },
         Gdi::{
             CreateSolidBrush, DeleteObject, EnumDisplayMonitors, FillRect, GetDC, GetMonitorInfoW, HDC,
@@ -318,6 +318,20 @@ impl Frame {
         // SAFETY: the value is one i32, as this attribute asks.
         unsafe {
             DwmSetWindowAttribute(self.0, DWMWA_CLOAK as u32, (&raw const on).cast(), 4);
+        }
+    }
+
+    /// As Windows 11 rounds its own menus. An older one says no, and nothing changes.
+    pub fn round(self) {
+        let round = DWMWCP_ROUND;
+        // SAFETY: the value is one i32, as this attribute asks.
+        unsafe {
+            DwmSetWindowAttribute(
+                self.0,
+                DWMWA_WINDOW_CORNER_PREFERENCE as u32,
+                (&raw const round).cast(),
+                4,
+            );
         }
     }
 

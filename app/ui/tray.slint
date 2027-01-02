@@ -1,0 +1,298 @@
+// The menu of Xovê's icon in Windows' tray: a window of its own, only as big as the menu and its shadow.
+import { Colours, Icon, Icons, Keyboard, Motion, Shape, Sizes, Type, Words } from "@design";
+import { MicStand, Voice } from "voice.slint";
+
+// What it's about, at the top.
+export enum TrayAbout { nothing, room, notice, update, signed-out }
+
+struct TrayRow { id: string, text: string, icon: Shape, shown: bool, off: bool, bad: bool, why: string }
+
+component Line inherits Rectangle {
+    in property <float> part;
+    height: Sizes.tray-line * root.part;
+    Rectangle {
+        x: Sizes.tray-line-side * root.part;
+        width: parent.width - 2 * self.x;
+        height: Sizes.line;
+        background: Colours.tray-line;
+    }
+}
+
+component MenuRow inherits Rectangle {
+    in property <TrayRow> entry;
+    in property <int> index;
+    in property <bool> at;
+    in property <float> part;
+    callback pointed(on: bool);
+    callback used();
+    private property <color> ink: root.entry.off ? Colours.text-muted : root.entry.bad ? Colours.bad-words : Colours.text;
+    height: Sizes.tray-row * root.part;
+    border-radius: Sizes.tray-row-corner * root.part;
+    background: Colours.shade(Colours.tray-shades, root.at && !root.entry.off, touch.pressed);
+    animate background { duration: Motion.touch; }
+    accessible-role: list-item;
+    accessible-label: root.entry.text;
+    accessible-description: root.entry.why;
+    accessible-enabled: !root.entry.off;
+    accessible-item-index: root.index;
+    accessible-item-selected: root.at;
+    accessible-action-default => { root.used(); }
+    HorizontalLayout {
+        padding-left: Sizes.tray-row-side * root.part;
+        padding-right: self.padding-left;
+        spacing: Sizes.tray-row-side * root.part;
+        VerticalLayout {
+            alignment: center;
+            Icon { shape: root.entry.icon; size: Sizes.tray-icon * root.part; color: root.entry.bad || root.entry.off ? root.ink : Colours.tray-icon; }
+        }
+        Words {
+            horizontal-stretch: 1;
+            text: root.entry.text;
+            style: Type.sized(Type.tray-row, root.part);
+            color: root.ink;
+            horizontal-alignment: left;
+            overflow: elide;
+        }
+    }
+    touch := TouchArea {
+        enabled: !root.entry.off;
+        changed has-hover => { root.pointed(self.has-hover); }
+        pointer-event(event) => {
+            if event.kind == PointerEventKind.down {
+                Keyboard.in-use = false;
+            }
+        }
+        clicked => { root.used(); }
+    }
+}
+
+export component TrayMenu inherits Window {
+    title: @tr("Xovê's menu");
+    background: root.see-through ? Colours.none : Colours.raised;
+    no-frame: true;
+    always-on-top: true;
+
+    // Without a graphics card a window can't be see-through: then it's only the menu, and Windows rounds its corners.
+    in property <bool> see-through: true;
+    // It's smaller only where the screen has no room for it.
+    in property <float> part: 1;
+    in property <TrayAbout> about;
+    in property <string> name;
+    in property <string> line;
+    in property <string> letters;
+    in property <image> picture;
+    // The update's own sign.
+    in property <image> sign;
+    // My screen and my camera go out.
+    in property <bool> screen;
+    in property <bool> camera;
+    // It's on the screen, and its way in and out.
+    in-out property <bool> on;
+    in-out property <int> at: -1;
+    out property <length> around: root.see-through ? Sizes.tray-around : 0px;
+    out property <length> wide: Sizes.tray-menu * root.part + 2 * root.around;
+    // From what it has, not from what's laid out: that's only known once it's drawn, and the window is sized before that.
+    out property <length> tall: root.box + 2 * root.around;
+    // It has more or less than when it was opened.
+    callback resized();
+    changed tall => { root.resized(); }
+    // `open`, `stop`, `camera`, `leave`, `settings` and `exit`. What it starts itself isn't one of them.
+    callback does(id: string);
+    callback closes();
+    // By Escape: the keyboard goes back to where it was.
+    callback escaped();
+
+    private property <bool> in-room: root.about == TrayAbout.room;
+    private property <bool> waits: root.about == TrayAbout.update || root.about == TrayAbout.signed-out;
+    private property <bool> mic-off: Voice.mic == MicStand.off;
+    private property <bool> headed: root.about != TrayAbout.nothing;
+    private property <int> shown-rows: 2 + (root.in-room ? 3 : 0) + (root.in-room && root.screen ? 1 : 0) + (root.in-room && root.camera ? 1 : 0) + (root.waits ? 0 : 1);
+    private property <length> words-tall: max(Sizes.tray-tile, Sizes.tray-title-tall + Sizes.tray-line-tall);
+    private property <length> head-tall: Sizes.tray-head-top + root.words-tall + Sizes.tray-head-foot + Sizes.tray-line;
+    private property <length> box: (2 * Sizes.tray-pad + (root.headed ? root.head-tall : 0px) + root.shown-rows * Sizes.tray-row + Sizes.tray-line) * root.part;
+    private property <[TrayRow]> rows: [
+        { id: "notice", text: root.name, shown: root.about == TrayAbout.notice, why: root.line },
+        {
+            id: "open",
+            icon: Icons.monitor,
+            shown: true,
+            text: root.about == TrayAbout.update ? @tr("Update Xovê") : root.about == TrayAbout.signed-out ? @tr("Sign in") : @tr("Open Xovê"),
+        },
+        {
+            id: "microphone",
+            icon: root.mic-off ? Icons.mic-off : Icons.mic,
+            shown: root.in-room,
+            text: root.mic-off ? @tr("Unmute microphone") : @tr("Mute microphone"),
+            off: root.mic-off && Voice.why-not != "",
+            why: root.mic-off ? Voice.why-not : "",
+        },
+        { id: "sound", icon: Voice.silent ? Icons.headphones-off : Icons.headphones, shown: root.in-room, text: Voice.silent ? @tr("Unmute sound") : @tr("Mute sound") },
+        { id: "stop", icon: Icons.stop, shown: root.in-room && root.screen, text: @tr("Stop sharing"), bad: true },
+        { id: "camera", icon: Icons.camera, shown: root.in-room && root.camera, text: @tr("Turn off camera"), bad: true },
+        { id: "leave", icon: Icons.exit, shown: root.in-room, text: @tr("Leave room") },
+        { id: "settings", icon: Icons.settings, shown: !root.waits, text: @tr("Settings") },
+        { id: "exit", icon: Icons.close, shown: true, text: @tr("Exit Xovê") },
+    ];
+
+    // Slint has no loops, and a function can't use itself: each of these does the one before it twice.
+    pure function can(index: int) -> bool { root.rows[index].shown && !root.rows[index].off }
+    pure function past-1(index: int, by: int) -> int { index >= 0 && index < root.rows.length && !root.can(index) ? index + by : index }
+    pure function past-2(index: int, by: int) -> int { root.past-1(root.past-1(index, by), by) }
+    pure function past-4(index: int, by: int) -> int { root.past-2(root.past-2(index, by), by) }
+    pure function past-8(index: int, by: int) -> int { root.past-4(root.past-4(index, by), by) }
+    // This row, or the first one after it that can be used. From an end it goes on at the other.
+    pure function usable(from: int, by: int) -> int {
+        let to = root.past-8(from, by);
+        to >= 0 && to < root.rows.length ? to : root.past-8(by > 0 ? 0 : root.rows.length - 1, by)
+    }
+
+    // By the keyboard its first row is ready. Under a mouse nothing is, until it's on something.
+    public function opens(by-keys: bool) {
+        Keyboard.in-use = by-keys;
+        root.at = by-keys ? root.usable(0, 1) : -1;
+        root.on = true;
+        keys.focus();
+    }
+    function use(index: int) {
+        if root.on && index >= 0 && index < root.rows.length && root.can(index) {
+            inside.chosen(root.rows[index].id);
+        }
+    }
+
+    private property <float> shown: root.on ? 1 : 0;
+    animate shown { duration: root.on ? Motion.arrive : Motion.leave; easing: ease-out; }
+    private property <bool> gone: root.shown == 0;
+    changed gone => {
+        if root.gone && !root.on {
+            root.closes();
+        }
+    }
+
+    // Its shadow's part of the window is as good as outside.
+    TouchArea { clicked => { root.on = false; } }
+    Rectangle {
+        x: root.around;
+        y: root.around + (root.on ? 1 - root.shown : 0) * Sizes.tray-rises;
+        width: Sizes.tray-menu * root.part;
+        height: root.box;
+        opacity: root.see-through ? root.shown : 1;
+        border-radius: root.see-through ? Sizes.menu-corner * root.part : 0px;
+        border-width: Sizes.line;
+        border-color: Colours.tray-edge;
+        background: Colours.raised;
+        drop-shadow-color: root.see-through ? Colours.shadow : Colours.none;
+        drop-shadow-offset-y: Sizes.float-shadow-down;
+        drop-shadow-blur: root.see-through ? Sizes.float-shadow-blur : 0px;
+        keys := FocusScope {
+            accessible-role: list;
+            accessible-label: @tr("Xovê");
+            accessible-item-count: root.rows.length;
+            key-pressed(event) => {
+                Keyboard.in-use = true;
+                if event.text == Key.Escape {
+                    root.on = false;
+                    root.escaped();
+                } else if event.text == Key.Return || event.text == Key.Space {
+                    // Not the repeats of the press that opened it.
+                    if !event.repeat {
+                        root.use(root.at);
+                    }
+                } else if event.text == Key.DownArrow || event.text == Key.Tab {
+                    root.at = root.usable(root.at + 1, 1);
+                } else if event.text == Key.UpArrow || event.text == Key.Backtab {
+                    root.at = root.usable((root.at < 0 ? root.rows.length : root.at) - 1, -1);
+                } else if event.text == Key.Home {
+                    root.at = root.usable(0, 1);
+                } else if event.text == Key.End {
+                    root.at = root.usable(root.rows.length - 1, -1);
+                }
+                accept
+            }
+            inside := VerticalLayout {
+                // A press on one of its rows, or the keyboard's on it. Nothing else calls this.
+                callback chosen(id: string);
+                chosen(id) => {
+                    if id == "microphone" {
+                        // As the window's own button, and through the same gate.
+                        Voice.speak(Voice.mic == MicStand.off);
+                    } else if id == "sound" {
+                        Voice.silence(!Voice.silent);
+                    } else {
+                        root.on = false;
+                        root.does(id);
+                    }
+                }
+                padding: Sizes.tray-pad * root.part;
+                alignment: start;
+                if root.headed: head := Rectangle {
+                    private property <bool> opens: root.about == TrayAbout.notice;
+                    height: about.preferred-height;
+                    border-radius: Sizes.tray-row-corner * root.part;
+                    background: Colours.shade(Colours.tray-shades, self.opens && root.at == 0, pressing.pressed);
+                    animate background { duration: Motion.touch; }
+                    accessible-role: list-item;
+                    accessible-enabled: self.opens;
+                    accessible-label: root.name;
+                    accessible-description: root.line;
+                    accessible-action-default => { if self.opens { root.use(0); } }
+                    about := HorizontalLayout {
+                        padding-left: Sizes.tray-row-side * root.part;
+                        padding-right: self.padding-left;
+                        padding-top: Sizes.tray-head-top * root.part;
+                        padding-bottom: Sizes.tray-head-foot * root.part;
+                        spacing: Sizes.tray-row-side * root.part;
+                        VerticalLayout {
+                            alignment: center;
+                            Rectangle {
+                                width: Sizes.tray-tile * root.part;
+                                height: self.width;
+                                border-radius: Sizes.tile-corner-medium * root.part;
+                                background: root.about == TrayAbout.update ? Colours.none : Colours.high;
+                                if root.in-room: Rectangle {
+                                    border-radius: parent.border-radius;
+                                    clip: true;
+                                    if root.picture.width > 0: Image { width: 100%; height: 100%; source: root.picture; image-fit: cover; }
+                                    if root.picture.width == 0: Words { text: root.letters; style: Type.sized(Type.field-strong, root.part); }
+                                }
+                                if root.about == TrayAbout.update: Image { width: Sizes.tray-sign * root.part; height: self.width; source: root.sign; }
+                                if root.about == TrayAbout.notice || root.about == TrayAbout.signed-out: Icon { shape: root.about == TrayAbout.notice ? Icons.bell : Icons.person; }
+                            }
+                        }
+                        VerticalLayout {
+                            horizontal-stretch: 1;
+                            alignment: center;
+                            Words { height: Sizes.tray-title-tall * root.part; text: root.name; style: Type.sized(Type.tray-title, root.part); horizontal-alignment: left; overflow: elide; one-line: true; }
+                            Words { height: Sizes.tray-line-tall * root.part; text: root.line; style: Type.sized(Type.tray-line, root.part); color: Colours.tray-words; horizontal-alignment: left; overflow: elide; one-line: true; }
+                        }
+                    }
+                    pressing := TouchArea {
+                        enabled: head.opens;
+                        changed has-hover => { root.at = self.has-hover ? 0 : -1; }
+                        clicked => { root.use(0); }
+                    }
+                }
+                if root.headed: Line { part: root.part; }
+                for row[index] in root.rows: VerticalLayout {
+                    if row.shown && index > 0: VerticalLayout {
+                        // What's Xovê's own comes after a line.
+                        if row.id == "settings" || (row.id == "exit" && root.waits): Line { part: root.part; }
+                        MenuRow {
+                            entry: row;
+                            index: index;
+                            part: root.part;
+                            at: root.at == index;
+                            pointed(on) => {
+                                if on {
+                                    root.at = index;
+                                } else if root.at == index {
+                                    root.at = -1;
+                                }
+                            }
+                            used => { root.use(index); }
+                        }
+                    }
+                }
+            }
+        }
+    }
+}

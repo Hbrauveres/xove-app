@@ -16,7 +16,8 @@ use slint::{
         winit::{
             event::{ElementState, MouseButton, WindowEvent},
             keyboard::{Key, NamedKey},
-            window::{UserAttentionType, Window},
+            platform::windows::WindowExtWindows,
+            window::{Icon, UserAttentionType, Window},
         },
     },
 };
@@ -85,6 +86,8 @@ pub enum Opens {
     Behind,
     /// It was only in the taskbar, and stays there.
     Minimized,
+    /// Only the icon in the tray: nobody asked for the window yet.
+    InTray,
 }
 
 /// Shows it once it's ready, in its place, when the event loop starts. `file` remembers that place.
@@ -106,6 +109,10 @@ pub fn open(
             videos.draw_on(card);
         });
     }
+    if how == Opens::InTray {
+        window.set_put_away(true);
+        watch::in_tray(true);
+    }
     settings::follow(
         window,
         file.as_ref().map(|file| file.with_file_name("settings.json")),
@@ -117,7 +124,7 @@ pub fn open(
         // Maximizing brings a window to the front, over what the person is doing. So behind it only gets that size, and
         // is maximized, with this place to go back to, once it's used.
         let later: Rc<Cell<Option<Rect>>> = Rc::default();
-        if matches!(how, Opens::Behind | Opens::Minimized) {
+        if matches!(how, Opens::Behind | Opens::Minimized | Opens::InTray) {
             later.set(place.filter(|place| place.maximized).map(|place| place.seen));
             place = place.map(|place| place.not_maximized(&screens()));
         }
@@ -138,6 +145,9 @@ pub fn open(
                 window.window().set_maximized(true);
             }
         }
+        if how == Opens::InTray {
+            return;
+        }
         if let Err(error) = window.show() {
             watch::failed(&error);
         }
@@ -145,7 +155,7 @@ pub fn open(
             match how {
                 Opens::Behind => frame.go_behind(),
                 Opens::Minimized => frame.minimize(),
-                Opens::AsUsual | Opens::InFront => {}
+                Opens::AsUsual | Opens::InFront | Opens::InTray => {}
             }
             let window = window.as_weak();
             Timer::single_shot(Duration::ZERO, move || {
@@ -326,6 +336,11 @@ fn dress(
         }
         if let WindowEvent::Focused(yes) = event {
             watch::in_front(*yes);
+            // It goes away without the keyboard, and then there's nothing to look for.
+            if !*yes && weak.upgrade().is_some_and(|window| window.get_put_away()) {
+                elsewhere.stop();
+                return EventResult::Propagate;
+            }
             if *yes && let Some(seen) = maximize_later.take() {
                 // Not inside Windows' own message about it.
                 Timer::single_shot(Duration::ZERO, move || frame.maximize(seen));
@@ -353,6 +368,7 @@ fn dress(
                 Timer::single_shot(Duration::ZERO, move || {
                     if let Some(window) = shown.upgrade() {
                         window.invoke_elsewhere(false);
+                        window.invoke_is_used();
                     }
                 });
             } else {
@@ -361,39 +377,87 @@ fn dress(
         }
         EventResult::Propagate
     });
-    let weak = window.as_weak();
-    let close = Rc::new(move || {
+    // It's hidden either way, and Xovê goes on without it or ends.
+    let close = move |window: &AppWindow| {
         settled.stop();
         save();
-        if let Some(window) = weak.upgrade() {
+        if window.invoke_stays() {
+            watch::in_tray(true);
+        } else {
             window.invoke_closes();
+            let _ = slint::quit_event_loop();
         }
-    });
+    };
+    let close = Rc::new(close);
     let (weak, last) = (window.as_weak(), close.clone());
     window.on_close_anyway(move || {
-        last();
         if let Some(window) = weak.upgrade() {
+            last(&window);
             let _ = window.hide();
         }
     });
     let weak = window.as_weak();
     window.window().on_close_requested(move || {
-        if weak.upgrade().is_some_and(|window| !window.invoke_may_close()) {
+        let Some(window) = weak.upgrade() else {
+            return CloseRequestResponse::HideWindow;
+        };
+        window.invoke_close_pressed();
+        if !window.invoke_may_close() {
             return CloseRequestResponse::KeepWindowShown;
         }
-        close();
+        close(&window);
         CloseRequestResponse::HideWindow
     });
     Some(frame)
 }
 
-/// To the front, also from the taskbar.
+/// Nothing of it is on the screen: it's in the taskbar, or closed.
+pub fn is_away(window: &AppWindow) -> bool {
+    window.get_put_away() || window.window().is_minimized()
+}
+
+/// To the front, also from the taskbar and from the tray.
 pub fn come_forward(window: &AppWindow) {
+    let frame = window.window().with_winit_window(Frame::of).flatten();
+    if window.get_put_away() {
+        window.set_put_away(false);
+        watch::in_tray(false);
+        // Seen once it's drawn, and not as it was before.
+        if let Some(frame) = frame {
+            frame.cover(true);
+        }
+        if let Err(error) = window.show() {
+            watch::failed(&error);
+        }
+        if let Some(frame) = frame {
+            Timer::single_shot(Duration::ZERO, move || {
+                frame.cover(false);
+                frame.come_forward();
+            });
+        }
+        return;
+    }
     window.window().set_minimized(false);
-    let bar = window.window().with_winit_window(Frame::of);
-    if let Some(Some(frame)) = bar {
+    if let Some(frame) = frame {
         frame.come_forward();
     }
+}
+
+/// How big its button's picture is for the largest scales. Windows makes it smaller.
+const BUTTON: u32 = 64;
+
+/// While I share, its button in the taskbar says so. Otherwise it's the program's own.
+pub fn shows_live(window: &AppWindow, live: bool) {
+    if window.get_says_live() == live {
+        return;
+    }
+    window.set_says_live(live);
+    let picture = live.then(|| xove_design::live_button(BUTTON));
+    let icon = picture.and_then(|picture| Icon::from_rgba(picture.as_bytes().to_vec(), BUTTON, BUTTON).ok());
+    window.window().with_winit_window(|under: &Window| {
+        under.set_window_icon(icon.clone());
+        under.set_taskbar_icon(icon);
+    });
 }
 
 impl From<Button> for WindowButton {

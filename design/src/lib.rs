@@ -8,6 +8,7 @@ mod home;
 pub mod name;
 mod scene;
 mod toasts;
+mod tray;
 
 pub use ambilight::{Grid, Picture, ambilight};
 pub use banner::{Hsv, Kept, MOST, Palette, Random, Spot, colour, drawn, from_code, written};
@@ -21,6 +22,7 @@ pub use scene::{
     has_graphics_card, whole_banner,
 };
 pub use toasts::{Card, ToastLine, follow};
+pub use tray::{TraySign, app_button, live_button, tray_icon};
 
 slint::include_modules!();
 

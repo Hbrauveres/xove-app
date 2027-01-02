@@ -1807,7 +1807,7 @@ impl State {
 
     /// A room's page is what's on the screen.
     fn shows(&self, window: &AppWindow) -> bool {
-        window_shows_a_room(window) && !window.window().is_minimized()
+        window_shows_a_room(window) && !crate::window::is_away(window)
     }
 
     /// Of the room I'm in.

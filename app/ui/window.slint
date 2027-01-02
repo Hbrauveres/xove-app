@@ -18,6 +18,7 @@ import { MyCamera } from "camera.slint";
 import { MicStand, Voice } from "voice.slint";
 import { ShareHow, Shareable, SharePicker, Sharing, SharingStand, SoundApp, SoundApps } from "sharing.slint";
 import { Member, RoomSettings, RoomSettingsPage, SettingsPage } from "room-settings.slint";
+import { ThisComputer, ThisComputerPage } from "this-computer.slint";
 import { Above, App, BarAt, Brands, ButtonKind, CardAt, Cloth, Colours, Dialog, Entry, EntryKind, FadesIn, FillsScreen, Floating, GoesLive, HintAt, Home, Hinting, HomeAsk, HomeEvent, HomePart, HomePlan, HomeSpot, Keyboard, MarkMood, Motion, OnStage, PageWave, Place, Pressed, QuietAt, Rail, RailHint, RailRoom, RoomFace, RoomStream, Scene, Sizes, Squares, Stays, TitleBar, ToastCard, ToastKind, Toasts, Names, UnderLight, WindowButton } from "@design";
 
 // What fills the window under its bar.
@@ -27,6 +28,8 @@ export enum Showing { opening, no-connection, too-many, crashed, sign-in, browse
 export { CodeEdit, Codes, RoomRole } from "@design";
 export { Pip, PipSpace }
 export { OverWindow } from "over.slint";
+export { TrayAbout, TrayMenu } from "tray.slint";
+export { ThisComputer }
 export { MyCamera }
 export { RoomBarAt }
 export { ShareHow, Shareable, Sharing, SharingStand, SoundApp, SoundApps }
@@ -44,6 +47,18 @@ export component AppWindow inherits Window {
     callback elsewhere(yes: bool);
     // It's closing, and so does what it has over the other programs.
     callback closes();
+    // It's being closed: whether Xovê goes on without it, in the tray.
+    callback stays() -> bool;
+    // It's closed and Xovê goes on, so nothing in it is on the screen.
+    in property <bool> put-away;
+    // Its button in the taskbar says that I share.
+    in property <bool> says-live;
+    // The person asked to close the window, and nothing more.
+    callback close-pressed();
+    // Someone is at it again.
+    callback is-used();
+    // The window I shared was closed, and my share with it.
+    callback share-lost-its-window();
     callback try-now();
     callback reopen();
 
@@ -195,7 +210,8 @@ export component AppWindow inherits Window {
     private property <int> next-way;
     // Home's place, for a room I'm not in yet.
     private property <GateStep> next-gate;
-    private property <bool> at-home: root.open == "" && Gate.step == GateStep.none;
+    private property <bool> in-mine: root.open == "" && RoomSettings.page == SettingsPage.computer;
+    private property <bool> at-home: root.open == "" && Gate.step == GateStep.none && !root.in-mine;
     public function go(code: string, page: SettingsPage) { root.go-along(code, page, 0); }
     // The same, by a step back or forward: `way` is -1 or 1.
     public function go-along(code: string, page: SettingsPage, way: int) {
@@ -205,6 +221,8 @@ export component AppWindow inherits Window {
         root.next-gate = GateStep.none;
         root.start(code, page, way);
     }
+    // Xovê's own settings.
+    public function open-mine() { root.go("", SettingsPage.computer); }
     public function go-to-gate(step: GateStep) {
         root.next-gate = step;
         root.start("", SettingsPage.none, 0);
@@ -252,7 +270,7 @@ export component AppWindow inherits Window {
             // Its page shows already, and I may be in another one.
             root.choose-room(root.next);
         }
-        if root.next-page != SettingsPage.none {
+        if root.next-page != SettingsPage.none && root.next-page != SettingsPage.computer {
             root.open-settings();
         }
         if root.next-page == SettingsPage.invites {
@@ -363,6 +381,10 @@ export component AppWindow inherits Window {
             entering.close();
             signing-out.close();
         }
+        // Whoever signs in next starts on Home.
+        if root.showing == Showing.sign-in && RoomSettings.page == SettingsPage.computer {
+            RoomSettings.page = SettingsPage.none;
+        }
         if root.showing != Showing.profile {
             remove-picture.close();
             MyProfile.opened = ProfileView.form;
@@ -430,7 +452,7 @@ export component AppWindow inherits Window {
             accept
         }
         Cloth {
-            on: root.showing == Showing.app && (root.open == "" || (RoomSettings.page == SettingsPage.none && !Watching.filled));
+            on: root.showing == Showing.app && RoomSettings.page == SettingsPage.none && (root.open == "" || !Watching.filled);
             away: root.open != "";
         }
         // The bar comes after it, so Tab gets to the window's buttons last.
@@ -461,6 +483,8 @@ export component AppWindow inherits Window {
                     chosen(code) => { root.go(code, SettingsPage.none); }
                     create => { root.ask-for-room(); }
                     enter-code => { root.ask-for-code(); }
+                    in-settings: root.in-mine;
+                    settings => { root.open-mine(); }
                     sign-out => { signing-out.open(); }
                 }
                 page := Rectangle {
@@ -474,7 +498,7 @@ export component AppWindow inherits Window {
                     animate bar-came { duration: Motion.arrive; easing: ease-out; }
                     private property <length> bar-foot: RoomSizes.box-foot(self.height, App.part);
                     private property <length> taken: self.bar-came * (self.bar-foot + (RoomSizes.box + RoomSizes.bar-away) * App.part);
-                    private property <bool> in-settings: root.open != "" && RoomSettings.page != SettingsPage.none;
+                    private property <bool> in-settings: RoomSettings.page != SettingsPage.none;
                     private property <length> beside-menu: self.in-settings ? (Sizes.settings-menu + Sizes.settings-side) * App.part : 0px;
                     if self.has-bar: RoomBar {
                         z: 1;
@@ -497,6 +521,7 @@ export component AppWindow inherits Window {
                     if root.open == "" && Gate.step != GateStep.none: FadesIn {
                         GatePage { home => { root.go("", SettingsPage.none); } }
                     }
+                    if root.in-mine: FadesIn { ThisComputerPage { taken: page.taken; } }
                     // Home stays while a room's page is open: making all its cards again would hold up the press.
                     Rectangle {
                         private property <float> shown: root.at-home ? 1 : 0;
@@ -567,6 +592,7 @@ export component AppWindow inherits Window {
                             settings => { root.go(root.open, root.may-settings ? SettingsPage.general : SettingsPage.invites); }
                             mark(favorite) => { root.mark-favorite(favorite); }
                             leave => { about-rooms.ask-to-leave(); }
+                            my-settings => { root.open-mine(); }
                             sign-out => { signing-out.open(); }
                         }
                     }
@@ -639,7 +665,7 @@ export component AppWindow inherits Window {
             y: 0;
             width: parent.width;
             visible: !root.full-screen;
-            where: root.showing != Showing.app ? "" : root.open == "" ? @tr("Home") : root.open-room.name;
+            where: root.showing != Showing.app ? "" : root.in-mine ? @tr("Settings") : root.open == "" ? @tr("Home") : root.open-room.name;
             tile: root.open == "" ? "" : root.open-room.letters;
             tile-picture: root.open == "" ? no-picture.source : root.open-room.picture;
             arrows: root.showing == Showing.app;

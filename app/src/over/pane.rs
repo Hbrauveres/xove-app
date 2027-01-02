@@ -1,5 +1,5 @@
-//! What Windows has to know of the small picture's window: it's over every other one and never the one in use, it isn't
-//! in the taskbar, and the mouse goes past what isn't drawn.
+//! What Windows has to know of a window of Xovê's that's over every other one and isn't in the taskbar. The small
+//! picture's is never the one in use, and the mouse goes past what isn't drawn of it.
 use crate::{frame::Frame, place::Rect};
 use slint::winit_030::winit::window::Window;
 use std::{cell::Cell, rc::Rc};
@@ -19,30 +19,53 @@ use windows_sys::Win32::{
     },
 };
 
-const ALWAYS: u32 = WS_EX_TOPMOST | WS_EX_NOACTIVATE | WS_EX_TOOLWINDOW | WS_EX_LAYERED;
+const ALWAYS: u32 = WS_EX_TOPMOST | WS_EX_TOOLWINDOW | WS_EX_LAYERED;
 /// Any number: it only has to differ from the others of this window.
 const ID: usize = 0x584f;
+
+/// Whether a press on it makes it the one in use.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Use {
+    /// The small picture: the keyboard stays with the program under it.
+    Never,
+    /// A menu, which has the keyboard while it's open.
+    Takes,
+}
+
+/// What its messages read too.
+struct Kind {
+    takes: Use,
+    /// The mouse goes past it now.
+    past: Cell<bool>,
+}
 
 pub struct Pane {
     hwnd: HWND,
     frame: Frame,
-    /// The mouse goes past it now. Its messages read it too.
-    past: Rc<Cell<bool>>,
+    kind: Rc<Kind>,
     left_out: Cell<bool>,
 }
 
-fn styles(had: u32, past: bool) -> u32 {
-    let rest = had & !(WS_EX_APPWINDOW | WS_EX_TRANSPARENT);
-    rest | ALWAYS | if past { WS_EX_TRANSPARENT } else { 0 }
+fn styles(had: u32, kind: &Kind) -> u32 {
+    let rest = had & !(WS_EX_APPWINDOW | WS_EX_TRANSPARENT | WS_EX_NOACTIVATE);
+    let never = if kind.takes == Use::Never {
+        WS_EX_NOACTIVATE
+    } else {
+        0
+    };
+    rest | ALWAYS | never | if kind.past.get() { WS_EX_TRANSPARENT } else { 0 }
 }
 
 impl Pane {
     /// Before it's ever seen.
-    pub fn take(window: &Window) -> Option<Self> {
+    pub fn take(window: &Window, takes: Use) -> Option<Self> {
         let frame = Frame::of(window)?;
         let hwnd = frame.address() as HWND;
-        let past = Rc::new(Cell::new(true));
-        let theirs = Rc::into_raw(past.clone());
+        let kind = Rc::new(Kind {
+            takes,
+            past: Cell::new(takes == Use::Never),
+        });
+        let theirs = Rc::into_raw(kind.clone());
         // SAFETY: the window is alive and of this thread. `theirs` is given back with it, in WM_NCDESTROY.
         unsafe {
             if SetWindowSubclass(hwnd, Some(hear), ID, theirs as usize) == 0 {
@@ -53,7 +76,7 @@ impl Pane {
         let this = Self {
             hwnd,
             frame,
-            past,
+            kind,
             left_out: Cell::default(),
         };
         this.cover(true);
@@ -72,7 +95,7 @@ impl Pane {
         // SAFETY: calls on our own window.
         unsafe {
             let had = GetWindowLongPtrW(self.hwnd, GWL_EXSTYLE) as u32;
-            let now = styles(had, self.past.get());
+            let now = styles(had, &self.kind);
             if now != had {
                 SetWindowLongPtrW(self.hwnd, GWL_EXSTYLE, now as isize);
             }
@@ -100,9 +123,19 @@ impl Pane {
     }
 
     pub fn lets_the_mouse_past(&self, yes: bool) {
-        if self.past.replace(yes) != yes {
+        if self.kind.past.replace(yes) != yes {
             self.style();
         }
+    }
+
+    /// The one in use, with the keyboard.
+    pub fn takes_the_keyboard(&self) {
+        self.frame.come_forward();
+    }
+
+    /// Windows 11 rounds its corners, for one that can't be see-through. An older one leaves them as they are.
+    pub fn is_rounded(&self) {
+        self.frame.round();
     }
 
     /// Out of what's captured of the screen. It's out of my own screenshots too, so only while it has to be. Whether
@@ -167,24 +200,25 @@ unsafe extern "system" fn hear(
     what: WPARAM,
     more: LPARAM,
     _: usize,
-    past: usize,
+    kind: usize,
 ) -> LRESULT {
-    let past = past as *const Cell<bool>;
+    let kind = kind as *const Kind;
     match message {
-        WM_MOUSEACTIVATE => return MA_NOACTIVATE as LRESULT,
+        // SAFETY: `kind` lives as long as the window.
+        WM_MOUSEACTIVATE if unsafe { (*kind).takes } == Use::Never => return MA_NOACTIVATE as LRESULT,
         WM_STYLECHANGING if what as i32 == GWL_EXSTYLE => {
-            // SAFETY: with this message Windows lends the styles, to be changed before they count. `past` lives as long
+            // SAFETY: with this message Windows lends the styles, to be changed before they count. `kind` lives as long
             // as the window.
             unsafe {
                 let new = &mut *(more as *mut STYLESTRUCT);
-                new.styleNew = styles(new.styleNew, (*past).get());
+                new.styleNew = styles(new.styleNew, &*kind);
             }
         }
         WM_NCDESTROY => {
             // SAFETY: the last message of the window, so nothing reads it after this.
             unsafe {
                 RemoveWindowSubclass(hwnd, Some(hear), ID);
-                drop(Rc::from_raw(past));
+                drop(Rc::from_raw(kind));
             }
         }
         _ => {}
@@ -217,14 +251,15 @@ mod tests {
         slint::spawn_local(async move {
             let over = shown.upgrade().unwrap();
             let under = over.window().winit_window().await.unwrap();
-            let pane = Pane::take(&under).unwrap();
+            let pane = Pane::take(&under, Use::Never).unwrap();
             let hwnd = pane.hwnd;
             // SAFETY: questions about our own window, with room for the answers.
             let has = || unsafe {
                 assert_eq!(IsWindowVisible(hwnd), 0);
                 GetWindowLongPtrW(hwnd, GWL_EXSTYLE) as u32
             };
-            assert_eq!(has() & (ALWAYS | WS_EX_TRANSPARENT), ALWAYS | WS_EX_TRANSPARENT);
+            let all = ALWAYS | WS_EX_NOACTIVATE;
+            assert_eq!(has() & (all | WS_EX_TRANSPARENT), all | WS_EX_TRANSPARENT);
             pane.put(Rect {
                 x: 0,
                 y: 0,
@@ -233,11 +268,11 @@ mod tests {
             });
             assert_eq!(under.inner_size(), winit::dpi::PhysicalSize::new(1280, 700));
             pane.lets_the_mouse_past(false);
-            assert_eq!(has() & (ALWAYS | WS_EX_TRANSPARENT), ALWAYS);
+            assert_eq!(has() & (all | WS_EX_TRANSPARENT), all);
             // The library writes its own styles, and these stay.
             under.set_resizable(false);
             under.set_enabled_buttons(winit::window::WindowButtons::empty());
-            assert_eq!(has() & (ALWAYS | WS_EX_APPWINDOW), ALWAYS);
+            assert_eq!(has() & (all | WS_EX_APPWINDOW), all);
             for out in [true, false] {
                 assert_eq!(pane.leave_out(out), out);
                 let mut how = 0;
@@ -253,12 +288,17 @@ mod tests {
     }
 
     #[test]
-    fn it_never_takes_the_keyboard_nor_a_place_in_the_taskbar_whatever_else_changes() {
+    fn only_a_menu_takes_the_keyboard_and_none_has_a_place_in_the_taskbar_whatever_else_changes() {
         for had in [0, WS_EX_APPWINDOW, WS_EX_TRANSPARENT | WS_EX_APPWINDOW] {
-            for past in [true, false] {
-                let now = styles(had, past);
+            for (takes, past) in [(Use::Never, true), (Use::Never, false), (Use::Takes, false)] {
+                let kind = Kind {
+                    takes,
+                    past: Cell::new(past),
+                };
+                let now = styles(had | WS_EX_NOACTIVATE, &kind);
                 assert_eq!(now & ALWAYS, ALWAYS);
                 assert_eq!(now & WS_EX_APPWINDOW, 0);
+                assert_eq!(now & WS_EX_NOACTIVATE != 0, takes == Use::Never);
                 assert_eq!(now & WS_EX_TRANSPARENT != 0, past);
             }
         }

@@ -44,6 +44,7 @@ export component RoomPage inherits Rectangle {
     callback settings();
     callback mark(favorite: bool);
     callback leave();
+    callback my-settings();
     callback sign-out();
 
     private property <float> part: App.part;
@@ -127,6 +128,7 @@ export component RoomPage inherits Rectangle {
             entries: root.entries;
             may-invite: root.may-invite;
             chosen(id) => { root.choose(id); }
+            my-settings => { root.my-settings(); }
             sign-out => { root.sign-out(); }
         }
         stage := Stage {

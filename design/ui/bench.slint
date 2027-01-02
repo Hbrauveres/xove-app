@@ -302,6 +302,7 @@ export component Roomed inherits Window {
         my-initials: "H";
         my-code: "#CZ7ZYB3S";
         home => { root.did("home"); }
+        settings => { root.did("settings"); }
         chosen(code) => { root.did("open " + code); }
         create => { root.did("create"); }
         enter-code => { root.did("enter"); }

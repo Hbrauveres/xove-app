@@ -568,7 +568,7 @@ impl Inside {
             let of = |screen: Option<Screen>| screen.map(|screen| screen.whole);
             of(over.screen()) == of(screen_of(window, &over))
         });
-        same && !Scene::get(window).get_still() && !window.window().is_minimized()
+        same && !Scene::get(window).get_still() && !crate::window::is_away(window)
     }
 
     /// On its way from a place in its window, or there at once: over the other programs it fades in then.
@@ -1053,7 +1053,7 @@ impl Inside {
     /// on the stage.
     pub(super) fn pip_places(&self, window: &AppWindow, state: &State) -> (Vec<(Spot, Shown)>, Vec<Seen>) {
         let holder = self.holder(window, self.0.is_over.get());
-        let shows = holder.is_over() || !window.window().is_minimized();
+        let shows = holder.is_over() || !crate::window::is_away(window);
         let Some(which) = state.pip.shown().filter(|_| shows) else {
             return Default::default();
         };
