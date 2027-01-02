@@ -28,6 +28,7 @@ pub use scene::{
     PageDrawn, PageWanted, SeenStream, StreamPlace, Wanted, banner_across, banner_squares, grid_around,
     has_graphics_card, whole_banner,
 };
+pub use scene::{LOST_FOR, lost};
 pub use scene::{
     bar::Counts,
     built::{Act, MIDDLE as BUILT_MIDDLE},

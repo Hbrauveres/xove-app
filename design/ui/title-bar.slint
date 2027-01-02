@@ -181,6 +181,8 @@ export component TitleBar inherits Rectangle {
     in property <string> where;
     in property <string> tile;
     in property <image> tile-picture;
+    // It's a person's, which is round.
+    in property <bool> tile-round;
     // The arrows at its left, and whether there's anywhere to go.
     in property <bool> arrows;
     in property <bool> can-go-back;
@@ -205,7 +207,7 @@ export component TitleBar inherits Rectangle {
         spacing: Space.snug;
         if root.tile != "" || root.tile-picture.width > 0: VerticalLayout {
             alignment: center;
-            Initials { square: true; initials: root.tile; picture: root.tile-picture; size: FaceSize.tiny; }
+            Initials { square: !root.tile-round; initials: root.tile; picture: root.tile-picture; size: FaceSize.tiny; }
         }
         Words { text: root.where; style: Type.title-where; color: Colours.logo; overflow: elide; accessible-role: AccessibleRole.text; accessible-label: root.where; }
     }

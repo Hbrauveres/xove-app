@@ -49,10 +49,6 @@ export struct ChatRow {
     arrives: bool,
 }
 
-// `row` rows and `parts` names of a part are over it.
-export struct EmojiCell { emoji: string, name: string, column: int, row: int, parts: int }
-export struct EmojiPart { name: string, row: int, parts: int }
-
 export enum ChatOpens { nothing, menu, emojis }
 
 export global Chat {
@@ -107,10 +103,6 @@ export global Chat {
     in property <int> reacted-at;
     in property <int> reacted-turn;
 
-    in property <[EmojiCell]> emojis;
-    in property <[EmojiPart]> emoji-parts;
-    in property <int> emoji-rows;
-
     // The one that's to be deleted, once it's confirmed.
     in-out property <string> deletes;
     in-out property <int> asks-to-delete;
@@ -139,7 +131,4 @@ export global Chat {
     callback comes();
     // This emoji in place of what's between two places of the text, in bytes. Says where the caret goes.
     callback put(from: int, to: int, emoji: string) -> int;
-    callback search(words: string);
-    // From one emoji to the one beside it, or over or under it.
-    pure callback beside(at: int, across: int, down: int) -> int;
 }

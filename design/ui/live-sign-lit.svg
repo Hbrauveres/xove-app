@@ -1,0 +1,18 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="-9 -9 62 37">
+  <!-- live-sign.svg pointed at: the same tubes, which burn more and light more around them. -->
+  <defs>
+    <path id="frame" d="M38 17.8H38.3A4.3 4.3 0 0 0 42.6 13.5V5.5A4.3 4.3 0 0 0 38.3 1.2H5.5A4.3 4.3 0 0 0 1.2 5.5V13.5A4.3 4.3 0 0 0 5.5 17.8H34"/>
+    <path id="letters" d="M8.1 5V14H12.5M16.8 5V14M20.6 5L24 14M27.6 5L25.3 11.2M35.9 5H31.5V14H35.9M33.9 9.5H35.6"/>
+    <filter id="wide" filterUnits="userSpaceOnUse" x="-9" y="-9" width="62" height="37" color-interpolation-filters="sRGB"><feGaussianBlur stdDeviation="2.6"/></filter>
+    <filter id="near" filterUnits="userSpaceOnUse" x="-9" y="-9" width="62" height="37" color-interpolation-filters="sRGB"><feGaussianBlur stdDeviation="1.6"/></filter>
+  </defs>
+  <rect x="1.2" y="1.2" width="41.4" height="16.6" rx="4.3" fill="#1f060b" fill-opacity=".86"/>
+  <g fill="none" stroke-linecap="round" stroke-linejoin="round">
+    <use href="#frame" stroke="#ff1f34" stroke-width="3.8" filter="url(#wide)"/>
+    <use href="#frame" stroke="#ff1f34" stroke-width="2.8" filter="url(#near)" opacity=".5"/>
+    <use href="#letters" stroke="#ff1f34" stroke-width="2.8" filter="url(#near)" opacity=".9"/>
+    <g stroke="#ff2539" stroke-width="2.5"><use href="#frame"/><use href="#letters"/></g>
+    <use href="#frame" stroke="#ffdadd" stroke-width="1.05"/>
+    <use href="#letters" stroke="#fff" stroke-width="1.15"/>
+  </g>
+</svg>

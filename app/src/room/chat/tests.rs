@@ -53,6 +53,7 @@ impl Talked {
             chat: hears_chat,
         };
         let toasts = signing::toasts(&room.window);
+        crate::emojis::connect(&room.window);
         let (desk, _later) = Desk::new(
             &room.window,
             room.work.handle(),
@@ -727,9 +728,16 @@ fn an_emoji_goes_where_the_caret_is_and_the_last_ones_used_are_first() {
     press(talk.window(), "Emojis");
     settle();
     assert!(talk.there("Search"));
-    assert_eq!(shown.get_emojis().row_data(0).unwrap().emoji, "🔥");
+    assert_eq!(
+        EmojiPicker::get(talk.window())
+            .get_emojis()
+            .row_data(0)
+            .unwrap()
+            .emoji,
+        "🔥"
+    );
     talk.writes("trophy");
-    assert_eq!(shown.get_emojis().row_count(), 1);
+    assert_eq!(EmojiPicker::get(talk.window()).get_emojis().row_count(), 1);
     talk.keys(Key::Return);
     assert!(!talk.there("Search"));
     assert_eq!(shown.get_text(), "GG wp🏆", "where the caret was");

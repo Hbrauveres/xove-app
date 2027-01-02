@@ -477,6 +477,14 @@ pub(crate) async fn answered(answer: reqwest::Result<Response>) -> Result<Respon
     }
 }
 
+/// The same, or None when there's no such thing.
+pub(crate) async fn found(answer: reqwest::Result<Response>) -> Result<Option<Response>, Problem> {
+    if answer.as_ref().is_ok_and(|answer| is_unknown(answer.status())) {
+        return Ok(None);
+    }
+    answered(answer).await.map(Some)
+}
+
 /// What came, when it's no more than `largest`.
 pub(crate) async fn whole(mut answer: Response, largest: usize) -> Result<Bytes, Problem> {
     let mut whole = Vec::new();

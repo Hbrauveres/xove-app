@@ -4,6 +4,7 @@ use crate::{
     event::{Event, Silenced, Tell},
     moderation::TimeOut,
     press::Stay,
+    profile::Profile,
     room::{Change, Code, Kind, Room, if_known},
     rooms::{MyRoom, Role},
     stills::Wanted,
@@ -197,6 +198,8 @@ pub struct Now {
     pub silenced: Silences,
     /// The same, when someone's profile may have changed.
     pub profile_news: u32,
+    /// The same, when what's written on someone's profile may have changed.
+    pub comments_news: u32,
     /// The same, when what happened earlier in my rooms may have changed.
     pub earlier_news: u32,
     /// The last things said to me once, each with its number: whoever says them remembers the last one it said.
@@ -337,6 +340,7 @@ impl Now {
                 }
                 self.members_news += 1;
                 self.profile_news += 1;
+                self.comments_news += 1;
                 self.earlier_news += 1;
                 self.go_out();
                 if let Some(inside) = whole.inside {
@@ -422,6 +426,7 @@ impl Now {
             }
             Event::Earlier => self.earlier_news += 1,
             Event::Profile => self.profile_news += 1,
+            Event::Comments => self.comments_news += 1,
             Event::Tell(what) => self.tell(what),
             Event::RoomGone {
                 code,
@@ -614,6 +619,13 @@ impl Now {
     pub fn with_banner(&mut self, whose: &Code, banner: Banner) {
         if let Some(me) = self.me.as_mut().filter(|me| me.code == *whose) {
             me.banner = banner;
+        }
+    }
+
+    /// The same, for everything that's saved at once.
+    pub fn with_profile(&mut self, whose: &Code, mine: Profile) {
+        if let Some(me) = self.me.as_mut().filter(|me| me.code == *whose) {
+            (me.name, me.picture, me.banner) = (mine.name, mine.picture, mine.banner);
         }
     }
 

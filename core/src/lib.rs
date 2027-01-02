@@ -11,6 +11,7 @@ pub mod apps;
 pub mod camera;
 pub mod chat;
 pub mod coming_in;
+pub mod comments;
 pub mod cookies;
 pub mod crop;
 pub mod earlier;
@@ -47,6 +48,7 @@ pub mod update;
 pub mod version;
 pub mod view;
 pub mod voice;
+pub mod whole_profile;
 pub mod written;
 
 pub use url::Url;

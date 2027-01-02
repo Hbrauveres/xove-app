@@ -1,11 +1,11 @@
 //! What people write in the room I'm in: from the core to the window, and back. It's only ever in memory, and no words
 //! of it are in a log.
-mod emojis;
-mod ink;
+pub(crate) mod ink;
 
 use super::{Inside, window_shows_a_room};
 use crate::{
-    AppWindow, Chat as Shown, ChatReaction, ChatRow, Strike, TypingLights, Watching, browser, clock,
+    AppWindow, Chat as Shown, ChatReaction, ChatRow, EmojiPicker, Strike, TypingLights, Watching, browser,
+    clock,
     person::initials,
     pictures::Pictures,
     rows::{arrange, arrange_by},
@@ -96,7 +96,6 @@ struct State {
     members: Vec<Member>,
     /// The room they were asked of, and the news of them it was asked after.
     members_of: Option<(Code, u32)>,
-    used: Vec<String>,
 }
 
 pub fn connect(
@@ -277,24 +276,11 @@ impl Desk {
             let shown = Shown::get(window);
             let (text, caret) = put(&shown.get_text(), from, to, &emoji);
             shown.set_text(text.into());
-            emojis::used(&mut desk.0.state.borrow_mut().used, &emoji);
+            EmojiPicker::get(window).invoke_used(emoji);
             desk.typed(window);
             caret
         });
         shown.on_put(move |from, to, emoji| put((from, to, emoji)));
-        shown.on_search(self.when(|desk, window, words: SharedString| {
-            let found = emojis::shown(&words, &desk.0.state.borrow().used);
-            let shown = Shown::get(window);
-            shown.set_emojis(ModelRc::new(VecModel::from(found.cells)));
-            shown.set_emoji_parts(ModelRc::new(VecModel::from(found.parts)));
-            shown.set_emoji_rows(found.rows as i32);
-        }));
-        let window = self.0.window.clone();
-        shown.on_beside(move |at, across, down| {
-            let Some(window) = window.upgrade() else { return -1 };
-            let cells: Vec<_> = Shown::get(&window).get_emojis().iter().collect();
-            emojis::beside(&cells, at, across, down)
-        });
     }
 
     /// Something else of the room changed: who I am in it, a face, or a page.
@@ -381,7 +367,7 @@ impl Desk {
             }
         });
         if !mine {
-            emojis::used(&mut self.0.state.borrow_mut().used, emoji);
+            EmojiPicker::get(window).invoke_used(emoji.into());
             let shown = Shown::get(window);
             shown.set_reacted(id(number));
             shown.set_reacted_at(at as i32);
@@ -466,7 +452,6 @@ impl Desk {
                 drawn: PAGE,
                 newest: newest(&chat),
                 settled: newest(&chat),
-                used: std::mem::take(&mut state.used),
                 pictures: std::mem::take(&mut state.pictures),
                 inks: std::mem::take(&mut state.inks),
                 ..State::default()
@@ -799,7 +784,7 @@ fn plain(text: &str) -> String {
 }
 
 /// The text with something in place of what's between two places of it, and where that ends.
-fn put(text: &str, from: i32, to: i32, what: &str) -> (String, i32) {
+pub(crate) fn put(text: &str, from: i32, to: i32, what: &str) -> (String, i32) {
     let place = |at: i32| {
         let at = usize::try_from(at).unwrap_or(0).min(text.len());
         (0..=at).rev().find(|at| text.is_char_boundary(*at)).unwrap_or(0)
